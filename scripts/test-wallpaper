@@ -162,6 +162,13 @@ class WallpaperTests(unittest.TestCase):
         self.assertEqual(worker.arguments(worker.preferences({"kind": "color"}), "default", binary)[3:], ["-", "immediate"])
         self.assertEqual(worker.arguments(worker.preferences({}), "default", binary)[3:], ["default", "immediate"])
 
+    def test_auto_motion_is_balanced_only_in_a_phone_desktop_session(self):
+        for motion in ("auto", "smooth", "balanced"):
+            self.assertEqual(worker.motion({"motion": motion}, {}), motion)
+            self.assertEqual(worker.motion({"motion": motion}, {"phone_desktop": False}), motion)
+        self.assertEqual(worker.motion({"motion": "auto"}, {"phone_desktop": True}), "balanced")
+        self.assertEqual(worker.motion({"motion": "smooth"}, {"phone_desktop": True}), "smooth")
+
     def test_atomically_replaced_settings_start_a_new_renderer_until_the_compositor_exits(self):
         runtime, profile, binaries = self.root / "runtime", self.root / "profile", self.root / "bin"
         for directory in (runtime, profile, binaries):

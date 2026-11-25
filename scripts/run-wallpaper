@@ -130,9 +130,17 @@ def live_request(path, line):
     return json.loads(reply or b"{}")
 
 
+def motion(value, config):
+    # A phone's desktop mode: every monitor frame costs the phone a nested readback, so Auto keeps the
+    # scene's own rate there (Balanced) even on mains power; Smooth still asks for the display's rate.
+    if value["motion"] == "auto" and config.get("phone_desktop") is True:
+        return "balanced"
+    return value["motion"]
+
+
 def live_arguments(value, config, identity, output, socket_path):
     return [str(Path(config["shell_bin_dir"]) / "enzwall"), "run", str(LIVE_SCENES / value["scene"]),
-            "--output", output, "--namespace", "enzui-live-wallpaper", "--smooth", value["motion"],
+            "--output", output, "--namespace", "enzui-live-wallpaper", "--smooth", motion(value, config),
             "--socket", str(socket_path),
             *([] if value["pause_idle"] else ["--idle-timeout", "0"]),
             "--hyprland", str(Path(config["xdg_runtime"]) / "hypr" / identity["instance"]), "--ready"] + (["--hide-clock"] if value["hide_clock"] else []) + (["--hide-date"] if value["hide_date"] else [])
@@ -286,7 +294,7 @@ def run():
                     raise ValueError("idle pause changed")
                 if same or live_request(sockets[current.pid], "load " + str(LIVE_SCENES / value["scene"])).get("ok") is True:
                     shown_scene[current.pid] = value["scene"]
-                    if live_request(sockets[current.pid], "smooth " + value["motion"]).get("ok") is True:
+                    if live_request(sockets[current.pid], "smooth " + motion(value, config)).get("ok") is True:
                         return current
             except (OSError, ValueError):
                 pass

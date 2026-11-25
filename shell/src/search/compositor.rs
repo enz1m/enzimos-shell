@@ -890,7 +890,9 @@ impl Compositor {
         target: Target,
         focus_existing: bool,
     ) -> Result<(), String> {
-        drop(session::Target::from_environment()?.connect()?);
+        if !crate::desktop_session::phone() {
+            drop(session::Target::from_environment()?.connect()?);
+        }
         let mut command = tokio::process::Command::new("/usr/bin/gio");
         match target {
             Target::App(AppTarget::Prepared(id)) => {
@@ -938,17 +940,26 @@ impl Compositor {
                 {
                     return Ok(());
                 }
-                identity.verify(&path)?;
-                if let Some(name) = super::catalogue::dbus_activatable(&path) {
-                    return activate_application(&name).await;
+                // a phone's desktop: its apps are the phone's, started by the phone (as its user,
+                // with its data) through `launch-desktop-app`, and shown here by window forwarding
+                if crate::desktop_session::phone()
+                    && let Some(id) = path.file_name().and_then(|name| name.to_str())
+                {
+                    command = tokio::process::Command::new(root.join("scripts/launch-desktop-app"));
+                    command.arg(id);
+                } else {
+                    identity.verify(&path)?;
+                    if let Some(name) = super::catalogue::dbus_activatable(&path) {
+                        return activate_application(&name).await;
+                    }
+                    let app = path
+                        .file_stem()
+                        .and_then(|stem| stem.to_str())
+                        .unwrap_or_default()
+                        .to_owned();
+                    command = scoped(&app, std::ffi::OsStr::new("/usr/bin/gio"));
+                    command.args(["launch", "--"]).arg(path);
                 }
-                let app = path
-                    .file_stem()
-                    .and_then(|stem| stem.to_str())
-                    .unwrap_or_default()
-                    .to_owned();
-                command = scoped(&app, std::ffi::OsStr::new("/usr/bin/gio"));
-                command.args(["launch", "--"]).arg(path);
             }
             Target::Window(window) => return self.focus_search_result(window).await,
             Target::Settings(page) => return self.launch_settings_page(root, page).await,

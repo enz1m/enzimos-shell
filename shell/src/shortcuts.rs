@@ -135,6 +135,11 @@ fn receiver_receipt(target: &session::Target) -> Result<(u32, u64), String> {
 }
 
 fn open(receiver: Receiver, signal: Signal) -> Result<(), String> {
+    // a phone's desktop: no receipts to read; `signal` still checks the receiver's pid, start
+    // time and executable through a pidfd
+    if crate::desktop_session::phone() {
+        return receiver.signal(signal);
+    }
     let target = scoped_target()?;
     let (unit, _) = shortcut_scope(&target)?;
     session::membership(std::process::id(), &unit)
@@ -160,7 +165,10 @@ pub fn subscription() -> iced::Subscription<Event> {
 fn events() -> impl Stream<Item = Event> {
     iced::stream::channel(4, async |mut output| {
         let identity = tokio::task::spawn_blocking(|| {
-            scoped_target()?;
+            // (a phone's desktop has no managed scope: the receiver's own identity is the check)
+            if !crate::desktop_session::phone() {
+                scoped_target()?;
+            }
             Receiver::capture(std::process::id())
         })
         .await
@@ -199,6 +207,9 @@ fn events() -> impl Stream<Item = Event> {
         }
         .await;
         if let Err(error) = result {
+            if crate::desktop_session::phone() {
+                eprintln!("phone desktop: shortcut receiver unavailable: {error}");
+            }
             let _ = output.send(Event::Unavailable(error)).await;
         }
         std::future::pending::<()>().await;

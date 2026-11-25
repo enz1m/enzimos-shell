@@ -18,8 +18,10 @@ use std::{
 impl Shell {
     pub(crate) fn search_preferences(&mut self) -> Task<ShellMessage> {
         let mut preferences = (*self.desired_settings.quick_search).clone();
-        preferences.enabled &=
-            std::env::var("ENZUI_PLUGIN_ISOLATION").as_deref() == Ok("delegated");
+        // (a phone's desktop has no plugin sandbox; Search's own providers aren't plugins, and
+        // plugins keep their own isolation check)
+        preferences.enabled &= enzui_shell::desktop_session::phone()
+            || std::env::var("ENZUI_PLUGIN_ISOLATION").as_deref() == Ok("delegated");
         let changed = !self.search.configured || preferences != self.search.preferences;
         self.search.configured = true;
         if !preferences.animations || self.tokens().motion.reduced_motion {

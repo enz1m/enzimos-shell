@@ -26,6 +26,16 @@ impl Mode {
     }
 }
 
+/// enzUI Mobile OS: the desktop of a phone's desktop mode (`ENZUI_PHONE_DESKTOP=1`, set by its
+/// `desktop-session.sh`). The phone has no systemd and its kernel no user namespaces, so the
+/// platform launcher's managed session (its receipts, delegated scope and plugin sandbox) can't
+/// exist there; the features that check for it make do without where that is safe on a
+/// single-user phone (Search and its shortcut, its launches, which go to the phone's apps).
+#[must_use]
+pub fn phone() -> bool {
+    std::env::var("ENZUI_PHONE_DESKTOP").as_deref() == Ok("1")
+}
+
 /// A separate remote login's desktop: an installed login without a seat, so
 /// the machine's drives, lid and sleep are not its to manage.
 #[must_use]

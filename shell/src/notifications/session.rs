@@ -30,8 +30,13 @@ pub struct Target {
     device: u64,
     inode: u64,
 }
-fn error(_: impl std::fmt::Display) -> String {
-    tr("shell-notifications-require-the-selected-managed-session-bus").into()
+fn error(detail: impl std::fmt::Display) -> String {
+    let message: String = tr("shell-notifications-require-the-selected-managed-session-bus").into();
+    // (a phone's desktop: its own launcher sets the session up; say which check failed)
+    if crate::desktop_session::phone() {
+        return format!("{message} ({detail})");
+    }
+    message
 }
 fn decode(value: &str) -> Result<Vec<u8>, String> {
     let bytes = value.as_bytes();

@@ -896,6 +896,9 @@ impl Shell {
                 )),
                 Update::Operation(server::Event::Ready(_)) => Task::none(),
                 Update::Stopped(error) => {
+                    if enzui_shell::desktop_session::phone() {
+                        eprintln!("phone desktop: notification server stopped: {error}");
+                    }
                     if let Some(authority) = self.notification.authority.take() {
                         authority.store(false, Ordering::Release);
                     }

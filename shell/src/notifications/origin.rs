@@ -171,6 +171,12 @@ fn membership(pid: u32, unit: &str) -> Result<(), String> {
         Err(error("scope"))
     }
 }
+/// A phone's desktop (`desktop_session::phone`): the phone shell, root and outside the desktop's
+/// session, passes the phone's own notifications on (its `desktop_notify`). Root is the phone's
+/// owner there; its process isn't readable to the desktop's user, so pid and start time identify it.
+fn phone_sender(uid: u32) -> bool {
+    uid == 0 && crate::desktop_session::phone()
+}
 async fn credentials(connection: &zbus::Connection, sender: &str) -> Result<(u32, u32), String> {
     let name = zbus::names::UniqueName::try_from(sender).map_err(error)?;
     tokio::time::timeout(Duration::from_secs(1), async {
@@ -291,6 +297,25 @@ impl Origin {
         let unit = unit.to_owned();
         let root = root.to_owned();
         tokio::task::spawn_blocking(move || {
+            // the phone's notifications: each phone app its own source, named as the phone names it
+            if phone_sender(uid) {
+                let label = Some(safe_label(&claimed))
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| "Phone".into());
+                return Ok(Self {
+                    principal: executable_principal(Path::new(&format!("phone:{label}"))),
+                    sender,
+                    label,
+                    icon: "smartphone".into(),
+                    app_icon: None,
+                    desktop: None,
+                    pid,
+                    start: session::start(pid).map_err(error)?,
+                    device: 0,
+                    inode: 0,
+                    portal: false,
+                });
+            }
             if uid != fs::metadata("/proc/self").map_err(error)?.uid() {
                 return Err(error("uid"));
             }
@@ -380,6 +405,15 @@ impl Origin {
         let expected = self.clone();
         let unit = unit.to_owned();
         tokio::task::spawn_blocking(move || {
+            if phone_sender(uid) {
+                return if (expected.device, expected.inode) == (0, 0)
+                    && session::start(pid).map_err(error)? == expected.start
+                {
+                    Ok(())
+                } else {
+                    Err(error("identity"))
+                };
+            }
             if uid != fs::metadata("/proc/self").map_err(error)?.uid() {
                 return Err(error("uid"));
             }

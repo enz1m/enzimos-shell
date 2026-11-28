@@ -5,7 +5,10 @@ use enzui_shell::plugins::{
     manifest::{Package, Permission, SettingKind},
     store::{Record, Registry, Store},
 };
-use enzui_shell::tr;
+use enzui_shell::{
+    search::{Item, catalogue},
+    tr,
+};
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     combo_box::enz_combo_box,
@@ -31,6 +34,7 @@ pub(super) struct Data {
     registry: Registry,
     packages: BTreeMap<String, Arc<Package>>,
     discovered: Vec<Candidate>,
+    favorite_apps: Vec<Item>,
 }
 impl Data {
     pub(super) fn fingerprint(&self) -> String {
@@ -59,8 +63,13 @@ impl Data {
             .iter()
             .map(|c| (&c.app_id, c.package.digest()))
             .collect();
+        let favorites: Vec<_> = self
+            .favorite_apps
+            .iter()
+            .map(|item| (&item.id, &item.title, &item.image))
+            .collect();
         format!(
-            "{}{records:?}{packages:?}{discovered:?}",
+            "{}{records:?}{packages:?}{discovered:?}{favorites:?}",
             self.registry.serial
         )
     }
@@ -338,10 +347,34 @@ fn read(store: &Store) -> Result<Data, String> {
             packages.insert(record.id().to_owned(), Arc::new(package));
         }
     }
+    let pins = registry
+        .entries
+        .iter()
+        .find(|record| record.id() == enzui_shell::plugins::applications::DOCK_PLUGIN)
+        .and_then(|record| record.config()["pins"].as_array());
+    let mut favorite_apps = Vec::new();
+    if let Some(pins) = pins.filter(|pins| !pins.is_empty()) {
+        let root = std::env::var_os("ENZUI_DESKTOP_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/usr/share/enzui"));
+        favorite_apps = catalogue::scan(&root, &catalogue::directories())
+            .into_iter()
+            .filter(|item| {
+                item.is_installed_app()
+                    && pins.iter().any(|pin| {
+                        let Some(pin) = pin.as_str() else {
+                            return false;
+                        };
+                        item.dock_pin_id(|id| id == pin) == pin
+                    })
+            })
+            .collect();
+    }
     Ok(Data {
         registry,
         packages,
         discovered: discovery::installed(),
+        favorite_apps,
     })
 }
 fn runtime_available() -> bool {
@@ -1111,17 +1144,47 @@ impl SettingsApp {
                     pinned.padding([6, 10]).into()
                 }
                 SettingKind::Applications { .. } => {
-                    let ids = current
-                        .as_array()
-                        .map(|v| {
-                            v.iter()
-                                .filter_map(Value::as_str)
-                                .map(|v| v.trim_start_matches("app:"))
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        })
-                        .unwrap_or_default();
-                    column![enz_text(label).into_element(),enz_text(if ids.is_empty() {tr("shell-no-favorites-yet").into()} else {ids}).muted_on(palette.surface).into_element(),enz_text(tr("shell-right-click-applications-in-search-or-the-dock-to-change-favorites")).size(enzui_widgets::text::TextSize::Caption).into_element()].spacing(4).padding([6, 10]).into()
+                    let apps = self
+                        .plugins
+                        .data
+                        .as_ref()
+                        .map_or(&[][..], |data| data.favorite_apps.as_slice());
+                    let pins = current.as_array().map(Vec::as_slice).unwrap_or_default();
+                    let mut favorites = column![enz_text(label).into_element()].spacing(4);
+                    if pins.is_empty() {
+                        favorites = favorites
+                            .push(enz_text(tr("shell-no-favorites-yet")).muted_on(palette.surface));
+                    }
+                    for pin in pins.iter().filter_map(Value::as_str) {
+                        let app = apps.iter().find(|app| app.id == pin).or_else(|| {
+                            apps.iter()
+                                .find(|app| app.dock_pin_id(|id| id == pin) == pin)
+                        });
+                        let (name, icon) = app.map_or_else(
+                            || (tr("shell-unknown-application"), "app-window"),
+                            |app| (app.title.as_str(), app.icon.as_str()),
+                        );
+                        let glyph = app.and_then(|app| app.image.as_ref()).map_or_else(
+                            || {
+                                enzui_widgets::icon::enz_icon(icon)
+                                    .size(20.0)
+                                    .into_element()
+                            },
+                            |path| enzui_shell::icon_theme::source(path).into_element(20.0),
+                        );
+                        favorites = favorites.push(
+                            row![glyph, enz_text(name).single_line_elided()]
+                                .spacing(8)
+                                .align_y(iced::Alignment::Center),
+                        );
+                    }
+                    favorites
+                        .push(
+                            enz_text(tr("shell-right-click-applications-in-search-or-the-dock-to-change-favorites"))
+                                .size(enzui_widgets::text::TextSize::Caption),
+                        )
+                        .padding([6, 10])
+                        .into()
                 }
                 // The same rows as every other preference: the name on
                 // the left, its control on the right. Labels above

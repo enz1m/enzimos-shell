@@ -977,6 +977,7 @@ impl SettingsApp {
                     tr("shell-back-up-now"),
                     tr("shell-makes-a-new-encrypted-backup-of-the-system-and-your-files"),
                     tr("shell-back-up-now"),
+                    None,
                 )
             } else {
                 crate::settings_app::settings_row(tr("shell-back-up-now"))

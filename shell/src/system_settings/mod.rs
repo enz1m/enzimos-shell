@@ -679,7 +679,7 @@ impl SystemSettings {
     }
     /// Runs a backup or update to its end. `Ok(false)`: there was nothing
     /// to do (already up to date).
-    pub async fn long_job(&self, job: LongJob) -> Result<bool, String> {
+    pub async fn long_job(&self, job: LongJob, review: Option<&str>) -> Result<bool, String> {
         if !self.writes_allowed {
             return Err(tr("shell-system-changes-are-off-in-this-preview").into());
         }
@@ -698,12 +698,35 @@ impl SystemSettings {
             LongJob::InstallUpdates => (5, "update-apply"),
         };
         let started = chrono::Utc::now().timestamp();
-        match backend.run(schema, operation, None, hours).await {
-            Ok(result) => {
-                Ok(result.get("status").and_then(serde_json::Value::as_str) != Some("up-to-date"))
+        let response = if let Some(review) = review {
+            match backend.plan(schema, operation, None).await {
+                Ok(plan) if plan.reply["rolling_review_sha256"].as_str() == Some(review) => {
+                    backend.finish(&plan, hours).await
+                }
+                Ok(_) => Err(enzimos::Refusal::Code("job-plan-changed".into())),
+                Err(error) => Err(error),
             }
+        } else {
+            backend.run(schema, operation, None, hours).await
+        };
+        match response {
+            Ok(result) if job == LongJob::InstallUpdates => match result["status"].as_str() {
+                Some("up-to-date") => Ok(false),
+                Some("prepared-not-rebooted" | "prepared-manual-boot") => Ok(true),
+                Some("postponed") => Err(tr("shell-rolling-update-postponed").into()),
+                Some("review-changed") => Err(tr("shell-rolling-update-review-changed").into()),
+                Some("failed-no-change") => Err(crate::tr!("shell-rolling-update-apply-failed",
+                    "arg0" => result["message"].as_str().unwrap_or_default().chars().take(260).collect::<String>())),
+                _ => Err(enzimos::Refusal::Invalid.message()),
+            },
+            Ok(_) => Ok(true),
             // update-apply plans only against an update the system has already
             // been given (a signed local package set); without one it refuses.
+            Err(enzimos::Refusal::Code(code))
+                if job == LongJob::InstallUpdates && code == "job-plan-changed" =>
+            {
+                Err(tr("shell-rolling-update-review-changed").into())
+            }
             Err(enzimos::Refusal::Code(code))
                 if job == LongJob::InstallUpdates && code == "job-plan-invalid" =>
             {

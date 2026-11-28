@@ -3032,6 +3032,18 @@ shell-these-settings-come-from-the-enzimos-system-service = These settings come 
 shell-could-not-read-these-settings = Could not read these settings
 shell-installing-you-can-keep-working-this-can-take-several-minutes = Installing… You can keep working; this can take several minutes.
 shell-backing-up-you-can-keep-working = Backing up… You can keep working.
+shell-rolling-update-postponed = Update postponed while compatible enzimOS packages are prepared
+shell-rolling-update-waiting-for-check = Waiting for an automatic check on an unmetered connection
+shell-rolling-update-check-failed = Could not check for system updates. { $arg0 }
+shell-rolling-update-apply-failed = Could not install the update. { $arg0 }
+shell-rolling-update-manual-boot = Restart and choose the new enzimOS version from the boot menu.
+shell-rolling-update-review-changed = The available updates changed. Review the new update before installing.
+shell-rolling-update-changes = { $arg0 } packages to install or upgrade, { $arg1 } to remove
+shell-rolling-updates-available =
+    { $arg0 ->
+        [one] 1 package update is available
+       *[other] { $arg0 } package updates are available
+    }
 shell-enzimos-is-up-to-date = enzimOS is up to date.
 shell-check-again = Check again
 shell-the-update-is-installed-as-a-new-version-restart-to-start-using-it = The update is installed as a new version. Restart to start using it.

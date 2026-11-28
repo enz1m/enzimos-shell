@@ -375,6 +375,7 @@ fn initial() -> State {
             ],
             current_generation: Some("enzimos-2".into()),
             recovery_images_ready: true,
+            rolling_update: None,
         },
         safety: demo_safety(),
         clock: Clock {

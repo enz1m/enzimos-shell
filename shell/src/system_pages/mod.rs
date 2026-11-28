@@ -65,7 +65,7 @@ pub(super) struct State {
     platform_at: Option<Instant>,
     platform_busy: bool,
     jobs: HashMap<LongJob, JobState>,
-    deferred_job: Option<LongJob>,
+    deferred_job: Option<(LongJob, Option<String>)>,
     // Night light times being typed: (turns on, turns off).
     night_drafts: (Option<String>, Option<String>),
     night_text: (String, String),
@@ -213,7 +213,7 @@ pub(super) enum Message {
     VpnProfileSelected(String),
     Pairing(Pairing),
     Platform(Box<enzui_shell::platform::Platform>),
-    StartJob(LongJob),
+    StartJob(LongJob, Option<String>),
     JobDone(LongJob, Result<bool, String>),
     Reboot,
     NightTime(bool, enzui_widgets::time_field::TimeFieldEvent),
@@ -589,7 +589,7 @@ impl SettingsApp {
                 }
                 Task::none()
             }
-            Message::StartJob(job) => {
+            Message::StartJob(job, review) => {
                 if self.system.jobs.get(&job) == Some(&JobState::Running) {
                     return Task::none();
                 }
@@ -599,10 +599,10 @@ impl SettingsApp {
                 }
                 self.system.jobs.insert(job, JobState::Running);
                 if self.system.in_flight.is_some() {
-                    self.system.deferred_job = Some(job);
+                    self.system.deferred_job = Some((job, review));
                     Task::none()
                 } else {
-                    self.start_system_job(job)
+                    self.start_system_job(job, review)
                 }
             }
             Message::JobDone(job, result) => {
@@ -656,8 +656,8 @@ impl SettingsApp {
                 self.system.in_flight = None;
                 // Read again at the page's next refresh, not at once.
                 self.system.read_at.insert(panel, Instant::now());
-                if let Some(job) = self.system.deferred_job.take() {
-                    return self.start_system_job(job);
+                if let Some((job, review)) = self.system.deferred_job.take() {
+                    return self.start_system_job(job, review);
                 }
                 self.read_page_left_waiting(panel)
             }
@@ -681,8 +681,8 @@ impl SettingsApp {
                     self.system.read_at.insert(panel, Instant::now());
                     self.system.readings.insert(panel, *reading);
                 }
-                if let Some(job) = self.system.deferred_job.take() {
-                    return self.start_system_job(job);
+                if let Some((job, review)) = self.system.deferred_job.take() {
+                    return self.start_system_job(job, review);
                 }
                 if std::mem::take(&mut self.system.reread) {
                     return self.read_system(true);
@@ -1070,11 +1070,12 @@ impl SettingsApp {
             }
         }
     }
-    fn start_system_job(&self, job: LongJob) -> Task<Parent> {
+    fn start_system_job(&self, job: LongJob, review: Option<String>) -> Task<Parent> {
         let backend = self.system.backend.clone();
-        Task::perform(async move { backend.long_job(job).await }, move |result| {
-            Parent::System(Message::JobDone(job, result))
-        })
+        Task::perform(
+            async move { backend.long_job(job, review.as_deref()).await },
+            move |result| Parent::System(Message::JobDone(job, result)),
+        )
     }
     fn apply_next_system(&mut self) -> Task<Parent> {
         if self.system.busy {

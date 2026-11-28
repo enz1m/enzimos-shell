@@ -1,6 +1,9 @@
 use super::*;
 use enzui_shell::i18n::tr;
-use enzui_shell::system_settings::{Backed, LongJob, enzimos::SystemState};
+use enzui_shell::system_settings::{
+    Backed, LongJob,
+    enzimos::{RollingUpdate, SystemState},
+};
 use enzui_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::widget::{Space, column};
@@ -57,9 +60,25 @@ impl SettingsApp {
         title: &'static str,
         idle: &'static str,
         start: &'static str,
+        rolling: Option<&RollingUpdate>,
     ) -> Element<'a, Parent> {
         let state = self.system.jobs.get(&job);
         let writes = self.system_writes();
+        let available = match rolling {
+            Some(RollingUpdate::Available {
+                count,
+                removals,
+                review_sha256,
+            }) => Some((
+                if *removals == 0 {
+                    tr!("shell-rolling-updates-available", "arg0" => *count)
+                } else {
+                    tr!("shell-rolling-update-changes", "arg0" => *count, "arg1" => *removals)
+                },
+                Parent::System(Message::StartJob(job, Some(review_sha256.clone()))),
+            )),
+            _ => None,
+        };
         let (subtitle, button): (String, Option<(&str, Parent, bool)>) = match (job, state) {
             (_, Some(JobState::Running)) => (
                 match job {
@@ -71,11 +90,31 @@ impl SettingsApp {
                 },
                 None,
             ),
-            (LongJob::InstallUpdates, Some(JobState::Done(Ok(false)))) => (
+            (LongJob::InstallUpdates, _) if rolling == Some(&RollingUpdate::Restart) => (
+                tr("shell-the-update-is-installed-as-a-new-version-restart-to-start-using-it")
+                    .into(),
+                Some((
+                    tr("shell-restart-now"),
+                    Parent::System(Message::Reboot),
+                    writes,
+                )),
+            ),
+            (LongJob::InstallUpdates, _) if rolling == Some(&RollingUpdate::ManualTrial) => (
+                tr("shell-rolling-update-manual-boot").into(),
+                Some((
+                    tr("shell-restart-now"),
+                    Parent::System(Message::Reboot),
+                    writes,
+                )),
+            ),
+            (LongJob::InstallUpdates, _) if rolling == Some(&RollingUpdate::Postponed) => {
+                (tr("shell-rolling-update-postponed").into(), None)
+            }
+            (LongJob::InstallUpdates, Some(JobState::Done(Ok(false)))) if rolling.is_none() => (
                 tr("shell-enzimos-is-up-to-date").into(),
                 Some((
                     tr("shell-check-again"),
-                    Parent::System(Message::StartJob(job)),
+                    Parent::System(Message::StartJob(job, None)),
                     writes,
                 )),
             ),
@@ -90,20 +129,39 @@ impl SettingsApp {
             ),
             (LongJob::BackupNow, Some(JobState::Done(Ok(_)))) => (
                 tr("shell-the-backup-finished").into(),
-                Some((start, Parent::System(Message::StartJob(job)), writes)),
+                Some((start, Parent::System(Message::StartJob(job, None)), writes)),
             ),
-            (_, Some(JobState::Done(Err(error)))) => (
-                error.clone(),
-                Some((
-                    tr("shell-try-again"),
-                    Parent::System(Message::StartJob(job)),
-                    writes,
-                )),
-            ),
-            (_, None) => (
-                idle.into(),
-                Some((start, Parent::System(Message::StartJob(job)), writes)),
-            ),
+            (LongJob::InstallUpdates, _) if rolling == Some(&RollingUpdate::Current) => {
+                (tr("shell-enzimos-is-up-to-date").into(), None)
+            }
+            (_, Some(JobState::Done(Err(error)))) => match available {
+                Some((summary, install)) => {
+                    (format!("{error} {summary}"), Some((start, install, writes)))
+                }
+                None if rolling.is_none() => (
+                    error.clone(),
+                    Some((
+                        tr("shell-try-again"),
+                        Parent::System(Message::StartJob(job, None)),
+                        writes,
+                    )),
+                ),
+                None => (error.clone(), None),
+            },
+            (_, None | Some(JobState::Done(Ok(false)))) => match (rolling, available) {
+                (_, Some((summary, install))) => (summary, Some((start, install, writes))),
+                (Some(RollingUpdate::Failed(message)), _) => (
+                    tr!("shell-rolling-update-check-failed", "arg0" => message.clone()),
+                    None,
+                ),
+                (Some(RollingUpdate::Waiting), _) => {
+                    (tr("shell-rolling-update-waiting-for-check").into(), None)
+                }
+                _ => (
+                    idle.into(),
+                    Some((start, Parent::System(Message::StartJob(job, None)), writes)),
+                ),
+            },
         };
         let mut row = crate::settings_app::settings_row(title).subtitle(subtitle);
         if job == LongJob::BackupNow {
@@ -124,7 +182,10 @@ impl SettingsApp {
                         .into_element(),
                 );
             }
-            None => row = row.control(self.status_badge(tr("shell-working"), BadgeTone::Accent)),
+            None if matches!(state, Some(JobState::Running)) => {
+                row = row.control(self.status_badge(tr("shell-working"), BadgeTone::Accent));
+            }
+            None => {}
         }
         if job == LongJob::InstallUpdates {
             return marked_row(row.into_element());
@@ -191,6 +252,7 @@ impl SettingsApp {
                 tr("shell-update-enzimos"),
                 tr("shell-installs-the-latest-enzimos-as-a-new-version-the-current-one-stays-available"),
                 tr("shell-install-updates"),
+                state.rolling_update.as_ref(),
             ),
         );
         let recovery = self.mark_setting(

@@ -508,6 +508,48 @@ pub struct SystemState {
     /// `None`: still running the initial installation.
     pub current_generation: Option<String>,
     pub recovery_images_ready: bool,
+    pub rolling_update: Option<RollingUpdate>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RollingUpdate {
+    Waiting,
+    Current,
+    Available {
+        count: u64,
+        removals: u64,
+        review_sha256: String,
+    },
+    Postponed,
+    Restart,
+    ManualTrial,
+    Failed(String),
+}
+impl RollingUpdate {
+    fn from_json(value: &Value) -> Option<Self> {
+        if value["source"] != "rolling" {
+            return None;
+        }
+        Some(match value["status"].as_str() {
+            Some("up-to-date") => Self::Current,
+            Some("available") => match (
+                value["count"].as_u64(),
+                value["removal_count"].as_u64(),
+                value["rolling_review_sha256"].as_str(),
+            ) {
+                (Some(count), Some(removals), Some(review_sha256)) => Self::Available {
+                    count,
+                    removals,
+                    review_sha256: review_sha256.to_owned(),
+                },
+                _ => Self::Waiting,
+            },
+            Some("postponed") => Self::Postponed,
+            Some("prepared-not-rebooted") => Self::Restart,
+            Some("prepared-manual-boot") => Self::ManualTrial,
+            Some("failed") => Self::Failed(text(&value["message"])),
+            _ => Self::Waiting,
+        })
+    }
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Generation {
@@ -579,6 +621,7 @@ impl SystemState {
                 .get("current_generation")
                 .filter(|v| !v.is_null())
                 .map(text),
+            rolling_update: RollingUpdate::from_json(&value["updates"]),
             // A flag or a count of ready images, depending on the backend release.
             recovery_images_ready: match value.get("recovery_images_ready") {
                 Some(Value::Bool(ready)) => *ready,

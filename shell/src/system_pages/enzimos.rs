@@ -69,8 +69,14 @@ impl SettingsApp {
                 count,
                 removals,
                 review_sha256,
+                migration,
             }) => Some((
-                if *removals == 0 {
+                if let Some(review) = migration {
+                    tr!("shell-rolling-migration-review",
+                        "arg0" => review.iso.clone(), "arg1" => *count, "arg2" => *removals,
+                        "arg3" => review.overwrites, "arg4" => review.retired,
+                        "arg5" => review.preserved)
+                } else if *removals == 0 {
                     tr!("shell-rolling-updates-available", "arg0" => *count)
                 } else {
                     tr!("shell-rolling-update-changes", "arg0" => *count, "arg1" => *removals)
@@ -78,6 +84,17 @@ impl SettingsApp {
                 Parent::System(Message::StartJob(job, Some(review_sha256.clone()))),
             )),
             _ => None,
+        };
+        let start = if matches!(
+            rolling,
+            Some(RollingUpdate::Available {
+                migration: Some(_),
+                ..
+            })
+        ) {
+            tr("shell-rolling-migration-start")
+        } else {
+            start
         };
         let (subtitle, button): (String, Option<(&str, Parent, bool)>) = match (job, state) {
             (_, Some(JobState::Running)) => (

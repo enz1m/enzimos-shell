@@ -511,6 +511,14 @@ pub struct SystemState {
     pub rolling_update: Option<RollingUpdate>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MigrationReview {
+    pub iso: String,
+    pub overwrites: u64,
+    pub retired: u64,
+    pub preserved: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RollingUpdate {
     Waiting,
     Current,
@@ -518,6 +526,7 @@ pub enum RollingUpdate {
         count: u64,
         removals: u64,
         review_sha256: String,
+        migration: Option<MigrationReview>,
     },
     Postponed,
     Restart,
@@ -526,9 +535,17 @@ pub enum RollingUpdate {
 }
 impl RollingUpdate {
     fn from_json(value: &Value) -> Option<Self> {
-        if value["source"] != "rolling" {
-            return None;
-        }
+        let migration = match value["source"].as_str() {
+            Some("rolling") => None,
+            Some("migration") if value["status"] == "available" => Some(MigrationReview {
+                iso: text(&value["iso"]),
+                overwrites: value["overwrite_count"].as_u64()?,
+                retired: value["retire_count"].as_u64()?,
+                preserved: value["preserve_count"].as_u64()?,
+            }),
+            Some("migration") => None,
+            _ => return None,
+        };
         Some(match value["status"].as_str() {
             Some("up-to-date") => Self::Current,
             Some("available") => match (
@@ -540,6 +557,7 @@ impl RollingUpdate {
                     count,
                     removals,
                     review_sha256: review_sha256.to_owned(),
+                    migration,
                 },
                 _ => Self::Waiting,
             },

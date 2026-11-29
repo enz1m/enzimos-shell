@@ -5744,3 +5744,4 @@ shell-disk-unlock-new-pin = PIN nuevo (4 a 16 dígitos)
 shell-disk-unlock-authorize = Autenticar y aplicar
 shell-disk-unlock-applying = Cambiando el desbloqueo del disco…
 shell-disk-unlock-passphrase-refused = La frase de contraseña no desbloqueó la ranura original del disco.
+shell-disk-unlock-search-keywords = desbloqueo disco cifrado tpm pin frase contraseña clave recuperación luks arranque seguro disk unlock

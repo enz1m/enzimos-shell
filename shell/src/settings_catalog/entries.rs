@@ -1599,6 +1599,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-disks-search-keywords"
     ),
     entry!(
+        PrivacySecurity,
+        "privacy-security/disk-unlock",
+        "shell-disk-unlock",
+        "shell-disk-unlock",
+        "shell-disk-unlock-search-keywords"
+    ),
+    entry!(
         Developer,
         "developer/tools",
         "shell-developer-tools",

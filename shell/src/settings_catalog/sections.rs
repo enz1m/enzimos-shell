@@ -338,6 +338,11 @@ pub const SECTIONS: &[Section] = &[
         route: "disks/list",
     },
     Section {
+        category: Category::PrivacySecurity,
+        label: "shell-disk-unlock",
+        route: "privacy-security/disk-unlock",
+    },
+    Section {
         category: Category::DateTime,
         label: "shell-time",
         route: "datetime/timezone",

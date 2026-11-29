@@ -13,6 +13,9 @@ use iced::{
 };
 use serde_json::Value;
 
+const MAX_FAILED_READS: u8 = 5;
+const RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::settings_app) enum Mode {
     Passphrase,
@@ -56,6 +59,7 @@ pub(super) struct DiskUnlock {
     reveal: bool,
     busy: bool,
     error: Option<String>,
+    failed_reads: u8,
 }
 impl DiskUnlock {
     pub(super) fn available(&self) -> bool {
@@ -72,6 +76,7 @@ impl DiskUnlock {
 #[derive(Clone, Debug)]
 pub(in crate::settings_app) enum Message {
     Status(Result<Value, String>),
+    Retry,
     Choose(Mode),
     Password(SecretText),
     Pin(SecretText),
@@ -120,14 +125,28 @@ impl SettingsApp {
                 state.error = Some(error);
                 return self.read_disk_unlock(true);
             }
-            Message::Status(result) | Message::Applied(result) => {
+            // A failed read is not a refused change. The first read can race
+            // the backend's activation at Settings start, and the page stays
+            // hidden until a read succeeds, so read again shortly.
+            Message::Status(Ok(status)) => {
                 state.busy = false;
-                match result {
-                    Ok(status) => {
-                        state.status = Some(status);
-                    }
-                    Err(error) => state.error = Some(error),
+                state.failed_reads = 0;
+                state.status = Some(status);
+            }
+            Message::Status(Err(_)) => {
+                state.busy = false;
+                if state.failed_reads < MAX_FAILED_READS {
+                    state.failed_reads += 1;
+                    return Task::perform(tokio::time::sleep(RETRY_DELAY), |()| {
+                        send(Message::Retry)
+                    });
                 }
+            }
+            Message::Retry => return self.read_disk_unlock(false),
+            Message::Applied(Ok(status)) => {
+                state.busy = false;
+                state.status = Some(status);
+                state.error = None;
             }
             Message::Choose(mode) if writable && !state.busy => {
                 state.chosen = Some(mode);
@@ -141,6 +160,7 @@ impl SettingsApp {
             Message::Reveal => state.reveal = !state.reveal,
             Message::Cancel => {
                 state.chosen = None;
+                state.error = None;
                 state.password = None;
                 state.pin = None;
                 state.reveal = false;
@@ -171,6 +191,10 @@ impl SettingsApp {
     }
 
     pub(super) fn disk_unlock_panel(&self) -> Element<'_, Parent> {
+        self.mark_setting("privacy-security/disk-unlock", self.disk_unlock_body())
+    }
+
+    fn disk_unlock_body(&self) -> Element<'_, Parent> {
         let state = &self.system.disk_unlock;
         let mut body = column![].spacing(16);
         if let Some(error) = &state.error {
@@ -201,9 +225,14 @@ impl SettingsApp {
         let mut choices = row![].spacing(8);
         for choice in [Mode::Passphrase, Mode::Tpm, Mode::Pin] {
             if choice != Mode::Passphrase || current != Mode::Passphrase {
+                let kind = if state.chosen == Some(choice) {
+                    ButtonKind::Accent
+                } else {
+                    ButtonKind::Secondary
+                };
                 choices = choices.push(
                     enz_button(choice.label(), send(Message::Choose(choice)))
-                        .kind(ButtonKind::Secondary)
+                        .kind(kind)
                         .into_element(),
                 );
             }

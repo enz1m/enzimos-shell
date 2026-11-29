@@ -251,3 +251,27 @@ pub fn search_groups(
     });
     groups.into_iter().map(|(_, group)| group).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disk_unlock_is_found_in_privacy_and_security() {
+        crate::i18n::canonical(|| {
+            for query in ["disk unlock", "tpm", "recovery key"] {
+                let groups = search_groups(query, |_, _| true);
+                assert!(
+                    groups
+                        .iter()
+                        .any(|group| group.category == Category::PrivacySecurity
+                            && group
+                                .controls
+                                .iter()
+                                .any(|entry| entry.route == "privacy-security/disk-unlock")),
+                    "{query}"
+                );
+            }
+        });
+    }
+}

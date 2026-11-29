@@ -8,6 +8,8 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
+pub mod download;
+
 const MAX_REPLY: u64 = 256 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -295,8 +297,11 @@ pub struct ModelOffer {
     pub size: String,
     pub description: String,
     pub speech: bool,
+    pub streaming: bool,
     pub needs_runtime: bool,
     pub added: bool,
+    pub default: bool,
+    pub removable: bool,
 }
 
 /// Decodes the model registry catalog, including speech-only catalogs.
@@ -305,9 +310,14 @@ pub fn parse_catalog(text: &str) -> Vec<ModelOffer> {
     text.lines()
         .filter_map(|line| {
             let fields: Vec<&str> = line.split('\t').collect();
-            let (id, title, size, description, state, speech) = match fields.as_slice() {
+            let (row, flags) = match fields.as_slice() {
+                [_, _, _, _, _, "text" | "speech" | "streaming", flags] => (&fields[..6], *flags),
+                _ => (fields.as_slice(), "-"),
+            };
+            let streaming = row.get(5) == Some(&"streaming");
+            let (id, title, size, description, state, speech) = match row {
                 [id, title, size, description, state]
-                | [id, title, size, description, state, "speech"] => {
+                | [id, title, size, description, state, "speech" | "streaming"] => {
                     (*id, *title, *size, *description, *state, true)
                 }
                 [id, title, size, description, state, "text"] => {
@@ -325,6 +335,9 @@ pub fn parse_catalog(text: &str) -> Vec<ModelOffer> {
                 size: clean(size)?,
                 description: clean(description)?,
                 speech,
+                streaming,
+                default: flags.split(',').any(|flag| flag == "default"),
+                removable: flags.split(',').any(|flag| flag == "removable"),
                 needs_runtime: state == "requires-runtime",
                 added: match state {
                     "added" => true,
@@ -338,6 +351,23 @@ pub fn parse_catalog(text: &str) -> Vec<ModelOffer> {
 }
 
 pub const MODELS_TOOL: &str = "/usr/bin/enzimos-inference-models";
+
+pub fn refresh_model_catalog() -> Result<(), String> {
+    let output = std::process::Command::new(MODELS_TOOL)
+        .arg("refresh-catalog")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr)
+            .trim()
+            .trim_start_matches("enzimos-inference-models: ")
+            .to_owned())
+    }
+}
 
 pub fn read_model_catalog() -> Vec<ModelOffer> {
     std::process::Command::new(MODELS_TOOL)
@@ -647,6 +677,68 @@ pub fn streaming_speech_installed() -> bool {
 
 fn streaming_speech_marker() -> Option<PathBuf> {
     disabled_path().map(|path| path.with_file_name("dictation-use-inference"))
+}
+
+pub const STREAMING_ASSETS: [&str; 2] = ["kroko-en-streaming", "silero-vad"];
+
+/// Whether both required streaming assets are available on this system.
+pub fn streaming_speech_ready() -> bool {
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .map(|data| data.join("enzimos/streaming-speech"));
+    let shipped = [
+        PathBuf::from("/var/lib/enzimos-streaming-speech"),
+        PathBuf::from("/usr/lib/enzimos-inference/streaming-speech"),
+    ];
+    STREAMING_ASSETS
+        .iter()
+        .zip([
+            &["encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt"][..],
+            &["silero_vad.onnx"][..],
+        ])
+        .all(|(id, files)| {
+            let has_files =
+                |dir: &std::path::Path| files.iter().all(|file| dir.join(file).is_file());
+            data.as_ref().is_some_and(|data| has_files(&data.join(id)))
+                || shipped.iter().any(|dir| has_files(dir))
+        })
+}
+
+/// Queues the missing Voice Typing files from the verified model catalog.
+///
+/// # Errors
+/// A required offer is unavailable or Settings cannot queue the downloads.
+pub fn download_streaming_speech() -> Result<(), String> {
+    if streaming_speech_ready() {
+        return Ok(());
+    }
+    let mut catalog = read_model_catalog();
+    if !STREAMING_ASSETS
+        .iter()
+        .all(|id| catalog.iter().any(|offer| &offer.id == id))
+    {
+        refresh_model_catalog()?;
+        catalog = read_model_catalog();
+    }
+    let ids = STREAMING_ASSETS
+        .iter()
+        .filter_map(|id| {
+            catalog
+                .iter()
+                .find(|offer| &offer.id == id && offer.streaming && !offer.needs_runtime)
+        })
+        .collect::<Vec<_>>();
+    if ids.len() != STREAMING_ASSETS.len() {
+        return Err(tr("shell-model-catalog-network").into());
+    }
+    let missing: Vec<_> = ids
+        .into_iter()
+        .filter(|offer| !offer.added)
+        .map(|offer| offer.id.clone())
+        .collect();
+    crate::welcome::queue_models_with_default(&crate::welcome::settings_program(), &missing, false)
 }
 
 /// Whether Voice Typing prefers the installed streaming speech service.

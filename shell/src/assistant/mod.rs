@@ -369,7 +369,7 @@ impl Shell {
             } else {
                 iced::Subscription::none()
             },
-            if self.assistant.running.is_some() {
+            if self.assistant.running.is_some() || self.assistant.model_picker.progress.is_some() {
                 iced::time::every(Duration::from_millis(500)).map(|_| message(Message::Tick))
             } else {
                 iced::Subscription::none()
@@ -1149,6 +1149,21 @@ impl Shell {
             }
             Message::Tick => {
                 self.assistant.now = Some(Instant::now());
+                let picker = &mut self.assistant.model_picker;
+                if let Some(id) = &picker.download
+                    && let Some(reading) = enzui_shell::local_ai::download::reading(id)
+                {
+                    if reading.pending() {
+                        picker.progress = Some(reading);
+                    } else {
+                        if let enzui_shell::local_ai::download::Phase::Failed(error) = reading.phase
+                        {
+                            self.assistant.error = Some(error);
+                        }
+                        picker.download = None;
+                        picker.progress = None;
+                    }
+                }
                 Task::none()
             }
         }

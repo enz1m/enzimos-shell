@@ -482,6 +482,19 @@ impl Shell {
                 .tooltip(tr("shell-chat-history"))
                 .into_element()
         };
+        let progress: Element<'_, ShellMessage> =
+            if let Some(progress) = &state.model_picker.progress {
+                container(
+                    enzui_widgets::progress_bar::enz_progress_bar(progress.fraction())
+                        .bar_height(4.0)
+                        .label(&progress.label())
+                        .into_element(),
+                )
+                .width(48)
+                .into()
+            } else {
+                space().width(Length::Shrink).into()
+            };
         row![
             leading,
             enz_text(title)
@@ -490,6 +503,7 @@ impl Shell {
                 .ellipsis(iced::widget::text::Ellipsis::End)
                 .into_element(),
             space().width(Length::Fill),
+            progress,
             if !state.history && state.approval_mode == ApprovalMode::FullSend {
                 enz_text(ApprovalMode::FullSend.label())
                     .size_px(SMALL)

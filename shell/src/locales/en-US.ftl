@@ -5792,3 +5792,6 @@ shell-disk-unlock-search-keywords = disk unlock encryption tpm pin passphrase re
 
 shell-rolling-migration-review = Switch this { $arg0 } installation to rolling updates. Install or update { $arg1 } packages, remove { $arg2 }, adopt { $arg3 } desktop files, retire { $arg4 } obsolete files, and retain { $arg5 } changed files. The current version stays available while you try the new one.
 shell-rolling-migration-start = Switch to rolling updates
+shell-model-catalog = Model catalog
+shell-model-catalog-network = Available models refresh on an unmetered connection.
+shell-dictation-streaming-download-description = Download about 157 MB for offline English Voice Typing.

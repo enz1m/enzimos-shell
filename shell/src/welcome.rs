@@ -163,6 +163,7 @@ pub struct ModelOffer {
     pub size: String,
     pub kind: ModelKind,
     pub added: bool,
+    pub default: bool,
 }
 
 /// Reads the catalog: id, title, size, languages, `added` or `available`,
@@ -171,7 +172,7 @@ pub struct ModelOffer {
 pub fn parse_catalog(text: &str) -> Vec<ModelOffer> {
     crate::local_ai::parse_catalog(text)
         .into_iter()
-        .filter(|offer| model_id(&offer.id) && !offer.needs_runtime)
+        .filter(|offer| model_id(&offer.id) && !offer.needs_runtime && !offer.streaming)
         .map(|offer| ModelOffer {
             id: offer.id,
             title: offer.title,
@@ -182,6 +183,7 @@ pub fn parse_catalog(text: &str) -> Vec<ModelOffer> {
                 ModelKind::Text
             },
             added: offer.added,
+            default: offer.default,
         })
         .collect()
 }
@@ -256,7 +258,28 @@ pub fn queue_command(program: &Path, ids: &[String]) -> Option<std::process::Com
 ///
 /// The list is invalid, Settings could not start, or it refused the job.
 pub fn queue_models(program: &Path, ids: &[String]) -> Result<(), String> {
+    let command = queue_command(program, ids).ok_or_else(|| "invalid model list".to_owned())?;
+    queue(command)
+}
+
+/// Queues downloads and optionally makes those models the service defaults.
+///
+/// # Errors
+/// Settings cannot accept the job.
+pub fn queue_models_with_default(
+    program: &Path,
+    ids: &[String],
+    make_default: bool,
+) -> Result<(), String> {
+    if make_default {
+        return queue_models(program, ids);
+    }
     let mut command = queue_command(program, ids).ok_or_else(|| "invalid model list".to_owned())?;
+    command.arg("--keep-default");
+    queue(command)
+}
+
+fn queue(mut command: std::process::Command) -> Result<(), String> {
     let output = command.output().map_err(|error| error.to_string())?;
     if output.status.success() {
         return Ok(());

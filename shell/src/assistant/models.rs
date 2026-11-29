@@ -1,4 +1,4 @@
-use enzui_shell::{agent_harness, i18n::tr};
+use enzui_shell::{agent_harness, i18n::tr, local_ai, welcome};
 use enzui_widgets::{
     icon::enz_icon,
     popover::enz_popover,
@@ -31,6 +31,7 @@ pub(crate) struct Provider {
     id: String,
     kind: String,
     models: Vec<String>,
+    downloads: Vec<local_ai::ModelOffer>,
 }
 
 impl Provider {
@@ -51,6 +52,8 @@ pub(crate) enum Message {
     Search(String),
     Provider(Option<String>),
     Choose(Option<Choice>),
+    Download(String),
+    Queued(Result<(), String>),
 }
 
 #[derive(Default)]
@@ -61,6 +64,8 @@ pub(super) struct State {
     provider: Option<String>,
     query: String,
     catalogue: Option<Result<Vec<Provider>, String>>,
+    pub(super) download: Option<String>,
+    pub(super) progress: Option<local_ai::download::Reading>,
 }
 
 impl State {
@@ -83,10 +88,30 @@ async fn catalogue() -> Result<Vec<Provider>, String> {
         let gateway = gateway.clone();
         async move {
             tokio::task::spawn_blocking(move || {
-                let mut models = agent_harness::models(&gateway, &id)?;
+                let (mut models, downloads) = if kind == "local" {
+                    let offers = local_ai::read_model_catalog();
+                    let models = agent_harness::models(&gateway, &id).unwrap_or_default();
+                    let downloads = offers
+                        .into_iter()
+                        .filter(|offer| {
+                            !offer.speech
+                                && !offer.added
+                                && !offer.needs_runtime
+                                && !models.contains(&offer.id)
+                        })
+                        .collect();
+                    (models, downloads)
+                } else {
+                    (agent_harness::models(&gateway, &id)?, Vec::new())
+                };
                 models.sort_unstable_by_key(|model| model.to_lowercase());
                 models.dedup();
-                Ok::<_, String>(Provider { id, kind, models })
+                Ok::<_, String>(Provider {
+                    id,
+                    kind,
+                    models,
+                    downloads,
+                })
             })
             .await
             .ok()?
@@ -153,6 +178,33 @@ impl Shell {
             Message::Provider(provider) if state.open => {
                 state.provider = provider;
                 Task::batch([reset_scroll(), iced::widget::operation::focus(SEARCH)])
+            }
+            Message::Download(id) if state.open && state.download.is_none() => {
+                state.close();
+                state.download = Some(id.clone());
+                state.progress = None;
+                self.assistant.error = None;
+                perform(async move {
+                    let result = tokio::task::spawn_blocking(move || {
+                        welcome::queue_models_with_default(
+                            &welcome::settings_program(),
+                            &[id],
+                            false,
+                        )
+                    })
+                    .await
+                    .unwrap_or_else(|_| Err(tr("shell-model-download-interrupted").into()));
+                    Assistant::Models(Message::Queued(result))
+                })
+            }
+            Message::Queued(result) => {
+                if let Err(error) = result {
+                    state.download = None;
+                    self.assistant.error = Some(error);
+                } else if let Some(id) = &state.download {
+                    state.progress = local_ai::download::reading(id);
+                }
+                Task::none()
             }
             Message::Choose(choice)
                 if state.open
@@ -283,6 +335,10 @@ impl Shell {
                                 .models
                                 .iter()
                                 .any(|model| model.to_lowercase().contains(&query))
+                            || provider.downloads.iter().any(|offer| {
+                                offer.title.to_lowercase().contains(&query)
+                                    || offer.id.contains(&query)
+                            })
                         {
                             options.push((
                                 provider.label().to_owned(),
@@ -307,6 +363,19 @@ impl Shell {
                                 })),
                                 false,
                             ));
+                        }
+                        if state.download.is_none() {
+                            for offer in provider.downloads.iter().filter(|offer| {
+                                provider_matches
+                                    || offer.title.to_lowercase().contains(&query)
+                                    || offer.id.contains(&query)
+                            }) {
+                                options.push((
+                                    format!("{} · {}", offer.title, offer.size),
+                                    Message::Download(offer.id.clone()),
+                                    false,
+                                ));
+                            }
                         }
                     }
                 }
@@ -346,11 +415,19 @@ impl Shell {
                     .size_px(13.0)
                     .ellipsis(iced::widget::text::Ellipsis::End)
                     .into_element();
+                let download = matches!(action, Message::Download(_));
+                let aria_label = if download {
+                    format!("{} {label}", tr("shell-download"))
+                } else {
+                    label.clone()
+                };
                 let content = row![
                     caption,
                     space().width(Length::Fill),
                     if group {
                         enz_icon("chevron-right").size(13.0).into_element()
+                    } else if download {
+                        enz_icon("download").size(13.0).into_element()
                     } else {
                         space().into()
                     },
@@ -359,7 +436,7 @@ impl Shell {
                 list.push(
                     enz_pressable(container(content).padding([0, 7]).into(), event(action))
                         .id(format!("assistant-model-option-{index}").into())
-                        .aria_label(label)
+                        .aria_label(aria_label)
                         .style(PressableStyle::Plain)
                         .width(Length::Fill)
                         .min_height(30.0)

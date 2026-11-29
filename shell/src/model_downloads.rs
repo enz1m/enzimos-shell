@@ -1,88 +1,13 @@
 use enzui_activity::{Job, Outcome, Progress, Publisher, Status, Unit, Visibility};
 use enzui_shell::{i18n::tr, local_ai};
-use serde::{Deserialize, Serialize};
+pub(super) use local_ai::download::{Phase, Reading, reading};
+use local_ai::download::{runtime_path, started};
+
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
 
-const UNIT: &str = "enzui-settings-model-downloads";
-const STATUS: &str = "enzui-settings-model-download";
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub(super) enum Phase {
-    Queued,
-    Downloading { done: u64, total: u64 },
-    Verifying,
-    Installed,
-    Failed(String),
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub(super) struct Reading {
-    pub model: String,
-    pub phase: Phase,
-    worker: u32,
-    start: u64,
-}
-
-impl Reading {
-    pub(super) fn pending(&self) -> bool {
-        matches!(
-            self.phase,
-            Phase::Queued | Phase::Downloading { .. } | Phase::Verifying
-        )
-    }
-
-    fn persist(&self) -> Option<()> {
-        let file = status_path(&self.model)?;
-        let mut staged = tempfile::NamedTempFile::new_in(file.parent()?).ok()?;
-        serde_json::to_writer(staged.as_file_mut(), self).ok()?;
-        staged.persist(file).ok()?;
-        Some(())
-    }
-}
-
-fn runtime_path() -> Option<PathBuf> {
-    let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
-    runtime.is_absolute().then_some(runtime)
-}
-
-fn status_path(id: &str) -> Option<PathBuf> {
-    (!id.is_empty()
-        && id.len() <= 128
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_'))
-    .then(|| runtime_path().map(|runtime| runtime.join(format!("{STATUS}-{id}.json"))))
-    .flatten()
-}
-
-fn started(pid: u32) -> Option<u64> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    stat.rsplit_once(')')?
-        .1
-        .split_whitespace()
-        .nth(19)?
-        .parse()
-        .ok()
-}
-
-pub(super) fn reading(id: &str) -> Option<Reading> {
-    let path = status_path(id)?;
-    if path.metadata().ok()?.len() > 4096 {
-        return None;
-    }
-    let mut state: Reading = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-    if state.model != id {
-        return None;
-    }
-    if state.pending() && started(state.worker) != Some(state.start) {
-        state.phase = Phase::Failed(tr("shell-model-download-interrupted").into());
-    }
-    Some(state)
-}
-
+const UNIT: &str = "enzui-settings-model-downloads.service";
 fn verify_choices(ids: &[String]) -> Result<Vec<local_ai::ModelOffer>, String> {
     if ids.is_empty() || ids.len() > 2 || ids.windows(2).any(|pair| pair[0] == pair[1]) {
         return Err(tr("shell-model-choose-download").into());
@@ -97,7 +22,10 @@ fn verify_choices(ids: &[String]) -> Result<Vec<local_ai::ModelOffer>, String> {
                 .map(|index| catalog.swap_remove(index))
         })
         .collect();
-    if choices.len() != ids.len() || (choices.len() == 2 && choices[0].speech == choices[1].speech)
+    if choices.len() != ids.len()
+        || (choices.len() == 2
+            && choices[0].speech == choices[1].speech
+            && !(choices[0].streaming && choices[1].streaming))
     {
         return Err(tr("shell-model-choose-download").into());
     }
@@ -106,6 +34,10 @@ fn verify_choices(ids: &[String]) -> Result<Vec<local_ai::ModelOffer>, String> {
 
 pub(super) fn queue(ids: &[String], make_default: bool) -> Result<(), String> {
     verify_choices(ids)?;
+    let prior: Vec<_> = ids
+        .iter()
+        .map(|id| reading(id).map(|state| (state.worker, state.start)))
+        .collect();
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let mut command = Command::new("/usr/bin/systemd-run");
     command
@@ -116,6 +48,7 @@ pub(super) fn queue(ids: &[String], make_default: bool) -> Result<(), String> {
             "--unit",
             UNIT,
             "--property=Type=exec",
+            "--property=KillMode=control-group",
             "--",
         ])
         .arg(exe)
@@ -128,12 +61,45 @@ pub(super) fn queue(ids: &[String], make_default: bool) -> Result<(), String> {
         .stdin(Stdio::null())
         .output()
         .map_err(|error| error.to_string())?;
-    if output.status.success() {
-        Ok(())
-    } else {
+    if !output.status.success() {
         let error = String::from_utf8_lossy(&output.stderr);
-        Err(error.trim().chars().take(300).collect())
+        return Err(error.trim().chars().take(300).collect());
     }
+    for _ in 0..40 {
+        if ids.iter().zip(&prior).all(|(id, prior)| {
+            reading(id).is_some_and(|state| Some((state.worker, state.start)) != *prior)
+        }) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(tr("shell-model-download-interrupted").into())
+}
+
+pub(super) fn cancel(id: &str) -> Result<(), String> {
+    let Some(mut state) = reading(id).filter(Reading::pending) else {
+        return Ok(());
+    };
+    let status = Command::new("/usr/bin/systemctl")
+        .args(["--user", "stop", UNIT])
+        .status()
+        .map_err(|error| error.to_string())?;
+    if !status.success() {
+        return Err(tr("shell-model-download-interrupted").into());
+    }
+    let _ = Command::new(local_ai::MODELS_TOOL)
+        .arg("discard-partial")
+        .stdin(Stdio::null())
+        .status();
+    if reading(id).is_some_and(|current| {
+        current.worker == state.worker
+            && current.start == state.start
+            && current.phase != Phase::Installed
+    }) {
+        state.phase = Phase::Cancelled;
+        let _ = state.persist();
+    }
+    Ok(())
 }
 
 fn report(line: &str) -> Option<Phase> {
@@ -182,7 +148,7 @@ fn fetch(
     let errors = tempfile::tempfile().map_err(|error| error.to_string())?;
     let mut command = Command::new(local_ai::MODELS_TOOL);
     command.args(["fetch", &model.id]);
-    if make_default {
+    if make_default && !model.streaming {
         command.arg("--default");
     }
     let mut child = command
@@ -223,7 +189,7 @@ fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
     let choices = verify_choices(ids)?;
     let unavailable = || tr("shell-model-download-interrupted").to_owned();
     let runtime = runtime_path().ok_or_else(unavailable)?;
-    let lock = std::fs::File::create(runtime.join(format!("{STATUS}.lock")))
+    let lock = std::fs::File::create(runtime.join("enzui-settings-model-download.lock"))
         .map_err(|error| error.to_string())?;
     lock.try_lock()
         .map_err(|_| tr("shell-model-download-active").to_owned())?;
@@ -282,11 +248,14 @@ pub(super) fn cli(args: &[OsString]) -> Option<ExitCode> {
         _ => return None,
     };
     let rest = args.get(1..)?;
-    let make_default =
-        command == "--queue-models" || rest.first().is_some_and(|arg| arg == "--default");
+    let make_default = if command == "--queue-models" {
+        !rest.iter().any(|arg| arg == "--keep-default")
+    } else {
+        rest.first().is_some_and(|arg| arg == "--default")
+    };
     let ids = rest
         .iter()
-        .filter(|arg| *arg != "--default")
+        .filter(|arg| *arg != "--default" && *arg != "--keep-default")
         .map(|arg| arg.to_str().map(str::to_owned))
         .collect::<Option<Vec<_>>>();
     Some(

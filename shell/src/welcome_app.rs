@@ -9,7 +9,7 @@ use enzui_core::semantics::{Role, Semantics};
 use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_core::wizard::Wizard;
 use enzui_shell::i18n::tr;
-use enzui_shell::local_ai::{self, Online, ProviderEdit};
+use enzui_shell::local_ai::{self, Online, ProviderEdit, download};
 use enzui_shell::settings::{BarEdge, Change, Metric, Settings, Store, TextStep};
 use enzui_shell::shell_style::ShellStyle;
 use enzui_shell::shortcut_map;
@@ -89,12 +89,14 @@ pub(crate) enum Message {
     Reverted(Result<(), String>),
     Tick(Instant),
     AiEnabled(bool),
+    DownloadTick,
     Provider(usize),
     Key(Secret),
     Reveal,
     AddProvider,
     ProviderAdded(Result<String, String>),
     CatalogRead(Vec<ModelOffer>),
+    CatalogRefreshed(Vec<ModelOffer>),
     TextModel(Option<String>),
     SpeechModel(Option<String>),
     Finished(Result<(), Failure>),
@@ -135,9 +137,12 @@ pub(crate) struct Welcome {
     adding: bool,
     added: Vec<String>,
     catalog: Option<Vec<ModelOffer>>,
+    catalog_loading: bool,
     text_model: Option<String>,
     speech_model: Option<String>,
     finishing: bool,
+    download_ids: Vec<String>,
+    download_progress: Vec<download::Reading>,
     finish_after_write: Option<bool>,
     error: Option<String>,
     record_failed: bool,
@@ -174,9 +179,12 @@ impl Welcome {
             adding: false,
             added: Vec::new(),
             catalog: None,
+            catalog_loading: false,
             text_model: None,
             speech_model: None,
             finishing: false,
+            download_ids: Vec::new(),
+            download_progress: Vec::new(),
             finish_after_write: None,
             error: None,
             record_failed: false,
@@ -230,6 +238,11 @@ impl Welcome {
                 .map(|event| Message::Theme(Box::new(event))),
             shortcut_map::key_labels_subscription().map(Message::KeyLabels),
             iced::window::close_requests().map(|_| Message::CloseRequested),
+            if self.finishing && !self.download_ids.is_empty() {
+                iced::time::every(Duration::from_millis(500)).map(|_| Message::DownloadTick)
+            } else {
+                Subscription::none()
+            },
             if self.scale.is_some() {
                 iced::time::every(Duration::from_millis(250)).map(Message::Tick)
             } else {
@@ -318,7 +331,7 @@ impl Welcome {
     }
 
     fn finish(&mut self, skip: bool) -> Task<Message> {
-        if self.finishing {
+        if self.finishing || (!skip && self.ai && self.catalog_loading) {
             return Task::none();
         }
         self.finishing = true;
@@ -333,6 +346,7 @@ impl Welcome {
         } else {
             self.selected_models()
         };
+        self.download_ids.clone_from(&queued);
         let local_enabled = self.ai;
         let session = welcome::Session::from_environment();
         let ai = if !skip && (self.ai || !self.added.is_empty()) {
@@ -352,6 +366,22 @@ impl Welcome {
                     if !queued.is_empty() {
                         welcome::queue_models(&welcome::settings_program(), &queued)
                             .map_err(Failure::Queue)?;
+                        for id in &queued {
+                            loop {
+                                let state = download::reading(id).ok_or_else(|| {
+                                    Failure::Queue(
+                                        tr("shell-model-download-interrupted").to_owned(),
+                                    )
+                                })?;
+                                if state.phase == download::Phase::Installed {
+                                    break;
+                                }
+                                if !state.pending() {
+                                    return Err(Failure::Queue(state.label()));
+                                }
+                                std::thread::sleep(Duration::from_millis(500));
+                            }
+                        }
                     }
                     let path = welcome::record_path()
                         .ok_or_else(|| Failure::Record(tr("welcome-no-home").to_owned()))?;
@@ -539,6 +569,32 @@ impl Welcome {
             }
             Message::AiEnabled(enabled) => {
                 self.ai = enabled;
+                if enabled
+                    && self
+                        .catalog
+                        .as_ref()
+                        .is_none_or(|offers| offers.iter().all(|offer| offer.added))
+                {
+                    self.catalog_loading = true;
+                    return Task::perform(
+                        blocking(
+                            || {
+                                let _ = local_ai::refresh_model_catalog();
+                                welcome::read_catalog()
+                            },
+                            Vec::new(),
+                        ),
+                        Message::CatalogRefreshed,
+                    );
+                }
+                Task::none()
+            }
+            Message::DownloadTick => {
+                self.download_progress = self
+                    .download_ids
+                    .iter()
+                    .filter_map(|id| download::reading(id))
+                    .collect();
                 Task::none()
             }
             Message::Provider(index) => {
@@ -587,12 +643,21 @@ impl Welcome {
                 }
                 Task::none()
             }
+            Message::CatalogRefreshed(offers) => {
+                self.catalog_loading = false;
+                self.update(Message::CatalogRead(offers))
+            }
             Message::CatalogRead(offers) => {
-                if offers
-                    .iter()
-                    .any(|offer| offer.id == welcome::DEFAULT_TEXT_MODEL)
-                {
-                    self.text_model = Some(welcome::DEFAULT_TEXT_MODEL.into());
+                if self.text_model.is_none() {
+                    self.text_model = offers
+                        .iter()
+                        .find(|offer| offer.kind == ModelKind::Text && offer.default)
+                        .or_else(|| {
+                            offers
+                                .iter()
+                                .find(|offer| offer.id == welcome::DEFAULT_TEXT_MODEL)
+                        })
+                        .map(|offer| offer.id.clone());
                 }
                 self.catalog = Some(offers);
                 Task::none()
@@ -608,6 +673,8 @@ impl Welcome {
             Message::Finished(Ok(())) => iced::exit(),
             Message::Finished(Err(failure)) => {
                 self.finishing = false;
+                self.download_ids.clear();
+                self.download_progress.clear();
                 match failure {
                     Failure::Ai(reason) => self.error = Some(reason),
                     Failure::Queue(reason) => {
@@ -629,7 +696,22 @@ impl Welcome {
             .layout(ShellLayout::TitlebarContent)
             .titlebar(move || {
                 enz_title_bar()
-                    .center(self.progress_indicator())
+                    .center(
+                        if let Some(state) =
+                            self.download_progress.iter().find(|state| state.pending())
+                        {
+                            container(
+                                enzui_widgets::progress_bar::enz_progress_bar(state.fraction())
+                                    .bar_height(4.0)
+                                    .label(&state.label())
+                                    .into_element(),
+                            )
+                            .width(120)
+                            .into()
+                        } else {
+                            self.progress_indicator()
+                        },
+                    )
                     .show_close(false)
                     .id("welcome-titlebar")
                     .into_element()
@@ -743,7 +825,12 @@ impl Welcome {
             enz_button(label, Message::Wizard(event))
                 .kind(ButtonKind::Accent)
                 .id("welcome-forward".into())
-                .enabled(self.live() && self.scale.is_none() && !self.adding),
+                .enabled(
+                    self.live()
+                        && self.scale.is_none()
+                        && !self.adding
+                        && !(self.wizard.is_last() && self.ai && self.catalog_loading)
+                ),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -1325,7 +1412,7 @@ impl Welcome {
             ),
         };
         let mut rows = column![].spacing(8);
-        if kind == ModelKind::Speech && local_ai::streaming_speech_installed() {
+        if kind == ModelKind::Speech && local_ai::streaming_speech_ready() {
             rows = rows.push(
                 enz_text(tr("welcome-streaming-english-included"))
                     .tone(TextTone::Muted)
@@ -1340,20 +1427,22 @@ impl Welcome {
             .filter(|offer| offer.kind == kind)
             .collect();
         if offers.is_empty() {
-            let note = if self.catalog.is_none() {
+            let note = if self.catalog.is_none() || self.catalog_loading {
                 "welcome-models-reading"
             } else {
                 "welcome-models-unavailable"
             };
-            return self.section(
-                title,
-                rows.push(
-                    enz_text(tr(note))
-                        .tone(TextTone::Muted)
-                        .wrap(true)
-                        .into_element(),
-                ),
+            rows = rows.push(
+                enz_text(tr(note))
+                    .tone(TextTone::Muted)
+                    .wrap(true)
+                    .into_element(),
             );
+            if kind == ModelKind::Text && self.catalog.is_some() && !self.catalog_loading {
+                rows = rows
+                    .push(enz_button(tr("shell-retry"), Message::AiEnabled(true)).into_element());
+            }
+            return self.section(title, rows);
         }
         let prefix = match kind {
             ModelKind::Text => "welcome-text-model",
@@ -1370,7 +1459,14 @@ impl Welcome {
             let detail = if offer.added {
                 tr!("welcome-model-installed", "size" => offer.size.clone())
             } else {
-                tr!("welcome-model-download", "size" => offer.size.clone())
+                let minutes = offer
+                    .size
+                    .split_whitespace()
+                    .next()
+                    .and_then(|size| size.parse::<u64>().ok())
+                    .map_or(1, |mb| (mb * 8).div_ceil(25 * 60));
+                tr!("welcome-model-download-time", "size" => offer.size.clone(),
+                    "minutes" => minutes.to_string())
             };
             rows = rows.push(self.card(
                 format!("{prefix}-{}", offer.id),
@@ -1379,6 +1475,17 @@ impl Welcome {
                 Self::model_caption(&offer.title, detail),
                 on_choose(Some(offer.id.clone())),
             ));
+            if let Some(progress) = self
+                .download_progress
+                .iter()
+                .find(|state| state.model == offer.id)
+            {
+                rows = rows.push(
+                    enz_text(progress.label())
+                        .tone(TextTone::Muted)
+                        .into_element(),
+                );
+            }
         }
         self.section(title, rows)
     }

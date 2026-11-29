@@ -1,6 +1,8 @@
 use super::{Message, Shell, window_settings};
 use enzui_core::live_region::Announcement;
-use enzui_shell::{compositor::ControlGeometry, i18n::tr, reveal::Attachment, settings::BarEdge};
+use enzui_shell::{
+    compositor::ControlGeometry, i18n::tr, local_ai, reveal::Attachment, settings::BarEdge,
+};
 use enzui_widgets::{
     button::enz_button,
     frame_clock::{FrameClockPhase, enz_frame_clock},
@@ -26,6 +28,7 @@ pub(super) enum Status {
     #[default]
     Idle,
     Permission,
+    DownloadSpeech,
     Listening,
     Transcribing,
     Inserted,
@@ -42,6 +45,7 @@ impl Status {
         Some(match line {
             "idle" => Self::Idle,
             "permission" => Self::Permission,
+            "download-speech" => Self::DownloadSpeech,
             "listening" => Self::Listening,
             "transcribing" => Self::Transcribing,
             "inserted" => Self::Inserted,
@@ -57,7 +61,7 @@ impl Status {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Idle | Self::Permission => "",
+            Self::Idle | Self::Permission | Self::DownloadSpeech => "",
             Self::Listening => tr("shell-dictation-listening"),
             Self::Transcribing => tr("shell-dictation-transcribing"),
             Self::Inserted => tr("shell-dictation-inserted"),
@@ -73,7 +77,7 @@ impl Status {
     fn surface(self) -> Option<Surface> {
         match self {
             Self::Idle => None,
-            Self::Permission => Some(Surface::Permission),
+            Self::Permission | Self::DownloadSpeech => Some(Surface::Permission),
             _ => Some(Surface::Indicator),
         }
     }
@@ -114,6 +118,10 @@ pub(super) enum Event {
     Hidden(window::Id),
     Permission(bool),
     PermissionSent,
+    DownloadSpeech,
+    DownloadQueued(Result<(), String>),
+    DownloadTick,
+    DismissDownload(window::Id),
 }
 
 #[derive(Default)]
@@ -126,6 +134,9 @@ pub(super) struct Dictation {
     indicator: Option<(window::Id, BarEdge, Attachment)>,
     permission: Option<window::Id>,
     permission_answer: Option<bool>,
+    download_queuing: bool,
+    download_error: Option<String>,
+    download_progress: Vec<local_ai::download::Reading>,
     wave: bool,
     level: Rc<Cell<f32>>,
     phase: FrameClockPhase,
@@ -215,6 +226,13 @@ impl Shell {
     pub(super) fn dictation_subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             Subscription::run(updates),
+            if self.dictation.status == Status::DownloadSpeech
+                && self.dictation.permission.is_some()
+            {
+                iced::time::every(Duration::from_millis(500)).map(|_| Event::DownloadTick)
+            } else {
+                Subscription::none()
+            },
             if self.dictation.indicator.is_some() && !self.dictation.revealed {
                 iced::event::listen_raw(|event, _, id| match event {
                     iced::Event::Window(window::Event::RedrawRequested(_)) => {
@@ -286,6 +304,35 @@ impl Shell {
                 self.dictation.indicator = None;
                 window::close(id)
             }
+            Event::DismissDownload(id) => window::close(id),
+            Event::DownloadSpeech if self.dictation.status == Status::DownloadSpeech => {
+                self.dictation.download_queuing = true;
+                self.dictation.download_error = None;
+                Task::perform(
+                    async {
+                        tokio::task::spawn_blocking(local_ai::download_streaming_speech)
+                            .await
+                            .unwrap_or_else(|_| Err(tr("shell-model-download-interrupted").into()))
+                    },
+                    |result| Message::Dictation(Event::DownloadQueued(result)),
+                )
+            }
+            Event::DownloadQueued(result) => {
+                self.dictation.download_queuing = false;
+                self.dictation.download_error = result.err();
+                Task::none()
+            }
+            Event::DownloadTick => {
+                self.dictation.download_progress = local_ai::STREAMING_ASSETS
+                    .iter()
+                    .filter_map(|id| local_ai::download::reading(id))
+                    .collect();
+                if !self.dictation.download_queuing && local_ai::streaming_speech_ready() {
+                    self.dictation_state(Status::Idle)
+                } else {
+                    Task::none()
+                }
+            }
             Event::Permission(allowed) if self.dictation.status == Status::Permission => {
                 let Some(id) = self.dictation.permission else {
                     return Task::none();
@@ -321,7 +368,7 @@ impl Shell {
         let close = self
             .dictation
             .permission
-            .filter(|_| status != Status::Permission)
+            .filter(|_| status.surface() != Some(Surface::Permission))
             .map_or_else(Task::none, window::close);
         let indicator = if status.surface() != Some(Surface::Indicator) && !self.dictation.revealed
         {
@@ -392,7 +439,11 @@ impl Shell {
 
     pub(super) fn dictation_view(&self, id: window::Id) -> Option<Element<'_, Message>> {
         if self.dictation.permission(id) {
-            return Some(self.dictation_permission_view());
+            return Some(if self.dictation.status == Status::DownloadSpeech {
+                self.dictation_download_view(id)
+            } else {
+                self.dictation_permission_view()
+            });
         }
         let (window, bar, attachment) = self.dictation.indicator?;
         if window != id {
@@ -480,6 +531,68 @@ impl Shell {
             .active(self.dictation.status == Status::Listening)
             .reduced_motion(false)
             .into_element()
+    }
+
+    fn dictation_download_view(&self, id: window::Id) -> Element<'_, Message> {
+        let palette = self.tokens().palette;
+        let running = self
+            .dictation
+            .download_progress
+            .iter()
+            .find(|state| state.pending());
+        let detail = running.or_else(|| {
+            self.dictation
+                .download_progress
+                .iter()
+                .find(|state| matches!(state.phase, local_ai::download::Phase::Failed(_)))
+        });
+        let message = self
+            .dictation
+            .download_error
+            .clone()
+            .or_else(|| detail.map(local_ai::download::Reading::label))
+            .unwrap_or_else(|| tr("shell-dictation-streaming-download-description").into());
+        let close = enz_button(
+            tr("shell-close"),
+            Message::Dictation(Event::DismissDownload(id)),
+        )
+        .into_element();
+        let content = column![
+            enz_text(tr("shell-dictation-streaming-english")).into_element(),
+            enz_text(message)
+                .size(TextSize::Caption)
+                .wrap(true)
+                .into_element(),
+            if let Some(progress) = running {
+                enz_progress_bar(progress.fraction())
+                    .bar_height(4.0)
+                    .label(&progress.label())
+                    .into_element()
+            } else {
+                row![
+                    close,
+                    enz_button(
+                        tr("shell-download"),
+                        Message::Dictation(Event::DownloadSpeech)
+                    )
+                    .enabled(!self.dictation.download_queuing)
+                    .id("dictation-download-speech".into())
+                    .into_element(),
+                ]
+                .spacing(8)
+                .into()
+            },
+        ]
+        .spacing(10);
+        container(content)
+            .padding(18)
+            .center(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(palette.surface.into()),
+                text_color: Some(palette.text),
+                ..Default::default()
+            })
+            .into()
     }
 
     fn dictation_permission_view(&self) -> Element<'_, Message> {

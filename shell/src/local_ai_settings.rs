@@ -74,8 +74,11 @@ pub(super) enum Message {
     StreamingSpeech(bool),
     StreamingSpeechSet(Result<(), String>),
     Fetch(String),
+    CancelDownload(String),
+    RemoveModel(String),
     Queued(Result<(), String>),
     RefreshStatus,
+    RefreshCatalog,
     Benchmark(String),
     BenchmarkFinished(u64, String, Result<local_ai::Benchmark, String>),
     CancelBenchmark,
@@ -431,6 +434,13 @@ impl SettingsApp {
                     state.writing = preferences;
                 }
             }
+            Message::RefreshCatalog => {
+                if !live || state.model_busy() {
+                    return Task::none();
+                }
+                state.busy = Some(Service::Inference);
+                return blocking(|| local_ai::refresh_model_catalog(), Message::Queued);
+            }
             Message::RefreshStatus => {
                 let task = if live && !state.reading && state.busy.is_none() {
                     state.reading = true;
@@ -633,7 +643,12 @@ impl SettingsApp {
                 }
                 state.busy = Some(Service::Inference);
                 return blocking(
-                    move || local_ai::set_streaming_speech_enabled(enabled),
+                    move || {
+                        if enabled && !local_ai::streaming_speech_ready() {
+                            local_ai::download_streaming_speech()?;
+                        }
+                        local_ai::set_streaming_speech_enabled(enabled)
+                    },
                     Message::StreamingSpeechSet,
                 );
             }
@@ -660,6 +675,25 @@ impl SettingsApp {
                     move || model_downloads::queue(&[id], false),
                     Message::Queued,
                 );
+            }
+            Message::CancelDownload(id) => {
+                if !live {
+                    return Task::none();
+                }
+                return blocking(move || model_downloads::cancel(&id), Message::Queued);
+            }
+            Message::RemoveModel(id) => {
+                if !live
+                    || state.model_busy()
+                    || !state
+                        .offers
+                        .iter()
+                        .any(|offer| offer.id == id && offer.removable)
+                {
+                    return Task::none();
+                }
+                state.busy = Some(Service::Inference);
+                return tool_task(vec!["remove".into(), id.into()], Message::ToolDone);
             }
             Message::Queued(result) => {
                 state.busy = None;
@@ -826,7 +860,11 @@ impl SettingsApp {
             ),
         );
         let context = std::iter::once(None)
-            .chain(presets(p.context.unwrap_or(8192), &[4096, 6144, 8192]).into_iter().map(Some))
+            .chain(
+                presets(p.context.unwrap_or(8192), &[4096, 6144, 8192])
+                    .into_iter()
+                    .map(Some),
+            )
             .collect::<Vec<_>>();
         rows = rows.push(choice(
             "agents/runtime-context",
@@ -1159,21 +1197,35 @@ impl SettingsApp {
             } else {
                 (tr("shell-ai-benchmark"), Message::Benchmark(model.clone()))
             };
+            let benchmark = enz_button(label, send(action))
+                .id(format!("local-ai-benchmark-{model}").into())
+                .kind(ButtonKind::Secondary)
+                .enabled(
+                    self.controls_live() && (running || (state.enabled && !state.model_busy())),
+                );
+            let mut controls = iced::widget::row![benchmark.into_element()].spacing(6);
+            if state
+                .offers
+                .iter()
+                .any(|offer| offer.id == *model && offer.removable)
+            {
+                controls = controls.push(
+                    enz_button(
+                        tr("shell-remove"),
+                        send(Message::RemoveModel(model.clone())),
+                    )
+                    .id(format!("local-ai-model-remove-{model}").into())
+                    .kind(ButtonKind::Secondary)
+                    .enabled(self.controls_live() && !state.model_busy())
+                    .into_element(),
+                );
+            }
             rows = rows.push(
                 crate::settings_app::settings_row(self.model_title(model).to_owned())
                     .subtitle(detail)
                     .subtitle_wrap(true)
                     .icon(if speech { "mic" } else { "cpu" })
-                    .control(
-                        enz_button(label, send(action))
-                            .id(format!("local-ai-benchmark-{model}").into())
-                            .kind(ButtonKind::Secondary)
-                            .enabled(
-                                self.controls_live()
-                                    && (running || (state.enabled && !state.model_busy())),
-                            )
-                            .into_element(),
-                    )
+                    .control(controls)
                     .into_element(),
             );
         }
@@ -1186,25 +1238,27 @@ impl SettingsApp {
         speech: bool,
     ) -> iced::widget::Column<'a, ParentMessage> {
         let state = &self.local_ai;
-        let live = state.enabled && !state.model_busy() && self.controls_live();
-        for offer in state
-            .offers
-            .iter()
-            .filter(|offer| offer.speech == speech && (!offer.added || state.inference().is_none()))
-        {
+        let live = !state.model_busy() && self.controls_live();
+        let registered = state.inference().map(|inference| {
+            if speech {
+                &inference.speech_models
+            } else {
+                &inference.models
+            }
+        });
+        for offer in state.offers.iter().filter(|offer| {
+            offer.speech == speech
+                && (!offer.added || registered.is_none_or(|models| !models.contains(&offer.id)))
+        }) {
             let current = state
                 .downloads
                 .iter()
                 .find(|download| download.model == offer.id);
-            let status = current.map(|download| match &download.phase {
-                model_downloads::Phase::Downloading { done, total } if *total > 0 =>
-                    tr!("shell-model-downloading-percent", "arg0" => (done.saturating_mul(100) / total).min(100).to_string()),
-                model_downloads::Phase::Downloading { .. } => tr("shell-model-downloading").to_owned(),
-                model_downloads::Phase::Queued => tr("shell-model-download-queued").to_owned(),
-                model_downloads::Phase::Verifying => tr("shell-model-verifying").to_owned(),
-                model_downloads::Phase::Installed => tr("shell-model-installed").to_owned(),
-                model_downloads::Phase::Failed(error) => error.clone(),
-            });
+            let status = current
+                .filter(|download| {
+                    offer.added || download.phase != model_downloads::Phase::Installed
+                })
+                .map(model_downloads::Reading::label);
             let mut row = crate::settings_app::settings_row(offer.title.clone())
                 .subtitle(status.unwrap_or_else(|| {
                     let availability = if offer.added {
@@ -1218,20 +1272,41 @@ impl SettingsApp {
                 }))
                 .subtitle_wrap(true)
                 .icon(if speech { "mic" } else { "cpu" });
-            if !offer.added {
-                let action = if matches!(
-                    current.map(|download| &download.phase),
-                    Some(model_downloads::Phase::Failed(_))
+            let button = if current.is_some_and(model_downloads::Reading::pending) {
+                Some((
+                    tr("shell-cancel"),
+                    Message::CancelDownload(offer.id.clone()),
+                    self.controls_live(),
+                ))
+            } else if offer.removable {
+                Some((
+                    tr("shell-remove"),
+                    Message::RemoveModel(offer.id.clone()),
+                    live,
+                ))
+            } else if !offer.added {
+                let label = if matches!(
+                    current.map(|state| &state.phase),
+                    Some(model_downloads::Phase::Failed(_) | model_downloads::Phase::Cancelled)
                 ) {
                     tr("shell-retry")
                 } else {
                     tr("shell-download")
                 };
+                Some((
+                    label,
+                    Message::Fetch(offer.id.clone()),
+                    live && !offer.needs_runtime,
+                ))
+            } else {
+                None
+            };
+            if let Some((label, action, enabled)) = button {
                 row = row.control(
-                    enz_button(action, send(Message::Fetch(offer.id.clone())))
+                    enz_button(label, send(action))
                         .id(format!("local-ai-model-fetch-{}", offer.id).into())
                         .kind(ButtonKind::Secondary)
-                        .enabled(live && !offer.needs_runtime)
+                        .enabled(enabled)
                         .into_element(),
                 );
             }
@@ -1432,6 +1507,21 @@ impl SettingsApp {
             on_device = self.benchmark_rows(on_device, &inference.models, false);
         }
         on_device = self.available_model_rows(on_device, false);
+        if !state.offers.iter().any(|offer| !offer.added) {
+            on_device = on_device.push(
+                crate::settings_app::settings_row(tr("shell-model-catalog"))
+                    .subtitle(tr("shell-model-catalog-network"))
+                    .subtitle_wrap(true)
+                    .control(
+                        enz_button(tr("shell-retry"), send(Message::RefreshCatalog))
+                            .id("local-ai-catalog-retry".into())
+                            .kind(ButtonKind::Secondary)
+                            .enabled(self.controls_live() && !state.model_busy())
+                            .into_element(),
+                    )
+                    .into_element(),
+            );
+        }
 
         let inference = state
             .inference
@@ -1497,18 +1587,32 @@ impl SettingsApp {
         }
         let mut speech = column![].spacing(2);
         if streaming_installed {
-            speech = speech.push(self.mark_setting(
-                "agents/streaming-speech",
-                crate::settings_app::settings_row(tr("shell-dictation-streaming-english"))
-                    .subtitle(tr("shell-dictation-streaming-description"))
-                    .subtitle_wrap(true)
-                    .icon("mic")
-                    .switch(state.streaming_enabled, |enabled| {
-                        send(Message::StreamingSpeech(enabled))
-                    })
-                    .enabled(state.enabled && !state.model_busy() && self.controls_live())
-                    .into_element(),
-            ));
+            let ready = state
+                .offers
+                .iter()
+                .filter(|offer| offer.streaming && offer.added)
+                .count()
+                == 2
+                || (state.offers.iter().all(|offer| !offer.streaming)
+                    && local_ai::streaming_speech_ready());
+            speech = speech.push(
+                self.mark_setting(
+                    "agents/streaming-speech",
+                    crate::settings_app::settings_row(tr("shell-dictation-streaming-english"))
+                        .subtitle(tr(if ready {
+                            "shell-dictation-streaming-description"
+                        } else {
+                            "shell-dictation-streaming-download-description"
+                        }))
+                        .subtitle_wrap(true)
+                        .icon("mic")
+                        .switch(state.streaming_enabled && ready, |enabled| {
+                            send(Message::StreamingSpeech(enabled))
+                        })
+                        .enabled(state.enabled && !state.model_busy() && self.controls_live())
+                        .into_element(),
+                ),
+            );
         }
         speech = speech.push(self.mark_setting("agents/default-speech-model", row.into_element()));
         if let Some(inference) = inference {

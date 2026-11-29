@@ -341,6 +341,67 @@ class PlatformTests(unittest.TestCase):
         config = {"runtime": str(runtime), "installed": True, "shell_bin_dir": str(self.root), "build": str(self.root)}
         return runtime, config, compositor, shell
 
+    def test_installed_startup_relocates_before_publishing_ready(self):
+        for phase in ("client", "frame"):
+            with self.subTest(phase=phase):
+                runtime = self.root / phase
+                runtime.mkdir()
+                (runtime / "enzui-shell").symlink_to("/usr/bin/cat")
+                config = {"runtime": str(runtime), "installed": True, "shell_bin_dir": str(runtime),
+                          "headless": False, "output": None, "unit": "fixture", "xdg_runtime": str(runtime),
+                          "settings": str(runtime / "settings"), "profile": str(runtime / "profile"), "build": str(runtime)}
+                compositor, ticks = self.process()
+                identity = {"pid": compositor.pid, "start": ticks}
+                children, restores = [], []
+
+                def launch(_, __, restore_displays=True):
+                    child = subprocess.Popen(["/usr/bin/cat"], stdin=subprocess.PIPE)
+                    self.addCleanup(child.wait)
+                    self.addCleanup(child.stdin.close)
+                    children.append(child)
+                    restores.append(restore_displays)
+                    platform.OWNED_SHELL = child
+                    start = platform.start_ticks(child.pid)
+                    platform.publish(runtime / "shell.pid", child.pid)
+                    platform.publish(runtime / "shell.pid.start", start)
+                    return child.pid, start
+
+                def relocate():
+                    self.assertFalse((runtime / "ready.json").exists())
+                    (runtime / "outputs-changed").touch()
+                    children[0].stdin.close()
+                    self.assertEqual(children[0].wait(timeout=2), 0)
+
+                def clients(*_):
+                    if not children:
+                        return "[]"
+                    if len(children) == 1 and phase == "client":
+                        relocate()
+                        return "[]"
+                    return json.dumps([{"pid": children[-1].pid, "class": "dev.enzui.Desktop"}])
+
+                def frame(_, __, output):
+                    if len(children) == 1:
+                        relocate()
+                        return False
+                    self.assertEqual(output, "new-output")
+                    return True
+
+                with mock.patch.multiple(
+                    platform, OWNED_SHELL=None, start_compositor=mock.DEFAULT,
+                    compositor=mock.Mock(return_value=identity), command=mock.DEFAULT,
+                    primary_output=mock.Mock(side_effect=["old-output", "new-output"]),
+                    bind_activation_environment=mock.DEFAULT, enroll_components=mock.DEFAULT,
+                    member=mock.Mock(return_value=True), control=clients, launch_shell=launch,
+                    frame_strips_ready=frame, start_ready_target=mock.DEFAULT,
+                ) as mocks:
+                    platform.prepare_desktop(config)
+                ready = json.loads(platform.read_private(runtime / "ready.json"))
+                self.assertEqual((ready["shell_pid"], ready["output"]), (children[1].pid, "new-output"))
+                self.assertEqual(restores, [True, False])
+                self.assertFalse((runtime / "outputs-changed").exists())
+                mocks["start_ready_target"].assert_called_once()
+
     def test_installed_shell_relaunch_budget_spares_output_moves_and_then_ends_the_login(self):
         runtime, config, compositor, shell = self.installed_runtime(shell_duration=.3)
         (runtime / "outputs-changed").touch()

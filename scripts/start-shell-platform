@@ -469,16 +469,48 @@ def prepare_desktop(config):
         # Enrollment may activate the broker on a first login; put the wallpaper up first.
         enroll_components(Path(config["profile"]).parent)
         command([str(ROOT / "enzui-hypr"), "app", "idle-inhibit", "--", str(binaries / "enzui-idle-inhibit")])
-    launch_shell(config, identity)
-    shell = int(read_private(runtime / "shell.pid", 32))
-    ticks = int(read_private(runtime / "shell.pid.start", 32))
+    for restore_displays in (True, False):
+        shell, ticks = launch_shell(config, identity, restore_displays=restore_displays)
+        try:
+            wait_for_desktop_frame(config, identity, binaries, output, shell, ticks)
+        except ShellStartupExit:
+            if not (config.get("installed") and restore_displays
+                    and take_output_restart(runtime, shell)
+                    and live(identity["pid"], identity["start"])):
+                raise
+            output = primary_output(config, identity)
+            publish(runtime / "output.json", {"output": output})
+        else:
+            break
+    ready = {**identity, "shell_pid": shell, "shell_start": ticks, "unit": config["unit"], "runtime": config["runtime"], "settings": config["settings"], "output": output, "xdg_runtime": config["xdg_runtime"],
+             "cgroup": next((line[3:] for line in Path(f"/proc/{identity['pid']}/cgroup").read_text().splitlines() if line.startswith("0::")), "")}
+    if config.get("remote_session"):
+        ready.update({"remote_session": config["remote_session"], "render_node": config["render_node"]})
+    publish(runtime / "ready.json", ready)
+    if config.get("installed"):
+        # Generated XDG autostart units start only after the desktop is ready.
+        start_ready_target()
+    return identity
+
+
+class ShellStartupExit(RuntimeError):
+    pass
+
+
+def wait_for_desktop_frame(config, identity, binaries, output, shell, ticks):
     # A first installed login can spend longer probing a graphics adapter.
     startup_deadline = time.monotonic() + (30 if config.get("installed") else 10)
     same_exe, clients = False, []
     while time.monotonic() < startup_deadline:
         if not live(shell, ticks) or not member(shell, config["unit"]):
-            raise RuntimeError("Shell exited during startup")
-        actual, expected = os.stat(f"/proc/{shell}/exe"), (binaries / "enzui-shell").stat()
+            raise ShellStartupExit("Shell exited during startup")
+        try:
+            actual = os.stat(f"/proc/{shell}/exe")
+        except (FileNotFoundError, ProcessLookupError):
+            if not live(shell, ticks):
+                raise ShellStartupExit("Shell exited during startup") from None
+            raise
+        expected = (binaries / "enzui-shell").stat()
         same_exe = (actual.st_dev, actual.st_ino) == (expected.st_dev, expected.st_ino)
         clients = json.loads(control(config, identity, "-j", "clients"))
         if same_exe and any(c["pid"] == shell and c["class"] == "dev.enzui.Desktop" for c in clients):
@@ -489,17 +521,9 @@ def prepare_desktop(config):
     frame_deadline = time.monotonic() + 10
     while time.monotonic() < frame_deadline:
         if not live(shell, ticks) or not member(shell, config["unit"]):
-            raise RuntimeError("Shell exited before its desktop frame was ready")
+            raise ShellStartupExit("Shell exited before its desktop frame was ready")
         if frame_strips_ready(config, identity, output):
-            ready = {**identity, "shell_pid": shell, "shell_start": ticks, "unit": config["unit"], "runtime": config["runtime"], "settings": config["settings"], "output": output, "xdg_runtime": config["xdg_runtime"],
-                     "cgroup": next((line[3:] for line in Path(f"/proc/{identity['pid']}/cgroup").read_text().splitlines() if line.startswith("0::")), "")}
-            if config.get("remote_session"):
-                ready.update({"remote_session": config["remote_session"], "render_node": config["render_node"]})
-            publish(runtime / "ready.json", ready)
-            if config.get("installed"):
-                # Generated XDG autostart units start only after the desktop is ready.
-                start_ready_target()
-            return identity
+            return
         time.sleep(.05)
     raise RuntimeError("Desktop frame is incomplete; session is not ready")
 
@@ -713,6 +737,17 @@ def record_shell_exit(runtime, child):
         print("Cannot record shell exit:", error, file=sys.stderr, flush=True)
 
 
+def take_output_restart(runtime, shell_pid):
+    child = OWNED_SHELL
+    status = child.poll() if child is not None and child.pid == shell_pid else None
+    marker = runtime / "outputs-changed"
+    try:
+        marker.unlink()
+    except FileNotFoundError:
+        return False
+    return status == 0
+
+
 def shell_restart_delay(identity):
     """Waits before a shell relaunch and reports whether the compositor is still running; a shell
     usually ends together with its compositor."""
@@ -768,16 +803,8 @@ def supervise_installed(config, identity):
             wait_for_exit([(identity["pid"], identity["start"]), (ready["shell_pid"], ready["shell_start"])])
             continue
         child = OWNED_SHELL if OWNED_SHELL is not None and OWNED_SHELL.pid == ready["shell_pid"] else None
-        status = child.poll() if child is not None else None
         now = time.monotonic()
-        # The shell leaves this marker just before exiting, so it is read only after an exit.
-        # Output-change markers request relocation without consuming the crash retry budget.
-        moved = runtime / "outputs-changed"
-        if moved.exists():
-            moved.unlink()
-            relocated = status == 0
-        else:
-            relocated = False
+        relocated = take_output_restart(runtime, ready["shell_pid"])
         if relocated:
             try:
                 publish(runtime / "output.json", {"output": primary_output(config, identity)})

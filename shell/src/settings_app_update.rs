@@ -302,6 +302,9 @@ impl SettingsApp {
                     self.users_leave();
                     self.file_chooser_leave();
                     self.startup.close();
+                    if entry.category() != Page::PrivacySecurity {
+                        self.disk_unlock_leave();
+                    }
                     self.page = entry.category();
                     self.navigation.expanded = Some(self.page);
                     self.highlighted = (!section).then_some(entry.route);
@@ -500,6 +503,9 @@ impl SettingsApp {
                 }
                 self.system.layout_query = None;
                 self.users_leave();
+                if page != Page::PrivacySecurity {
+                    self.disk_unlock_leave();
+                }
                 self.page = page;
                 self.navigation.expanded = Some(page);
                 self.filter.clear();

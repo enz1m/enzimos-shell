@@ -5730,3 +5730,17 @@ welcome-streaming-english-included = El inglés en tiempo real está incluido. E
 shell-microphone-cleanup = Limpieza del micrófono
 shell-microphone-cleanup-note = Reduce el zumbido y el ruido de fondo del micrófono predeterminado.
 shell-microphone-cleanup-search = micrófono reducción de ruido zumbido grabación
+
+shell-privacy-security = Privacidad y seguridad
+shell-disk-unlock = Desbloqueo del disco
+shell-disk-unlock-passphrase = Frase de contraseña
+shell-disk-unlock-tpm = TPM
+shell-disk-unlock-pin = TPM y PIN
+shell-disk-unlock-current = Método actual: { $arg0 }
+shell-disk-unlock-loading = Comprobando el desbloqueo del disco…
+shell-disk-unlock-unavailable = El desbloqueo con TPM no está disponible en este arranque.
+shell-disk-unlock-fallback = El desbloqueo con TPM falló y el arranque requirió la frase de contraseña. Selecciona un método TPM para volver a configurarlo.
+shell-disk-unlock-new-pin = PIN nuevo (4 a 16 dígitos)
+shell-disk-unlock-authorize = Autenticar y aplicar
+shell-disk-unlock-applying = Cambiando el desbloqueo del disco…
+shell-disk-unlock-passphrase-refused = La frase de contraseña no desbloqueó la ranura original del disco.

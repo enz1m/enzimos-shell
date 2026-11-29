@@ -5775,5 +5775,19 @@ shell-microphone-cleanup = Microphone Cleanup
 shell-microphone-cleanup-note = Reduce hum and background noise on the default microphone.
 shell-microphone-cleanup-search = microphone denoise noise suppression static hum recording
 
+shell-privacy-security = Privacy & Security
+shell-disk-unlock = Disk unlock
+shell-disk-unlock-passphrase = Passphrase
+shell-disk-unlock-tpm = TPM
+shell-disk-unlock-pin = TPM + PIN
+shell-disk-unlock-current = Current method: { $arg0 }
+shell-disk-unlock-loading = Checking disk unlock…
+shell-disk-unlock-unavailable = TPM unlock is unavailable for this boot.
+shell-disk-unlock-fallback = This boot required the passphrase after TPM unlock failed. Select a TPM method to enroll it again.
+shell-disk-unlock-new-pin = New PIN (4–16 digits)
+shell-disk-unlock-authorize = Authenticate and apply
+shell-disk-unlock-applying = Changing disk unlock…
+shell-disk-unlock-passphrase-refused = The disk passphrase did not unlock the original password slot.
+
 shell-rolling-migration-review = Switch this { $arg0 } installation to rolling updates. Install or update { $arg1 } packages, remove { $arg2 }, adopt { $arg3 } desktop files, retire { $arg4 } obsolete files, and retain { $arg5 } changed files. The current version stays available while you try the new one.
 shell-rolling-migration-start = Switch to rolling updates

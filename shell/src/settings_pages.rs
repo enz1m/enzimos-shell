@@ -959,6 +959,20 @@ impl SettingsApp {
                     .heading(enzui_core::semantics::HeadingLevel::Page)
                     .into_element(),
             );
+            if self.page != Category::PrivacySecurity && self.disk_unlock_fell_back() {
+                body = body.push(
+                    column![
+                        enz_text(tr("shell-disk-unlock-fallback")).into_element(),
+                        enz_button(
+                            tr("shell-disk-unlock"),
+                            Message::Page(Category::PrivacySecurity)
+                        )
+                        .kind(ButtonKind::Secondary)
+                        .into_element(),
+                    ]
+                    .spacing(8),
+                );
+            }
             body = match self.page {
                 Category::Appearance => body.push(self.appearance_settings()),
                 Category::Users => {

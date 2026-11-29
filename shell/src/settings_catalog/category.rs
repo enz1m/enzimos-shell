@@ -28,13 +28,14 @@ pub enum Category {
     Backups,
     Developer,
     Agents,
+    PrivacySecurity,
     Apps,
     Users,
     About,
 }
 impl Category {
     /// Sidebar order; [`Group`] splits it into captioned runs.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::Appearance,
         Self::Shell,
         Self::Windows,
@@ -55,6 +56,7 @@ impl Category {
         Self::Printers,
         Self::Thunderbolt,
         Self::Disks,
+        Self::PrivacySecurity,
         Self::Apps,
         Self::Agents,
         Self::Updates,
@@ -97,6 +99,7 @@ impl Category {
             | Self::Backups
             | Self::DateTime
             | Self::Developer
+            | Self::PrivacySecurity
             | Self::Apps
             | Self::Agents
             | Self::About => Group::System,
@@ -133,6 +136,7 @@ impl Category {
             Self::Backups => "shell-history-backups",
             Self::Agents => "shell-agents",
             Self::Users => "shell-users",
+            Self::PrivacySecurity => "shell-privacy-security",
             Self::Apps => "shell-apps",
             Self::About => "shell-about",
         }
@@ -167,6 +171,7 @@ impl Category {
             Self::Backups => tr("shell-snapshots-of-your-home-folder-and-encrypted-backups"),
             Self::Agents => tr("shell-what-ai-agents-may-do-in-your-apps-and-what-they-did"),
             Self::Users => tr("shell-profile-pictures-local-accounts-and-administrator-access"),
+            Self::PrivacySecurity => tr("shell-disk-unlock"),
             Self::Apps => tr("shell-which-apps-open-your-links-and-files"),
             Self::About => tr("shell-this-computer-s-name-system-and-hardware"),
         }
@@ -199,6 +204,7 @@ impl Category {
             Self::Backups => "history",
             Self::Agents => "bot",
             Self::Users => "users",
+            Self::PrivacySecurity => "shield",
             Self::Apps => "layout-grid",
             Self::About => "info",
         }
@@ -231,6 +237,7 @@ impl Category {
             Self::Backups => "backups",
             Self::Agents => "agents",
             Self::Users => "users",
+            Self::PrivacySecurity => "privacy-security",
             Self::Apps => "apps",
             Self::About => "about",
         }

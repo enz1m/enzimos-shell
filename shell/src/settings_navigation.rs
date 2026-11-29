@@ -78,6 +78,9 @@ impl SettingsApp {
         if section.category != Category::Phone {
             self.phone_leave();
         }
+        if section.category != Category::PrivacySecurity {
+            self.disk_unlock_leave();
+        }
         self.controls.navigation();
         self.numeric.cancel();
         self.nav.dismiss_overlay();

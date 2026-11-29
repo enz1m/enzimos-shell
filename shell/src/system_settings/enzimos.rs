@@ -48,6 +48,8 @@ impl Refusal {
 pub fn code_message(code: &str) -> &'static str {
     match code {
         "not-authorized" => tr("shell-the-change-was-not-authorized-2"),
+        "disk-passphrase-refused" => tr("shell-disk-unlock-passphrase-refused"),
+        "disk-unlock-unavailable" => tr("shell-disk-unlock-unavailable"),
         "backup-destination-busy" => tr("shell-the-backup-drive-is-busy-try-again-shortly"),
         "backup-destination-not-configured" => tr("shell-backups-need-a-drive"),
         "backup-attempt-needs-restart" => tr("shell-backup-needs-restart"),
@@ -222,6 +224,61 @@ impl Backend {
             )
             .await?;
         reply.get("result").cloned().ok_or(Refusal::Invalid)
+    }
+    /// Change disk unlock after administrator authentication.
+    pub async fn set_disk_unlock(
+        &self,
+        mode: &str,
+        password: &enzui_core::form::SecretText,
+        pin: Option<&enzui_core::form::SecretText>,
+    ) -> Result<Value, Refusal> {
+        use rustix::fs::{MemfdFlags, Mode, SealFlags, fchmod, fcntl_add_seals, memfd_create};
+        use std::{
+            io::Write,
+            os::fd::{AsFd, AsRawFd},
+        };
+
+        let fd = memfd_create(
+            "enzimos-disk-unlock",
+            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+        )
+        .map_err(|_| Refusal::Unavailable)?;
+        fchmod(&fd, Mode::RUSR | Mode::WUSR).map_err(|_| Refusal::Unavailable)?;
+        let mut file = std::fs::File::from(fd);
+        file.write_all(password.expose_secret().as_bytes())
+            .map_err(|_| Refusal::Unavailable)?;
+        if let Some(pin) = pin {
+            file.write_all(b"\0")
+                .and_then(|()| file.write_all(pin.expose_secret().as_bytes()))
+                .map_err(|_| Refusal::Unavailable)?;
+        }
+        fcntl_add_seals(
+            &file,
+            SealFlags::SEAL | SealFlags::GROW | SealFlags::SHRINK | SealFlags::WRITE,
+        )
+        .map_err(|_| Refusal::Unavailable)?;
+        let readonly = std::fs::File::open(format!("/proc/self/fd/{}", file.as_raw_fd()))
+            .map_err(|_| Refusal::Unavailable)?;
+        drop(file);
+        let body = json!({"schema":1,"mode":mode,"allow_interaction":true}).to_string();
+        let reply = self
+            .connection
+            .call_method(
+                Some(NAME),
+                PATH,
+                Some(NAME),
+                "DiskUnlock",
+                &(body, zbus::zvariant::Fd::from(readonly.as_fd())),
+            )
+            .await
+            .map_err(|error| match error {
+                zbus::Error::MethodError(name, message, _) if name.as_str() == REFUSED => {
+                    Refusal::Code(message.unwrap_or_default())
+                }
+                _ => Refusal::Uncertain,
+            })?;
+        let text: String = reply.body().deserialize().map_err(|_| Refusal::Invalid)?;
+        serde_json::from_str(&text).map_err(|_| Refusal::Invalid)
     }
     /// The operations this backend release runs.
     pub async fn operations(&self) -> Vec<String> {

@@ -7,6 +7,7 @@ pub(super) mod backups;
 mod controllers;
 mod developer;
 mod devices;
+mod disk_unlock;
 mod disks;
 mod display;
 mod enzimos;
@@ -90,6 +91,7 @@ pub(super) struct State {
     firmware: firmware::Firmware,
     thunderbolt: thunderbolt::Thunderbolt,
     disks: disks::Disks,
+    disk_unlock: disk_unlock::DiskUnlock,
     fingerprint: fingerprint::Fingerprint,
     backup_space: backup_space::BackupSpace,
     location: enzui_shell::location::Mode,
@@ -161,6 +163,7 @@ impl State {
             firmware: firmware::Firmware::default(),
             thunderbolt: thunderbolt::Thunderbolt::default(),
             disks: disks::Disks::default(),
+            disk_unlock: disk_unlock::DiskUnlock::default(),
             fingerprint: fingerprint::Fingerprint::default(),
             backup_space: backup_space::BackupSpace::default(),
             location: enzui_shell::location::load(),
@@ -194,6 +197,7 @@ pub(super) enum Message {
     Firmware(firmware::FirmwareMessage),
     Thunderbolt(thunderbolt::ThunderboltMessage),
     Disks(disks::DisksMessage),
+    DiskUnlock(disk_unlock::Message),
     Fingerprint(fingerprint::FingerprintMessage),
     BackupSpace(backup_space::SpaceMessage),
     Location(enzui_shell::location::Mode),
@@ -351,7 +355,14 @@ impl SettingsApp {
             .is_none_or(|platform| platform.offers(feature))
     }
     pub(super) fn category_available(&self, category: Category) -> bool {
-        enzui_shell::platform::shows(self.system.platform.as_ref(), category.page())
+        if category == Category::PrivacySecurity {
+            self.system.disk_unlock.available()
+        } else {
+            enzui_shell::platform::shows(self.system.platform.as_ref(), category.page())
+        }
+    }
+    pub(super) fn disk_unlock_fell_back(&self) -> bool {
+        self.system.disk_unlock.fell_back()
     }
     /// What manages the network where NetworkManager's page is hidden.
     pub(super) fn network_elsewhere(&self) -> Option<String> {
@@ -470,6 +481,9 @@ impl SettingsApp {
         if self.page == Category::Disks {
             return self.disks_read(force);
         }
+        if self.page == Category::PrivacySecurity {
+            return self.read_disk_unlock(force);
+        }
         // Device firmware shows on Updates beside the system's own updates.
         let firmware = if self.page == Category::Updates {
             self.firmware_read(force)
@@ -548,6 +562,7 @@ impl SettingsApp {
     }
     pub(super) fn system_message(&mut self, message: Message) -> Task<Parent> {
         match message {
+            Message::DiskUnlock(event) => self.disk_unlock_event(event),
             Message::Microphone(event) => self.microphone_event(event),
             Message::BatteryRisk(action) => {
                 self.menu = None;
@@ -587,7 +602,7 @@ impl SettingsApp {
                 if self.route_refused(self.page.page()) {
                     return self.update(Parent::Page(Category::Appearance));
                 }
-                Task::none()
+                self.read_disk_unlock(false)
             }
             Message::StartJob(job, review) => {
                 if self.system.jobs.get(&job) == Some(&JobState::Running) {
@@ -1324,6 +1339,7 @@ impl SettingsApp {
             Category::Printers => self.printers_page(body),
             Category::Thunderbolt => self.thunderbolt_page(body),
             Category::Disks => self.disks_page(body),
+            Category::PrivacySecurity => body.push(self.disk_unlock_panel()),
             Category::DateTime => self.datetime_page(body),
             Category::About => self.about_page(body),
             Category::Updates => self.updates_page(body),

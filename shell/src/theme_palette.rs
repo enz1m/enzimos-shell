@@ -418,10 +418,17 @@ pub fn generate(scheme: Scheme, mode: EnzThemeMode) -> Generated {
             hue,
         );
     }
-    // A field is the lifted step in dark (a field on a sidebar stays
-    // visible) and white in light, as the framework's own palettes draw it.
+    // A dark field sits one step above the elevated plane, so it stays
+    // distinct on cards as well as on sidebars, and its edge is a soft line
+    // of the same hue. Contrast keeps its strong edge. Light fields are white,
+    // as the framework's own palettes draw them.
     let field = if dark {
-        colors[3]
+        let (l, c, _) = lch(colors[3]);
+        let field = from_lch(l + 0.042, c * 1.08, hue);
+        if !contrast {
+            colors[14] = from_lch(l + 0.082, c * 1.17, hue);
+        }
+        field
     } else {
         from_lch(1.0, 0.0, hue)
     };
@@ -564,4 +571,38 @@ pub fn file_seed(path: &std::path::Path) -> Option<Color> {
         .ok()?;
     let small = image.thumbnail(96, 96).to_rgb8();
     Some(picture_seed(small.pixels().map(|p| p.0)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dark_fields_stand_apart_from_cards_with_a_soft_edge() {
+        // Every preset accent in every style, plus the default and a grey seed.
+        for style in Style::ALL {
+            let presets = PRESETS.iter().map(|&(_, hex)| Seed::Color(rgb(hex)));
+            for seed in presets.chain([Seed::Default, Seed::Color(rgb(0x80_80_80))]) {
+                let scheme = Scheme { style, seed };
+                if scheme.is_builtin() {
+                    continue;
+                }
+                let palette = generate(scheme, EnzThemeMode::Dark);
+                let (card, _, _) = lch(palette.get("surface_elevated"));
+                let (field, _, _) = lch(palette.get("field"));
+                let (edge, _, _) = lch(palette.get("field_border"));
+                assert!(field - card > 0.03, "{scheme:?}: field matches its card");
+                assert!(
+                    contrast_ratio(palette.get("text"), palette.get("field")) >= 7.0,
+                    "{scheme:?}: text on a field is hard to read"
+                );
+                if style != Style::Contrast {
+                    assert!(
+                        edge > field && edge - field < 0.06,
+                        "{scheme:?}: field edge is not soft"
+                    );
+                }
+            }
+        }
+    }
 }

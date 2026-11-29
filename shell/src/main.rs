@@ -327,6 +327,14 @@ impl Shell {
             .map_or(1440.0, f32::from);
         let (panel, open) = window::open(window_settings("dev.enzui.Desktop", bar_width, 36.0));
         let settings_store = SettingsStore::from_environment();
+        if let Some(store) = &settings_store
+            && let Err(error) = enzui_shell::theme_store::seed_first_run(
+                store,
+                &enzui_core::theme_file::ThemePaths::from_env(),
+            )
+        {
+            eprintln!("enzui-shell: first-run theme: {error}");
+        }
         let light = false;
         // The frame starts hidden: its style is not known before the settings are read.
         let (frame_appearance, appearance) =

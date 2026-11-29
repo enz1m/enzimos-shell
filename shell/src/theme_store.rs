@@ -297,6 +297,41 @@ impl Store {
     }
 }
 
+/// The scheme a new user starts with: the default blue in the Tinted style.
+pub const FIRST_RUN_SCHEME: crate::theme_palette::Scheme = crate::theme_palette::Scheme {
+    style: crate::theme_palette::Style::Tinted,
+    seed: crate::theme_palette::Seed::Default,
+};
+
+/// Give a user who has never saved Shell settings or a theme the first-run
+/// scheme. Anyone with either file keeps what they have.
+pub fn seed_first_run(
+    settings: &crate::settings::Store,
+    paths: &ThemePaths,
+) -> Result<bool, String> {
+    let fresh = |path: &std::path::Path| matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    let Some(theme) = paths.user_path() else {
+        return Ok(false);
+    };
+    if !fresh(settings.path())
+        || !fresh(&settings.path().with_file_name("appearance.json"))
+        || !fresh(&theme)
+    {
+        return Ok(false);
+    }
+    let mut store = Store::read(paths);
+    let choices = Choices {
+        scheme: FIRST_RUN_SCHEME,
+        ..store.choices()
+    };
+    store.stage(choices);
+    store.save()?;
+    settings.update(crate::settings::Change::ThemeScheme(
+        FIRST_RUN_SCHEME.to_id_string(),
+    ))?;
+    Ok(true)
+}
+
 fn unmanaged_count(document: &ThemeDocument) -> usize {
     use enzui_theme::EnzThemeMode;
     let mut managed = 0;
@@ -308,4 +343,50 @@ fn unmanaged_count(document: &ThemeDocument) -> usize {
         }
     }
     document.override_count().saturating_sub(managed)
+}
+
+#[cfg(test)]
+mod first_run_tests {
+    use super::*;
+    use enzui_theme::EnzThemeMode;
+
+    fn theme_paths(root: &std::path::Path) -> ThemePaths {
+        ThemePaths::new(
+            Some(root.to_path_buf()),
+            Vec::<PathBuf>::new(),
+            None::<PathBuf>,
+        )
+    }
+
+    #[test]
+    fn a_new_user_starts_blue_tinted_and_existing_users_keep_their_theme() {
+        let temp = tempfile::tempdir().unwrap();
+        let settings =
+            crate::settings::Store::at(temp.path().join("enzui-shell/settings.json")).unwrap();
+        let paths = theme_paths(temp.path());
+        assert!(seed_first_run(&settings, &paths).unwrap());
+        assert_eq!(
+            settings.load().unwrap().theme_scheme.as_deref(),
+            Some("tinted default")
+        );
+        let expected =
+            crate::theme_palette::generate(FIRST_RUN_SCHEME, EnzThemeMode::Dark).get("field");
+        let document = Store::read(&paths).into_document();
+        assert_eq!(
+            document.get("palette.field", EnzThemeMode::Dark),
+            Some(&enzui_core::theme_file::registry::TokenValue::Color(
+                expected
+            ))
+        );
+        // A second start, or a user who already chose, is left alone.
+        assert!(!seed_first_run(&settings, &paths).unwrap());
+
+        let kept = tempfile::tempdir().unwrap();
+        let settings =
+            crate::settings::Store::at(kept.path().join("enzui-shell/settings.json")).unwrap();
+        std::fs::create_dir_all(settings.path().parent().unwrap()).unwrap();
+        std::fs::write(settings.path(), "{}").unwrap();
+        assert!(!seed_first_run(&settings, &theme_paths(kept.path())).unwrap());
+        assert!(!theme_paths(kept.path()).user_path().unwrap().exists());
+    }
 }

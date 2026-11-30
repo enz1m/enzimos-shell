@@ -1,5 +1,7 @@
 //! First-login setup and a guide to the desktop’s keyboard shortcuts.
 
+#[path = "welcome_disk_unlock.rs"]
+mod disk_unlock;
 #[path = "settings_preview_scene.rs"]
 mod scene;
 #[path = "theme_preview.rs"]
@@ -72,6 +74,7 @@ impl std::fmt::Debug for Secret {
 pub(crate) enum Message {
     Theme(Box<ThemeEvent>),
     KeyLabels(shortcut_map::KeyLabels),
+    DiskUnlock(disk_unlock::Message),
     Wizard(WizardEvent),
     Loaded(Result<Settings, String>),
     ThemeRead(Choices),
@@ -148,6 +151,7 @@ pub(crate) struct Welcome {
     finish_after_write: Option<bool>,
     error: Option<String>,
     record_failed: bool,
+    disk_unlock: Option<disk_unlock::Setup>,
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, fallback: T) -> T {
@@ -191,6 +195,7 @@ impl Welcome {
             finish_after_write: None,
             error: None,
             record_failed: false,
+            disk_unlock: None,
         };
         let load = Task::perform(
             blocking(
@@ -211,12 +216,19 @@ impl Welcome {
             ),
             Message::ThemeRead,
         );
+        let session = welcome::Session::from_environment();
+        let disk_unlock = if session.installed && !session.remote {
+            disk_unlock::query().map(Message::DiskUnlock)
+        } else {
+            Task::none()
+        };
         (
             app,
             Task::batch([
                 boot.map(|event| Message::Theme(Box::new(event))),
                 load,
                 theme,
+                disk_unlock,
                 read_displays(),
                 Task::perform(
                     blocking(welcome::read_catalog, Vec::new()),
@@ -413,6 +425,35 @@ impl Welcome {
                 .map(|event| Message::Theme(Box::new(event))),
             Message::KeyLabels(keys) => {
                 self.key_labels = keys;
+                Task::none()
+            }
+            Message::DiskUnlock(disk_unlock::Message::Available(preparing)) => {
+                if !self.finishing
+                    && let Some(preparing) = preparing
+                {
+                    let (setup, pending) = disk_unlock::Setup::new(preparing);
+                    self.disk_unlock = Some(setup);
+                    return pending.map(Message::DiskUnlock);
+                }
+                Task::none()
+            }
+            Message::DiskUnlock(disk_unlock::Message::Dismiss) => {
+                if self.disk_unlock.as_ref().is_some_and(|setup| !setup.busy()) {
+                    self.disk_unlock = None;
+                }
+                Task::none()
+            }
+            Message::DiskUnlock(event) => {
+                self.disk_unlock.as_mut().map_or_else(Task::none, |setup| {
+                    setup.update(event).map(Message::DiskUnlock)
+                })
+            }
+            Message::CloseRequested
+                if self
+                    .disk_unlock
+                    .as_ref()
+                    .is_some_and(disk_unlock::Setup::busy) =>
+            {
                 Task::none()
             }
             Message::Wizard(WizardEvent::Finish) => self.finish(false),
@@ -715,6 +756,8 @@ impl Welcome {
                             )
                             .width(120)
                             .into()
+                        } else if self.disk_unlock.is_some() {
+                            enz_text(tr("shell-disk-unlock")).into_element()
                         } else {
                             self.progress_indicator()
                         },
@@ -757,6 +800,18 @@ impl Welcome {
 
     fn body(&self) -> Element<'_, Message> {
         let spacing = self.themes.theme().spacing;
+        if let Some(setup) = &self.disk_unlock {
+            let form = setup.view().map(Message::DiskUnlock);
+            return enz_scroll_view(
+                container(
+                    container(form).width(Length::Fill.max(enzui_theme::text_scale::ui_px(640.0))),
+                )
+                .center_x(Length::Fill)
+                .padding(spacing.space6),
+            )
+            .height(Length::Fill)
+            .into_element();
+        }
         let current = self.wizard.current();
         let page = column![
             self.heading(),

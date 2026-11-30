@@ -5812,3 +5812,13 @@ shell-chooser-copy-path = Copy Path
 shell-chooser-copy-failed = The path could not be copied
 shell-chooser-rename-failed = Couldn’t rename the item: { $error }
 shell-chooser-network = Network Locations
+
+welcome-tpm-title = Unlock this disk automatically with the TPM
+welcome-tpm-description = Enter your disk passphrase and authenticate as an administrator to finish setup. Keep your passphrase and recovery key. TPM unlock will take effect after you shut down completely and power on again.
+welcome-tpm-done = TPM unlock is set up. Shut down completely and power on again to use it.
+welcome-tpm-settings = Check Settings › Privacy & Security › Disk unlock for the current method.
+welcome-tpm-use-pin = Require a PIN at startup
+welcome-tpm-later = Set Up Later
+welcome-tpm-continue = Continue
+welcome-tpm-confirm-pin = Confirm PIN
+welcome-tpm-preparing = Waiting for the system to finish preparing recovery.

@@ -5761,3 +5761,13 @@ shell-chooser-copy-path = Copiar ruta
 shell-chooser-copy-failed = No se pudo copiar la ruta
 shell-chooser-rename-failed = No se pudo cambiar el nombre: { $error }
 shell-chooser-network = Ubicaciones de red
+
+welcome-tpm-title = Desbloquear este disco automáticamente con el TPM
+welcome-tpm-description = Introduce la frase de contraseña del disco y autentícate como administrador para terminar la configuración. Guarda la frase de contraseña y la clave de recuperación. El desbloqueo mediante TPM se activará después de apagar el equipo por completo y volver a encenderlo.
+welcome-tpm-done = El desbloqueo mediante TPM está configurado. Apaga el equipo por completo y vuelve a encenderlo para usarlo.
+welcome-tpm-settings = Consulta el método actual en Ajustes › Privacidad y seguridad › Desbloqueo del disco.
+welcome-tpm-use-pin = Solicitar un PIN al iniciar
+welcome-tpm-later = Configurar más tarde
+welcome-tpm-continue = Continuar
+welcome-tpm-confirm-pin = Confirmar PIN
+welcome-tpm-preparing = Esperando a que el sistema termine de preparar la recuperación.

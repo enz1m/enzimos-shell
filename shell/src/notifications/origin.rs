@@ -57,6 +57,18 @@ fn policy_path(path: PathBuf, links: u64) -> PathBuf {
         path
     }
 }
+fn command_label(executable: &Path, trusted: bool, claimed: &str) -> String {
+    let program = safe_label(&executable.file_name().unwrap_or_default().to_string_lossy());
+    if trusted && executable == Path::new("/usr/bin/notify-send") {
+        let name = safe_label(claimed);
+        let name = name.trim();
+        if !name.is_empty() && name != program {
+            return format!("{name} · {program}");
+        }
+    }
+    program
+}
+
 fn safe_label(value: &str) -> String {
     value
         .chars()
@@ -335,7 +347,7 @@ impl Origin {
                 None => match &installed {
                     Some((name, _, _)) => (safe_label(name), "app-window".into()),
                     None => (
-                        safe_label(&executable.file_name().unwrap_or_default().to_string_lossy()),
+                        command_label(&executable, meta.uid() == 0 && meta.mode() & 0o022 == 0, &claimed),
                         "terminal".into(),
                     ),
                 },
@@ -422,6 +434,15 @@ impl Origin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn notify_send_can_label_its_message_without_hiding_the_program() {
+        let binary = Path::new("/usr/bin/notify-send");
+        assert_eq!(command_label(binary, true, "QA"), "QA · notify-send");
+        assert_eq!(command_label(binary, true, "notify-send"), "notify-send");
+        assert_eq!(command_label(binary, false, "QA"), "notify-send");
+        assert_eq!(command_label(Path::new("/home/qa/notify-send"), true, "QA"), "notify-send");
+    }
+
     #[test]
     fn origin_behaviour() {
         // Executable identity does not use the claimed application name.

@@ -218,10 +218,10 @@ fn parse(output: &str) -> (Configuration, bool) {
                     .split(',')
                     .map(|value| text(value.trim()))
                     .collect::<Vec<_>>()
-                    .join(", ")
+                    .join(", ");
             }
             ("http", "host", _) => config.host = text(value),
-            ("http", "port", _) => config.port = value.to_owned(),
+            ("http", "port", _) => value.clone_into(&mut config.port),
             _ => {}
         }
     }

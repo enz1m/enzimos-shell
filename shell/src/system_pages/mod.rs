@@ -1084,6 +1084,9 @@ impl SettingsApp {
                     }
                     self.system.failure = None;
                 }
+                if result.is_ok() && matches!(&request, Some(Request::PrinterAdd(_))) {
+                    self.system.forms.printer_address = None;
+                }
                 if let Err(error) = result {
                     // Only a failed display change ends its own confirmation; another
                     // request failing meanwhile must leave the countdown and its revert.

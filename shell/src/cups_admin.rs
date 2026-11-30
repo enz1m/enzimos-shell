@@ -276,6 +276,21 @@ pub fn valid_uri(uri: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "/._-~%".contains(c))
 }
 
+/// Interpret a bare printer address as the standard IPP Everywhere endpoint.
+pub fn manual_uri(input: &str) -> Option<String> {
+    let address = input.trim();
+    let uri = if address.contains("://") {
+        address.to_owned()
+    } else if address.parse::<std::net::Ipv6Addr>().is_ok() {
+        format!("ipp://[{address}]/ipp/print")
+    } else if address.contains('/') {
+        return None;
+    } else {
+        format!("ipp://{address}/ipp/print")
+    };
+    valid_uri(&uri).then_some(uri)
+}
+
 /// An advertised name made safe to show and to derive a queue from.
 #[must_use]
 pub fn display_name(name: &str) -> Option<String> {
@@ -288,4 +303,32 @@ pub fn display_name(name: &str) -> Option<String> {
         .take(96)
         .collect();
     (!name.is_empty()).then_some(name)
+}
+
+#[cfg(test)]
+mod manual_uri_tests {
+    use super::manual_uri;
+
+    #[test]
+    fn accepts_addresses_and_ipp_endpoints_without_credentials() {
+        for (input, uri) in [
+            ("printer.local", "ipp://printer.local/ipp/print"),
+            ("192.0.2.25:8631", "ipp://192.0.2.25:8631/ipp/print"),
+            ("2001:db8::20", "ipp://[2001:db8::20]/ipp/print"),
+            (
+                "ipps://printer.local/printers/Office",
+                "ipps://printer.local/printers/Office",
+            ),
+        ] {
+            assert_eq!(manual_uri(input).as_deref(), Some(uri));
+        }
+        for input in [
+            "",
+            "https://printer.local",
+            "ipp://user@host/ipp/print",
+            "ipp://host/ipp?key=value",
+        ] {
+            assert_eq!(manual_uri(input), None);
+        }
+    }
 }

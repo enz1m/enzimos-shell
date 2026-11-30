@@ -22,6 +22,7 @@ pub(super) struct Forms {
     pub trust_prompt: Option<String>,
     pub printers_nearby: Option<Vec<Discovered>>,
     pub printer_search: bool,
+    pub printer_address: Option<(String, String)>,
     pub zone_query: Option<String>,
     /// The search for a world clock's time zone, while adding one.
     pub clock_query: Option<String>,
@@ -122,6 +123,9 @@ pub(crate) enum Form {
     Trust(bool),
     SearchPrinters,
     PrintersFound(Vec<Discovered>),
+    ManualPrinter(bool),
+    PrinterAddress(bool, String),
+    AddManualPrinter,
     ZoneQuery(Option<String>),
     ClockQuery(Option<String>),
     Hostname(Option<String>),
@@ -473,6 +477,36 @@ impl SettingsApp {
             Form::PrintersFound(found) => {
                 forms.printer_search = false;
                 forms.printers_nearby = Some(found);
+            }
+            Form::ManualPrinter(open) => {
+                forms.printer_address = open.then(|| (String::new(), String::new()));
+                if open {
+                    return iced::widget::operation::focus("printer-manual-name");
+                }
+            }
+            Form::PrinterAddress(address, value) => {
+                if let Some((name, uri)) = &mut forms.printer_address {
+                    if address {
+                        *uri = value.chars().take(256).collect();
+                    } else {
+                        *name = value.chars().take(64).collect();
+                    }
+                }
+            }
+            Form::AddManualPrinter => {
+                if let Some((name, address)) = &forms.printer_address
+                    && let Some(name) = enzui_shell::cups_admin::display_name(name)
+                    && let Some(uri) = enzui_shell::cups_admin::manual_uri(address)
+                {
+                    return self.system_message(Message::Request(Request::PrinterAdd(
+                        Discovered {
+                            name,
+                            uri,
+                            driver: None,
+                            unsupported: false,
+                        },
+                    )));
+                }
             }
             Form::ZoneQuery(query) => {
                 let opened = forms.zone_query.is_none() && query.is_some();

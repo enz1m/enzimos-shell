@@ -481,6 +481,54 @@ impl SettingsApp {
                 .into_element()
         ]
         .spacing(2);
+        let manual: Element<'a, Parent> = if let Some((name, address)) = &forms.printer_address {
+            let valid = enzui_shell::cups_admin::display_name(name).is_some()
+                && enzui_shell::cups_admin::manual_uri(address).is_some();
+            column![
+                enzui_widgets::text_field::enz_text_field(
+                    tr("shell-printer-manual-name"),
+                    "",
+                    name,
+                    |value| form(Form::PrinterAddress(false, value))
+                )
+                .id("printer-manual-name".into())
+                .enabled(writes)
+                .into_element(),
+                enzui_widgets::text_field::enz_text_field(
+                    tr("shell-printer-address"),
+                    "ipp://printer.local/ipp/print",
+                    address,
+                    |value| form(Form::PrinterAddress(true, value))
+                )
+                .description(tr("shell-printer-address-help"))
+                .enabled(writes)
+                .into_element(),
+                iced::widget::row![
+                    iced::widget::Space::new().width(Length::Fill),
+                    enz_button(tr("shell-cancel"), form(Form::ManualPrinter(false)))
+                        .kind(ButtonKind::Secondary)
+                        .into_element(),
+                    enz_button(tr("shell-add-a-printer"), form(Form::AddManualPrinter))
+                        .enabled(
+                            writes
+                                && valid
+                                && !self.busy_with(|r| matches!(r, Request::PrinterAdd(_)))
+                        )
+                        .into_element(),
+                ]
+                .spacing(8)
+            ]
+            .spacing(8)
+            .padding([8, 12])
+            .into()
+        } else {
+            crate::settings_app::settings_row(tr("shell-printer-manual-add"))
+                .icon("printer")
+                .action(tr("shell-printer-address"), form(Form::ManualPrinter(true)))
+                .enabled(writes)
+                .into_element()
+        };
+        rows = rows.push(self.mark_setting("printers/manual", manual));
         match &forms.printers_nearby {
             Some(found) if found.is_empty() && !forms.printer_search => {
                 rows = rows.push(self.caption_row(tr(

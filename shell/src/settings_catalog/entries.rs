@@ -1579,6 +1579,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Printers,
+        "printers/manual",
+        "shell-printer-manual-add",
+        "shell-your-printers",
+        "shell-printer-address"
+    ),
+    entry!(
+        Printers,
         "printers/jobs",
         "shell-print-jobs",
         "shell-print-jobs",

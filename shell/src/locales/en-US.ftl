@@ -5840,3 +5840,8 @@ shell-update-never-checked = No completed check yet
 shell-update-check-failed = Could not complete the update check. Check your internet connection and try again.
 
 shell-dictation-ready = Voice Typing is ready
+
+shell-printer-manual-add = Add a printer by address
+shell-printer-manual-name = Printer name
+shell-printer-address = Printer address
+shell-printer-address-help = Enter a hostname, IP address or full IPP or IPPS address.

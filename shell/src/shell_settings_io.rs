@@ -370,7 +370,7 @@ async fn publish_language(store: enzui_shell::settings::Store) {
         Ok(Ok(status)) if status.success() => {}
         result => eprintln!("Unable to publish desktop language to the session: {result:?}"),
     }
-    if let Err(error) = crate::user_accounts::set_language(settings.language).await {
+    if let Err(error) = enzui_shell::user_accounts::set_language(settings.language).await {
         eprintln!("Unable to publish desktop language to the login screen: {error}");
     }
 }

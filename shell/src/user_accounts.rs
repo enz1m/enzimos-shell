@@ -109,7 +109,8 @@ async fn user(c: &Connection, uid: u32) -> Result<Proxy<'_>, String> {
         .map_err(failure)?;
     Proxy::new(c, SERVICE, path, USER).await.map_err(failure)
 }
-pub(crate) async fn set_language(language: enzui_shell::i18n::Language) -> Result<(), String> {
+/// Persist the desktop language for the installed login screen.
+pub async fn set_language(language: enzui_shell::i18n::Language) -> Result<(), String> {
     use enzui_shell::i18n::Language;
     let locale = match language {
         Language::Automatic => "",

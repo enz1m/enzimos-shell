@@ -354,6 +354,15 @@ impl Backend {
     /// Submits a plan (the one step that asks an administrator) and follows
     /// it to its end.
     pub async fn finish(&self, planned: &Planned, patience: Duration) -> Result<Value, Refusal> {
+        self.finish_observed(planned, patience, |_| {}).await
+    }
+
+    pub(super) async fn finish_observed(
+        &self,
+        planned: &Planned,
+        patience: Duration,
+        mut on_phase: impl FnMut(super::UpdateJobPhase),
+    ) -> Result<Value, Refusal> {
         let step = |action: &str, plan: Option<&str>| {
             operation_body(
                 planned.schema,
@@ -364,11 +373,13 @@ impl Backend {
                 planned.selection.as_ref(),
             )
         };
+        on_phase(super::UpdateJobPhase::AwaitingApproval);
         let mut state = self
             .call("Operation", Some(step("submit", Some(&planned.digest))))
             .await?;
         let deadline = Instant::now() + patience;
         let mut wait = Duration::from_secs(1);
+        let mut admitted = false;
         loop {
             match state.get("state").and_then(Value::as_str) {
                 Some("completed") => {
@@ -377,9 +388,15 @@ impl Backend {
                 Some("cancelled") => return Err(Refusal::Cancelled),
                 Some("uncertain") => return Err(Refusal::Uncertain),
                 Some(
-                    "queued" | "running" | "planned" | "capturing" | "transferring" | "finishing"
+                    "queued" | "running" | "capturing" | "transferring" | "finishing"
                     | "validating",
-                ) => {}
+                ) => {
+                    if !admitted {
+                        admitted = true;
+                        on_phase(super::UpdateJobPhase::Installing);
+                    }
+                }
+                Some("planned") => {}
                 _ => return Err(Refusal::Invalid),
             }
             if Instant::now() >= deadline {
@@ -578,6 +595,38 @@ pub struct MigrationReview {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpdatePackage {
+    pub name: String,
+    pub version: String,
+}
+
+impl UpdatePackage {
+    fn from_list(value: &Value) -> Vec<Self> {
+        fn field(value: &Value) -> Option<String> {
+            value
+                .as_str()
+                .filter(|text| {
+                    !text.is_empty() && text.len() <= 160 && !text.chars().any(char::is_control)
+                })
+                .map(str::to_owned)
+        }
+
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(64)
+            .filter_map(|row| {
+                Some(Self {
+                    name: field(&row["name"])?,
+                    version: field(&row["version"])?,
+                })
+            })
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RollingUpdate {
     Waiting,
     Current,
@@ -586,6 +635,8 @@ pub enum RollingUpdate {
         removals: u64,
         review_sha256: String,
         migration: Option<MigrationReview>,
+        packages: Vec<UpdatePackage>,
+        removed_packages: Vec<UpdatePackage>,
     },
     Postponed,
     Restart,
@@ -617,6 +668,8 @@ impl RollingUpdate {
                     removals,
                     review_sha256: review_sha256.to_owned(),
                     migration,
+                    packages: UpdatePackage::from_list(&value["packages"]),
+                    removed_packages: UpdatePackage::from_list(&value["removals"]),
                 },
                 _ => Self::Waiting,
             },

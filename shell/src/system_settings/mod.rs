@@ -185,6 +185,13 @@ pub enum LongJob {
     InstallUpdates,
 }
 
+/// Progress reported by the existing update plan and submit calls.
+#[derive(Clone, Copy, Debug)]
+pub enum UpdateJobPhase {
+    AwaitingApproval,
+    Installing,
+}
+
 impl Request {
     /// Requests that start long tool runs; the UI shows them as progress.
     pub fn slow(&self) -> bool {
@@ -750,11 +757,20 @@ impl SystemSettings {
     }
     /// Runs a backup or update to its end. `Ok(false)`: there was nothing
     /// to do (already up to date).
-    pub async fn long_job(&self, job: LongJob, review: Option<&str>) -> Result<bool, String> {
+    pub async fn long_job(
+        &self,
+        job: LongJob,
+        review: Option<&str>,
+        on_update_phase: impl FnMut(UpdateJobPhase),
+    ) -> Result<bool, String> {
         if !self.writes_allowed {
             return Err(tr("shell-system-changes-are-off-in-this-preview").into());
         }
         if self.demo {
+            if job == LongJob::InstallUpdates {
+                let mut on_update_phase = on_update_phase;
+                on_update_phase(UpdateJobPhase::Installing);
+            }
             tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
             demo::long_job(job);
             return Ok(true);
@@ -769,10 +785,13 @@ impl SystemSettings {
             LongJob::InstallUpdates => (5, "update-apply"),
         };
         let started = chrono::Utc::now().timestamp();
-        let response = if let Some(review) = review {
+        let response = if job == LongJob::InstallUpdates {
             match backend.plan(schema, operation, None).await {
-                Ok(plan) if plan.reply["rolling_review_sha256"].as_str() == Some(review) => {
-                    backend.finish(&plan, hours).await
+                Ok(plan)
+                    if review.is_none()
+                        || plan.reply["rolling_review_sha256"].as_str() == review =>
+                {
+                    backend.finish_observed(&plan, hours, on_update_phase).await
                 }
                 Ok(_) => Err(enzimos::Refusal::Code("job-plan-changed".into())),
                 Err(error) => Err(error),

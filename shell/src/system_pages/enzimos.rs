@@ -70,8 +70,9 @@ impl SettingsApp {
                 removals,
                 review_sha256,
                 migration,
-            }) => Some((
-                if let Some(review) = migration {
+                ..
+            }) => {
+                let summary = if let Some(review) = migration {
                     tr!("shell-rolling-migration-review",
                         "arg0" => review.iso.clone(), "arg1" => *count, "arg2" => *removals,
                         "arg3" => review.overwrites, "arg4" => review.retired,
@@ -80,9 +81,12 @@ impl SettingsApp {
                     tr!("shell-rolling-updates-available", "arg0" => *count)
                 } else {
                     tr!("shell-rolling-update-changes", "arg0" => *count, "arg1" => *removals)
-                },
-                Parent::System(Message::StartJob(job, Some(review_sha256.clone()))),
-            )),
+                };
+                Some((
+                    format!("{summary} {}", tr("shell-update-restart-after-install")),
+                    Parent::System(Message::StartJob(job, Some(review_sha256.clone()))),
+                ))
+            }
             _ => None,
         };
         let start = if matches!(
@@ -97,6 +101,13 @@ impl SettingsApp {
             start
         };
         let (subtitle, button): (String, Option<(&str, Parent, bool)>) = match (job, state) {
+            (_, Some(JobState::Preparing)) => (tr("shell-update-preparing-review").into(), None),
+            (_, Some(JobState::AwaitingApproval)) => (
+                available
+                    .as_ref()
+                    .map_or_else(|| idle.into(), |(summary, _)| summary.clone()),
+                None,
+            ),
             (_, Some(JobState::Running)) => (
                 match job {
                     LongJob::InstallUpdates => {
@@ -199,7 +210,13 @@ impl SettingsApp {
                         .into_element(),
                 );
             }
-            None if matches!(state, Some(JobState::Running)) => {
+            None if matches!(state, Some(JobState::AwaitingApproval)) => {
+                row = row.control(self.status_badge(
+                    tr("shell-update-awaiting-administrator-approval"),
+                    BadgeTone::Accent,
+                ));
+            }
+            None if job == LongJob::BackupNow && matches!(state, Some(JobState::Running)) => {
                 row = row.control(self.status_badge(tr("shell-working"), BadgeTone::Accent));
             }
             None => {}
@@ -281,8 +298,15 @@ impl SettingsApp {
                     if checking { tr("shell-updates-checking") } else { tr("shell-update-check-now") },
                     Parent::System(Message::CheckUpdates),
                 )
-                .enabled(self.system_writes() && !checking
-                    && self.system.jobs.get(&LongJob::InstallUpdates) != Some(&JobState::Running))
+                .enabled(
+                    self.system_writes()
+                        && !checking
+                        && !self
+                            .system
+                            .jobs
+                            .get(&LongJob::InstallUpdates)
+                            .is_some_and(JobState::is_active),
+                )
                 .into_element(),
         );
         let install = self.mark_setting(
@@ -295,6 +319,58 @@ impl SettingsApp {
                 state.rolling_update.as_ref(),
             ),
         );
+        let mut updates = column![check, install].spacing(2);
+        if let Some(RollingUpdate::Available {
+            count,
+            removals,
+            packages,
+            removed_packages,
+            ..
+        }) = &state.rolling_update
+            && (!packages.is_empty() || !removed_packages.is_empty())
+        {
+            let open = self.system.show_update_packages;
+            updates = updates.push(
+                crate::settings_app::settings_row(tr("shell-update-package-details"))
+                    .icon("package")
+                    .action(
+                        tr(if open {
+                            "shell-update-hide-packages"
+                        } else {
+                            "shell-update-show-packages"
+                        }),
+                        Parent::System(Message::ShowUpdatePackages(!open)),
+                    )
+                    .into_element(),
+            );
+            if open {
+                for package in removed_packages {
+                    updates = updates.push(self.info_row(
+                        "minus",
+                        package.name.clone(),
+                        tr!("shell-update-package-removal", "arg0" => package.version.clone()),
+                    ));
+                }
+                for package in packages {
+                    updates = updates.push(self.info_row(
+                        "package",
+                        package.name.clone(),
+                        tr!("shell-update-package-target", "arg0" => package.version.clone()),
+                    ));
+                }
+                let remaining = count
+                    .saturating_sub(packages.len() as u64)
+                    .saturating_add(removals.saturating_sub(removed_packages.len() as u64));
+                if remaining > 0 {
+                    updates = updates.push(
+                        crate::settings_app::settings_row(tr!(
+                            "shell-update-package-remaining", "arg0" => remaining
+                        ))
+                        .into_element(),
+                    );
+                }
+            }
+        }
         let recovery = self.mark_setting(
             "updates/recovery",
             if state.recovery_images_ready {
@@ -312,7 +388,7 @@ impl SettingsApp {
             },
         );
         body.push(
-            self.section_card_for("updates/install", column![check, install].spacing(2))
+            self.section_card_for("updates/install", updates)
                 .title(tr("shell-enzimos-section"))
                 .into_element(),
         )

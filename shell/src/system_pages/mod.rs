@@ -25,7 +25,9 @@ mod thunderbolt;
 
 use super::{Message as Parent, SettingsApp};
 use enzui_shell::settings_catalog::Category;
-use enzui_shell::system_settings::{LongJob, Panel, Reading, Request, SystemSettings};
+use enzui_shell::system_settings::{
+    LongJob, Panel, Reading, Request, SystemSettings, UpdateJobPhase,
+};
 use enzui_widgets::{
     badge::{BadgeTone, enz_badge},
     banner::{BannerTone, enz_banner},
@@ -92,6 +94,7 @@ pub(super) struct State {
     firmware: firmware::Firmware,
     update_check: Option<Result<(), String>>,
     checking_updates: bool,
+    show_update_packages: bool,
     thunderbolt: thunderbolt::Thunderbolt,
     disks: disks::Disks,
     disk_unlock: disk_unlock::DiskUnlock,
@@ -122,8 +125,15 @@ pub(super) struct ParentalEdit {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum JobState {
+    Preparing,
+    AwaitingApproval,
     Running,
     Done(Result<bool, String>),
+}
+impl JobState {
+    fn is_active(&self) -> bool {
+        !matches!(self, Self::Done(_))
+    }
 }
 impl State {
     pub(super) fn for_environment() -> Self {
@@ -168,6 +178,7 @@ impl State {
             firmware: firmware::Firmware::default(),
             update_check: None,
             checking_updates: false,
+            show_update_packages: false,
             thunderbolt: thunderbolt::Thunderbolt::default(),
             disks: disks::Disks::default(),
             disk_unlock: disk_unlock::DiskUnlock::default(),
@@ -231,7 +242,9 @@ pub(super) enum Message {
     Pairing(Pairing),
     Platform(Box<enzui_shell::platform::Platform>),
     StartJob(LongJob, Option<String>),
+    UpdateJobPhase(UpdateJobPhase),
     JobDone(LongJob, Result<bool, String>),
+    ShowUpdatePackages(bool),
     Reboot,
     NightTime(bool, enzui_widgets::time_field::TimeFieldEvent),
     ChooseWorldClock(String),
@@ -474,11 +487,7 @@ impl SettingsApp {
         }
         if self.page == Category::Backups {
             // Like the page's own read: nothing new while a backup job runs.
-            let running = self
-                .system
-                .jobs
-                .values()
-                .any(|job| *job == JobState::Running);
+            let running = self.system.jobs.values().any(JobState::is_active);
             let space = if running {
                 Task::none()
             } else {
@@ -543,11 +552,7 @@ impl SettingsApp {
         }
         if panel == Panel::Safety
             && (self.backup_read_blocked(force)
-                || self
-                    .system
-                    .jobs
-                    .values()
-                    .any(|job| *job == JobState::Running))
+                || self.system.jobs.values().any(JobState::is_active))
         {
             return Task::none();
         }
@@ -636,14 +641,18 @@ impl SettingsApp {
                 self.read_system(true)
             }
             Message::StartJob(job, review) => {
-                if self.system.jobs.get(&job) == Some(&JobState::Running) {
+                if self.system.jobs.get(&job).is_some_and(JobState::is_active) {
                     return Task::none();
                 }
                 if self.system.deferred_job.is_some() {
                     self.error = Some(tr("shell-a-system-job-is-already-waiting-for-the-current-reading-wait-for-it-to-finis").into());
                     return Task::none();
                 }
-                self.system.jobs.insert(job, JobState::Running);
+                let state = match job {
+                    LongJob::InstallUpdates => JobState::Preparing,
+                    LongJob::BackupNow => JobState::Running,
+                };
+                self.system.jobs.insert(job, state);
                 if self.system.in_flight.is_some() {
                     self.system.deferred_job = Some((job, review));
                     Task::none()
@@ -651,9 +660,31 @@ impl SettingsApp {
                     self.start_system_job(job, review)
                 }
             }
+            Message::UpdateJobPhase(phase) => {
+                let state = match phase {
+                    UpdateJobPhase::AwaitingApproval => JobState::AwaitingApproval,
+                    UpdateJobPhase::Installing => JobState::Running,
+                };
+                self.system.jobs.insert(LongJob::InstallUpdates, state);
+                Task::none()
+            }
             Message::JobDone(job, result) => {
+                let approval_refused = result.is_err()
+                    && self.system.jobs.get(&job) == Some(&JobState::AwaitingApproval);
                 self.system.jobs.insert(job, JobState::Done(result));
-                self.read_system(true)
+                let read = self.read_system(true);
+                if approval_refused && self.page == Category::Updates {
+                    Task::batch([
+                        read,
+                        iced::widget::operation::focus("enzimos-job-InstallUpdates"),
+                    ])
+                } else {
+                    read
+                }
+            }
+            Message::ShowUpdatePackages(open) => {
+                self.system.show_update_packages = open;
+                Task::none()
             }
             Message::ChooseWorldClock(zone) => {
                 self.system.forms.clock_query = None;
@@ -1136,9 +1167,17 @@ impl SettingsApp {
     }
     fn start_system_job(&self, job: LongJob, review: Option<String>) -> Task<Parent> {
         let backend = self.system.backend.clone();
-        Task::perform(
-            async move { backend.long_job(job, review.as_deref()).await },
-            move |result| Parent::System(Message::JobDone(job, result)),
+        Task::run(
+            iced::stream::channel(4, async move |mut events| {
+                use iced::futures::SinkExt as _;
+                let result = backend
+                    .long_job(job, review.as_deref(), |phase| {
+                        let _ = events.try_send(Message::UpdateJobPhase(phase));
+                    })
+                    .await;
+                let _ = events.send(Message::JobDone(job, result)).await;
+            }),
+            Parent::System,
         )
     }
     fn apply_next_system(&mut self) -> Task<Parent> {

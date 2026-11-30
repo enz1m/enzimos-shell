@@ -15,10 +15,11 @@ impl SystemSettings {
                     tokio::join!(run.run("pactl", &volume_args), run.run("pactl", &mute_args),);
                 parse::pulse_level(&volume.ok()?, &mute.ok()?)
             };
-            let (output, input, devices) = tokio::join!(
+            let (output, input, devices, playback) = tokio::join!(
                 level("sink", "@DEFAULT_SINK@"),
                 level("source", "@DEFAULT_SOURCE@"),
                 run.audio_devices(),
+                self.playback_streams(),
             );
             return Sound {
                 error: output
@@ -28,13 +29,15 @@ impl SystemSettings {
                 input,
                 devices: devices.ok(),
                 microphone_cleanup: None,
+                playback,
             };
         }
-        let (output, input, devices, microphone_cleanup) = tokio::join!(
+        let (output, input, devices, microphone_cleanup, playback) = tokio::join!(
             run.run("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]),
             run.run("wpctl", &["get-volume", "@DEFAULT_AUDIO_SOURCE@"]),
             run.audio_devices(),
             self.microphone_cleanup(),
+            self.playback_streams(),
         );
         let error = match (&output, run.tool("wpctl")) {
             (_, None) => Some(tr("shell-pipewire-s-wpctl-is-not-installed").into()),
@@ -46,9 +49,19 @@ impl SystemSettings {
             input: input.ok().and_then(|t| parse::level(&t)),
             devices: devices.ok(),
             microphone_cleanup,
+            playback,
             error,
         }
     }
+    pub(super) async fn playback_streams(&self) -> Option<Vec<PlaybackStream>> {
+        let data = self
+            .controls
+            .run("pactl", &["--format=json", "list", "sink-inputs"])
+            .await
+            .ok()?;
+        parse::playback_streams(&data)
+    }
+
     async fn microphone_cleanup(&self) -> Option<bool> {
         if !std::path::Path::new("/usr/lib/ladspa/librnnoise_ladspa.so").is_file() {
             return None;

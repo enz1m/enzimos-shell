@@ -1250,6 +1250,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Sound,
+        "sound/playback",
+        "shell-app-volume",
+        "shell-sound",
+        "shell-app-volume"
+    ),
+    entry!(
+        Sound,
         "sound/output",
         "shell-output-device",
         "shell-output",

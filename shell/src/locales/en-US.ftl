@@ -5847,3 +5847,7 @@ shell-printer-address = Printer address
 shell-printer-address-help = Enter a hostname, IP address or full IPP or IPPS address.
 shell-pdf-documents = PDF documents
 shell-default-pdf-description = Opens PDF files
+
+shell-app-volume = App volume
+shell-no-apps-playing-audio = No apps are playing audio.
+shell-playback-stream-ended = That app’s audio stream has ended.

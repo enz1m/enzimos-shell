@@ -186,23 +186,64 @@ impl SettingsApp {
                 |on| Self::request(Request::MicrophoneCleanup(on)),
             ));
         }
-        body.push(
-            self.section_card_for("sound/output", output)
-                .title(tr("shell-output"))
-                .description(tr("shell-where-sound-plays-and-how-loud-it-is"))
-                .into_element(),
-        )
-        .push(
-            Sensor::new(
-                self.section_card_for("sound/input", input)
-                    .title(tr("shell-input"))
-                    .description(tr("shell-the-microphone-applications-record-from"))
+        let playback = sound.playback.as_ref().map(|streams| {
+            let mut rows = column![].spacing(2);
+            if streams.is_empty() {
+                rows = rows.push(self.caption_row(tr("shell-no-apps-playing-audio")));
+            }
+            for stream in streams {
+                let (index, client) = (stream.index, stream.client);
+                let volume =
+                    enz_slider(0.0..=100.0, f32::from(stream.level.percent), move |value| {
+                        Self::request(Request::PlaybackVolume {
+                            index,
+                            client,
+                            percent: value.round() as u8,
+                        })
+                    })
+                    .step(1.0)
+                    .aria_label(&stream.name)
+                    .id(format!("playback-volume-{index}-{client}").into())
+                    .enabled(self.controls_live())
+                    .into_element();
+                rows = rows.push(
+                    crate::settings_app::settings_row(stream.name.clone())
+                        .icon(if stream.level.muted {
+                            "volume-x"
+                        } else {
+                            "volume-2"
+                        })
+                        .control(container(volume).width(240))
+                        .into_element(),
+                );
+            }
+            self.section_card_for("sound/playback", self.mark_setting("sound/playback", rows))
+                .title(tr("shell-app-volume"))
+                .into_element()
+        });
+        let body = body
+            .push(
+                self.section_card_for("sound/output", output)
+                    .title(tr("shell-output"))
+                    .description(tr("shell-where-sound-plays-and-how-loud-it-is"))
                     .into_element(),
             )
-            .on_show(|_| Parent::System(Message::Microphone(MicrophoneEvent::Visible(true))))
-            .on_hide(Parent::System(Message::Microphone(
-                MicrophoneEvent::Visible(false),
-            ))),
-        )
+            .push(
+                Sensor::new(
+                    self.section_card_for("sound/input", input)
+                        .title(tr("shell-input"))
+                        .description(tr("shell-the-microphone-applications-record-from"))
+                        .into_element(),
+                )
+                .on_show(|_| Parent::System(Message::Microphone(MicrophoneEvent::Visible(true))))
+                .on_hide(Parent::System(Message::Microphone(
+                    MicrophoneEvent::Visible(false),
+                ))),
+            );
+        if let Some(playback) = playback {
+            body.push(playback)
+        } else {
+            body
+        }
     }
 }

@@ -58,12 +58,21 @@ pub struct Level {
     pub percent: u8,
     pub muted: bool,
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaybackStream {
+    pub index: u32,
+    pub client: u32,
+    pub name: String,
+    pub level: Level,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sound {
     pub output: Option<Level>,
     pub input: Option<Level>,
     pub devices: Option<Devices>,
     pub microphone_cleanup: Option<bool>,
+    pub playback: Option<Vec<PlaybackStream>>,
     pub error: Option<String>,
 }
 

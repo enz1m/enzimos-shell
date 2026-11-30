@@ -42,6 +42,42 @@ pub(super) fn level(text: &str) -> Option<Level> {
 }
 
 /// A level from `pactl get-sink-volume` and `pactl get-sink-mute`.
+pub(super) fn playback_streams(json: &str) -> Option<Vec<PlaybackStream>> {
+    let list: Vec<serde_json::Value> = serde_json::from_str(json).ok()?;
+    Some(
+        list.into_iter()
+            .filter_map(|entry| {
+                let index = u32::try_from(entry["index"].as_u64()?).ok()?;
+                let client = u32::try_from(entry["client"].as_u64()?).ok()?;
+                let name = entry["properties"]["application.name"]
+                    .as_str()
+                    .or_else(|| entry["properties"]["media.name"].as_str())?
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(80)
+                    .collect::<String>();
+                if name.trim().is_empty() {
+                    return None;
+                }
+                let volume = entry["volume"]
+                    .as_object()?
+                    .values()
+                    .filter_map(|channel| channel["value"].as_u64())
+                    .max()?;
+                let percent = ((volume.min(65536) * 100 + 32768) / 65536) as u8;
+                let muted = entry["mute"].as_bool()?;
+                Some(PlaybackStream {
+                    index,
+                    client,
+                    name,
+                    level: Level { percent, muted },
+                })
+            })
+            .take(64)
+            .collect(),
+    )
+}
+
 pub(super) fn pulse_level(volume: &str, mute: &str) -> Option<Level> {
     let (percent, muted) = crate::audio_devices::pulse_level(volume, mute)?;
     Some(Level { percent, muted })
@@ -762,4 +798,28 @@ pub(super) fn valid_zone(zone: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"/_+-".contains(&b))
         && !zone.contains("..")
+}
+
+#[cfg(test)]
+mod playback_tests {
+    use super::playback_streams;
+
+    #[test]
+    fn preserves_the_application_and_uses_the_loudest_channel() {
+        let rows = playback_streams(
+            r#"[
+            {"index":3,"client":12,"mute":true,"properties":{"application.name":"Player"},
+             "volume":{"left":{"value":16384},"right":{"value":32768}}},
+            {"index":4,"client":null,"mute":false,"properties":{"application.name":"Internal"},
+             "volume":{"mono":{"value":65536}}}
+        ]"#,
+        )
+        .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            (rows[0].index, rows[0].client, rows[0].name.as_str()),
+            (3, 12, "Player")
+        );
+        assert_eq!((rows[0].level.percent, rows[0].level.muted), (50, true));
+    }
 }

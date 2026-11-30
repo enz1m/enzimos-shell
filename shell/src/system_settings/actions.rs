@@ -123,6 +123,32 @@ impl SystemSettings {
                 };
                 run.run("pactl", &[verb, target, &value]).await.map(drop)
             }
+            Request::PlaybackVolume {
+                index,
+                client,
+                percent,
+            } => {
+                if *percent > 100 {
+                    return Err(tr("shell-volume-is-outside-its-allowed-range").into());
+                }
+                if !self.playback_streams().await.is_some_and(|streams| {
+                    streams
+                        .iter()
+                        .any(|stream| stream.index == *index && stream.client == *client)
+                }) {
+                    return Err(tr("shell-playback-stream-ended").into());
+                }
+                run.run(
+                    "pactl",
+                    &[
+                        "set-sink-input-volume",
+                        &index.to_string(),
+                        &format!("{percent}%"),
+                    ],
+                )
+                .await
+                .map(drop)
+            }
             Request::OutputVolume(v) => run.apply(&Action::Volume(*v)).await,
             Request::OutputMute(m) => run.apply(&Action::Mute(*m)).await,
             Request::InputVolume(v) if *v <= 100 => run

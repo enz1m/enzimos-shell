@@ -194,6 +194,7 @@ fn initial() -> State {
             }],
         },
         sound: Sound {
+            playback: Some(Vec::new()),
             microphone_cleanup: Some(false),
             output: Some(Level {
                 percent: 64,

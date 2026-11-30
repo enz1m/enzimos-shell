@@ -62,6 +62,11 @@ const MICROPHONE_CLEANUP_UNIT: &str = "enzui-microphone-cleanup.service";
 pub enum Request {
     Display(Vec<display::Change>),
     OutputVolume(u8),
+    PlaybackVolume {
+        index: u32,
+        client: u32,
+        percent: u8,
+    },
     OutputMute(bool),
     InputVolume(u8),
     InputMute(bool),
@@ -195,6 +200,7 @@ impl Request {
             self,
             Self::Display(_)
                 | Self::OutputVolume(_)
+                | Self::PlaybackVolume { .. }
                 | Self::OutputMute(_)
                 | Self::InputVolume(_)
                 | Self::InputMute(_)
@@ -211,6 +217,18 @@ impl Request {
     pub fn same_slot(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::AudioDevice(a), Self::AudioDevice(b)) => a.kind == b.kind,
+            (
+                Self::PlaybackVolume {
+                    index: a,
+                    client: ac,
+                    ..
+                },
+                Self::PlaybackVolume {
+                    index: b,
+                    client: bc,
+                    ..
+                },
+            ) => a == b && ac == bc,
             (Self::DefaultApp { kind: a, .. }, Self::DefaultApp { kind: b, .. }) => a == b,
             (Self::StartupApp { id: a, .. }, Self::StartupApp { id: b, .. }) => a == b,
             (Self::GameModeOption(a, _), Self::GameModeOption(b, _)) => a == b,
@@ -331,6 +349,23 @@ impl Reading {
             }
             (Self::Sound(s), Request::OutputVolume(v)) => {
                 s.output.get_or_insert_default().percent = *v;
+            }
+            (
+                Self::Sound(s),
+                Request::PlaybackVolume {
+                    index,
+                    client,
+                    percent,
+                },
+            ) => {
+                if let Some(stream) = s
+                    .playback
+                    .iter_mut()
+                    .flatten()
+                    .find(|stream| stream.index == *index && stream.client == *client)
+                {
+                    stream.level.percent = *percent;
+                }
             }
             (Self::Sound(s), Request::OutputMute(m)) => s.output.get_or_insert_default().muted = *m,
             (Self::Sound(s), Request::InputVolume(v)) => {

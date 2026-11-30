@@ -5796,3 +5796,7 @@ shell-printer-address = Dirección de la impresora
 shell-printer-address-help = Introduce un nombre de host, una dirección IP o una dirección IPP o IPPS completa.
 shell-pdf-documents = Documentos PDF
 shell-default-pdf-description = Abre archivos PDF
+
+shell-app-volume = Volumen de aplicaciones
+shell-no-apps-playing-audio = Ninguna aplicación está reproduciendo audio.
+shell-playback-stream-ended = El audio de esa aplicación ha terminado.

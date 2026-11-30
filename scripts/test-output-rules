@@ -4,7 +4,10 @@ local monitor = {name="eDP-1",enabled=true,width=2256,height=1504,refresh_rate=6
 local remote = {name="ENZREMOTE-1",enabled=true,width=800,height=600,refresh_rate=60,x=0,y=0,scale=1,transform=0}
 local layout_changed, timers, rules, events = nil, {}, {}, {}
 hl = {dsp={}}
-function hl.get_monitors() return {monitor,remote} end
+function hl.get_monitors(options)
+    if options and options.all or monitor.enabled then return {monitor,remote} end
+    return {remote}
+end
 function hl.monitor(rule) table.insert(rules,rule) end
 function hl.on(name,callback) assert(name=="monitor.layout_changed");layout_changed=callback;return {} end
 function hl.timer(callback,options) assert(options.timeout==400);table.insert(timers,callback) end
@@ -30,6 +33,16 @@ layout_changed();layout_changed()
 assert(#timers==1 and not enzui_outputs_settled())
 table.remove(timers)()
 assert(enzui_outputs_settled() and #events==2)
+-- Pin a still-connected disabled head even after it leaves the active list.
+monitor.enabled=false
+layout_changed()
+assert(not enzui_outputs_settled())
+table.remove(timers)()
+assert(enzui_outputs_settled() and rules[#rules].disabled and #events==3)
+monitor.enabled=true
+layout_changed()
+table.remove(timers)()
+assert(enzui_outputs_settled() and rules[#rules].disabled==false and #events==4)
 -- Remote-session outputs are left to their session.
 remote.scale=2
 assert(enzui_outputs_settled())

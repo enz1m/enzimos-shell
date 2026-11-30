@@ -13,7 +13,9 @@ end
 function enzui_pin_outputs()
     enzui_pinned_outputs=enzui_pinned_outputs or {}
     local changed=false
-    for _,m in ipairs(hl.get_monitors()) do
+    -- Disabled heads remain connected and need a rule after the output
+    -- management client releases its temporary override.
+    for _,m in ipairs(hl.get_monitors({all=true})) do
         if pinned_output(m) then
             local mode=string.format("%dx%d@%.6f",m.width,m.height,m.refresh_rate or 0)
             local position=string.format("%.0fx%.0f",m.x,m.y)
@@ -60,7 +62,7 @@ function enzui_outputs_settled()
     if enzui_output_pin_pending then return false end
     if not enzui_output_pin_binding then return true end
     local pinned=enzui_pinned_outputs or {}
-    for _,m in ipairs(hl.get_monitors()) do
+    for _,m in ipairs(hl.get_monitors({all=true})) do
         if pinned_output(m) and pinned[m.name]~=output_key(m) then return false end
     end
     return true

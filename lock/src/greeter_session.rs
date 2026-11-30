@@ -1,4 +1,5 @@
 use super::*;
+use enzui_shell::i18n;
 
 /// Requests to greetd, its replies, and the socket that turns readable when a
 /// reply arrives, so a login screen waiting for nothing sleeps.

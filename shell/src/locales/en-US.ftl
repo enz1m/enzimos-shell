@@ -5866,3 +5866,10 @@ shell-formats-nl = Netherlands
 shell-formats-pl = Poland
 shell-formats-br = Brazil
 shell-formats-se = Sweden
+
+shell-personal-storage = Personal storage
+shell-personal-storage-description = See the space used by folders in your home directory. Results are approximate.
+shell-personal-folder-sizes = Personal folder sizes
+shell-calculating-storage = Calculating…
+shell-calculate-storage = Calculate
+shell-home-storage-unavailable = Folder sizes could not be read.

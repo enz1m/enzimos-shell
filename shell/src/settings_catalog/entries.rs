@@ -1887,6 +1887,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         About,
+        "about/storage",
+        "shell-personal-storage",
+        "shell-personal-storage",
+        "shell-personal-folder-sizes"
+    ),
+    entry!(
+        About,
         "about/problems",
         "shell-problem-reports",
         "shell-problem-reports",

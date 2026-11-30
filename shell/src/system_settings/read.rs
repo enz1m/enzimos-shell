@@ -751,6 +751,52 @@ impl SystemSettings {
             },
         }
     }
+    /// Measure the configured personal folders on demand without following links.
+    pub async fn home_storage(&self) -> Result<Vec<(String, u64)>, String> {
+        let failure = || tr("shell-home-storage-unavailable").to_owned();
+        if self.demo {
+            return Ok(vec![(tr("shell-documents").into(), 12_300_000)]);
+        }
+        let folders = tokio::task::spawn_blocking(|| {
+            let home = crate::chooser_places::home().canonicalize().ok()?;
+            if home.parent().is_none() {
+                return None;
+            }
+            let mut folders = crate::chooser_places::user_folders().into_iter()
+                .filter_map(|place| Some((place.label, place.path.canonicalize().ok()?)))
+                .filter(|(_, path)| path != &home && path.starts_with(&home))
+                .collect::<Vec<_>>();
+            // A configured folder nested in another is already included.
+            folders.sort_by(|(_, a), (_, b)| a.cmp(b));
+            let mut distinct: Vec<(String, std::path::PathBuf)> = Vec::new();
+            for (label, path) in folders {
+                if !distinct.iter().any(|(_, parent)| path.starts_with(parent)) {
+                    distinct.push((label, path));
+                }
+            }
+            Some(distinct)
+        }).await.ok().flatten().ok_or_else(failure)?;
+        let mut sizes = Vec::new();
+        for (label, path) in folders {
+            let Some(path) = path.to_str() else { continue };
+            let output = self.controls.run_with(
+                "du",
+                &["--summarize", "--one-file-system", "--block-size=1", "--", path],
+                None, std::time::Duration::from_secs(2),
+            ).await;
+            if let Ok(output) = output
+                && let Some(size) = output.split_ascii_whitespace().next().and_then(|size| size.parse::<u64>().ok())
+            {
+                sizes.push((label, size));
+            }
+        }
+        if sizes.is_empty() {
+            Err(failure())
+        } else {
+            Ok(sizes)
+        }
+    }
+
     pub(super) async fn about(&self) -> About {
         let read = |path: &str| std::fs::read_to_string(path).ok();
         let gpus = self

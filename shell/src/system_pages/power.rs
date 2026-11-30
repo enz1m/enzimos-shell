@@ -1147,6 +1147,29 @@ impl SettingsApp {
             self.property_row(enzui_shell::i18n::tr("shell-disk"), disk),
         ]
         .spacing(2);
+        let busy = self.system.reading_storage;
+        let mut storage = column![
+            self.mark_setting(
+                "about/storage",
+                crate::settings_app::settings_row(tr("shell-personal-folder-sizes"))
+                    .icon("hard-drive")
+                    .action(
+                        if busy { tr("shell-calculating-storage") } else { tr("shell-calculate-storage") },
+                        Parent::System(Message::ReadHomeStorage)
+                    )
+                    .enabled(!busy && self.controls_live())
+                    .into_element()
+            )
+        ].spacing(2);
+        match &self.system.home_storage {
+            Some(Ok(rows)) => {
+                for (label, size) in rows {
+                    storage = storage.push(self.property_row(label.clone(), bytes(*size)));
+                }
+            }
+            Some(Err(message)) => storage = storage.push(self.caption_row(message.clone())),
+            None => {}
+        }
         let mut problems = column![].spacing(2);
         match &about.crashes {
             None => {
@@ -1184,6 +1207,10 @@ impl SettingsApp {
         body.push(self.section_card_for("about/device", device).title(tr("shell-device")).into_element())
             .push(self.section_card_for("about/system", system).title(tr("shell-system")).into_element())
             .push(self.section_card_for("about/hardware", hardware).title(tr("shell-hardware")).into_element())
+            .push(self.section_card_for("about/storage", storage)
+                .title(tr("shell-personal-storage"))
+                .description(tr("shell-personal-storage-description"))
+                .into_element())
             .push(
                 self.section_card_for("about/problems", problems)
                     .title(tr("shell-problem-reports"))

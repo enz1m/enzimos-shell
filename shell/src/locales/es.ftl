@@ -5815,3 +5815,10 @@ shell-formats-nl = Países Bajos
 shell-formats-pl = Polonia
 shell-formats-br = Brasil
 shell-formats-se = Suecia
+
+shell-personal-storage = Almacenamiento personal
+shell-personal-storage-description = Consulta el espacio que ocupan las carpetas de tu directorio personal. Los resultados son aproximados.
+shell-personal-folder-sizes = Tamaño de las carpetas personales
+shell-calculating-storage = Calculando…
+shell-calculate-storage = Calcular
+shell-home-storage-unavailable = No se pudo leer el tamaño de las carpetas.

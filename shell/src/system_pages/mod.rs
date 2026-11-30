@@ -105,6 +105,8 @@ pub(super) struct State {
     microphone: sound::Microphone,
     // About's package list is open.
     about_details: bool,
+    home_storage: Option<Result<Vec<(String, u64)>, String>>,
+    reading_storage: bool,
 }
 
 pub(super) struct ParentalEdit {
@@ -177,6 +179,8 @@ impl State {
             phone: phone_link::Phone::default(),
             screen_reader: accessibility::ScreenReader::default(),
             about_details: false,
+            home_storage: None,
+            reading_storage: false,
         }
     }
 }
@@ -214,6 +218,8 @@ pub(super) enum Message {
     Backups(backups::BackupsMessage),
     LayoutQuery(Option<String>),
     AboutDetails(bool),
+    ReadHomeStorage,
+    HomeStorageRead(Result<Vec<(String, u64)>, String>),
     SetLayouts(Vec<String>),
     SelectDisplay(String),
     SetDisplay(Vec<enzui_shell::system_settings::display::Change>),
@@ -1013,6 +1019,21 @@ impl SettingsApp {
             Message::Disks(message) => self.disks_message(message),
             Message::Fingerprint(message) => self.fingerprint_message(message),
             Message::BackupSpace(message) => self.backup_space_message(message),
+            Message::ReadHomeStorage => {
+                if self.system.reading_storage {
+                    return Task::none();
+                }
+                self.system.reading_storage = true;
+                let backend = self.system.backend.clone();
+                Task::perform(async move { backend.home_storage().await }, |result| {
+                    Parent::System(Message::HomeStorageRead(result))
+                })
+            }
+            Message::HomeStorageRead(result) => {
+                self.system.home_storage = Some(result);
+                self.system.reading_storage = false;
+                Task::none()
+            }
             Message::AboutDetails(open) => {
                 self.system.about_details = open;
                 Task::none()

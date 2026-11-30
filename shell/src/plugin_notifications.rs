@@ -1,4 +1,5 @@
 use crate::{Message as ShellMessage, Shell, plugin_panel};
+use enzui_shell::clipboard::transport::Authority;
 use enzui_shell::i18n::tr;
 use enzui_shell::{
     notifications::server::Snapshot,
@@ -10,20 +11,13 @@ use enzui_shell::{
 };
 use iced::{Subscription, Task};
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeMap,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
-};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 const BUSY: &str = "Notification feed is busy; latest state is pending";
 
 struct Watcher {
     owner: Owner,
-    authority: Arc<AtomicBool>,
+    authority: Arc<Authority>,
     feed: Feed,
     sent: Option<Value>,
 }
@@ -46,16 +40,16 @@ impl State {
     }
     fn prune(&mut self) {
         self.watchers
-            .retain(|_, watcher| watcher.authority.load(Ordering::Acquire));
+            .retain(|_, watcher| watcher.authority.is_active());
     }
     fn subscribe(
         &mut self,
         owner: Owner,
-        authority: Arc<AtomicBool>,
+        authority: Arc<Authority>,
         enabled: bool,
     ) -> Result<(), String> {
         self.prune();
-        if !authority.load(Ordering::Acquire) {
+        if !authority.is_active() {
             return Err(tr("shell-notification-feed-authority-changed").into());
         }
         if self
@@ -104,7 +98,7 @@ impl State {
                     continue;
                 }
             };
-            if watcher.sent.as_ref() == Some(&data) || !watcher.authority.load(Ordering::Acquire) {
+            if watcher.sent.as_ref() == Some(&data) || !watcher.authority.is_active() {
                 continue;
             }
             if channel
@@ -153,7 +147,7 @@ impl Shell {
         owner: Owner,
         id: u64,
         enabled: bool,
-        authority: Arc<AtomicBool>,
+        authority: Arc<Authority>,
     ) -> Task<ShellMessage> {
         match self
             .plugin

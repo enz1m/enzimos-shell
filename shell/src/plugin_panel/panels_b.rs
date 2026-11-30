@@ -3,6 +3,7 @@ use super::{
     state::{message, requested_layout},
 };
 use crate::{Message as ShellMessage, Shell, window_settings};
+use enzui_shell::clipboard::transport::Authority;
 use enzui_shell::i18n::tr;
 use enzui_shell::tr;
 use enzui_shell::{
@@ -16,10 +17,7 @@ use enzui_shell::{
 use iced::{Task, window};
 use std::{
     io::Read,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -105,9 +103,9 @@ impl Shell {
         &mut self,
         owner: Owner,
         colors: Colors,
-        authority: Arc<AtomicBool>,
+        authority: Arc<Authority>,
     ) -> Result<(), String> {
-        if !authority.load(Ordering::Acquire) {
+        if !authority.is_active() {
             return Err(tr("shell-plugin-theme-authority-changed").into());
         }
         if colors.is_empty() {
@@ -120,9 +118,12 @@ impl Shell {
                 self.plugin.theme = None;
             }
         } else {
-            if self.plugin.theme.as_ref().is_some_and(|claim| {
-                claim.owner != owner && claim.authority.load(Ordering::Acquire)
-            }) {
+            if self
+                .plugin
+                .theme
+                .as_ref()
+                .is_some_and(|claim| claim.owner != owner && claim.authority.is_active())
+            {
                 return Err(tr("shell-another-plugin-owns-the-shell-theme").into());
             }
             let _ = colors.apply(&self.base_tokens())?;
@@ -182,7 +183,7 @@ impl Shell {
             Message::Event(Event::Unavailable(error)) => {
                 self.plugin.error = Some(error);
                 for live in self.plugin.live.values() {
-                    live.authority.store(false, Ordering::Release);
+                    live.authority.revoke();
                 }
                 self.plugin.live.clear();
                 self.clipboard_clear();
@@ -209,7 +210,7 @@ impl Shell {
                 manifest,
                 authority,
             }) => {
-                if !authority.load(Ordering::Acquire) {
+                if !authority.is_active() {
                     return Task::none();
                 }
                 if self
@@ -230,7 +231,7 @@ impl Shell {
                     authority,
                 };
                 if let Some(old) = self.plugin.live.insert(owner.id, live) {
-                    old.authority.store(false, Ordering::Release);
+                    old.authority.revoke();
                     self.clipboard_revoke(&old.owner);
                     self.application_surface_revoke(&old.owner);
                     self.plugin.notifications.revoke(&old.owner);
@@ -252,7 +253,7 @@ impl Shell {
                     .is_some_and(|l| l.owner == owner)
                     && let Some(live) = self.plugin.live.remove(&owner.id)
                 {
-                    live.authority.store(false, Ordering::Release);
+                    live.authority.revoke();
                 }
                 self.clipboard_revoke(&owner);
                 self.application_surface_revoke(&owner);
@@ -344,7 +345,7 @@ impl Shell {
                     .plugin
                     .live
                     .get(&owner.id)
-                    .filter(|live| live.owner == owner && live.authority.load(Ordering::Acquire))
+                    .filter(|live| live.owner == owner && live.authority.is_active())
                     .map(|live| std::sync::Arc::clone(&live.authority))
                 else {
                     return Task::none();

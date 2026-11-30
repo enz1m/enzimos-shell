@@ -17,10 +17,7 @@ use std::{
     fs::File,
     io::{Read, Write},
     os::fd::{AsFd, OwnedFd},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::sync::mpsc;
@@ -31,12 +28,18 @@ use wayland_protocols::ext::data_control::v1::client::{
     ext_data_control_source_v1::{self, ExtDataControlSourceV1 as Source},
 };
 
+mod wake;
+
+pub use wake::{Authority, CommandSender, Commands, Stop, channel};
+
+const IO_TIMEOUT: Duration = Duration::from_secs(3);
+
 pub enum Command {
     Collect(bool),
     Restore {
         request: u64,
         content: Arc<Content>,
-        authority: Arc<AtomicBool>,
+        authority: Arc<Authority>,
     },
 }
 #[derive(Clone)]
@@ -75,8 +78,9 @@ struct Outgoing {
 struct Selection {
     request: u64,
     source: Source,
+    revocation: Arc<OwnedFd>,
     content: Arc<Content>,
-    authority: Arc<AtomicBool>,
+    authority: Arc<Authority>,
 }
 enum Confirmation {
     Startup,
@@ -164,7 +168,7 @@ impl State {
         &mut self,
         request: u64,
         content: Arc<Content>,
-        authority: Arc<AtomicBool>,
+        authority: Arc<Authority>,
         connection: &Connection,
         qh: &QueueHandle<Self>,
     ) {
@@ -172,7 +176,7 @@ impl State {
             if self.confirmations.len() >= 8 {
                 return Err(tr("shell-clipboard-restore-queue-is-full").into());
             }
-            if !authority.load(Ordering::Acquire) {
+            if !authority.is_active() {
                 return Err(tr("shell-clipboard-restore-authority-changed").into());
             }
             let manager = self
@@ -183,12 +187,13 @@ impl State {
                 .device
                 .as_ref()
                 .ok_or_else(|| tr("shell-clipboard-is-not-ready"))?;
+            let revocation = authority.watch_revocation().map_err(error)?;
             let source = manager.create_data_source(qh, ());
             for mime in content.mime.names() {
                 source.offer((*mime).into());
             }
             source.offer(SELF_MIME.into());
-            if !authority.load(Ordering::Acquire) {
+            if !authority.is_active() {
                 source.destroy();
                 return Err(tr("shell-clipboard-restore-authority-changed").into());
             }
@@ -200,6 +205,7 @@ impl State {
             self.selection = Some(Selection {
                 request,
                 source,
+                revocation,
                 content,
                 authority,
             });
@@ -220,7 +226,7 @@ impl State {
         let Some(selection) = self
             .selection
             .as_ref()
-            .filter(|s| s.source == *source && s.authority.load(Ordering::Acquire))
+            .filter(|s| s.source == *source && s.authority.is_active())
         else {
             return;
         };
@@ -241,11 +247,22 @@ impl State {
             started: Instant::now(),
         });
     }
+    fn deadline(&self, started: Instant) -> Option<Instant> {
+        (!self.initialized)
+            .then_some(started)
+            .into_iter()
+            .chain(self.confirmations.iter().map(|(_, at)| *at))
+            .chain(self.incoming.iter().map(|transfer| transfer.started))
+            .chain(self.outgoing.iter().map(|transfer| transfer.started))
+            .min()
+            .map(|at| at + IO_TIMEOUT)
+    }
+
     fn transfer(&mut self) {
         if self
             .selection
             .as_ref()
-            .is_some_and(|s| !s.authority.load(Ordering::Acquire))
+            .is_some_and(|s| !s.authority.is_active())
         {
             if let Some(selection) = self.selection.take() {
                 selection.source.destroy();
@@ -254,7 +271,7 @@ impl State {
         }
         if let Some(mut incoming) = self.incoming.take() {
             let mut complete = false;
-            let mut failed = incoming.started.elapsed() >= Duration::from_secs(3);
+            let mut failed = incoming.started.elapsed() >= IO_TIMEOUT;
             if !failed {
                 let mut buffer = [0; 16384];
                 for _ in 0..16 {
@@ -306,7 +323,7 @@ impl State {
             }
         }
         self.outgoing.retain_mut(|outgoing| {
-            if outgoing.started.elapsed() >= Duration::from_secs(3) {
+            if outgoing.started.elapsed() >= IO_TIMEOUT {
                 return false;
             }
             for _ in 0..16 {
@@ -384,14 +401,15 @@ impl Dispatch<wl_callback::WlCallback, Confirmation> for State {
             Confirmation::Startup => state.initialized = true,
             Confirmation::Restore(request) => {
                 state.confirmations.retain(|(id, _)| id != request);
-                let result =
-                    if state.selection.as_ref().is_some_and(|s| {
-                        s.request == *request && s.authority.load(Ordering::Acquire)
-                    }) {
-                        Ok(())
-                    } else {
-                        Err(tr("shell-clipboard-restore-was-superseded-or-revoked").into())
-                    };
+                let result = if state
+                    .selection
+                    .as_ref()
+                    .is_some_and(|s| s.request == *request && s.authority.is_active())
+                {
+                    Ok(())
+                } else {
+                    Err(tr("shell-clipboard-restore-was-superseded-or-revoked").into())
+                };
                 state.emit(Event::Restored {
                     request: *request,
                     result,
@@ -484,9 +502,8 @@ delegate_noop!(State: Manager);
 
 pub fn run(
     target: Target,
-    mut commands: mpsc::Receiver<Command>,
+    mut commands: Commands,
     events: mpsc::Sender<Event>,
-    alive: Arc<AtomicBool>,
 ) -> Result<(), String> {
     let connection = Connection::from_socket(target.connect()?).map_err(error)?;
     let mut queue = connection.new_event_queue();
@@ -510,7 +527,7 @@ pub fn run(
         error: None,
     };
     let started = Instant::now();
-    while alive.load(Ordering::Acquire) {
+    while commands.is_running() {
         queue.dispatch_pending(&mut state).map_err(error)?;
         if let Some(error) = state.error.take() {
             return Err(error);
@@ -530,11 +547,11 @@ pub fn run(
         if state
             .confirmations
             .iter()
-            .any(|(_, at)| at.elapsed() >= Duration::from_secs(3))
+            .any(|(_, at)| at.elapsed() >= IO_TIMEOUT)
         {
             return Err(tr("shell-clipboard-restore-confirmation-timed-out").into());
         }
-        if !state.initialized && started.elapsed() >= Duration::from_secs(3) {
+        if !state.initialized && started.elapsed() >= IO_TIMEOUT {
             return Err(tr("shell-clipboard-startup-timed-out").into());
         }
         for _ in 0..8 {
@@ -559,6 +576,9 @@ pub fn run(
             }
             Err(e) => return Err(error(e)),
         };
+        if let Some(error) = state.error.take() {
+            return Err(error);
+        }
         let Some(guard) = queue.prepare_read() else {
             continue;
         };
@@ -568,24 +588,43 @@ pub fn run(
             } else {
                 PollFlags::empty()
             };
-        let mut fds = vec![PollFd::new(&connection, flags)];
+        let mut fds = vec![
+            PollFd::new(&connection, flags),
+            PollFd::new(commands.wake_fd(), PollFlags::IN),
+        ];
+        if let Some(selection) = &state.selection {
+            fds.push(PollFd::new(&*selection.revocation, PollFlags::IN));
+        }
         if let Some(incoming) = &state.incoming {
             fds.push(PollFd::new(&incoming.pipe, PollFlags::IN));
         }
         for outgoing in &state.outgoing {
             fds.push(PollFd::new(&outgoing.pipe, PollFlags::OUT));
         }
-        let result = poll(
-            &mut fds,
-            Some(&Timespec {
-                tv_sec: 0,
-                tv_nsec: 50_000_000,
-            }),
-        );
+        // An idle selection has no deadline. Commands, shutdown and authority
+        // revocation are readable signals alongside Wayland and the pipes.
+        let now = Instant::now();
+        let deadline = if commands.has_pending() {
+            // Service any ready Wayland or pipe events between command batches.
+            Some(now)
+        } else {
+            state.deadline(started)
+        };
+        let timeout = deadline.map(|deadline| {
+            let remaining = deadline.saturating_duration_since(now);
+            Timespec {
+                tv_sec: i64::try_from(remaining.as_secs()).unwrap_or(i64::MAX),
+                tv_nsec: remaining.subsec_nanos().into(),
+            }
+        });
+        let result = poll(&mut fds, timeout.as_ref());
         match result {
             Err(rustix::io::Errno::INTR) => continue,
             Err(e) => return Err(error(e)),
             Ok(_) => (),
+        }
+        if fds[1].revents().contains(PollFlags::IN) {
+            commands.drain_wake();
         }
         let ready = fds[0]
             .revents()

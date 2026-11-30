@@ -1,5 +1,6 @@
 pub(crate) mod dock_scroll;
 use crate::{Message, Shell};
+use enzui_shell::clipboard::transport::Authority;
 use enzui_shell::i18n::tr;
 use enzui_shell::tr;
 use enzui_shell::{
@@ -7,10 +8,7 @@ use enzui_shell::{
     plugins::{applications, manifest::Permission, service::Owner, store::Store},
 };
 use iced::Task;
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::Arc;
 
 pub(crate) struct Claim {
     pub owner: Owner,
@@ -18,7 +16,7 @@ pub(crate) struct Claim {
     pub digest: [u8; 32],
     pub revision: u64,
     pub preferences: Preferences,
-    pub authority: Arc<AtomicBool>,
+    pub authority: Arc<Authority>,
 }
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
@@ -41,10 +39,12 @@ fn message(event: Event) -> Message {
 impl Shell {
     pub(crate) fn dock_owner(&self) -> Option<&Claim> {
         self.dock.claim.as_ref().filter(|claim| {
-            claim.authority.load(Ordering::Acquire)
-                && self.plugin.live.get(&claim.owner.id).is_some_and(|live| {
-                    live.owner == claim.owner && live.authority.load(Ordering::Acquire)
-                })
+            claim.authority.is_active()
+                && self
+                    .plugin
+                    .live
+                    .get(&claim.owner.id)
+                    .is_some_and(|live| live.owner == claim.owner && live.authority.is_active())
         })
     }
     pub(crate) fn dock_active(&self) -> bool {
@@ -65,7 +65,7 @@ impl Shell {
         owner: Owner,
         id: u64,
         element: Option<String>,
-        authority: Arc<AtomicBool>,
+        authority: Arc<Authority>,
     ) -> Task<Message> {
         if element.is_none() {
             let owns = self.dock.claim.as_ref().is_some_and(|c| c.owner == owner)
@@ -131,7 +131,7 @@ impl Shell {
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
-                    if !authority.load(Ordering::Acquire) {
+                    if !authority.is_active() {
                         return Err(tr("shell-plugin-authority-changed").into());
                     }
                     let state = store.registry()?;
@@ -183,7 +183,7 @@ impl Shell {
                     .plugin
                     .live
                     .get(&owner.id)
-                    .filter(|live| live.owner == owner && live.authority.load(Ordering::Acquire))
+                    .filter(|live| live.owner == owner && live.authority.is_active())
                     .map(|live| std::sync::Arc::clone(&live.authority))
                 else {
                     return Task::none();
@@ -326,7 +326,7 @@ impl Shell {
                         expected.activation,
                         Permission::Applications,
                         |manifest, config| {
-                            if !authority.load(Ordering::Acquire) {
+                            if !authority.is_active() {
                                 return Err(tr("shell-plugin-authority-changed").into());
                             }
                             applications::edit(manifest, config, &change)

@@ -995,10 +995,11 @@ impl Shell {
             .as_ref()
             .is_some_and(|(owner, element)| {
                 element == id
-                    && self.plugin.live.get(&owner.id).is_some_and(|live| {
-                        live.owner == *owner
-                            && live.authority.load(std::sync::atomic::Ordering::Acquire)
-                    })
+                    && self
+                        .plugin
+                        .live
+                        .get(&owner.id)
+                        .is_some_and(|live| live.owner == *owner && live.authority.is_active())
             })
         {
             return if primary

@@ -5,16 +5,14 @@ use super::{
     store::{Record, Registry, Store},
     worker::{Fault, Worker},
 };
+use crate::clipboard::transport::Authority;
 use enzui_shell::i18n::tr;
 use iced::futures::{SinkExt, Stream};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
     time::Duration,
 };
 use tokio::{
@@ -58,7 +56,7 @@ pub enum Event {
     Started {
         owner: Owner,
         manifest: Arc<Manifest>,
-        authority: Arc<AtomicBool>,
+        authority: Arc<Authority>,
     },
     Snapshot {
         owner: Owner,
@@ -138,7 +136,7 @@ struct Running {
     commands: mpsc::Sender<ActorCommand>,
     task: Option<JoinHandle<()>>,
     shutdown: Option<oneshot::Sender<()>>,
-    authority: Arc<AtomicBool>,
+    authority: Arc<Authority>,
 }
 impl Drop for Running {
     fn drop(&mut self) {
@@ -147,7 +145,7 @@ impl Drop for Running {
 }
 impl Running {
     fn request_stop(&mut self) {
-        self.authority.store(false, Ordering::Release);
+        self.authority.revoke();
         if let Some(shutdown) = self.shutdown.take() {
             let _ = shutdown.send(());
         }
@@ -268,7 +266,7 @@ fn start_actor(
         commands: tx,
         task: Some(task),
         shutdown: Some(shutdown),
-        authority: Arc::new(AtomicBool::new(true)),
+        authority: Arc::new(Authority::new(true)),
     }
 }
 async fn emit(output: &mut Sink, event: Event) -> Result<(), String> {

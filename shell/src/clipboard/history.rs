@@ -1,13 +1,11 @@
 use super::content::Content;
+use super::transport::Authority;
 use crate::plugins::service::Owner;
 use enzui_shell::i18n::tr;
 use std::{
     collections::BTreeMap,
     io::Read,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -18,7 +16,7 @@ const MAX_TOTAL_ITEMS: usize = 8 * MAX_OWNER_ITEMS;
 const MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 struct Blob {
     owner: Owner,
-    authority: Arc<AtomicBool>,
+    authority: Arc<Authority>,
     content: Arc<Content>,
     inserted: Instant,
 }
@@ -36,11 +34,11 @@ impl History {
     pub fn insert(
         &mut self,
         owner: Owner,
-        authority: Arc<AtomicBool>,
+        authority: Arc<Authority>,
         content: Arc<Content>,
         now: Instant,
     ) -> Result<Published, String> {
-        if !authority.load(Ordering::Acquire) {
+        if !authority.is_active() {
             return Err(tr("shell-clipboard-history-authority-changed").into());
         }
         if content.size() > MAX_OWNER_BYTES {
@@ -113,7 +111,7 @@ impl History {
             .get(handle)
             .filter(|blob| {
                 blob.owner == *owner
-                    && blob.authority.load(Ordering::Acquire)
+                    && blob.authority.is_active()
                     && now.duration_since(blob.inserted) < MAX_AGE
             })
             .map(|blob| std::sync::Arc::clone(&blob.content))
@@ -149,8 +147,7 @@ impl History {
             .blobs
             .iter()
             .filter(|(_, blob)| {
-                !blob.authority.load(Ordering::Acquire)
-                    || now.duration_since(blob.inserted) >= MAX_AGE
+                !blob.authority.is_active() || now.duration_since(blob.inserted) >= MAX_AGE
             })
             .map(|(handle, blob)| (blob.owner.clone(), handle.clone()))
             .collect();
@@ -184,7 +181,7 @@ mod tests {
         // Resources are owner bound revocable and deduplicated without renewing retention.
         {
             let mut history = History::default();
-            let authority = Arc::new(AtomicBool::new(true));
+            let authority = Arc::new(Authority::new(true));
             let now = Instant::now();
             let first = history
                 .insert(
@@ -227,7 +224,7 @@ mod tests {
                 )
                 .unwrap();
             assert_ne!(next.handle, first.handle);
-            authority.store(false, Ordering::Release);
+            authority.revoke();
             assert!(history.get(&owner(1), &next.handle, now).is_none());
             assert!(
                 history
@@ -240,7 +237,7 @@ mod tests {
         {
             let mut history = History::default();
             let now = Instant::now();
-            let authority = Arc::new(AtomicBool::new(true));
+            let authority = Arc::new(Authority::new(true));
             let peer = history
                 .insert(
                     owner(2),
@@ -276,7 +273,7 @@ mod tests {
         // Byte eviction counts content and keeps usage bounded.
         {
             let mut history = History::default();
-            let authority = Arc::new(AtomicBool::new(true));
+            let authority = Arc::new(Authority::new(true));
             let now = Instant::now();
             for i in 0..18 {
                 let mut value = vec![b'a'; 1024 * 1024];

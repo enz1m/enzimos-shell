@@ -1,25 +1,23 @@
 use crate::plugin_clipboard::Message;
 use enzimos_phone_client::{ControlRequest, Reply};
+use enzui_shell::clipboard::transport::Authority;
 use enzui_shell::session_activity::{self, State};
 use iced::futures::{SinkExt, Stream, StreamExt};
 use std::{
     path::{Path, PathBuf},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 #[derive(Clone)]
 pub(super) struct Handle {
-    pub authority: Arc<AtomicBool>,
+    pub authority: Arc<Authority>,
     pub since: Instant,
     pending: Arc<Mutex<Option<String>>>,
 }
 impl Handle {
     pub(super) fn publish(&self, text: String) {
-        if self.authority.load(Ordering::Acquire) {
+        if self.authority.is_active() {
             *self
                 .pending
                 .lock()
@@ -30,7 +28,7 @@ impl Handle {
 impl Drop for Handle {
     fn drop(&mut self) {
         if Arc::strong_count(&self.pending) == 1 {
-            self.authority.store(false, Ordering::Release);
+            self.authority.revoke();
         }
     }
 }
@@ -42,7 +40,7 @@ pub(super) struct Notice {
 }
 fn revoke(handle: &mut Option<Handle>) {
     if let Some(handle) = handle.take() {
-        handle.authority.store(false, Ordering::Release);
+        handle.authority.revoke();
         handle
             .pending
             .lock()
@@ -128,7 +126,7 @@ async fn follow(
                 next_poll = tokio::time::Instant::now() + ACTIVE_POLL_PERIOD;
                 since = reply.0["revision"].as_u64();
                 let handle = current.0.get_or_insert_with(|| Handle {
-                    authority: Arc::new(AtomicBool::new(true)),
+                    authority: Arc::new(Authority::new(true)),
                     since: Instant::now(),
                     pending: Arc::new(Mutex::new(None)),
                 });
@@ -261,7 +259,7 @@ mod tests {
         states.send(State::Locked).await.unwrap();
         let locked = notice(&mut output).await;
         assert!(locked.handle.is_none());
-        assert!(!old.authority.load(Ordering::Acquire));
+        assert!(!old.authority.is_active());
         release.send(()).unwrap();
         old.publish("stale queued fixture".into());
         states.send(State::Active).await.unwrap();
@@ -272,7 +270,7 @@ mod tests {
             "a cancelled response must never restore after unlock"
         );
         let fresh = resumed.handle.unwrap();
-        assert!(fresh.authority.load(Ordering::Acquire));
+        assert!(fresh.authority.is_active());
         assert!(!Arc::ptr_eq(&old.authority, &fresh.authority));
         let reconnect = requests.recv().await.unwrap();
         assert_eq!(
@@ -282,7 +280,7 @@ mod tests {
         assert!(reconnect["since"].is_null());
         worker.abort();
         let _ = worker.await;
-        assert!(!fresh.authority.load(Ordering::Acquire));
+        assert!(!fresh.authority.is_active());
         server.await.unwrap();
     }
 }

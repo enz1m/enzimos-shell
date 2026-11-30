@@ -6,18 +6,10 @@
 use enzui_shell::clipboard::{
     content::{Content, MAX_TEXT, Mime},
     session::Target,
-    transport::{self, Command, Event},
+    transport::{self, Authority, Command, CommandSender, Event},
 };
 use enzui_shell::i18n;
-use std::{
-    io::Cursor,
-    process::Stdio,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
-};
+use std::{io::Cursor, process::Stdio, sync::Arc, time::Duration};
 use tokio::{
     io::AsyncWriteExt,
     process::{Child, Command as Process},
@@ -51,19 +43,18 @@ async fn copied(events: &mut mpsc::Receiver<Event>) -> Result<Arc<Content>, Stri
     }
 }
 async fn restore(
-    tx: &mpsc::Sender<Command>,
+    tx: &CommandSender,
     events: &mut mpsc::Receiver<Event>,
     request: u64,
     content: Arc<Content>,
-    authority: Arc<AtomicBool>,
+    authority: Arc<Authority>,
 ) -> Result<bool, String> {
-    tx.send(Command::Restore {
+    tx.try_send(Command::Restore {
         request,
         content,
         authority,
     })
-    .await
-    .map_err(|_| "Clipboard command channel closed")?;
+    .map_err(|_| "Clipboard command channel closed or full")?;
     match tokio::time::timeout(Duration::from_secs(5), events.recv())
         .await
         .map_err(|_| "No restore acknowledgement")?
@@ -89,10 +80,7 @@ async fn paste(mime: &str) -> Result<std::process::Output, String> {
     .map_err(|_| "Fixture paste timed out")?
     .map_err(|_| "Fixture paste could not start".into())
 }
-async fn campaign(
-    tx: &mpsc::Sender<Command>,
-    events: &mut mpsc::Receiver<Event>,
-) -> Result<(), String> {
+async fn campaign(tx: &CommandSender, events: &mut mpsc::Receiver<Event>) -> Result<(), String> {
     if !matches!(
         tokio::time::timeout(Duration::from_secs(5), events.recv())
             .await
@@ -101,10 +89,9 @@ async fn campaign(
     ) {
         return Err("Clipboard did not become ready".into());
     }
-    tx.send(Command::Collect(true))
-        .await
-        .map_err(|_| "Clipboard command channel closed")?;
-    let authority = Arc::new(AtomicBool::new(true));
+    tx.try_send(Command::Collect(true))
+        .map_err(|_| "Clipboard command channel closed or full")?;
+    let authority = Arc::new(Authority::new(true));
     let text = "Disposable clipboard fixture\nExact UTF-8: café ✓\tend".as_bytes();
     let mut text_source = source(text, "text/plain;charset=utf-8").await?;
     let content = copied(events).await?;
@@ -158,7 +145,7 @@ async fn campaign(
         events,
         3,
         std::sync::Arc::clone(&image),
-        Arc::new(AtomicBool::new(false)),
+        Arc::new(Authority::new(false)),
     )
     .await?
     {
@@ -169,11 +156,11 @@ async fn campaign(
         return Err("Rejected restore changed selection".into());
     }
     let mut oversized = source(&vec![b'x'; MAX_TEXT + 1], "text/plain").await?;
-    if tokio::time::timeout(Duration::from_millis(600), events.recv())
-        .await
-        .is_ok()
-    {
-        return Err("Oversize content escaped its bound".into());
+    if !matches!(
+        tokio::time::timeout(Duration::from_secs(4), events.recv()).await,
+        Ok(Some(Event::Rejected { .. }))
+    ) {
+        return Err("Oversize transfer was not rejected".into());
     }
     let mut recovered = source(b"Recovery fixture", "text/plain").await?;
     let recovery = copied(events).await?;
@@ -185,7 +172,7 @@ async fn campaign(
         return Err("Recovery restore rejected".into());
     }
     let _ = tokio::time::timeout(Duration::from_secs(2), recovered.wait()).await;
-    authority.store(false, Ordering::Release);
+    authority.revoke();
     tokio::time::sleep(Duration::from_millis(200)).await;
     if paste("text/plain").await?.status.success() {
         return Err("Revoked owner retained its selection".into());
@@ -212,15 +199,12 @@ async fn main() {
             );
         }
         let target = Target::from_environment()?;
-        let alive = Arc::new(AtomicBool::new(true));
-        let worker_alive = std::sync::Arc::clone(&alive);
-        let (commands, rx) = mpsc::channel(8);
+        let (commands, rx, stop) = transport::channel(8)?;
         let (events, mut receiver) = mpsc::channel(4);
-        let worker =
-            tokio::task::spawn_blocking(move || transport::run(target, rx, events, worker_alive));
+        let worker = tokio::task::spawn_blocking(move || transport::run(target, rx, events));
         let result = campaign(&commands, &mut receiver).await;
-        alive.store(false, Ordering::Release);
-        drop(commands);
+        // A cancelled subscription must stop even while the Shell holds a sender.
+        drop(stop);
         let ended = tokio::time::timeout(Duration::from_secs(4), worker)
             .await
             .map_err(|_| "Clipboard worker did not stop")?

@@ -1399,7 +1399,7 @@ impl Shell {
                 let compositor = self.compositor.clone();
                 Task::perform(
                     async move {
-                        if !authority.load(std::sync::atomic::Ordering::Acquire) {
+                        if !authority.is_active() {
                             return Err(tr("shell-plugin-authority-changed").into());
                         }
                         compositor.open_dock_files(app, drop.paths()).await?;
@@ -1710,7 +1710,7 @@ impl Shell {
         let serial = self.dock.action_serial;
         Task::perform(
             async move {
-                if !authority.load(std::sync::atomic::Ordering::Acquire) {
+                if !authority.is_active() {
                     return Err(tr("shell-plugin-authority-changed").into());
                 }
                 let path = match builtin {
@@ -1766,7 +1766,7 @@ impl Shell {
         let compositor = self.compositor.clone();
         let launch = Task::perform(
             async move {
-                if !authority.load(std::sync::atomic::Ordering::Acquire) {
+                if !authority.is_active() {
                     return Err(tr("shell-plugin-authority-changed").into());
                 }
                 if new {
@@ -1800,7 +1800,7 @@ impl Shell {
             async move {
                 let mut result = Ok(());
                 for window in windows {
-                    if !authority.load(std::sync::atomic::Ordering::Acquire) {
+                    if !authority.is_active() {
                         return Err(tr("shell-plugin-authority-changed").into());
                     }
                     if let Err(error) = compositor.dock_window_action(window, action).await {

@@ -4,7 +4,7 @@ use enzui_shell::{
     clipboard::{
         history::History,
         session::Target,
-        transport::{self, Command, Event},
+        transport::{self, Authority, Command, CommandSender, Event},
     },
     plugins::service::{Command as PluginCommand, Owner},
 };
@@ -12,19 +12,12 @@ use iced::{
     Subscription, Task,
     futures::{SinkExt, Stream},
 };
-use std::{
-    collections::BTreeMap,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Instant,
-};
+use std::{collections::BTreeMap, sync::Arc, time::Instant};
 use tokio::sync::mpsc;
 
 struct Watcher {
     owner: Owner,
-    authority: Arc<AtomicBool>,
+    authority: Arc<Authority>,
     collecting: bool,
     since: Instant,
 }
@@ -34,7 +27,7 @@ pub(super) struct State {
     history: History,
     target: Option<Target>,
     epoch: u64,
-    channel: Option<mpsc::Sender<Command>>,
+    channel: Option<CommandSender>,
     collection_sent: Option<bool>,
     error: Option<String>,
     pending: BTreeMap<u64, (Owner, u64)>,
@@ -46,7 +39,7 @@ pub(super) struct State {
 #[derive(Clone)]
 pub(super) enum Message {
     Phone(crate::phone_clipboard::Notice),
-    Connected(u64, mpsc::Sender<Command>),
+    Connected(u64, CommandSender),
     Event(u64, Event),
     Unavailable(u64, String),
 }
@@ -55,24 +48,23 @@ struct Config {
     target: Target,
     epoch: u64,
 }
-struct Stop(Arc<AtomicBool>);
-impl Drop for Stop {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
-}
 fn stream(config: &Config) -> impl Stream<Item = Message> + use<> {
     let Config { target, epoch } = config.clone();
     iced::stream::channel(8, async move |mut output| {
-        let alive = Arc::new(AtomicBool::new(true));
-        let _stop = Stop(std::sync::Arc::clone(&alive));
-        let (tx, commands) = mpsc::channel(8);
+        let (tx, commands, _stop) = match transport::channel(8) {
+            Ok(channel) => channel,
+            Err(reason) => {
+                let _ = output.send(Message::Unavailable(epoch, reason)).await;
+                std::future::pending::<()>().await;
+                return;
+            }
+        };
         let (events, mut rx) = mpsc::channel(4);
         if output.send(Message::Connected(epoch, tx)).await.is_err() {
             return;
         }
         let mut worker =
-            tokio::task::spawn_blocking(move || transport::run(target, commands, events, alive));
+            tokio::task::spawn_blocking(move || transport::run(target, commands, events));
         let reason = loop {
             tokio::select! {
                 event = rx.recv() => match event {
@@ -130,11 +122,11 @@ impl Shell {
             && state
                 .phone
                 .as_ref()
-                .is_some_and(|phone| phone.authority.load(Ordering::Acquire)))
+                .is_some_and(|phone| phone.authority.is_active()))
             || state
                 .watchers
                 .values()
-                .any(|w| w.collecting && w.authority.load(Ordering::Acquire));
+                .any(|w| w.collecting && w.authority.is_active());
         if state.collection_sent == Some(collecting) {
             return;
         }
@@ -155,7 +147,7 @@ impl Shell {
         owner: Owner,
         id: u64,
         enabled: bool,
-        authority: Arc<AtomicBool>,
+        authority: Arc<Authority>,
     ) -> Task<ShellMessage> {
         let result = (|| {
             let state = &mut self.plugin.clipboard;
@@ -210,7 +202,7 @@ impl Shell {
         id: u64,
         blob: &str,
         gesture: &str,
-        authority: Arc<AtomicBool>,
+        authority: Arc<Authority>,
     ) -> Task<ShellMessage> {
         let result = (|| {
             if !self.consume_plugin_gesture(&owner, gesture) {
@@ -314,7 +306,7 @@ impl Shell {
                 .plugin
                 .live
                 .get(&owner.id)
-                .is_some_and(|live| live.owner == owner && live.authority.load(Ordering::Acquire))
+                .is_some_and(|live| live.owner == owner && live.authority.is_active())
             {
                 for chunk in handles.chunks(128) {
                     self.clipboard_provider(
@@ -331,7 +323,7 @@ impl Shell {
         let Some(phone) = state
             .phone
             .as_ref()
-            .filter(|phone| phone.authority.load(Ordering::Acquire))
+            .filter(|phone| phone.authority.is_active())
         else {
             state.phone_pending = None;
             return;
@@ -360,7 +352,7 @@ impl Shell {
         if notice
             .handle
             .as_ref()
-            .is_some_and(|handle| !handle.authority.load(Ordering::Acquire))
+            .is_some_and(|handle| !handle.authority.is_active())
         {
             return Task::none();
         }
@@ -449,9 +441,7 @@ impl Shell {
                     .clipboard
                     .watchers
                     .values()
-                    .filter(|w| {
-                        w.collecting && w.since <= started && w.authority.load(Ordering::Acquire)
-                    })
+                    .filter(|w| w.collecting && w.since <= started && w.authority.is_active())
                     .map(|w| w.owner.clone())
                     .collect();
                 for owner in owners {
@@ -481,9 +471,7 @@ impl Shell {
                     .clipboard
                     .watchers
                     .values()
-                    .filter(|w| {
-                        w.collecting && w.since <= started && w.authority.load(Ordering::Acquire)
-                    })
+                    .filter(|w| w.collecting && w.since <= started && w.authority.is_active())
                     .map(|w| (w.owner.clone(), std::sync::Arc::clone(&w.authority)))
                     .collect();
                 for (owner, authority) in owners {
@@ -551,7 +539,7 @@ mod tests {
             let root = tempfile::tempdir().unwrap();
             let (mut shell, _) = shell(root.path());
             let now = Instant::now();
-            let authority = Arc::new(AtomicBool::new(true));
+            let authority = Arc::new(Authority::new(true));
             shell.plugin.clipboard.watchers.insert(
                 "fixture".into(),
                 Watcher {
@@ -593,7 +581,7 @@ mod tests {
         {
             let root = tempfile::tempdir().unwrap();
             let (mut shell, mut replies) = shell(root.path());
-            let authority = Arc::new(AtomicBool::new(true));
+            let authority = Arc::new(Authority::new(true));
             let now = Instant::now();
             let stored = shell
                 .plugin
@@ -601,7 +589,7 @@ mod tests {
                 .history
                 .insert(owner(1), std::sync::Arc::clone(&authority), content(), now)
                 .unwrap();
-            let (tx, mut commands) = mpsc::channel(1);
+            let (tx, mut commands, _stop) = transport::channel(1).unwrap();
             shell.plugin.clipboard.channel = Some(tx.clone());
             let _ = shell.clipboard_restore(owner(1), 1, &stored.handle, "invalid", authority);
             assert!(commands.try_recv().is_err());

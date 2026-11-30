@@ -1,3 +1,4 @@
+use enzui_shell::clipboard::transport::Authority;
 use enzui_shell::{
     bar_layout::Section,
     compositor::ControlGeometry,
@@ -12,7 +13,7 @@ use enzui_shell::{
 use iced::window;
 use std::{
     collections::{BTreeMap, VecDeque},
-    sync::{Arc, atomic::AtomicBool},
+    sync::Arc,
     time::Instant,
 };
 
@@ -20,7 +21,7 @@ pub(crate) struct Live {
     pub owner: Owner,
     pub manifest: Arc<Manifest>,
     pub snapshot: Arc<Snapshot>,
-    pub(crate) authority: Arc<AtomicBool>,
+    pub(crate) authority: Arc<Authority>,
 }
 pub(crate) struct Pane {
     pub window: window::Id,
@@ -54,12 +55,12 @@ pub(super) struct LayoutRequest {
     pub(super) section: Section,
     pub(super) before: Option<String>,
     pub(super) enabled: Option<bool>,
-    pub(super) authority: Arc<AtomicBool>,
+    pub(super) authority: Arc<Authority>,
 }
 pub(super) struct ThemeClaim {
     pub(super) owner: Owner,
     pub(super) colors: Colors,
-    pub(super) authority: Arc<AtomicBool>,
+    pub(super) authority: Arc<Authority>,
 }
 #[derive(Default)]
 pub(crate) struct State {

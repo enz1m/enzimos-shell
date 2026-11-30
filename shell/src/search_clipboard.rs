@@ -1,7 +1,7 @@
 use enzui_shell::clipboard::{
     content::{Content, Mime},
     session::Target,
-    transport::{self, Command, Event},
+    transport::{self, Authority, Command, CommandSender, Event},
 };
 use enzui_shell::i18n::tr;
 use enzui_shell::search::{Category, Item, Target as SearchTarget};
@@ -11,10 +11,7 @@ use iced::{
 };
 use std::{
     collections::VecDeque,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::sync::mpsc;
@@ -30,7 +27,7 @@ pub(super) struct State {
     pub epoch: u64,
     pub enabled: bool,
     pub target: Option<Target>,
-    pub channel: Option<mpsc::Sender<Command>>,
+    pub channel: Option<CommandSender>,
     pub entries: VecDeque<Entry>,
     pub error: Option<String>,
     pub notice: Option<String>,
@@ -40,7 +37,7 @@ pub(super) struct State {
     next_id: u64,
     next_request: u64,
     pending_restore: Option<u64>,
-    authority: Arc<AtomicBool>,
+    authority: Arc<Authority>,
 }
 impl Default for State {
     fn default() -> Self {
@@ -58,13 +55,13 @@ impl Default for State {
             next_id: 0,
             next_request: 0,
             pending_restore: None,
-            authority: Arc::new(AtomicBool::new(false)),
+            authority: Arc::new(Authority::new(false)),
         }
     }
 }
 #[derive(Clone)]
 pub(super) enum Message {
-    Connected(u64, mpsc::Sender<Command>),
+    Connected(u64, CommandSender),
     Event(u64, Event),
     Failed(u64, String),
 }
@@ -78,24 +75,23 @@ struct Config {
     target: Target,
     epoch: u64,
 }
-struct Stop(Arc<AtomicBool>);
-impl Drop for Stop {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
-}
 fn stream(config: &Config) -> impl Stream<Item = Message> + use<> {
     let Config { target, epoch } = config.clone();
     iced::stream::channel(8, async move |mut output| {
-        let alive = Arc::new(AtomicBool::new(true));
-        let _stop = Stop(std::sync::Arc::clone(&alive));
-        let (tx, commands) = mpsc::channel(8);
+        let (tx, commands, _stop) = match transport::channel(8) {
+            Ok(channel) => channel,
+            Err(reason) => {
+                let _ = output.send(Message::Failed(epoch, reason)).await;
+                std::future::pending::<()>().await;
+                return;
+            }
+        };
         let (events, mut incoming) = mpsc::channel(4);
         if output.send(Message::Connected(epoch, tx)).await.is_err() {
             return;
         }
         let mut worker =
-            tokio::task::spawn_blocking(move || transport::run(target, commands, events, alive));
+            tokio::task::spawn_blocking(move || transport::run(target, commands, events));
         let reason = loop {
             tokio::select! {
                 event = incoming.recv() => match event {
@@ -141,8 +137,8 @@ impl State {
         if enabled == self.enabled {
             return None;
         }
-        self.authority.store(false, Ordering::Release);
-        self.authority = Arc::new(AtomicBool::new(enabled));
+        self.authority.revoke();
+        self.authority = Arc::new(Authority::new(enabled));
         self.enabled = enabled;
         self.entries.clear();
         self.target = None;
@@ -162,8 +158,8 @@ impl State {
             self.error = Some(tr("shell-clipboard-generations-exhausted").into());
             return None;
         };
-        self.authority.store(false, Ordering::Release);
-        self.authority = Arc::new(AtomicBool::new(true));
+        self.authority.revoke();
+        self.authority = Arc::new(Authority::new(true));
         self.epoch = epoch;
         self.channel = None;
         self.target = None;

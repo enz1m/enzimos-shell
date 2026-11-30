@@ -2,7 +2,6 @@ use super::model::{LayoutRequest, Message, State};
 use crate::Message as ShellMessage;
 use enzui_shell::i18n::tr;
 use iced::window;
-use std::sync::atomic::Ordering;
 
 impl State {
     pub(crate) fn theme_tokens(
@@ -12,13 +11,13 @@ impl State {
         let claim = self.theme.as_ref()?;
         claim
             .authority
-            .load(Ordering::Acquire)
+            .is_active()
             .then(|| claim.colors.apply(base).ok())
             .flatten()
     }
     pub(crate) fn theme_claim(&self) -> Option<(bool, &enzui_shell::plugins::theme::Colors)> {
         let claim = self.theme.as_ref()?;
-        Some((claim.authority.load(Ordering::Acquire), &claim.colors))
+        Some((claim.authority.is_active(), &claim.colors))
     }
     pub(crate) fn theme_surface(&self, base: &enzui_theme::EnzTheme) -> Option<[u8; 3]> {
         let color = self.theme_tokens(base)?.palette.surface;
@@ -38,7 +37,7 @@ pub(super) fn requested_layout(
     current: &enzui_shell::bar_layout::BarLayout,
     request: &LayoutRequest,
 ) -> Result<enzui_shell::bar_layout::BarLayout, String> {
-    if !request.authority.load(Ordering::Acquire) {
+    if !request.authority.is_active() {
         return Err(tr("shell-plugin-layout-authority-changed").into());
     }
     let mut layout = current.clone();

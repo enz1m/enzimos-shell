@@ -157,7 +157,11 @@ impl SettingsApp {
                 .into()
             }
         };
-        let (critical, critical_shown) = self.critical_rows(power);
+        let (critical, critical_shown) = if power.is_some_and(|power| power.battery.is_some()) {
+            self.critical_rows(power)
+        } else {
+            (iced::widget::Space::new().height(0).into(), false)
+        };
         self.section_card_for(
             route,
             column![self.mark_setting(route, content), critical].spacing(2),

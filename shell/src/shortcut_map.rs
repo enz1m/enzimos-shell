@@ -35,7 +35,6 @@ pub const ACTIONS: &[Action] = actions![
     "shortcuts", "Show keyboard shortcuts", "System", "SUPER + code:61";
     "controls", "Open Control Center", "System", "SUPER + C";
     "dock", "Turn the dock on or off", "System", "SUPER + SHIFT + D";
-    "focus-dock", "Focus the dock", "Accessibility", "SUPER + ALT + D";
     "lock", "Lock the screen", "System", "SUPER + L";
     "notifications", "Show notifications", "System", "SUPER + N";
     "settings", "Open Settings", "System", "SUPER + code:59";
@@ -83,6 +82,7 @@ pub const ACTIONS: &[Action] = actions![
     "screenshot-screen", "Screenshot the screen", "Screenshots", "SHIFT + Print";
     "screenshot-window", "Screenshot a window", "Screenshots", "ALT + Print";
     "record", "Record the screen", "Screenshots", "CTRL + ALT + SHIFT + R";
+    "focus-dock", "Focus the dock", "Accessibility", "SUPER + ALT + D";
     "dictation", "Dictate (hold, or tap for hands-free)", "Accessibility", "SUPER + H";
     "screen-reader", "Screen reader", "Accessibility", "SUPER + ALT + S";
     "zoom-in", "Zoom in", "Accessibility", "SUPER + ALT + code:21";

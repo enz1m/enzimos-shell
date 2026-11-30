@@ -94,6 +94,7 @@ pub(in crate::settings_app) enum BackupsMessage {
     Move(String, bool),
     Moved(bool, Result<(), String>),
     ShowHome,
+    OpenSystemRecovery,
     Dismiss,
     RecoveryDeliver(enzui_shell::system_settings::backup_recovery::Delivery),
     RecoveryDelivered(Result<enzui_shell::system_settings::backup_recovery::Delivered, String>),
@@ -417,6 +418,19 @@ impl SettingsApp {
                     Err(error) => Outcome::Failed(error),
                 });
                 return self.read_system(true);
+            }
+            BackupsMessage::OpenSystemRecovery => {
+                if !backend.demo {
+                    return Task::perform(
+                        async {
+                            let _ = tokio::process::Command::new("/usr/bin/enzimos-recovery")
+                                .arg("--snapshots")
+                                .status()
+                                .await;
+                        },
+                        |()| Parent::Noop,
+                    );
+                }
             }
             BackupsMessage::ShowHome => {
                 let home = std::env::var_os("HOME").unwrap_or_default();

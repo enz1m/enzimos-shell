@@ -232,6 +232,20 @@ impl SettingsApp {
             left: 10.0,
         })]
         .spacing(2);
+        if state.system_tab {
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-system-snapshots"))
+                    .control(
+                        enz_button(tr("shell-review"), send(BackupsMessage::OpenSystemRecovery))
+                            .kind(ButtonKind::Secondary)
+                            .size(ButtonSize::Sm)
+                            .id("backup-system-recovery".into())
+                            .enabled(self.system_writes())
+                            .into_element(),
+                    )
+                    .into_element(),
+            );
+        }
         if list.is_empty() {
             rows = rows.push(self.caption_row(if state.system_tab {
                 tr("shell-no-system-snapshots-yet-one-is-taken-before-and-after-each-update")

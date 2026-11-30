@@ -83,7 +83,11 @@ impl SettingsApp {
                     tr!("shell-rolling-update-changes", "arg0" => *count, "arg1" => *removals)
                 };
                 Some((
-                    format!("{summary} {}", tr("shell-update-restart-after-install")),
+                    format!(
+                        "{}. {}",
+                        summary.trim_end_matches('.'),
+                        tr("shell-update-restart-after-install")
+                    ),
                     Parent::System(Message::StartJob(job, Some(review_sha256.clone()))),
                 ))
             }

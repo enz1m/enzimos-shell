@@ -5745,3 +5745,19 @@ shell-disk-unlock-authorize = Autenticar y aplicar
 shell-disk-unlock-applying = Cambiando el desbloqueo del disco…
 shell-disk-unlock-passphrase-refused = La frase de contraseña no desbloqueó la ranura original del disco.
 shell-disk-unlock-search-keywords = desbloqueo disco cifrado tpm pin frase contraseña clave recuperación luks arranque seguro disk unlock
+
+shell-chooser-loading-folder = Cargando carpeta…
+shell-chooser-folder-permission = No tienes permiso para ver esta carpeta
+shell-chooser-folder-unavailable = No se pudo abrir esta carpeta
+shell-chooser-item-count =
+    { $count ->
+        [one] { $count } elemento
+       *[other] { $count } elementos
+    }
+shell-chooser-selection-count = { $selected } de { $count } seleccionados
+shell-chooser-replace-description = Se sobrescribirá el contenido del archivo existente.
+shell-chooser-rename = Cambiar nombre
+shell-chooser-copy-path = Copiar ruta
+shell-chooser-copy-failed = No se pudo copiar la ruta
+shell-chooser-rename-failed = No se pudo cambiar el nombre: { $error }
+shell-chooser-network = Ubicaciones de red

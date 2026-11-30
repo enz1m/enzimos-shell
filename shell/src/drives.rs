@@ -753,6 +753,14 @@ pub async fn eject_mounted(drive: &Mounted) -> Result<(), String> {
     eject(&system, &drive.path, drive.backing.as_deref()).await
 }
 
+/// Unmounts and ejects a drive using UDisks2.
+pub async fn eject_mounted_udisks(drive: &Mounted) -> Result<(), String> {
+    let system = zbus::Connection::system()
+        .await
+        .map_err(|_| tr("shell-no-system-bus"))?;
+    eject_udisks(&system, &drive.path, drive.backing.as_deref()).await
+}
+
 fn udisks_error(error: &zbus::Error) -> String {
     let text = error.to_string();
     if text.contains("DeviceBusy") || text.contains("target is busy") {

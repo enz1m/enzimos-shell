@@ -5795,3 +5795,20 @@ shell-rolling-migration-start = Switch to rolling updates
 shell-model-catalog = Model catalog
 shell-model-catalog-network = Available models refresh on an unmetered connection.
 shell-dictation-streaming-download-description = Download about 157 MB for offline English Voice Typing.
+
+shell-chooser-loading-folder = Loading folder…
+shell-chooser-folder-permission = You don’t have permission to view this folder
+shell-chooser-folder-unavailable = This folder couldn’t be opened
+shell-chooser-item-count =
+    { $count ->
+        [one] { $count } item
+       *[other] { $count } items
+    }
+shell-chooser-selection-count = { $selected } selected of { $count }
+shell-chooser-replace-description = The existing file contents will be overwritten.
+
+shell-chooser-rename = Rename
+shell-chooser-copy-path = Copy Path
+shell-chooser-copy-failed = The path could not be copied
+shell-chooser-rename-failed = Couldn’t rename the item: { $error }
+shell-chooser-network = Network Locations

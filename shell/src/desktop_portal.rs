@@ -122,6 +122,8 @@ pub struct Request {
     pub id: u64,
     pub kind: Kind,
     pub app_id: String,
+    pub parent: String,
+    pub modal: bool,
     pub title: String,
     pub accept_label: Option<String>,
     pub multiple: bool,
@@ -133,8 +135,15 @@ pub struct Request {
     pub current_file: Option<PathBuf>,
     /// SaveFiles: the names to save.
     pub files: Vec<String>,
-    /// Choices the app offers (id, default value), returned unchanged.
-    pub choices: Vec<(String, String)>,
+    pub choices: Vec<FileChoice>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileChoice {
+    pub id: String,
+    pub label: String,
+    pub options: Vec<(String, String)>,
+    pub value: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,6 +151,7 @@ pub enum Outcome {
     Chosen {
         paths: Vec<PathBuf>,
         filter: Option<usize>,
+        choices: Vec<(String, String)>,
     },
     Cancelled,
 }
@@ -283,12 +293,31 @@ impl Request {
             })
             .unwrap_or_default()
             .into_iter()
-            .map(|(id, _, _, default)| (id, default))
+            .map(|(id, label, options, default)| {
+                let value = if options.is_empty() {
+                    (default == "true").to_string()
+                } else if options.iter().any(|(id, _)| id == &default) {
+                    default
+                } else {
+                    options[0].0.clone()
+                };
+                FileChoice {
+                    id,
+                    label,
+                    options,
+                    value,
+                }
+            })
             .collect();
         Self {
             id,
             kind,
             app_id: app_id.chars().take(255).collect(),
+            parent: String::new(),
+            modal: options
+                .get("modal")
+                .and_then(|value| bool::try_from(value).ok())
+                .unwrap_or(true),
             title: title.chars().take(200).collect(),
             accept_label: text(options, "accept_label").map(|l| l.replace('_', "")),
             multiple: kind == Kind::Open && flag(options, "multiple"),
@@ -359,11 +388,13 @@ impl Chooser {
         handle: ObjectPath<'_>,
         kind: Kind,
         app_id: &str,
+        parent: &str,
         title: &str,
         options: HashMap<String, OwnedValue>,
     ) -> (u32, HashMap<String, OwnedValue>) {
         let id = self.next_id();
-        let request = Request::parse(id, kind, app_id, title, &options);
+        let mut request = Request::parse(id, kind, app_id, title, &options);
+        request.parent = parent.chars().take(512).collect();
         let handle: OwnedObjectPath = handle.into();
         let _ = server
             .at(
@@ -388,7 +419,11 @@ impl Chooser {
         let _ = server.remove::<PortalRequest, _>(&handle).await;
         match outcome {
             Outcome::Cancelled => (1, HashMap::new()),
-            Outcome::Chosen { paths, filter } => {
+            Outcome::Chosen {
+                paths,
+                filter,
+                choices,
+            } => {
                 let mut results = HashMap::new();
                 let uris: Vec<String> = paths.iter().map(|p| uri(p)).collect();
                 results.insert("uris".to_owned(), owned(Value::from(uris)));
@@ -406,11 +441,8 @@ impl Chooser {
                         owned(Value::from((filter.name.clone(), patterns))),
                     );
                 }
-                if !request.choices.is_empty() {
-                    results.insert(
-                        "choices".to_owned(),
-                        owned(Value::from(request.choices.clone())),
-                    );
+                if !choices.is_empty() {
+                    results.insert("choices".to_owned(), owned(Value::from(choices)));
                 }
                 if kind != Kind::Open {
                     results.insert("writable".to_owned(), owned(Value::from(true)));
@@ -436,12 +468,20 @@ impl Files {
         #[zbus(object_server)] server: &zbus::ObjectServer,
         handle: ObjectPath<'_>,
         app_id: &str,
-        _parent_window: &str,
+        parent_window: &str,
         title: &str,
         options: HashMap<String, OwnedValue>,
     ) -> (u32, HashMap<String, OwnedValue>) {
         self.0
-            .ask(server, handle, Kind::Open, app_id, title, options)
+            .ask(
+                server,
+                handle,
+                Kind::Open,
+                app_id,
+                parent_window,
+                title,
+                options,
+            )
             .await
     }
     async fn save_file(
@@ -449,12 +489,20 @@ impl Files {
         #[zbus(object_server)] server: &zbus::ObjectServer,
         handle: ObjectPath<'_>,
         app_id: &str,
-        _parent_window: &str,
+        parent_window: &str,
         title: &str,
         options: HashMap<String, OwnedValue>,
     ) -> (u32, HashMap<String, OwnedValue>) {
         self.0
-            .ask(server, handle, Kind::Save, app_id, title, options)
+            .ask(
+                server,
+                handle,
+                Kind::Save,
+                app_id,
+                parent_window,
+                title,
+                options,
+            )
             .await
     }
     async fn save_files(
@@ -462,12 +510,20 @@ impl Files {
         #[zbus(object_server)] server: &zbus::ObjectServer,
         handle: ObjectPath<'_>,
         app_id: &str,
-        _parent_window: &str,
+        parent_window: &str,
         title: &str,
         options: HashMap<String, OwnedValue>,
     ) -> (u32, HashMap<String, OwnedValue>) {
         self.0
-            .ask(server, handle, Kind::SaveFiles, app_id, title, options)
+            .ask(
+                server,
+                handle,
+                Kind::SaveFiles,
+                app_id,
+                parent_window,
+                title,
+                options,
+            )
             .await
     }
     #[zbus(property)]

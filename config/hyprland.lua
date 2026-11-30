@@ -98,7 +98,7 @@ hl.window_rule({
 })
 hl.window_rule({
     name = "desktop-file-chooser", match = { class = "^dev[.]enzui[.]FileChooser$" },
-    float = true, center = true, size = "min(1000,monitor_w-48) min(660,monitor_h-96)",
+    float = true, center = true,
 })
 hl.window_rule({
     name = "desktop-portal-access", match = { class = "^dev[.]enzui[.]PortalAccess$" },

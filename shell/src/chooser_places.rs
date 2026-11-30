@@ -221,6 +221,18 @@ pub fn devices() -> Vec<Place> {
         }
     }
     drives.sort_by(|a, b| a.label.cmp(&b.label));
+    if let Some(path) = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .map(|path| path.join("gvfs"))
+        .filter(|path| path.is_dir())
+    {
+        drives.push(Place {
+            label: tr("shell-chooser-network").into(),
+            icon: "network",
+            path,
+        });
+    }
     drives.push(Place {
         label: tr("shell-computer").into(),
         icon: COMPUTER_ICON,
@@ -344,7 +356,7 @@ pub fn trail(folder: &Path, home: &Path) -> (Vec<String>, Vec<PathBuf>) {
             rest.to_path_buf(),
         ),
         _ => (
-            vec!["Computer".to_owned()],
+            vec![tr("shell-computer").to_owned()],
             vec![PathBuf::from("/")],
             folder
                 .strip_prefix("/")

@@ -419,7 +419,7 @@ impl Shell {
                 let aria_label = if download {
                     format!("{} {label}", tr("shell-download"))
                 } else {
-                    label.clone()
+                    label
                 };
                 let content = row![
                     caption,

@@ -439,7 +439,7 @@ impl SettingsApp {
                     return Task::none();
                 }
                 state.busy = Some(Service::Inference);
-                return blocking(|| local_ai::refresh_model_catalog(), Message::Queued);
+                return blocking(local_ai::refresh_model_catalog, Message::Queued);
             }
             Message::RefreshStatus => {
                 let task = if live && !state.reading && state.busy.is_none() {

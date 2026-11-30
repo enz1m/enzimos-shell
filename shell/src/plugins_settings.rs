@@ -355,8 +355,7 @@ fn read(store: &Store) -> Result<Data, String> {
     let mut favorite_apps = Vec::new();
     if let Some(pins) = pins.filter(|pins| !pins.is_empty()) {
         let root = std::env::var_os("ENZUI_DESKTOP_ROOT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/usr/share/enzui"));
+            .map_or_else(|| PathBuf::from("/usr/share/enzui"), PathBuf::from);
         favorite_apps = catalogue::scan(&root, &catalogue::directories())
             .into_iter()
             .filter(|item| {

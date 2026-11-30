@@ -7,7 +7,7 @@ use iced::widget::image::Handle;
 use iced::{Point, Task, window};
 
 mod view;
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 // A press this close to an edge (or corner) of the selected area resizes it.
 const GRIP: f32 = 12.0;
@@ -15,18 +15,39 @@ const GRIP: f32 = 12.0;
 // Capture selection over a frozen desktop; direct screen/window shortcuts bypass selection.
 #[derive(Debug, Default)]
 pub(crate) struct Capture {
-    window: Option<window::Id>,
+    screens: HashMap<window::Id, CaptureScreen>,
+    active: Option<window::Id>,
     placing: bool,
-    frame: Option<Frame>,
+    generation: u64,
+    area: Option<Rect>,
+    kind: Kind,
+    record: bool,
+}
+
+#[derive(Debug)]
+struct CaptureScreen {
+    frame: Frame,
     record: bool,
     kind: Kind,
     pointer: bool,
-    // Kept between openings, as the last area is usually wanted again.
     area: Option<Rect>,
     drag: Option<Drag>,
     cursor: Point,
     windows: Vec<Target>,
     selected: Option<usize>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct FrozenScreen {
+    index: usize,
+    frame: Frame,
+    windows: Vec<Target>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct PreparedScreen {
+    screen: FrozenScreen,
+    geometry: ControlGeometry,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -98,12 +119,15 @@ pub(crate) struct Target {
 pub(crate) enum CaptureMessage {
     Screen,
     ActiveWindow,
-    Frozen(Result<(Frame, Vec<Target>), String>),
-    Allocated(
-        Handle,
-        Vec<Result<iced::widget::image::Allocation, iced::widget::image::Error>>,
-    ),
-    Placed(Result<ControlGeometry, String>),
+    Frozen(u64, Result<Vec<FrozenScreen>, String>),
+    Placed(u64, Vec<Result<PreparedScreen, String>>),
+    On(window::Id, CaptureAction),
+    StartRecording(enzui_shell::recording::Target),
+    Saved(Result<CaptureNotice, String>),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum CaptureAction {
     Record(bool),
     Kind(Kind),
     Pointer(bool),
@@ -113,18 +137,18 @@ pub(crate) enum CaptureMessage {
     Take,
     Close,
     Settings,
-    StartRecording(enzui_shell::recording::Target),
-    Saved(Result<CaptureNotice, String>),
     Ignore,
 }
 
 impl Capture {
     pub(crate) fn owns(&self, id: window::Id) -> bool {
-        self.window == Some(id)
+        self.screens.contains_key(&id)
     }
+}
 
+impl CaptureScreen {
     fn selection(&self) -> Option<Rect> {
-        let frame = self.frame.as_ref()?;
+        let frame = &self.frame;
         match self.kind {
             Kind::Area => self.area,
             Kind::Screen => Some(Rect {
@@ -279,105 +303,111 @@ impl Shell {
     }
 
     pub(crate) fn open_capture(&mut self) -> Task<Message> {
-        if self.capture.window.is_some() || self.capture.placing {
+        if !self.capture.screens.is_empty() || self.capture.placing {
             return self.close_capture();
         }
-        // While recording, the same key stops it.
         if self.recording.is_some() {
             return self.stop_recording();
         }
         self.capture.placing = true;
-        // An open toast leaves first, and the screen is frozen once it has gone.
+        self.capture.generation = self.capture.generation.wrapping_add(1);
+        let generation = self.capture.generation;
         let (had_toast, hide) = self.pause_toasts(true);
-        let settle = std::time::Duration::from_millis(if had_toast { 180 } else { 0 });
+        let settle = Duration::from_millis(if had_toast { 180 } else { 0 });
         let (compositor, controls) = (self.compositor.clone(), self.controls.clone());
         let grab = Task::perform(
             async move {
                 tokio::time::sleep(settle).await;
-                let output = compositor.focused_output().await?;
-                let name = output["name"]
-                    .as_str()
-                    .ok_or_else(|| tr("shell-missing-output"))?
-                    .to_owned();
-                let scale = output["scale"]
-                    .as_f64()
-                    .filter(|scale| *scale > 0.0)
-                    .ok_or_else(|| tr("shell-missing-output-scale"))?;
-                let size = (
-                    (output["width"].as_f64().unwrap_or(0.0) / scale).round() as f32,
-                    (output["height"].as_f64().unwrap_or(0.0) / scale).round() as f32,
-                );
-                let origin = (
-                    output["x"].as_i64().unwrap_or(0) as i32,
-                    output["y"].as_i64().unwrap_or(0) as i32,
-                );
-                let source = Source::Output(name.clone());
-                let (plain, with_pointer, clients) = tokio::join!(
-                    enzui_shell::capture::grab(&controls, &source, false),
-                    enzui_shell::capture::grab(&controls, &source, true),
-                    compositor.windows()
-                );
-                let frame = Frame {
-                    output: name,
-                    origin,
-                    size,
-                    plain: handle(plain?),
-                    with_pointer: with_pointer.ok().map(handle),
-                    allocations: Vec::new(),
-                };
-                Ok((frame, targets(&output, &clients.unwrap_or_default())))
+                let (outputs, clients) =
+                    tokio::join!(compositor.desktop_outputs(), compositor.windows());
+                let clients = clients.unwrap_or_default();
+                let mut screens = Vec::new();
+                let mut pixels = 0.0;
+                let mut error = tr("shell-the-screen-could-not-be-captured").to_owned();
+                for (index, output) in outputs?.iter().enumerate() {
+                    let physical_pixels = output["width"].as_f64().unwrap_or_default()
+                        * output["height"].as_f64().unwrap_or_default();
+                    // Each retained frame can have two RGBA images.
+                    if physical_pixels <= 0.0 || pixels + physical_pixels > 64_000_000.0 {
+                        continue;
+                    }
+                    pixels += physical_pixels;
+                    match freeze_screen(&controls, output, &clients, index).await {
+                        Ok(screen) => screens.push(screen),
+                        Err(reason) => error = reason,
+                    }
+                }
+                if screens.is_empty() {
+                    Err(error)
+                } else {
+                    Ok(screens)
+                }
             },
-            |result| Message::Capture(CaptureMessage::Frozen(result)),
+            move |result| Message::Capture(CaptureMessage::Frozen(generation, result)),
         );
         Task::batch([hide, grab])
     }
 
     pub(crate) fn close_capture(&mut self) -> Task<Message> {
         self.capture.placing = false;
-        self.capture.drag = None;
-        self.capture.frame = None;
+        if let Some(active) = self.capture.active.take()
+            && let Some(screen) = self.capture.screens.get(&active)
+        {
+            self.capture.area = screen.area;
+            self.capture.record = screen.record;
+            self.capture.kind = screen.kind;
+        }
         let (_, toasts) = self.pause_toasts(false);
-        let close = self
-            .capture
-            .window
-            .take()
-            .map_or_else(Task::none, window::close);
-        Task::batch([close, toasts])
+        Task::batch(
+            self.capture
+                .screens
+                .drain()
+                .map(|(id, _)| window::close(id))
+                .chain([toasts]),
+        )
     }
 
-    pub(crate) fn capture_window(&mut self, event: &window::Event) -> Task<Message> {
+    pub(crate) fn capture_window(
+        &mut self,
+        id: window::Id,
+        event: &window::Event,
+    ) -> Task<Message> {
         match event {
-            window::Event::Unfocused | window::Event::CloseRequested => self.close_capture(),
-            window::Event::Closed => {
-                self.capture.window = None;
-                if self.capture.placing {
-                    Task::none()
-                } else {
-                    self.pause_toasts(false).1
-                }
+            window::Event::Focused => {
+                self.capture.active = Some(id);
+                Task::none()
             }
+            window::Event::Closed => {
+                self.capture.screens.remove(&id);
+                self.close_capture()
+            }
+            window::Event::CloseRequested => self.close_capture(),
             _ => Task::none(),
         }
     }
 
-    // Enter takes the capture; the arrows move the area or choose the
-    // next window, so it all works from the keyboard.
-    pub(crate) fn capture_key(&mut self, key: &iced::keyboard::Key) -> Task<Message> {
+    // Enter takes the capture; the arrows move the area or choose the next window.
+    pub(crate) fn capture_key(
+        &mut self,
+        id: window::Id,
+        key: &iced::keyboard::Key,
+    ) -> Task<Message> {
         use iced::keyboard::{Key, key::Named};
         let (dx, dy) = match key {
-            Key::Named(Named::Enter) => return self.capture_message(CaptureMessage::Take),
+            Key::Named(Named::Enter) => return self.take_capture(id),
             Key::Named(Named::ArrowLeft) => (-10.0, 0.0),
             Key::Named(Named::ArrowRight) => (10.0, 0.0),
             Key::Named(Named::ArrowUp) => (0.0, -10.0),
             Key::Named(Named::ArrowDown) => (0.0, 10.0),
             _ => return Task::none(),
         };
-        let Some(size) = self.capture.frame.as_ref().map(|frame| frame.size) else {
+        let Some(screen) = self.capture.screens.get_mut(&id) else {
             return Task::none();
         };
-        match self.capture.kind {
+        let size = screen.frame.size;
+        match screen.kind {
             Kind::Area => {
-                if let Some(area) = self.capture.area.as_mut() {
+                if let Some(area) = screen.area.as_mut() {
                     let moved = Rect {
                         x: area.x + dx,
                         y: area.y + dy,
@@ -390,10 +420,10 @@ impl Shell {
                     };
                 }
             }
-            Kind::Window if !self.capture.windows.is_empty() => {
-                let count = self.capture.windows.len();
-                let current = self.capture.selected.unwrap_or(0);
-                self.capture.selected = Some(if dx + dy > 0.0 {
+            Kind::Window if !screen.windows.is_empty() => {
+                let count = screen.windows.len();
+                let current = screen.selected.unwrap_or(0);
+                screen.selected = Some(if dx + dy > 0.0 {
                     (current + 1) % count
                 } else {
                     (current + count - 1) % count
@@ -451,131 +481,161 @@ impl Shell {
                     |result| Message::Capture(CaptureMessage::Saved(result)),
                 )
             }
-            CaptureMessage::Frozen(result) => {
-                if !self.capture.placing || self.capture.window.is_some() {
+            CaptureMessage::Frozen(generation, result) => {
+                if !self.capture.placing || generation != self.capture.generation {
                     return Task::none();
                 }
-                let (frame, windows) = match result {
-                    Ok(found) => found,
+                let screens = match result {
+                    Ok(screens) => screens,
                     Err(error) => {
-                        self.capture.placing = false;
                         self.notice = Some(error);
-                        return self.pause_toasts(false).1;
+                        return self.close_capture();
                     }
                 };
-                let (width, height) = frame.size;
-                // A remembered area from another screen size starts over.
-                if self
-                    .capture
-                    .area
-                    .is_none_or(|area| area.x + area.width > width || area.y + area.height > height)
-                {
-                    self.capture.area = Some(Rect {
-                        x: (width / 4.0).round(),
-                        y: (height / 4.0).round(),
-                        width: (width / 2.0).round(),
-                        height: (height / 2.0).round(),
-                    });
-                }
-                self.capture.pointer = self.wanted_pointer() && frame.with_pointer.is_some();
-                let plain = frame.plain.clone();
-                let uploads = std::iter::once(plain.clone())
-                    .chain(frame.with_pointer.clone())
-                    .map(iced::widget::image::allocate);
-                let allocate = Task::batch(uploads).collect();
-                self.capture.frame = Some(frame);
-                self.capture.windows = windows;
-                self.capture.selected = (!self.capture.windows.is_empty()).then_some(0);
-                self.capture.drag = None;
-                // The renderer loads images asynchronously. Map the full-screen
-                // selector only after its frozen desktop can draw on frame one.
-                allocate.map(move |result| {
-                    Message::Capture(CaptureMessage::Allocated(plain.clone(), result))
-                })
+                let prepare = screens.into_iter().map(|mut screen| {
+                    let uploads = std::iter::once(screen.frame.plain.clone())
+                        .chain(screen.frame.with_pointer.clone())
+                        .map(iced::widget::image::allocate);
+                    let compositor = self.compositor.clone();
+                    Task::batch(uploads).collect().then(move |result| {
+                        let Ok(allocations) = result.into_iter().collect::<Result<Vec<_>, _>>()
+                        else {
+                            return Task::done(Err(
+                                tr("shell-the-screen-could-not-be-captured").into()
+                            ));
+                        };
+                        screen.frame.allocations = allocations;
+                        let screen = screen.clone();
+                        let compositor = compositor.clone();
+                        Task::future(async move {
+                            let geometry = compositor
+                                .prepare_capture_overlay(&screen.frame.output, screen.index)
+                                .await?;
+                            if (geometry.width, geometry.height) != screen.frame.size {
+                                return Err(tr("shell-displays-changed-try-again").into());
+                            }
+                            Ok(PreparedScreen { screen, geometry })
+                        })
+                    })
+                });
+                Task::batch(prepare)
+                    .collect()
+                    .map(move |result| Message::Capture(CaptureMessage::Placed(generation, result)))
             }
-            CaptureMessage::Allocated(plain, result) => {
-                if !self.capture.placing || self.capture.window.is_some() {
+            CaptureMessage::Placed(generation, result) => {
+                if !self.capture.placing || generation != self.capture.generation {
                     return Task::none();
                 }
-                let Some(frame) = self
-                    .capture
-                    .frame
-                    .as_mut()
-                    .filter(|frame| frame.plain == plain)
-                else {
-                    return Task::none();
-                };
-                let Ok(allocations) = result.into_iter().collect::<Result<Vec<_>, _>>() else {
-                    self.capture.placing = false;
-                    self.capture.frame = None;
-                    self.notice = Some(tr("shell-the-screen-could-not-be-captured").into());
-                    return self.pause_toasts(false).1;
-                };
-                frame.allocations = allocations;
-                let compositor = self.compositor.clone();
-                let output = frame.output.clone();
-                Task::perform(
-                    async move { compositor.prepare_capture_overlay(&output).await },
-                    |result| Message::Capture(CaptureMessage::Placed(result)),
-                )
-            }
-            CaptureMessage::Placed(result) => {
-                if !std::mem::replace(&mut self.capture.placing, false)
-                    || self.capture.window.is_some()
-                {
-                    return Task::none();
-                }
-                match result {
-                    Ok(geometry) => {
-                        let (id, open) = window::open(window_settings(
-                            "dev.enzui.Capture",
-                            geometry.width,
-                            geometry.height,
-                        ));
-                        self.capture.window = Some(id);
-                        open.map(Message::Opened)
+                self.capture.placing = false;
+                let mut open = Vec::new();
+                let mut focus = None;
+                let mut error = None;
+                for prepared in result {
+                    let PreparedScreen { screen, geometry } = match prepared {
+                        Ok(prepared) => prepared,
+                        Err(reason) => {
+                            error = Some(reason);
+                            continue;
+                        }
+                    };
+                    let FrozenScreen {
+                        index,
+                        frame,
+                        windows,
+                    } = screen;
+                    let app_id = format!("dev.enzui.Capture-{index}");
+                    let (id, task) =
+                        window::open(window_settings(&app_id, geometry.width, geometry.height));
+                    if focus.is_none_or(|(first, _)| index < first) {
+                        focus = Some((index, id));
                     }
-                    Err(error) => {
-                        self.capture.frame = None;
-                        self.notice = Some(error);
-                        self.pause_toasts(false).1
-                    }
-                }
-            }
-            CaptureMessage::Record(record) => {
-                self.capture.record = record;
-                Task::none()
-            }
-            CaptureMessage::Kind(kind) => {
-                self.capture.kind = kind;
-                Task::none()
-            }
-            CaptureMessage::Pointer(on) => {
-                self.capture.pointer = on
-                    && self
+                    let (width, height) = frame.size;
+                    let area = self
                         .capture
-                        .frame
-                        .as_ref()
-                        .is_some_and(|frame| frame.with_pointer.is_some());
+                        .area
+                        .filter(|area| {
+                            area.x + area.width <= width && area.y + area.height <= height
+                        })
+                        .unwrap_or(Rect {
+                            x: (width / 4.0).round(),
+                            y: (height / 4.0).round(),
+                            width: (width / 2.0).round(),
+                            height: (height / 2.0).round(),
+                        });
+                    let pointer = self.wanted_pointer() && frame.with_pointer.is_some();
+                    let selected = (!windows.is_empty()).then_some(0);
+                    self.capture.screens.insert(
+                        id,
+                        CaptureScreen {
+                            frame,
+                            record: self.capture.record,
+                            kind: self.capture.kind,
+                            pointer,
+                            area: Some(area),
+                            drag: None,
+                            cursor: Point::ORIGIN,
+                            windows,
+                            selected,
+                        },
+                    );
+                    open.push(task.map(Message::Opened));
+                }
+                if let Some((_, id)) = focus {
+                    self.capture.active = Some(id);
+                    Task::batch(open).chain(window::gain_focus(id))
+                } else {
+                    self.notice = error;
+                    self.close_capture()
+                }
+            }
+            CaptureMessage::On(id, action) => self.capture_action(id, action),
+            CaptureMessage::StartRecording(target) => self.start_recording(target),
+            CaptureMessage::Saved(result) => {
+                match result {
+                    Ok(screenshot) => {
+                        let fallback = screenshot.fallback().to_owned();
+                        if !self.notification.send(Command::PostCapture(screenshot)) {
+                            self.notice = Some(fallback);
+                        }
+                    }
+                    Err(error) => self.notice = Some(error),
+                }
                 Task::none()
             }
-            CaptureMessage::Moved(point) => {
-                self.capture.cursor = point;
-                let size = self
-                    .capture
-                    .frame
-                    .as_ref()
-                    .map_or((1.0, 1.0), |frame| frame.size);
+        }
+    }
+
+    fn capture_action(&mut self, id: window::Id, action: CaptureAction) -> Task<Message> {
+        let Some(screen) = self.capture.screens.get_mut(&id) else {
+            return Task::none();
+        };
+        self.capture.active = Some(id);
+        match action {
+            CaptureAction::Record(record) => {
+                screen.record = record;
+                Task::none()
+            }
+            CaptureAction::Kind(kind) => {
+                screen.kind = kind;
+                Task::none()
+            }
+            CaptureAction::Pointer(on) => {
+                screen.pointer = on && screen.frame.with_pointer.is_some();
+                Task::none()
+            }
+            CaptureAction::Moved(point) => {
+                screen.cursor = point;
+                let size = screen.frame.size;
                 let clamp = |point: Point| (point.x.clamp(0.0, size.0), point.y.clamp(0.0, size.1));
-                match (self.capture.kind, self.capture.drag) {
+                match (screen.kind, screen.drag) {
                     // The window under the pointer is the one chosen.
                     (Kind::Window, _) => {
-                        if let Some(index) = self.capture.window_at(point) {
-                            self.capture.selected = Some(index);
+                        if let Some(index) = screen.window_at(point) {
+                            screen.selected = Some(index);
                         }
                     }
                     (Kind::Area, Some(Drag::New(from, _))) => {
-                        self.capture.area = Some(Rect::spanning(clamp(from), clamp(point)));
+                        screen.area = Some(Rect::spanning(clamp(from), clamp(point)));
                     }
                     (Kind::Area, Some(Drag::Resize(from, Edges(left, right, top, bottom)))) => {
                         let (x0, x1) = (
@@ -590,13 +650,13 @@ impl Shell {
                                 from.y + from.height
                             },
                         );
-                        self.capture.area = Some(Rect::spanning(
+                        screen.area = Some(Rect::spanning(
                             clamp(Point::new(x0, y0)),
                             clamp(Point::new(x1, y1)),
                         ));
                     }
                     (Kind::Area, Some(Drag::Move(dx, dy))) => {
-                        if let Some(area) = self.capture.area.as_mut() {
+                        if let Some(area) = screen.area.as_mut() {
                             area.x = (point.x - dx).clamp(0.0, (size.0 - area.width).max(0.0));
                             area.y = (point.y - dy).clamp(0.0, (size.1 - area.height).max(0.0));
                         }
@@ -605,16 +665,16 @@ impl Shell {
                 }
                 Task::none()
             }
-            CaptureMessage::Pressed => {
-                let point = self.capture.cursor;
-                match self.capture.kind {
+            CaptureAction::Pressed => {
+                let point = screen.cursor;
+                match screen.kind {
                     Kind::Window => {
-                        if let Some(index) = self.capture.window_at(point) {
-                            self.capture.selected = Some(index);
+                        if let Some(index) = screen.window_at(point) {
+                            screen.selected = Some(index);
                         }
                     }
                     Kind::Area => {
-                        self.capture.drag = Some(match self.capture.area {
+                        screen.drag = Some(match screen.area {
                             Some(area) => match edges(area, point) {
                                 held if held.any() => Drag::Resize(area, held),
                                 _ if area.contains((point.x, point.y)) => {
@@ -629,58 +689,50 @@ impl Shell {
                 }
                 Task::none()
             }
-            CaptureMessage::Released => {
+            CaptureAction::Released => {
                 // A click without a drag keeps the area there was.
-                if let Some(Drag::New(from, before)) = self.capture.drag.take()
-                    && (from.x - self.capture.cursor.x).abs() < 4.0
-                    && (from.y - self.capture.cursor.y).abs() < 4.0
+                if let Some(Drag::New(from, before)) = screen.drag.take()
+                    && (from.x - screen.cursor.x).abs() < 4.0
+                    && (from.y - screen.cursor.y).abs() < 4.0
                     && before.is_some()
                 {
-                    self.capture.area = before;
+                    screen.area = before;
                 }
                 Task::none()
             }
-            CaptureMessage::Take => self.take_capture(),
-            CaptureMessage::Close => self.close_capture(),
-            CaptureMessage::Settings => {
+            CaptureAction::Take => self.take_capture(id),
+            CaptureAction::Close => self.close_capture(),
+            CaptureAction::Settings => {
                 let close = self.close_capture();
                 close.chain(Task::done(Message::SettingsPage("capture")))
             }
-            CaptureMessage::StartRecording(target) => self.start_recording(target),
-            CaptureMessage::Saved(result) => {
-                match result {
-                    Ok(screenshot) => {
-                        let fallback = screenshot.fallback().to_owned();
-                        if !self.notification.send(Command::PostCapture(screenshot)) {
-                            self.notice = Some(fallback);
-                        }
-                    }
-                    Err(error) => self.notice = Some(error),
-                }
-                Task::none()
-            }
-            CaptureMessage::Ignore => Task::none(),
+            CaptureAction::Ignore => Task::none(),
         }
     }
 
-    fn take_capture(&mut self) -> Task<Message> {
-        let Some(frame) = self.capture.frame.clone() else {
+    fn take_capture(&mut self, id: window::Id) -> Task<Message> {
+        let Some(screen) = self.capture.screens.get(&id) else {
             return Task::none();
         };
-        let Some(selection) = self.capture.selection() else {
+        let Some(selection) = screen.selection() else {
             self.notice = Some(tr("shell-choose-a-window-first").into());
             return Task::none();
         };
-        let window = (self.capture.kind == Kind::Window)
+        let frame = screen.frame.clone();
+        let kind = screen.kind;
+        let record = screen.record;
+        let pointer = screen.pointer;
+        let window = (kind == Kind::Window)
             .then(|| {
-                self.capture
+                screen
                     .selected
-                    .and_then(|index| self.capture.windows.get(index).cloned())
+                    .and_then(|index| screen.windows.get(index).cloned())
             })
             .flatten();
+        self.capture.active = Some(id);
         let close = self.close_capture();
-        if self.capture.record {
-            let target = match self.capture.kind {
+        if record {
+            let target = match kind {
                 Kind::Screen => enzui_shell::recording::Target::Output(frame.output),
                 _ => enzui_shell::recording::Target::Area(
                     selection
@@ -688,18 +740,16 @@ impl Shell {
                         .geometry(frame.origin),
                 ),
             };
-            // Once the interface is off the screen.
             let start = Task::perform(
                 async { tokio::time::sleep(Duration::from_millis(300)).await },
                 move |()| Message::Capture(CaptureMessage::StartRecording(target)),
             );
             return close.chain(start);
         }
-        let (controls, compositor, preferences, pointer) = (
+        let (controls, compositor, preferences) = (
             self.controls.clone(),
             self.compositor.clone(),
             self.desired_settings.capture.clone(),
-            self.capture.pointer,
         );
         let image = if pointer {
             frame
@@ -709,7 +759,6 @@ impl Shell {
         } else {
             frame.plain.clone()
         };
-        let kind = self.capture.kind;
         let preview = self.desired_settings.notifications.images;
         let shot = Task::perform(
             async move {
@@ -739,6 +788,46 @@ impl Shell {
         );
         close.chain(shot)
     }
+}
+
+async fn freeze_screen(
+    controls: &enzui_shell::system_controls::SystemControls,
+    output: &serde_json::Value,
+    clients: &[serde_json::Value],
+    index: usize,
+) -> Result<FrozenScreen, String> {
+    let name = output["name"]
+        .as_str()
+        .ok_or_else(|| tr("shell-missing-output"))?;
+    let scale = output["scale"]
+        .as_f64()
+        .filter(|scale| *scale > 0.0)
+        .ok_or_else(|| tr("shell-missing-output-scale"))?;
+    let size = (
+        (output["width"].as_f64().unwrap_or_default() / scale).round() as f32,
+        (output["height"].as_f64().unwrap_or_default() / scale).round() as f32,
+    );
+    let origin = (
+        output["x"].as_i64().unwrap_or_default() as i32,
+        output["y"].as_i64().unwrap_or_default() as i32,
+    );
+    let source = Source::Output(name.into());
+    let (plain, with_pointer) = tokio::join!(
+        enzui_shell::capture::grab(controls, &source, false),
+        enzui_shell::capture::grab(controls, &source, true),
+    );
+    Ok(FrozenScreen {
+        index,
+        frame: Frame {
+            output: name.into(),
+            origin,
+            size,
+            plain: handle(plain?),
+            with_pointer: with_pointer.ok().map(handle),
+            allocations: Vec::new(),
+        },
+        windows: targets(output, clients),
+    })
 }
 
 async fn keep(

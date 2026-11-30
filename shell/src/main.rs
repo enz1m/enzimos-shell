@@ -810,7 +810,7 @@ impl Shell {
             Message::Clock(message) => self.clock_message(message),
             Message::ToggleOsk => self.toggle_osk(),
             Message::EmojiKey(id, key) if self.emoji.owns(id) => self.emoji_key(&key),
-            Message::EmojiKey(id, key) if self.capture.owns(id) => self.capture_key(&key),
+            Message::EmojiKey(id, key) if self.capture.owns(id) => self.capture_key(id, &key),
             Message::EmojiKey(..) => Task::none(),
             Message::BackupCheck => {
                 Task::perform(enzui_shell::backup_notices::check(), Message::BackupChecked)

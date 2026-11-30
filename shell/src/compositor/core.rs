@@ -776,17 +776,25 @@ impl Compositor {
         required: Option<&str>,
         focused: bool,
     ) -> Result<serde_json::Value, String> {
-        let value: serde_json::Value =
-            serde_json::from_str(&self.request(&["-j", "monitors"]).await?)
-                .map_err(|_| tr("shell-invalid-desktop-output-list"))?;
-        let outputs = value
-            .as_array()
-            .ok_or_else(|| tr("shell-missing-desktop-outputs"))?;
+        let outputs = self.monitor_values().await?;
         let preferred =
             crate::settings::Store::from_environment().and_then(|store| store.primary_display());
-        select_output(outputs, required.or(preferred.as_deref()), focused)
+        select_output(&outputs, required.or(preferred.as_deref()), focused)
             .filter(|output| required.is_none_or(|name| output["name"] == name))
             .ok_or_else(|| tr("shell-no-desktop-output-is-available").into())
+    }
+
+    async fn monitor_values(&self) -> Result<Vec<serde_json::Value>, String> {
+        serde_json::from_str(&self.request(&["-j", "monitors"]).await?)
+            .map_err(|_| tr("shell-invalid-desktop-output-list").into())
+    }
+
+    /// Enabled local outputs in their visible orientation, with keyboard focus first.
+    pub async fn desktop_outputs(&self) -> Result<Vec<serde_json::Value>, String> {
+        let mut outputs = self.monitor_values().await?;
+        outputs.retain(eligible_output);
+        outputs.sort_by_key(|output| output["focused"] != true);
+        Ok(outputs.into_iter().map(oriented_output).collect())
     }
 
     /// How the primary output differs from the one the shell's frame was made
@@ -891,17 +899,9 @@ fn select_output(
     focused: bool,
 ) -> Option<serde_json::Value> {
     let position = |output: &serde_json::Value, key: &str| output[key].as_i64().unwrap_or(0);
-    let mut output = outputs
+    outputs
         .iter()
-        .filter(|output| {
-            output["name"]
-                .as_str()
-                .is_some_and(crate::desktop_frame::valid_output)
-                && output["disabled"] != true
-                && output["mirrorOf"]
-                    .as_str()
-                    .is_none_or(|name| name == "none")
-        })
+        .filter(|output| eligible_output(output))
         .min_by_key(|output| {
             (
                 !(focused && output["focused"] == true),
@@ -910,14 +910,28 @@ fn select_output(
                 position(output, "x"),
                 position(output, "id"),
             )
-        })?
-        .clone();
+        })
+        .cloned()
+        .map(oriented_output)
+}
+
+fn eligible_output(output: &serde_json::Value) -> bool {
+    output["name"]
+        .as_str()
+        .is_some_and(crate::desktop_frame::valid_output)
+        && output["disabled"] != true
+        && output["mirrorOf"]
+            .as_str()
+            .is_none_or(|name| name == "none")
+}
+
+fn oriented_output(mut output: serde_json::Value) -> serde_json::Value {
     if output["transform"].as_i64().is_some_and(|t| t % 2 == 1) {
         let (width, height) = (output["width"].take(), output["height"].take());
         output["width"] = height;
         output["height"] = width;
     }
-    Some(output)
+    output
 }
 
 #[cfg(test)]

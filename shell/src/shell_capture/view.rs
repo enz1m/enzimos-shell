@@ -1,4 +1,4 @@
-use super::{CaptureMessage, Kind, Message, Shell};
+use super::{CaptureAction, CaptureMessage, Kind, Message, Shell};
 use enzui_shell::i18n::tr;
 use enzui_shell::tr;
 use enzui_widgets::{
@@ -12,13 +12,12 @@ use iced::{Color, Element, Length, window};
 
 impl Shell {
     pub(crate) fn capture_view(&self, id: window::Id) -> Option<Element<'_, Message>> {
-        if self.capture.window != Some(id) {
-            return None;
-        }
-        let frame = self.capture.frame.as_ref()?;
+        let screen = self.capture.screens.get(&id)?;
+        let frame = &screen.frame;
+        let action = move |action| Message::Capture(CaptureMessage::On(id, action));
         let palette = self.tokens().palette;
         let accent = palette.accent;
-        let picture = if self.capture.pointer {
+        let picture = if screen.pointer {
             frame
                 .with_pointer
                 .clone()
@@ -69,8 +68,8 @@ impl Shell {
                     ..Default::default()
                 })
         };
-        let mask: Element<'_, Message> = match self.capture.selection() {
-            Some(area) if self.capture.kind != Kind::Screen => {
+        let mask: Element<'_, Message> = match screen.selection() {
+            Some(area) if screen.kind != Kind::Screen => {
                 let area = area.clamped(frame.size.0, frame.size.1);
                 let hole = container(Space::new())
                     .width(Length::Fixed(area.width))
@@ -100,8 +99,8 @@ impl Shell {
         };
         // Corner handles and a size readout for an area: the selection is
         // adjusted by dragging, and its size is what a capture is judged by.
-        let marks: Element<'_, Message> = match self.capture.selection() {
-            Some(area) if self.capture.kind == Kind::Area => {
+        let marks: Element<'_, Message> = match screen.selection() {
+            Some(area) if screen.kind == Kind::Area => {
                 let area = area.clamped(frame.size.0, frame.size.1);
                 const HANDLE: f32 = 10.0;
                 let handle = |x: f32, y: f32| -> Element<'_, Message> {
@@ -168,24 +167,22 @@ impl Shell {
             _ => Space::new().width(Length::Fill).height(Length::Fill).into(),
         };
         let surface = mouse_area(stack![background, mask, marks])
-            .on_move(|point| Message::Capture(CaptureMessage::Moved(point)))
-            .on_press(Message::Capture(CaptureMessage::Pressed))
-            .on_release(Message::Capture(CaptureMessage::Released))
-            .interaction(self.capture.interaction());
-        let hint = match (self.capture.kind, self.capture.record) {
+            .on_move(move |point| action(CaptureAction::Moved(point)))
+            .on_press(action(CaptureAction::Pressed))
+            .on_release(action(CaptureAction::Released))
+            .interaction(screen.interaction());
+        let hint = match (screen.kind, screen.record) {
             (Kind::Area, _) => {
                 tr("shell-drag-to-choose-an-area-or-move-it-with-the-arrow-keys").to_owned()
             }
-            (Kind::Window, _) => match self
-                .capture
-                .selected
-                .and_then(|index| self.capture.windows.get(index))
-            {
-                Some(target) => {
-                    tr!("shell-click-another-window-or-use-the-arrow-keys", "arg0" => target.title.clone())
+            (Kind::Window, _) => {
+                match screen.selected.and_then(|index| screen.windows.get(index)) {
+                    Some(target) => {
+                        tr!("shell-click-another-window-or-use-the-arrow-keys", "arg0" => target.title.clone())
+                    }
+                    None => tr("shell-there-are-no-windows-on-this-desktop").to_owned(),
                 }
-                None => tr("shell-there-are-no-windows-on-this-desktop").to_owned(),
-            },
+            }
             (Kind::Screen, false) => tr("shell-the-whole-screen").to_owned(),
             (Kind::Screen, true) => tr("shell-the-whole-screen-is-recorded").to_owned(),
         };
@@ -202,7 +199,7 @@ impl Shell {
                     ..Default::default()
                 })
         };
-        let recorded = if self.capture.record {
+        let recorded = if screen.record {
             tr("shell-the-pointer-is-recorded")
         } else {
             ""
@@ -215,8 +212,8 @@ impl Shell {
                 SwitcherPage::new("record", enzui_shell::i18n::tr("shell-record"))
                     .with_icon("video"),
             ],
-            usize::from(self.capture.record),
-            |index| Message::Capture(CaptureMessage::Record(index == 1)),
+            usize::from(screen.record),
+            move |index| action(CaptureAction::Record(index == 1)),
         )
         .aria_label(tr("shell-screenshot-or-recording"))
         // A soft tinted selection: the shutter stays the only solid accent.
@@ -231,13 +228,13 @@ impl Shell {
                 SwitcherPage::new("window", enzui_shell::i18n::tr("shell-window"))
                     .with_icon("app-window"),
             ],
-            match self.capture.kind {
+            match screen.kind {
                 Kind::Area => 0,
                 Kind::Screen => 1,
                 Kind::Window => 2,
             },
-            |index| {
-                Message::Capture(CaptureMessage::Kind(
+            move |index| {
+                action(CaptureAction::Kind(
                     [Kind::Area, Kind::Screen, Kind::Window][index.min(2)],
                 ))
             },
@@ -247,20 +244,20 @@ impl Shell {
         .selection_indicator(enzui_widgets::view_switcher::TabSelectionStyle::TranslucentAccent)
         .into_element();
         // wf-recorder always records the pointer, so there is no choice to offer.
-        let pointer: Element<'_, Message> = if self.capture.record {
+        let pointer: Element<'_, Message> = if screen.record {
             Space::new().into()
         } else {
             enz_toolbar_icon(
                 "mouse-pointer-2",
-                Message::Capture(CaptureMessage::Pointer(!self.capture.pointer)),
+                action(CaptureAction::Pointer(!screen.pointer)),
             )
-            .active(self.capture.pointer)
+            .active(screen.pointer)
             .enabled(frame.with_pointer.is_some())
             .aria_label(tr("shell-show-the-pointer"))
             .tooltip(tr("shell-show-the-pointer"))
             .into_element()
         };
-        let record = self.capture.record;
+        let record = screen.record;
         // Hovering and pressing tint the button itself rather than a square
         // behind it; the clickable reports its own state to the disc.
         // A white disc in its ink-coloured ring in both modes: the ink-coloured
@@ -309,7 +306,7 @@ impl Shell {
                 })
                 .into()
             },
-            Message::Capture(CaptureMessage::Take),
+            action(CaptureAction::Take),
         )
         .tokens(tokens)
         // The keyboard focus ring follows the round button.
@@ -321,11 +318,11 @@ impl Shell {
         })
         .id("capture-take".into())
         .into_element();
-        let settings = enz_toolbar_icon("settings", Message::Capture(CaptureMessage::Settings))
+        let settings = enz_toolbar_icon("settings", action(CaptureAction::Settings))
             .aria_label(tr("shell-screenshot-and-recording-settings"))
             .tooltip(tr("shell-settings"))
             .into_element();
-        let close = enz_toolbar_icon("x", Message::Capture(CaptureMessage::Close))
+        let close = enz_toolbar_icon("x", action(CaptureAction::Close))
             .aria_label(tr("shell-close"))
             .tooltip(tr("shell-close"))
             .into_element();
@@ -351,7 +348,7 @@ impl Shell {
                 .spacing(10)
                 .align_x(iced::Alignment::Center),
         )
-        .on_press(Message::Capture(CaptureMessage::Ignore));
+        .on_press(action(CaptureAction::Ignore));
         // The toolbar clears what sits on the bottom edge, the bar or a dock,
         // rather than lying half across it.
         let mut bottom = 32.0_f32;

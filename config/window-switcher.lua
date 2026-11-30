@@ -15,6 +15,7 @@ local function eligible(window, workspace, output)
         and window.workspace and window.workspace.id == workspace
         and window.monitor and window.monitor.name == output and not output:match("^ENZREMOTE%-")
         and not shell_classes[window.class]
+        and not (window.class or ""):match("^dev%.enzui%.Capture%-%d+$")
         and not (function()
             for _,tag in ipairs(window.tags or {}) do
                 if tag:match("^enzui%-sidebar%-") or tag:match("^enzremote%-") then return true end

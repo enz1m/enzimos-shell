@@ -49,7 +49,7 @@ impl Shell {
             Message::Window(id, event) if self.emoji.owns(id) => self.emoji_window(&event),
             Message::Window(id, event) if self.osk.owns(id) => self.osk_window(&event),
             Message::Escape(id) if self.emoji.owns(id) => self.close_emoji_picker(),
-            Message::Window(id, event) if self.capture.owns(id) => self.capture_window(&event),
+            Message::Window(id, event) if self.capture.owns(id) => self.capture_window(id, &event),
             Message::Escape(id) if self.capture.owns(id) => self.close_capture(),
             // Nothing is focused at first: Enter and Escape work regardless.
             Message::Opened(id) if self.capture.owns(id) => Task::none(),

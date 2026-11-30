@@ -651,7 +651,11 @@ impl Compositor {
     }
 
     /// Places a shell-owned overlay; Capture always covers the complete output.
-    pub async fn prepare_capture_overlay(&self, output: &str) -> Result<ControlGeometry, String> {
+    pub async fn prepare_capture_overlay(
+        &self,
+        output: &str,
+        index: usize,
+    ) -> Result<ControlGeometry, String> {
         let output = self.named_desktop_output(output).await?;
         control_geometry(&output)?;
         let name = output["name"]
@@ -664,8 +668,9 @@ impl Compositor {
         let height = (output["height"].as_f64().unwrap_or_default() / scale).round() as f32;
         let size = serde_json::json!(format!("{width} {height}"));
         let lua = format!(
-            "hl.window_rule({{name='desktop-overlay-capture',match={{class='^dev[.]enzui[.]Capture$'}},float=true,pin=true,monitor={},move='0 0',size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_xdg_drags=true}})",
-            serde_json::json!(name)
+            "hl.window_rule({{name='desktop-overlay-capture-{index}',match={{class='^dev[.]enzui[.]Capture-{index}$'}},float=true,pin=true,monitor={},move='0 0',size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_initial_focus={},no_xdg_drags=true}})",
+            serde_json::json!(name),
+            index != 0
         );
         if self.request(&["eval", &lua]).await?.trim() != "ok" {
             return Err(tr("shell-overlay-placement-was-rejected").into());

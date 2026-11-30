@@ -69,17 +69,16 @@ impl SystemSettings {
             }
             Request::Display(layout) => {
                 let layout = layout.clone();
-                // A new scale lays the desktop's bar out again: the shell hides
-                // it before the output changes and shows it once it is placed.
-                let rescaling = {
+                // Hide chrome until the bar is placed on the settled output.
+                let geometry_changes = {
                     let layout = layout.clone();
                     tokio::task::spawn_blocking(move || {
-                        display::rescales(&display::read(), &layout)
+                        display::changes_geometry(&display::read(), &layout)
                     })
                     .await
                     .unwrap_or(false)
                 };
-                let shell = rescaling
+                let shell = geometry_changes
                     .then(crate::compositor::Compositor::from_environment)
                     .and_then(Result::ok);
                 if let Some(shell) = &shell {

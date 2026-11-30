@@ -250,7 +250,10 @@ pub fn pack(layout: &mut [Change], sides: &[(String, Side)]) {
     let (mw, mh) = layout[main].logical_size();
     layout[main].position = (0, 0);
     let mut offsets = [0.0f64; 4];
-    for change in layout.iter_mut().filter(|c| c.enabled) {
+    for (index, change) in layout.iter_mut().enumerate() {
+        if index == main || !change.enabled {
+            continue;
+        }
         let Some(&(_, side)) = sides.iter().find(|(name, _)| *name == change.output) else {
             continue;
         };
@@ -722,15 +725,21 @@ pub fn read() -> Displays {
     }
 }
 
-/// Whether applying `layout` changes the scale of a display that is on now
-/// and stays on: the desktop's chrome is laid out again at the new size.
+/// Whether a layout changes which displays are on or their logical geometry.
 #[must_use]
-pub fn rescales(displays: &Displays, layout: &[Change]) -> bool {
-    layout.iter().filter(|c| c.enabled).any(|change| {
+pub fn changes_geometry(displays: &Displays, layout: &[Change]) -> bool {
+    layout.iter().any(|change| {
         displays
             .outputs
             .iter()
-            .any(|o| o.name == change.output && o.enabled && (o.scale - change.scale).abs() > 1e-6)
+            .find(|o| o.name == change.output)
+            .is_some_and(|output| {
+                output.enabled != change.enabled
+                    || (output.enabled
+                        && ((output.scale - change.scale).abs() > 1e-6
+                            || output.rotation != change.rotation
+                            || output.logical_size() != change.logical_size()))
+            })
     })
 }
 
@@ -1012,17 +1021,17 @@ mod tests {
             let json = serde_json::to_value(&remembered).unwrap();
             assert_eq!(saved_from_json(Some(&json)).unwrap(), remembered);
         }
-        // Only a new scale on a display that stays on hides the chrome first.
+        // Geometry changes and output removal hide the chrome first.
         {
             let displays = two();
             let mut changed = layout(&displays);
-            assert!(!rescales(&displays, &changed));
+            assert!(!changes_geometry(&displays, &changed));
             changed[1].position = (0, 0);
-            assert!(!rescales(&displays, &changed));
+            assert!(!changes_geometry(&displays, &changed));
             changed[0].scale = 1.25;
-            assert!(rescales(&displays, &changed));
+            assert!(changes_geometry(&displays, &changed));
             changed[0].enabled = false;
-            assert!(!rescales(&displays, &changed));
+            assert!(changes_geometry(&displays, &changed));
         }
     }
 

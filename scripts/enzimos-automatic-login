@@ -13,6 +13,7 @@ import tomllib
 
 CONFIG = Path("/etc/greetd/config.toml")
 PREFERENCE = CONFIG.with_name("enzimos-automatic-login.json")
+BOOT_CONFIG = Path("/run/enzimos-greetd.toml")
 RUNTIME = Path("/run/greetd-enzimos.toml")
 TOOLS = {"PATH": "/usr/bin", "LC_ALL": "C.UTF-8"}
 
@@ -78,8 +79,8 @@ def unlocked(account):
     return len(status) >= 2 and status[0] == account.pw_name and status[1] == "P"
 
 
-def vendor_config():
-    config = CONFIG.read_text()
+def vendor_config(path=CONFIG):
+    config = path.read_text()
     data = tomllib.loads(config)
     session = data.get("default_session", {})
     if ("initial_session" in data or session.get("user") != "greeter"
@@ -122,6 +123,20 @@ def status(uid):
     return "on" if account.pw_uid == uid else "another-account"
 
 
+def boot_config():
+    # The recovery session service chooses the boot-time greeter first.
+    # A recovery session must keep that configuration and require sign-in.
+    try:
+        config = vendor_config(BOOT_CONFIG)
+        account = preference()
+        if account and root_allows_login() and unlocked(account):
+            atomic_write(RUNTIME, initial_session(config, account.pw_name), 0o600)
+            return RUNTIME
+    except (OSError, ValueError):
+        pass
+    return BOOT_CONFIG
+
+
 def main(argv):
     if argv == ["--status"]:
         print(status(os.getuid()))
@@ -129,15 +144,7 @@ def main(argv):
     if os.geteuid() != 0:
         return 1
     if argv == ["--run"]:
-        path = CONFIG
-        try:
-            account = preference()
-            if account and root_allows_login() and unlocked(account):
-                atomic_write(RUNTIME, initial_session(vendor_config(), account.pw_name), 0o600)
-                path = RUNTIME
-        except (OSError, ValueError):
-            pass
-        os.execv("/usr/bin/greetd", ["/usr/bin/greetd", "--config", str(path)])
+        os.execv("/usr/bin/greetd", ["/usr/bin/greetd", "--config", str(boot_config())])
     if argv not in (["--enable"], ["--disable"]):
         return 1
     uid = int(os.environ.get("PKEXEC_UID", "-1"))

@@ -2,8 +2,11 @@
 import importlib.machinery
 import importlib.util
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import tomllib
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 root = Path(__file__).resolve().parent.parent
 loader = importlib.machinery.SourceFileLoader("autologin", str(root / "scripts/enzimos-automatic-login"))
@@ -24,6 +27,24 @@ class AutomaticLoginTests(unittest.TestCase):
         generated = tomllib.loads(app.initial_session(config, "example"))
         self.assertEqual(generated.pop("initial_session"), {"command": "/usr/bin/enzui-session", "user": "example"})
         self.assertEqual(generated, original)
+
+    def test_boot_preserves_the_recovery_session_configuration(self):
+        config = (root / "config/greetd/config.toml").read_text()
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            boot = directory / "greetd.toml"
+            runtime = directory / "autologin.toml"
+            with (patch.object(app, "BOOT_CONFIG", boot), patch.object(app, "RUNTIME", runtime),
+                  patch.object(app, "preference", return_value=SimpleNamespace(pw_name="example")),
+                  patch.object(app, "root_allows_login", return_value=True),
+                  patch.object(app, "unlocked", return_value=True)):
+                boot.write_text(config.replace("enzui-greeter-session", "enzimos-recovery-session"))
+                self.assertEqual(app.boot_config(), boot)
+                self.assertFalse(runtime.exists())
+
+                boot.write_text(config)
+                self.assertEqual(app.boot_config(), runtime)
+                self.assertEqual(tomllib.loads(runtime.read_text())["initial_session"]["user"], "example")
 
 
 if __name__ == "__main__":

@@ -70,6 +70,14 @@ impl Shell {
         };
         let language_changed = i18n::select(settings.language);
         i18n::select_formats(settings.formats);
+        let publish_locale = if settings.language != self.desired_settings.language
+            && enzui_shell::desktop_session::mode() == enzui_shell::desktop_session::Mode::Installed
+            && let Some(store) = self.settings_store.clone()
+        {
+            Task::future(publish_language(store)).discard()
+        } else {
+            Task::none()
+        };
         let changed = settings != self.desired_settings;
         let layout_changed = settings.layout != self.desired_settings.layout;
         // Desktop previews are drawn over the wallpaper.
@@ -218,6 +226,7 @@ impl Shell {
             regions,
             activity,
             mirror,
+            publish_locale,
             self.notification_preferences(),
             self.search_preferences(),
             self.sync_input_method(),
@@ -325,6 +334,30 @@ impl Shell {
                 move |result| Message::BarApplied(edge, metrics, result),
             ),
         ])
+    }
+}
+
+async fn publish_language(store: enzui_shell::settings::Store) {
+    static PUBLICATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _publication = PUBLICATION.lock().await;
+    let Ok(Ok(settings)) = tokio::task::spawn_blocking(move || store.load()).await else {
+        return;
+    };
+    let locale = if settings.language == i18n::Language::Automatic {
+        ""
+    } else {
+        settings.language.key()
+    };
+    let mut activation =
+        tokio::process::Command::new("/usr/bin/dbus-update-activation-environment");
+    activation.args(["--systemd", &format!("ENZUI_LOCALE={locale}")]);
+    activation.kill_on_drop(true);
+    match tokio::time::timeout(Duration::from_secs(5), activation.status()).await {
+        Ok(Ok(status)) if status.success() => {}
+        result => eprintln!("Unable to publish desktop language to the session: {result:?}"),
+    }
+    if let Err(error) = crate::user_accounts::set_language(settings.language).await {
+        eprintln!("Unable to publish desktop language to the login screen: {error}");
     }
 }
 

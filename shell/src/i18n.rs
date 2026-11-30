@@ -128,7 +128,9 @@ impl Language {
 
     fn preferred(self) -> Vec<Locale> {
         match self {
-            Self::Automatic => localization::preferred_locales(),
+            Self::Automatic => {
+                localization::preferred_locales_from_env(|key| std::env::var(key).ok())
+            }
             language => vec![language.key().parse().expect("a supported locale")],
         }
     }

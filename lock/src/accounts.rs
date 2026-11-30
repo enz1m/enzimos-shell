@@ -79,6 +79,40 @@ pub(crate) fn users() -> Vec<User> {
     )
 }
 
+pub(crate) fn language(name: &str) -> i18n::Language {
+    use zbus::zvariant::OwnedObjectPath;
+    const SERVICE: &str = "org.freedesktop.Accounts";
+    let read = async {
+        let connection = zbus::Connection::system().await.ok()?;
+        let accounts = zbus::Proxy::new(&connection, SERVICE, "/org/freedesktop/Accounts", SERVICE)
+            .await
+            .ok()?;
+        let path: OwnedObjectPath = accounts.call("FindUserByName", &(name,)).await.ok()?;
+        let user = zbus::Proxy::new(&connection, SERVICE, path, "org.freedesktop.Accounts.User")
+            .await
+            .ok()?;
+        let saved: String = user.get_property("Language").await.ok()?;
+        let locale = enzui_core::localization::Locale::from_posix(&saved)
+            .ok()?
+            .to_string();
+        i18n::Language::from_key(&locale)
+            .or_else(|| i18n::Language::from_key(locale.split_once('-')?.0))
+    };
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .ok()
+        .and_then(|runtime| {
+            runtime.block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(2), read)
+                    .await
+                    .ok()
+                    .flatten()
+            })
+        })
+        .unwrap_or_default()
+}
+
 // Reads one `[Desktop Entry]`; hidden or broken entries are skipped.
 pub(crate) fn parse_session(id: &str, text: &str) -> Option<Session> {
     let mut in_entry = false;

@@ -10,11 +10,15 @@ pub(super) type GreeterLink = (
 
 pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
     let users = accounts::users();
-    let sessions = accounts::sessions();
     let (last_user, last_session) = accounts::last();
     let user = last_user
         .and_then(|n| users.iter().position(|u| u.name == n))
         .unwrap_or(0);
+    let preview = std::env::var("ENZUI_SHELL_PLATFORM_PREVIEW").as_deref() == Ok("1");
+    if !preview && let Some(account) = users.get(user) {
+        i18n::select(accounts::language(&account.name));
+    }
+    let sessions = accounts::sessions();
     let session = last_session
         .and_then(|id| sessions.iter().position(|s| s.id == id))
         .unwrap_or(0);
@@ -23,7 +27,6 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
     std::thread::spawn(move || greetd::run(receiver, sender));
     let (events, wake) = ringing(replies);
     let empty = users.is_empty();
-    let preview = std::env::var("ENZUI_SHELL_PLATFORM_PREVIEW").as_deref() == Ok("1");
     ui.greeter = Some(ui::Greeter {
         users,
         user,
@@ -89,6 +92,14 @@ pub(super) fn greeter_action(
                 users - 1
             };
             greeter.user = (greeter.user + step) % users;
+            if greeter.power && i18n::select(accounts::language(&greeter.users[greeter.user].name))
+            {
+                let selected = greeter.sessions.get(greeter.session).map(|s| s.id.clone());
+                greeter.sessions = accounts::sessions();
+                greeter.session = selected
+                    .and_then(|id| greeter.sessions.iter().position(|s| s.id == id))
+                    .unwrap_or(0);
+            }
             ui.password.clear();
             ui.error = None;
             ui.last_input = Some(Instant::now());

@@ -381,6 +381,14 @@ def bind_activation_environment(config, identity):
         values.update({"ENZUI_DESKTOP_SESSION": "installed", "ENZUI_PLUGIN_ISOLATION": "delegated", "ENZUI_ALLOW_SYSTEM_POWER": "1",
                        "ENZUI_HYPR_RUNROOT": str(runtime), "ENZUI_SHELL_SETTINGS": config["settings"],
                        "ENZUI_SHELL_BIN_DIR": config["shell_bin_dir"]})
+        values["ENZUI_LOCALE"] = ""
+        try:
+            settings = json.loads(read_private(Path(config["settings"]), 65536))
+            language = settings.get("language") if isinstance(settings, dict) else None
+            if language in ("en-US", "en-GB", "de", "es", "fr", "it", "hu", "nl", "pl", "pt-BR", "sv"):
+                values["ENZUI_LOCALE"] = language
+        except (OSError, ValueError, RuntimeError):
+            pass
         display = control(config, identity, "repl", 'return os.getenv("DISPLAY") or ""').strip()
         values.update({"DISPLAY": display if re.fullmatch(r":[0-9]+", display) else "",
                        "GDK_BACKEND": "wayland,x11", "QT_QPA_PLATFORM": "wayland;xcb",

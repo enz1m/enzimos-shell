@@ -573,9 +573,6 @@ impl SettingsApp {
                 if let Some(inches) = output.diagonal_inches() {
                     parts.push(format!("{inches:.0}″"));
                 }
-                if output.title() != output.name {
-                    parts.push(output.name.clone());
-                }
                 let mirror = if d.outputs.len() > 1 || self.settings.display_mirror {
                     self.switch_setting("display/mirror", self.settings.display_mirror, |on| {
                         Parent::Change(enzui_shell::settings::Change::DisplayMirror(on))

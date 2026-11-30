@@ -108,13 +108,12 @@ impl Output {
     }
 
     pub fn title(&self) -> String {
-        let product = format!("{} {}", self.make.trim(), self.model.trim())
-            .trim()
-            .to_owned();
+        let product = format!("{} {}", self.make.trim(), self.model.trim());
+        let product = product.trim();
         if product.is_empty() || product.eq_ignore_ascii_case("unknown unknown") {
             self.name.clone()
         } else {
-            product
+            format!("{product} ({})", self.name)
         }
     }
     pub fn current_mode(&self) -> Option<Mode> {
@@ -488,7 +487,9 @@ pub fn supports_scale(mode: Mode, scale: f64) -> bool {
         (f64::from(mode.width) / scale).round(),
         (f64::from(mode.height) / scale).round(),
     );
-    (scale <= 1.0 && w.max(h) <= 16384.0) || (w.max(h) >= 1024.0 && w.min(h) >= 640.0)
+    (scale <= 1.0 && w.max(h) <= 16384.0)
+        || (w.max(h) >= 1024.0 && w.min(h) >= 640.0)
+        || ((1.75..=2.0).contains(&scale) && w.max(h) >= 960.0 && w.min(h) >= 540.0)
 }
 
 #[derive(Default)]
@@ -933,6 +934,13 @@ mod tests {
             preferred: true,
         };
         assert!(supports_scale(panel, 1.25));
+        let full_hd = Mode {
+            width: 1920,
+            height: 1080,
+            ..panel
+        };
+        assert!(supports_scale(full_hd, 1.75));
+        assert!(supports_scale(full_hd, 2.0));
         assert!(!supports_scale(
             Mode {
                 width: 1366,

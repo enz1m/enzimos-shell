@@ -415,6 +415,13 @@ impl SettingsApp {
                 Task::none()
             }
             Message::WallpaperPicker(message) => self.wallpaper_picker_message(message),
+            Message::PreviewAlertSound => {
+                if self.controls_live() && !self.layout_preview {
+                    let alerts = self.settings.notifications.policy.alerts;
+                    return Task::future(async move { alerts.play() }).discard();
+                }
+                Task::none()
+            }
             Message::PreviewNotification
                 if self.layout_preview && !self.closing && !self.preview_notification_busy =>
             {

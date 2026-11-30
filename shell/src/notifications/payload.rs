@@ -129,6 +129,7 @@ pub struct Draft {
     pub image: Option<Image>,
     pub urgency: Urgency,
     pub resident: bool,
+    pub suppress_sound: bool,
     pub transient: bool,
     pub timeout_ms: i32,
     /// The `value` hint: progress or a level, 0 to 100.
@@ -233,6 +234,7 @@ impl Draft {
                 .map(|n| n.clamp(0, 100) as u8)
         });
         let transient = boolean("transient");
+        let suppress_sound = boolean("suppress-sound");
         let urgency = match hints
             .get("urgency")
             .and_then(|value| u8::try_from(value).ok())
@@ -268,6 +270,7 @@ impl Draft {
             image,
             urgency,
             resident,
+            suppress_sound,
             transient,
             timeout_ms,
             value,

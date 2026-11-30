@@ -5824,3 +5824,9 @@ shell-personal-folder-sizes = Személyes mappák mérete
 shell-calculating-storage = Számítás…
 shell-calculate-storage = Kiszámítás
 shell-home-storage-unavailable = A mappák mérete nem olvasható.
+
+shell-alert-sounds = Jelzőhangok
+shell-alert-sound = Jelzőhang
+shell-alert-sound-message = Üzenet
+shell-alert-sound-bell = Csengő
+shell-alert-sound-chime = Csilingelés

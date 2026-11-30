@@ -1264,6 +1264,27 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Sound,
+        "sound/alert_sound",
+        "shell-alert-sound",
+        "shell-alert-sounds",
+        "shell-alert-sounds"
+    ),
+    entry!(
+        Sound,
+        "sound/alert_volume",
+        "shell-volume",
+        "shell-alert-sounds",
+        "shell-alert-sounds"
+    ),
+    entry!(
+        Sound,
+        "sound/alert_mute",
+        "shell-mute",
+        "shell-alert-sounds",
+        "shell-alert-sounds"
+    ),
+    entry!(
+        Sound,
         "sound/output",
         "shell-output-device",
         "shell-output",

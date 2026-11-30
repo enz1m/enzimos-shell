@@ -17,10 +17,10 @@ mod control_editor;
 mod dev_tools;
 #[path = "settings_fonts.rs"]
 mod fonts;
-#[path = "local_ai_settings.rs"]
-mod local_ai_settings;
 #[path = "local_ai_extensions.rs"]
 mod local_ai_extensions;
+#[path = "local_ai_settings.rs"]
+mod local_ai_settings;
 #[path = "settings_lock.rs"]
 mod lock_settings;
 #[path = "model_downloads.rs"]

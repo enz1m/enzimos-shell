@@ -5824,3 +5824,9 @@ shell-personal-folder-sizes = Taille des dossiers personnels
 shell-calculating-storage = Calcul en cours…
 shell-calculate-storage = Calculer
 shell-home-storage-unavailable = Impossible de lire la taille des dossiers.
+
+shell-alert-sounds = Sons d’alerte
+shell-alert-sound = Son d’alerte
+shell-alert-sound-message = Message
+shell-alert-sound-bell = Cloche
+shell-alert-sound-chime = Carillon

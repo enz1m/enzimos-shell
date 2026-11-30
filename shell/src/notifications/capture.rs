@@ -111,6 +111,7 @@ impl CaptureNotice {
             urgency: Urgency::Normal,
             resident: false,
             transient: self.transient,
+            suppress_sound: false,
             timeout_ms: -1,
             value: None,
             saved_file: self.file,

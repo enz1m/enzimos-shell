@@ -1,4 +1,5 @@
 pub mod activation;
+pub mod alert_sound;
 pub(crate) mod archive;
 pub mod capture;
 pub mod card;

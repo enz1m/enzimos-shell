@@ -125,6 +125,7 @@ mod tests {
                         value: None,
                         resident: false,
                         transient: false,
+                        suppress_sound: false,
                         timeout_ms: 0,
                         saved_file: None,
                     },

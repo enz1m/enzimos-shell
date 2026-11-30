@@ -21,6 +21,7 @@ pub enum Rule {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Policy {
+    pub alerts: super::alert_sound::Preferences,
     pub dnd: bool,
     pub allow_critical: bool,
     pub hold_fullscreen: bool,
@@ -34,6 +35,7 @@ pub struct Policy {
 impl Default for Policy {
     fn default() -> Self {
         Self {
+            alerts: Default::default(),
             dnd: false,
             allow_critical: false,
             hold_fullscreen: true,

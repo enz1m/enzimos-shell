@@ -188,6 +188,8 @@ struct Service {
 impl Service {
     async fn post(&mut self, origin: Origin, draft: Draft) -> Result<Posted, String> {
         let policy = self.model.policy();
+        let alerts = policy.alerts;
+        let may_play = draft.replaces == 0 && !draft.suppress_sound;
         let fullscreen = if policy.hold_fullscreen
             && draft.urgency != Urgency::Critical
             && policy.toast(&origin.principal, draft.urgency)
@@ -199,8 +201,13 @@ impl Service {
         } else {
             false
         };
-        self.model
-            .post(origin, draft, Instant::now(), wall_ms(), fullscreen)
+        let posted = self
+            .model
+            .post(origin, draft, Instant::now(), wall_ms(), fullscreen)?;
+        if posted.toast && may_play {
+            alerts.play();
+        }
+        Ok(posted)
     }
 
     async fn portal_method(
@@ -857,6 +864,7 @@ fn desktop_update_draft() -> Draft {
         image: None,
         urgency: Urgency::Normal,
         resident: false,
+        suppress_sound: false,
         transient: false,
         timeout_ms: -1,
         value: None,

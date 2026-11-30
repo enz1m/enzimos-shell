@@ -39,6 +39,7 @@ impl Dialog {
             urgency: Urgency::Critical,
             resident: false,
             transient: true,
+            suppress_sound: false,
             timeout_ms: 0,
             value: None,
             saved_file: None,

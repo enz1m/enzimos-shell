@@ -12,6 +12,45 @@ use iced::{
 pub(super) use microphone::{Event as MicrophoneEvent, Microphone};
 
 impl SettingsApp {
+    fn alert_sounds<'a>(&self) -> iced::widget::Column<'a, Parent> {
+        use enzui_shell::notifications::{alert_sound::Sound, preferences::Change};
+        let alerts = self.settings.notifications.policy.alerts;
+        let change = |value| Parent::Change(enzui_shell::settings::Change::Notification(value));
+        let preview = enz_toolbar_icon("play", Parent::PreviewAlertSound)
+            .aria_label(tr("shell-test"))
+            .tooltip(tr("shell-test"))
+            .enabled(!alerts.muted && alerts.volume > 0 && self.controls_live())
+            .into_element();
+        let volume = enz_slider(0.0..=100.0, f32::from(alerts.volume), move |value| {
+            change(Change::AlertVolume(value.round() as u8))
+        })
+        .step(1.0)
+        .aria_label(tr("shell-volume"))
+        .enabled(self.controls_live())
+        .into_element();
+        column![
+            self.choice_setting(
+                "sound/alert_sound",
+                alerts.sound.label(),
+                Sound::ALL
+                    .into_iter()
+                    .map(|sound| (sound.label().into(), change(Change::AlertSound(sound))))
+                    .collect()
+            ),
+            self.mark_setting(
+                "sound/alert_volume",
+                crate::settings_app::settings_row(tr("shell-volume"))
+                    .icon("volume-2")
+                    .control(row![container(volume).width(240), preview].spacing(10))
+                    .into_element()
+            ),
+            self.switch_setting("sound/alert_mute", alerts.muted, move |muted| {
+                change(Change::AlertMute(muted))
+            }),
+        ]
+        .spacing(2)
+    }
+
     fn device_choice<'a>(
         &self,
         route: &'static str,
@@ -222,6 +261,11 @@ impl SettingsApp {
                 .into_element()
         });
         let body = body
+            .push(
+                self.section_card_for("sound/alert_sound", self.alert_sounds())
+                    .title(tr("shell-alert-sounds"))
+                    .into_element(),
+            )
             .push(
                 self.section_card_for("sound/output", output)
                     .title(tr("shell-output"))

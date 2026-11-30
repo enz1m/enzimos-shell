@@ -5824,3 +5824,9 @@ shell-personal-folder-sizes = Storlek på personliga mappar
 shell-calculating-storage = Beräknar…
 shell-calculate-storage = Beräkna
 shell-home-storage-unavailable = Mappstorlekarna kunde inte läsas.
+
+shell-alert-sounds = Aviseringsljud
+shell-alert-sound = Aviseringsljud
+shell-alert-sound-message = Meddelande
+shell-alert-sound-bell = Klocka
+shell-alert-sound-chime = Klang

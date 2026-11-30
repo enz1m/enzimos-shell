@@ -1,4 +1,5 @@
 use super::{
+    alert_sound::Sound,
     model::{Policy, Rule},
     payload,
 };
@@ -141,6 +142,9 @@ impl Default for Preferences {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
+    AlertSound(Sound),
+    AlertVolume(u8),
+    AlertMute(bool),
     Dnd(bool),
     SilenceGameMode(bool),
     HoldFullscreen(bool),
@@ -218,6 +222,14 @@ impl Preferences {
             })
         };
         preferences.policy.dnd = boolean("dnd", false)?;
+        preferences.policy.alerts.muted = boolean("alert_mute", true)?;
+        preferences.policy.alerts.volume = number("alert_volume", 60)?.min(100) as u8;
+        if let Some(sound) = value.get("alert_sound") {
+            preferences.policy.alerts.sound = Sound::ALL
+                .into_iter()
+                .find(|candidate| Some(candidate.key()) == sound.as_str())
+                .unwrap_or_default();
+        }
         preferences.silence_game_mode = boolean("silence_game_mode", false)?;
         preferences.policy.allow_critical = boolean("allow_critical", false)?;
         preferences.policy.hold_fullscreen = boolean("hold_fullscreen", true)?;
@@ -322,6 +334,9 @@ impl Preferences {
     }
     fn apply(&mut self, change: &Change) -> Result<(), String> {
         match change {
+            Change::AlertSound(sound) => self.policy.alerts.sound = *sound,
+            Change::AlertVolume(volume) => self.policy.alerts.volume = (*volume).min(100),
+            Change::AlertMute(muted) => self.policy.alerts.muted = *muted,
             Change::Dnd(value) => self.policy.dnd = *value,
             Change::SilenceGameMode(value) => self.silence_game_mode = *value,
             Change::Critical(value) => self.policy.allow_critical = *value,
@@ -416,6 +431,9 @@ impl Preferences {
         }
         let document = &mut value["notifications"];
         match change {
+            Change::AlertSound(sound) => document["alert_sound"] = sound.key().into(),
+            Change::AlertVolume(_) => document["alert_volume"] = after.policy.alerts.volume.into(),
+            Change::AlertMute(muted) => document["alert_mute"] = (*muted).into(),
             Change::Dnd(value) => document["dnd"] = (*value).into(),
             Change::SilenceGameMode(value) => document["silence_game_mode"] = (*value).into(),
             Change::Critical(value) => document["allow_critical"] = (*value).into(),

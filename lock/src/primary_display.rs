@@ -2,7 +2,7 @@ use enzui_shell::settings::Store;
 use rustix::fs::inotify;
 use std::mem::MaybeUninit;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt as _;
+use std::os::unix::ffi::OsStrExt;
 use std::time::{Duration, Instant};
 
 pub(super) fn select<'a>(

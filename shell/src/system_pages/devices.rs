@@ -451,7 +451,7 @@ impl SettingsApp {
             |text| self.caption(text),
         )
     }
-    fn add_printer<'a>(&self) -> Element<'a, Parent> {
+    fn add_printer<'a>(&'a self) -> Element<'a, Parent> {
         let forms = &self.system.forms;
         let writes = self.system_writes();
         let mut rows = column![

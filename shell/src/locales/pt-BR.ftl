@@ -5925,3 +5925,16 @@ shell-hotspot-wifi-disconnect = Ao iniciar o ponto de acesso, este computador po
 shell-hotspot-invalid-credentials = Insira um nome de rede de até 32 bytes e uma senha válida.
 shell-hotspot-change-failed = O NetworkManager não conseguiu alterar o ponto de acesso. Verifique o adaptador Wi‑Fi e tente novamente.
 shell-printing-finishing-current-job = Concluindo o trabalho atual antes de pausar a impressão
+
+shell-update-restart-after-install = Reinicie após a instalação para começar a usar a atualização.
+shell-update-preparing-review = Preparando a atualização para aprovação…
+shell-update-awaiting-administrator-approval = Aguardando aprovação de um administrador…
+shell-update-package-details = Detalhes dos pacotes
+shell-update-show-packages = Mostrar detalhes
+shell-update-hide-packages = Ocultar detalhes
+shell-update-package-removal = Remover a versão { $arg0 }
+shell-update-package-target = Instalar a versão { $arg0 }
+shell-update-package-remaining = { $arg0 ->
+    [one] Mais uma alteração de pacote
+   *[other] Mais { $arg0 } alterações de pacotes
+    }

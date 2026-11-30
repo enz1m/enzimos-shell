@@ -5925,3 +5925,16 @@ shell-hotspot-wifi-disconnect = Datorn kan kopplas från sitt nuvarande Wi‑Fi-
 shell-hotspot-invalid-credentials = Ange ett nätverksnamn på högst 32 byte och ett giltigt lösenord.
 shell-hotspot-change-failed = NetworkManager kunde inte ändra hotspotens läge. Kontrollera Wi‑Fi-adaptern och försök igen.
 shell-printing-finishing-current-job = Slutför det aktuella utskriftsjobbet före paus
+
+shell-update-restart-after-install = Starta om datorn efter installationen för att börja använda uppdateringen.
+shell-update-preparing-review = Förbereder uppdateringen för godkännande…
+shell-update-awaiting-administrator-approval = Väntar på administratörens godkännande…
+shell-update-package-details = Paketdetaljer
+shell-update-show-packages = Visa detaljer
+shell-update-hide-packages = Dölj detaljer
+shell-update-package-removal = Ta bort version { $arg0 }
+shell-update-package-target = Installera version { $arg0 }
+shell-update-package-remaining = { $arg0 ->
+    [one] En ytterligare paketändring
+   *[other] { $arg0 } ytterligare paketändringar
+    }

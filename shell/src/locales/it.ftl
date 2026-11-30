@@ -5925,3 +5925,16 @@ shell-hotspot-wifi-disconnect = L’avvio dell’hotspot può scollegare il comp
 shell-hotspot-invalid-credentials = Inserisci un nome di rete di massimo 32 byte e una password valida.
 shell-hotspot-change-failed = NetworkManager non ha potuto modificare l’hotspot. Controlla l’adattatore Wi‑Fi e riprova.
 shell-printing-finishing-current-job = Completamento del lavoro in corso prima della pausa
+
+shell-update-restart-after-install = Riavvia dopo l’installazione per iniziare a usare l’aggiornamento.
+shell-update-preparing-review = Preparazione dell’aggiornamento per l’approvazione…
+shell-update-awaiting-administrator-approval = In attesa dell’approvazione di un amministratore…
+shell-update-package-details = Dettagli dei pacchetti
+shell-update-show-packages = Mostra dettagli
+shell-update-hide-packages = Nascondi dettagli
+shell-update-package-removal = Rimuovi la versione { $arg0 }
+shell-update-package-target = Installa la versione { $arg0 }
+shell-update-package-remaining = { $arg0 ->
+    [one] Un’altra modifica ai pacchetti
+   *[other] Altre { $arg0 } modifiche ai pacchetti
+    }

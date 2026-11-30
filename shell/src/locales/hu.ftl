@@ -5925,3 +5925,16 @@ shell-hotspot-wifi-disconnect = A hotspot indításakor megszakadhat a számít�
 shell-hotspot-invalid-credentials = Adjon meg egy legfeljebb 32 bájtos hálózatnevet és egy érvényes jelszót.
 shell-hotspot-change-failed = A NetworkManager nem tudta módosítani a hotspotot. Ellenőrizze a Wi‑Fi-adaptert, és próbálja újra.
 shell-printing-finishing-current-job = A folyamatban lévő nyomtatási feladat befejezése a szüneteltetés előtt
+
+shell-update-restart-after-install = A frissítés használatához a telepítés után indítsa újra a számítógépet.
+shell-update-preparing-review = A frissítés előkészítése jóváhagyásra…
+shell-update-awaiting-administrator-approval = Várakozás a rendszergazda jóváhagyására…
+shell-update-package-details = Csomagrészletek
+shell-update-show-packages = Részletek megjelenítése
+shell-update-hide-packages = Részletek elrejtése
+shell-update-package-removal = A(z) { $arg0 } verzió eltávolítása
+shell-update-package-target = A(z) { $arg0 } verzió telepítése
+shell-update-package-remaining = { $arg0 ->
+    [one] Egy további csomagváltozás
+   *[other] { $arg0 } további csomagváltozás
+    }

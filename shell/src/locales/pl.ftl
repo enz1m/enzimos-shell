@@ -5962,3 +5962,16 @@ shell-hotspot-wifi-disconnect = Uruchomienie hotspotu może odłączyć komputer
 shell-hotspot-invalid-credentials = Wpisz nazwę sieci o długości do 32 bajtów i prawidłowe hasło.
 shell-hotspot-change-failed = NetworkManager nie mógł zmienić ustawień hotspotu. Sprawdź kartę Wi‑Fi i spróbuj ponownie.
 shell-printing-finishing-current-job = Kończenie bieżącego zadania przed wstrzymaniem drukowania
+
+shell-update-restart-after-install = Po instalacji uruchom komputer ponownie, aby korzystać z aktualizacji.
+shell-update-preparing-review = Przygotowywanie aktualizacji do zatwierdzenia…
+shell-update-awaiting-administrator-approval = Oczekiwanie na zgodę administratora…
+shell-update-package-details = Szczegóły pakietów
+shell-update-show-packages = Pokaż szczegóły
+shell-update-hide-packages = Ukryj szczegóły
+shell-update-package-removal = Usuń wersję { $arg0 }
+shell-update-package-target = Zainstaluj wersję { $arg0 }
+shell-update-package-remaining = { $arg0 ->
+    [one] Jedna dodatkowa zmiana pakietu
+   *[other] Dodatkowe zmiany pakietów ({ $arg0 })
+    }

@@ -231,3 +231,16 @@ shell-hotspot-password-description = Use 8 to 63 printable ASCII characters.
 shell-hotspot-wifi-disconnect = Starting the hotspot may disconnect this computer from its current Wi‑Fi network.
 shell-hotspot-invalid-credentials = Enter a network name of up to 32 bytes and a valid password.
 shell-hotspot-change-failed = NetworkManager could not change the hotspot. Check the Wi‑Fi adapter and try again.
+
+shell-update-restart-after-install = Restart after installation to start using the update.
+shell-update-preparing-review = Preparing the update for approval…
+shell-update-awaiting-administrator-approval = Waiting for administrator approval…
+shell-update-package-details = Package details
+shell-update-show-packages = Show details
+shell-update-hide-packages = Hide details
+shell-update-package-removal = Remove version { $arg0 }
+shell-update-package-target = Install version { $arg0 }
+shell-update-package-remaining = { $arg0 ->
+    [one] One additional package change
+   *[other] { $arg0 } additional package changes
+    }

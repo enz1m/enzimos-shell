@@ -44,8 +44,13 @@ impl Shell {
         let (plugin, element) = qualified.strip_prefix("plugin:")?.split_once('/')?;
         let live = self.plugin.live.get(plugin)?;
         let view = live.snapshot.elements.iter().find(|e| e.id == element)?;
+        let label = match (plugin, element, view.label.as_str()) {
+            ("clipboard", "history", "Clipboard") => enzui_shell::i18n::tr("shell-clipboard"),
+            _ => &view.label,
+        };
         Some(view::bar(
             view,
+            label,
             &live.manifest.name,
             widget_id(qualified),
             self.metrics,

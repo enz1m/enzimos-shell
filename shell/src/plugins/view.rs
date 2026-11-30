@@ -56,6 +56,7 @@ struct Context<'a, Message> {
 }
 pub fn bar<'a, Message: Clone + 'a>(
     view: &'a BarElement,
+    label: &'a str,
     plugin_name: &str,
     widget_id: String,
     metrics: Metrics,
@@ -68,9 +69,9 @@ pub fn bar<'a, Message: Clone + 'a>(
     ]
     .spacing(7)
     .align_y(iced::Alignment::Center);
-    if !view.label.is_empty() {
+    if !label.is_empty() {
         content = content.push(
-            enz_text(&view.label)
+            enz_text(label)
                 .size_px(f32::from(metrics.text))
                 .wrapping(Wrapping::None)
                 .ellipsis(Ellipsis::End)

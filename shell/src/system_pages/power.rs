@@ -961,7 +961,7 @@ impl SettingsApp {
                     enz_text(about.hostname.clone().unwrap_or_else(unknown))
                         .size(TextSize::Title2)
                         .into_element(),
-                    enz_text(enzui_shell::tr!("shell-enzui-desktop-2", "arg0" => enzui_shell::i18n::argument(&(about.os.clone().unwrap_or_else(|| "Linux".into())))))
+                    enz_text(about.os.clone().unwrap_or_else(|| "Linux".into()))
                     .muted_on(palette.surface)
                     .into_element(),
                 ]
@@ -1046,7 +1046,8 @@ impl SettingsApp {
                 about
                     .compositor
                     .as_ref()
-                    .map_or_else(|| "enzUI".to_owned(), |c| enzui_shell::tr!("shell-enzui-on", "arg0" => enzui_shell::i18n::argument(&(c))))
+                    .filter(|_| !about.os.as_deref().is_some_and(enzui_shell::brand::is_enzimos))
+                    .map_or_else(|| "enzimOS".to_owned(), |c| enzui_shell::tr!("shell-enzimos-on", "arg0" => enzui_shell::i18n::argument(c)))
             ),
         ]
         .spacing(2);
@@ -1055,6 +1056,9 @@ impl SettingsApp {
             system = system.push(self.property_row(tr("shell-network"), network));
         }
         if let Some(enzimos) = &about.enzimos {
+            if let Some(release) = &enzimos.release {
+                system = system.push(self.property_row(tr("shell-os-build"), release.clone()));
+            }
             if !enzimos.firmware.is_empty() {
                 let firmware = match enzimos.firmware.as_str() {
                     "uefi" => "UEFI".to_owned(),

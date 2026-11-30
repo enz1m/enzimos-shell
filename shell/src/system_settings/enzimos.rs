@@ -557,6 +557,7 @@ pub fn memory_policy(value: &Value) -> Option<super::MemoryPolicy> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SystemState {
     pub os: String,
+    pub release: Option<String>,
     pub kernel: String,
     pub firmware: String,
     /// Package name and version, in the backend's order.
@@ -689,6 +690,11 @@ impl SystemState {
             .unwrap_or_default();
         Self {
             os,
+            release: ["VERSION_ID", "BUILD_ID"].into_iter().find_map(|key| {
+                let release = value["os"][key].as_str()?.trim();
+                (!release.is_empty() && !release.chars().any(char::is_control))
+                    .then(|| release.chars().take(64).collect())
+            }),
             kernel: value.get("kernel").map(text).unwrap_or_default(),
             firmware: value.get("firmware").map(text).unwrap_or_default(),
             packages,

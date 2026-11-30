@@ -348,6 +348,7 @@ fn initial() -> State {
             admin: true,
         },
         updates: enzimos::SystemState {
+            release: Some("rolling".into()),
             os: "enzimOS".into(),
             kernel: "6.18.2-arch1-1".into(),
             firmware: "uefi".into(),

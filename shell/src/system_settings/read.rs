@@ -757,7 +757,7 @@ impl SystemSettings {
             (s.f_blocks * block, s.f_bavail * block)
         });
         let compositor = if std::env::var_os("ENZUI_HYPR_RUNROOT").is_some() {
-            Some("enz-hyprland".to_owned())
+            Some("Hyprland".to_owned())
         } else if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
             Some("Hyprland".to_owned())
         } else if std::env::var_os("SWAYSOCK").is_some()

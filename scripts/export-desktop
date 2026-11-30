@@ -346,7 +346,7 @@ def main():
     track(session, "session")
     entry = at(prefix / "share/wayland-sessions/enzui.desktop")
     entry.parent.mkdir(parents=True, exist_ok=True)
-    entry.write_text("[Desktop Entry]\nName=enzUI\nComment=The enzUI desktop\nExec=enzui-session\nType=Application\nDesktopNames=enzUI;Hyprland;\n")
+    entry.write_text("[Desktop Entry]\nName=enzimOS\nComment=The enzimOS desktop\nExec=enzui-session\nType=Application\nDesktopNames=enzUI;Hyprland;\n")
     track(entry, "session")
     greeter = lib / "enzui-greeter-session"
     greeter.write_text("#!/bin/sh\n# greetd's greeter: the pinned compositor running only enzui-greeter.\n"

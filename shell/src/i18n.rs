@@ -155,15 +155,24 @@ pub enum Formats {
 
 impl Formats {
     pub const ALL: [Self; 12] = [
-        Self::Automatic, Self::UnitedStates, Self::UnitedKingdom, Self::Germany,
-        Self::Spain, Self::France, Self::Italy, Self::Hungary, Self::Netherlands,
-        Self::Poland, Self::Brazil, Self::Sweden,
+        Self::Automatic,
+        Self::UnitedStates,
+        Self::UnitedKingdom,
+        Self::Germany,
+        Self::Spain,
+        Self::France,
+        Self::Italy,
+        Self::Hungary,
+        Self::Netherlands,
+        Self::Poland,
+        Self::Brazil,
+        Self::Sweden,
     ];
 
     pub fn key(self) -> &'static str {
         [
-            "auto", "en-US", "en-GB", "de-DE", "es-ES", "fr-FR", "it-IT",
-            "hu-HU", "nl-NL", "pl-PL", "pt-BR", "sv-SE",
+            "auto", "en-US", "en-GB", "de-DE", "es-ES", "fr-FR", "it-IT", "hu-HU", "nl-NL",
+            "pl-PL", "pt-BR", "sv-SE",
         ][self as usize]
     }
 
@@ -173,9 +182,17 @@ impl Formats {
 
     pub fn label(self) -> &'static str {
         tr([
-            "shell-formats-automatic", "shell-formats-us", "shell-formats-uk",
-            "shell-formats-de", "shell-formats-es", "shell-formats-fr", "shell-formats-it",
-            "shell-formats-hu", "shell-formats-nl", "shell-formats-pl", "shell-formats-br",
+            "shell-formats-automatic",
+            "shell-formats-us",
+            "shell-formats-uk",
+            "shell-formats-de",
+            "shell-formats-es",
+            "shell-formats-fr",
+            "shell-formats-it",
+            "shell-formats-hu",
+            "shell-formats-nl",
+            "shell-formats-pl",
+            "shell-formats-br",
             "shell-formats-se",
         ][self as usize])
     }
@@ -345,7 +362,8 @@ pub fn date(date: chrono::NaiveDate, full: bool) -> String {
     use chrono::Datelike;
     enzui_core::civil_date::Date::new(date.year(), date.month(), date.day())
         .and_then(|date| {
-            formats_locale().format_date(
+            formats_locale()
+                .format_date(
                     date,
                     if full {
                         DateStyle::Full
@@ -445,14 +463,28 @@ fn format_clock_date(date: chrono::NaiveDate, short: bool) -> String {
         },
     );
     arguments.set("day", day.day());
-    arguments.set(
-        "month",
-        if short {
-            labels.month_short(day.month())
-        } else {
-            labels.month_name(day.month())
-        },
-    );
+    let month = if short {
+        labels.month_short(day.month())
+    } else if localizer.locale().to_string().split('-').next() == Some("pl") {
+        [
+            "stycznia",
+            "lutego",
+            "marca",
+            "kwietnia",
+            "maja",
+            "czerwca",
+            "lipca",
+            "sierpnia",
+            "września",
+            "października",
+            "listopada",
+            "grudnia",
+        ][(day.month() - 1) as usize]
+            .to_owned()
+    } else {
+        labels.month_name(day.month())
+    };
+    arguments.set("month", month);
     localizer.text_with("clock-date", &arguments)
 }
 
@@ -505,6 +537,14 @@ pub fn argument(value: &impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn polish_clock_date_inflects_the_month() {
+        let localizer = Localizer::new(catalog(), vec!["pl".parse().unwrap()], Locale::default());
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
+        localizer.scope(|| assert!(clock_date(day, false).contains("30 listopada")));
+    }
+
     use std::collections::BTreeSet;
 
     /// Messages by ID, with each message's continuation lines joined to its first.

@@ -304,9 +304,13 @@ impl SettingsApp {
             )))
             .collect();
             let preferred = self.settings.primary_display.as_deref();
-            let selected = preferred.map(|name| {
-                displays.outputs.iter().find(|o| o.name == name).map_or_else(|| name.to_owned(), Output::title)
-            }).unwrap_or_else(|| tr("shell-primary-display-automatic").to_owned());
+            let selected = preferred.map_or_else(
+                || tr("shell-primary-display-automatic").to_owned(),
+                |name| {
+                    displays.outputs.iter().find(|o| o.name == name)
+                        .map_or_else(|| name.to_owned(), Output::title)
+                },
+            );
             rows = rows.push(
                 crate::settings_app::settings_row(tr("shell-primary-display"))
                     .icon("monitor")

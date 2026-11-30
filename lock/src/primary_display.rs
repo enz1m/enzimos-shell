@@ -65,7 +65,7 @@ impl Preference {
     pub(super) fn current(&mut self) -> Option<&str> {
         if let Some(watch) = &self.watch {
             use inotify::ReadFlags;
-            let filename = self.store.path().file_name().map(|name| name.as_bytes());
+            let filename = self.store.path().file_name().map(OsStrExt::as_bytes);
             let mut buffer = [MaybeUninit::uninit(); 4096];
             let mut reader = inotify::Reader::new(watch, &mut buffer);
             let mut refresh = false;

@@ -48,7 +48,10 @@ pub(super) fn playback_streams(json: &str) -> Option<Vec<PlaybackStream>> {
         list.into_iter()
             .filter_map(|entry| {
                 let index = u32::try_from(entry["index"].as_u64()?).ok()?;
-                let client = u32::try_from(entry["client"].as_u64()?).ok()?;
+                let client = match &entry["client"] {
+                    serde_json::Value::String(value) => value.parse::<u32>().ok(),
+                    value => value.as_u64().and_then(|id| u32::try_from(id).ok()),
+                }?;
                 let name = entry["properties"]["application.name"]
                     .as_str()
                     .or_else(|| entry["properties"]["media.name"].as_str())?
@@ -810,16 +813,24 @@ mod playback_tests {
             r#"[
             {"index":3,"client":12,"mute":true,"properties":{"application.name":"Player"},
              "volume":{"left":{"value":16384},"right":{"value":32768}}},
-            {"index":4,"client":null,"mute":false,"properties":{"application.name":"Internal"},
+            {"index":4,"client":"13","mute":false,"properties":{"application.name":"PipeWire player"},
+             "volume":{"mono":{"value":65536}}},
+            {"index":5,"client":null,"mute":false,"properties":{"application.name":"Internal"},
+             "volume":{"mono":{"value":65536}}},
+            {"index":6,"client":"n/a","mute":false,"properties":{"application.name":"Internal"},
              "volume":{"mono":{"value":65536}}}
         ]"#,
         )
         .unwrap();
-        assert_eq!(rows.len(), 1);
+        assert_eq!(rows.len(), 2);
         assert_eq!(
             (rows[0].index, rows[0].client, rows[0].name.as_str()),
             (3, 12, "Player")
         );
         assert_eq!((rows[0].level.percent, rows[0].level.muted), (50, true));
+        assert_eq!(
+            (rows[1].index, rows[1].client, rows[1].name.as_str()),
+            (4, 13, "PipeWire player")
+        );
     }
 }

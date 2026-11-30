@@ -751,6 +751,8 @@ impl Shell {
         {
             return Task::none();
         }
+        let mut prefs = self.dock.preferences.clone();
+        prefs.enabled &= !self.dock.entries.is_empty();
         let hidden = self.dock.hidden;
         let fullscreen = self.dock.fullscreen;
         let menu = self.dock.menu.is_some();
@@ -763,7 +765,7 @@ impl Shell {
         if self.dock.sent_policy.as_ref().is_some_and(
             |(old_geometry, old_prefs, old_hidden, old_fullscreen, old_menu, old_preview)| {
                 old_geometry == geometry
-                    && old_prefs == &self.dock.preferences
+                    && old_prefs == &prefs
                     && *old_hidden == hidden
                     && *old_fullscreen == fullscreen
                     && *old_menu == menu
@@ -776,14 +778,13 @@ impl Shell {
         self.dock.publishing_policy = true;
         self.dock.sent_policy = Some((
             geometry.clone(),
-            self.dock.preferences.clone(),
+            prefs.clone(),
             hidden,
             fullscreen,
             menu,
             preview,
         ));
         let compositor = self.compositor.clone();
-        let prefs = self.dock.preferences.clone();
         Task::perform(
             async move {
                 compositor
@@ -919,7 +920,8 @@ impl Shell {
         geometry.output_id = snapshot.output_id;
         geometry.desktop = snapshot.desktop;
         self.dock.fullscreen = dock::fullscreen(&geometry, &snapshot.windows);
-        if self.dock.fullscreen {
+        let empty = self.dock.entries.is_empty();
+        if self.dock.fullscreen || empty {
             self.dock.keyboard = None;
             self.dock.preview.clear();
             self.dock.menu = None;
@@ -932,7 +934,7 @@ impl Shell {
             self.dock.hide_pending = false;
             self.dock.hide_serial = self.dock.hide_serial.wrapping_add(1);
         }
-        self.dock.hidden = self.dock.fullscreen
+        self.dock.hidden = empty || self.dock.fullscreen
             || (dock::obscured(p, &geometry, &snapshot.windows)
                 && !self.dock.hovered
                 && !self.dock.hide_pending
@@ -943,7 +945,10 @@ impl Shell {
     }
     pub(crate) fn dock_sync_reveal(&mut self) {
         let detached = self.dock.preferences.position != Position::Bar;
-        let visible = self.dock.preferences.enabled && detached && !self.dock.hidden;
+        let visible = self.dock.preferences.enabled
+            && detached
+            && !self.dock.hidden
+            && !self.dock.entries.is_empty();
         let motion = self.tokens().motion;
         if motion.reduced_motion || self.dock.fullscreen || (detached && self.dock.hidden) {
             self.dock.launches.clear();
@@ -2453,6 +2458,7 @@ impl Shell {
             return space().into();
         };
         let p = &self.dock.preferences;
+        let empty = self.dock.entries.is_empty();
         let shares_sidebar = self.dock_shares_sidebar();
         let live = self.dock.strip.active().then(|| {
             let slots = dock::Slots::new(p, self.metrics, shares_sidebar);
@@ -2505,12 +2511,12 @@ impl Shell {
         let mask = if self.dock.menu.is_some() {
             enzui_shell::desktop_glass::InputMask::Full
         } else {
-            let mut regions: Vec<_> = dock::input_regions(g, p, true, self.dock.fullscreen)
+            let mut regions: Vec<_> = dock::input_regions(g, p, true, self.dock.fullscreen || empty)
                 .into_iter()
                 .chain(preview)
                 .map(|(bounds, radius)| (bounds, radius.into()))
                 .collect();
-            if p.position != Position::Bar && !self.dock.hidden && progress > 0.0 {
+            if p.position != Position::Bar && !empty && !self.dock.hidden && progress > 0.0 {
                 let input_radius = if p.style == Style::Minimal {
                     0.0.into()
                 } else {
@@ -2629,7 +2635,7 @@ impl Shell {
                         .into(),
                 );
             }
-            if !self.dock.fullscreen
+            if !empty && !self.dock.fullscreen
                 && matches!(
                     p.visibility,
                     dock::Visibility::Always | dock::Visibility::Overlap

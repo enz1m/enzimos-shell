@@ -504,7 +504,7 @@ impl SettingsApp {
                 .enabled(writes)
                 .into_element(),
                 iced::widget::row![
-                    iced::widget::Space::new().width(Length::Fill),
+                    iced::widget::Space::new().width(iced::Length::Fill),
                     enz_button(tr("shell-cancel"), form(Form::ManualPrinter(false)))
                         .kind(ButtonKind::Secondary)
                         .into_element(),

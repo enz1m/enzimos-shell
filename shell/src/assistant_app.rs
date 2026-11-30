@@ -802,19 +802,19 @@ impl Assistant {
             None => body = body.push(muted(tr("shell-connecting-to-the-assistant").into())),
             Some(Err(error)) => body = body.push(muted(error.clone())),
             Some(Ok(setup)) if self.session.is_none() && self.items.is_empty() => {
-                body = body.push(muted(match setup.roots.first() {
-                    Some(root) => {
-                        let model = if !setup.model.is_empty() {
-                            setup.model.as_str()
-                        } else if setup.provider == "local" {
-                            tr("shell-assistant-automatic-model")
-                        } else {
-                            tr("shell-no-model-chosen-yet")
-                        };
-                        tr!("shell-new-sessions-work-in-with", "arg0" => root.clone(), "arg1" => model.to_owned())
-                    },
-                    None => tr("shell-add-a-workspace-folder-in-settings-agents-to-start").into(),
-                }));
+                if let Some(folder) = setup.roots.first() {
+                    body = body.push(muted(tr!("shell-assistant-new-chat-folder", "folder" => folder.clone())));
+                    let model = if !setup.model.is_empty() {
+                        tr!("shell-assistant-new-chat-model", "model" => setup.model.clone())
+                    } else if setup.provider == "local" {
+                        tr("shell-assistant-new-chat-auto-model").into()
+                    } else {
+                        tr("shell-no-model-chosen-yet").into()
+                    };
+                    body = body.push(muted(model));
+                } else {
+                    body = body.push(muted(tr("shell-add-a-workspace-folder-in-settings-agents-to-start").into()));
+                }
                 for (index, saved) in setup.saved.iter().enumerate().take(12) {
                     body = body.push(
                         enz_preferences_row(saved.title.clone().unwrap_or_else(|| tr!("shell-session", "arg0" => (index + 1).to_string())))
@@ -898,11 +898,24 @@ impl Assistant {
             } else {
                 iced::widget::space().width(Length::Shrink).into()
             },
+            if self.screenshots == Screenshots::Off {
+                iced::widget::space().width(Length::Shrink).into()
+            } else {
+                muted(self.screenshots.label().to_owned())
+            },
             enz_button(tr("shell-new-session"), Message::New).kind(ButtonKind::Quiet).size(ButtonSize::Sm).icon("plus").enabled(!self.running && !self.changing_permissions).into_element(),
         ]
+        .spacing(8)
         .align_y(iced::Alignment::Center)
         .padding([10, 16]);
-        let composer = row![container(field).width(Length::Fill), action].spacing(8).align_y(iced::Alignment::Center).padding([10, 16]);
+        let permission_button = enz_button(tr("shell-permissions"), Message::ShowPermissions(!self.show_permissions))
+            .icon("shield")
+            .kind(ButtonKind::Secondary)
+            .enabled(!self.running && !self.changing_permissions)
+            .size(ButtonSize::Sm)
+            .into_element();
+        let composer = row![permission_button, container(field).width(Length::Fill), action]
+            .spacing(8).align_y(iced::Alignment::Center).padding([10, 16]);
         let permissions: Element<'_, Message> = if self.show_permissions {
             if self.confirm_full_send {
                 column![
@@ -939,17 +952,6 @@ impl Assistant {
         } else {
             iced::widget::space().height(0).into()
         };
-        let mode = container(row![
-            enz_button(self.approval_mode.label(), Message::ShowPermissions(!self.show_permissions))
-                .kind(if self.approval_mode == ApprovalMode::FullSend { ButtonKind::Secondary } else { ButtonKind::Quiet })
-                .enabled(!self.running && !self.changing_permissions)
-                .size(ButtonSize::Sm).into_element(),
-            if self.screenshots != Screenshots::Off {
-                muted(self.screenshots.label().to_owned())
-            } else {
-                iced::widget::space().width(Length::Shrink).into()
-            }
-        ].spacing(8).align_y(iced::Alignment::Center)).padding([0, 16]);
         let skills: Element<'_, Message> = match &self.setup {
             Some(Ok(Setup { skills: Ok(skills), .. })) if !skills.is_empty() => {
                 let full = self.chosen.len() >= agent_harness::MAX_TURN_SKILLS;
@@ -971,7 +973,7 @@ impl Assistant {
             Some(Ok(Setup { skills: Err(error), .. })) => container(muted(tr!("shell-skills-are-unavailable-2", "arg0" => error.clone()))).padding([6, 16]).into(),
             _ => iced::widget::space().height(0).into(),
         };
-        container(column![header, transcript, skills, permissions, mode, composer])
+        container(column![header, transcript, skills, permissions, composer])
             .width(Length::Fill)
             .height(Length::Fill)
             .style(move |_| container::Style { background: Some(palette.background.into()), ..Default::default() })

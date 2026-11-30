@@ -114,6 +114,19 @@ static int version(lua_State *L) {
     lua_pushinteger(L, 8);
     return 1;
 }
+static int setChromeAccent(lua_State *L) {
+    if (lua_gettop(L) != 3)
+        return result(L, false);
+    float channels[3];
+    for (int i = 1; i <= 3; ++i) {
+        if (!lua_isinteger(L, i) || lua_tointeger(L, i) < 0 || lua_tointeger(L, i) > 255)
+            return result(L, false);
+        channels[i - 1] = lua_tointeger(L, i) / 255.F;
+    }
+    chromeAccent = CHyprColor{channels[0], channels[1], channels[2], 1.F};
+    damage();
+    return result(L, true);
+}
 static int ownerAliveApi(lua_State *L) {
     return result(L, lua_isinteger(L, 1) && lua_tointeger(L, 1) == ownerPid && ownerAlive());
 }

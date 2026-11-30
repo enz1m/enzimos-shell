@@ -19,7 +19,7 @@ static void init(HANDLE handle) {
          {std::pair{"version", version}, std::pair{"configure", configure},
           std::pair{"search_dim", setSearchDim}, std::pair{"motion", motion}, std::pair{"motion_state", motionState},
           std::pair{"supports_islands", islandsSupportedApi}, std::pair{"supports_dock", dockSupportedApi}, std::pair{"bar_mode", barMode},
-          std::pair{"bar_regions", setBarRegions}, std::pair{"bar_regions_state", barRegionsState}, std::pair{"input_at", inputAt}, std::pair{"panel_frame", panelFrame}, std::pair{"rail_frames", railFrames},
+          std::pair{"bar_regions", setBarRegions}, std::pair{"bar_regions_state", barRegionsState}, std::pair{"input_at", inputAt}, std::pair{"panel_frame", panelFrame}, std::pair{"rail_frames", railFrames}, std::pair{"chrome_accent", setChromeAccent},
           std::pair{"rail", setRail}, std::pair{"rail_state", railState},
           std::pair{"icon_drop", takeIconDrop}, std::pair{"cancel_icon_drop", cancelIconDrop}, std::pair{"icon_feedback", beginIconFeedback}, std::pair{"drag_active", pinDragActive}, std::pair{"drag_drop", pinDragDrop}, std::pair{"drag_state", pinDragState},
           std::pair{"tiling_mode", tilingMode}, std::pair{"place_tile", placeTile},
@@ -217,8 +217,10 @@ static void init(HANDLE handle) {
         }
     });
     renderListener = Event::bus()->m_events.render.stage.listen([](eRenderStage stage) {
-        if (stage == RENDER_BEGIN)
+        if (stage == RENDER_BEGIN) {
             liftedPasses.clear();
+            detachTabLifted = false;
+        }
         if (stage == RENDER_POST_TOP_LAYERS && g_pHyprRenderer->m_renderData.pMonitor == output && !redirect) {
             for (auto &lifted : liftedPasses)
                 g_pHyprRenderer->addPassElement(std::move(lifted));
@@ -255,7 +257,7 @@ static void init(HANDLE handle) {
         if (stage == RENDER_POST_WINDOWS && g_pHyprRenderer->m_renderData.pMonitor == output && !redirect) {
             if (iconFeedback.active)
                 g_pHyprRenderer->addPassElement(makeUnique<IconFeedbackPass>());
-            if (detachTab().w > 0)
+            if (detachTab().w > 0 && !detachTabLifted)
                 g_pHyprRenderer->addPassElement(makeUnique<DetachTabPass>());
         }
         const auto w = g_pHyprRenderer->m_renderData.currentWindow;
@@ -343,6 +345,10 @@ static void init(HANDLE handle) {
             captured.reset();
         } else if (stage == RENDER_POST_WINDOW && restored)
             g_pHyprRenderer->addPassElement(makeUnique<Marker>());
+        if (stage == RENDER_POST_WINDOW && liftedPane && !redirect && !detachTabLifted && detachTab().w > 0) {
+            liftedPasses.push_back(makeUnique<DetachTabPass>());
+            detachTabLifted = true;
+        }
     });
 }
 static void exit(HANDLE handle) {
@@ -388,7 +394,7 @@ static void exit(HANDLE handle) {
     g_pHyprRenderer->currentPass().removeAllOfType("EnzControlShape");
     for (const auto *name :
          {"version", "configure", "search_dim", "motion", "motion_state", "supports_islands", "supports_dock", "bar_mode", "bar_regions", "bar_regions_state", "input_at", "panel_frame", "rail", "rail_state", "icon_drop", "cancel_icon_drop", "icon_feedback", "drag_active", "drag_drop", "drag_state", "tiling_mode", "place_tile", "fullscreen_area", "rail_context", "anchor_panel", "panel_state", "pocket", "pocket_state", "hold_pocket", "repin", "supports", "owner_alive", "prepare", "restore", "relocated",
-          "show", "hide", "status", "size_limits", "window_conflict", "client_resize_disabled", "wallpaper_transition_state", "finish", "counters", "surface_state"})
+          "show", "hide", "status", "size_limits", "window_conflict", "client_resize_disabled", "wallpaper_transition_state", "finish", "counters", "surface_state", "chrome_accent"})
         HyprlandAPI::removeLuaFunction(handle, "enzui_sidebar_scene", name);
     bar.reset();
     backing.reset();

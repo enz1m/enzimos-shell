@@ -95,6 +95,9 @@ static UP<IPassElement> pocketPass;
 // Drawn after the top layers: windows that join the display frame, so its
 // shadow falls beneath them, not across them.
 static std::vector<UP<IPassElement>> liftedPasses;
+// Set when the detach tab follows the lifted pane; the pane would otherwise
+// cover a tab drawn with the windows.
+static bool detachTabLifted = false;
 static UP<Render::CScopeGuard> redirect;
 static bool capturingBacking = false, discardingParked = false;
 // Fullscreen workspaces draw floating overlays both below and above their fullscreen client.
@@ -213,6 +216,9 @@ static bool resizingApp() {
     return draggingApp() && drag->mode() != MBIND_MOVE;
 }
 static bool chromeHeld = false, resizeHover = false;
+// The theme accent the detach tab and resize grip take under the pointer;
+// the Shell sends it with its drag-to-maximize theme.
+static CHyprColor chromeAccent{0.20F, 0.52F, 0.96F, 1.F};
 static std::string chromeCursor;
 static CBox detachTab() {
     if (!owned() || foreign || restoring || detached || failed || blocked || !started || progress != 1 || additionalWindow())

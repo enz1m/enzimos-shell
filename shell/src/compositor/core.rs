@@ -564,7 +564,7 @@ impl Compositor {
         // The leading newline matters: the file opens with a `--` comment, and
         // hyprctl would otherwise read the payload as a command-line flag.
         format!(
-            "\n{}\nassert(enzui_drag_maximize_install({}), \"install failed\") assert(enzui_drag_maximize_theme({}, {}), \"theme failed\")",
+            "\n{}\nassert(enzui_drag_maximize_install({}), \"install failed\") assert(enzui_drag_maximize_theme({}, {}), \"theme failed\") {}",
             concat!(
                 "\n",
                 include_str!("../../../config/output-size.lua"),
@@ -576,7 +576,8 @@ impl Compositor {
                 "{:02x}{:02x}{:02x}",
                 accent[0], accent[1], accent[2]
             )),
-            radius.min(512)
+            radius.min(512),
+            sidebar_chrome_accent(accent)
         )
     }
     pub async fn apply_titlebar_theme(
@@ -594,13 +595,14 @@ impl Compositor {
         radius: u16,
     ) -> Result<(), String> {
         let lua = format!(
-            "assert(enzui_drag_maximize_theme, \"drag-maximize is not installed\") assert(enzui_drag_maximize_theme({}, {}), \"theme failed\")",
+            "assert(enzui_drag_maximize_theme, \"drag-maximize is not installed\") assert(enzui_drag_maximize_theme({}, {}), \"theme failed\") {}",
             serde_json::to_string(&format!(
                 "{:02x}{:02x}{:02x}",
                 accent[0], accent[1], accent[2]
             ))
             .map_err(|_| tr("shell-cannot-encode-the-preview-accent"))?,
-            radius.min(512)
+            radius.min(512),
+            sidebar_chrome_accent(accent)
         );
         if self.request(&["eval", &lua]).await?.trim() != "ok" {
             return Err(tr("shell-drag-to-maximize-accent-was-rejected").into());
@@ -1249,4 +1251,13 @@ mod center_tests {
         assert!(lua.contains("w.pid == 42 and w.class == \"dev.enzui.KeyringPrompt\""));
         assert!(lua.contains("w.class == \"io.github.\\\"x\\\\\""));
     }
+}
+
+// The sidebar's detach tab and resize grip take the accent under the pointer.
+// Scene plugins without the call keep their own colour.
+fn sidebar_chrome_accent(accent: [u8; 3]) -> String {
+    format!(
+        "local scene=hl.plugin and hl.plugin.enzui_sidebar_scene if scene and type(scene.chrome_accent)==\"function\" then scene.chrome_accent({}, {}, {}) end",
+        accent[0], accent[1], accent[2]
+    )
 }

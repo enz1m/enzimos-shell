@@ -248,7 +248,9 @@ impl SettingsApp {
                         if !data.administrator {
                             self.users.unlocked = false;
                             self.users.new = None;
-                            self.users.password = None;
+                            if self.users.password.as_ref().is_some_and(|(uid, _)| *uid != data.current) {
+                                self.users.password = None;
+                            }
                         }
                         if let Some(action) = self.users.pending.take() {
                             match action {
@@ -1156,6 +1158,21 @@ mod tests {
             false
         })
     }
+    #[test]
+    fn standard_account_can_keep_its_own_password_form_open_during_refresh() {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut app, _) = SettingsApp::new(
+            enzui_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
+        );
+        let mut data = sample();
+        data.current = 1001;
+        data.administrator = false;
+        app.users.selected = Some(data.current);
+        let _ = app.users_message(Message::PasswordDialog(Some(data.current)));
+        let _ = app.users_message(Message::Loaded(Ok(data)));
+        assert_eq!(app.users.password.as_ref().map(|(uid, _)| *uid), Some(1001));
+    }
+
     #[test]
     fn settings_users_behaviour() {
         // A fresh Users page opens on your own account, wherever it sorts.

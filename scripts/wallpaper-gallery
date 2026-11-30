@@ -17,7 +17,7 @@ MAX_BYTES = 32 * 1024 * 1024
 MAX_PIXELS = 16 * 1024 * 1024
 
 
-def gallery(request):
+def gallery(request, bundled=None):
     folder, cache = Path(request['folder']), Path(request['cache'])
     if not folder.is_absolute() or not cache.is_absolute():
         raise ValueError('Choose an absolute wallpaper folder')
@@ -29,22 +29,23 @@ def gallery(request):
     info = cache.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError('Thumbnail storage is not private')
-    if not folder.exists():
-        return {'entries': [], 'truncated': False, 'skipped': 0}
-    folder = folder.resolve(strict=True)
     candidates = []
+    if bundled is not None:
+        candidates.extend(sorted(bundled.glob('enzui-*.jpg')))
     truncated = False
     started = time.monotonic()
-    with os.scandir(folder) as directory:
-        for index, item in enumerate(directory):
-            if index >= MAX_SCAN or time.monotonic() - started > 4:
-                truncated = True
-                break
-            if item.name.startswith('.') or len(item.name.encode('utf-8')) > 200 or any(ord(c) < 32 or 0x202a <= ord(c) <= 0x202e or 0x2066 <= ord(c) <= 0x2069 for c in item.name):
-                continue
-            if item.is_file(follow_symlinks=False) and Path(item.name).suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp'):
-                candidates.append(Path(item.path))
-    candidates.sort(key=lambda path: (path.name.casefold(), path.name))
+    if folder.exists():
+        local = []
+        with os.scandir(folder.resolve(strict=True)) as directory:
+            for index, item in enumerate(directory):
+                if index >= MAX_SCAN or time.monotonic() - started > 4:
+                    truncated = True
+                    break
+                if item.name.startswith('.') or len(item.name.encode('utf-8')) > 200 or any(ord(c) < 32 or 0x202a <= ord(c) <= 0x202e or 0x2066 <= ord(c) <= 0x2069 for c in item.name):
+                    continue
+                if item.is_file(follow_symlinks=False) and Path(item.name).suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp'):
+                    local.append(Path(item.path))
+        candidates.extend(sorted(local, key=lambda path: (path.name.casefold(), path.name)))
     entries, skipped = [], 0
     Image.MAX_IMAGE_PIXELS = MAX_PIXELS
     warnings.simplefilter('error', Image.DecompressionBombWarning)
@@ -108,7 +109,8 @@ if __name__ == '__main__':
         data = sys.stdin.buffer.read(8193)
         if len(data) > 8192:
             raise ValueError('Gallery request too large')
-        result = json.dumps(gallery(json.loads(data)), ensure_ascii=False, separators=(',', ':'))
+        bundled = Path(__file__).resolve().parent.parent / 'assets/wallpapers'
+        result = json.dumps(gallery(json.loads(data), bundled), ensure_ascii=False, separators=(',', ':'))
         if len(result.encode()) > 65536:
             raise ValueError('Gallery metadata exceeds its bound')
         print(result)

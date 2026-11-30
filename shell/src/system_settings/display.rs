@@ -94,20 +94,19 @@ impl Rotation {
 }
 
 impl Output {
-    /// Identifies the same monitor across ports and sessions when it
-    /// reports a make, model and serial; otherwise by its port.
-    pub fn key(&self) -> String {
-        if self.make.trim().is_empty() && self.model.trim().is_empty() {
-            format!("port:{}", self.name)
-        } else {
-            format!(
-                "{}|{}|{}",
-                self.make.trim(),
-                self.model.trim(),
-                self.serial.trim()
-            )
-        }
+    fn edid_key(&self) -> Option<String> {
+        let (make, model, serial) = (self.make.trim(), self.model.trim(), self.serial.trim());
+        (!make.is_empty() || !model.is_empty()).then(|| format!("{make}|{model}|{serial}"))
     }
+
+    /// Includes the connector even when a manufacturer repeats an EDID.
+    pub fn key(&self) -> String {
+        self.edid_key().map_or_else(
+            || format!("port:{}", self.name),
+            |edid| format!("port:{}|{edid}", self.name),
+        )
+    }
+
     pub fn title(&self) -> String {
         let product = format!("{} {}", self.make.trim(), self.model.trim())
             .trim()
@@ -311,8 +310,8 @@ impl Saved {
             && (1..=16384).contains(&self.height)
             && (0..=1_000_000).contains(&self.refresh_mhz)
             && (0.5..=4.0).contains(&self.scale)
-            && self.x.abs() <= 65536
-            && self.y.abs() <= 65536
+            && (-65536..=65536).contains(&self.x)
+            && (-65536..=65536).contains(&self.y)
     }
 }
 
@@ -365,69 +364,114 @@ pub fn saved(displays: &Displays, layout: &[Change]) -> Vec<Saved> {
         .collect()
 }
 
-/// Restores connected-output layouts without disabling every display; unknown outputs retain
-/// their state.
+fn matching_saved<'a>(
+    displays: &Displays,
+    output: &Output,
+    saved: &'a [Saved],
+) -> Option<&'a Saved> {
+    let key = output.key();
+    let exact = saved
+        .iter()
+        .rev()
+        .find(|entry| entry.valid() && entry.key == key);
+    exact.or_else(|| {
+        let edid = output.edid_key()?;
+        // The old format stored only the EDID. Use it when it identifies one
+        // output. A serial also lets a monitor retain its layout across ports.
+        if displays
+            .outputs
+            .iter()
+            .filter(|o| o.edid_key().as_ref() == Some(&edid))
+            .count()
+            != 1
+        {
+            return None;
+        }
+        let mut candidates = saved.iter().filter(|entry| {
+            entry.valid()
+                && (entry.key == edid
+                    || (!output.serial.trim_matches([' ', '0']).is_empty()
+                        && entry
+                            .key
+                            .strip_prefix("port:")
+                            .and_then(|key| key.split_once('|'))
+                            .is_some_and(|(_, identity)| identity == edid)))
+        });
+        let first = candidates.next()?;
+        candidates.next().is_none().then_some(first)
+    })
+}
+
+fn overlaps(a: &Change, b: &Change) -> bool {
+    let (aw, ah) = a.logical_size();
+    let (bw, bh) = b.logical_size();
+    let (ax, ay) = (f64::from(a.position.0), f64::from(a.position.1));
+    let (bx, by) = (f64::from(b.position.0), f64::from(b.position.1));
+    ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah
+}
+
+/// Restores connected-output layouts without switching off the last display.
 pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
     let current = layout(displays);
     let mut next = current.clone();
-    for change in &mut next {
-        let Some(output) = displays.outputs.iter().find(|o| o.name == change.output) else {
-            continue;
-        };
-        let Some(entry) = saved.iter().find(|s| s.key == output.key() && s.valid()) else {
-            continue;
-        };
-        let exact = output.modes.iter().find(|m| {
-            (m.width, m.height, m.refresh_mhz) == (entry.width, entry.height, entry.refresh_mhz)
-        });
-        let close = output
-            .modes
+    let mut remembered = Vec::new();
+    let mut unknown = Vec::new();
+    for (index, change) in next.iter_mut().enumerate() {
+        let entry = displays
+            .outputs
             .iter()
-            .filter(|m| (m.width, m.height) == (entry.width, entry.height))
-            .min_by_key(|m| (m.refresh_mhz - entry.refresh_mhz).abs());
-        let Some(mode) = exact.or(close) else {
+            .find(|o| o.name == change.output)
+            .and_then(|output| {
+                let entry = matching_saved(displays, output, saved)?;
+                let mode = output
+                    .modes
+                    .iter()
+                    .filter(|m| (m.width, m.height) == (entry.width, entry.height))
+                    .min_by_key(|m| (m.refresh_mhz - entry.refresh_mhz).abs())?;
+                Some((entry, *mode))
+            });
+        let Some((entry, mode)) = entry else {
+            unknown.push(index);
             continue;
         };
         *change = Change {
             output: change.output.clone(),
             enabled: entry.enabled,
-            mode: *mode,
+            mode,
             scale: entry.scale,
             rotation: entry.rotation,
             position: (entry.x, entry.y),
         };
+        remembered.push(index);
     }
-    if !next.iter().any(|c| c.enabled) || next == current {
+    if !next.iter().any(|c| c.enabled) {
         return None;
     }
-    // A display the layout does not know could overlap the others: keep
-    // the remembered arrangement and put it on the right.
-    let known = |c: &Change| {
-        displays
-            .outputs
+
+    // Separately saved layouts can both have an origin at (0, 0). Prefer the
+    // remembered positions and extend the desktop for every collision.
+    let mut placed: Vec<usize> = Vec::new();
+    for index in remembered.into_iter().chain(unknown) {
+        if !next[index].enabled {
+            continue;
+        }
+        if placed
             .iter()
-            .any(|o| o.name == c.output && saved.iter().any(|s| s.key == o.key()))
-    };
-    if next.iter().any(|c| c.enabled && !known(c)) {
-        let unknown: Vec<String> = next
-            .iter()
-            .filter(|c| !known(c))
-            .map(|c| c.output.clone())
-            .collect();
-        let sides: Vec<(String, Side)> = sides(&next)
-            .into_iter()
-            .map(|(name, side)| {
-                let side = if unknown.contains(&name) {
-                    Side::Right
-                } else {
-                    side
-                };
-                (name, side)
-            })
-            .collect();
-        pack(&mut next, &sides);
+            .any(|&other| overlaps(&next[index], &next[other]))
+        {
+            let right = placed
+                .iter()
+                .map(|&other| {
+                    let previous = &next[other];
+                    previous.position.0 + previous.logical_size().0 as i32
+                })
+                .max()
+                .unwrap_or(0);
+            next[index].position = (right, 0);
+        }
+        placed.push(index);
     }
-    Some(next)
+    (next != current).then_some(next)
 }
 
 pub const SCALES: [f64; 9] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
@@ -647,7 +691,10 @@ fn connect() -> Result<(Connection, wayland_client::EventQueue<State>, State), S
 fn settle(state: &mut State) {
     // Nested and virtual outputs may advertise a single custom mode without
     // naming it current.
-    for (_, output, _) in &mut state.heads {
+    for (index, (_, output, _)) in state.heads.iter_mut().enumerate() {
+        if output.name.is_empty() {
+            output.name = format!("output-{}", index + 1);
+        }
         if output.current.is_none() && output.enabled && output.modes.len() == 1 {
             output.current = Some(0);
         }
@@ -918,7 +965,7 @@ mod tests {
             wanted[1].mode = displays.outputs[1].modes[1];
             wanted[1].rotation = Rotation::Left;
             let saved = super::saved(&displays, &wanted);
-            assert_eq!(saved[1].key, "Dell|U|7");
+            assert_eq!(saved[1].key, "port:DP-1|Dell|U|7");
             assert_eq!(restored(&displays, &saved), Some(wanted.clone()));
             let mut applied = displays.clone();
             applied.outputs[1].current = Some(1);
@@ -977,6 +1024,34 @@ mod tests {
             changed[0].enabled = false;
             assert!(!rescales(&displays, &changed));
         }
+    }
+
+    #[test]
+    fn identical_displays_restore_independently() {
+        let mut displays = two();
+        let first = &mut displays.outputs[0];
+        first.serial = "0".into();
+        displays.outputs[1].make = displays.outputs[0].make.clone();
+        displays.outputs[1].model = displays.outputs[0].model.clone();
+        displays.outputs[1].serial = displays.outputs[0].serial.clone();
+        displays.outputs[1].position = (0, 0);
+
+        let original = layout(&displays);
+        let mut legacy = saved(&displays, &original[..1]);
+        legacy[0].key = "BOE|X|0".into();
+        legacy[0].scale = 1.5;
+        let repaired = restored(&displays, &legacy).unwrap();
+        assert_eq!((repaired[0].scale, repaired[1].scale), (2.0, 1.0));
+        assert_eq!(repaired[1].position, (1000, 0));
+
+        let mut wanted = repaired;
+        wanted[0].scale = 1.5;
+        wanted[1].position = (1333, 0);
+        let saved = saved(&displays, &wanted);
+        assert_ne!(saved[0].key, saved[1].key);
+        displays.outputs.reverse();
+        let restored = restored(&displays, &saved).unwrap();
+        assert_eq!(restored, vec![wanted[1].clone(), wanted[0].clone()]);
     }
 
     fn two() -> Displays {

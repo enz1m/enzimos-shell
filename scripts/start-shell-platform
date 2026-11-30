@@ -663,9 +663,9 @@ def saved_displays_lua(settings):
         displays = json.loads(Path(settings).read_text()).get("displays") if settings else None
     except (OSError, ValueError, AttributeError):
         return b""
-    rows, outputs = [], []
+    rows, outputs, connected_rows = [], [], []
     for entry in displays if isinstance(displays, list) else []:
-        if len(rows) >= 32 or not isinstance(entry, dict) or entry.get("enabled") is not True:
+        if len(rows) + len(connected_rows) >= 32 or not isinstance(entry, dict) or entry.get("enabled") is not True:
             continue
         key, width, height, refresh = entry.get("key"), entry.get("width"), entry.get("height"), entry.get("refresh_mhz")
         scale, transform = entry.get("scale"), SAVED_DISPLAY_TRANSFORMS.get(entry.get("rotation", "normal"))
@@ -674,24 +674,42 @@ def saved_displays_lua(settings):
                 and 1 <= width <= 16384 and 1 <= height <= 16384 and 1000 <= refresh <= 1_000_000
                 and type(scale) in (int, float) and 0.5 <= scale <= 4.0):
             continue
+        description = None
         if key.startswith("port:"):
-            output = key[5:]
-            # The Shell restores EDID-qualified entries after it can read the
-            # connected display identity from the output-management protocol.
+            output, separator, edid = key[5:].partition("|")
             if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", output):
                 continue
+            if separator:
+                parts = edid.split("|")
+                if len(parts) != 3:
+                    continue
+                description = " ".join(" ".join(parts).replace(",", "").split())
         else:
             parts = key.split("|")
             if len(parts) != 3:
                 continue
             output = "desc:" + " ".join(part.strip() for part in parts if part.strip())
         mode = f"{width}x{height}@{refresh / 1000:g}"
-        outputs.append(f"[{json.dumps(output, ensure_ascii=False)}] = true")
-        rows.append(f'hl.monitor({{ output = {json.dumps(output, ensure_ascii=False)}, mode = {json.dumps(mode)}, position = "auto", '
-                    f'scale = {float(scale)!r}, transform = {transform}, reserved = {{ top = 36 }} }})')
-    if not rows:
+        quoted_output = json.dumps(output, ensure_ascii=False)
+        rule = (f'hl.monitor({{ output = {quoted_output}, mode = {json.dumps(mode)}, position = "auto", '
+                f'scale = {float(scale)!r}, transform = {transform}, reserved = {{ top = 36 }} }})')
+        if description is None:
+            outputs.append(f"[{quoted_output}] = true")
+            rows.append(rule)
+        else:
+            quoted_desc = json.dumps(description, ensure_ascii=False)
+            connected_rows.append(
+                f'    if monitor.name == {quoted_output} and (monitor.description or ""):gsub("%s+", " ") == {quoted_desc} then\n'
+                f'      {rule}\n      enzui_saved_display_outputs[monitor.name] = true\n    end')
+    if not (rows or connected_rows):
         return b""
-    return ("\n" + "\n".join(rows) + f"\nenzui_saved_display_outputs = {{ {', '.join(outputs)} }}\n").encode()
+    lua = "\n" + "\n".join(rows) + f"\nenzui_saved_display_outputs = {{ {', '.join(outputs)} }}\n"
+    if connected_rows:
+        # Connector and EDID must both match before a saved mode is applied.
+        # The Shell restores the exact layout and reconciles overlaps afterward.
+        lua += ('hl.on("hyprland.start", function()\n  for _, monitor in ipairs(hl.get_monitors()) do\n'
+                + "\n".join(connected_rows) + "\n  end\nend)\n")
+    return lua.encode()
 
 
 def runtime_config(source, headless, installed=False, settings=None):

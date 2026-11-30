@@ -267,7 +267,9 @@ mod tests {
                 .to_owned()
         };
         assert!(prompt(rewrite).ends_with(selection));
-        assert!(prompt(proofread).contains("Fix spelling"));
+        let prompt = prompt(proofread);
+        assert!(prompt.contains("Capitalize the start of each sentence and standalone English"));
+        assert!(prompt.ends_with(selection));
         assert!(request("lfm3-vl-2b", &Action::Proofread, &"é".repeat(MAX_SELECTION)).is_err());
     }
 

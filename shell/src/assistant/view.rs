@@ -1331,6 +1331,13 @@ fn assistant_row<'a>(
                 ToolStatus::Failed => enz_icon("x").size(12.0).tint(palette.danger).into_element(),
             };
             let title = tool_title(tool, title);
+            let status_label = match status {
+                ToolStatus::Running => enzui_shell::i18n::tr("shell-a11y-running"),
+                ToolStatus::Done => enzui_shell::i18n::tr("shell-a11y-done"),
+                ToolStatus::Failed => enzui_shell::i18n::tr("shell-a11y-failed"),
+                ToolStatus::Cancelled => enzui_shell::i18n::tr("shell-a11y-stopped"),
+            };
+            let accessibility_label = format!("{title}, {status_label}");
             let label = row![
                 enz_icon(tool_icon(tool))
                     .size(14.0)
@@ -1372,15 +1379,7 @@ fn assistant_row<'a>(
             )
             .id(format!("assistant-expand-{key}").into())
             .style(PressableStyle::Plain)
-            .aria_label(format!(
-                "{title}, {}",
-                match status {
-                    ToolStatus::Running => enzui_shell::i18n::tr("shell-a11y-running"),
-                    ToolStatus::Done => enzui_shell::i18n::tr("shell-a11y-done"),
-                    ToolStatus::Failed => enzui_shell::i18n::tr("shell-a11y-failed"),
-                    ToolStatus::Cancelled => enzui_shell::i18n::tr("shell-a11y-stopped"),
-                }
-            ))
+            .aria_label(accessibility_label)
             .width(Length::Fill)
             .into_element();
             let mut column = column![heading].spacing(4);

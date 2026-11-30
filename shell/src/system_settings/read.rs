@@ -838,15 +838,15 @@ impl SystemSettings {
                 .map(|v| enzimos::SystemState::from_json(&v)),
             None => None,
         };
+        let os_release = read("/etc/os-release").or_else(|| read("/usr/lib/os-release"));
         About {
             enzimos,
             crashes: crate::crash_reports::read().await.map(std::sync::Arc::new),
             compositor,
             hostname: read("/proc/sys/kernel/hostname")
                 .map(|t| t.trim().chars().take(64).collect()),
-            os: read("/etc/os-release")
-                .or_else(|| read("/usr/lib/os-release"))
-                .and_then(|t| parse::os_release(&t)),
+            os: os_release.as_deref().and_then(parse::os_release),
+            os_build: os_release.as_deref().and_then(parse::os_build),
             kernel: read("/proc/sys/kernel/osrelease").map(|t| t.trim().to_owned()),
             cpu: read("/proc/cpuinfo").and_then(|t| parse::cpu_model(&t)),
             threads: std::thread::available_parallelism().ok().map(usize::from),

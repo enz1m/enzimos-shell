@@ -458,6 +458,7 @@ pub(super) fn reading(panel: Panel) -> Reading {
             hostname: Some("enzimos-laptop".into()),
             compositor: Some("Hyprland".into()),
             os: Some("enzimOS 0.1".into()),
+            os_build: Some("0.1".into()),
             kernel: Some("6.18.2-enzim".into()),
             cpu: Some("AMD Ryzen 7 8840U".into()),
             threads: Some(16),

@@ -1079,13 +1079,18 @@ impl SettingsApp {
         ]
         .spacing(2);
         let mut system = system;
+        if let Some(release) = about.os_build.as_ref().or_else(|| {
+            about
+                .enzimos
+                .as_ref()
+                .and_then(|state| state.release.as_ref())
+        }) {
+            system = system.push(self.property_row(tr("shell-os-build"), release.clone()));
+        }
         if let Some(network) = self.network_elsewhere() {
             system = system.push(self.property_row(tr("shell-network"), network));
         }
         if let Some(enzimos) = &about.enzimos {
-            if let Some(release) = &enzimos.release {
-                system = system.push(self.property_row(tr("shell-os-build"), release.clone()));
-            }
             if !enzimos.firmware.is_empty() {
                 let firmware = match enzimos.firmware.as_str() {
                     "uefi" => "UEFI".to_owned(),

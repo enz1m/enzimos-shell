@@ -508,6 +508,7 @@ pub struct About {
     /// The Wayland compositor the session runs on.
     pub compositor: Option<String>,
     pub os: Option<String>,
+    pub os_build: Option<String>,
     pub kernel: Option<String>,
     pub cpu: Option<String>,
     pub threads: Option<usize>,

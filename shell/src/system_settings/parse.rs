@@ -593,6 +593,30 @@ pub(super) fn os_release(text: &str) -> Option<String> {
     name
 }
 
+pub(super) fn os_build(text: &str) -> Option<String> {
+    ["VERSION_ID", "BUILD_ID"].into_iter().find_map(|key| {
+        text.lines()
+            .filter_map(|line| line.split_once('='))
+            .find_map(|(name, value)| {
+                let value = value.trim().trim_matches(['\'', '"']);
+                (name == key && !value.is_empty())
+                    .then(|| value.chars().filter(|c| !c.is_control()).take(64).collect())
+            })
+    })
+}
+
+#[test]
+fn reads_build_metadata_from_the_installed_os() {
+    assert_eq!(
+        os_build("PRETTY_NAME=\"enzimOS\"\nBUILD_ID=rolling\n").as_deref(),
+        Some("rolling")
+    );
+    assert_eq!(
+        os_build("BUILD_ID=rolling\nVERSION_ID='alpha-2'\n").as_deref(),
+        Some("alpha-2")
+    );
+}
+
 pub(super) fn cpu_model(text: &str) -> Option<String> {
     let model = text
         .lines()

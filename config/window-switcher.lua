@@ -35,13 +35,24 @@ local function changed()
     enzui_switcher.revision = enzui_switcher.revision + 1
     hl.dispatch(hl.dsp.event("enzui-command:switch-state"))
 end
-local function place_overlay(state)
+local function overlay_size(count)
+    -- Up to ten 112 px tiles on a 120 px pitch, with 32 px padding and 48 px shadow room.
+    return math.max(2,math.min(10,count))*120+80, 170+48
+end
+local function place_overlay(state, monitor)
     -- A monitor rule can change monitor focus and warp even on a no-focus window.
     -- Keep both placement rules silent, including when a map races a workspace change.
+    local width, height = overlay_size(#state.entries)
+    local size = string.format("%d %d",width,height)
+    local mode = monitor.mode
+    local x = math.max(0,math.floor((mode.width-width)/2+0.5))
+    local y = math.max(0,math.floor((mode.height-height)/2+0.5))
     hl.window_rule({
         name="desktop-overlay-switcher", match={class="^dev[.]enzui[.]Switcher$"},
         monitor=state.output .. " silent", workspace=state.workspace .. " silent",
-        float=true, center=true, border_size=0, rounding=0, decorate=false,
+        float=true, size=size, min_size=size, max_size=size,
+        move=string.format("%d %d",x,y),
+        border_size=0, rounding=0, decorate=false,
         no_anim=true, no_shadow=true, no_initial_focus=true, no_focus=true, no_xdg_drags=true,
     })
 end
@@ -69,7 +80,7 @@ function enzui_switcher_step(direction, same_app)
         while #state.entries > 64 do table.remove(state.entries) end
         state.active = #state.entries > 0
         state.session = state.revision + 1
-        if #state.entries > 1 then place_overlay(state) end
+        if #state.entries > 1 then place_overlay(state, workspace.monitor) end
     end
     if state.active then state.selected = ((state.selected - 1 + direction) % #state.entries) + 1 end
     changed()
@@ -123,7 +134,8 @@ function enzui_switcher_snapshot()
             rows[#rows+1] = string.format('"%s"',entry.stable_id)
         end
     end
-    return string.format('{"revision":%d,"active":%s,"session":%s,"selected":%d,"entries":[%s]}',
+    local width, height = overlay_size(#state.entries)
+    return string.format('{"revision":%d,"active":%s,"session":%s,"selected":%d,"size":[%d,%d],"entries":[%s]}',
         state.revision,tostring(state.active),state.active and tostring(state.session) or "null",
-        state.selected,table.concat(rows,","))
+        state.selected,width,height,table.concat(rows,","))
 end

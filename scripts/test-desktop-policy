@@ -193,6 +193,10 @@ small.at = { x = 570, y = 300 }; small.size = { x = 300, y = 300 }
 windows = { big, small }
 enzui_desktop_cascade(small)
 assert(small.at.x == 610 and small.at.y == 340, "steps away from the window it is centred on")
+small.class = "dev.enzui.Switcher"
+small.at = { x = 570, y = 300 }
+enzui_desktop_cascade(small)
+assert(small.at.x == 570 and small.at.y == 300, "the transient switcher stays centred")
 local corner = window('0x44'); corner.workspace = { id = 1 }; corner.monitor = screen
 local blocker = window('0x45'); blocker.workspace = { id = 1 }
 corner.at = { x = 620, y = 290 }; blocker.at = { x = 620, y = 290 }

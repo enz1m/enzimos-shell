@@ -79,6 +79,7 @@ pub struct SwitcherSnapshot {
     pub revision: u64,
     pub session: Option<u64>,
     pub selected: usize,
+    pub size: iced::Size,
     pub entries: Vec<SwitchEntry>,
 }
 
@@ -382,6 +383,15 @@ impl Compositor {
             .filter(|i| (1..=64).contains(i))
             .ok_or("Invalid switcher selection")? as usize
             - 1;
+        let dimension = |axis, limit| {
+            state["size"][axis]
+                .as_u64()
+                .and_then(|value| u16::try_from(value).ok())
+                .filter(|value| (1..=limit).contains(value))
+                .map(f32::from)
+                .ok_or_else(|| tr("shell-invalid-overlay-geometry"))
+        };
+        let size = iced::Size::new(dimension(0_usize, 1600)?, dimension(1_usize, 900)?);
         let ids = state["entries"]
             .as_array()
             .filter(|ids| ids.len() <= 64)
@@ -411,6 +421,7 @@ impl Compositor {
             revision,
             session,
             selected,
+            size,
             entries,
         })
     }

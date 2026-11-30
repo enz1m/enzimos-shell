@@ -7,7 +7,6 @@ use iced::widget::{column, container, row};
 use iced::{Element, Length, Task, window};
 
 const TILE: f32 = 112.0;
-const HEIGHT: f32 = 170.0;
 const SHADOW_ROOM: f32 = 24.0;
 
 #[derive(Clone, Debug, Default)]
@@ -100,8 +99,8 @@ impl Shell {
                 }
                 let (id, open) = window::open(window_settings(
                     "dev.enzui.Switcher",
-                    self.switcher_width() + 2.0 * SHADOW_ROOM,
-                    HEIGHT + 2.0 * SHADOW_ROOM,
+                    state.size.width,
+                    state.size.height,
                 ));
                 self.switcher.window = Some(id);
                 close.chain(open.map(Message::Opened))
@@ -129,9 +128,6 @@ impl Shell {
     }
     pub(crate) fn owns_switcher(&self, id: window::Id) -> bool {
         self.switcher.window == Some(id)
-    }
-    fn switcher_width(&self) -> f32 {
-        (self.switcher.entries.len().clamp(2, 10) as f32 * (TILE + 8.0) + 32.0).min(1400.0)
     }
     pub(crate) fn switcher_view(&self, id: window::Id) -> Option<Element<'_, Message>> {
         if self.switcher.window != Some(id) {

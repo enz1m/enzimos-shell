@@ -4,7 +4,7 @@ local workspace, output, placement = "1", "QA", nil
 hl = {
     get_windows=function() return windows end,
     get_active_window=function() return focused end,
-    get_active_workspace=function() return {addressable_name=workspace,monitor={name=output}} end,
+    get_active_workspace=function() return {addressable_name=workspace,monitor={name=output,mode={width=1024,height=768}}} end,
     window_rule=function(rule) placement=rule end,
     get_config=function() return warps end,
     config=function(value) warps=value.cursor.no_warps end,
@@ -56,6 +56,9 @@ enzui_switcher_step(-1,false)
 assert(#enzui_switcher.entries==2 and enzui_switcher.selected==2)
 assert(placement.monitor=="QA-2 silent" and placement.workspace=="name:Desk 2 silent")
 assert(placement.no_initial_focus and placement.no_focus and not placement.pin)
+assert(placement.size=="320 218" and placement.min_size==placement.size and placement.max_size==placement.size)
+assert(placement.move=="352 275")
+assert(enzui_switcher_snapshot():find('"size":[320,218]',1,true))
 local first_placement, session = placement, enzui_switcher.session
 enzui_switcher_step(1,false)
 assert(placement==first_placement and enzui_switcher.session==session)

@@ -368,16 +368,24 @@ mod tests {
             {
                 return Err(zbus::fdo::Error::InvalidArgs("wrong activation".into()));
             }
-            connection.get_mut("connection").unwrap().insert(
+            let section = connection.get_mut("connection").ok_or_else(|| {
+                zbus::fdo::Error::InvalidArgs("missing connection section".into())
+            })?;
+            section.insert(
                 "uuid".into(),
                 OwnedValue::from(zbus::zvariant::Str::from(UUID)),
             );
-            *self.0.lock().unwrap() = Some(connection);
-            Ok((
-                OwnedObjectPath::try_from(CONNECTION).unwrap(),
-                OwnedObjectPath::try_from(ACTIVATION).unwrap(),
-                HashMap::new(),
-            ))
+            *self
+                .0
+                .lock()
+                .map_err(|_| zbus::fdo::Error::Failed("profile lock poisoned".into()))? =
+                Some(connection);
+            let path = |path| {
+                OwnedObjectPath::try_from(path).map_err(|error: zbus::zvariant::Error| {
+                    zbus::fdo::Error::Failed(error.to_string())
+                })
+            };
+            Ok((path(CONNECTION)?, path(ACTIVATION)?, HashMap::new()))
         }
     }
 

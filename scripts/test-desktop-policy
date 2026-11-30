@@ -210,4 +210,26 @@ local tiled = window('0x46'); tiled.workspace = { id = 1 }; tiled.monitor = scre
 windows = { blocker, tiled }
 enzui_desktop_cascade(tiled)
 assert(tiled.at.x == 620, "tiling desktops place their own windows")
-print('Desktop policy: eligibility, geometry, address reuse, loaned slots, per-desktop modes, moves, the window spread, cascading and argument guards passed.')
+local cfg = path:match("^(.*)/")
+dofile(cfg .. "/output-size.lua")
+dofile(cfg .. "/welcome-placement.lua")
+function hl.get_config(key)
+    return ({["general.float_gaps"] = -1, ["general.gaps_out"] = 12, ["general.border_size"] = 2})[key]
+end
+welcome.pid = 1001
+welcome.monitor = {x = 200, y = 50, width = 2256, height = 1504, scale = 1, transform = 0,
+    reserved = {top = 50, bottom = 0, left = 0, right = 0}}
+local other_welcome = window("16", welcome.class)
+other_welcome.pid = 1002
+other_welcome.monitor = welcome.monitor
+windows = {other_welcome, welcome}
+assert(enzui_place_welcome(welcome.pid).ok)
+assert(welcome.at.x == 948 and welcome.at.y == 487)
+welcome.monitor.scale = 1.5
+assert(enzui_place_welcome(welcome.pid).ok)
+assert(welcome.at.x == 572 and welcome.at.y == 236)
+welcome.monitor.scale = 2.5
+assert(enzui_place_welcome(welcome.pid).ok)
+assert(welcome.at.y == 114 and welcome.size.y == 524)
+assert(other_welcome.at.x == 30 and other_welcome.size.y == 600)
+print('Desktop policy: eligibility, geometry, address reuse, loaned slots, per-desktop modes, moves, the window spread, cascading, Welcome scaling and argument guards passed.')

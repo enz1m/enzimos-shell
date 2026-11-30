@@ -803,6 +803,17 @@ impl Compositor {
             })
     }
 
+    /// Fits and centres this process's Welcome window in its output's work area.
+    pub async fn place_welcome(&self) {
+        let lua = format!(
+            "{}\n{}\nreturn enzui_place_welcome({})",
+            include_str!("../../../config/output-size.lua"),
+            include_str!("../../../config/welcome-placement.lua"),
+            std::process::id(),
+        );
+        let _ = self.request(&["eval", &lua]).await;
+    }
+
     /// Tells the shell that a display's scale is about to change and waits
     /// until it has hidden its chrome, so the bar is not seen at the old
     /// output's size, or moved by the compositor while the change settles.

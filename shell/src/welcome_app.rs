@@ -83,6 +83,7 @@ pub(crate) enum Message {
     DisplaysRead(Displays),
     ScaleMenu(bool),
     Scale(f64),
+    PlaceWindow,
     ScaleApplied(Result<Vec<display::Change>, String>),
     KeepScale,
     RevertScale,
@@ -128,6 +129,7 @@ pub(crate) struct Welcome {
     choices: Choices,
     displays: Option<Displays>,
     scale_menu_open: bool,
+    changing_scale: bool,
     scale: Option<PendingScale>,
     now: Instant,
     ai: bool,
@@ -169,6 +171,7 @@ impl Welcome {
             choices: Choices::default(),
             displays: None,
             scale_menu_open: false,
+            changing_scale: false,
             scale: None,
             now: Instant::now(),
             ai: welcome::record_path().is_some_and(|path| welcome::completed(&path))
@@ -238,6 +241,11 @@ impl Welcome {
                 .map(|event| Message::Theme(Box::new(event))),
             shortcut_map::key_labels_subscription().map(Message::KeyLabels),
             iced::window::close_requests().map(|_| Message::CloseRequested),
+            iced::window::events().filter_map(|(_, event)| {
+                use iced::window::Event;
+                matches!(event, Event::Opened { .. } | Event::Rescaled(_))
+                    .then_some(Message::PlaceWindow)
+            }),
             if self.finishing && !self.download_ids.is_empty() {
                 iced::time::every(Duration::from_millis(500)).map(|_| Message::DownloadTick)
             } else {
@@ -256,7 +264,7 @@ impl Welcome {
     }
 
     fn live(&self) -> bool {
-        self.loaded && !self.finishing
+        self.loaded && !self.finishing && !self.changing_scale
     }
 
     fn current_choices(&self) -> Choices {
@@ -331,7 +339,7 @@ impl Welcome {
     }
 
     fn finish(&mut self, skip: bool) -> Task<Message> {
-        if self.finishing || (!skip && self.ai && self.catalog_loading) {
+        if self.finishing || self.changing_scale || (!skip && self.ai && self.catalog_loading) {
             return Task::none();
         }
         self.finishing = true;
@@ -496,8 +504,14 @@ impl Welcome {
                 self.scale_menu_open = open;
                 Task::none()
             }
+            Message::PlaceWindow => {
+                Task::batch([Task::future(place_window()).discard(), read_displays()])
+            }
             Message::Scale(scale) => {
                 self.scale_menu_open = false;
+                if self.changing_scale || self.scale.is_some() {
+                    return Task::none();
+                }
                 let Some(displays) = self.displays.clone() else {
                     return Task::none();
                 };
@@ -510,20 +524,16 @@ impl Welcome {
                     return Task::none();
                 }
                 primary.scale = scale;
-                // A second change before confirming still returns to the first layout.
-                let previous = self
-                    .scale
-                    .take()
-                    .map_or(previous, |pending| pending.previous);
+                let sides = display::sides(&previous);
+                display::pack(&mut layout, &sides);
+                self.changing_scale = true;
                 Task::perform(
-                    blocking(
-                        move || display::apply(&layout).map(|()| previous),
-                        Err(tr("welcome-could-not-save").to_owned()),
-                    ),
+                    async move { apply_scale(layout).await.map(|()| previous) },
                     Message::ScaleApplied,
                 )
             }
             Message::ScaleApplied(Ok(previous)) => {
+                self.changing_scale = false;
                 self.now = Instant::now();
                 self.scale = Some(PendingScale {
                     previous,
@@ -532,6 +542,7 @@ impl Welcome {
                 read_displays()
             }
             Message::ScaleApplied(Err(error)) => {
+                self.changing_scale = false;
                 self.error = Some(tr!("welcome-save-failed", "reason" => error));
                 read_displays()
             }
@@ -553,15 +564,11 @@ impl Welcome {
                 let Some(pending) = self.scale.take() else {
                     return Task::none();
                 };
-                Task::perform(
-                    blocking(
-                        move || display::apply(&pending.previous),
-                        Err(tr("welcome-could-not-save").to_owned()),
-                    ),
-                    Message::Reverted,
-                )
+                self.changing_scale = true;
+                Task::perform(apply_scale(pending.previous), Message::Reverted)
             }
             Message::Reverted(result) => {
+                self.changing_scale = false;
                 if let Err(error) = result {
                     self.error = Some(tr!("welcome-save-failed", "reason" => error));
                 }
@@ -991,7 +998,8 @@ impl Welcome {
                 column(cards).spacing(12).into()
             }
         });
-        let mut body = column![self.section("welcome-layout", styles)].spacing(24);
+        let mut body =
+            column![self.scale_setting(), self.section("welcome-layout", styles)].spacing(24);
         if current == ShellStyle::Islands {
             body = body.push(
                 enz_preferences_row(tr("welcome-connected-islands"))
@@ -1123,7 +1131,6 @@ impl Welcome {
         };
         column![
             self.section("welcome-mode", row(modes).spacing(12)),
-            self.scale_setting(),
             self.section("welcome-accent", swatches.wrap()),
             self.section(
                 "welcome-tone",
@@ -1504,6 +1511,29 @@ impl Welcome {
     }
 }
 
+async fn place_window() {
+    if let Ok(compositor) = enzui_shell::compositor::Compositor::from_environment() {
+        compositor.place_welcome().await;
+    }
+}
+
+async fn apply_scale(layout: Vec<display::Change>) -> Result<(), String> {
+    let compositor = enzui_shell::compositor::Compositor::from_environment().ok();
+    if let Some(compositor) = &compositor {
+        compositor.hide_chrome_for_rescale().await;
+    }
+    let applied = blocking(
+        move || display::apply(&layout),
+        Err(tr("welcome-could-not-save").to_owned()),
+    )
+    .await;
+    if let Some(compositor) = &compositor {
+        compositor.place_welcome().await;
+        compositor.rescale_finished().await;
+    }
+    applied
+}
+
 fn read_displays() -> Task<Message> {
     Task::perform(
         blocking(display::read, Displays::default()),
@@ -1525,7 +1555,7 @@ pub(crate) fn main() -> std::process::ExitCode {
     let identity = DesktopApplicationIdentity::new(welcome::APP_ID).expect("a valid app id");
     let window = identity.apply_to_window_settings(iced::window::Settings {
         size: iced::Size::new(760.0, 680.0),
-        min_size: Some(iced::Size::new(480.0, 520.0)),
+        min_size: Some(iced::Size::new(360.0, 320.0)),
         exit_on_close_request: false,
         ..identity.window_settings(ShellLayout::TitlebarContent)
     });

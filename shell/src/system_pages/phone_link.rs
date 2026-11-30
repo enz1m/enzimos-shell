@@ -199,9 +199,10 @@ impl SettingsApp {
                             if wanted == running || since.elapsed() >= SETTLE_LIMIT {
                                 state.settling = None;
                             } else {
-                                return Task::perform(tokio::time::sleep(SETTLE_POLL), |()| {
-                                    message(PhoneMessage::Settle)
-                                });
+                                return Task::perform(
+                                    async { tokio::time::sleep(SETTLE_POLL).await },
+                                    |()| message(PhoneMessage::Settle),
+                                );
                             }
                         }
                     }

@@ -69,6 +69,7 @@ impl Shell {
             }
         };
         let language_changed = i18n::select(settings.language);
+        i18n::select_formats(settings.formats);
         let changed = settings != self.desired_settings;
         let layout_changed = settings.layout != self.desired_settings.layout;
         // Desktop previews are drawn over the wallpaper.

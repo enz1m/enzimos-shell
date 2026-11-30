@@ -5,6 +5,7 @@ use enzui_shell::tr;
 impl SettingsApp {
     pub(super) fn publish_text_size(&self) {
         i18n::select(self.settings.language);
+        i18n::select_formats(self.settings.formats);
         let factor = self.themes.as_ref().map_or_else(
             || self.settings.effective_metrics().text_scale(),
             |themes| themes.text_scale().factor(),

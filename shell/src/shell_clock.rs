@@ -47,9 +47,7 @@ impl Default for ClockPanel {
         Self {
             controller: MonthController::new(
                 today,
-                i18n::current()
-                    .locale()
-                    .first_weekday()
+                i18n::formats_locale().first_weekday()
                     .unwrap_or(Weekday::Monday),
                 DateBounds::unbounded(),
             ),
@@ -72,9 +70,7 @@ impl Shell {
         self.clock_panel.selected = today;
         self.clock_panel.controller = MonthController::new(
             today,
-            i18n::current()
-                .locale()
-                .first_weekday()
+            i18n::formats_locale().first_weekday()
                 .unwrap_or(Weekday::Monday),
             DateBounds::unbounded(),
         );

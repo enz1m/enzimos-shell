@@ -17,6 +17,7 @@ pub struct Settings {
     pub light: bool,
     pub fonts: crate::font_settings::Fonts,
     pub language: crate::i18n::Language,
+    pub formats: crate::i18n::Formats,
     pub dock: crate::dock::Preferences,
     pub shell_style: crate::shell_style::ShellStyle,
     pub islands: crate::shell_style::Islands,
@@ -90,6 +91,7 @@ impl Default for Settings {
             light: false,
             fonts: Default::default(),
             language: Default::default(),
+            formats: Default::default(),
             dock: Default::default(),
             shell_style: Default::default(),
             islands: Default::default(),
@@ -166,6 +168,7 @@ impl Settings {
             }
             Change::Light(value) => self.light = value,
             Change::Language(language) => self.language = language,
+            Change::Formats(formats) => self.formats = formats,
             Change::ShellStyle(value) => self.shell_style = value,
             Change::Island(key, value) => self.islands.set(key, value)?,
             Change::IslandsJoinedBar(value) => self.islands.joined_bar = value,
@@ -302,6 +305,7 @@ pub enum Change {
     Notification(crate::notifications::preferences::Change),
     Light(bool),
     Language(crate::i18n::Language),
+    Formats(crate::i18n::Formats),
     ShellStyle(crate::shell_style::ShellStyle),
     Island(crate::shell_style::IslandOption, u16),
     IslandsJoinedBar(bool),
@@ -500,6 +504,8 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
                 .and_then(crate::i18n::Language::from_key)
                 .ok_or_else(|| tr("shell-invalid-shell-language"))?,
         },
+        formats: value["formats"].as_str().and_then(crate::i18n::Formats::from_key)
+            .unwrap_or_default(),
         dock,
         shell_style: crate::shell_style::ShellStyle::from_json(value.get("shell_style"))?,
         islands: crate::shell_style::Islands::from_json(value.get("islands"))?,

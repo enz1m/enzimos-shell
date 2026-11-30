@@ -45,6 +45,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-language-locale-idioma-espa-ol-spanish-english-ingles-castellano"
     ),
     entry!(
+        DateTime,
+        "datetime/formats",
+        "shell-regional-formats",
+        "shell-regional-formats",
+        "shell-regional-formats-help"
+    ),
+    entry!(
         Appearance,
         "appearance/theme",
         "shell-dark-mode",

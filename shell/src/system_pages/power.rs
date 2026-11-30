@@ -709,6 +709,29 @@ impl SettingsApp {
             .description(tr("language-description"))
             .into_element(),
         );
+        let formats = self.settings.formats;
+        let example = format!("{} · {}",
+            i18n::date(chrono::Local::now().date_naive(), false),
+            i18n::number("1234.56".into()),
+        );
+        let body = body.push(
+            self.section_card_for(
+                "datetime/formats",
+                column![
+                    self.choice_setting(
+                        "datetime/formats",
+                        formats.label(),
+                        i18n::Formats::ALL.into_iter().map(|region| (
+                            region.label().into(),
+                            Parent::Change(enzui_shell::settings::Change::Formats(region))
+                        )).collect(),
+                    ),
+                    self.caption_row(example),
+                ].spacing(2)
+            ).title(tr("shell-regional-formats"))
+                .description(tr("shell-regional-formats-help"))
+                .into_element()
+        );
         let clock = match self.reading(Panel::DateTime) {
             Some(Reading::DateTime(c)) => Some(c),
             _ => None,

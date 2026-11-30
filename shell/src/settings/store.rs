@@ -128,6 +128,7 @@ impl Store {
                 }
                 Change::Light(light) => value["light"] = light.into(),
                 Change::Language(language) => value["language"] = language.key().into(),
+                Change::Formats(formats) => value["formats"] = formats.key().into(),
                 Change::ShellStyle(style) => value["shell_style"] = style.key().into(),
                 Change::Island(key, setting) => {
                     crate::shell_style::Islands::update_json(value, key, setting)?;

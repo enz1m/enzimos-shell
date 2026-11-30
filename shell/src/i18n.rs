@@ -48,6 +48,72 @@ impl Language {
     }
 }
 
+/// Locale used for dates, times, numbers and the calendar's first weekday.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Formats {
+    #[default]
+    Automatic,
+    UnitedStates,
+    UnitedKingdom,
+    Germany,
+    Spain,
+    France,
+    Italy,
+    Hungary,
+    Netherlands,
+    Poland,
+    Brazil,
+    Sweden,
+}
+
+impl Formats {
+    pub const ALL: [Self; 12] = [
+        Self::Automatic, Self::UnitedStates, Self::UnitedKingdom, Self::Germany,
+        Self::Spain, Self::France, Self::Italy, Self::Hungary, Self::Netherlands,
+        Self::Poland, Self::Brazil, Self::Sweden,
+    ];
+
+    pub fn key(self) -> &'static str {
+        [
+            "auto", "en-US", "en-GB", "de-DE", "es-ES", "fr-FR", "it-IT",
+            "hu-HU", "nl-NL", "pl-PL", "pt-BR", "sv-SE",
+        ][self as usize]
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|formats| formats.key() == key)
+    }
+
+    pub fn label(self) -> &'static str {
+        tr([
+            "shell-formats-automatic", "shell-formats-us", "shell-formats-uk",
+            "shell-formats-de", "shell-formats-es", "shell-formats-fr", "shell-formats-it",
+            "shell-formats-hu", "shell-formats-nl", "shell-formats-pl", "shell-formats-br",
+            "shell-formats-se",
+        ][self as usize])
+    }
+
+    fn locale(self, automatic: Locale) -> Locale {
+        if self == Self::Automatic {
+            automatic
+        } else {
+            self.key().parse().expect("a supported formats locale")
+        }
+    }
+}
+
+static FORMATS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn select_formats(formats: Formats) {
+    FORMATS.store(formats as u8, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn formats_locale() -> Locale {
+    Formats::ALL[usize::from(FORMATS.load(std::sync::atomic::Ordering::Relaxed))]
+        .locale(current().locale())
+}
+
 pub(crate) fn catalog() -> Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
     CATALOG
@@ -86,6 +152,7 @@ pub fn initialize() {
         crate::settings::Store::from_environment().and_then(|store| store.load().ok())
     {
         select(settings.language);
+        select_formats(settings.formats);
     }
 }
 
@@ -142,9 +209,7 @@ pub fn date(date: chrono::NaiveDate, full: bool) -> String {
     use chrono::Datelike;
     enzui_core::civil_date::Date::new(date.year(), date.month(), date.day())
         .and_then(|date| {
-            current()
-                .locale()
-                .format_date(
+            formats_locale().format_date(
                     date,
                     if full {
                         DateStyle::Full
@@ -159,7 +224,7 @@ pub fn date(date: chrono::NaiveDate, full: bool) -> String {
 
 pub fn time(time: &impl chrono::Timelike, clock_24h: bool) -> String {
     let cycle = if clock_24h { "h23" } else { "h12" };
-    let locale = current().locale().to_string();
+    let locale = formats_locale().to_string();
     let base = locale.split("-u-").next().unwrap_or("en-US");
     let locale = format!("{base}-u-hc-{cycle}")
         .parse::<Locale>()
@@ -281,7 +346,7 @@ pub fn count(key: &str, count: impl Into<localization::Value<'static>>) -> Strin
 pub fn number(text: String) -> String {
     text.parse::<localization::Decimal>()
         .ok()
-        .and_then(|decimal| current().locale().format_decimal(&decimal).ok())
+        .and_then(|decimal| formats_locale().format_decimal(&decimal).ok())
         .unwrap_or(text)
 }
 
@@ -292,6 +357,20 @@ pub fn argument(value: &impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regional_formats_do_not_depend_on_interface_language() {
+        use enzui_core::civil_date::Weekday;
+
+        let default: Locale = "es-ES".parse().unwrap();
+        let us = Formats::UnitedStates.locale(default.clone());
+        let germany = Formats::Germany.locale(default);
+        let value = "1234.5".parse().unwrap();
+        assert_eq!(us.format_decimal(&value).unwrap(), "1,234.5");
+        assert_eq!(germany.format_decimal(&value).unwrap(), "1.234,5");
+        assert_eq!(us.first_weekday().unwrap(), Weekday::Sunday);
+        assert_eq!(germany.first_weekday().unwrap(), Weekday::Monday);
+    }
 
     #[test]
     fn timestamp_uses_the_requested_hour_cycle() {

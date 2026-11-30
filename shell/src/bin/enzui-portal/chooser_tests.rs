@@ -73,7 +73,10 @@ fn chooser_opens_folder_on_second_click_and_uses_keyboard_selection() {
     );
     let _ = app.update(click.clone());
     assert_eq!(app.dialogs[&window].folder, root.path());
-    assert_eq!(app.dialogs[&window].selected, [folder.clone()]);
+    assert_eq!(
+        app.dialogs[&window].selected.as_slice(),
+        std::slice::from_ref(&folder)
+    );
     let _ = app.update(click);
     assert_eq!(app.dialogs[&window].folder, folder);
     deliver_listing(&mut app, window);
@@ -110,7 +113,10 @@ fn save_requires_explicit_replacement_even_when_accept_is_repeated() {
     for _ in 0..2 {
         let _ = app.update(Message::Accept(window));
         assert!(outcome.try_recv().is_err());
-        assert_eq!(app.dialogs[&window].replacing, [path.clone()]);
+        assert_eq!(
+            app.dialogs[&window].replacing.as_slice(),
+            std::slice::from_ref(&path)
+        );
     }
     let _ = app.update(Message::DismissReplace(window));
     let _ = app.update(Message::PromptEscape(window));
@@ -227,7 +233,10 @@ fn save_filter_and_changed_choices_agree_with_the_reply() {
     let (mut app, window, mut outcome) = chooser(Kind::Save, false, folder.path());
     let dialog = app.dialogs.get_mut(&window).unwrap();
     dialog.name = "Récit.odt".into();
-    assert_eq!(&dialog.name[..name_stem_end(&dialog.name)], "Récit");
+    assert_eq!(
+        dialog.name.get(..name_stem_end(&dialog.name)),
+        Some("Récit")
+    );
     dialog.request.filters = ["odt", "pdf"]
         .map(|suffix| Filter {
             name: suffix.into(),
@@ -291,7 +300,10 @@ fn multiple_clicks_replace_extend_toggle_and_select_all() {
         |path, modifiers| Message::Click(window, path, Some(iced::Point::new(8.0, 8.0)), modifiers);
     let _ = app.update(click(a.clone(), Modifiers::empty()));
     let _ = app.update(click(b.clone(), Modifiers::empty()));
-    assert_eq!(app.dialogs[&window].selected, [b.clone()]);
+    assert_eq!(
+        app.dialogs[&window].selected.as_slice(),
+        std::slice::from_ref(&b)
+    );
     let _ = app.update(click(d.clone(), Modifiers::SHIFT));
     assert_eq!(
         app.dialogs[&window].selected,
@@ -333,7 +345,7 @@ fn large_listings_keep_the_last_entries_and_ignore_stale_results() {
     let old = app.dialogs[&window].load_id;
     let sub = folder.path().join("Empty");
     std::fs::create_dir(&sub).unwrap();
-    let _ = app.update(Message::Go(window, sub.clone()));
+    let _ = app.update(Message::Go(window, sub));
     let _ = app.update(Message::Listed(
         window,
         old,

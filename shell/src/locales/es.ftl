@@ -5829,3 +5829,9 @@ shell-alert-sound = Sonido de aviso
 shell-alert-sound-message = Mensaje
 shell-alert-sound-bell = Campana
 shell-alert-sound-chime = Timbre
+
+shell-automatic-login = Inicio de sesión automático
+shell-automatic-login-encryption = El inicio de sesión automático requiere un disco del sistema sin cifrar y verificado.
+shell-automatic-login-another-account = El inicio de sesión automático está activado para otra cuenta.
+shell-automatic-login-explanation = Cualquiera que encienda este equipo puede abrir esta cuenta. El depósito de claves seguirá pidiendo tu contraseña. El cambio se aplicará en el próximo arranque.
+shell-automatic-login-failed = No se pudo cambiar el inicio de sesión automático.

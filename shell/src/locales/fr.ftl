@@ -5830,3 +5830,9 @@ shell-alert-sound = Son d’alerte
 shell-alert-sound-message = Message
 shell-alert-sound-bell = Cloche
 shell-alert-sound-chime = Carillon
+
+shell-automatic-login = Connexion automatique
+shell-automatic-login-encryption = La connexion automatique exige un disque système vérifié et non chiffré.
+shell-automatic-login-another-account = La connexion automatique est activée pour un autre compte.
+shell-automatic-login-explanation = Toute personne qui allume cet ordinateur peut ouvrir ce compte. Le trousseau exige toujours votre mot de passe. Le changement prendra effet au prochain démarrage.
+shell-automatic-login-failed = Impossible de modifier la connexion automatique.

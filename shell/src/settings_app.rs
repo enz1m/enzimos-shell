@@ -3,6 +3,8 @@ use enzui_shell::i18n::tr;
 mod app_style_settings;
 #[path = "assistant_settings.rs"]
 mod assistant_settings;
+#[path = "settings_automatic_login.rs"]
+mod automatic_login;
 #[path = "settings_background.rs"]
 mod background;
 #[path = "background_settings.rs"]
@@ -118,6 +120,7 @@ enum Message {
     WallpaperFrame,
     WallpaperPicker(wallpaper_picker::Message),
     PreviewNotification,
+    PreviewAlertSound,
     PreviewNotificationSent(Result<(), String>),
     DesktopStatus(enzui_shell::motion::Status),
     Plugin(plugins_settings::Message),

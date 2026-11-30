@@ -5867,3 +5867,9 @@ shell-alert-sound = Dźwięk alertu
 shell-alert-sound-message = Wiadomość
 shell-alert-sound-bell = Dzwonek
 shell-alert-sound-chime = Kuranta
+
+shell-automatic-login = Logowanie automatyczne
+shell-automatic-login-encryption = Logowanie automatyczne wymaga zweryfikowanego, nieszyfrowanego dysku systemowego.
+shell-automatic-login-another-account = Logowanie automatyczne jest włączone dla innego konta.
+shell-automatic-login-explanation = Każdy, kto włączy ten komputer, może otworzyć to konto. Pęk kluczy nadal wymaga hasła. Zmiana zacznie działać po ponownym uruchomieniu.
+shell-automatic-login-failed = Nie można zmienić ustawienia logowania automatycznego.

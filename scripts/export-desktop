@@ -379,6 +379,16 @@ def main():
     at("/etc/greetd/config.toml").parent.mkdir(parents=True, exist_ok=True)
     at("/etc/greetd/config.toml").write_text(greetd)
     track(at("/etc/greetd/config.toml"), "greeter")
+    automatic_login = {
+        ROOT / "scripts/enzimos-automatic-login": (lib / "enzimos-automatic-login", 0o755),
+        ROOT / "config/greetd/enzimos-automatic-login.conf": (
+            at(prefix / "lib/systemd/system/greetd.service.d/enzimos-automatic-login.conf"), 0o644),
+        ROOT / "config/greetd/dev.enzui.AutomaticLogin.policy": (
+            at(prefix / "share/polkit-1/actions/dev.enzui.AutomaticLogin.policy"), 0o644),
+    }
+    for source, (target, mode) in automatic_login.items():
+        copy(source, target, mode)
+        track(target, "greeter")
     copy(ROOT / "config/pam/enzui-lock", at("/etc/pam.d/enzui-lock"), 0o644)
     track(at("/etc/pam.d/enzui-lock"), "lock")
     copy(ROOT / "config/pam/enzui-fingerprint", at("/etc/pam.d/enzui-fingerprint"), 0o644)

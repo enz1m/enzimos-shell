@@ -5830,3 +5830,9 @@ shell-alert-sound = Jelzőhang
 shell-alert-sound-message = Üzenet
 shell-alert-sound-bell = Csengő
 shell-alert-sound-chime = Csilingelés
+
+shell-automatic-login = Automatikus bejelentkezés
+shell-automatic-login-encryption = Az automatikus bejelentkezéshez ellenőrzött, titkosítatlan rendszerlemez szükséges.
+shell-automatic-login-another-account = Az automatikus bejelentkezés egy másik fiókhoz van bekapcsolva.
+shell-automatic-login-explanation = Bárki, aki bekapcsolja ezt a számítógépet, megnyithatja ezt a fiókot. A kulcstartóhoz továbbra is szükséges az Ön jelszava. A módosítás a következő indításkor lép életbe.
+shell-automatic-login-failed = Nem sikerült módosítani az automatikus bejelentkezést.

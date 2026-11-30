@@ -5830,3 +5830,9 @@ shell-alert-sound = Aviseringsljud
 shell-alert-sound-message = Meddelande
 shell-alert-sound-bell = Klocka
 shell-alert-sound-chime = Klang
+
+shell-automatic-login = Automatisk inloggning
+shell-automatic-login-encryption = Automatisk inloggning kräver en verifierad, okrypterad systemdisk.
+shell-automatic-login-another-account = Automatisk inloggning är aktiverad för ett annat konto.
+shell-automatic-login-explanation = Alla som startar datorn kan öppna det här kontot. Nyckelringen kräver fortfarande ditt lösenord. Ändringen gäller nästa gång datorn startas.
+shell-automatic-login-failed = Det gick inte att ändra automatisk inloggning.

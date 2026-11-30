@@ -1,3 +1,4 @@
+use super::automatic_login;
 use super::{ImagePurpose, Message as Parent, SettingsApp};
 use enzui_shell::i18n::tr;
 use enzui_shell::{
@@ -19,6 +20,8 @@ use iced::{
 #[derive(Default)]
 pub(super) struct Users {
     pub unlocked: bool,
+    automatic_login: automatic_login::State,
+    automatic_login_busy: bool,
     data: Option<Accounts>,
     busy: bool,
     last_read: Option<std::time::Instant>,
@@ -80,6 +83,9 @@ struct NewUser {
 pub(super) enum Message {
     Refresh,
     Loaded(Result<Accounts, String>),
+    AutomaticLoginRead(automatic_login::State),
+    AutomaticLoginSwitch(bool),
+    AutomaticLoginChanged(Result<automatic_login::State, String>),
     Unlock,
     Unlocked(Result<(), String>),
     Select(u32),
@@ -200,7 +206,7 @@ impl SettingsApp {
         self.users.busy = true;
         let demo = self.system_backend().demo;
         let demo_data = demo.then(|| self.users.data.clone().unwrap_or_else(sample));
-        Task::perform(
+        let accounts = Task::perform(
             async move {
                 if let Some(data) = demo_data {
                     Ok(data)
@@ -209,7 +215,16 @@ impl SettingsApp {
                 }
             },
             |r| msg(Message::Loaded(r)),
-        )
+        );
+        if demo || self.users.automatic_login_busy {
+            return accounts;
+        }
+        Task::batch([
+            accounts,
+            Task::perform(automatic_login::state(), |state| {
+                msg(Message::AutomaticLoginRead(state))
+            }),
+        ])
     }
     pub(super) fn users_message(&mut self, event: Message) -> Task<Parent> {
         if matches!(
@@ -226,6 +241,34 @@ impl SettingsApp {
             self.reveal_pending = false;
         }
         match event {
+            Message::AutomaticLoginRead(state) => {
+                if !self.users.automatic_login_busy {
+                    self.users.automatic_login = state;
+                }
+            }
+            Message::AutomaticLoginSwitch(enabled) => {
+                use automatic_login::State;
+                if !self.users.automatic_login_busy
+                    && self.system_writes_allowed()
+                    && self.users.data.as_ref().is_some_and(|a| a.administrator)
+                    && matches!(
+                        (self.users.automatic_login, enabled),
+                        (State::Off, true) | (State::On | State::AnotherAccount, false)
+                    )
+                {
+                    self.users.automatic_login_busy = true;
+                    return Task::perform(automatic_login::set(enabled), |result| {
+                        msg(Message::AutomaticLoginChanged(result))
+                    });
+                }
+            }
+            Message::AutomaticLoginChanged(result) => {
+                self.users.automatic_login_busy = false;
+                match result {
+                    Ok(state) => self.users.automatic_login = state,
+                    Err(error) => self.users.error = Some(error),
+                }
+            }
             Message::Loaded(result) => {
                 let mutation = self.users.pending.is_some();
                 if mutation && let Err(error) = &result {
@@ -248,7 +291,12 @@ impl SettingsApp {
                         if !data.administrator {
                             self.users.unlocked = false;
                             self.users.new = None;
-                            if self.users.password.as_ref().is_some_and(|(uid, _)| *uid != data.current) {
+                            if self
+                                .users
+                                .password
+                                .as_ref()
+                                .is_some_and(|(uid, _)| *uid != data.current)
+                            {
                                 self.users.password = None;
                             }
                         }
@@ -925,6 +973,34 @@ impl SettingsApp {
                 )
                 .title(tr("shell-your-profile"))
                 .description(tr("shell-your-profile-description"))
+                .into_element(),
+            );
+        }
+        use automatic_login::State;
+        let state = u.automatic_login;
+        if state != State::Unsupported {
+            let mut row = super::settings_row(tr("shell-automatic-login"))
+                .id_prefix("control-users/automatic_login")
+                .icon("log-in")
+                .subtitle_wrap(true)
+                .subtitle(match state {
+                    State::Encrypted => tr("shell-automatic-login-encryption"),
+                    State::AnotherAccount => tr("shell-automatic-login-another-account"),
+                    _ => tr("shell-automatic-login-explanation"),
+                });
+            if state != State::Encrypted {
+                row = row
+                    .switch(state != State::Off, |on| {
+                        msg(Message::AutomaticLoginSwitch(on))
+                    })
+                    .enabled(writable && data.administrator && !u.automatic_login_busy);
+            }
+            body = body.push(
+                self.user_section(
+                    "users/automatic_login",
+                    self.mark_setting("users/automatic_login", row.into_element()),
+                )
+                .title(tr("shell-automatic-login"))
                 .into_element(),
             );
         }

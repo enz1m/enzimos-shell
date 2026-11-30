@@ -5830,3 +5830,9 @@ shell-alert-sound = Meldingsgeluid
 shell-alert-sound-message = Bericht
 shell-alert-sound-bell = Bel
 shell-alert-sound-chime = Klokkenspel
+
+shell-automatic-login = Automatisch aanmelden
+shell-automatic-login-encryption = Automatisch aanmelden vereist een gecontroleerde, niet-versleutelde systeemschijf.
+shell-automatic-login-another-account = Automatisch aanmelden is ingeschakeld voor een ander account.
+shell-automatic-login-explanation = Iedereen die deze computer aanzet, kan dit account openen. Uw wachtwoord blijft nodig voor de sleutelbos. De wijziging gaat in bij de volgende start.
+shell-automatic-login-failed = Automatisch aanmelden kon niet worden gewijzigd.

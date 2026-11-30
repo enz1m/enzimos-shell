@@ -1,0 +1,164 @@
+#!/usr/bin/python3 -I
+"""Manage an opt-in initial greetd session and construct its boot-time config."""
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+CONFIG = Path("/etc/greetd/config.toml")
+PREFERENCE = CONFIG.with_name("enzimos-automatic-login.json")
+RUNTIME = Path("/run/greetd-enzimos.toml")
+TOOLS = {"PATH": "/usr/bin", "LC_ALL": "C.UTF-8"}
+
+
+def tool(argv):
+    return subprocess.run(
+        argv, env=TOOLS, stdin=subprocess.DEVNULL, check=True, capture_output=True,
+        text=True, timeout=5,
+    ).stdout.strip()
+
+
+def unencrypted(types):
+    layers = set(types.split())
+    return bool(layers and "disk" in layers
+                and layers <= {"disk", "part", "raid0", "raid1", "raid5", "raid6", "raid10"})
+
+
+def root_allows_login():
+    try:
+        source = tool(["/usr/bin/findmnt", "-n", "-o", "SOURCE", "--mountpoint", "/"])
+        source = source.split("[", 1)[0]
+        return (source.startswith("/dev/")
+                and stat.S_ISBLK(os.stat(source).st_mode)
+                and unencrypted(tool(["/usr/bin/lsblk", "-s", "-r", "-n", "-o", "TYPE", source])))
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def preference():
+    """Return the still-valid local account named by a root-owned preference."""
+    try:
+        fd = os.open(PREFERENCE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if info.st_uid != 0 or info.st_mode & 0o022 or not stat.S_ISREG(info.st_mode):
+                return None
+            data = json.loads(stream.read(1024))
+        if not isinstance(data, dict) or type(data.get("uid")) is not int:
+            return None
+        account = pwd.getpwuid(data["uid"])
+        if account.pw_name == data.get("name") and valid_account(account):
+            return account
+    except (OSError, ValueError, KeyError):
+        pass
+    return None
+
+
+def valid_account(account):
+    return (1000 <= account.pw_uid < 60000
+            and re.fullmatch("[a-z_][a-z0-9_-]{0,31}", account.pw_name)
+            and not account.pw_shell.endswith(("/false", "/nologin")))
+
+
+def unlocked(account):
+    # greetd starts the initial session without a password. Honor the account
+    # lock before giving it a session, including locks applied after enabling.
+    if os.geteuid() != 0:
+        return False
+    try:
+        status = tool(["/usr/bin/passwd", "--status", "--", account.pw_name]).split()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return len(status) >= 2 and status[0] == account.pw_name and status[1] == "P"
+
+
+def vendor_config():
+    config = CONFIG.read_text()
+    data = tomllib.loads(config)
+    session = data.get("default_session", {})
+    if ("initial_session" in data or session.get("user") != "greeter"
+            or session.get("command") != "/usr/lib/enzui/enzui-greeter-session"):
+        raise ValueError("unsupported greetd configuration")
+    return config
+
+
+def initial_session(config, name):
+    # The validated username alphabet and constant command need no shell quoting.
+    return (config.rstrip() + '\n\n[initial_session]\n'
+            + f'command = "/usr/bin/enzui-session"\nuser = "{name}"\n')
+
+
+def atomic_write(path, value, mode):
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix="." + path.name, delete=False) as stream:
+            temporary = Path(stream.name)
+            os.fchmod(stream.fileno(), mode)
+            stream.write(value.encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def status(uid):
+    try:
+        vendor_config()
+    except (OSError, ValueError):
+        return "unsupported"
+    if not root_allows_login():
+        return "encrypted"
+    account = preference()
+    if account is None:
+        return "off"
+    return "on" if account.pw_uid == uid else "another-account"
+
+
+def main(argv):
+    if argv == ["--status"]:
+        print(status(os.getuid()))
+        return 0
+    if os.geteuid() != 0:
+        return 1
+    if argv == ["--run"]:
+        path = CONFIG
+        try:
+            account = preference()
+            if account and root_allows_login() and unlocked(account):
+                atomic_write(RUNTIME, initial_session(vendor_config(), account.pw_name), 0o600)
+                path = RUNTIME
+        except (OSError, ValueError):
+            pass
+        os.execv("/usr/bin/greetd", ["/usr/bin/greetd", "--config", str(path)])
+    if argv not in (["--enable"], ["--disable"]):
+        return 1
+    uid = int(os.environ.get("PKEXEC_UID", "-1"))
+    if uid < 1000:
+        return 1
+    account = pwd.getpwuid(uid)
+    if not valid_account(account):
+        return 1
+    if argv == ["--disable"]:
+        PREFERENCE.unlink(missing_ok=True)
+        return 0
+    vendor_config()
+    if not root_allows_login() or not unlocked(account):
+        return 1
+    atomic_write(PREFERENCE, json.dumps({"uid": uid, "name": account.pw_name}) + "\n", 0o644)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        print(error, file=sys.stderr)
+        raise SystemExit(1) from None

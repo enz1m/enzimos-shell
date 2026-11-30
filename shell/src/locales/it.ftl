@@ -5830,3 +5830,9 @@ shell-alert-sound = Suono di avviso
 shell-alert-sound-message = Messaggio
 shell-alert-sound-bell = Campana
 shell-alert-sound-chime = Carillon
+
+shell-automatic-login = Accesso automatico
+shell-automatic-login-encryption = L’accesso automatico richiede un disco di sistema verificato e non cifrato.
+shell-automatic-login-another-account = L’accesso automatico è attivo per un altro account.
+shell-automatic-login-explanation = Chiunque accenda questo computer può aprire questo account. Il portachiavi richiede ancora la tua password. La modifica si applica dal prossimo avvio.
+shell-automatic-login-failed = Impossibile modificare l’accesso automatico.

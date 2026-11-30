@@ -1718,6 +1718,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-profile-avatar-picture-users-accounts-administration-add-remove-password"
     ),
     entry!(
+        Users,
+        "users/automatic_login",
+        "shell-automatic-login",
+        "shell-automatic-login",
+        "shell-automatic-login"
+    ),
+    entry!(
         Appearance,
         "datetime/lock_time",
         "shell-show-time",

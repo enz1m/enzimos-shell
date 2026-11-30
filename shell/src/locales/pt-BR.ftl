@@ -5830,3 +5830,9 @@ shell-alert-sound = Som de alerta
 shell-alert-sound-message = Mensagem
 shell-alert-sound-bell = Sino
 shell-alert-sound-chime = Toque
+
+shell-automatic-login = Login automático
+shell-automatic-login-encryption = O login automático requer um disco de sistema verificado e sem criptografia.
+shell-automatic-login-another-account = O login automático está ativado para outra conta.
+shell-automatic-login-explanation = Qualquer pessoa que ligar este computador poderá abrir esta conta. O chaveiro ainda exige sua senha. A mudança vale na próxima inicialização.
+shell-automatic-login-failed = Não foi possível alterar o login automático.

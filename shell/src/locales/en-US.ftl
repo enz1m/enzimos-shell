@@ -5881,3 +5881,9 @@ shell-alert-sound = Alert sound
 shell-alert-sound-message = Message
 shell-alert-sound-bell = Bell
 shell-alert-sound-chime = Chime
+
+shell-automatic-login = Automatic login
+shell-automatic-login-encryption = Automatic login requires a verified unencrypted system disk.
+shell-automatic-login-another-account = Automatic login is enabled for another account.
+shell-automatic-login-explanation = Anyone who turns on this computer can open this account. The keyring still needs your password. Changes take effect on the next boot.
+shell-automatic-login-failed = Could not change automatic login.

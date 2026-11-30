@@ -5830,3 +5830,9 @@ shell-alert-sound = Hinweiston
 shell-alert-sound-message = Nachricht
 shell-alert-sound-bell = Glocke
 shell-alert-sound-chime = Klang
+
+shell-automatic-login = Automatische Anmeldung
+shell-automatic-login-encryption = Die automatische Anmeldung setzt ein nachweislich unverschlüsseltes Systemlaufwerk voraus.
+shell-automatic-login-another-account = Die automatische Anmeldung ist für ein anderes Konto aktiviert.
+shell-automatic-login-explanation = Wer diesen Computer einschaltet, kann dieses Konto öffnen. Der Schlüsselbund benötigt weiterhin Ihr Passwort. Die Änderung gilt ab dem nächsten Start.
+shell-automatic-login-failed = Die automatische Anmeldung konnte nicht geändert werden.

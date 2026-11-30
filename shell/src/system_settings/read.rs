@@ -801,7 +801,16 @@ impl SystemSettings {
             return Backed::Missing;
         };
         match backend.query("system").await {
-            Ok(value) => Backed::Ready(enzimos::SystemState::from_json(&value)),
+            Ok(value) => {
+                let mut state = enzimos::SystemState::from_json(&value);
+                state.last_update_check = std::fs::metadata(
+                    "/var/lib/enzimos-update-status/last-checked",
+                )
+                .and_then(|metadata| metadata.modified())
+                .ok()
+                .map(chrono::DateTime::from);
+                Backed::Ready(state)
+            }
             Err(refusal) => Backed::Refused(refusal.message()),
         }
     }

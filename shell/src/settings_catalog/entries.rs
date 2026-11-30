@@ -1754,6 +1754,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Updates,
+        "updates/check",
+        "shell-check-for-updates",
+        "shell-enzimos-section",
+        "shell-check-for-updates"
+    ),
+    entry!(
+        Updates,
         "updates/install",
         "shell-install-updates",
         "shell-enzimos-section",

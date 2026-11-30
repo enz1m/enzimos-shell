@@ -452,6 +452,16 @@ def main():
         path.chmod(0o644)
         track(path, "power-boost")
 
+    for source, destination in (
+        ("config/systemd/update-refresh-status.conf",
+         "lib/systemd/system/enzimos-update-refresh.service.d/20-check-status.conf"),
+        ("config/polkit/50-enzimos-update-refresh.rules",
+         "share/polkit-1/rules.d/50-enzimos-update-refresh.rules"),
+    ):
+        target = at(prefix / destination)
+        copy(ROOT / source, target, 0o644)
+        track(target, "desktop")
+
     for name in ("enzui-session.target", "enzui-session-ready.target"):
         session_target = at(prefix / "lib/systemd/user" / name)
         session_target.parent.mkdir(parents=True, exist_ok=True)

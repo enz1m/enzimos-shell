@@ -5831,3 +5831,10 @@ shell-change-own-password = Change password
 shell-current-password = Current password
 shell-own-password-changed = Password changed.
 shell-own-password-refused = The system refused the password change. Check your current password and try a different new password.
+
+shell-check-for-updates = Check for updates
+shell-update-check-now = Check now
+shell-updates-checking = Checking…
+shell-update-last-checked = Last checked { $date } at { $time }
+shell-update-never-checked = No completed check yet
+shell-update-check-failed = Could not complete the update check. Check your internet connection and try again.

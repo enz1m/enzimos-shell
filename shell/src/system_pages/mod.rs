@@ -89,6 +89,8 @@ pub(super) struct State {
     controller_notice: Option<&'static str>,
     developer: developer::Developer,
     firmware: firmware::Firmware,
+    update_check: Option<Result<(), String>>,
+    checking_updates: bool,
     thunderbolt: thunderbolt::Thunderbolt,
     disks: disks::Disks,
     disk_unlock: disk_unlock::DiskUnlock,
@@ -161,6 +163,8 @@ impl State {
             controller_notice: None,
             developer: developer::Developer::default(),
             firmware: firmware::Firmware::default(),
+            update_check: None,
+            checking_updates: false,
             thunderbolt: thunderbolt::Thunderbolt::default(),
             disks: disks::Disks::default(),
             disk_unlock: disk_unlock::DiskUnlock::default(),
@@ -195,6 +199,8 @@ pub(super) enum Message {
     ControllerVibration(u64, u64, enzui_shell::controller_vibration::Event),
     Developer(developer::DeveloperMessage),
     Firmware(firmware::FirmwareMessage),
+    CheckUpdates,
+    UpdatesChecked(Result<(), String>),
     Thunderbolt(thunderbolt::ThunderboltMessage),
     Disks(disks::DisksMessage),
     DiskUnlock(disk_unlock::Message),
@@ -603,6 +609,24 @@ impl SettingsApp {
                     return self.update(Parent::Page(Category::Appearance));
                 }
                 self.read_disk_unlock(false)
+            }
+            Message::CheckUpdates => {
+                if self.system.checking_updates || !self.system_writes() {
+                    return Task::none();
+                }
+                self.system.checking_updates = true;
+                self.system.update_check = None;
+                let backend = self.system.backend.clone();
+                Task::perform(
+                    async move { backend.check_updates().await },
+                    |result| Parent::System(Message::UpdatesChecked(result)),
+                )
+            }
+            Message::UpdatesChecked(result) => {
+                self.system.checking_updates = false;
+                self.system.update_check = Some(result);
+                self.system.read_at.remove(&Panel::Updates);
+                self.read_system(true)
             }
             Message::StartJob(job, review) => {
                 if self.system.jobs.get(&job) == Some(&JobState::Running) {

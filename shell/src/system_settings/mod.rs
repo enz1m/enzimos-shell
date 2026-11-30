@@ -670,6 +670,25 @@ impl SystemSettings {
             .unwrap_or(false);
         crate::platform::detect(&self.controls, system1).await
     }
+    /// Runs the same fixed update refresh service as the automatic timer.
+    pub async fn check_updates(&self) -> Result<(), String> {
+        if !self.writes_allowed {
+            return Err(tr("shell-system-changes-are-off-in-this-preview").into());
+        }
+        if self.demo {
+            return Ok(());
+        }
+        self.controls.run_with(
+            "systemctl",
+            &["--job-mode=fail", "start", "enzimos-update-refresh.service"],
+            None,
+            std::time::Duration::from_secs(3 * 3600 + 60),
+        )
+        .await
+        .map(drop)
+        .map_err(|_| tr("shell-update-check-failed").into())
+    }
+
     /// Restarts the computer, after an update has been staged.
     pub async fn reboot(&self) -> Result<(), String> {
         if !self.writes_allowed || self.demo {

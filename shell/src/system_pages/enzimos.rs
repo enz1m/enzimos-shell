@@ -262,6 +262,29 @@ impl SettingsApp {
                 )
                 .push(self.firmware_card());
         };
+        let last_check = state.last_update_check.map(|when| {
+            let when = when.with_timezone(&chrono::Local);
+            let date = enzui_shell::i18n::date(when.date_naive(), false);
+            enzui_shell::tr!("shell-update-last-checked", "date" => date, "time" => when.format("%H:%M").to_string())
+        });
+        let detail = match &self.system.update_check {
+            Some(Err(message)) => message.clone(),
+            _ => last_check.unwrap_or_else(|| tr("shell-update-never-checked").into()),
+        };
+        let checking = self.system.checking_updates;
+        let check = self.mark_setting(
+            "updates/check",
+            crate::settings_app::settings_row(tr("shell-check-for-updates"))
+                .icon("refresh-cw")
+                .subtitle(detail)
+                .action(
+                    if checking { tr("shell-updates-checking") } else { tr("shell-update-check-now") },
+                    Parent::System(Message::CheckUpdates),
+                )
+                .enabled(self.system_writes() && !checking
+                    && self.system.jobs.get(&LongJob::InstallUpdates) != Some(&JobState::Running))
+                .into_element(),
+        );
         let install = self.mark_setting(
             "updates/install",
             self.job_row(
@@ -289,7 +312,7 @@ impl SettingsApp {
             },
         );
         body.push(
-            self.section_card_for("updates/install", column![install].spacing(2))
+            self.section_card_for("updates/install", column![check, install].spacing(2))
                 .title(tr("shell-enzimos-section"))
                 .into_element(),
         )

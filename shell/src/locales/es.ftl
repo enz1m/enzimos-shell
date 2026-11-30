@@ -5780,3 +5780,10 @@ shell-change-own-password = Cambiar contraseña
 shell-current-password = Contraseña actual
 shell-own-password-changed = Se cambió la contraseña.
 shell-own-password-refused = El sistema rechazó el cambio. Comprueba tu contraseña actual y prueba otra contraseña nueva.
+
+shell-check-for-updates = Buscar actualizaciones
+shell-update-check-now = Buscar ahora
+shell-updates-checking = Buscando…
+shell-update-last-checked = Última búsqueda el { $date } a las { $time }
+shell-update-never-checked = Todavía no se ha completado ninguna búsqueda
+shell-update-check-failed = No se pudo completar la búsqueda de actualizaciones. Comprueba tu conexión a Internet e inténtalo de nuevo.

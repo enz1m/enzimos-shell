@@ -566,6 +566,7 @@ pub struct SystemState {
     pub current_generation: Option<String>,
     pub recovery_images_ready: bool,
     pub rolling_update: Option<RollingUpdate>,
+    pub last_update_check: Option<chrono::DateTime<chrono::Utc>>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MigrationReview {
@@ -697,6 +698,7 @@ impl SystemState {
                 .filter(|v| !v.is_null())
                 .map(text),
             rolling_update: RollingUpdate::from_json(&value["updates"]),
+            last_update_check: None,
             // A flag or a count of ready images, depending on the backend release.
             recovery_images_ready: match value.get("recovery_images_ready") {
                 Some(Value::Bool(ready)) => *ready,

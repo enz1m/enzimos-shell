@@ -162,7 +162,9 @@ async fn launch(
         }
         None => tokio::process::Command::new(program),
     };
-    command.args(args);
+    command
+        .args(args)
+        .envs(crate::i18n::application_environment());
     activation_environment(&mut command, token.as_deref());
     command
         .stdin(std::process::Stdio::null())

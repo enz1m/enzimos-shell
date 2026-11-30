@@ -357,14 +357,10 @@ async fn publish_language(store: enzui_shell::settings::Store) {
     let Ok(Ok(settings)) = tokio::task::spawn_blocking(move || store.load()).await else {
         return;
     };
-    let locale = if settings.language == i18n::Language::Automatic {
-        ""
-    } else {
-        settings.language.key()
-    };
+    let locale = settings.language.activation_locale();
     let mut activation =
         tokio::process::Command::new("/usr/bin/dbus-update-activation-environment");
-    activation.args(["--systemd", &format!("ENZUI_LOCALE={locale}")]);
+    activation.args(["--systemd", &format!("{}={locale}", i18n::LOCALE_ENV)]);
     activation.kill_on_drop(true);
     match tokio::time::timeout(Duration::from_secs(5), activation.status()).await {
         Ok(Ok(status)) if status.success() => {}

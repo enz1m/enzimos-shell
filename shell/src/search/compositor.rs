@@ -1034,6 +1034,7 @@ impl Compositor {
 async fn spawn_desktop_application(mut command: tokio::process::Command) -> Result<(), String> {
     let mut child = command
         .envs(crate::network_proxy::session_environment().await)
+        .envs(crate::i18n::application_environment())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

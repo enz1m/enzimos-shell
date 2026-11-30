@@ -254,8 +254,9 @@ impl Compositor {
             let store = crate::settings::Store::from_environment()
                 .ok_or_else(|| tr("shell-settings-store-is-unavailable"))?;
             if crate::desktop_session::mode() != crate::desktop_session::Mode::Installed {
+                let locale = crate::app_scope::shell_locale_prefix();
                 format!(
-                    "env ENZUI_SHELL_SETTINGS={} {}",
+                    "{locale}env ENZUI_SHELL_SETTINGS={} {}",
                     quote(store.path()),
                     quote(&crate::catalog::executable(root, id))
                 )
@@ -441,8 +442,9 @@ impl Compositor {
         if !crate::drives::openable(folder) {
             return Err(tr("shell-only-removable-drives-are-opened").into());
         }
+        let locale = crate::app_scope::shell_locale_prefix();
         let command = format!(
-            "xdg-open '{}'",
+            "{locale}xdg-open '{}'",
             folder.to_string_lossy().replace('\'', "'\\''")
         );
         let lua = format!(

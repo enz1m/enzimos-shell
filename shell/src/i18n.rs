@@ -6,6 +6,9 @@ use std::{collections::BTreeMap, sync::OnceLock};
 const ENGLISH: &str = include_str!("locales/en-US.ftl");
 const WELCOME_ENGLISH: &str = include_str!("locales/welcome/en-US.ftl");
 
+/// Process environment override shared by desktop applications.
+pub const LOCALE_ENV: &str = "ENZUI_LOCALE";
+
 /// Desktop translations by catalog tag: the Shell's catalog, then Welcome's.
 /// British English holds only the messages that differ from American English.
 pub(crate) const TRANSLATIONS: [(&str, &str, &str); 10] = [
@@ -102,6 +105,14 @@ impl Language {
 
     pub fn key(self) -> &'static str {
         Self::KEYS[self as usize]
+    }
+
+    /// An empty override lets applications use the system locale.
+    pub fn activation_locale(self) -> &'static str {
+        match self {
+            Self::Automatic => "",
+            language => language.key(),
+        }
     }
 
     pub fn from_key(key: &str) -> Option<Self> {
@@ -261,6 +272,12 @@ pub fn initialize() {
         select(settings.language);
         select_formats(settings.formats);
     }
+}
+
+pub(crate) fn application_environment() -> Option<(&'static str, &'static str)> {
+    // The shell and compositor still carry the environment from sign-in.
+    let settings = crate::settings::Store::from_environment()?.load().ok()?;
+    Some((LOCALE_ENV, settings.language.activation_locale()))
 }
 
 pub fn select(language: Language) -> bool {

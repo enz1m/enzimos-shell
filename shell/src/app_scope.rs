@@ -53,12 +53,19 @@ pub fn prefix(app_id: &str) -> Vec<String> {
     .to_vec()
 }
 
-/// [`prefix`] as shell words for a compositor `exec_cmd` line (each word is
-/// single-quoted), ending in a space when not empty.
+/// [`prefix`] and the current application locale for a compositor `exec_cmd` line.
 #[must_use]
 pub fn shell_prefix(app_id: &str) -> String {
-    prefix(app_id)
+    let mut command = prefix(app_id)
         .iter()
         .map(|word| format!("'{}' ", word.replace('\'', "'\\''")))
-        .collect()
+        .collect::<String>();
+    command.push_str(&shell_locale_prefix());
+    command
+}
+
+pub(crate) fn shell_locale_prefix() -> String {
+    crate::i18n::application_environment().map_or_else(String::new, |(key, value)| {
+        format!("/usr/bin/env {key}='{value}' ")
+    })
 }

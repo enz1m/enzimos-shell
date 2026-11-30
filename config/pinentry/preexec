@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Sourced by /usr/bin/pinentry before it picks a backend. In an enzUI session
+# GnuPG asks for passphrases in the enzUI dialog instead of GNOME's prompter.
+case ":${XDG_CURRENT_DESKTOP:-}:" in
+*:enzUI:*)
+    if [[ -n "${WAYLAND_DISPLAY:-}" && -x /usr/lib/enzui/bin/enzui-pinentry ]]; then
+        exec /usr/lib/enzui/bin/enzui-pinentry "$@"
+    fi
+    ;;
+esac

@@ -61,7 +61,6 @@ test = false
 [[bin]]
 name = "enzui-keyring-prompt"
 path = "src/bin/enzui-keyring-prompt.rs"
-test = false
 
 [[bin]]
 name = "enzui-location-agent"

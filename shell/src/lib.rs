@@ -71,6 +71,7 @@ pub mod inhibitors;
 pub mod input_method;
 pub mod installation;
 pub mod keyring_prompt;
+pub mod pinentry;
 #[path = "plugins/applications/launcher_badges.rs"]
 pub mod launcher_badges;
 pub mod local_ai;

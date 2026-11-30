@@ -835,7 +835,7 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(values["ENZUI_PORTAL_EXES"], remote)
         self.assertEqual(values["ENZUI_PORTAL_INPUT_EXES"], remote)
         self.assertNotIn(remote, values["ENZUI_PORTAL_HELPER_EXES"])
-        self.assertEqual(values["ENZUI_CONTROL_EXES"].split(":"), [*(str((self.root / name).resolve()) for name in ("enzui-settings", "enzui-welcome")),
+        self.assertEqual(values["ENZUI_CONTROL_EXES"].split(":"), [*(str((self.root / name).resolve()) for name in ("enzui-settings", "enzui-welcome", "enzui-keyring-prompt")),
                                                                    "/usr/libexec/enzimos-phone-link/enzremote-signaling"])
         self.assertEqual(values["ENZUI_IME_EXES"], "/usr/bin/fcitx5")
         self.assertEqual(values["ENZUI_TEXT_COMMIT_EXES"], "/usr/bin/enzimos-dictation")

@@ -668,6 +668,21 @@ impl Compositor {
     async fn focus_owned_popup(&self, class: &str, name: &str) -> Result<(), String> {
         self.focus_owned_popup_if(class, name, None).await
     }
+    /// Moves this process's `dialog` window over the newest mapped window of
+    /// `app` on the same workspace. `Ok(false)` means the dialog has not
+    /// mapped yet; with no such app window it stays where its rule put it.
+    pub async fn center_dialog_over(&self, dialog: &str, app: &str) -> Result<bool, String> {
+        let script = format!(
+            "repl {}",
+            center_dialog_lua(dialog, app, std::process::id())
+        );
+        let reply = self.request(&["--batch", &script]).await?;
+        match reply.trim() {
+            "waiting" => Ok(false),
+            "kept" | "moved" => Ok(true),
+            _ => Err(tr("shell-compositor-rejected-the-request").into()),
+        }
+    }
     async fn focus_owned_popup_if(
         &self,
         class: &str,
@@ -1200,4 +1215,36 @@ pub fn screen_reader_state() -> Option<bool> {
                 .is_ok_and(|comm| comm.trim() == "orca")
     });
     Some(running)
+}
+
+fn center_dialog_lua(dialog: &str, app: &str, pid: u32) -> String {
+    let quote = |text: &str| serde_json::to_string(text).expect("serializing a string cannot fail");
+    let (dialog, app) = (quote(dialog), quote(app));
+    // The IPC batch parser splits commands at semicolons.
+    format!(
+        "local dialog, app \
+         for _, w in ipairs(hl.get_windows()) do \
+           if w.mapped and w.pid == {pid} and w.class == {dialog} then dialog = w break end \
+         end \
+         if not dialog then return 'waiting' end \
+         for _, w in ipairs(hl.get_windows()) do \
+           if w.mapped and w ~= dialog and w.class == {app} and w.workspace and dialog.workspace \
+             and w.workspace.id == dialog.workspace.id then app = w break end \
+         end \
+         if not app then return 'kept' end \
+         local x = math.floor(app.at.x + (app.size.x - dialog.size.x) / 2) \
+         local y = math.floor(app.at.y + (app.size.y - dialog.size.y) / 2) \
+         hl.dispatch(hl.dsp.window.move({{window = dialog, x = x, y = y}})) \
+         return 'moved'"
+    )
+}
+
+#[cfg(test)]
+mod center_tests {
+    #[test]
+    fn the_dialog_script_quotes_both_classes() {
+        let lua = super::center_dialog_lua("dev.enzui.KeyringPrompt", "io.github.\"x\\", 42);
+        assert!(lua.contains("w.pid == 42 and w.class == \"dev.enzui.KeyringPrompt\""));
+        assert!(lua.contains("w.class == \"io.github.\\\"x\\\\\""));
+    }
 }

@@ -283,6 +283,34 @@ pub(crate) fn desktop_file(id: &str) -> Option<(PathBuf, Option<String>)> {
     Some((path, entry.flatpak))
 }
 
+/// An installed app's localized name and icon, for a desktop entry ID such
+/// as `io.github.enzui.Music.desktop`. Hidden entries still name their app.
+pub fn app_identity(id: &str) -> Option<(String, Option<PathBuf>)> {
+    let (path, _) = desktop_file(id)?;
+    let text = std::fs::read_to_string(path)
+        .ok()
+        .filter(|text| text.len() < 256 * 1024)?;
+    let mut fields = BTreeMap::new();
+    let mut group = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            group = line == "[Desktop Entry]";
+        } else if group && let Some((key, value)) = line.split_once('=') {
+            fields.entry(key.trim()).or_insert_with(|| value.trim());
+        }
+    }
+    let name: String = enzui_shell::i18n::desktop_text(&fields, "Name")?
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(64)
+        .collect();
+    let icon = fields
+        .get("Icon")
+        .filter(|icon| !icon.is_empty())
+        .and_then(|icon| crate::icon_theme::lookup(icon, 48));
+    (!name.trim().is_empty()).then_some((name, icon))
+}
+
 /// Maps lowercased StartupWMClass, or desktop ID fallback, to installed-entry metadata.
 #[must_use]
 pub fn by_window_class() -> std::collections::HashMap<String, (String, PathBuf, String)> {

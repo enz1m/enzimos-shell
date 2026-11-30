@@ -184,6 +184,12 @@ and [compositor admission](privileged-clients.md).
   password leaves the collection locked, fingerprints return while it stays
   locked. Sign-in at the greeter, sudo and administrator approval keep the
   password.
+- **Saved passwords**: oo7 provides the Secret Service. In an enzUI session
+  it sends every graphical password prompt, whether to unlock a keyring,
+  create one or change its password, to `enzui-keyring-prompt` over
+  `dev.enzui.SecretPrompter1`. The dialog names the asking app from its
+  systemd unit and accepts requests only from the owner of
+  `org.freedesktop.secrets`. The GNOME prompter is not used in enzUI.
 - **VPNs**: hand-added L2TP/IPsec, IKEv2, Cisco IPsec, PPTP and OpenConnect
   profiles are built from checked fields (no separators or quotes) and added
   with `nmcli`; passwords are asked at connect time. The secret agent runs

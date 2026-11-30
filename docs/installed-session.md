@@ -22,8 +22,10 @@ Startup proceeds in this order:
 1. Start the selected compositor and its ABI-matched pointer/scene plugin.
 2. Publish the Wayland display and compositor identity to D-Bus activation and
    the systemd user manager, using `XDG_CURRENT_DESKTOP=enzUI:Hyprland`.
-3. Adopt the PAM-unlocked keyring when available and apply the account's input
-   method policy. Optional services remain unavailable when not installed.
+3. Start `enzui-session.target`, which also starts the oo7 credential service
+   while the password from a password login is still waiting for it, and
+   apply the account's input method policy. Optional services remain
+   unavailable when not installed.
 4. Start wallpaper and shell. The shell owns notifications, clipboard services,
    plugin workers and the session's authorization dialogs.
 5. Publish `ready.json` after the shell frame covers its selected output, then

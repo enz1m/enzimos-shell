@@ -9,6 +9,7 @@ local shell_helpers = {
     ["dev.enzui.Dock"] = true,
     ["dev.enzui.FileChooser"] = true,
     ["dev.enzui.KeyringPrompt"] = true,
+    ["dev.enzui.Pinentry"] = true,
     ["dev.enzui.Launcher"] = true,
     ["dev.enzui.NetworkSecrets"] = true,
     ["dev.enzui.NotificationCenter"] = true,

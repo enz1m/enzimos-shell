@@ -51,7 +51,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 
 EXECUTABLES = ["enzui-shell", "enzui-settings", "enzui-welcome", "enzui-shell-command", "enzui-desktop-frame", "enzui-maximize-preview", "enzui-idle-inhibit",
-               "enzui-wallpaper", "enzui-polkit-agent", "enzui-location-agent", "enzui-keyring-prompt", "enzui-drive-unlock", "enzui-agent-consent", "enzui-share-picker", "enzui-assistant", "enzui-network-secrets", "enzui-portal", "enzui-lock", "enzui-greeter", "enzui-dev-tools", "enzui-power-boost", "enzwall",
+               "enzui-wallpaper", "enzui-polkit-agent", "enzui-location-agent", "enzui-keyring-prompt", "enzui-pinentry", "enzui-drive-unlock", "enzui-agent-consent", "enzui-share-picker", "enzui-assistant", "enzui-network-secrets", "enzui-portal", "enzui-lock", "enzui-greeter", "enzui-dev-tools", "enzui-power-boost", "enzwall",
                "enzui-plugin-worker", "enzui-password-hash", "window-snapshot", "xdg-desktop-portal-enzui-remote"]
 DESKTOP_SCRIPTS = ["start-shell-platform", "run-wallpaper", "launch-desktop-app", "wallpaper-gallery", "import-wallpaper"]
 RUNTIME_TOOLS = ["python3", "bwrap", "dbus-update-activation-environment", "systemd-run", "systemctl", "loginctl", "gio",
@@ -447,6 +447,13 @@ def main():
         path.write_text(source.read_text().replace("/usr/lib/enzui/bin/", f"{prefix}/lib/enzui/bin/"))
         path.chmod(0o644)
         track(path, "welcome")
+
+    # /usr/bin/pinentry sources this hook before choosing GNOME's pinentry.
+    path = at(Path("/etc/pinentry/preexec"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text((ROOT / "config/pinentry/preexec").read_text().replace("/usr/lib/enzui/bin/", f"{prefix}/lib/enzui/bin/"))
+    path.chmod(0o644)
+    track(path, "session")
 
     # Settings' own app icon (from the enzimOS icon set), named by its desktop entry.
     settings_icon = at(prefix / "share/icons/hicolor/scalable/apps/dev.enzui.Settings.svg")

@@ -92,6 +92,11 @@ hl.window_rule({
     decorate = false, stay_focused = true, dim_around = true,
 })
 hl.window_rule({
+    name = "desktop-pinentry", match = { class = "^dev[.]enzui[.]Pinentry$" },
+    float = true, center = true, pin = true, border_size = 0, rounding = 16,
+    decorate = false, stay_focused = true, dim_around = true,
+})
+hl.window_rule({
     name = "desktop-network-secrets", match = { class = "^dev[.]enzui[.]NetworkSecrets$" },
     float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,

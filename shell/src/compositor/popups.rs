@@ -719,7 +719,6 @@ impl Compositor {
         if !matches!(
             class,
             "dev.enzui.Osd"
-                | "dev.enzui.Switcher"
                 | "dev.enzui.EmojiPicker"
                 | "dev.enzui.WritingTools"
                 | "dev.enzui.Keyboard"

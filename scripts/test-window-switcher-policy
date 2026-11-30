@@ -1,9 +1,11 @@
 #!/usr/bin/env lua
-local windows, focused, events, warps, workspace_id, raised = {}, nil, {}, false, 1, nil
+local windows, focused, events, warps, raised = {}, nil, {}, false, nil
+local workspace, output, placement = "1", "QA", nil
 hl = {
     get_windows=function() return windows end,
     get_active_window=function() return focused end,
-    get_active_workspace=function() return {id=workspace_id,monitor={name="QA"}} end,
+    get_active_workspace=function() return {addressable_name=workspace,monitor={name=output}} end,
+    window_rule=function(rule) placement=rule end,
     get_config=function() return warps end,
     config=function(value) warps=value.cursor.no_warps end,
     dsp={window={alter_zorder=function(value) assert(value.mode=="top");return {raise=value.window} end},event=function(name) return {event=name} end,focus=function(value) return {focus=value.window} end},
@@ -17,7 +19,7 @@ hl = {
 dofile(arg[0]:match("^(.*)/").."/../config/window-switcher.lua")
 local function window(id, rank, class)
     return {stable_id=id,pid=100+rank,focus_history_id=rank,mapped=true,hidden=false,accepts_input=true,
-        class=class or "app",workspace={id=1},monitor={name="QA"},tags={}}
+        class=class or "app",workspace={addressable_name="1"},monitor={name="QA"},tags={}}
 end
 local a,b,c=window("a",0),window("b",1),window("c",2,"other")
 windows={a,b,c};focused=a
@@ -26,7 +28,7 @@ local remote=window("e",4);remote.monitor.name="ENZREMOTE-test";windows[#windows
 local shell=window("f",5,"dev.enzui.Desktop");windows[#windows+1]=shell
 local dock=window("i",8,"dev.enzui.Dock");windows[#windows+1]=dock
 local hidden=window("g",6);hidden.hidden=true;windows[#windows+1]=hidden
-local foreign=window("h",7);foreign.workspace.id=2;windows[#windows+1]=foreign
+local foreign=window("h",7);foreign.workspace.addressable_name="2";windows[#windows+1]=foreign
 assert(not enzui_switcher.active)
 enzui_switcher_step(1,false);assert(#enzui_switcher.entries==3 and enzui_switcher.selected==2)
 enzui_switcher_commit();assert(focused==b and not enzui_switcher.active and not warps)
@@ -39,9 +41,25 @@ assert(enzui_switcher_pick(old,2)=="stale" and focused==a)
 assert(enzui_switcher_pick(enzui_switcher.revision,2)=="ok" and focused==b)
 focused=a;enzui_switcher_step(1,false);b.stable_id="replacement";enzui_switcher_commit();assert(focused==a)
 b.stable_id="b";focused=a;enzui_switcher_step(1,false);b.mapped=false;local text=enzui_switcher_snapshot();assert(text:find('"active":false',1,true));assert(not enzui_switcher.active)
-b.mapped=true;focused=a;enzui_switcher_step(1,false);b.workspace.id=2;enzui_switcher_commit();assert(focused==a)
-b.workspace.id=1
-focused=a;enzui_switcher_step(1,false);workspace_id=2;enzui_switcher_commit();assert(focused==a);workspace_id=1
+b.mapped=true;focused=a;enzui_switcher_step(1,false);b.workspace.addressable_name="2";enzui_switcher_commit();assert(focused==a)
+b.workspace.addressable_name="1"
+focused=a;enzui_switcher_step(1,false);workspace="2";enzui_switcher_commit();assert(focused==a);workspace="1"
+enzui_switcher_step(1,false);output="OTHER";enzui_switcher_commit();assert(focused==a);output="QA"
 windows={a};focused=a;enzui_switcher_step(1,false);enzui_switcher_commit();assert(focused==a)
 windows={};enzui_switcher_step(1,false);assert(not enzui_switcher.active)
+-- The first chord installs a passive rule for its exact output and workspace.
+workspace, output = "name:Desk 2", "QA-2"
+a.workspace.addressable_name, b.workspace.addressable_name = workspace, workspace
+a.monitor.name, b.monitor.name = output, output
+windows={a,b,c}
+enzui_switcher_step(-1,false)
+assert(#enzui_switcher.entries==2 and enzui_switcher.selected==2)
+assert(placement.monitor=="QA-2 silent" and placement.workspace=="name:Desk 2 silent")
+assert(placement.no_initial_focus and placement.no_focus and not placement.pin)
+local first_placement, session = placement, enzui_switcher.session
+enzui_switcher_step(1,false)
+assert(placement==first_placement and enzui_switcher.session==session)
+enzui_switcher_cancel()
+enzui_switcher_step(1,false)
+assert(enzui_switcher.session>session)
 print("Window switcher request-edge policy passed")

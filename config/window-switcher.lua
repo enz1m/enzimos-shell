@@ -12,7 +12,7 @@ local shell_classes = {
 }
 local function eligible(window, workspace, output)
     return window and window.mapped and not window.hidden and window.accepts_input ~= false
-        and window.workspace and window.workspace.id == workspace
+        and window.workspace and window.workspace.addressable_name == workspace
         and window.monitor and window.monitor.name == output and not output:match("^ENZREMOTE%-")
         and not shell_classes[window.class]
         and not (window.class or ""):match("^dev%.enzui%.Capture%-%d+$")
@@ -35,13 +35,23 @@ local function changed()
     enzui_switcher.revision = enzui_switcher.revision + 1
     hl.dispatch(hl.dsp.event("enzui-command:switch-state"))
 end
+local function place_overlay(state)
+    -- A monitor rule can change monitor focus and warp even on a no-focus window.
+    -- Keep both placement rules silent, including when a map races a workspace change.
+    hl.window_rule({
+        name="desktop-overlay-switcher", match={class="^dev[.]enzui[.]Switcher$"},
+        monitor=state.output .. " silent", workspace=state.workspace .. " silent",
+        float=true, center=true, border_size=0, rounding=0, decorate=false,
+        no_anim=true, no_shadow=true, no_initial_focus=true, no_focus=true, no_xdg_drags=true,
+    })
+end
 function enzui_switcher_step(direction, same_app)
     assert(direction == 1 or direction == -1, "Invalid switcher direction")
     local state = enzui_switcher
     if not state.active then
         local workspace = hl.get_active_workspace()
         if not workspace or not workspace.monitor or workspace.monitor.name:match("^ENZREMOTE%-") then return end
-        state.workspace, state.output = workspace.id, workspace.monitor.name
+        state.workspace, state.output = workspace.addressable_name, workspace.monitor.name
         state.entries, state.selected, state.same_app = {}, 1, same_app == true
         local active = hl.get_active_window()
         local class = active and active.class
@@ -58,6 +68,8 @@ function enzui_switcher_step(direction, same_app)
         end)
         while #state.entries > 64 do table.remove(state.entries) end
         state.active = #state.entries > 0
+        state.session = state.revision + 1
+        if #state.entries > 1 then place_overlay(state) end
     end
     if state.active then state.selected = ((state.selected - 1 + direction) % #state.entries) + 1 end
     changed()
@@ -73,7 +85,7 @@ function enzui_switcher_commit()
     local entry = state.entries[state.selected]
     state.active = false
     local workspace = hl.get_active_workspace()
-    if entry and workspace and workspace.id == state.workspace and workspace.monitor
+    if entry and workspace and workspace.addressable_name == state.workspace and workspace.monitor
         and workspace.monitor.name == state.output and valid(entry, state) then
         local warps = hl.get_config("cursor.no_warps")
         hl.config({cursor={no_warps=true}})
@@ -111,6 +123,7 @@ function enzui_switcher_snapshot()
             rows[#rows+1] = string.format('"%s"',entry.stable_id)
         end
     end
-    return string.format('{"revision":%d,"active":%s,"selected":%d,"entries":[%s]}',
-        state.revision,tostring(state.active),state.selected,table.concat(rows,","))
+    return string.format('{"revision":%d,"active":%s,"session":%s,"selected":%d,"entries":[%s]}',
+        state.revision,tostring(state.active),state.active and tostring(state.session) or "null",
+        state.selected,table.concat(rows,","))
 end

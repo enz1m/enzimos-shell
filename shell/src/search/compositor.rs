@@ -77,7 +77,7 @@ pub struct SwitchEntry {
 #[derive(Clone, Debug)]
 pub struct SwitcherSnapshot {
     pub revision: u64,
-    pub active: bool,
+    pub session: Option<u64>,
     pub selected: usize,
     pub entries: Vec<SwitchEntry>,
 }
@@ -367,6 +367,16 @@ impl Compositor {
         let active = state["active"]
             .as_bool()
             .ok_or_else(|| tr("shell-invalid-switcher-activity"))?;
+        let session = if active {
+            Some(
+                state["session"]
+                    .as_u64()
+                    .filter(|id| (1..=revision).contains(id))
+                    .ok_or_else(|| tr("shell-invalid-switcher-snapshot"))?,
+            )
+        } else {
+            None
+        };
         let selected = state["selected"]
             .as_u64()
             .filter(|i| (1..=64).contains(i))
@@ -399,7 +409,7 @@ impl Compositor {
         }
         Ok(SwitcherSnapshot {
             revision,
-            active,
+            session,
             selected,
             entries,
         })

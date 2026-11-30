@@ -1,8 +1,7 @@
 use super::{Message, Shell, window_settings};
-use enzui_shell::tr;
 use enzui_shell::commands::Command;
-use enzui_shell::compositor::ControlGeometry;
 use enzui_shell::search::compositor::{SwitchEntry, SwitcherSnapshot};
+use enzui_shell::tr;
 use enzui_widgets::{icon::enz_icon, text::enz_text};
 use iced::widget::{column, container, row};
 use iced::{Element, Length, Task, window};
@@ -17,17 +16,15 @@ pub(crate) struct Switcher {
     selected: usize,
     revision: u64,
     epoch: u64,
-    active: bool,
+    session: Option<u64>,
     reading: bool,
     reread: bool,
     window: Option<window::Id>,
-    placing: bool,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) enum SwitcherMessage {
     Loaded(u64, Result<SwitcherSnapshot, String>),
-    Placed(u64, Result<ControlGeometry, String>),
     Pick(u64, usize),
     Focused(Result<(), String>),
 }
@@ -66,7 +63,7 @@ impl Shell {
         )
     }
     fn close_switcher(&mut self) -> Task<Message> {
-        self.switcher.active = false;
+        self.switcher.session = None;
         self.switcher.entries.clear();
         self.switcher
             .window
@@ -87,51 +84,19 @@ impl Shell {
                     return Task::none();
                 }
                 self.switcher.revision = state.revision;
-                if !state.active {
+                let Some(session) = state.session else {
                     return self.close_switcher();
-                }
-                self.switcher.active = true;
+                };
+                let close = if self.switcher.session != Some(session) {
+                    self.close_switcher()
+                } else {
+                    Task::none()
+                };
+                self.switcher.session = Some(session);
                 self.switcher.entries = state.entries;
                 self.switcher.selected = state.selected;
-                if self.switcher.entries.len() < 2
-                    || self.switcher.window.is_some()
-                    || self.switcher.placing
-                {
-                    return Task::none();
-                }
-                self.switcher.placing = true;
-                let compositor = self.compositor.clone();
-                let width = self.switcher_width();
-                let (metrics, bar) = (self.metrics, self.bar);
-                Task::perform(
-                    async move {
-                        compositor
-                            .prepare_overlay(
-                                "dev.enzui.Switcher",
-                                width + 2.0 * SHADOW_ROOM,
-                                HEIGHT + 2.0 * SHADOW_ROOM,
-                                true,
-                                metrics,
-                                bar,
-                            )
-                            .await
-                    },
-                    move |result| Message::Switcher(SwitcherMessage::Placed(epoch, result)),
-                )
-            }
-            SwitcherMessage::Loaded(..) => Task::none(),
-            SwitcherMessage::Placed(epoch, result) => {
-                self.switcher.placing = false;
-                if result.is_err()
-                    || epoch != self.switcher.epoch
-                    || !self.switcher.active
-                    || self.switcher.window.is_some()
-                {
-                    return if self.switcher.active && self.switcher.window.is_none() {
-                        self.refresh_switcher()
-                    } else {
-                        Task::none()
-                    };
+                if self.switcher.entries.len() < 2 || self.switcher.window.is_some() {
+                    return close;
                 }
                 let (id, open) = window::open(window_settings(
                     "dev.enzui.Switcher",
@@ -139,10 +104,11 @@ impl Shell {
                     HEIGHT + 2.0 * SHADOW_ROOM,
                 ));
                 self.switcher.window = Some(id);
-                open.map(Message::Opened)
+                close.chain(open.map(Message::Opened))
             }
+            SwitcherMessage::Loaded(..) => Task::none(),
             SwitcherMessage::Pick(revision, index)
-                if self.switcher.active
+                if self.switcher.session.is_some()
                     && revision == self.switcher.revision
                     && index < self.switcher.entries.len() =>
             {

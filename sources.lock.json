@@ -1,7 +1,7 @@
 {
   "hyprland": {
     "url": "https://github.com/enz1m/enzim-hyprland.git",
-    "revision": "c68fc570ee8f99c3ce46fd7936c13b2df70961b8",
+    "revision": "95f24521f157943619fd5f39b6064b97733602f7",
     "destination": "vendor/Hyprland",
     "variants": {
       "scoped-eis": "173de69ebc7dc3fd3743257482bc416d0e2d8caf",
@@ -15,7 +15,7 @@
   },
   "aquamarine": {
     "url": "https://github.com/enz1m/enzim-aquamarine.git",
-    "revision": "96fa865836b8fe898bf3ceefa3bd431a11f889f1",
+    "revision": "2ed407dfaa1d9ed9fd540c02d72b3747a582e42b",
     "destination": "vendor/aquamarine",
     "variants": {
       "headless-render-node": "211c66e3567f35c5ed2479f4524c3c2360d0a9a4"
@@ -23,7 +23,7 @@
   },
   "framework": {
     "url": "https://github.com/enz1m/enzui.git",
-    "revision": "05e1b1faa4aef2f42a818866ad06fb374dbb37f5"
+    "revision": "16d415ce5c222b719a9e985f869ee98c4a7cdc4f"
   },
   "iced": {
     "url": "https://github.com/enz1m/enzim-iced.git",

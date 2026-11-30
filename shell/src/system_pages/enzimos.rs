@@ -265,7 +265,7 @@ impl SettingsApp {
         let last_check = state.last_update_check.map(|when| {
             let when = when.with_timezone(&chrono::Local);
             let date = enzui_shell::i18n::date(when.date_naive(), false);
-            enzui_shell::tr!("shell-update-last-checked", "date" => date, "time" => when.format("%H:%M").to_string())
+            enzui_shell::tr!("shell-update-last-checked", "date" => date, "time" => enzui_shell::i18n::time(&when, self.settings.session.clock_24h))
         });
         let detail = match &self.system.update_check {
             Some(Err(message)) => message.clone(),

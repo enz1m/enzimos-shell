@@ -88,9 +88,64 @@ pub(super) async fn hash(secret: SecretText) -> Result<SecretText, String> {
     }
 }
 
+/// Whether the current password can be sent as one line to the system PAM stack.
+pub fn valid_current_password(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= super::MAX_PASSWORD_BYTES
+        && !value.chars().any(char::is_control)
+}
+
+/// Change the caller's own password via the system's passwd PAM service.
+/// Its password stack verifies the old token and updates the login keyring.
+///
+/// # Errors
+///
+/// Returns a user-visible error if the system cannot complete the change.
+pub async fn change_own_password(current: SecretText, new: SecretText) -> Result<(), String> {
+    let refused = || tr("shell-own-password-refused").to_owned();
+    if rustix::process::getuid().is_root()
+        || rustix::process::geteuid() != rustix::process::getuid()
+        || !valid_current_password(current.expose_secret())
+        || !super::valid_password(new.expose_secret())
+    {
+        return Err(refused());
+    }
+    let mut child = tokio::process::Command::new("/usr/bin/passwd")
+        .env("LC_ALL", "C")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|_| tr("shell-password-setup-could-not-start-try-again"))?;
+    let mut input = child.stdin.take().ok_or_else(refused)?;
+    let result = tokio::time::timeout(Duration::from_secs(30), async {
+        for secret in [&current, &new, &new] {
+            input.write_all(secret.expose_secret().as_bytes()).await?;
+            input.write_all(b"\n").await?;
+        }
+        drop(input);
+        child.wait().await
+    })
+    .await;
+    match result {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        Ok(_) => Err(refused()),
+        Err(_) => Err(tr("shell-password-helper-timed-out").into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn current_password_may_precede_the_new_password_policy() {
+        assert!(valid_current_password("short"));
+        assert!(!valid_current_password(""));
+        assert!(!valid_current_password("password\nextra"));
+        assert!(!valid_current_password("password\0extra"));
+    }
+
     #[tokio::test]
     async fn password_hashes_are_salted_and_secret_formatting_is_redacted() {
         let secret = SecretText::new("test-only-initial-password".into());

@@ -40,6 +40,8 @@ enum Pending {
 struct PasswordFields {
     value: SecretText,
     confirmation: SecretText,
+    current: SecretText,
+    current_revealed: bool,
     revealed: [bool; 2],
 }
 impl Default for PasswordFields {
@@ -47,6 +49,8 @@ impl Default for PasswordFields {
         Self {
             value: SecretText::new(String::new()),
             confirmation: SecretText::new(String::new()),
+            current: SecretText::new(String::new()),
+            current_revealed: false,
             revealed: [false; 2],
         }
     }
@@ -95,6 +99,9 @@ pub(super) enum Message {
     PasswordSecret(bool, SecretText),
     PasswordReveal(bool),
     SavePassword,
+    CurrentSecret(SecretText),
+    CurrentReveal,
+    OwnPasswordChanged(Result<(), String>),
     Create,
     Remove(Option<u32>),
     ConfirmRemove,
@@ -213,6 +220,7 @@ impl SettingsApp {
                 | Message::NewDisplay(_)
                 | Message::NewSecret(..)
                 | Message::PasswordSecret(..)
+                | Message::CurrentSecret(..)
         ) {
             self.highlighted = None;
             self.reveal_pending = false;
@@ -402,7 +410,18 @@ impl SettingsApp {
                 self.users.password = uid.map(|id| (id, PasswordFields::default()));
                 self.users.new = None;
                 if uid.is_some() {
-                    self.highlighted = Some("users/profile");
+                    self.highlighted = Some(
+                        if self
+                            .users
+                            .data
+                            .as_ref()
+                            .is_some_and(|data| uid == Some(data.current))
+                        {
+                            "users/password"
+                        } else {
+                            "users/profile"
+                        },
+                    );
                     self.reveal_pending = true;
                 }
             }
@@ -416,14 +435,71 @@ impl SettingsApp {
                     fields.revealed[usize::from(confirm)] ^= true;
                 }
             }
-            Message::SavePassword => {
+            Message::CurrentSecret(value) => {
+                if let Some((_, fields)) = &mut self.users.password
+                    && value.expose_secret().len() <= user_accounts::MAX_PASSWORD_BYTES
+                {
+                    fields.current = value;
+                }
+            }
+            Message::CurrentReveal => {
+                if let Some((_, fields)) = &mut self.users.password {
+                    fields.current_revealed = !fields.current_revealed;
+                }
+            }
+            Message::SavePassword
+                if !self.users.busy && !self.closing && self.system_writes_allowed() =>
+            {
                 if let Some((uid, fields)) = &self.users.password
                     && fields.valid()
+                    && let Some(data) = &self.users.data
                 {
-                    return self.users_message(Message::Apply(Action::Password(
-                        *uid,
-                        fields.value.clone(),
-                    )));
+                    if *uid != data.current {
+                        return self.users_message(Message::Apply(Action::Password(
+                            *uid,
+                            fields.value.clone(),
+                        )));
+                    }
+                    if !user_accounts::valid_current_password(fields.current.expose_secret())
+                        || !data
+                            .users
+                            .iter()
+                            .any(|account| account.uid == *uid && account.local)
+                    {
+                        return Task::none();
+                    }
+                    let current = fields.current.clone();
+                    let new = fields.value.clone();
+                    let demo = self.system_backend().demo;
+                    self.users.password = None;
+                    self.users.pending = Some(Pending::Profile);
+                    self.users.busy = true;
+                    self.users.error = None;
+                    self.users.notice = None;
+                    return Task::perform(
+                        async move {
+                            if demo {
+                                Ok(())
+                            } else {
+                                user_accounts::change_own_password(current, new).await
+                            }
+                        },
+                        |result| msg(Message::OwnPasswordChanged(result)),
+                    );
+                }
+            }
+            Message::OwnPasswordChanged(result) => {
+                self.users.pending = None;
+                self.users.busy = false;
+                match result {
+                    Ok(()) => self.users.notice = Some(tr("shell-own-password-changed").into()),
+                    Err(error) => {
+                        self.users.error = Some(error.clone());
+                        if self.closing {
+                            self.error = Some(error);
+                            self.closing = false;
+                        }
+                    }
                 }
             }
             Message::NewName(name) => {
@@ -600,6 +676,60 @@ impl SettingsApp {
             controls = controls.push(
                 enz_text(tr("shell-this-account-is-managed-by-your-organization")).into_element(),
             );
+        }
+        if account.local {
+            let fields = self
+                .users
+                .password
+                .as_ref()
+                .filter(|(uid, _)| *uid == account.uid)
+                .map(|(_, fields)| fields);
+            let mut password = column![
+                super::settings_row(tr("shell-password"))
+                    .icon("key-round")
+                    .action(
+                        tr("shell-change-own-password"),
+                        msg(Message::PasswordDialog(Some(account.uid)))
+                    )
+                    .enabled(writable && fields.is_none())
+                    .into_element()
+            ]
+            .spacing(8);
+            if let Some(fields) = fields {
+                password = password
+                    .push(
+                        enz_secure_field(
+                            fields.current.expose_secret(),
+                            |value| msg(Message::CurrentSecret(SecretText::new(value))),
+                            fields.current_revealed,
+                            msg(Message::CurrentReveal),
+                        )
+                        .label(tr("shell-current-password"))
+                        .id("user-current-password".into())
+                        .enabled(writable)
+                        .into_element(),
+                    )
+                    .push(self.password_fields(fields, false))
+                    .push(
+                        row![
+                            iced::widget::Space::new().width(Length::Fill),
+                            enz_button(tr("shell-cancel"), msg(Message::PasswordDialog(None)))
+                                .kind(ButtonKind::Secondary)
+                                .into_element(),
+                            enz_button(tr("shell-save-password"), msg(Message::SavePassword))
+                                .enabled(
+                                    writable
+                                        && fields.valid()
+                                        && user_accounts::valid_current_password(
+                                            fields.current.expose_secret()
+                                        )
+                                )
+                                .into_element(),
+                        ]
+                        .spacing(8),
+                    );
+            }
+            controls = controls.push(self.mark_setting("users/password", password));
         }
         // An unlocked administrator may still hand the role on.
         if data.administrator && self.users.unlocked && account.local {

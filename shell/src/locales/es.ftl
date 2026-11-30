@@ -5775,3 +5775,8 @@ welcome-tpm-later = Configurar más tarde
 welcome-tpm-continue = Continuar
 welcome-tpm-confirm-pin = Confirmar PIN
 welcome-tpm-preparing = Esperando a que el sistema termine de preparar la recuperación.
+
+shell-change-own-password = Cambiar contraseña
+shell-current-password = Contraseña actual
+shell-own-password-changed = Se cambió la contraseña.
+shell-own-password-refused = El sistema rechazó el cambio. Comprueba tu contraseña actual y prueba otra contraseña nueva.

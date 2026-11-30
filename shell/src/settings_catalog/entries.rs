@@ -1656,6 +1656,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Users,
+        "users/password",
+        "shell-change-own-password",
+        "shell-profile",
+        "shell-password"
+    ),
+    entry!(
+        Users,
         "users/new",
         "shell-add-user",
         "shell-add-user",

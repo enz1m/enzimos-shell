@@ -10,6 +10,21 @@ use super::{
 };
 use enzui_shell::i18n::tr;
 
+fn popup_anchor(
+    anchor: Option<iced::Rectangle>,
+    on_primary: bool,
+    screen_width: f32,
+    bar_height: f32,
+    fallback_alignment: f32,
+) -> iced::Rectangle {
+    anchor.filter(|_| on_primary).unwrap_or_else(|| {
+        iced::Rectangle::new(
+            iced::Point::new((screen_width - 1.0) * fallback_alignment, 0.0),
+            iced::Size::new(1.0, bar_height),
+        )
+    })
+}
+
 impl Compositor {
     /// Places the shortcut reference over the Shell's output.
     pub async fn prepare_shortcuts_overlay(&self) -> Result<iced::Size, String> {
@@ -57,6 +72,7 @@ impl Compositor {
         width: f32,
     ) -> Result<ControlGeometry, String> {
         let output = self.focused_output().await?;
+        let primary = self.desktop_output().await?;
         control_geometry(&output)?;
         let name = output["name"]
             .as_str()
@@ -75,12 +91,13 @@ impl Compositor {
                 width.clamp(264.0, 776.0),
                 0.0,
                 0.0,
-                anchor.unwrap_or_else(|| {
-                    iced::Rectangle::new(
-                        iced::Point::new((screen - 1.0) / 2.0, 0.0),
-                        iced::Size::new(1.0, f32::from(metrics.bar)),
-                    )
-                }),
+                popup_anchor(
+                    anchor,
+                    primary["name"] == output["name"],
+                    screen,
+                    f32::from(metrics.bar),
+                    0.5,
+                ),
             )?
         } else {
             (0.0, screen, Default::default())
@@ -145,6 +162,7 @@ impl Compositor {
             return Err(tr("shell-invalid-desktop-frame-inset").into());
         }
         let output = self.focused_output().await?;
+        let primary = self.desktop_output().await?;
         control_geometry(&output)?;
         let maximum_width = (output["width"]
             .as_f64()
@@ -174,7 +192,13 @@ impl Compositor {
             width,
             left_edge as f32,
             right_edge as f32,
-            anchor,
+            popup_anchor(
+                Some(anchor),
+                primary["name"] == output["name"],
+                screen_width as f32,
+                f32::from(metrics.bar),
+                1.0,
+            ),
         )?;
         let (left, right) = attachment.insets(radius);
         let preferred = controls.reserved_height(
@@ -383,14 +407,13 @@ impl Compositor {
             .ok_or_else(|| tr("shell-missing-output-scale"))?;
         let screen_width =
             (output["width"].as_f64().ok_or("Missing output width")? / scale).round() as f32;
-        let anchor = anchor
-            .filter(|_| primary["name"] == output["name"])
-            .unwrap_or_else(|| {
-                iced::Rectangle::new(
-                    iced::Point::new((screen_width - 1.0) / 2.0, 0.0),
-                    iced::Size::new(1.0, f32::from(metrics.bar)),
-                )
-            });
+        let anchor = popup_anchor(
+            anchor,
+            primary["name"] == output["name"],
+            screen_width,
+            f32::from(metrics.bar),
+            0.5,
+        );
         let (x, width, attachment) = popup_layout(
             screen_width,
             metrics,
@@ -960,5 +983,22 @@ fn spread_address(address: &str) -> Result<String, String> {
         Ok(format!("'{address}'"))
     } else {
         Err(tr("shell-invalid-window").into())
+    }
+}
+
+#[cfg(test)]
+mod focused_popup_tests {
+    use super::popup_anchor;
+
+    #[test]
+    fn control_center_anchor_stays_inside_the_focused_bar() {
+        let primary_anchor =
+            iced::Rectangle::new(iced::Point::new(1850.0, 0.0), iced::Size::new(50.0, 32.0));
+        assert_eq!(
+            popup_anchor(Some(primary_anchor), true, 1920.0, 32.0, 1.0),
+            primary_anchor
+        );
+        let secondary = popup_anchor(Some(primary_anchor), false, 1280.0, 32.0, 1.0);
+        assert_eq!((secondary.x, secondary.width), (1279.0, 1.0));
     }
 }

@@ -5924,3 +5924,4 @@ shell-hotspot-password-description = Use de 8 a 63 caracteres ASCII imprimíveis
 shell-hotspot-wifi-disconnect = Ao iniciar o ponto de acesso, este computador pode se desconectar da rede Wi‑Fi atual.
 shell-hotspot-invalid-credentials = Insira um nome de rede de até 32 bytes e uma senha válida.
 shell-hotspot-change-failed = O NetworkManager não conseguiu alterar o ponto de acesso. Verifique o adaptador Wi‑Fi e tente novamente.
+shell-printing-finishing-current-job = Concluindo o trabalho atual antes de pausar a impressão

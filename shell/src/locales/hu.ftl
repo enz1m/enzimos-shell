@@ -5924,3 +5924,4 @@ shell-hotspot-password-description = Használjon 8–63 nyomtatható ASCII-karak
 shell-hotspot-wifi-disconnect = A hotspot indításakor megszakadhat a számítógép kapcsolata az aktuális Wi‑Fi-hálózattal.
 shell-hotspot-invalid-credentials = Adjon meg egy legfeljebb 32 bájtos hálózatnevet és egy érvényes jelszót.
 shell-hotspot-change-failed = A NetworkManager nem tudta módosítani a hotspotot. Ellenőrizze a Wi‑Fi-adaptert, és próbálja újra.
+shell-printing-finishing-current-job = A folyamatban lévő nyomtatási feladat befejezése a szüneteltetés előtt

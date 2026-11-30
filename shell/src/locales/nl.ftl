@@ -5924,3 +5924,4 @@ shell-hotspot-password-description = Gebruik 8 tot 63 afdrukbare ASCII-tekens.
 shell-hotspot-wifi-disconnect = Als u de hotspot start, kan de huidige Wi‑Fi-verbinding van deze computer worden verbroken.
 shell-hotspot-invalid-credentials = Voer een netwerknaam van maximaal 32 bytes en een geldig wachtwoord in.
 shell-hotspot-change-failed = NetworkManager kon de hotspot niet wijzigen. Controleer de Wi‑Fi-adapter en probeer het opnieuw.
+shell-printing-finishing-current-job = De huidige afdruktaak wordt afgerond voordat het afdrukken wordt gepauzeerd

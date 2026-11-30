@@ -5924,3 +5924,4 @@ shell-hotspot-password-description = Använd 8 till 63 utskrivbara ASCII-tecken.
 shell-hotspot-wifi-disconnect = Datorn kan kopplas från sitt nuvarande Wi‑Fi-nätverk när du startar en hotspot.
 shell-hotspot-invalid-credentials = Ange ett nätverksnamn på högst 32 byte och ett giltigt lösenord.
 shell-hotspot-change-failed = NetworkManager kunde inte ändra hotspotens läge. Kontrollera Wi‑Fi-adaptern och försök igen.
+shell-printing-finishing-current-job = Slutför det aktuella utskriftsjobbet före paus

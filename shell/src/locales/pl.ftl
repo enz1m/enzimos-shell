@@ -5961,3 +5961,4 @@ shell-hotspot-password-description = Użyj od 8 do 63 drukowalnych znaków ASCII
 shell-hotspot-wifi-disconnect = Uruchomienie hotspotu może odłączyć komputer od bieżącej sieci Wi‑Fi.
 shell-hotspot-invalid-credentials = Wpisz nazwę sieci o długości do 32 bajtów i prawidłowe hasło.
 shell-hotspot-change-failed = NetworkManager nie mógł zmienić ustawień hotspotu. Sprawdź kartę Wi‑Fi i spróbuj ponownie.
+shell-printing-finishing-current-job = Kończenie bieżącego zadania przed wstrzymaniem drukowania

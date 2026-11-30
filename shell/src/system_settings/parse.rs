@@ -550,6 +550,7 @@ pub(super) fn printers(status: &str, default: &str) -> Vec<Printer> {
             state: match state {
                 QueueState::Idle => PrinterState::Idle,
                 QueueState::Printing => PrinterState::Printing,
+                QueueState::Pausing => PrinterState::Pausing,
                 QueueState::Paused => PrinterState::Paused,
                 QueueState::Offline => PrinterState::Offline,
                 QueueState::Stopped => PrinterState::Stopped,

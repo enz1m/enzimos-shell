@@ -394,6 +394,13 @@ def main():
     for source, (target, mode) in automatic_login.items():
         copy(source, target, mode)
         track(target, "greeter")
+    for source, target, mode in (
+        ("scripts/enzimos-print-queue", lib / "enzimos-print-queue", 0o755),
+        ("config/printing/dev.enzui.PrintQueue.policy",
+         at(prefix / "share/polkit-1/actions/dev.enzui.PrintQueue.policy"), 0o644),
+    ):
+        copy(ROOT / source, target, mode)
+        track(target, "desktop")
     copy(ROOT / "config/pam/enzui-lock", at("/etc/pam.d/enzui-lock"), 0o644)
     track(at("/etc/pam.d/enzui-lock"), "lock")
     copy(ROOT / "config/pam/enzui-fingerprint", at("/etc/pam.d/enzui-fingerprint"), 0o644)

@@ -1,0 +1,17 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# This entry point is called by pkexec. Operate on one local queue only.
+set -eu
+export LC_ALL=C
+[ "$#" -eq 2 ] || exit 2
+queue=$2
+case "$queue" in
+    ''|-*|*/*|*'#'*|*[[:space:][:cntrl:]]*) exit 2 ;;
+esac
+
+server=/run/cups/cups.sock
+case "$1" in
+    pause) exec /usr/bin/cupsdisable -h "$server" -U root --after-current "$queue" ;;
+    resume) exec /usr/bin/cupsenable -h "$server" -U root "$queue" ;;
+    *) exit 2 ;;
+esac

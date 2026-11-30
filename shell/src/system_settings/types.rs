@@ -462,6 +462,7 @@ pub fn profile_label(profile: &str) -> &str {
 pub enum PrinterState {
     Idle,
     Printing,
+    Pausing,
     Paused,
     Offline,
     Stopped,

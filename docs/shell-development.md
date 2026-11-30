@@ -199,3 +199,17 @@ prompt's first map. The keyring prompter forwards the token from the credential
 service. Other brokers that receive no validated token wait, and the original
 service can still cancel or time out its request. A modal attached to the
 focused application itself follows the compositor's normal transient policy.
+
+## Printer queues
+
+Settings pauses a printer after its active job finishes. Waiting jobs stay in
+CUPS and can be cancelled by their owners. Pause and resume use a local
+PolicyKit helper, and pause requires the enzimOS CUPS build that implements
+`Pause-Printer-After-Current-Job`. Settings reports an error if the operation
+is unavailable. Add and remove continue to use cups-pk-helper.
+
+A printer can reappear after removal when its DNS-SD advertisement is still
+visible. Settings saves a manually added queue with a `_Manual` suffix when
+discovery already claims the requested queue name. The discovered destination
+keeps its original address. A same-name permanent queue or an occupied manual
+name still requires the operator to choose another name.

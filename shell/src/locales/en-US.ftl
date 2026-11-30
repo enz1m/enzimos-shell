@@ -4345,6 +4345,7 @@ shell-only-is-free-for-the-download-free-up-space-first = Only { $arg0 } is free
 shell-needs-on-the-system-drive = Needs { $arg0 } on the system drive
 shell-only-is-free-on-the-system-drive-free-up-space-before-setting-up-or-se = Only { $arg0 } is free on the system drive. Free up space before setting up, or setup may fail partway.
 shell-visible-to-paired-devices-as = Visible to paired devices as “{ $arg0 }”
+shell-printing-finishing-current-job = Finishing current job before pausing
 shell-paused-of-your-jobs-waiting = Paused · { $arg0 } of your jobs waiting
 shell-job = Job { $arg0 }
 shell-display-2 = Display { $arg0 }: { $arg1 }

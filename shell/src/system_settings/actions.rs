@@ -809,7 +809,7 @@ impl SystemSettings {
             }
             Request::PrinterPause(name, paused) => {
                 self.known_printer(name).await?;
-                crate::cups_admin::set_enabled(name, !*paused).await
+                crate::cups_admin::set_paused(name, *paused).await
             }
             Request::JobCancel(id) => {
                 // Only this account's own jobs are listed, and CUPS lets an
@@ -871,7 +871,7 @@ impl SystemSettings {
         let queue = printer_queue_name(&name);
         static ADD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
         let _adding = ADD.lock().await;
-        let first = self.check_new_printer_queue(&queue).await?;
+        let (queue, first) = self.available_printer_queue(&queue).await?;
         crate::cups_admin::add_with_driver(&queue, &printer.uri, driver, &name).await?;
         if first {
             let _ = self.tool("lpoptions", &["-d", &queue], 10).await;
@@ -879,32 +879,85 @@ impl SystemSettings {
         Ok(())
     }
 
-    pub(super) async fn check_new_printer_queue(&self, queue: &str) -> Result<bool, String> {
-        let result = self
+    pub(super) async fn available_printer_queue(
+        &self,
+        queue: &str,
+    ) -> Result<(String, bool), String> {
+        use crate::cups_admin::LOCAL_SERVER;
+        let listing = self
             .controls
             .run_with(
                 "lpstat",
-                &["-h", "/run/cups/cups.sock", "-a"],
+                &["-h", LOCAL_SERVER, "-a"],
                 None,
                 Duration::from_secs(5),
             )
             .await;
-        let listing = match result {
+        let failed = || tr("shell-could-not-check-existing-print-queues").to_owned();
+        let listing = match listing {
             Ok(listing) => listing,
             Err(Failure::Rejected(line)) if line == "lpstat: No destinations added." => {
-                return Ok(true);
+                String::new()
             }
-            Err(_) => return Err(tr("shell-could-not-check-existing-print-queues").into()),
+            Err(_) => return Err(failed()),
         };
-        // CUPS adds or modifies a destination and compares queue names case-insensitively.
-        if listing
-            .lines()
-            .filter_map(|line| line.split_whitespace().next())
-            .any(|name| name.eq_ignore_ascii_case(queue))
-        {
-            return Err(tr("shell-that-print-queue-already-exists").into());
+        let destinations = self
+            .controls
+            .run_with(
+                "lpstat",
+                &["-h", LOCAL_SERVER, "-l", "-e"],
+                None,
+                Duration::from_secs(5),
+            )
+            .await
+            .map_err(|_| failed())?;
+        let exists = |queue: &str| {
+            listing.lines().any(|line| {
+                line.split_whitespace()
+                    .next()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(queue))
+            })
+        };
+        let kind = |queue: &str| {
+            destinations.lines().find_map(|line| {
+                let mut fields = line.split_whitespace();
+                let name = fields.next()?;
+                if name.eq_ignore_ascii_case(queue) {
+                    fields.next()
+                } else {
+                    None
+                }
+            })
+        };
+
+        // The DNS-SD list can report a network entry even when the scheduler
+        // already owns the same name. Ask the scheduler whether that queue is
+        // temporary before treating the collision as discovery.
+        let conflict = || tr("shell-that-print-queue-already-exists").to_owned();
+        if kind(queue) == Some("permanent") {
+            return Err(conflict());
         }
-        Ok(listing.trim().is_empty())
+        let reserved_by_discovery = if exists(queue) {
+            if !crate::cups_admin::is_temporary(queue).await {
+                return Err(conflict());
+            }
+            true
+        } else {
+            match kind(queue) {
+                Some("temporary" | "network") => true,
+                Some(_) => return Err(conflict()),
+                None => false,
+            }
+        };
+        if reserved_by_discovery {
+            let manual = format!("{queue}_Manual");
+            if exists(&manual) || kind(&manual).is_some() {
+                return Err(conflict());
+            }
+            return Ok((manual, false));
+        }
+        let first = listing.trim().is_empty() && destinations.trim().is_empty();
+        Ok((queue.to_owned(), first))
     }
 
     /// Adds a VPN profile through NetworkManager's settings service on the

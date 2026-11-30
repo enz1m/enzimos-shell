@@ -3,8 +3,13 @@
 
 use enzui_shell::i18n::tr;
 use enzui_shell::tr;
-use std::time::Duration;
+use std::{path::Path, process::Stdio, time::Duration};
+use tokio::process::Command;
 
+pub(super) const LOCAL_SERVER: &str = "/run/cups/cups.sock";
+mod ipp;
+
+const QUEUE_CONTROL: &str = "/usr/lib/enzui/enzimos-print-queue";
 const SERVICE: &str = "org.opensuse.CupsPkHelper.Mechanism";
 
 // How long a change may wait, including the administrator dialog.
@@ -109,9 +114,40 @@ pub async fn remove(queue: &str) -> Result<(), String> {
     call("PrinterDelete", &(queue,)).await
 }
 
-/// Pauses (`false`) or resumes a queue; paused queues keep their jobs.
-pub async fn set_enabled(queue: &str, enabled: bool) -> Result<(), String> {
-    call("PrinterSetEnabled", &(queue, enabled)).await
+pub(super) async fn is_temporary(queue: &str) -> bool {
+    let queue = queue.to_owned();
+    tokio::task::spawn_blocking(move || ipp::is_temporary(&queue) == Some(true))
+        .await
+        .unwrap_or(false)
+}
+
+pub fn pause_available() -> bool {
+    Path::new(QUEUE_CONTROL).is_file() && Path::new("/usr/bin/pkexec").is_file()
+}
+
+// An immediate stop can interrupt acknowledgement after device delivery.
+// Pause after the current job so the scheduler keeps the active backend alive.
+pub async fn set_paused(queue: &str, paused: bool) -> Result<(), String> {
+    let mut command = Command::new("/usr/bin/pkexec");
+    command
+        .args([
+            "--disable-internal-agent",
+            QUEUE_CONTROL,
+            if paused { "pause" } else { "resume" },
+            queue,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    match tokio::time::timeout(DEADLINE, command.status()).await {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        Ok(Ok(status)) if matches!(status.code(), Some(126 | 127)) => {
+            Err(tr("shell-an-administrator-did-not-approve-this-change").into())
+        }
+        Err(_) => Err(tr("shell-the-change-took-too-long-nothing-was-confirmed").into()),
+        _ => Err(tr("shell-the-printing-system-could-not-complete-the-change").into()),
+    }
 }
 
 /// A queue's state from `lpstat -l -p`.
@@ -119,6 +155,7 @@ pub async fn set_enabled(queue: &str, enabled: bool) -> Result<(), String> {
 pub enum QueueState {
     Idle,
     Printing,
+    Pausing,
     Paused,
     Offline,
     Stopped,
@@ -143,12 +180,21 @@ pub fn queues(text: &str) -> Vec<(String, QueueState)> {
             };
             out.push((name.to_owned(), state));
         } else if let Some(last) = out.last_mut() {
-            let lower = line.to_lowercase();
-            if lower.contains("offline")
-                || lower.contains("unable to connect")
-                || lower.contains("printer not responding")
-            {
-                last.1 = QueueState::Offline;
+            if let Some(alerts) = line.strip_prefix("\tAlerts: ") {
+                if alerts
+                    .split_whitespace()
+                    .any(|reason| reason == "moving-to-paused")
+                {
+                    last.1 = QueueState::Pausing;
+                }
+            } else if !matches!(last.1, QueueState::Paused | QueueState::Pausing) {
+                let lower = line.to_lowercase();
+                if lower.contains("offline")
+                    || lower.contains("unable to connect")
+                    || lower.contains("printer not responding")
+                {
+                    last.1 = QueueState::Offline;
+                }
             }
         }
     }

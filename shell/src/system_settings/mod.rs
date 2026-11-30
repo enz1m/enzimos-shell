@@ -525,10 +525,15 @@ impl Reading {
             }
             (Self::Printers(p), Request::PrinterPause(name, paused)) => {
                 for printer in p.printers.iter_mut().filter(|x| x.name == *name) {
-                    printer.state = if *paused {
-                        PrinterState::Paused
-                    } else {
-                        PrinterState::Idle
+                    printer.state = match (*paused, printer.state) {
+                        (true, PrinterState::Printing | PrinterState::Pausing) => {
+                            PrinterState::Pausing
+                        }
+                        (true, _) => PrinterState::Paused,
+                        (false, PrinterState::Printing | PrinterState::Pausing) => {
+                            PrinterState::Printing
+                        }
+                        (false, _) => PrinterState::Idle,
                     };
                 }
             }
@@ -1354,24 +1359,51 @@ esac"#,
         script(
             root.path(),
             "lpstat",
-            "echo 'office_printer not accepting requests'",
+            "case \"$3\" in -a) echo 'office_printer not accepting requests';; -l) echo 'office_printer permanent';; esac",
         );
         assert_eq!(
             settings.apply(&request).await.unwrap_err(),
             tr("shell-that-print-queue-already-exists")
         );
-        assert!(!settings.check_new_printer_queue("Warehouse").await.unwrap());
+        assert_eq!(
+            settings.available_printer_queue("Warehouse").await.unwrap(),
+            ("Warehouse".to_owned(), false)
+        );
 
         script(
             root.path(),
             "lpstat",
-            "echo 'lpstat: No destinations added.' >&2; exit 1",
+            "case \"$3\" in -l) echo 'office_printer network';; esac",
         );
-        assert!(
+        assert_eq!(
             settings
-                .check_new_printer_queue("Office_Printer")
+                .available_printer_queue("Office_Printer")
                 .await
-                .unwrap()
+                .unwrap(),
+            ("Office_Printer_Manual".to_owned(), false)
+        );
+
+        script(
+            root.path(),
+            "lpstat",
+            "case \"$3\" in -a) echo 'office_printer_manual accepting requests';; -l) printf '%s\\n' 'office_printer network' 'office_printer_manual permanent';; esac",
+        );
+        assert_eq!(
+            settings.apply(&request).await.unwrap_err(),
+            tr("shell-that-print-queue-already-exists")
+        );
+
+        script(
+            root.path(),
+            "lpstat",
+            "if [ \"$3\" = -a ]; then echo 'lpstat: No destinations added.' >&2; exit 1; fi",
+        );
+        assert_eq!(
+            settings
+                .available_printer_queue("Office_Printer")
+                .await
+                .unwrap(),
+            ("Office_Printer".to_owned(), true)
         );
 
         script(

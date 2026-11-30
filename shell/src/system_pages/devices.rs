@@ -265,6 +265,9 @@ impl SettingsApp {
                     let state = match printer.state {
                         PrinterState::Idle => tr("shell-ready").to_owned(),
                         PrinterState::Printing => tr("shell-printing").to_owned(),
+                        PrinterState::Pausing => {
+                            tr("shell-printing-finishing-current-job").to_owned()
+                        }
                         PrinterState::Paused if waiting > 0 => {
                             tr!("shell-paused-of-your-jobs-waiting", "arg0" => format!("{:}", waiting))
                         }
@@ -277,7 +280,8 @@ impl SettingsApp {
                             tr("shell-stopped-by-an-error-on-the-printer").to_owned()
                         }
                     };
-                    let paused = printer.state == PrinterState::Paused;
+                    let paused =
+                        matches!(printer.state, PrinterState::Pausing | PrinterState::Paused);
                     let main: Element<'a, Parent> = if printer.default {
                         self.status_badge(tr("shell-default"), BadgeTone::Accent)
                     } else {
@@ -317,7 +321,7 @@ impl SettingsApp {
                             tr("shell-pause-printing")
                         })
                         .id(format!("printer-pause-{index}").into())
-                        .enabled(self.system_writes() && p.admin)
+                        .enabled(self.system_writes() && enzui_shell::cups_admin::pause_available())
                         .into_element(),
                         enzui_widgets::toolbar_icon::enz_toolbar_icon(
                             "trash-2",

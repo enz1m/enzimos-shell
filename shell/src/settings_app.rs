@@ -465,6 +465,10 @@ impl SettingsApp {
     pub(super) fn write(&mut self, change: Change) -> Task<Message> {
         self.busy = true;
         let store = self.store.clone();
+        let login_display = (matches!(&change, Change::PrimaryDisplay(_))
+            && enzui_shell::desktop_session::mode()
+                == enzui_shell::desktop_session::Mode::Installed)
+            .then(|| store.clone());
         let compositor = (matches!(&change, Change::Light(_) | Change::ThemeScheme(_))
             && !self.tokens().motion.reduced_motion)
             .then(enzui_shell::compositor::Compositor::from_environment)
@@ -477,6 +481,12 @@ impl SettingsApp {
                 let result = tokio::task::spawn_blocking(move || store.update(change))
                     .await
                     .map_err(|_| tr("shell-settings-writer-stopped").to_owned())?;
+                if result.is_ok()
+                    && let Some(store) = login_display
+                    && let Err(error) = enzui_shell::settings::publish_login_display(store).await
+                {
+                    eprintln!("Unable to publish primary display to the login screen: {error}");
+                }
                 if let Some(compositor) = &compositor {
                     compositor.appearance_transition(true).await;
                 }

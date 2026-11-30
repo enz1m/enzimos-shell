@@ -96,6 +96,19 @@ impl Shell {
         }
         let mirror_changed = self.desired_settings.display_mirror != settings.display_mirror;
         let primary_changed = self.desired_settings.primary_display != settings.primary_display;
+        let publish_display = if (primary_changed || !self.chrome_styled)
+            && enzui_shell::desktop_session::mode() == enzui_shell::desktop_session::Mode::Installed
+            && let Some(store) = self.settings_store.clone()
+        {
+            Task::future(async move {
+                if let Err(error) = enzui_shell::settings::publish_login_display(store).await {
+                    eprintln!("Unable to publish primary display to the login screen: {error}");
+                }
+            })
+            .discard()
+        } else {
+            Task::none()
+        };
         let bars_changed = self.desired_settings.bar_all_displays != settings.bar_all_displays;
         self.desired_settings = settings.clone();
         let primary = if primary_changed && self.bar_ready {
@@ -227,6 +240,7 @@ impl Shell {
             activity,
             mirror,
             publish_locale,
+            publish_display,
             self.notification_preferences(),
             self.search_preferences(),
             self.sync_input_method(),

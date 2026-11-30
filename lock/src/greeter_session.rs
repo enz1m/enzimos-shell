@@ -15,9 +15,13 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
         .and_then(|n| users.iter().position(|u| u.name == n))
         .unwrap_or(0);
     let preview = std::env::var("ENZUI_SHELL_PLATFORM_PREVIEW").as_deref() == Ok("1");
-    if !preview && let Some(account) = users.get(user) {
-        i18n::select(accounts::language(&account.name));
-    }
+    let primary_display = if !preview && let Some(account) = users.get(user) {
+        let (language, display) = accounts::preferences(&account.name);
+        i18n::select(language);
+        display
+    } else {
+        None
+    };
     let sessions = accounts::sessions();
     let session = last_session
         .and_then(|id| sessions.iter().position(|s| s.id == id))
@@ -30,6 +34,7 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
     ui.greeter = Some(ui::Greeter {
         users,
         user,
+        primary_display,
         sessions,
         session,
         prompt: None,
@@ -92,13 +97,16 @@ pub(super) fn greeter_action(
                 users - 1
             };
             greeter.user = (greeter.user + step) % users;
-            if greeter.power && i18n::select(accounts::language(&greeter.users[greeter.user].name))
-            {
-                let selected = greeter.sessions.get(greeter.session).map(|s| s.id.clone());
-                greeter.sessions = accounts::sessions();
-                greeter.session = selected
-                    .and_then(|id| greeter.sessions.iter().position(|s| s.id == id))
-                    .unwrap_or(0);
+            if greeter.power {
+                let (language, display) = accounts::preferences(&greeter.users[greeter.user].name);
+                greeter.primary_display = display;
+                if i18n::select(language) {
+                    let selected = greeter.sessions.get(greeter.session).map(|s| s.id.clone());
+                    greeter.sessions = accounts::sessions();
+                    greeter.session = selected
+                        .and_then(|id| greeter.sessions.iter().position(|s| s.id == id))
+                        .unwrap_or(0);
+                }
             }
             ui.password.clear();
             ui.error = None;
@@ -233,10 +241,8 @@ pub(super) fn greeter_event(
     false
 }
 
-/// Forwards `replies` to the returned receiver and makes the returned socket
-/// readable after each one, so the loop can sleep in `poll` until greetd
-/// answers. Without a socket the loop has to poll the receiver.
-fn ringing<T: Send + 'static>(
+// The wake socket becomes readable only after the message can be received.
+pub(super) fn ringing<T: Send + 'static>(
     replies: mpsc::Receiver<T>,
 ) -> (mpsc::Receiver<T>, Option<std::os::unix::net::UnixStream>) {
     let (forward, events) = mpsc::channel();

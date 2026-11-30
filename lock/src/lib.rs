@@ -23,6 +23,7 @@ mod keys;
 mod live_background;
 #[cfg(feature = "greeter-preview")]
 mod preview;
+mod primary_display;
 mod software;
 mod switch;
 mod wayland_events;
@@ -70,6 +71,27 @@ use wayland_protocols_wlr::screencopy::v1::client::{
     zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
 };
 
+#[allow(
+    dead_code,
+    non_camel_case_types,
+    non_upper_case_globals,
+    unused_imports,
+    clippy::all,
+    clippy::pedantic,
+    reason = "Wayland scanner generates protocol bindings with upstream naming and signatures."
+)]
+mod lock_focus_protocol {
+    use wayland_client;
+    use wayland_client::protocol::*;
+    pub(super) mod __interfaces {
+        use wayland_client::protocol::__interfaces::*;
+        wayland_scanner::generate_interfaces!("../protocols/enzui-lock-focus-v1.xml");
+    }
+    use self::__interfaces::*;
+    wayland_scanner::generate_client_code!("../protocols/enzui-lock-focus-v1.xml");
+}
+use lock_focus_protocol::enzui_lock_focus_v1::EnzuiLockFocusV1;
+
 static SWITCH_FAILED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 type IcedRenderer = iced::Renderer;
@@ -102,6 +124,7 @@ struct Surface {
     configured: bool,
     gpu: Option<SurfaceGpu>,
     images: Option<ui::Images>,
+    backdrop_ready: bool,
     cursor: iced::mouse::Cursor,
     events: Vec<iced::Event>,
     cache: user_interface::Cache,
@@ -231,6 +254,7 @@ struct State {
     shm: Option<wl_shm::WlShm>,
     seat: Option<wl_seat::WlSeat>,
     lock_manager: Option<ExtSessionLockManagerV1>,
+    lock_focus: Option<EnzuiLockFocusV1>,
     screencopy: Option<ZwlrScreencopyManagerV1>,
     cursor_shape: Option<WpCursorShapeManagerV1>,
     fractional_scale: Option<WpFractionalScaleManagerV1>,
@@ -529,6 +553,7 @@ fn add_lock_surface(
         configured: false,
         gpu: None,
         images: None,
+        backdrop_ready: false,
         cursor: iced::mouse::Cursor::Unavailable,
         events: Vec::new(),
         cache: user_interface::Cache::new(),
@@ -571,6 +596,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         shm: None,
         seat: None,
         lock_manager: None,
+        lock_focus: None,
         screencopy: None,
         cursor_shape: None,
         fractional_scale: None,
@@ -725,9 +751,16 @@ pub fn run(mode: Mode) -> Result<(), String> {
     };
 
     // Settings: appearance of the prompt and which wallpaper to show.
-    let settings = enzui_shell::settings::Store::from_environment()
+    let settings_store = enzui_shell::settings::Store::from_environment();
+    let settings = settings_store
+        .as_ref()
         .and_then(|s| s.load().ok())
         .unwrap_or_default();
+    let mut display_preference = if mode == Mode::Lock {
+        settings_store.map(primary_display::Preference::new)
+    } else {
+        None
+    };
     let mut ui = ui::Ui::new(auth::display_name(), settings.session.clock_24h);
     ui.clock = settings.session.lock_clock.clone();
     let (theme, reduced) = appearance::theme();
@@ -745,6 +778,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
     // Backdrops are prepared off the main thread while the captured
     // desktop is already on screen.
     let (backdrops_tx, backdrops) = mpsc::channel();
+    let (backdrops, backdrop_wake) = greeter_session::ringing(backdrops);
     let mut sizes = Vec::new();
     for (index, surface) in state.surfaces.iter_mut().enumerate() {
         if surface.configured && !state.outputs[surface.output].removed {
@@ -825,13 +859,12 @@ pub fn run(mode: Mode) -> Result<(), String> {
         });
     let mut revealed = sleeping;
     let mut reported = false;
-    let mut fallback_images = std::collections::BTreeMap::<usize, ui::Images>::new();
     let mut last = Instant::now();
     // Surfaces configured after the first wait are prepared like new outputs.
     let mut initial = 0;
-    let mut live_size = state.surfaces.first().map_or((960, 540), |s| s.size);
-    let mut live =
-        live_background::Live::start(&settings.wallpaper, &ui.clock, live_size, ui.reduced_motion);
+    let mut primary = None;
+    let mut live_size = None;
+    let mut live = None;
     // Controls handled after a frame was drawn show on the next one.
     let mut redraw = false;
     loop {
@@ -840,7 +873,6 @@ pub fn run(mode: Mode) -> Result<(), String> {
         while state.surfaces.len() < state.outputs.len() {
             add_lock_surface(&mut state, &compositor, &lock, &qh);
         }
-        fallback_images.retain(|&index, _| !state.outputs[index].removed);
         for (index, surface) in state.surfaces.iter_mut().enumerate().skip(initial) {
             if surface.images.is_some() || !surface.configured {
                 continue;
@@ -889,12 +921,45 @@ pub fn run(mode: Mode) -> Result<(), String> {
         {
             initial = state.surfaces.len();
         }
-        // The prompt is on the first output still connected.
-        let primary = state
-            .surfaces
-            .iter()
-            .position(|s| !state.outputs[s.output].removed)
-            .unwrap_or(0);
+        let preferred = match mode {
+            Mode::Lock => display_preference
+                .as_mut()
+                .and_then(primary_display::Preference::current),
+            Mode::Greeter => ui
+                .greeter
+                .as_ref()
+                .and_then(|state| state.primary_display.as_deref()),
+        };
+        let selected = primary_display::select(
+            state
+                .surfaces
+                .iter()
+                .enumerate()
+                .filter_map(|(index, surface)| {
+                    let output = &state.outputs[surface.output];
+                    (surface.configured && !output.removed).then_some((index, output.name.as_str()))
+                }),
+            preferred,
+        );
+        if selected != primary {
+            state.contact = None;
+            for index in primary.into_iter().chain(selected) {
+                let surface: &mut Surface = &mut state.surfaces[index];
+                surface.events.clear();
+                surface.cache = user_interface::Cache::new();
+            }
+            if let Some(index) = selected
+                && let Some(focus) = &state.lock_focus
+            {
+                focus.set_keyboard_surface(&state.surfaces[index].surface);
+            }
+            primary = selected;
+            redraw = true;
+        }
+        if let Some(wake) = &backdrop_wake {
+            let mut drained = [0_u8; 64];
+            while (&*wake).read(&mut drained).is_ok_and(|n| n > 0) {}
+        }
         while let Ok((index, size, backdrop)) = backdrops.try_recv() {
             if let Some(surface) = state
                 .surfaces
@@ -910,62 +975,39 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     wallpaper: handle(backdrop.sharp),
                     soft: handle(backdrop.soft),
                 };
-                fallback_images.insert(index, images.clone());
-                // A live frame that came first stays: an unchanged scene
-                // does not send it again.
-                surface.images = Some(match live.as_ref().and_then(live_background::Live::shown) {
-                    Some(frame) => ui::Images {
-                        desktop: images.desktop,
-                        ..frame.clone()
-                    },
-                    None => images,
-                });
-            }
-        }
-        if let Some(surface) = state.surfaces.get(primary)
-            && surface.size != live_size
-        {
-            live_size = surface.size;
-            drop(live.take());
-            live = live_background::Live::start(
-                &settings.wallpaper,
-                &ui.clock,
-                live_size,
-                ui.reduced_motion,
-            );
-        }
-        if let Some(feed) = &mut live {
-            if let Some(frame) = feed.frame() {
-                for surface in &mut state.surfaces {
-                    if let Some(images) = &mut surface.images {
-                        let desktop = images.desktop.clone();
-                        *images = frame.clone();
-                        images.desktop = desktop;
-                    }
-                }
+                surface.images = Some(images);
+                surface.backdrop_ready = true;
                 redraw = true;
             }
+        }
+        let selected_size = primary.map(|index| state.surfaces[index].size);
+        if selected_size != live_size {
+            live_size = selected_size;
+            drop(live.take());
+            live = live_size.and_then(|size| {
+                live_background::Live::start(
+                    &settings.wallpaper,
+                    &ui.clock,
+                    size,
+                    ui.reduced_motion,
+                )
+            });
+            redraw = true;
+        }
+        if let Some(feed) = &mut live {
+            redraw |= feed.frame().is_some();
             if !feed.healthy() {
                 drop(live.take());
-                for (index, images) in &fallback_images {
-                    if let Some(surface) = state.surfaces.get_mut(*index) {
-                        surface.images = Some(images.clone());
-                    }
-                }
                 redraw = true;
             }
         }
         if !revealed
             && reveal_due(
-                state
-                    .surfaces
-                    .iter()
-                    .enumerate()
-                    .map(|(index, s)| SurfaceReveal {
-                        removed: state.outputs[s.output].removed,
-                        configured: s.configured,
-                        backdrop: fallback_images.contains_key(&index),
-                    }),
+                state.surfaces.iter().map(|s| SurfaceReveal {
+                    removed: state.outputs[s.output].removed,
+                    configured: s.configured,
+                    backdrop: s.backdrop_ready,
+                }),
                 reveal_from.elapsed(),
                 if xray {
                     REVEAL_WAIT
@@ -1125,8 +1167,12 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     .frame_pending
                     .is_some_and(|t| now.saturating_duration_since(t) < FRAME_FALLBACK);
             // Idle frames only refresh the clock, which shows whole minutes.
+            let is_primary = primary == Some(index);
             let minute = clock_minute();
-            let current = surface.events.is_empty() && surface.drawn == Some(minute);
+            let current = surface.events.is_empty()
+                && surface
+                    .drawn
+                    .is_some_and(|drawn| !is_primary || drawn == minute);
             let pass = frame_pass(&mut surface.stale, waiting, animating, current);
             if pass == Pass::Wait {
                 continue;
@@ -1204,20 +1250,35 @@ pub fn run(mode: Mode) -> Result<(), String> {
             let Some(images) = surface.images.as_ref() else {
                 continue;
             };
-            let view = ui.view(images, index == primary, logical, now);
+            let live_images = live
+                .as_ref()
+                .and_then(live_background::Live::shown)
+                .filter(|frame| is_primary || !(frame.has_clock || frame.has_date))
+                .map(|frame| ui::Images {
+                    desktop: images.desktop.clone(),
+                    ..frame.clone()
+                });
+            let view = ui.view(
+                live_images.as_ref().unwrap_or(images),
+                is_primary,
+                logical,
+                now,
+            );
             let mut interface = UserInterface::build(
                 view,
                 logical,
                 std::mem::take(&mut surface.cache),
                 &mut target.renderer,
             );
-            update_surface_input(
-                &mut interface,
-                &events,
-                surface.cursor,
-                &mut target.renderer,
-                &mut messages,
-            );
+            if is_primary {
+                update_surface_input(
+                    &mut interface,
+                    &events,
+                    surface.cursor,
+                    &mut target.renderer,
+                    &mut messages,
+                );
+            }
             interface.draw(
                 &mut target.renderer,
                 &theme,
@@ -1419,6 +1480,11 @@ pub fn run(mode: Mode) -> Result<(), String> {
             }
         } else if Instant::now() < busy_until
             || greeter.as_ref().is_some_and(|(_, _, wake)| wake.is_none())
+            || backdrop_wake.is_none()
+                && state
+                    .surfaces
+                    .iter()
+                    .any(|s| s.configured && !s.backdrop_ready)
         {
             Duration::from_millis(250)
         } else {
@@ -1433,7 +1499,17 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     .as_ref()
                     .and_then(|(_, _, wake)| wake.as_ref().map(AsFd::as_fd)),
             )
-            .chain(finger_wake.as_ref().map(AsFd::as_fd));
+            .chain(finger_wake.as_ref().map(AsFd::as_fd))
+            .chain(backdrop_wake.as_ref().map(AsFd::as_fd))
+            .chain(
+                display_preference
+                    .as_ref()
+                    .and_then(primary_display::Preference::wake),
+            );
+        let frame = display_preference
+            .as_ref()
+            .and_then(primary_display::Preference::timeout)
+            .map_or(frame, |retry| frame.min(retry));
         pump(&connection, &mut queue, &mut state, frame, wakes)?;
     }
 }

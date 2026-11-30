@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<node>
+  <interface name="dev.enzui.LoginDisplay">
+    <annotation name="org.freedesktop.Accounts.VendorExtension" value="true"/>
+    <property name="PrimaryDisplay" type="s" access="readwrite">
+      <annotation name="org.freedesktop.Accounts.DefaultValue" value="''"/>
+    </property>
+  </interface>
+</node>

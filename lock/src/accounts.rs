@@ -79,7 +79,8 @@ pub(crate) fn users() -> Vec<User> {
     )
 }
 
-pub(crate) fn language(name: &str) -> i18n::Language {
+pub(crate) fn preferences(name: &str) -> (i18n::Language, Option<String>) {
+    use enzui_shell::settings::{LOGIN_DISPLAY_INTERFACE, valid_primary_display};
     use zbus::zvariant::OwnedObjectPath;
     const SERVICE: &str = "org.freedesktop.Accounts";
     let read = async {
@@ -88,15 +89,35 @@ pub(crate) fn language(name: &str) -> i18n::Language {
             .await
             .ok()?;
         let path: OwnedObjectPath = accounts.call("FindUserByName", &(name,)).await.ok()?;
-        let user = zbus::Proxy::new(&connection, SERVICE, path, "org.freedesktop.Accounts.User")
-            .await
-            .ok()?;
-        let saved: String = user.get_property("Language").await.ok()?;
-        let locale = enzui_core::localization::Locale::from_posix(&saved)
-            .ok()?
-            .to_string();
-        i18n::Language::from_key(&locale)
-            .or_else(|| i18n::Language::from_key(locale.split_once('-')?.0))
+        let user = zbus::Proxy::new(
+            &connection,
+            SERVICE,
+            path.clone(),
+            "org.freedesktop.Accounts.User",
+        )
+        .await
+        .ok()?;
+        let saved: String = user.get_property("Language").await.unwrap_or_default();
+        let language = enzui_core::localization::Locale::from_posix(&saved)
+            .ok()
+            .and_then(|locale| {
+                let locale = locale.to_string();
+                i18n::Language::from_key(&locale)
+                    .or_else(|| i18n::Language::from_key(locale.split_once('-')?.0))
+            })
+            .unwrap_or_default();
+        let display = if let Ok(profile) =
+            zbus::Proxy::new(&connection, SERVICE, path, LOGIN_DISPLAY_INTERFACE).await
+        {
+            profile
+                .get_property::<String>("PrimaryDisplay")
+                .await
+                .ok()
+                .filter(|name| valid_primary_display(name))
+        } else {
+            None
+        };
+        Some((language, display))
     };
     tokio::runtime::Builder::new_current_thread()
         .enable_all()

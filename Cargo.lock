@@ -1142,9 +1142,11 @@ dependencies = [
  "tempfile",
  "tiny-skia 0.12.0",
  "tokio",
+ "wayland-backend",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
+ "wayland-scanner",
  "xkbcommon-dl",
  "zbus",
 ]

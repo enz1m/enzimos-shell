@@ -75,12 +75,16 @@ impl Store {
         Ok(value)
     }
 
-    pub(crate) fn primary_display(&self) -> Option<String> {
-        let document = self.document().ok()?;
-        document["primary_display"]
+    /// The saved connector name, with automatic placement represented by `None`.
+    pub fn primary_display(&self) -> Option<String> {
+        self.read_primary_display().ok().flatten()
+    }
+
+    pub(super) fn read_primary_display(&self) -> Result<Option<String>, String> {
+        Ok(self.document()?["primary_display"]
             .as_str()
             .filter(|name| super::model::valid_primary_display(name))
-            .map(str::to_owned)
+            .map(str::to_owned))
     }
 
     pub fn load(&self) -> Result<Settings, String> {

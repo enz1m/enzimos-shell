@@ -72,6 +72,7 @@ impl Target {
 pub(crate) struct Greeter {
     pub users: Vec<crate::accounts::User>,
     pub user: usize,
+    pub primary_display: Option<String>,
     pub sessions: Vec<crate::accounts::Session>,
     pub session: usize,
     /// The question PAM asked, and whether the answer is secret; `None`
@@ -502,7 +503,7 @@ impl Ui {
 
         let keyboard = ease_in_out(self.keyboard_reveal);
         let compact = primary && (self.keyboard_reveal > 0.001 || size.height < 420.0);
-        if !images.has_clock || !images.has_date {
+        if primary && (!images.has_clock || !images.has_date) {
             let mut clock_prefs = self.clock.clone();
             clock_prefs.show_time &= !images.has_clock;
             clock_prefs.show_date &= !images.has_date;

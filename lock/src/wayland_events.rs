@@ -74,6 +74,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
             "ext_session_lock_manager_v1" => {
                 state.lock_manager = Some(registry.bind(name, 1, qh, ()));
             }
+            "enzui_lock_focus_v1" => {
+                state.lock_focus = Some(registry.bind(name, 1, qh, ()));
+            }
             "zwlr_screencopy_manager_v1" => {
                 state.screencopy = Some(registry.bind(name, version.min(3), qh, ()));
             }
@@ -640,6 +643,7 @@ wayland_client::delegate_noop!(State: ignore wl_shm::WlShm);
 wayland_client::delegate_noop!(State: ignore wl_shm_pool::WlShmPool);
 wayland_client::delegate_noop!(State: ignore wl_surface::WlSurface);
 wayland_client::delegate_noop!(State: ExtSessionLockManagerV1);
+wayland_client::delegate_noop!(State: EnzuiLockFocusV1);
 wayland_client::delegate_noop!(State: ZwlrScreencopyManagerV1);
 wayland_client::delegate_noop!(State: WpCursorShapeManagerV1);
 wayland_client::delegate_noop!(State: WpFractionalScaleManagerV1);

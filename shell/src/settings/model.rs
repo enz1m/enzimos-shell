@@ -713,7 +713,8 @@ pub(super) fn desktop_tiling_from_json(
     Ok(modes)
 }
 
-pub(super) fn valid_primary_display(name: &str) -> bool {
+/// Whether a connector name is valid as a local primary-display preference.
+pub fn valid_primary_display(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
         && !name.starts_with("ENZREMOTE-")

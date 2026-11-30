@@ -606,6 +606,7 @@ fn fixture() -> ui::Ui {
             },
         ],
         user: 0,
+        primary_display: None,
         sessions: ["enzimOS", tr("shell-another-desktop")]
             .into_iter()
             .map(|name| accounts::Session {

@@ -395,6 +395,14 @@ def main():
     track(at("/etc/pam.d/enzui-fingerprint"), "lock")
     copy(ROOT / "config/greetd/enzui-greeter.tmpfiles", at(prefix / "lib/tmpfiles.d/enzui-greeter.conf"), 0o644)
     track(at(prefix / "lib/tmpfiles.d/enzui-greeter.conf"), "greeter")
+    login_display = "dev.enzui.LoginDisplay.xml"
+    login_interface = at(prefix / "share/dbus-1/interfaces" / login_display)
+    login_extension = at(prefix / "share/accountsservice/interfaces" / login_display)
+    copy(ROOT / "config/greetd" / login_display, login_interface, 0o644)
+    track(login_interface, "greeter")
+    login_extension.parent.mkdir(parents=True, exist_ok=True)
+    login_extension.symlink_to("../../dbus-1/interfaces/" + login_display)
+    track_link(login_extension, "greeter")
 
     copy(ROOT / "config/portal/enzui.portal", at(prefix / "share/xdg-desktop-portal/portals/enzui.portal"), 0o644)
     copy(ROOT / "config/portal/enzui-portals.conf", at(prefix / "share/xdg-desktop-portal/enzui-portals.conf"), 0o644)

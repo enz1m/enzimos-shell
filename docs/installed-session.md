@@ -82,8 +82,10 @@ return restores only outputs the idle worker requested off and re-arms timers.
 
 ## Outputs and windows
 
-The shell chooses the top-left physical output: lowest y, then x, then compositor
-ID. `ENZREMOTE-*` loan outputs are excluded from shell placement and wallpaper.
+The shell uses the primary display selected in Display Settings, when available.
+Automatic desktop placement chooses the top-left physical output by lowest y,
+then x, then compositor ID. `ENZREMOTE-*` loan outputs are excluded from shell
+placement and wallpaper.
 Other desktop outputs receive a static backdrop without shell reservations.
 The live wallpaper renderer follows the primary output.
 
@@ -104,9 +106,13 @@ the active desktop of their surviving output.
 
 Output removal, resolution, rotation or scale changes trigger shell relocation without
 restarting the compositor or application sessions. Lock surfaces cover every
-output, including outputs connected while locked; new surfaces remain black until
-painted. The greeter reads system keyboard configuration before password entry.
-Desktop layout overrides preserve unrelated system XKB options.
+output, including outputs connected while locked. New surfaces remain black until
+painted. The clock, sign-in controls and keyboard focus follow the selected
+primary display. If its connector is missing, the lock and greeter use an
+internal display or the first available local display. The greeter reads the
+selected account's saved connector from AccountsService and system keyboard
+configuration before password entry. Desktop layout overrides preserve
+unrelated system XKB options.
 On first login the wallpaper starts before broker enrollment, so enrollment does
 not extend the blank compositor handoff.
 

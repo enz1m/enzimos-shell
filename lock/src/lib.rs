@@ -1089,9 +1089,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
             state.held = Some((code, now + Duration::from_millis(1000 / rate)));
         }
         if std::mem::take(&mut state.input) && matches!(ui.phase, ui::Phase::Idle) {
-            let resting = ui
-                .last_input
-                .is_none_or(|at| now.saturating_duration_since(at) >= ui::PROMPT_IDLE);
+            let resting = !ui.prompt_wanted(now);
             if resting || !state.keys.is_empty() {
                 enzui_shell::power_boost::request();
             }
@@ -1576,6 +1574,16 @@ mod wake_tests {
         assert!(take_wake_key(Mode::Greeter, true, &mut keys));
         assert!(!take_wake_key(Mode::Greeter, true, &mut keys));
         assert!(matches!(keys.as_slice(), [Key::Text(text)] if text == "a"));
+
+        let mut prompt = super::ui::Ui::new("Fixture".into(), true);
+        prompt.password.push('a');
+        let mut space = vec![Key::Text(" ".into())];
+        assert!(!take_wake_key(
+            Mode::Greeter,
+            !prompt.prompt_wanted(std::time::Instant::now()),
+            &mut space,
+        ));
+        assert!(matches!(space.as_slice(), [Key::Text(text)] if text == " "));
     }
 
     #[test]

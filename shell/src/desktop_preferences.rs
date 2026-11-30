@@ -31,10 +31,14 @@ pub enum OptionKey {
     Gestures,
     Zoom,
     CursorSize,
+    StickyKeys,
+    SlowKeys,
+    BounceKeys,
+    ColorFilter,
     SuperKey,
 }
 impl OptionKey {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 31] = [
         Self::InnerGap,
         Self::OuterGap,
         Self::Border,
@@ -61,6 +65,10 @@ impl OptionKey {
         Self::Gestures,
         Self::Zoom,
         Self::CursorSize,
+        Self::StickyKeys,
+        Self::SlowKeys,
+        Self::BounceKeys,
+        Self::ColorFilter,
         Self::SuperKey,
     ];
     pub fn key(self) -> &'static str {
@@ -91,6 +99,10 @@ impl OptionKey {
             Self::Gestures => "gestures",
             Self::Zoom => "zoom",
             Self::CursorSize => "cursor_size",
+            Self::StickyKeys => "sticky_keys",
+            Self::SlowKeys => "slow_keys",
+            Self::BounceKeys => "bounce_keys",
+            Self::ColorFilter => "color_filter",
             Self::SuperKey => "super_key",
         }
     }
@@ -113,6 +125,7 @@ impl OptionKey {
             Self::LayoutSwitch => (0, LayoutSwitch::ALL.len() as i32 - 1),
             Self::Zoom => (ZOOM_MIN, ZOOM_MAX),
             Self::CursorSize => (16, 96),
+            Self::ColorFilter => (0, 4),
             Self::SuperKey => (0, SuperKey::ALL.len() as i32 - 1),
             _ => (0, 1),
         }
@@ -128,6 +141,9 @@ impl OptionKey {
                 | Self::TapToClick
                 | Self::DisableWhileTyping
                 | Self::Gestures
+                | Self::StickyKeys
+                | Self::SlowKeys
+                | Self::BounceKeys
         )
     }
 }
@@ -304,6 +320,10 @@ pub struct CompositorPreferences {
     pub zoom: u16,
     /// Pointer size in pixels.
     pub cursor_size: u16,
+    pub sticky_keys: bool,
+    pub slow_keys: bool,
+    pub bounce_keys: bool,
+    pub color_filter: u8,
     /// Comma-separated XKB layout codes; empty keeps the compositor's own.
     pub keyboard_layouts: String,
     /// The program Super+Return starts; empty keeps the installed desktop's.
@@ -349,6 +369,10 @@ impl Default for CompositorPreferences {
             gestures: true,
             zoom: 100,
             cursor_size: 24,
+            sticky_keys: false,
+            slow_keys: false,
+            bounce_keys: false,
+            color_filter: 0,
             keyboard_layouts: String::new(),
             terminal: String::new(),
             x11_sharp: false,
@@ -418,6 +442,10 @@ impl CompositorPreferences {
             OptionKey::Gestures => self.gestures.into(),
             OptionKey::Zoom => self.zoom.into(),
             OptionKey::CursorSize => self.cursor_size.into(),
+            OptionKey::StickyKeys => self.sticky_keys.into(),
+            OptionKey::SlowKeys => self.slow_keys.into(),
+            OptionKey::BounceKeys => self.bounce_keys.into(),
+            OptionKey::ColorFilter => self.color_filter.into(),
             OptionKey::SuperKey => self.super_key.into(),
         }
     }
@@ -455,6 +483,10 @@ impl CompositorPreferences {
             OptionKey::Gestures => self.gestures = value != 0,
             OptionKey::Zoom => self.zoom = value as u16,
             OptionKey::CursorSize => self.cursor_size = value as u16,
+            OptionKey::StickyKeys => self.sticky_keys = value != 0,
+            OptionKey::SlowKeys => self.slow_keys = value != 0,
+            OptionKey::BounceKeys => self.bounce_keys = value != 0,
+            OptionKey::ColorFilter => self.color_filter = value as u8,
             OptionKey::SuperKey => self.super_key = value as u8,
         }
         Ok(())
@@ -996,7 +1028,7 @@ impl crate::compositor::Compositor {
         let p = preferences;
         let keyboard = keyboard(p, &system_keyboard());
         let command = format!(
-            "{}\nreturn enzui_apply_desktop_preferences({},{},{},{},{},{},{},{},{},{{accel={},left_handed={},scroll={},tap={},dwt={},repeat_delay={},repeat_rate={},gestures={},zoom={},cursor={},border_color={},border_custom={},border_active={},border_inactive={},terminal=\"{}\",x11_sharp={},kb_options=\"{}\",kb_layout=\"{}\",kb_variant=\"{}\"}})",
+            "{}\nreturn enzui_apply_desktop_preferences({},{},{},{},{},{},{},{},{},{{accel={},left_handed={},scroll={},tap={},dwt={},repeat_delay={},repeat_rate={},gestures={},zoom={},cursor={},sticky_keys={},slow_keys={},bounce_keys={},color_filter={},border_color={},border_custom={},border_active={},border_inactive={},terminal=\"{}\",x11_sharp={},kb_options=\"{}\",kb_layout=\"{}\",kb_variant=\"{}\"}})",
             include_str!("../../config/desktop-preferences.lua"),
             p.gaps_inner,
             p.gaps_outer,
@@ -1017,6 +1049,10 @@ impl crate::compositor::Compositor {
             p.gestures,
             p.zoom,
             p.cursor_size,
+            p.sticky_keys,
+            p.slow_keys,
+            p.bounce_keys,
+            p.color_filter,
             p.border_color,
             p.border_custom,
             p.border_opacity,

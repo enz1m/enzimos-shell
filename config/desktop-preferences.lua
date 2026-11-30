@@ -96,17 +96,37 @@ function enzui_apply_desktop_preferences(inner,outer,border,rounding,animations,
         accel_profile=accel,left_handed=device.left_handed,scroll_factor=scroll,
         repeat_delay=device.repeat_delay,repeat_rate=device.repeat_rate,kb_options=kb_options,
         touchpad={natural_scroll=natural,tap_to_click=device.tap,disable_while_typing=device.dwt,scroll_factor=scroll}}
+    local has_keyboard_filters, sticky = pcall(hl.get_config, "input.enzui_sticky_keys")
+    if has_keyboard_filters and sticky ~= nil then
+        input.enzui_sticky_keys = device.sticky_keys == true
+        input.enzui_slow_keys = device.slow_keys == true
+        input.enzui_bounce_keys = device.bounce_keys == true
+    end
     if device.kb_layout~="" then input.kb_layout=device.kb_layout;input.kb_variant=device.kb_variant end
     hl.env("ENZUI_TERMINAL",device.terminal)
     hl.env("XCURSOR_SIZE",tostring(device.cursor));hl.env("HYPRCURSOR_SIZE",tostring(device.cursor))
     enzui_window_borders={color=device.border_color,custom=device.border_custom,active=device.border_active,inactive=device.border_inactive}
     local border_active,border_inactive,border_tiled=enzui_window_border_colors()
+    local decoration = {rounding=rounding}
+    local filter = device.color_filter or 0
+    integer(filter,0,4)
+    local root = os.getenv("ENZUI_DESKTOP_ROOT")
+    if root and filter > 0 then
+        if not enzui_color_filter_active then
+            enzui_shader_before_filter = hl.get_config("decoration.screen_shader") or ""
+        end
+        enzui_color_filter_active = true
+        decoration.screen_shader = root.."/assets/color-filters/"..filter..".frag"
+    elseif enzui_color_filter_active then
+        decoration.screen_shader = enzui_shader_before_filter
+        enzui_color_filter_active = false
+    end
     hl.config({
         cursor={zoom_factor=device.zoom/100},
         xwayland={force_zero_scaling=device.x11_sharp},
         general={gaps_in=inner,gaps_out=outer,float_gaps=outer,border_size=border,
             col={active_border=border_active,inactive_border=border_inactive}},
-        decoration={rounding=rounding},animations={enabled=animations},
+        decoration=decoration,animations={enabled=animations},
         input=input,
     })
     tiled_border_rule(border_tiled,border_inactive)

@@ -199,3 +199,6 @@ shell-show-minimized-window = Show minimised window { $title }
 shell-disk-unlock-fallback = This boot required the passphrase after TPM unlock failed. Select a TPM method to enrol it again.
 shell-model-catalog = Model catalogue
 clock-date = { $weekday }, { $day } { $month }
+
+shell-access-color-filter = Colour filter
+shell-access-filter-grayscale = Greyscale

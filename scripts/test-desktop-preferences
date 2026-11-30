@@ -23,6 +23,8 @@ hl = {
     animation = function(value) leaves[value.leaf]=value end,
     get_config = function(key)
         if key==fault then return -999 end
+        if key=="input.enzui_sticky_keys" then return values.input and values.input.enzui_sticky_keys or false end
+        if key=="decoration.screen_shader" then return "existing.frag" end
         if key=="input.kb_options" and not values.input then return "compose:ralt,caps:escape,grp:ctrl_space_toggle" end
         local value=values
         for part in key:gmatch("[^.]+") do value=value[part] end
@@ -53,7 +55,19 @@ assert(values.input.follow_mouse==1 and values.input.float_switch_override_focus
 assert(values.input.kb_options=="compose:ralt,caps:ctrl_modifier,grp:alt_shift_toggle")
 assert(environment.ENZUI_TERMINAL==device.terminal and environment.XCURSOR_SIZE=="24")
 assert(values.input.repeat_delay==600 and values.cursor.zoom_factor==1 and not values.xwayland.force_zero_scaling)
+assert(not values.input.enzui_sticky_keys and not values.input.enzui_slow_keys and not values.input.enzui_bounce_keys)
 local good={6,12,2,12,true,false,false,0,100,device}
+device.sticky_keys=true;device.slow_keys=true;device.bounce_keys=true
+local getenv=os.getenv
+os.getenv=function(key) if key=="ENZUI_DESKTOP_ROOT" then return "/test/enzui" else return getenv(key) end end
+device.color_filter=3
+assert(enzui_apply_desktop_preferences(table.unpack(good)))
+assert(values.input.enzui_sticky_keys and values.input.enzui_slow_keys and values.input.enzui_bounce_keys)
+assert(values.decoration.screen_shader=="/test/enzui/assets/color-filters/3.frag")
+device.color_filter=0
+assert(enzui_apply_desktop_preferences(table.unpack(good)))
+assert(values.decoration.screen_shader=="existing.frag")
+os.getenv=getenv
 assert(next(gestures)==nil)
 device.gestures=true
 assert(enzui_apply_desktop_preferences(table.unpack(good)))

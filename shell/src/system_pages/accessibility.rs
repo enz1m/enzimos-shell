@@ -135,7 +135,69 @@ impl SettingsApp {
             rows.remove(route)
                 .expect("the accessibility catalog contains each displayed row")
         };
-        let seeing = column![take("windows/zoom"), take("windows/cursor_size")].spacing(2);
+        use enzui_shell::desktop_preferences::OptionKey;
+        let filters = [
+            "shell-off",
+            "shell-access-filter-grayscale",
+            "shell-access-filter-protan",
+            "shell-access-filter-deutan",
+            "shell-access-filter-tritan",
+        ];
+        let filter = OptionKey::ColorFilter;
+        let current = self.settings.compositor.value(filter) as usize;
+        let filter_setting = self.choice_setting(
+            "accessibility/color_filter",
+            tr(filters[current.min(filters.len() - 1)]),
+            filters
+                .into_iter()
+                .enumerate()
+                .map(|(index, label)| {
+                    (
+                        tr(label).into(),
+                        Parent::Change(enzui_shell::settings::Change::Compositor(
+                            filter,
+                            index as i32,
+                        )),
+                    )
+                })
+                .collect(),
+        );
+        let seeing = column![
+            take("windows/zoom"),
+            take("windows/cursor_size"),
+            filter_setting
+        ]
+        .spacing(2);
+        let mut typing_options = column![].spacing(2);
+        for (route, key, note) in [
+            (
+                "accessibility/sticky_keys",
+                OptionKey::StickyKeys,
+                "shell-access-sticky-note",
+            ),
+            (
+                "accessibility/slow_keys",
+                OptionKey::SlowKeys,
+                "shell-access-slow-note",
+            ),
+            (
+                "accessibility/bounce_keys",
+                OptionKey::BounceKeys,
+                "shell-access-bounce-note",
+            ),
+        ] {
+            typing_options = typing_options.push(self.switch_setting_noted(
+                route,
+                self.settings.compositor.value(key) != 0,
+                tr(note),
+                move |on| {
+                    Parent::Change(enzui_shell::settings::Change::Compositor(
+                        key,
+                        i32::from(on),
+                    ))
+                },
+            ));
+        }
         let reduced = self.theme.reduced_motion();
         let motion =
             self.switch_setting("accessibility/reduce_motion", reduced, Parent::ReduceMotion);
@@ -172,6 +234,11 @@ impl SettingsApp {
                 self.section_card_for("windows/zoom", seeing)
                     .title(tr("shell-seeing"))
                     .description(tr("shell-zoom-follows-the-pointer-super-alt-and-super-alt-zoom-in-and-out-super-alt-8"))
+                    .into_element(),
+            )
+            .push(
+                self.section_card_for("accessibility/sticky_keys", typing_options)
+                    .title(tr("shell-access-typing"))
                     .into_element(),
             )
             .push(

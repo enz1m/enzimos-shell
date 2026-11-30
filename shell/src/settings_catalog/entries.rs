@@ -1537,6 +1537,34 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Accessibility,
+        "accessibility/color_filter",
+        "shell-access-color-filter",
+        "shell-seeing",
+        "shell-access-color-filter"
+    ),
+    entry!(
+        Accessibility,
+        "accessibility/sticky_keys",
+        "shell-access-sticky-keys",
+        "shell-access-typing",
+        "shell-access-sticky-keys"
+    ),
+    entry!(
+        Accessibility,
+        "accessibility/slow_keys",
+        "shell-access-slow-keys",
+        "shell-access-typing",
+        "shell-access-slow-keys"
+    ),
+    entry!(
+        Accessibility,
+        "accessibility/bounce_keys",
+        "shell-access-bounce-keys",
+        "shell-access-typing",
+        "shell-access-bounce-keys"
+    ),
+    entry!(
+        Accessibility,
         "accessibility/keyboard",
         "shell-on-screen-keyboard-button",
         "shell-bar-buttons",

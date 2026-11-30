@@ -333,7 +333,7 @@ impl Shell {
             Some(Err(failure)) => events.push(
                 column![
                     note(tr(match failure {
-                        Failure::Closed => "shell-calendar-is-not-open",
+                        Failure::Closed => "shell-open-calendar-to-see-events",
                         Failure::Unavailable => "shell-events-need-the-enzui-mcp-center",
                         _ => "shell-events-could-not-be-read",
                     })),

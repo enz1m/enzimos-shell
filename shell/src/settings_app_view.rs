@@ -499,8 +499,6 @@ impl SettingsApp {
         let active = active && self.filter.trim().is_empty();
         let mut tokens = enzui_widgets::expander::ExpanderTokens::from_palette(palette);
         tokens.header_height = (36.0 * scale).max(36.0);
-        tokens.title_size *= scale;
-        tokens.subtitle_size *= scale;
         tokens.content_inset = 8.0;
         tokens.content_gap = 4.0;
         tokens.card_radius = enzui_theme::text_defaults::shape_radius(|shape| shape.card);

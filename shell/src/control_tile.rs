@@ -903,8 +903,12 @@ pub fn view<'a, Message: Clone + 'a>(
 /// The volume pill: a soft track, the accent fill and a borderless white knob.
 fn pill_slider(p: &enzui_theme::Palette) -> enzui_widgets::slider::SliderTokens {
     let mut tokens = enzui_widgets::slider::SliderTokens::from_palette(p);
-    tokens.track = p.surface_hover;
-    tokens.track_border_width = Some(0.0);
+    tokens.track_border = enzui_theme::Palette::with_contrast_on(
+        p.solid_backdrop(p.surface_alt),
+        p.control_border,
+        3.0,
+    );
+    tokens.track_border_width = Some(1.0);
     tokens.thumb = iced::Color::WHITE;
     tokens.thumb_dragging = iced::Color::WHITE;
     tokens.thumb_border_width = Some(0.0);
@@ -1081,11 +1085,12 @@ fn tile_ink(p: &enzui_theme::Palette, bg: Color) -> Color {
     } else {
         Color::WHITE
     };
-    if contrast(p.text, bg) >= 4.5 || contrast(p.text, bg) >= contrast(other, bg) {
+    let preferred = if contrast(p.text, bg) >= 4.5 || contrast(p.text, bg) >= contrast(other, bg) {
         p.text
     } else {
         other
-    }
+    };
+    enzui_theme::Palette::with_contrast_on(bg, preferred, 4.5)
 }
 
 fn tile_background(theme: &EnzTheme, active: bool) -> Color {

@@ -488,6 +488,7 @@ impl SettingsApp {
             value.into()
         };
         let line = crate::settings_app::settings_row(title)
+            .label_min_width(self.text_px(140.0))
             .icon(enzui_shell::settings_catalog::icon(&spec.key).unwrap_or(""))
             .control(trailing)
             .into_element();

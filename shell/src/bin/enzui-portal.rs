@@ -1276,6 +1276,8 @@ impl App {
                             let _ = reply.send(Outcome::Cancelled);
                             return Task::none();
                         }
+                        // The portal stays running across changes to the desktop language.
+                        i18n::initialize();
                         let (window, open) = window::open(window::Settings {
                             size: self.chooser_size,
                             position: window::Position::Centered,

@@ -132,8 +132,7 @@ impl SettingsApp {
                 crate::settings_app::settings_row(tr("shell-font-weight"))
                     .icon(enzui_shell::settings_catalog::icon("fonts/weight").unwrap_or(""))
                     .subtitle(tr("shell-this-interface-font-comes-in-one-weight-choose-another-font-for-lighter-or-h"))
-                    .control(enz_text(tr("shell-regular")).into_element())
-                    .enabled(false)
+                    .control(enz_text(fonts.weight.label()).into_element())
                     .into_element(),
             ));
         }

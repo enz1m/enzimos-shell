@@ -1151,7 +1151,7 @@ impl App {
                 if menu.state.is_open() {
                     dialog.menu = Some(menu);
                 }
-                match action.as_ref().map(|id| id.as_str()) {
+                match action.as_ref().map(enzui_core::menu_model::EntryId::as_str) {
                     Some("open") => return self.update(Message::Activate(window, path)),
                     Some("new") => {
                         return self.update(Message::NewFolder(window, Some(String::new())));
@@ -1216,7 +1216,7 @@ impl App {
                     Err(error) => {
                         dialog.notice = Some(tr!(
                             "shell-chooser-rename-failed", "error" => error.to_string()
-                        ))
+                        ));
                     }
                 }
             }
@@ -1609,7 +1609,7 @@ impl App {
                         dialog.select_all();
                     }
 
-                    Key::Named(Named::Backspace) | Key::Named(Named::ArrowUp)
+                    Key::Named(Named::Backspace | Named::ArrowUp)
                         if modifiers.alt() =>
                     {
                         return self.update(Message::Up(window));

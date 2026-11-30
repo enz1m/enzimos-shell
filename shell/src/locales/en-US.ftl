@@ -5838,3 +5838,5 @@ shell-updates-checking = Checking…
 shell-update-last-checked = Last checked { $date } at { $time }
 shell-update-never-checked = No completed check yet
 shell-update-check-failed = Could not complete the update check. Check your internet connection and try again.
+
+shell-dictation-ready = Voice Typing is ready

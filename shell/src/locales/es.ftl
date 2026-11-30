@@ -5787,3 +5787,5 @@ shell-updates-checking = Buscando…
 shell-update-last-checked = Última búsqueda el { $date } a las { $time }
 shell-update-never-checked = Todavía no se ha completado ninguna búsqueda
 shell-update-check-failed = No se pudo completar la búsqueda de actualizaciones. Comprueba tu conexión a Internet e inténtalo de nuevo.
+
+shell-dictation-ready = El dictado por voz está listo

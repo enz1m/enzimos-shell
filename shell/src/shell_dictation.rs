@@ -29,6 +29,7 @@ pub(super) enum Status {
     Idle,
     Permission,
     DownloadSpeech,
+    Ready,
     Listening,
     Transcribing,
     Inserted,
@@ -62,6 +63,7 @@ impl Status {
     fn label(self) -> &'static str {
         match self {
             Self::Idle | Self::Permission | Self::DownloadSpeech => "",
+            Self::Ready => tr("shell-dictation-ready"),
             Self::Listening => tr("shell-dictation-listening"),
             Self::Transcribing => tr("shell-dictation-transcribing"),
             Self::Inserted => tr("shell-dictation-inserted"),
@@ -88,7 +90,7 @@ impl Status {
     }
 
     fn error(self) -> bool {
-        self.finished() && !matches!(self, Self::Inserted | Self::Copied)
+        self.finished() && !matches!(self, Self::Inserted | Self::Copied | Self::Ready)
     }
 }
 
@@ -134,6 +136,7 @@ pub(super) struct Dictation {
     indicator: Option<(window::Id, BarEdge, Attachment)>,
     permission: Option<window::Id>,
     permission_answer: Option<bool>,
+    pub(super) downloaded: bool,
     download_queuing: bool,
     download_error: Option<String>,
     download_progress: Vec<local_ai::download::Reading>,
@@ -328,7 +331,8 @@ impl Shell {
                     .filter_map(|id| local_ai::download::reading(id))
                     .collect();
                 if !self.dictation.download_queuing && local_ai::streaming_speech_ready() {
-                    self.dictation_state(Status::Idle)
+                    self.dictation.downloaded = true;
+                    self.dictation_state(Status::Ready)
                 } else {
                     Task::none()
                 }
@@ -470,7 +474,9 @@ impl Shell {
             _ => {
                 let (icon, color) = match status {
                     Status::Listening => ("mic", palette.accent),
-                    Status::Inserted | Status::Copied => ("check", palette.tone_success_fg),
+                    Status::Inserted | Status::Copied | Status::Ready => {
+                        ("check", palette.tone_success_fg)
+                    }
                     _ => ("circle-alert", palette.tone_error_fg),
                 };
                 row![

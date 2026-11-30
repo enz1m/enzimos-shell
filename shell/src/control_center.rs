@@ -240,6 +240,9 @@ pub(super) fn info(shell: &Shell, action: QuickAction) -> Info {
         shell.snapshot.as_ref().is_some_and(|v| v.tiling),
         shell.notification.ready(),
     );
+    if action == QuickAction::Dictation && shell.system.dictation && shell.dictation.downloaded {
+        info.detail = tr("shell-dictation-ready").into();
+    }
     if matches!(
         action,
         QuickAction::Network

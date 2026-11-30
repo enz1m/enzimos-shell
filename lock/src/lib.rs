@@ -358,13 +358,21 @@ fn rest(ui: &ui::Ui, now: Instant) -> Duration {
     minute.min(prompt).max(Duration::from_millis(5))
 }
 
-/// Consume only the event that reveals a resting lock prompt.
+/// The lock consumes its wake key. Sign-in allows type-through except for Space.
 fn take_wake_key(mode: Mode, resting: bool, keys: &mut Vec<keys::Key>) -> bool {
-    if mode != Mode::Lock || !resting || keys.is_empty() {
+    if !resting {
         return false;
     }
-    keys.remove(0);
-    true
+    let consume = match keys.first() {
+        None => false,
+        Some(_) if mode == Mode::Lock => true,
+        Some(keys::Key::Text(text)) => text == " ",
+        Some(_) => false,
+    };
+    if consume {
+        keys.remove(0);
+    }
+    consume
 }
 
 const GPU_WAIT: Duration = Duration::from_millis(600);
@@ -1555,13 +1563,18 @@ mod wake_tests {
     use super::drain_open;
 
     #[test]
-    fn resting_lock_drops_only_the_wake_key() {
+    fn resting_lock_consumes_the_wake_key_and_greeter_allows_type_through() {
         use super::{Mode, keys::Key, take_wake_key};
 
         let mut keys = vec![Key::Text(" ".into()), Key::Text("a".into())];
-        assert!(!take_wake_key(Mode::Greeter, true, &mut keys));
         assert!(!take_wake_key(Mode::Lock, false, &mut keys));
         assert!(take_wake_key(Mode::Lock, true, &mut keys));
+        assert!(matches!(keys.as_slice(), [Key::Text(text)] if text == "a"));
+
+        let mut keys = vec![Key::Text(" ".into()), Key::Text("a".into())];
+        assert!(!take_wake_key(Mode::Greeter, false, &mut keys));
+        assert!(take_wake_key(Mode::Greeter, true, &mut keys));
+        assert!(!take_wake_key(Mode::Greeter, true, &mut keys));
         assert!(matches!(keys.as_slice(), [Key::Text(text)] if text == "a"));
     }
 

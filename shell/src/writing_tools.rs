@@ -89,7 +89,7 @@ impl Action {
     fn instruction(&self) -> &str {
         match self {
             Self::Proofread => {
-                "Fix spelling, grammar, and punctuation. Keep the wording and meaning wherever possible."
+                "Fix spelling, grammar, capitalization, and punctuation. Capitalize the start of each sentence and standalone English “i”. Keep the wording and meaning wherever possible."
             }
             Self::Friendly => "Rewrite in a warm, friendly tone. Keep all facts and requests.",
             Self::Professional => {

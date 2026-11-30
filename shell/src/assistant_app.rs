@@ -40,7 +40,7 @@ enum Item {
     Reply(String),
     Tool {
         call: String,
-        tool: String,
+        label: String,
         status: Option<String>,
     },
     /// `complete` is false when the arguments are larger than can be shown.
@@ -147,7 +147,10 @@ fn ready() -> Task<Message> {
                 .filter_map(|row| {
                     Some(SavedConversation {
                         id: row["id"].as_str()?.to_owned(),
-                        title: row["title"].as_str().filter(|title| !title.trim().is_empty()).map(str::to_owned),
+                        title: row["title"]
+                            .as_str()
+                            .filter(|title| !title.trim().is_empty())
+                            .map(str::to_owned),
                         workspace: row["workspace"].as_str().unwrap_or("").to_owned(),
                     })
                 })
@@ -223,10 +226,12 @@ fn turn(
                     } else {
                         return Err(frame["error"].as_str().map_or_else(
                             || tr("shell-the-turn-failed").to_owned(),
-                            |error| agent_harness::turn_error(error).map_or_else(
-                                || tr!("shell-the-turn-failed-2", "arg0" => error.to_owned()),
-                                str::to_owned,
-                            ),
+                            |error| {
+                                agent_harness::turn_error(error).map_or_else(
+                                    || tr!("shell-the-turn-failed-2", "arg0" => error.to_owned()),
+                                    str::to_owned,
+                                )
+                            },
                         ));
                     }
                 }
@@ -417,7 +422,10 @@ impl Assistant {
                         };
                         let Some(workspace) = setup.roots.first().cloned() else {
                             self.running = false;
-                            self.error = Some(tr("shell-choose-a-workspace-folder-in-settings-agents-first").into());
+                            self.error = Some(
+                                tr("shell-choose-a-workspace-folder-in-settings-agents-first")
+                                    .into(),
+                            );
                             return Task::none();
                         };
                         if setup.model.is_empty() && setup.provider != "local" {
@@ -586,7 +594,11 @@ impl Assistant {
             }
             Message::EnableFullSend => Task::none(),
             Message::AllowDesktopControl => {
-                let Some(session) = self.session.clone().filter(|_| !self.running && !self.desktop_control_pending) else {
+                let Some(session) = self
+                    .session
+                    .clone()
+                    .filter(|_| !self.running && !self.desktop_control_pending)
+                else {
                     return Task::none();
                 };
                 self.desktop_control_pending = true;
@@ -628,7 +640,9 @@ impl Assistant {
                     Task::future(async move {
                         use enzui_shell::desktop_control::{Request, request};
                         let _ = request(&session, Request::Revoke).await;
-                    }).discard().chain(close)
+                    })
+                    .discard()
+                    .chain(close)
                 } else {
                     close
                 }
@@ -640,7 +654,9 @@ impl Assistant {
                 self.pending_prompt = None;
                 Task::none()
             }
-            Message::New if !self.running && !self.changing_permissions && !self.desktop_control_pending => {
+            Message::New
+                if !self.running && !self.changing_permissions && !self.desktop_control_pending =>
+            {
                 self.screenshots = Screenshots::Off;
                 self.show_permissions = false;
                 self.confirm_full_send = false;
@@ -739,7 +755,11 @@ impl Assistant {
             }
             Some("tool.started") => self.items.push(Item::Tool {
                 call: text("call_id"),
-                tool: text("tool"),
+                label: enzui_shell::assistant_tools::summary(
+                    event["tool"].as_str().unwrap_or(""),
+                    event["title"].as_str().unwrap_or(""),
+                    &event["arguments"],
+                ),
                 status: None,
             }),
             Some("tool.completed") => {
@@ -831,18 +851,19 @@ impl Assistant {
                 Item::User(text, skills) if skills.is_empty() => container(enz_text(text.clone()).wrap(true).into_element()).padding([8, 12]).width(Length::Fill).into(),
                 Item::User(text, skills) => container(column![enz_text(text.clone()).wrap(true).into_element(), muted(format!("With {}", skills.join(", ")))].spacing(4)).padding([8, 12]).width(Length::Fill).into(),
                 Item::Reply(text) => enz_card(enz_text(text.clone()).wrap(true).into_element()).padding(12).width_length(Length::Fill).into_element(),
-                Item::Tool { tool, status, .. } => muted(format!(
-                    "{tool}: {}",
+                Item::Tool { label, status, .. } => muted(format!(
+                    "{label} · {}",
                     match status.as_deref() {
-                        None => "running",
-                        Some("completed") => "done",
-                        Some(other) => other,
+                        None => tr("shell-running"),
+                        Some("failed") => tr("shell-failed"),
+                        Some("cancelled") => tr("shell-cancelled"),
+                        Some(_) => tr("shell-done"),
                     }
                 )),
                 Item::Note(text) => muted(text.clone()),
                 Item::Approval { request, tool, arguments, complete, decision, once_only, reason, .. } => {
                     let mut card = column![
-                        enz_text(format!("Allow {tool}?")).size(TextSize::Body).weight_rung(enzui_theme::WeightRung::Semibold).into_element(),
+                        enz_text(tr!("shell-allow-2", "arg0" => enzui_shell::assistant_tools::title(tool))).size(TextSize::Body).weight_rung(enzui_theme::WeightRung::Semibold).into_element(),
                         container(enz_text(arguments.clone()).font_role(enzui_theme::FontRole::Monospace).font_from_theme(tokens).wrap(true).into_element()).padding(8).width(Length::Fill),
                     ]
                     .spacing(8);

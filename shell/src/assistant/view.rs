@@ -57,29 +57,8 @@ fn tool_icon(tool: &str) -> &'static str {
     }
 }
 
-fn tool_title<'a>(tool: &'a str, title: &'a str) -> &'a str {
-    if !title.trim().is_empty() {
-        return title;
-    }
-    match tool {
-        "file_read" => tr("shell-agent-tool-read"),
-        "file_write" => tr("shell-agent-tool-write"),
-        "file_rename" => tr("shell-agent-tool-rename"),
-        "files_list" => tr("shell-agent-tool-list"),
-        "command" => tr("shell-agent-tool-command"),
-        "screenshot" => tr("shell-agent-tool-screenshot"),
-        "desktop_setting" => tr("shell-assistant-change-setting"),
-        "desktop_open" => tr("shell-assistant-open-app"),
-        "desktop_timer" => tr("shell-assistant-start-timer"),
-        "device_status" => tr("shell-assistant-device-status"),
-        "find_downloads" => tr("shell-assistant-find-downloads"),
-        "local_time" => tr("shell-assistant-local-time-tool"),
-        "web_fetch" => tr("shell-assistant-web-fetch-tool"),
-        "browser_open" => tr("shell-assistant-browser-open-tool"),
-        "browser_read" => tr("shell-assistant-browser-read-tool"),
-        "add_extension" => tr("shell-assistant-add-extension-tool"),
-        _ => tool,
-    }
+fn tool_title(tool: &str, title: &str) -> String {
+    enzui_shell::assistant_tools::summary(tool, title, &serde_json::Value::Null)
 }
 
 fn seconds(millis: u64) -> String {
@@ -1511,7 +1490,13 @@ fn assistant_row<'a>(
             ]
             .spacing(6);
             if !reason.is_empty() {
-                card = card.push(enz_text(reason.clone()).size_px(SMALL).color(muted).wrap(true).into_element());
+                card = card.push(
+                    enz_text(reason.clone())
+                        .size_px(SMALL)
+                        .color(muted)
+                        .wrap(true)
+                        .into_element(),
+                );
             }
             if tool == "screenshot" {
                 card = card.push(

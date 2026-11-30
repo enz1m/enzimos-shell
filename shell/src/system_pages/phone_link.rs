@@ -9,6 +9,11 @@ use enzui_widgets::{
 use iced::widget::{Space, column, row};
 use serde_json::{Map, Value, json};
 
+const PHONE_GUIDE: &str = "https://enzim.dev/docs/os/phone-remote";
+// A started host opens its control socket shortly after systemd reports the unit active.
+const SETTLE_LIMIT: Duration = Duration::from_secs(15);
+const SETTLE_POLL: Duration = Duration::from_millis(500);
+
 #[derive(Default)]
 pub(super) struct Phone {
     snapshot: Option<Snapshot>,
@@ -26,6 +31,8 @@ pub(super) struct Phone {
     dirty_drafts: std::collections::HashSet<String>,
     applied_draft: Option<String>,
     confirm: Option<Confirm>,
+    // The requested service state, shown until a read confirms it.
+    settling: Option<(bool, Instant)>,
     pub(super) send_device: Option<String>,
 }
 
@@ -56,6 +63,8 @@ pub(in crate::settings_app) enum PhoneMessage {
     ApplyField(String),
     ChooseFiles(String),
     Files(Vec<std::path::PathBuf>),
+    Settle,
+    OpenGuide,
 }
 
 fn message(message: PhoneMessage) -> Parent {
@@ -174,6 +183,7 @@ impl SettingsApp {
                 state.last = Some(Instant::now());
                 match result {
                     Ok(snapshot) => {
+                        let running = snapshot.running;
                         for (key, value) in &snapshot.settings {
                             if !value.is_boolean() && !state.dirty_drafts.contains(key) {
                                 state.drafts.insert(
@@ -185,10 +195,23 @@ impl SettingsApp {
                             }
                         }
                         state.snapshot = Some(snapshot);
+                        if let Some((wanted, since)) = state.settling {
+                            if wanted == running || since.elapsed() >= SETTLE_LIMIT {
+                                state.settling = None;
+                            } else {
+                                return Task::perform(tokio::time::sleep(SETTLE_POLL), |()| {
+                                    message(PhoneMessage::Settle)
+                                });
+                            }
+                        }
                     }
-                    Err(error) => state.notice = Some(error),
+                    Err(error) => {
+                        state.settling = None;
+                        state.notice = Some(error);
+                    }
                 }
             }
+            PhoneMessage::Settle if state.settling.is_some() => return self.phone_read(true),
             PhoneMessage::Command(request) => {
                 if state.busy {
                     return Task::none();
@@ -242,10 +265,11 @@ impl SettingsApp {
                 return self.phone_read(true);
             }
             PhoneMessage::Service(enabled) => {
-                if state.busy {
+                if state.busy || state.settling.is_some() {
                     return Task::none();
                 }
                 state.busy = true;
+                state.settling = Some((enabled, Instant::now()));
                 state.reading = false;
                 state.epoch = state.epoch.saturating_add(1);
                 let epoch = state.epoch;
@@ -255,9 +279,14 @@ impl SettingsApp {
             }
             PhoneMessage::ServiceDone(epoch, result) if epoch == state.epoch => {
                 state.busy = false;
+                if result.is_err() {
+                    state.settling = None;
+                }
                 state.notice = result.err();
                 return self.phone_read(true);
             }
+            // A click delivered against the previous frame can still name the switch's old state.
+            PhoneMessage::Ask(Confirm::Stop | Confirm::Restart) if state.settling.is_some() => {}
             PhoneMessage::Ask(confirm) => state.confirm = Some(confirm),
             PhoneMessage::Cancel => state.confirm = None,
             PhoneMessage::Confirm => {
@@ -273,6 +302,7 @@ impl SettingsApp {
                         .phone_message(PhoneMessage::Command(Request::SessionStop { session_id })),
                     Confirm::Restart => {
                         state.busy = true;
+                        state.settling = Some((true, Instant::now()));
                         state.reading = false;
                         state.epoch = state.epoch.saturating_add(1);
                         let epoch = state.epoch;
@@ -287,6 +317,20 @@ impl SettingsApp {
                 };
             }
             PhoneMessage::HideQr => state.qr = None,
+            PhoneMessage::OpenGuide => {
+                return Task::perform(
+                    async {
+                        let _ = tokio::process::Command::new("xdg-open")
+                            .arg(PHONE_GUIDE)
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null())
+                            .status()
+                            .await;
+                    },
+                    |()| Parent::Noop,
+                );
+            }
             PhoneMessage::Draft(key, value) => {
                 state.dirty_drafts.insert(key.clone());
                 state.drafts.insert(key, value);
@@ -401,21 +445,26 @@ impl SettingsApp {
         if let Some(notice) = notice {
             overview = overview.push(notice);
         }
+        let (switched_on, subtitle) = match state.settling {
+            Some((true, _)) => (true, tr("shell-phone-starting")),
+            Some((false, _)) => (false, tr("shell-phone-stopping")),
+            None => (snapshot.running, tr("shell-phone-enable-description")),
+        };
         overview = overview.push(
             self.mark_setting(
                 "phone/overview",
                 crate::settings_app::settings_row(tr("shell-phone-enable"))
                     .icon("smartphone")
-                    .subtitle(tr("shell-phone-enable-description"))
+                    .subtitle(subtitle)
                     .id_prefix("control-phone/overview")
-                    .switch(snapshot.running, |enabled| {
+                    .switch(switched_on, |enabled| {
                         message(if enabled {
                             PhoneMessage::Service(true)
                         } else {
                             PhoneMessage::Ask(Confirm::Stop)
                         })
                     })
-                    .enabled(!busy && phone_link::can_control_service())
+                    .enabled(!busy && state.settling.is_none() && phone_link::can_control_service())
                     .into_element(),
             ),
         );
@@ -450,7 +499,7 @@ impl SettingsApp {
             }
             overview = overview.push(access.into_element());
         }
-        if phone_link::can_control_service() && snapshot.running {
+        if phone_link::can_control_service() && snapshot.running && state.settling.is_none() {
             overview = overview.push(
                 crate::settings_app::settings_row(tr("shell-phone-restart"))
                     .icon("rotate-ccw")
@@ -483,6 +532,24 @@ impl SettingsApp {
         }
         phones = phones
             .push(self.mark_setting("phone/pair", pair.enabled(snapshot.running).into_element()));
+        if snapshot.devices.is_empty() {
+            phones = phones.push(
+                crate::settings_app::settings_row(tr("shell-phone-get-app"))
+                    .icon("download")
+                    .subtitle(tr("shell-phone-get-app-detail"))
+                    .control(
+                        enz_button(
+                            tr("shell-phone-open-guide"),
+                            message(PhoneMessage::OpenGuide),
+                        )
+                        .id("phone-open-guide".into())
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .into_element(),
+                    )
+                    .into_element(),
+            );
+        }
         if let Some((data, _)) = state.qr.as_ref().filter(|_| snapshot.running) {
             phones = phones.push(
                 iced::widget::container(
@@ -689,13 +756,20 @@ impl SettingsApp {
     }
 
     fn phone_confirm<'a>(&self, confirm: &Confirm, busy: bool) -> Element<'a, Parent> {
-        let detail = match confirm {
-            Confirm::Forget(_) => tr("shell-phone-forget-warning"),
-            Confirm::Close(_) => tr("shell-phone-close-warning"),
-            _ => tr("shell-phone-stop-warning"),
+        let warning = match confirm {
+            Confirm::Forget(_) => {
+                crate::settings_app::settings_row(tr("shell-phone-forget-warning"))
+            }
+            Confirm::Close(_) => crate::settings_app::settings_row(tr("shell-phone-close-warning")),
+            Confirm::Stop => crate::settings_app::settings_row(tr("shell-phone-stop-confirm"))
+                .subtitle(tr("shell-phone-stop-warning")),
+            Confirm::Restart => {
+                crate::settings_app::settings_row(tr("shell-phone-restart-confirm"))
+                    .subtitle(tr("shell-phone-stop-warning"))
+            }
         };
         column![
-            crate::settings_app::settings_row(detail)
+            warning
                 .icon("triangle-alert")
                 .subtitle_wrap(true)
                 .into_element(),
@@ -841,3 +915,61 @@ impl SettingsApp {
 
 // Room for two buttons, or a field and its button, beside a row's label.
 const WIDE_CONTROL: f32 = 280.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings_app::Store;
+
+    fn app() -> (SettingsApp, tempfile::TempDir) {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app =
+            SettingsApp::model(Store::at(directory.path().join("settings.json")).unwrap());
+        app.live_system_backend();
+        app.page = Category::Phone;
+        (app, directory)
+    }
+
+    fn read(app: &mut SettingsApp, running: bool) {
+        let epoch = app.system.phone.epoch;
+        let snapshot = Snapshot {
+            running,
+            installed: true,
+            ..Snapshot::default()
+        };
+        let _ = app.phone_message(PhoneMessage::Read(epoch, Ok(snapshot)));
+    }
+
+    #[test]
+    fn turning_on_shows_the_request_until_the_service_answers() {
+        let (mut app, _directory) = app();
+        read(&mut app, false);
+
+        let _ = app.phone_message(PhoneMessage::Service(true));
+        let epoch = app.system.phone.epoch;
+        let _ = app.phone_message(PhoneMessage::ServiceDone(epoch, Ok(())));
+        read(&mut app, false);
+        assert!(matches!(app.system.phone.settling, Some((true, _))));
+
+        // A click on the switch while the host starts must not ask to stop it.
+        let _ = app.phone_message(PhoneMessage::Ask(Confirm::Stop));
+        let _ = app.phone_message(PhoneMessage::Service(false));
+        assert!(app.system.phone.confirm.is_none());
+        assert!(matches!(app.system.phone.settling, Some((true, _))));
+
+        read(&mut app, true);
+        assert!(app.system.phone.settling.is_none());
+        assert!(app.system.phone.snapshot.as_ref().unwrap().running);
+    }
+
+    #[test]
+    fn a_failed_start_shows_the_real_state() {
+        let (mut app, _directory) = app();
+        read(&mut app, false);
+        let _ = app.phone_message(PhoneMessage::Service(true));
+        let epoch = app.system.phone.epoch;
+        let _ = app.phone_message(PhoneMessage::ServiceDone(epoch, Err("refused".into())));
+        assert!(app.system.phone.settling.is_none());
+        assert_eq!(app.system.phone.notice.as_deref(), Some("refused"));
+    }
+}

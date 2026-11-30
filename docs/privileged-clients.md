@@ -72,6 +72,9 @@ id. X11 windows never keep one.
 
 ## Writing Tools
 
+Select text in a Wayland application and press **Super+Shift+W** to open
+Writing Tools. Choose Proofread, Rewrite, or another action.
+
 The compositor accepts Writing Tools requests from the registered Shell
 process. It issues a single-use replacement token for a selection reported
 by the focused Wayland text input. Replacement requires the same surface and

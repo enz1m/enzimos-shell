@@ -15,6 +15,7 @@ pub mod app_permissions;
 pub mod app_scope;
 pub mod app_theme;
 pub mod arm_delay;
+pub mod assistant_tools;
 pub mod audio_devices;
 pub mod authorization;
 pub mod background_apps;

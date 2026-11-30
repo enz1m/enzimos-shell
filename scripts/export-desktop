@@ -70,6 +70,10 @@ DEFAULT_TYPES = {
     "image/png": "org.enzimos.Photos.desktop",
     "image/gif": "org.enzimos.Photos.desktop",
     "image/webp": "org.enzimos.Photos.desktop",
+    # Video is optional; the first installed entry wins, so Photos plays videos until Video is installed.
+    **{f"video/{subtype}": "io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;" for subtype in (
+        "3gpp", "3gpp2", "matroska", "mp2t", "mp4", "mpeg", "ogg", "quicktime", "vnd.avi", "webm",
+        "x-flv", "x-m4v", "x-matroska", "x-ms-wmv", "x-msvideo")},
 }
 
 

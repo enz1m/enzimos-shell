@@ -5590,6 +5590,26 @@ shell-portal-install-requester = A(z) { $app } indítót szeretne hozzáadni az 
 shell-portal-share-account = Megosztja a fiókadatokat?
 shell-portal-account-description = Megosztja a felhasználónevét, a nevét és a profilképét a kérő alkalmazással?
 shell-portal-account-requester = A(z) { $app } látni szeretné a felhasználónevét, a nevét és a profilképét.
+shell-portal-set-wallpaper = Háttérkép beállítása?
+shell-portal-wallpaper-description =
+    { $target ->
+    [desktop] Ezt a képet használja háttérképként?
+    [lock] Ezt a képet használja a zárolási képernyőn?
+   *[both] Ezt a képet használja háttérképként és a zárolási képernyőn?
+    }
+shell-portal-wallpaper-requester =
+    { $target ->
+    [desktop] A(z) { $app } ezt a képet szeretné használni háttérképként.
+    [lock] A(z) { $app } ezt a képet szeretné használni a zárolási képernyőn.
+   *[both] A(z) { $app } ezt a képet szeretné használni háttérképként és a zárolási képernyőn.
+    }
+shell-portal-wallpaper-set = Beállítás
+shell-portal-use-usb = Engedélyezi az USB-eszközök elérését?
+shell-portal-usb-description = Engedélyezi, hogy a kérelmező alkalmazás használja ezeket az USB-eszközöket?
+shell-portal-usb-requester = A(z) { $app } ezeket az USB-eszközöket szeretné használni.
+shell-portal-usb-read-write = Olvasás és írás
+shell-portal-usb-read-only = Csak olvasás
+shell-portal-usb-unknown-device = Ismeretlen USB-eszköz
 shell-user-switch-inhibited = Egy alkalmazás megakadályozza a felhasználóváltást.
 shell-dictation-listening = Figyelés…
 shell-dictation-streaming-english = Angol streamelés

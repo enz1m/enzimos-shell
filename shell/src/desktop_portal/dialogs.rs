@@ -10,8 +10,12 @@ mod account;
 mod app_chooser;
 mod dynamic_launcher;
 mod email;
+mod usb;
+mod wallpaper;
 
 pub use app_chooser::ApplicationChoice;
+pub use usb::UsbDevice;
+pub use wallpaper::WallpaperTarget;
 
 pub(super) type Options = HashMap<String, OwnedValue>;
 
@@ -46,6 +50,14 @@ pub enum PortalDialogKind {
         reason: Option<String>,
         avatar: Option<PathBuf>,
     },
+    /// A picture already normalised by the import helper.
+    SetWallpaper {
+        preview: PathBuf,
+        target: WallpaperTarget,
+    },
+    UseDevices {
+        devices: Vec<UsbDevice>,
+    },
 }
 
 /// A choice explicitly confirmed in a portal dialog.
@@ -57,6 +69,9 @@ pub enum PortalDialogAnswer {
     },
     Install(String),
     ShareAccount,
+    SetWallpaper,
+    /// IDs of the devices the user left selected.
+    Devices(Vec<String>),
 }
 
 #[derive(Debug)]
@@ -168,7 +183,9 @@ pub(super) fn register<'a>(
                 dynamic_launcher::DynamicLauncher::new(dialogs.clone()),
             )
         })
-        .and_then(|builder| builder.serve_at(PATH, account::Account::new(dialogs)))
+        .and_then(|builder| builder.serve_at(PATH, account::Account::new(dialogs.clone())))
+        .and_then(|builder| builder.serve_at(PATH, wallpaper::Wallpaper::new(dialogs.clone())))
+        .and_then(|builder| builder.serve_at(PATH, usb::Usb::new(dialogs)))
         .and_then(|builder| builder.serve_at(PATH, email::Email))
         .map_err(|error| error.to_string())
 }

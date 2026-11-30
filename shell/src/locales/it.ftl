@@ -5590,6 +5590,26 @@ shell-portal-install-requester = { $app } vuole aggiungere un launcher alle tue 
 shell-portal-share-account = Condividere le informazioni dell’account?
 shell-portal-account-description = Condividere nome utente, nome e immagine del profilo con l’app richiedente?
 shell-portal-account-requester = { $app } vuole vedere il tuo nome utente, il tuo nome e la tua immagine del profilo.
+shell-portal-set-wallpaper = Impostare lo sfondo?
+shell-portal-wallpaper-description =
+    { $target ->
+    [desktop] Usare questa immagine come sfondo?
+    [lock] Usare questa immagine nella schermata di blocco?
+   *[both] Usare questa immagine come sfondo e nella schermata di blocco?
+    }
+shell-portal-wallpaper-requester =
+    { $target ->
+    [desktop] { $app } vuole usare questa immagine come sfondo.
+    [lock] { $app } vuole usare questa immagine nella schermata di blocco.
+   *[both] { $app } vuole usare questa immagine come sfondo e nella schermata di blocco.
+    }
+shell-portal-wallpaper-set = Imposta
+shell-portal-use-usb = Consentire l’accesso ai dispositivi USB?
+shell-portal-usb-description = Consentire all’app che lo richiede di usare questi dispositivi USB?
+shell-portal-usb-requester = { $app } vuole usare questi dispositivi USB.
+shell-portal-usb-read-write = Lettura e scrittura
+shell-portal-usb-read-only = Sola lettura
+shell-portal-usb-unknown-device = Dispositivo USB sconosciuto
 shell-user-switch-inhibited = Un’applicazione impedisce il cambio utente.
 shell-dictation-listening = In ascolto…
 shell-dictation-streaming-english = Inglese in streaming

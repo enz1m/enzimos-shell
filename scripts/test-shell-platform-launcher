@@ -780,8 +780,11 @@ class PlatformTests(unittest.TestCase):
             service = (data / "dbus-1/services/org.freedesktop.impl.portal.desktop.enzui.service").read_text()
             self.assertIn(f"Exec={portal.resolve()}", service)
             self.assertIn("FileChooser", (data / "xdg-desktop-portal/portals/enzui.portal").read_text())
-            self.assertIn("org.freedesktop.impl.portal.FileChooser=enzui;",
-                          (data / "xdg-desktop-portal/enzui-portals.conf").read_text().splitlines())
+            native_routes = (data / "xdg-desktop-portal/enzui-portals.conf").read_text().splitlines()
+            native = (data / "xdg-desktop-portal/portals/enzui.portal").read_text()
+            for interface in ("FileChooser", "AppChooser", "Print", "Account", "Email", "Wallpaper", "Usb"):
+                self.assertIn(f"org.freedesktop.impl.portal.{interface}=enzui;", native_routes)
+                self.assertIn(f"org.freedesktop.impl.portal.{interface};", native)
             self.assertEqual(oct(data.stat().st_mode & 0o777), "0o700")
             bus = "org.freedesktop.impl.portal.desktop.enzuiremote"
             activation = Path(f"dbus-1/services/{bus}.service")

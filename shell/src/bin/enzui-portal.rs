@@ -1360,6 +1360,10 @@ impl App {
                             PortalDialogKind::OpenWith { .. } => 420.0,
                             PortalDialogKind::Install { .. } => 310.0,
                             PortalDialogKind::ShareAccount { .. } => 340.0,
+                            PortalDialogKind::SetWallpaper { .. } => 460.0,
+                            PortalDialogKind::UseDevices { devices } => {
+                                (190.0 + 56.0 * devices.len().min(6) as f32).min(540.0)
+                            }
                         };
                         let parent = request.parent.clone();
                         let modal = request.modal;

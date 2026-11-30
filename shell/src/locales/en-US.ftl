@@ -5622,6 +5622,26 @@ shell-portal-install-requester = { $app } wants to add a launcher to your applic
 shell-portal-share-account = Share account information?
 shell-portal-account-description = Share your username, name, and profile picture with the requesting app?
 shell-portal-account-requester = { $app } wants to see your username, name, and profile picture.
+shell-portal-set-wallpaper = Set wallpaper?
+shell-portal-wallpaper-description =
+    { $target ->
+    [desktop] Use this picture as your desktop wallpaper?
+    [lock] Use this picture on your lock screen?
+   *[both] Use this picture as your desktop wallpaper and on your lock screen?
+    }
+shell-portal-wallpaper-requester =
+    { $target ->
+    [desktop] { $app } wants to use this picture as your desktop wallpaper.
+    [lock] { $app } wants to use this picture on your lock screen.
+   *[both] { $app } wants to use this picture as your desktop wallpaper and on your lock screen.
+    }
+shell-portal-wallpaper-set = Set
+shell-portal-use-usb = Allow USB device access?
+shell-portal-usb-description = Allow the requesting app to use these USB devices?
+shell-portal-usb-requester = { $app } wants to use these USB devices.
+shell-portal-usb-read-write = Read and write
+shell-portal-usb-read-only = Read only
+shell-portal-usb-unknown-device = Unknown USB device
 shell-user-switch-inhibited = An application is preventing user switching.
 
 shell-dictation-listening = Listening…

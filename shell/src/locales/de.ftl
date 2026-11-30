@@ -5590,6 +5590,26 @@ shell-portal-install-requester = { $app } möchte einen Starter zu Ihren Anwendu
 shell-portal-share-account = Kontoinformationen teilen?
 shell-portal-account-description = Ihren Benutzernamen, Namen und Ihr Profilbild mit der anfragenden App teilen?
 shell-portal-account-requester = { $app } möchte Ihren Benutzernamen, Namen und Ihr Profilbild sehen.
+shell-portal-set-wallpaper = Hintergrundbild festlegen?
+shell-portal-wallpaper-description =
+    { $target ->
+    [desktop] Dieses Bild als Hintergrundbild verwenden?
+    [lock] Dieses Bild auf dem Sperrbildschirm verwenden?
+   *[both] Dieses Bild als Hintergrundbild und auf dem Sperrbildschirm verwenden?
+    }
+shell-portal-wallpaper-requester =
+    { $target ->
+    [desktop] { $app } möchte dieses Bild als Ihr Hintergrundbild verwenden.
+    [lock] { $app } möchte dieses Bild auf Ihrem Sperrbildschirm verwenden.
+   *[both] { $app } möchte dieses Bild als Ihr Hintergrundbild und auf Ihrem Sperrbildschirm verwenden.
+    }
+shell-portal-wallpaper-set = Festlegen
+shell-portal-use-usb = Zugriff auf USB-Geräte erlauben?
+shell-portal-usb-description = Der anfragenden App erlauben, diese USB-Geräte zu verwenden?
+shell-portal-usb-requester = { $app } möchte diese USB-Geräte verwenden.
+shell-portal-usb-read-write = Lesen und Schreiben
+shell-portal-usb-read-only = Nur lesen
+shell-portal-usb-unknown-device = Unbekanntes USB-Gerät
 shell-user-switch-inhibited = Eine Anwendung verhindert den Benutzerwechsel.
 shell-dictation-listening = Hört zu …
 shell-dictation-streaming-english = Englisch-Streaming

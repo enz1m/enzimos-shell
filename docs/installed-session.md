@@ -180,11 +180,15 @@ after Settings accepts the job.
 
 | Interface | Preferred backend |
 | --- | --- |
-| FileChooser, Access, Background | enzUI |
-| Settings color-scheme | enzUI; other settings fall through |
+| FileChooser, Access, Background, Settings, Notification, Inhibit, Lockdown | enzUI |
+| Print, AppChooser, Account, Email, DynamicLauncher, Wallpaper, Usb | enzUI |
 | Screenshot, ScreenCast, RemoteDesktop, GlobalShortcuts, InputCapture | enzUI remote |
-| Print | GTK |
-| Other interfaces | enzUI remote, then GTK |
+| Secret | oo7 |
+
+No interface falls through to the GTK or Hyprland backends. In the installed
+session their user services do not start, and their activation fails if an app
+calls them directly. Camera and Location use the enzUI Access dialog through the
+frontend. Clipboard sharing for remote-desktop sessions is not offered.
 
 The system's `xdg-desktop-portal-hyprland` is not used or admitted for capture in
 the enzUI session, so other sessions on the same system keep their own portal.

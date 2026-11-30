@@ -48,6 +48,7 @@ async fn exercise_backends() {
     const LAUNCHER: &str = "org.freedesktop.impl.portal.DynamicLauncher";
     const ACCOUNT: &str = "org.freedesktop.impl.portal.Account";
     const EMAIL: &str = "org.freedesktop.impl.portal.Email";
+    const USB: &str = "org.freedesktop.impl.portal.Usb";
     const REQUEST: &str = "org.freedesktop.impl.portal.Request";
     const PARENT: &str = "wayland:fixture";
 
@@ -335,6 +336,43 @@ async fn exercise_backends() {
             .send(PortalDialogAnswer::ShareAccount)
             .is_err()
     );
+
+    let usb = proxy(USB).await.expect("usb proxy");
+    let writable = Options::from([("writable".into(), owned(Value::from(true)))]);
+    let usb_call = tokio::spawn(async move {
+        usb.call::<_, _, (u32, Options)>(
+            "AcquireDevices",
+            &(
+                handle("/org/freedesktop/portal/desktop/request/test/usb"),
+                PARENT,
+                "org.example.Test",
+                vec![
+                    ("key".to_owned(), Options::new(), writable),
+                    ("board".to_owned(), Options::new(), Options::new()),
+                ],
+                Options::new(),
+            ),
+        )
+        .await
+        .expect("AcquireDevices response")
+    });
+    let Some(Event::Dialog(dialog, usb_reply)) = events.recv().await else {
+        panic!("expected a USB consent prompt");
+    };
+    assert!(
+        matches!(&dialog.kind, PortalDialogKind::UseDevices { devices }
+        if devices.len() == 2 && devices[0].writable && !devices[1].writable)
+    );
+    usb_reply
+        .send(PortalDialogAnswer::Devices(vec!["board".into()]))
+        .expect("allow one device");
+    let (response, results) = usb_call.await.expect("settled usb request");
+    assert_eq!(response, 0);
+    let granted =
+        <Vec<(String, Options)>>::try_from(results["devices"].try_clone().expect("devices value"))
+            .expect("granted devices");
+    assert_eq!(granted.len(), 1);
+    assert_eq!(granted[0].0, "board");
 
     let email = proxy(EMAIL).await.expect("email proxy");
     let response: (u32, Options) = email

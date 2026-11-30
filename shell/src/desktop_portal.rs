@@ -910,7 +910,10 @@ impl Background {
 pub mod print_portal;
 
 mod dialogs;
-pub use dialogs::{ApplicationChoice, PortalDialog, PortalDialogAnswer, PortalDialogKind};
+pub use dialogs::{
+    ApplicationChoice, PortalDialog, PortalDialogAnswer, PortalDialogKind, UsbDevice,
+    WallpaperTarget,
+};
 #[path = "portal_inhibit.rs"]
 pub(crate) mod portal_inhibit;
 #[path = "portal_lockdown.rs"]

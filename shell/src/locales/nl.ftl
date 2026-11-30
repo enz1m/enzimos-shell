@@ -5590,6 +5590,26 @@ shell-portal-install-requester = { $app } wil een starter aan uw toepassingen to
 shell-portal-share-account = Accountgegevens delen?
 shell-portal-account-description = Uw gebruikersnaam, naam en profielfoto delen met de app die erom vraagt?
 shell-portal-account-requester = { $app } wil uw gebruikersnaam, naam en profielfoto zien.
+shell-portal-set-wallpaper = Achtergrond instellen?
+shell-portal-wallpaper-description =
+    { $target ->
+    [desktop] Deze afbeelding als achtergrond gebruiken?
+    [lock] Deze afbeelding op het vergrendelscherm gebruiken?
+   *[both] Deze afbeelding als achtergrond en op het vergrendelscherm gebruiken?
+    }
+shell-portal-wallpaper-requester =
+    { $target ->
+    [desktop] { $app } wil deze afbeelding als uw achtergrond gebruiken.
+    [lock] { $app } wil deze afbeelding op uw vergrendelscherm gebruiken.
+   *[both] { $app } wil deze afbeelding als uw achtergrond en op uw vergrendelscherm gebruiken.
+    }
+shell-portal-wallpaper-set = Instellen
+shell-portal-use-usb = Toegang tot USB-apparaten toestaan?
+shell-portal-usb-description = De app die erom vraagt toestaan deze USB-apparaten te gebruiken?
+shell-portal-usb-requester = { $app } wil deze USB-apparaten gebruiken.
+shell-portal-usb-read-write = Lezen en schrijven
+shell-portal-usb-read-only = Alleen lezen
+shell-portal-usb-unknown-device = Onbekend USB-apparaat
 shell-user-switch-inhibited = Een toepassing verhindert het wisselen van gebruiker.
 shell-dictation-listening = Luisteren…
 shell-dictation-streaming-english = Engels streamen

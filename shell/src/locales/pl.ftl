@@ -5624,6 +5624,26 @@ shell-portal-install-requester = { $app } chce dodać skrót do twoich aplikacji
 shell-portal-share-account = Udostępnić informacje o koncie?
 shell-portal-account-description = Udostępnić nazwę użytkownika, imię i nazwisko oraz zdjęcie profilowe aplikacji, która o to prosi?
 shell-portal-account-requester = { $app } chce zobaczyć twoją nazwę użytkownika, imię i nazwisko oraz zdjęcie profilowe.
+shell-portal-set-wallpaper = Ustawić tapetę?
+shell-portal-wallpaper-description =
+    { $target ->
+    [desktop] Użyć tego obrazu jako tapety?
+    [lock] Użyć tego obrazu na ekranie blokady?
+   *[both] Użyć tego obrazu jako tapety i na ekranie blokady?
+    }
+shell-portal-wallpaper-requester =
+    { $target ->
+    [desktop] { $app } chce użyć tego obrazu jako twojej tapety.
+    [lock] { $app } chce użyć tego obrazu na twoim ekranie blokady.
+   *[both] { $app } chce użyć tego obrazu jako twojej tapety i na ekranie blokady.
+    }
+shell-portal-wallpaper-set = Ustaw
+shell-portal-use-usb = Zezwolić na dostęp do urządzeń USB?
+shell-portal-usb-description = Zezwolić aplikacji, która o to prosi, na używanie tych urządzeń USB?
+shell-portal-usb-requester = { $app } chce używać tych urządzeń USB.
+shell-portal-usb-read-write = Odczyt i zapis
+shell-portal-usb-read-only = Tylko odczyt
+shell-portal-usb-unknown-device = Nieznane urządzenie USB
 shell-user-switch-inhibited = Aplikacja uniemożliwia przełączenie użytkownika.
 shell-dictation-listening = Słuchanie…
 shell-dictation-streaming-english = Strumieniowanie po angielsku

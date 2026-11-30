@@ -1,12 +1,13 @@
 use super::{Message, parent::ParentLease};
 use enzui_shell::arm_delay::ArmGate;
 use enzui_shell::desktop_portal::{
-    ApplicationChoice, PortalDialog, PortalDialogAnswer, PortalDialogKind,
+    ApplicationChoice, PortalDialog, PortalDialogAnswer, PortalDialogKind, WallpaperTarget,
 };
 use enzui_shell::{i18n::tr, tr};
 use enzui_theme::{EnzTheme, WeightRung};
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
+    checkbox::enz_checkbox,
     icon::{IconSource, enz_icon},
     search_field::enz_search_field,
     sidebar_row::enz_sidebar_row,
@@ -24,6 +25,7 @@ pub(super) enum Action {
     Search(String),
     Select(String),
     Rename(String),
+    Toggle(String, bool),
     Accept,
 }
 
@@ -35,6 +37,8 @@ pub(super) struct Prompt {
     reply: oneshot::Sender<PortalDialogAnswer>,
     query: String,
     selected: Option<String>,
+    /// UseDevices: the device IDs still ticked.
+    devices: Vec<String>,
 }
 
 impl Prompt {
@@ -47,7 +51,11 @@ impl Prompt {
             awaiting_token: false,
             query: String::new(),
             selected: None,
+            devices: Vec::new(),
         };
+        if let PortalDialogKind::UseDevices { devices } = &prompt.request.kind {
+            prompt.devices = devices.iter().map(|device| device.id.clone()).collect();
+        }
         prompt.select_available();
         prompt
     }
@@ -102,6 +110,12 @@ impl Prompt {
                         .collect();
                 }
             }
+            Action::Toggle(id, on) => {
+                self.devices.retain(|chosen| *chosen != id);
+                if on {
+                    self.devices.push(id);
+                }
+            }
             Action::Accept => {}
         }
     }
@@ -132,6 +146,15 @@ impl Prompt {
                 (!name.trim().is_empty()).then(|| PortalDialogAnswer::Install(name.clone()))
             }
             PortalDialogKind::ShareAccount { .. } => Some(PortalDialogAnswer::ShareAccount),
+            PortalDialogKind::SetWallpaper { .. } => Some(PortalDialogAnswer::SetWallpaper),
+            PortalDialogKind::UseDevices { devices } => {
+                let chosen: Vec<String> = devices
+                    .iter()
+                    .filter(|device| self.devices.contains(&device.id))
+                    .map(|device| device.id.clone())
+                    .collect();
+                (!chosen.is_empty()).then_some(PortalDialogAnswer::Devices(chosen))
+            }
         }
     }
 
@@ -147,6 +170,8 @@ impl Prompt {
             } => tr("shell-portal-install-web-app"),
             PortalDialogKind::Install { .. } => tr("shell-portal-install-app"),
             PortalDialogKind::ShareAccount { .. } => tr("shell-portal-share-account"),
+            PortalDialogKind::SetWallpaper { .. } => tr("shell-portal-set-wallpaper"),
+            PortalDialogKind::UseDevices { .. } => tr("shell-portal-use-usb"),
         }
     }
 
@@ -267,6 +292,80 @@ impl Prompt {
                 details = details.push(account);
                 (
                     scrollable(details).height(Length::Fill).into(),
+                    tr("shell-allow"),
+                )
+            }
+            PortalDialogKind::SetWallpaper { preview, target } => {
+                let target = match target {
+                    WallpaperTarget::Desktop => "desktop",
+                    WallpaperTarget::LockScreen => "lock",
+                    WallpaperTarget::Both => "both",
+                };
+                let header = if self.request.app.is_empty() {
+                    tr!("shell-portal-wallpaper-description", "target" => target)
+                } else {
+                    tr!(
+                        "shell-portal-wallpaper-requester",
+                        "app" => self.request.app.clone(),
+                        "target" => target
+                    )
+                };
+                let picture = container(
+                    image(image::Handle::from_path(preview))
+                        .content_fit(iced::ContentFit::Contain)
+                        .width(Length::Fill)
+                        .height(Length::Fill),
+                )
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding(8)
+                .style(move |_| container::Style {
+                    background: Some(palette.surface_alt.into()),
+                    border: iced::Border {
+                        radius: 12.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                });
+                (
+                    column![label(header), picture].spacing(12).into(),
+                    tr("shell-portal-wallpaper-set"),
+                )
+            }
+            PortalDialogKind::UseDevices { devices } => {
+                let header = if self.request.app.is_empty() {
+                    tr("shell-portal-usb-description").to_owned()
+                } else {
+                    tr!("shell-portal-usb-requester", "app" => self.request.app.clone())
+                };
+                let mut list = column![].spacing(10).width(Length::Fill);
+                for device in devices {
+                    let id = device.id.clone();
+                    list = list.push(
+                        column![
+                            enz_checkbox(
+                                self.devices.contains(&device.id),
+                                device.name.clone(),
+                                move |on| action(Action::Toggle(id.clone(), on)),
+                            )
+                            .into_element(),
+                            container(label(
+                                if device.writable {
+                                    tr("shell-portal-usb-read-write")
+                                } else {
+                                    tr("shell-portal-usb-read-only")
+                                }
+                                .into(),
+                            ))
+                            .padding(iced::Padding::ZERO.left(32)),
+                        ]
+                        .spacing(2),
+                    );
+                }
+                (
+                    column![label(header), scrollable(list).height(Length::Fill)]
+                        .spacing(12)
+                        .into(),
                     tr("shell-allow"),
                 )
             }

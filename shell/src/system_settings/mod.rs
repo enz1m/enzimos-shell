@@ -655,6 +655,11 @@ const PROFILE_SERVICES: [(&str, &str, &str); 2] = [
     ),
 ];
 
+/// Localized failure shown when NetworkManager cannot configure the address.
+pub fn wifi_address_error() -> &'static str {
+    enzui_shell::i18n::tr("shell-the-network-could-not-assign-an-ip-address")
+}
+
 #[derive(Clone)]
 pub struct SystemSettings {
     pub(super) controls: SystemControls,
@@ -1056,6 +1061,9 @@ mod tests {
             let settings = fixture(root.path());
             let log = root.path().join("log");
             let joined = root.path().join("joined");
+            let mode = root.path().join("mode");
+            let retained = root.path().join("retained");
+            std::fs::write(&mode, "credentials").unwrap();
             // A fake nmcli: Office is both a Wi-Fi network and a VPN; a failed
             // join to Cafe leaves a Cafe profile behind, as nmcli does.
             script(
@@ -1070,10 +1078,11 @@ mod tests {
   echo 'Home:aaaa-home:802-11-wireless:yes'
   echo 'Office:aaaa-wifi:802-11-wireless:no'
   echo 'Office:aaaa-vpn:vpn:no'
-  [ -e '{joined}' ] && echo 'Cafe:aaaa-new:802-11-wireless:no'; true;;
+  [ -e '{retained}' ] && echo 'Other:aaaa-retained:802-11-wireless:no'; true;;
 *"device wifi list"*) printf '*:Home:80:WPA2
  :Office:60:WPA2
  :Cafe:50:WPA2
+ :Other:50:WPA2
 ';;
 *"device show wlan0") printf 'IP4.ADDRESS[1]:192.168.2.40/24
 IP4.DNS[1]:192.168.2.1
@@ -1084,10 +1093,25 @@ ipv4.dns:
 ipv6.dns:
 ipv4.method:auto
 ';;
-*"device wifi connect"*) touch '{joined}'; echo 'Error: Connection activation failed: Secrets were required'; exit 4;;
+*"device wifi connect"*)
+  for name do :; done
+  echo "$name" > '{joined}'
+  echo "$*" >> '{log}'
+  if [ "$(cat '{mode}')" = credentials ]; then
+    echo 'Error: Connection activation failed: Secrets were required, but not provided.' >&2
+  else
+    echo 'Error: Connection activation failed: IP configuration could not be reserved (no available address, timeout, etc.).' >&2
+  fi
+  exit 4;;
+"--get-values connection.uuid connection show id "$(cat '{joined}' 2>/dev/null))
+  if [ "$(cat '{mode}')" = credentials ]; then echo aaaa-new; else echo aaaa-retained; fi;;
+"connection modify uuid aaaa-retained connection.id Other")
+  touch '{retained}'; echo "$*" >> '{log}';;
 *) echo "$*" >> '{log}';;
 esac"#,
                     joined = joined.display(),
+                    mode = mode.display(),
+                    retained = retained.display(),
                     log = log.display()
                 ),
             );
@@ -1117,6 +1141,26 @@ esac"#,
                     .await
                     .is_err()
             );
+            std::fs::write(&mode, "dhcp").unwrap();
+            let error = settings
+                .apply(&Request::WifiJoin {
+                    ssid: "Other".into(),
+                    password: Some(Secret("valid-key".into())),
+                    hidden: false,
+                    enterprise: None,
+                })
+                .await
+                .unwrap_err();
+            assert_eq!(error, wifi_address_error());
+            settings
+                .apply(&Request::WifiJoin {
+                    ssid: "Other".into(),
+                    password: None,
+                    hidden: false,
+                    enterprise: None,
+                })
+                .await
+                .unwrap();
             settings
                 .apply(&Request::Ipv4 {
                     connection: "Home".into(),
@@ -1132,7 +1176,14 @@ esac"#,
             let lines: Vec<&str> = log.lines().filter(|l| !l.starts_with("-t ")).collect();
             let log = lines.join("\n");
             assert!(lines.contains(&"connection delete uuid aaaa-wifi"), "{log}");
-            assert!(lines.contains(&"connection delete uuid aaaa-new"), "{log}");
+            assert_eq!(
+                lines.iter().filter(|line| **line == "connection delete uuid aaaa-new").count(),
+                1,
+                "{log}",
+            );
+            assert!(lines.contains(&"connection modify uuid aaaa-retained connection.id Other"), "{log}");
+            assert!(!log.contains("delete uuid aaaa-retained"), "{log}");
+            assert!(lines.contains(&"--wait 90 connection up uuid aaaa-retained"), "{log}");
             assert!(
                 !log.contains("aaaa-vpn") && !log.contains("delete id"),
                 "{log}"

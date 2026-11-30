@@ -1156,6 +1156,7 @@ shell-several-connections-share-that-name = Flera anslutningar har det namnet; b
 shell-the-network-could-not-be-added = Nätverket kunde inte läggas till
 shell-networkmanager-refused-the-network = NetworkManager accepterade inte nätverket
 shell-the-network-did-not-answer = Nätverket svarade inte
+shell-the-network-could-not-assign-an-ip-address = Nätverket kunde inte tilldela en IP-adress
 shell-networkmanager-refused-the-agent = NetworkManager avvisade agenten
 shell-could-not-publish-the-agent = Agenten kunde inte publiceras
 shell-networkmanager-is-not-running-as-root = NetworkManager körs inte som root

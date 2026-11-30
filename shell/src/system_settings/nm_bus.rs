@@ -183,6 +183,49 @@ pub(super) async fn proxy<'a>(
         .ok()
 }
 
+pub(super) async fn watch_wifi_authentication(system: &zbus::Connection) -> Option<zbus::MessageStream> {
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(SERVICE).ok()?
+        .interface("org.freedesktop.NetworkManager.Device").ok()?
+        .member("StateChanged").ok()?
+        .path_namespace("/org/freedesktop/NetworkManager/Devices").ok()?
+        .build();
+    zbus::MessageStream::for_match_rule(rule, system, Some(16)).await.ok()
+}
+
+/// NetworkManager is asking for fresh credentials after the supplicant
+/// disconnected or timed out during authentication.
+pub(super) fn wifi_retries_authentication(states: (u32, u32, u32)) -> bool {
+    matches!(states, (60, 50, 8 | 11))
+}
+
+pub(super) async fn rejected_wifi_profile(
+    system: &zbus::Connection,
+    mut events: zbus::MessageStream,
+    attempt: &str,
+) -> Option<String> {
+    use iced::futures::StreamExt;
+
+    while let Some(Ok(message)) = events.next().await {
+        if !message.body().deserialize().is_ok_and(wifi_retries_authentication) {
+            continue;
+        }
+        let header = message.header();
+        let Some(path) = header.path() else { continue };
+        if let Some(device) = proxy(system, path.as_str(), "org.freedesktop.NetworkManager.Device").await
+            && let Ok(path) = device.get_property::<OwnedObjectPath>("ActiveConnection").await
+            && let Some(active) = proxy(system, path.as_str(), "org.freedesktop.NetworkManager.Connection.Active").await
+            && active.get_property::<String>("Id").await.as_deref().ok() == Some(attempt)
+            && matches!(active.get_property::<u32>("State").await, Ok(1))
+            && let Ok(uuid) = active.get_property::<String>("Uuid").await
+        {
+            return Some(uuid);
+        }
+    }
+    None
+}
+
 /// A device as [`super::parse::interfaces`] reads `nmcli device status`:
 /// the same kinds, the same states, unmanaged and container links left out.
 fn interface(device: String, kind: u32, state: u32, connection: String) -> Option<Interface> {
@@ -288,16 +331,33 @@ mod tests {
         }
     }
 
-    struct Tunnel(Arc<AtomicU32>);
+    struct Activation {
+        state: Arc<AtomicU32>,
+        id: &'static str,
+        uuid: &'static str,
+    }
     #[zbus::interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
-    impl Tunnel {
+    impl Activation {
+        #[zbus(property)]
+        fn id(&self) -> &str {
+            self.id
+        }
         #[zbus(property)]
         fn uuid(&self) -> &str {
-            UUID
+            self.uuid
         }
         #[zbus(property)]
         fn state(&self) -> u32 {
-            self.0.load(Ordering::Relaxed)
+            self.state.load(Ordering::Relaxed)
+        }
+    }
+
+    struct WifiDevice(&'static str);
+    #[zbus::interface(name = "org.freedesktop.NetworkManager.Device")]
+    impl WifiDevice {
+        #[zbus(property)]
+        fn active_connection(&self) -> OwnedObjectPath {
+            OwnedObjectPath::try_from(self.0).unwrap()
         }
     }
 
@@ -312,7 +372,7 @@ mod tests {
         nm.object_server().at(PROFILE, VpnProfile).await.unwrap();
         let state = Arc::new(AtomicU32::new(1));
         nm.object_server()
-            .at(ACTIVE, Tunnel(Arc::clone(&state)))
+            .at(ACTIVE, Activation { state: Arc::clone(&state), id: "Work tunnel", uuid: UUID })
             .await
             .unwrap();
 
@@ -327,5 +387,44 @@ mod tests {
             assert_eq!(vpn.kind, ConnectionKind::Vpn);
             assert_eq!(vpn.active, connected, "NetworkManager state {code}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_wifi_authentication_retry_identifies_only_the_requested_profile() {
+        let bus = crate::test_bus::Bus::start();
+        let nm = bus.serve(SERVICE, PATH, Manager).await;
+        let state = Arc::new(AtomicU32::new(1));
+        let attempts = [
+            ("/org/freedesktop/NetworkManager/Devices/1", ACTIVE, "another attempt", "peer"),
+            ("/org/freedesktop/NetworkManager/Devices/2", "/org/freedesktop/NetworkManager/ActiveConnection/2", "own attempt", UUID),
+        ];
+        for (device, active, id, uuid) in attempts {
+            nm.object_server().at(device, WifiDevice(active)).await.unwrap();
+            nm.object_server()
+                .at(active, Activation { state: Arc::clone(&state), id, uuid })
+                .await
+                .unwrap();
+        }
+
+        let client = bus.client().await;
+        let events = watch_wifi_authentication(&client).await.unwrap();
+        for (device, ..) in attempts {
+            nm.emit_signal(
+                None::<&str>,
+                device,
+                "org.freedesktop.NetworkManager.Device",
+                "StateChanged",
+                &(60u32, 50u32, 8u32),
+            )
+            .await
+            .unwrap();
+        }
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            rejected_wifi_profile(&client, events, "own attempt"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.as_deref(), Some(UUID));
     }
 }

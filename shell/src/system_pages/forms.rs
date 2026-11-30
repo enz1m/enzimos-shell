@@ -672,6 +672,15 @@ impl SettingsApp {
                 }
                 true
             }
+            (Request::WifiJoin { ssid, .. }, Err(error))
+                if error.as_str() == enzui_shell::system_settings::wifi_address_error() =>
+            {
+                // The saved profile is now available directly from the network row.
+                if forms.join.as_ref().is_some_and(|join| join.ssid == *ssid) {
+                    forms.join = None;
+                }
+                false
+            }
             (Request::WifiJoin { ssid, .. }, Err(error)) => match forms.join.as_mut() {
                 Some(join) if join.ssid.trim() == ssid => {
                     join.error = Some(error.clone());

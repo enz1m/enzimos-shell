@@ -1156,6 +1156,7 @@ shell-several-connections-share-that-name = Diverse connessioni hanno questo nom
 shell-the-network-could-not-be-added = Impossibile aggiungere la rete
 shell-networkmanager-refused-the-network = NetworkManager non ha accettato la rete
 shell-the-network-did-not-answer = La rete non ha risposto
+shell-the-network-could-not-assign-an-ip-address = La rete non è riuscita ad assegnare un indirizzo IP
 shell-networkmanager-refused-the-agent = NetworkManager ha rifiutato l’agente
 shell-could-not-publish-the-agent = Impossibile pubblicare l’agente
 shell-networkmanager-is-not-running-as-root = NetworkManager non è in esecuzione come root

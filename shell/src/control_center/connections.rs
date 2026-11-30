@@ -218,7 +218,9 @@ fn finished(
     }
     state.prompt = None;
     state.pin.clear();
-    if result.is_ok() {
+    if result.is_ok()
+        || result.as_ref().is_err_and(|error| error.as_str() == enzui_shell::system_settings::wifi_address_error())
+    {
         state.join = None;
     }
     state.error = result.err();

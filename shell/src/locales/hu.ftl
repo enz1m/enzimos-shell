@@ -1156,6 +1156,7 @@ shell-several-connections-share-that-name = Több kapcsolat is ezt a nevet visel
 shell-the-network-could-not-be-added = A hálózat nem adható hozzá
 shell-networkmanager-refused-the-network = A NetworkManager nem fogadta el a hálózatot
 shell-the-network-did-not-answer = A hálózat nem válaszolt
+shell-the-network-could-not-assign-an-ip-address = A hálózat nem tudott IP-címet kiosztani
 shell-networkmanager-refused-the-agent = A NetworkManager elutasította az ügynököt
 shell-could-not-publish-the-agent = Az ügynök nem tehető közzé
 shell-networkmanager-is-not-running-as-root = A NetworkManager nem rootként fut

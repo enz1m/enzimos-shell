@@ -6,6 +6,9 @@ use std::time::Duration;
 
 // polkit may ask an administrator for their password first.
 const ADMIN_SECONDS: u64 = 120;
+// NetworkManager's own Wi-Fi connect default allows time for association and DHCP.
+const WIFI_WAIT: &str = "90";
+const WIFI_LIMIT: Duration = Duration::from_secs(100);
 
 impl SystemSettings {
     pub async fn apply(&self, request: &Request) -> Result<(), String> {
@@ -971,53 +974,88 @@ impl SystemSettings {
             return Err(tr("shell-that-network-is-out-of-range").into());
         }
         let saved = wifi_profiles(&network, ssid);
-        if point.is_some_and(|p| p.saved)
-            && password.is_none()
-            && let Some(uuid) = saved.first()
-        {
+        if password.is_none() && let Some(uuid) = saved.first() {
             return self
-                .tool("nmcli", &["connection", "up", "uuid", uuid], 45)
-                .await;
+                .controls
+                .run_with(
+                    "nmcli",
+                    &["--wait", WIFI_WAIT, "connection", "up", "uuid", uuid],
+                    None,
+                    WIFI_LIMIT,
+                )
+                .await
+                .map(|_| ())
+                .map_err(wifi_join_error);
         }
         if ssid.starts_with('-') {
             // nmcli reads an argument starting with "-" as one of its own
             // options (a network called "-a" would be taken for --ask).
             return self.join_by_bus(&network, ssid, password, hidden).await;
         }
-        let before: Vec<String> = network.wifi.iter().map(|c| c.uuid.clone()).collect();
-        let mut args = vec!["--wait", "20", "--ask", "device", "wifi", "connect", ssid];
+        let mut args = vec!["--wait", WIFI_WAIT, "--ask", "device", "wifi", "connect", ssid];
         if hidden {
             args.extend(["hidden", "yes"]);
+        }
+        // Give a first join its own profile name so cleanup cannot select a
+        // connection that another client adds while activation is pending.
+        let attempt = if saved.is_empty() {
+            let name = new_uuid().ok_or_else(|| tr("shell-the-network-could-not-be-added"))?;
+            Some(name)
+        } else {
+            None
+        };
+        if let Some(name) = &attempt {
+            args.extend(["name", name]);
         }
         // nmcli --ask reads the key from standard input, so it never appears
         // in the process list.
         let input = password.map_or_else(|| "\n".into(), |p| format!("{}\n", p.0));
-        let result = self
-            .controls
-            .run_with("nmcli", &args, Some(&input), Duration::from_secs(30))
-            .await;
-        if result.is_err() {
-            // A failed first join leaves a saved profile with the wrong key;
-            // remove it so the next attempt asks again. Only the profile this
-            // join made goes: `delete id` also took any other profile with
-            // that name, a VPN or a wired one.
-            self.forget_new_profiles(&before, ssid).await;
-        }
-        match result {
-            Ok(_) => Ok(()),
-            // A wrong WPA key shows up as the access point never completing
-            // the handshake, not as an explicit refusal.
-            Err(Failure::Rejected(line))
-                if password.is_some() && line.to_lowercase().contains("timeout") =>
+        let join = self.controls.run_with("nmcli", &args, Some(&input), WIFI_LIMIT);
+        let activation = if self.controls.uses_bus()
+            && password.is_some()
+            && let Some(name) = attempt.as_deref()
+            && let Some(system) = crate::bus::system().await
+            && let Some(events) = nm_bus::watch_wifi_authentication(&system).await
+        {
+            tokio::select! {
+                result = join => Ok(result),
+                Some(uuid) = nm_bus::rejected_wifi_profile(&system, events, name) => Err(uuid),
+            }
+        } else {
+            Ok(join.await)
+        };
+        let result = match activation {
+            Ok(result) => result,
+            Err(uuid) => {
+                // nmcli can offer the original key again after stdin is closed.
+                // Stop only the profile that NetworkManager associated with
+                // this attempt, then let the user enter a new password.
+                let _ = self.tool("nmcli", &["connection", "delete", "uuid", &uuid], 10).await;
+                return Err(tr("shell-the-password-is-incorrect-or-the-network-did-not-answer").into());
+            }
+        };
+        if let Some(name) = attempt
+            && let Ok(uuid) = self.controls.run_with(
+                "nmcli",
+                &["--get-values", "connection.uuid", "connection", "show", "id", &name],
+                None,
+                Duration::from_secs(10),
+            ).await
+        {
+            let uuid = uuid.trim();
+            if password.is_some()
+                && matches!(&result, Err(Failure::Rejected(line)) if bad_wifi_credentials(line))
             {
-                Err(tr("shell-the-password-is-incorrect-or-the-network-did-not-answer").into())
+                let _ = self.tool("nmcli", &["connection", "delete", "uuid", uuid], 10).await;
+            } else {
+                // DHCP and command timeouts can happen after WPA succeeds.
+                // Keep the profile and the key in NetworkManager for retries.
+                let _ = self.tool(
+                    "nmcli", &["connection", "modify", "uuid", uuid, "connection.id", ssid], 10,
+                ).await;
             }
-            Err(Failure::Rejected(line)) => Err(explain("nmcli", &line)),
-            Err(Failure::Other(_)) if password.is_some() => {
-                Err(tr("shell-the-password-is-incorrect-or-the-network-did-not-answer").into())
-            }
-            Err(Failure::Other(message)) => Err(message),
         }
+        result.map(|_| ()).map_err(wifi_join_error)
     }
     // Enterprise Wi-Fi uses PEAP/MSCHAPv2.
     async fn join_enterprise(
@@ -1122,21 +1160,8 @@ impl SystemSettings {
             .into()),
         }
     }
-    /// Removes the Wi-Fi profiles for `ssid` that were not saved before a
-    /// join that failed.
-    async fn forget_new_profiles(&self, before: &[String], ssid: &str) {
-        let network = self.network().await;
-        for uuid in wifi_profiles(&network, ssid) {
-            if !before.contains(&uuid) {
-                let _ = self
-                    .tool("nmcli", &["connection", "delete", "uuid", &uuid], 10)
-                    .await;
-            }
-        }
-    }
-    /// Joins a network through NetworkManager's bus, for a name `nmcli`
-    /// would read as an option. The key goes in the call, never on a command
-    /// line; a join that does not come up removes its profile again.
+    /// Joins a network through NetworkManager's bus, for a name that
+    /// nmcli would read as an option. The key stays out of the command line.
     async fn join_by_bus(
         &self,
         network: &Network,
@@ -1167,9 +1192,21 @@ impl SystemSettings {
             .call("GetDeviceByIpIface", &(device.as_str(),))
             .await
             .map_err(|_| tr("shell-wi-fi-is-not-connected"))?;
+        use iced::futures::StreamExt;
+        let device_proxy = nm_bus::proxy(
+            &system,
+            device.as_str(),
+            "org.freedesktop.NetworkManager.Device",
+        )
+        .await
+        .ok_or_else(|| tr("shell-wi-fi-is-not-connected"))?;
+        // ActiveConnection reports a generic device disconnect on Wi-Fi.
+        // Subscribe to the device first so we also see fast terminal failures.
+        let mut changes = device_proxy.receive_signal("StateChanged").await
+            .map_err(|_| tr("shell-wi-fi-is-not-connected"))?;
         let settings = (
             wifi_settings(ssid, password.map(|p| p.0.as_str()), hidden),
-            device,
+            &device,
             zbus::zvariant::ObjectPath::from_static_str_unchecked("/"),
         );
         let (profile, active): (
@@ -1184,43 +1221,59 @@ impl SystemSettings {
             .await
             .map_err(|_| tr("shell-networkmanager-refused-the-network"))?
             .ok_or_else(|| tr("shell-networkmanager-refused-the-network"))?;
-        // Waits as `nmcli --wait 20` does: activated (2) or given up (4).
         let state = async {
-            let active = zbus::Proxy::new(
-                &system,
-                "org.freedesktop.NetworkManager",
-                active.as_str(),
-                "org.freedesktop.NetworkManager.Connection.Active",
-            )
-            .await
-            .ok()?;
-            for _ in 0..80 {
-                match active.get_property::<u32>("State").await {
-                    Ok(2) => return Some(true),
-                    Ok(4) | Err(_) => return Some(false),
-                    _ => tokio::time::sleep(Duration::from_millis(250)).await,
+            let active = zbus::proxy::Builder::<zbus::Proxy<'_>>::new(&system)
+                .destination("org.freedesktop.NetworkManager")?
+                .path(active.as_str())?
+                .interface("org.freedesktop.NetworkManager.Connection.Active")?
+                .cache_properties(zbus::proxy::CacheProperties::No)
+                .build()
+                .await?;
+            if matches!(active.get_property::<u32>("State").await, Ok(2)) {
+                return Ok(Some((100, 0)));
+            }
+            while let Some(message) = changes.next().await {
+                let states @ (state, _, reason): (u32, u32, u32) = message.body().deserialize()?;
+                if password.is_some()
+                    && nm_bus::wifi_retries_authentication(states)
+                    && matches!(active.get_property::<u32>("State").await, Ok(1))
+                    && let Ok(current) = device_proxy.get_property::<zbus::zvariant::OwnedObjectPath>("ActiveConnection").await
+                    && current.as_str() == active.path().as_str()
+                {
+                    return Ok(Some((state, reason)));
+                }
+                // Ignore terminal events for an earlier activation on this
+                // adapter while the connection we requested is still pending.
+                if matches!(state, 100 | 120) {
+                    let activation = active.get_property::<u32>("State").await;
+                    if matches!((state, activation), (100, Ok(2)) | (120, Ok(4) | Err(_))) {
+                        return Ok(Some((state, reason)));
+                    }
                 }
             }
-            Some(false)
+            Ok::<_, zbus::Error>(None)
         };
-        if state.await == Some(true) {
-            return Ok(());
+        match tokio::time::timeout(WIFI_LIMIT, state).await {
+            // NMDeviceState and NMDeviceStateReason from StateChanged.
+            Ok(Ok(Some((100, _)))) => Ok(()),
+            Ok(Ok(Some((120, 5 | 6 | 15..=17)))) => Err(wifi_address_error().into()),
+            // NO_SECRETS or a request for fresh credentials. Only the profile
+            // returned by AddAndActivateConnection belongs to this attempt.
+            Ok(Ok(Some((120, 7) | (60, 8 | 11)))) if password.is_some() => {
+                if let Ok(profile) = zbus::Proxy::new(
+                    &system,
+                    "org.freedesktop.NetworkManager",
+                    profile.as_str(),
+                    "org.freedesktop.NetworkManager.Settings.Connection",
+                )
+                .await
+                {
+                    let _ = profile.call::<_, _, ()>("Delete", &()).await;
+                }
+                Err(tr("shell-the-password-is-incorrect-or-the-network-did-not-answer").into())
+            }
+            _ => Err(tr("shell-the-network-did-not-answer").into()),
         }
-        if let Ok(profile) = zbus::Proxy::new(
-            &system,
-            "org.freedesktop.NetworkManager",
-            profile.as_str(),
-            "org.freedesktop.NetworkManager.Settings.Connection",
-        )
-        .await
-        {
-            let _ = profile.call::<_, _, ()>("Delete", &()).await;
-        }
-        Err(if password.is_some() {
-            tr("shell-the-password-is-incorrect-or-the-network-did-not-answer").into()
-        } else {
-            tr("shell-the-network-did-not-answer").into()
-        })
     }
     /// How `nmcli` names the profile in use under `name`: by UUID when it is
     /// known, since several profiles can share a name and `modify id` would
@@ -1310,6 +1363,34 @@ async fn open_in_browser(uri: &str) -> Result<(), String> {
             });
             Ok(())
         }
+    }
+}
+
+fn bad_wifi_credentials(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    line.contains("secrets were required")
+        || line.contains("invalid passphrase")
+        || line.contains("802-11-wireless-security.psk")
+}
+
+// SystemControls runs nmcli with LC_ALL=C. Named activation failures
+// distinguish authentication from DHCP without inspecting the profile's key.
+fn wifi_join_error(failure: Failure) -> String {
+    match failure {
+        Failure::Rejected(line) => {
+            let lower = line.to_ascii_lowercase();
+            if lower.contains("ip configuration could not be reserved")
+                || lower.contains("ip configuration expired")
+                || lower.contains("dhcp client")
+            {
+                wifi_address_error().into()
+            } else if lower.contains("timeout") {
+                tr("shell-the-network-did-not-answer").into()
+            } else {
+                explain("nmcli", &line)
+            }
+        }
+        Failure::Other(message) => message,
     }
 }
 

@@ -19,6 +19,28 @@ function enzui_panels_onto(output,owner)
     return elsewhere
 end
 
+-- Remember the Settings geometry while a temporary display mode forces it
+-- smaller. The window's stable ID prevents a reopened Settings from inheriting it.
+enzui_settings_fits=enzui_settings_fits or {}
+
+local function fitted_size(window,available_width,available_height)
+    local width,height=window.size.x,window.size.y
+    if window.class~="dev.enzui.Settings" or not window.stable_id then
+        return math.min(width,available_width),math.min(height,available_height)
+    end
+    local id=window.stable_id
+    local previous=enzui_settings_fits[id]
+    if previous and previous.width==width and previous.height==height then
+        width,height=previous.requested_width,previous.requested_height
+    end
+    local fitted_width,fitted_height=math.min(width,available_width),math.min(height,available_height)
+    enzui_settings_fits[id]=nil
+    if fitted_width~=width or fitted_height~=height then
+        enzui_settings_fits[id]={width=fitted_width,height=fitted_height,requested_width=width,requested_height=height}
+    end
+    return fitted_width,fitted_height
+end
+
 -- Clamp stranded floating windows to the work area; shell and sidebar windows keep their own
 -- policies.
 local function enzui_fit_windows(monitor,reserved,panels,only)
@@ -35,7 +57,7 @@ local function enzui_fit_windows(monitor,reserved,panels,only)
         if (not only or (w.address == only.address and w.pid == only.pid)) and w.mapped and w.floating and not w.pinned and not skip[w.pid] and not held[w.address]
             and not w.borderless_fullscreen and not (type(w.fullscreen)=="number" and w.fullscreen>0)
             and w.monitor and w.monitor.name==monitor.name and w.workspace and type(w.workspace.id)=="number" and w.workspace.id>0 then
-            local width,height=math.min(w.size.x,w0),math.min(w.size.y,h0)
+            local width,height=fitted_size(w,w0,h0)
             local x=math.max(x0,math.min(w.at.x,x0+w0-width))
             local y=math.max(y0,math.min(w.at.y,y0+h0-height))
             if width~=w.size.x or height~=w.size.y then hl.dispatch(hl.dsp.window.resize({window=w,x=width,y=height})) end
@@ -168,4 +190,11 @@ function enzui_layout_secondary_bars(primary,edge,metrics,owner,outputs)
         end
     end
     return {ok=true}
+end
+
+
+if hl.on and not enzui_settings_fit_close then
+    enzui_settings_fit_close=hl.on("window.close",function(window)
+        if window.stable_id then enzui_settings_fits[window.stable_id]=nil end
+    end)
 end

@@ -91,7 +91,10 @@ assert(rule.reserved.right==0 and rule.reserved.top==50)
 print("Shell layout: edge anchors, reserved sidebar, complete named-rule geometry, wildcard negative control and fail-closed targets passed.")
 
 local on_open
-function hl.on(event,callback) assert(event=="window.open");on_open=callback;return {} end
+function hl.on(event,callback)
+    if event=="window.open" then on_open=callback else assert(event=="window.close") end
+    return {}
+end
 dofile(arg[0]:match("^(.*)/").."/../config/shell-layout.lua")
 local other={class="other",pid=11,address="0x111",mapped=true,floating=true,pinned=false,fullscreen=0,monitor=monitor,workspace={id=1},at={x=15,y=18},size={x=1900,y=1100}}
 app.pid=10;app.address="0x110";app.floating=true;app.pinned=false;app.fullscreen=0;app.workspace={id=1}
@@ -166,6 +169,16 @@ startup()
 assert(scaled["eDP-1"] == nil)
 enzui_saved_display_outputs = nil
 
+
+app.class="dev.enzui.Settings";app.stable_id="settings-1"
+app.size={x=1024,y=768};app.at={x=137,y=100}
+monitor.scale=1.5
+enzui_reflow_output_windows(monitor,app)
+assert(app.size.x<1024 and app.size.y<768)
+monitor.scale=1
+enzui_reflow_output_windows(monitor,app)
+assert(app.size.x==1024 and app.size.y==768)
+print("Settings window: fitting a scale preview and restoring its size passed")
 
 local second={name="SECOND",width=1920,height=1080,scale=1.5,x=1440,y=0,
     refresh_rate=60,transform=0,enabled=true,is_mirror=false}

@@ -408,7 +408,7 @@ pub async fn capture(
         return Err(tr("shell-preview-cancelled").into());
     }
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let output = compositor.desktop_output().await?;
+    let output = compositor.focused_output().await?;
     let monitor = output["id"]
         .as_i64()
         .ok_or_else(|| tr("shell-missing-preview-monitor"))?;

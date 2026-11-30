@@ -56,7 +56,7 @@ impl Compositor {
         anchor: Option<iced::Rectangle>,
         width: f32,
     ) -> Result<ControlGeometry, String> {
-        let output = self.desktop_output().await?;
+        let output = self.focused_output().await?;
         control_geometry(&output)?;
         let name = output["name"]
             .as_str()
@@ -144,7 +144,7 @@ impl Compositor {
         if left_edge > 64 || right_edge > 64 {
             return Err(tr("shell-invalid-desktop-frame-inset").into());
         }
-        let output = self.desktop_output().await?;
+        let output = self.focused_output().await?;
         control_geometry(&output)?;
         let maximum_width = (output["width"]
             .as_f64()
@@ -217,8 +217,9 @@ impl Compositor {
         let absolute_y = y + output["y"].as_f64().ok_or("Missing output origin")?;
         let anchor = bottom_panel_anchor(edge, pid, absolute_x, absolute_y, width, height);
         let lua = format!(
-            "{}\n{lua}\nfor _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} and w.class==\"dev.enzui.ControlCenter\" then {anchor}hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end",
-            include_str!("../../../config/control-center.lua")
+            "{}\n{lua}\nfor _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} and w.class==\"dev.enzui.ControlCenter\" then enzui_move_popup_to_output(w,{monitor});{anchor}hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end",
+            include_str!("../../../config/control-center.lua"),
+            monitor = serde_json::json!(name),
         );
         let response = self.request(&["eval", &lua]).await?;
         if response.trim() != "ok" {
@@ -366,7 +367,13 @@ impl Compositor {
         {
             return Err(tr("shell-invalid-plugin-panel-geometry").into());
         }
-        let output = self.desktop_output().await?;
+        let follow_focus = class == "dev.enzui.NotificationCenter" && !passive;
+        let primary = self.desktop_output().await?;
+        let output = if follow_focus {
+            self.focused_output().await?
+        } else {
+            primary.clone()
+        };
         control_geometry(&output)?;
         let name = output["name"]
             .as_str()
@@ -376,12 +383,14 @@ impl Compositor {
             .ok_or_else(|| tr("shell-missing-output-scale"))?;
         let screen_width =
             (output["width"].as_f64().ok_or("Missing output width")? / scale).round() as f32;
-        let anchor = anchor.unwrap_or_else(|| {
-            iced::Rectangle::new(
-                iced::Point::new((screen_width - 1.0) / 2.0, 0.0),
-                iced::Size::new(1.0, f32::from(metrics.bar)),
-            )
-        });
+        let anchor = anchor
+            .filter(|_| primary["name"] == output["name"])
+            .unwrap_or_else(|| {
+                iced::Rectangle::new(
+                    iced::Point::new((screen_width - 1.0) / 2.0, 0.0),
+                    iced::Size::new(1.0, f32::from(metrics.bar)),
+                )
+            });
         let (x, width, attachment) = popup_layout(
             screen_width,
             metrics,
@@ -460,8 +469,13 @@ impl Compositor {
         } else {
             ""
         };
+        let follow_output = if follow_focus {
+            format!("enzui_move_popup_to_output(w,{});", serde_json::json!(name))
+        } else {
+            String::new()
+        };
         let lua = format!(
-            "{}\n{switch}{focus_rule}hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},move={},size={},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_xdg_drags=true{size_lock}}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then {hold}{resize}hl.dispatch(hl.dsp.window.move({{window=w,x={},y={}}})) end end",
+            "{}\n{switch}{focus_rule}hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},move={},size={},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_xdg_drags=true{size_lock}}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then {follow_output}{hold}{resize}hl.dispatch(hl.dsp.window.move({{window=w,x={},y={}}})) end end",
             include_str!("../../../config/control-center.lua"),
             serde_json::to_string(rule).expect("serializing a string cannot fail"),
             serde_json::to_string(&format!("^{}$", class.replace('.', "[.]")))
@@ -514,7 +528,7 @@ impl Compositor {
         {
             return Err(tr("shell-invalid-notification-toast-geometry").into());
         }
-        let output = self.desktop_output().await?;
+        let output = self.focused_output().await?;
         control_geometry(&output)?;
         let name = output["name"]
             .as_str()
@@ -562,11 +576,13 @@ impl Compositor {
         // Pinned, so a later client resize cannot re-centre the stack.
         let size = serde_json::json!(format!("{width} {height}"));
         let lua = format!(
-            "hl.window_rule({{name=\"desktop-notification-toasts\",match={{class=\"^dev[.]enzui[.]NotificationToasts$\"}},float=true,pin=true,monitor={},move={},size={},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_initial_focus=true,no_xdg_drags=true}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class==\"dev.enzui.NotificationToasts\" then hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end",
+            "{}\nhl.window_rule({{name=\"desktop-notification-toasts\",match={{class=\"^dev[.]enzui[.]NotificationToasts$\"}},float=true,pin=true,monitor={},move={},size={},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_initial_focus=true,no_xdg_drags=true}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class==\"dev.enzui.NotificationToasts\" then enzui_move_popup_to_output(w,{monitor});hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end",
+            include_str!("../../../config/control-center.lua"),
             serde_json::to_string(name).expect("serializing a string cannot fail"),
             serde_json::json!(format!("{x} {y}")),
             serde_json::json!(format!("{width} {height}")),
-            std::process::id()
+            std::process::id(),
+            monitor = serde_json::json!(name),
         );
         if self.request(&["eval", &lua]).await?.trim() != "ok" {
             return Err(tr("shell-notification-toast-placement-was-rejected").into());
@@ -635,6 +651,33 @@ impl Compositor {
     }
 
     /// Places a shell-owned overlay; Capture always covers the complete output.
+    pub async fn prepare_capture_overlay(&self, output: &str) -> Result<ControlGeometry, String> {
+        let output = self.named_desktop_output(output).await?;
+        control_geometry(&output)?;
+        let name = output["name"]
+            .as_str()
+            .ok_or_else(|| tr("shell-missing-output"))?;
+        let scale = output["scale"]
+            .as_f64()
+            .ok_or_else(|| tr("shell-missing-output-scale"))?;
+        let width = (output["width"].as_f64().unwrap_or_default() / scale).round() as f32;
+        let height = (output["height"].as_f64().unwrap_or_default() / scale).round() as f32;
+        let size = serde_json::json!(format!("{width} {height}"));
+        let lua = format!(
+            "hl.window_rule({{name='desktop-overlay-capture',match={{class='^dev[.]enzui[.]Capture$'}},float=true,pin=true,monitor={},move='0 0',size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_xdg_drags=true}})",
+            serde_json::json!(name)
+        );
+        if self.request(&["eval", &lua]).await?.trim() != "ok" {
+            return Err(tr("shell-overlay-placement-was-rejected").into());
+        }
+        Ok(ControlGeometry {
+            width,
+            height,
+            output: name.into(),
+            attachment: Default::default(),
+        })
+    }
+
     pub async fn prepare_overlay(
         &self,
         class: &str,
@@ -652,7 +695,6 @@ impl Compositor {
                 | "dev.enzui.EmojiPicker"
                 | "dev.enzui.WritingTools"
                 | "dev.enzui.Keyboard"
-                | "dev.enzui.Capture"
                 | "dev.enzui.Dictation"
                 | "dev.enzui.DictationPermission"
         ) {
@@ -662,7 +704,6 @@ impl Compositor {
         // on mapping.
         let focus = match class {
             "dev.enzui.EmojiPicker"
-            | "dev.enzui.Capture"
             | "dev.enzui.WritingTools"
             | "dev.enzui.DictationPermission" => "",
             "dev.enzui.Keyboard" => "no_initial_focus=true,",
@@ -719,11 +760,6 @@ impl Compositor {
             (output["width"].as_f64().ok_or("Missing output width")? / scale).round() as f32;
         let screen_height =
             (output["height"].as_f64().ok_or("Missing output height")? / scale).round() as f32;
-        let (width, height) = if class == "dev.enzui.Capture" {
-            (screen_width.round(), screen_height.round())
-        } else {
-            (width, height)
-        };
         let bottom = if bar == crate::settings::BarEdge::Bottom {
             f32::from(metrics.bar_band())
         } else {

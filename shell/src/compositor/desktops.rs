@@ -133,7 +133,7 @@ impl Compositor {
     }
 
     pub async fn desktop_snapshot(&self) -> Result<crate::workspaces::Desktops, String> {
-        let output = self.desktop_output().await?;
+        let output = self.focused_output().await?;
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;
@@ -151,7 +151,7 @@ impl Compositor {
         if direction != -1 && direction != 1 {
             return Err(tr("shell-invalid-desktop-direction").into());
         }
-        let output = self.desktop_output().await?;
+        let output = self.focused_output().await?;
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;
@@ -166,7 +166,7 @@ impl Compositor {
     }
 
     pub async fn desktop_focus(&self, id: u32) -> Result<crate::workspaces::Desktops, String> {
-        let output = self.desktop_output().await?;
+        let output = self.focused_output().await?;
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;
@@ -187,7 +187,7 @@ impl Compositor {
         id: u32,
         search_epoch: Option<u64>,
     ) -> Result<crate::workspaces::Desktops, String> {
-        let output = self.desktop_output().await?;
+        let output = self.focused_output().await?;
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;

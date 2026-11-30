@@ -756,15 +756,26 @@ impl Compositor {
     }
 
     pub async fn desktop_output(&self) -> Result<serde_json::Value, String> {
-        self.select_desktop_output(false).await
+        self.select_desktop_output(None, false).await
     }
 
     /// The active local output, with the primary display as a fallback.
     pub async fn focused_output(&self) -> Result<serde_json::Value, String> {
-        self.select_desktop_output(true).await
+        self.select_desktop_output(None, true).await
     }
 
-    async fn select_desktop_output(&self, focused: bool) -> Result<serde_json::Value, String> {
+    pub(super) async fn named_desktop_output(
+        &self,
+        name: &str,
+    ) -> Result<serde_json::Value, String> {
+        self.select_desktop_output(Some(name), false).await
+    }
+
+    async fn select_desktop_output(
+        &self,
+        required: Option<&str>,
+        focused: bool,
+    ) -> Result<serde_json::Value, String> {
         let value: serde_json::Value =
             serde_json::from_str(&self.request(&["-j", "monitors"]).await?)
                 .map_err(|_| tr("shell-invalid-desktop-output-list"))?;
@@ -773,7 +784,8 @@ impl Compositor {
             .ok_or_else(|| tr("shell-missing-desktop-outputs"))?;
         let preferred =
             crate::settings::Store::from_environment().and_then(|store| store.primary_display());
-        select_output(outputs, preferred.as_deref(), focused)
+        select_output(outputs, required.or(preferred.as_deref()), focused)
+            .filter(|output| required.is_none_or(|name| output["name"] == name))
             .ok_or_else(|| tr("shell-no-desktop-output-is-available").into())
     }
 

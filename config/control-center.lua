@@ -102,3 +102,12 @@ function enzui_control_center_cache(owner,visible)
     if frames then assert(api.panel_frame(target.address,owner,preparing),"Panel frame preparation rejected") end
     return true
 end
+
+
+-- Reuse a parked popup on the newly focused output.
+function enzui_move_popup_to_output(window,output)
+    if window.monitor and window.monitor.name==output then return end
+    local workspace=hl.get_active_workspace(output)
+    if not workspace or type(workspace.id)~="number" then return end
+    hl.dispatch(hl.dsp.window.move({window=window,workspace=workspace.id,follow=false}))
+end

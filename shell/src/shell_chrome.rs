@@ -763,7 +763,6 @@ impl Shell {
             }
             message @ (Message::ToggleControls | Message::ToggleAccessibility) => {
                 let accessibility = matches!(message, Message::ToggleAccessibility);
-                let content_changed = self.accessibility_menu != accessibility;
                 self.accessibility_menu = accessibility;
                 if accessibility {
                     self.screen_reader = crate::shell_accessibility::screen_reader();
@@ -778,22 +777,15 @@ impl Shell {
                     || self.control_center.is_some_and(|_| !self.control_started)
                 {
                     self.control_requested = !self.control_requested;
+                    self.control_reflow_pending |= self.control_requested;
                     Task::none()
                 } else if self.control_center.is_some() {
-                    if self.control_visible {
+                    if self.control_visible || self.control_requested {
                         self.close_controls()
                     } else {
                         self.control_requested = true;
-                        if content_changed {
-                            return Task::batch([self.reflow_controls(), refresh]);
-                        }
-                        self.control_visible = true;
-                        self.control_frames = 2;
-                        let compositor = self.compositor.clone();
-                        Task::perform(
-                            async move { compositor.prepare_control_center_frame().await },
-                            Message::FocusReturned,
-                        )
+                        // The warmed surface may be parked on a different display.
+                        self.reflow_controls()
                     }
                 } else {
                     self.control_requested = true;

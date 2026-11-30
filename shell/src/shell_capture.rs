@@ -294,7 +294,7 @@ impl Shell {
         let grab = Task::perform(
             async move {
                 tokio::time::sleep(settle).await;
-                let output = compositor.desktop_output().await?;
+                let output = compositor.focused_output().await?;
                 let name = output["name"]
                     .as_str()
                     .ok_or_else(|| tr("shell-missing-output"))?
@@ -416,7 +416,7 @@ impl Shell {
                 let preview = self.desired_settings.notifications.images;
                 Task::perform(
                     async move {
-                        let output = compositor.desktop_output().await?;
+                        let output = compositor.focused_output().await?;
                         let name = output["name"]
                             .as_str()
                             .ok_or_else(|| tr("shell-missing-output"))?
@@ -439,7 +439,7 @@ impl Shell {
                 let preview = self.desired_settings.notifications.images;
                 Task::perform(
                     async move {
-                        let output = compositor.desktop_output().await?;
+                        let output = compositor.focused_output().await?;
                         let clients = compositor.windows().await?;
                         let target = targets(&output, &clients)
                             .into_iter()
@@ -513,13 +513,9 @@ impl Shell {
                 };
                 frame.allocations = allocations;
                 let compositor = self.compositor.clone();
-                let (metrics, bar) = (self.metrics, self.bar);
+                let output = frame.output.clone();
                 Task::perform(
-                    async move {
-                        compositor
-                            .prepare_overlay("dev.enzui.Capture", 1.0, 1.0, true, metrics, bar)
-                            .await
-                    },
+                    async move { compositor.prepare_capture_overlay(&output).await },
                     |result| Message::Capture(CaptureMessage::Placed(result)),
                 )
             }

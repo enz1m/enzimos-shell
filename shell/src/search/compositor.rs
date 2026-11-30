@@ -204,10 +204,10 @@ fn spread_window(
 }
 
 impl Compositor {
-    /// The windows of the shell output's active desktop, bottom-most first.
+    /// The windows of the focused output's active desktop, bottom-most first.
     /// Activities keeps the oldest windows when the spread reaches its size limit.
     pub async fn spread_windows(&self, overview: bool) -> Result<SpreadDesktop, String> {
-        let output = self.desktop_output().await?;
+        let output = self.focused_output().await?;
         let scale = output["scale"]
             .as_f64()
             .filter(|s| (0.5..=4.0).contains(s))
@@ -531,7 +531,14 @@ impl Compositor {
         edge: crate::settings::BarEdge,
         anchor: Option<iced::Rectangle>,
     ) -> Result<SearchGeometry, String> {
-        Self::search_layout(&self.desktop_output().await?, metrics, edge, anchor)
+        let output = self.focused_output().await?;
+        let primary = self.desktop_output().await?;
+        Self::search_layout(
+            &output,
+            metrics,
+            edge,
+            anchor.filter(|_| output["name"] == primary["name"]),
+        )
     }
     pub async fn present_search(
         &self,

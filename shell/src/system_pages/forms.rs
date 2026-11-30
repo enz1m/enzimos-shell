@@ -190,7 +190,12 @@ impl SettingsApp {
                 }
             }
             Form::ProxySave => {
-                if network_writes && let Some(proxy) = forms.proxy.clone().filter(|proxy| proxy.valid()) {
+                if network_writes
+                    && let Some(proxy) = forms
+                        .proxy
+                        .clone()
+                        .filter(enzui_shell::network_proxy::Configuration::valid)
+                {
                     return self.system_message(Message::Request(Request::Proxy(proxy)));
                 }
             }

@@ -87,6 +87,8 @@ fn initial() -> State {
             ],
         },
         network: Network {
+            proxy: Some(crate::network_proxy::Configuration::default()),
+            hotspot: hotspot::Status { supported: true, ready: true, active: None },
             networking: Some(true),
             firewall: Some(Firewall {
                 running: true,
@@ -477,6 +479,13 @@ pub(super) fn reading(panel: Panel) -> Reading {
 
 pub(super) fn apply(request: &Request) {
     with(|s| {
+        match request {
+            Request::HotspotStart { ssid, .. } => {
+                s.network.hotspot.active = Some(hotspot::Active { ssid: ssid.clone(), uuid: "demo-hotspot".into() });
+            }
+            Request::HotspotStop(uuid) if uuid == "demo-hotspot" => s.network.hotspot.active = None,
+            _ => {}
+        }
         for reading in [
             Reading::Display(std::mem::take(&mut s.display)),
             Reading::Network(std::mem::take(&mut s.network)),

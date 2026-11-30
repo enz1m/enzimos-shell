@@ -227,8 +227,19 @@ pub fn launch_lua(
     }
     let pattern = format!("^{}$", class.replace('.', "[.]"));
 
+    let proxy = if crate::desktop_session::mode() == crate::desktop_session::Mode::Installed {
+        format!(
+            "'{}' proxy-run -- ",
+            std::env::var("ENZUI_SHELL_BIN_DIR")
+                .unwrap_or_else(|_| "/usr/lib/enzui/bin".into())
+                .trim_end_matches('/')
+                .replace('\'', "'\\''") + "/enzui-shell-command"
+        )
+    } else {
+        String::new()
+    };
     let command = format!(
-        "exec {}/usr/bin/gio launch '{}'",
+        "exec {}{proxy}/usr/bin/gio launch '{}'",
         crate::app_scope::shell_prefix(class),
         text.replace('\'', "'\\''")
     );

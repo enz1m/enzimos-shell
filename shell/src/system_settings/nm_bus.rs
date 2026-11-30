@@ -125,6 +125,9 @@ pub(super) async fn overview(system: &zbus::Connection) -> Option<Overview> {
         else {
             continue;
         };
+        if super::hotspot::is_hotspot(&values) {
+            continue;
+        }
         let field = |name: &str| {
             values
                 .get("connection")
@@ -155,7 +158,14 @@ pub(super) async fn overview(system: &zbus::Connection) -> Option<Overview> {
     })
 }
 
-async fn proxy<'a>(
+pub(super) const WIFI: &str = "802-11-wireless";
+pub(super) type Settings = HashMap<String, HashMap<String, OwnedValue>>;
+
+pub(super) fn string(settings: &Settings, section: &str, key: &str) -> Option<String> {
+    settings.get(section)?.get(key)?.downcast_ref::<&str>().ok().map(str::to_owned)
+}
+
+pub(super) async fn proxy<'a>(
     system: &zbus::Connection,
     path: &str,
     interface: &'static str,

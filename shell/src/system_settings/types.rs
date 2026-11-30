@@ -246,6 +246,8 @@ pub struct Vpn {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Network {
+    pub proxy: Option<crate::network_proxy::Configuration>,
+    pub hotspot: super::hotspot::Status,
     /// `None` when NetworkManager is not available.
     pub networking: Option<bool>,
     pub firewall: Option<Firewall>,

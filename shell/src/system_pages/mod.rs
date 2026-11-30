@@ -16,6 +16,7 @@ mod firmware;
 mod forms;
 mod input;
 mod network;
+mod network_sharing;
 pub(super) mod phone_link;
 mod power;
 mod remote;

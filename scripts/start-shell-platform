@@ -394,6 +394,18 @@ def bind_activation_environment(config, identity):
                        "GDK_BACKEND": "wayland,x11", "QT_QPA_PLATFORM": "wayland;xcb",
                        "_JAVA_AWT_WM_NONREPARENTING": "1"})
         values.pop("GIO_USE_VFS")
+        try:
+            proxy = subprocess.run(
+                [str(Path(config["shell_bin_dir"]) / "enzui-shell-command"), "proxy-environment"],
+                capture_output=True, check=True, timeout=5,
+            )
+            environment = json.loads(proxy.stdout)
+            if isinstance(environment, dict):
+                values.update(environment)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        publish_bytes(Path(config["xdg_runtime"]) / "enzui-proxy-portal.env",
+                      b"XDG_CURRENT_DESKTOP=enzUI:Hyprland:GNOME\nGIO_USE_PROXY_RESOLVER=gnome\n")
         values.update({key: os.environ[key] for key in (*INPUT_METHOD_ENVIRONMENT, "XDG_SESSION_ID") if os.environ.get(key)})
     systemd = ["--systemd"] if config.get("installed") else []
     command(["/usr/bin/dbus-update-activation-environment", *systemd, *(f"{key}={value}" for key, value in sorted(values.items()))])
@@ -1190,6 +1202,7 @@ def installed(args):
             subprocess.run(["systemctl", "--user", "stop", unit], capture_output=True)
             subprocess.run(["systemctl", "--user", "stop", *INPUT_METHOD_UNITS], capture_output=True)
             stop_session_target()
+            (xdg / "enzui-proxy-portal.env").unlink(missing_ok=True)
         ended = runtime / "ended.json"
         reason = json.loads(read_private(ended)).get("reason") if ended.exists() else None
         started = (runtime / "ready.json").exists()

@@ -184,8 +184,18 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Network,
+        label: "shell-hotspot",
+        route: "network/hotspot",
+    },
+    Section {
+        category: Category::Network,
         label: "shell-wired",
         route: "network/wired",
+    },
+    Section {
+        category: Category::Network,
+        label: "shell-network-proxy",
+        route: "network/proxy",
     },
     Section {
         category: Category::Network,

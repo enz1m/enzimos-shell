@@ -10,6 +10,10 @@ shift
 runtime=${ENZUI_HYPR_RUNROOT:-$XDG_RUNTIME_DIR/enzui-desktop}
 [[ -s "$runtime/instance" && "$(<"$runtime/instance")" == "$HYPRLAND_INSTANCE_SIGNATURE" ]] || { echo 'Wrong desktop instance' >&2; exit 2; }
 [[ -s "$runtime/wayland-display" && "$(<"$runtime/wayland-display")" == "$WAYLAND_DISPLAY" ]] || { echo 'Wrong desktop display' >&2; exit 2; }
+proxy_launch=()
+if [[ ${ENZUI_DESKTOP_SESSION:-} == installed && -x ${ENZUI_SHELL_BIN_DIR:-/usr/lib/enzui/bin}/enzui-shell-command ]]; then
+  proxy_launch=("${ENZUI_SHELL_BIN_DIR:-/usr/lib/enzui/bin}/enzui-shell-command" proxy-run --)
+fi
 if [[ $app == enzui-assistant ]]; then
   if [[ -f "$ROOT/installed.json" ]]; then
     bin=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["bin"]; assert p.startswith("/"); print(p)' "$ROOT/installed.json")
@@ -21,7 +25,7 @@ if [[ $app == enzui-assistant ]]; then
   state=${XDG_STATE_HOME:-${HOME:?}/.local/state}/enzui/apps
   install -d -m 700 "$state"
   unset DISPLAY ENZUI_TEST_FRAME
-  exec "$bin/$app" "$@" >> "$state/$app.log" 2>&1
+  exec "${proxy_launch[@]}" "$bin/$app" "$@" >> "$state/$app.log" 2>&1
 fi
 apps=$ROOT/.build/apps/bin
 if [[ -f "$ROOT/installed.json" ]]; then apps=$(python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["apps"]; assert a.startswith("/"); print(a)' "$ROOT/installed.json"); fi
@@ -50,4 +54,4 @@ if [[ -n $center_id && $shared_config == /* && -f "$shared_config/enzui/apps/$ce
   export ENZUI_CENTER_CREDENTIAL="$shared_config/enzui/apps/$center_id.credential.json"
 fi
 unset DISPLAY ENZUI_TEST_FRAME
-exec "$apps/$app" "$@" >> "$state/$app.log" 2>&1
+exec "${proxy_launch[@]}" "$apps/$app" "$@" >> "$state/$app.log" 2>&1

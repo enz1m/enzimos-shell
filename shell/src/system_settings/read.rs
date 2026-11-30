@@ -100,8 +100,20 @@ impl SystemSettings {
                 Vec::new()
             }
         };
-        let (overview, trust, connectivity) =
-            tokio::join!(self.network_overview(), trust, self.connectivity());
+        let hotspot_read = async {
+            if run.uses_bus() && let Some(bus) = crate::bus::system().await {
+                hotspot::read(&bus).await
+            } else {
+                hotspot::Status::default()
+            }
+        };
+        let (overview, trust, connectivity, proxy, hotspot) = tokio::join!(
+            self.network_overview(),
+            trust,
+            self.connectivity(),
+            crate::network_proxy::read(run),
+            hotspot_read,
+        );
         let Some(nm_bus::Overview {
             networking,
             wifi_radio,
@@ -109,7 +121,7 @@ impl SystemSettings {
             connections: mut saved,
         }) = overview
         else {
-            return Network::default();
+            return Network { proxy, hotspot, ..Network::default() };
         };
         let detailed: Vec<_> = interfaces
             .iter()
@@ -236,6 +248,8 @@ impl SystemSettings {
             }
         };
         Network {
+            proxy,
+            hotspot,
             networking: Some(networking),
             firewall,
             wifi_radio,

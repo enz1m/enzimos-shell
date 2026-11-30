@@ -109,6 +109,28 @@ async fn read(proxy: &zbus::Proxy<'_>) -> State {
         .unwrap_or(State::Unknown)
 }
 
+pub(crate) async fn local_account(connection: &Connection, require_active: bool) -> Option<String> {
+    let active_account = async {
+        let uid = rustix::process::geteuid().as_raw();
+        let session = session(connection, hint().as_deref(), uid).await?;
+        if require_active && read(&session).await != State::Active {
+            return None;
+        }
+        let (_, path) = session
+            .get_property::<(u32, OwnedObjectPath)>("User")
+            .await
+            .ok()?;
+        let user = zbus::Proxy::new(connection, SERVICE, path, "org.freedesktop.login1.User")
+            .await
+            .ok()?;
+        let name = user.get_property::<String>("Name").await.ok()?;
+        (!name.is_empty() && !name.contains(':')).then_some(name)
+    };
+    tokio::time::timeout(Duration::from_secs(3), active_account)
+        .await
+        .ok()?
+}
+
 async fn follow(
     connection: &Connection,
     hint: Option<&str>,
@@ -232,4 +254,107 @@ pub fn stream() -> impl iced::futures::Stream<Item = State> {
             tokio::time::sleep(Duration::from_secs(5)).await;
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+    };
+
+    const ROOT: &str = "/org/freedesktop/login1";
+    const SESSION: &str = "/org/freedesktop/login1/session/test";
+    const USER: &str = "/org/freedesktop/login1/user/test";
+
+    struct Manager;
+    #[zbus::interface(name = "org.freedesktop.login1.Manager")]
+    impl Manager {
+        fn get_session(&self, _id: &str) -> OwnedObjectPath {
+            OwnedObjectPath::try_from(SESSION).unwrap()
+        }
+
+        #[zbus(name = "GetSessionByPID")]
+        fn get_session_by_pid(&self, _pid: u32) -> OwnedObjectPath {
+            OwnedObjectPath::try_from(SESSION).unwrap()
+        }
+    }
+
+    struct Session(Arc<AtomicU8>);
+    #[zbus::interface(name = "org.freedesktop.login1.Session")]
+    impl Session {
+        #[zbus(property)]
+        fn user(&self) -> (u32, OwnedObjectPath) {
+            let uid = rustix::process::geteuid().as_raw();
+            (
+                if self.0.load(Ordering::Relaxed) == 3 {
+                    uid ^ 1
+                } else {
+                    uid
+                },
+                OwnedObjectPath::try_from(USER).unwrap(),
+            )
+        }
+
+        #[zbus(property)]
+        fn seat(&self) -> (String, OwnedObjectPath) {
+            ("seat0".into(), OwnedObjectPath::try_from("/seat").unwrap())
+        }
+
+        #[zbus(property, name = "Type")]
+        fn kind(&self) -> &str {
+            "wayland"
+        }
+
+        #[zbus(property)]
+        fn remote(&self) -> bool {
+            false
+        }
+
+        #[zbus(property)]
+        fn active(&self) -> bool {
+            self.0.load(Ordering::Relaxed) != 1
+        }
+
+        #[zbus(property)]
+        fn locked_hint(&self) -> bool {
+            self.0.load(Ordering::Relaxed) == 2
+        }
+    }
+
+    struct User;
+    #[zbus::interface(name = "org.freedesktop.login1.User")]
+    impl User {
+        #[zbus(property)]
+        fn name(&self) -> &str {
+            "current-user"
+        }
+    }
+
+    #[tokio::test]
+    async fn network_changes_require_the_accounts_active_unlocked_session() {
+        let bus = crate::test_bus::Bus::start();
+        let server = bus.serve(SERVICE, ROOT, Manager).await;
+        let state = Arc::new(AtomicU8::new(0));
+        server
+            .object_server()
+            .at(SESSION, Session(Arc::clone(&state)))
+            .await
+            .unwrap();
+        server.object_server().at(USER, User).await.unwrap();
+        let client = bus.client().await;
+        assert_eq!(
+            local_account(&client, true).await.as_deref(),
+            Some("current-user")
+        );
+        for state_code in [1, 2, 3] {
+            state.store(state_code, Ordering::Relaxed);
+            assert_eq!(
+                local_account(&client, true).await,
+                None,
+                "state {state_code}"
+            );
+        }
+    }
 }

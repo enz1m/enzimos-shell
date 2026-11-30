@@ -204,3 +204,22 @@ and [compositor admission](privileged-clients.md).
   failure once, a week without a backup at most weekly, a too-small space
   limit once; success is silent. What was said is kept in
   `~/.local/state/enzui/backup-notices.json`.
+
+
+## Network proxy and hotspot
+
+Network Proxy writes the desktop account's GSettings proxy configuration.
+Manual mode sets a shared HTTP and HTTPS endpoint and a bypass list. Automatic
+mode uses the configured HTTP(S) PAC URL. The installed desktop publishes manual
+environment variables to applications launched by the desktop or activated on
+its user bus. GIO clients can use the desktop ProxyResolver portal in every mode,
+including compatible Flatpak applications with network access. Applications
+that read environment variables at startup need a restart to pick up a change.
+System services and the update verifier retain their own network policy.
+
+Wi-Fi Hotspot uses a NetworkManager adapter with WPA2 access-point support and
+prefers an idle adapter. It requires an active, unlocked local desktop. The
+profile is private to that account, has autoconnect disabled, and is discarded
+when the hotspot stops. Moving the Wi-Fi adapter into access-point mode can
+interrupt its current Wi-Fi connection. NetworkManager supplies IPv4 address
+sharing and requires its DHCP/DNS sharing backend on the installed system.

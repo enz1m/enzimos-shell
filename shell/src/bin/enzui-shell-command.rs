@@ -3,6 +3,22 @@ use enzui_shell::i18n::{self, tr};
 use enzui_shell::shortcuts::{Receiver, open_notifications, open_search};
 
 fn main() {
+    let mut raw = std::env::args_os().skip(1);
+    match raw.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+        Some("proxy-environment") if raw.len() == 0 => {
+            proxy_environment(None);
+            return;
+        }
+        Some("proxy-run") if raw.next().as_deref() == Some(std::ffi::OsStr::new("--")) => {
+            if let Some(program) = raw.next() {
+                let mut command = std::process::Command::new(program);
+                command.args(raw);
+                proxy_environment(Some(command));
+            }
+            std::process::exit(2);
+        }
+        _ => {}
+    }
     i18n::initialize();
     let arguments: Vec<_> = std::env::args().skip(1).collect();
     let result = if arguments
@@ -23,6 +39,23 @@ fn main() {
     };
     if let Err(error) = result {
         eprintln!("Shell shortcut: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn proxy_environment(command: Option<std::process::Command>) {
+    let values = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map(|runtime| runtime.block_on(enzui_shell::network_proxy::session_environment()))
+        .unwrap_or_default();
+    if let Some(mut command) = command {
+        use std::os::unix::process::CommandExt;
+        let error = command.envs(values).exec();
+        eprintln!("{error}");
+        std::process::exit(126);
+    }
+    if serde_json::to_writer(std::io::stdout().lock(), &values).is_err() {
         std::process::exit(1);
     }
 }

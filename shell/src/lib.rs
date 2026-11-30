@@ -81,6 +81,7 @@ pub mod media;
 pub mod motion;
 pub mod natural_height;
 pub mod network_connectivity;
+pub mod network_proxy;
 pub mod network_secrets;
 pub mod night_light;
 pub mod notifications;

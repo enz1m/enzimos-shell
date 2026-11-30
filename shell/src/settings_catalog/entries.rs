@@ -1138,6 +1138,20 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Network,
+        "network/hotspot",
+        "shell-hotspot",
+        "shell-wi-fi",
+        "shell-hotspot-share"
+    ),
+    entry!(
+        Network,
+        "network/proxy",
+        "shell-network-proxy",
+        "shell-network-proxy",
+        "shell-network-proxy-keywords"
+    ),
+    entry!(
+        Network,
         "network/wired",
         "shell-wired-connection",
         "shell-wired",

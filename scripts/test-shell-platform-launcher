@@ -469,6 +469,7 @@ class PlatformTests(unittest.TestCase):
             self.assertFalse(any(arg.startswith("ENZUI_DESKTOP_SESSION=") for arg in args), "a preview never relabels the user manager")
             self.assertEqual(os.environ["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/owned-bus")
             self.assertEqual(os.environ["WAYLAND_DISPLAY"], "wayland-19")
+            self.assertFalse((self.root / "enzui-proxy-portal.env").exists())
         saved = json.loads(platform.read_private(runtime / "activation-environment.json"))
         self.assertEqual(saved["pid"], 42)
         self.assertFalse(saved["systemd_environment_updated"])
@@ -485,12 +486,17 @@ class PlatformTests(unittest.TestCase):
                   "shell_bin_dir": "/usr/lib/enzui/bin"}
         identity = {"pid": 42, "start": 10, "display": "wayland-1", "instance": "owned-instance"}
         with mock.patch.dict(os.environ, {"DBUS_SESSION_BUS_ADDRESS": "unix:path=/owned-bus"}, clear=True), mock.patch.object(platform, "private_bus", return_value=peer), \
-                mock.patch.object(platform, "compositor", return_value=identity), mock.patch.object(platform, "command") as command:
+                mock.patch.object(platform, "compositor", return_value=identity), mock.patch.object(platform, "command") as command, \
+                mock.patch.object(platform.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b'{"http_proxy":"http://proxy.example:3128"}')) as proxy:
             command.side_effect = [":19\n", ""]
             platform.bind_activation_environment(config, identity)
             args = command.call_args_list[1].args[0]
             self.assertEqual(os.environ["DISPLAY"], ":19")
             self.assertIn("--systemd", args)
+            proxy.assert_called_once()
+            self.assertIn("http_proxy=http://proxy.example:3128", args)
+            self.assertIn("XDG_CURRENT_DESKTOP=enzUI:Hyprland", args)
+            self.assertIn(b"XDG_CURRENT_DESKTOP=enzUI:Hyprland:GNOME\n", platform.read_private(self.root / "enzui-proxy-portal.env"))
             for expected in ("ENZUI_PLUGIN_ISOLATION=delegated", "ENZUI_DESKTOP_SESSION=installed", "ENZUI_HYPR_CONTROL_BIN=/usr/lib/enzui/compositor/hyprland-current-build/hyprctl/hyprctl",
                              f"ENZUI_HYPR_RUNROOT={runtime}", "ENZUI_SHELL_SETTINGS=/home/ann/.config/enzui-shell/settings.json",
                              "ENZUI_SHELL_BIN_DIR=/usr/lib/enzui/bin", "WAYLAND_DISPLAY=wayland-1", "DISPLAY=:19",

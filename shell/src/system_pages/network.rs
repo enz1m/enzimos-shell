@@ -1280,7 +1280,9 @@ impl SettingsApp {
         let body = body
             .push(self.internet_card(network.as_ref()))
             .push(self.wifi_card(network.as_ref()))
+            .push(self.hotspot_card(network.as_ref()))
             .push(self.wired_card(network.as_ref()))
+            .push(self.proxy_card(network.as_ref()))
             .push(self.vpn_card(network.as_ref()));
         if self.offers(enzui_shell::platform::Feature::FirewallSwitch) {
             body.push(self.firewall_card(network.as_ref()))

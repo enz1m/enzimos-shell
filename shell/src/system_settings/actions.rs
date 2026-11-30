@@ -18,6 +18,9 @@ impl SystemSettings {
         }
         let run = &self.controls;
         match request {
+            Request::Proxy(config) => crate::network_proxy::apply(run, config).await,
+            Request::HotspotStart { ssid, password } => hotspot::start(ssid, password).await,
+            Request::HotspotStop(uuid) => hotspot::stop(uuid).await,
             Request::AgentRevokeIdentity(_)
             | Request::AgentRevokePermission { .. }
             | Request::AgentClearActivity => {

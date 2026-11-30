@@ -7,6 +7,8 @@ pub(super) struct Forms {
     pub details: Option<String>,
     pub dns: Option<(String, String)>,
     pub ipv4: Option<Ipv4Edit>,
+    pub proxy: Option<enzui_shell::network_proxy::Configuration>,
+    pub hotspot: Option<HotspotEdit>,
     pub vpn_path: Option<String>,
     /// The VPN (by UUID) whose options are shown.
     pub vpn_open: Option<String>,
@@ -30,6 +32,11 @@ pub(super) struct Forms {
     // Questions from the pairing agent, oldest first.
     pub pair_prompts: Vec<enzui_shell::system_settings::pairing::Prompt>,
     pub pin: String,
+}
+
+pub(super) struct HotspotEdit {
+    pub ssid: String,
+    pub password: Secret,
 }
 
 #[derive(Default)]
@@ -107,6 +114,17 @@ pub(crate) enum Form {
     Ipv4Address(String),
     Ipv4Gateway(String),
     Ipv4Save,
+    ProxyEdit(bool),
+    ProxyMode(enzui_shell::network_proxy::Mode),
+    ProxyHost(String),
+    ProxyPort(String),
+    ProxyBypass(String),
+    ProxyPac(String),
+    ProxySave,
+    HotspotEdit(bool),
+    HotspotName(String),
+    HotspotPassword(Secret),
+    HotspotStart,
     VpnPath(Option<String>),
     VpnSubmit,
     VpnOpen(Option<String>),
@@ -139,8 +157,74 @@ impl SettingsApp {
             Some(Reading::Network(n)) => Some(n.clone()),
             _ => None,
         };
+        let network_writes = self.system_writes();
         let forms = &mut self.system.forms;
         match form {
+            Form::ProxyEdit(open) => {
+                forms.proxy = if open { network.and_then(|network| network.proxy) } else { None };
+            }
+            Form::ProxyMode(mode) => {
+                self.menu = None;
+                if let Some(proxy) = &mut forms.proxy {
+                    proxy.mode = mode;
+                }
+            }
+            Form::ProxyHost(host) => {
+                if let Some(proxy) = &mut forms.proxy {
+                    proxy.host = host.chars().take(253).collect();
+                }
+            }
+            Form::ProxyPort(port) => {
+                if let Some(proxy) = &mut forms.proxy {
+                    proxy.port = port.chars().take(5).collect();
+                }
+            }
+            Form::ProxyBypass(bypass) => {
+                if let Some(proxy) = &mut forms.proxy {
+                    proxy.bypass = bypass.chars().take(2048).collect();
+                }
+            }
+            Form::ProxyPac(url) => {
+                if let Some(proxy) = &mut forms.proxy {
+                    proxy.pac = url.chars().take(2048).collect();
+                }
+            }
+            Form::ProxySave => {
+                if network_writes && let Some(proxy) = forms.proxy.clone().filter(|proxy| proxy.valid()) {
+                    return self.system_message(Message::Request(Request::Proxy(proxy)));
+                }
+            }
+            Form::HotspotEdit(open) => {
+                forms.hotspot = open.then(|| HotspotEdit {
+                    ssid: "enzimOS".into(),
+                    password: Secret(String::new()),
+                });
+                if open {
+                    return iced::widget::operation::focus("network-hotspot-name");
+                }
+            }
+            Form::HotspotName(ssid) => {
+                if let Some(hotspot) = &mut forms.hotspot {
+                    hotspot.ssid = ssid.chars().take(32).collect();
+                }
+            }
+            Form::HotspotPassword(password) => {
+                if let Some(hotspot) = &mut forms.hotspot {
+                    hotspot.password = Secret(password.0.chars().take(63).collect());
+                }
+            }
+            Form::HotspotStart => {
+                if network_writes
+                    && let Some(hotspot) = &forms.hotspot
+                    && enzui_shell::system_settings::hotspot::valid_credentials(&hotspot.ssid, &hotspot.password.0)
+                {
+                    let request = Request::HotspotStart {
+                        ssid: hotspot.ssid.clone(),
+                        password: hotspot.password.clone(),
+                    };
+                    return self.system_message(Message::Request(request));
+                }
+            }
             Form::Join(target) => {
                 forms.join = target.map(|(ssid, hidden)| {
                     let enterprise = network.as_ref().is_some_and(|n| {
@@ -559,6 +643,20 @@ impl SettingsApp {
         let trust = self.offers(enzui_shell::platform::Feature::NetworkTrust);
         let forms = &mut self.system.forms;
         match (request, result) {
+            (Request::Proxy(_), Ok(())) => {
+                forms.proxy = None;
+                false
+            }
+            (Request::HotspotStart { .. }, Ok(())) => {
+                forms.hotspot = None;
+                false
+            }
+            (Request::HotspotStart { .. }, Err(_)) => {
+                if let Some(hotspot) = &mut forms.hotspot {
+                    hotspot.password.0.clear();
+                }
+                false
+            }
             (Request::WifiJoin { ssid, .. }, Ok(())) => {
                 forms.join = None;
                 // D-072: trust is asked after the first successful join,

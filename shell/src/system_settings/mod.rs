@@ -11,6 +11,7 @@ mod demo;
 pub mod display;
 pub mod enzimos;
 pub mod files_shares;
+pub mod hotspot;
 mod nm_bus;
 pub mod pairing;
 mod parse;
@@ -73,6 +74,9 @@ pub enum Request {
     MicrophoneCleanup(bool),
     AudioDevice(crate::audio_devices::Device),
     WifiRadio(bool),
+    Proxy(crate::network_proxy::Configuration),
+    HotspotStart { ssid: String, password: Secret },
+    HotspotStop(String),
     Vpn(String, bool),
     VpnRemove(String),
     VpnRouteAll {
@@ -187,6 +191,7 @@ impl Request {
         matches!(
             self,
             Self::WifiJoin { .. }
+                | Self::HotspotStart { .. }
                 | Self::BluetoothSearch
                 | Self::BluetoothPair(_)
                 | Self::PrinterAdd(_)
@@ -251,6 +256,7 @@ impl Request {
                 | Self::InputMute(_)
                 | Self::MicrophoneCleanup(_)
                 | Self::WifiRadio(_)
+                | Self::Proxy(_)
                 | Self::Airplane(_)
                 | Self::Firewall(_)
                 | Self::Bluetooth(_)
@@ -276,6 +282,7 @@ impl Reading {
     /// Shows a request's expected outcome until the next reading confirms it.
     pub fn apply(&mut self, request: &Request) {
         match (self, request) {
+            (Self::Network(network), Request::Proxy(config)) => network.proxy = Some(config.clone()),
             (Self::Agents(a), Request::AgentRevokeIdentity(id)) => {
                 for identity in a.identities.iter_mut().filter(|i| i.id == *id) {
                     identity.revoked = true;

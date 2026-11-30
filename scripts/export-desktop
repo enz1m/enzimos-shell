@@ -57,6 +57,7 @@ DESKTOP_SCRIPTS = ["start-shell-platform", "run-wallpaper", "launch-desktop-app"
 RUNTIME_TOOLS = ["python3", "bwrap", "dbus-update-activation-environment", "systemd-run", "systemctl", "loginctl", "gio",
                  "greetd", "xkbcomp"]
 OPTIONAL_TOOLS = {"grim": "screenshots", "wpctl": "volume and audio devices", "nmcli": "network settings",
+                  "gsettings": "network proxy schema", "dconf": "network proxy preferences",
                   "bluetoothctl": "Bluetooth", "brightnessctl": "brightness", "wf-recorder": "screen recording",
                   "wl-copy": "copying screenshots"}
 
@@ -414,6 +415,9 @@ def main():
     remote = at(prefix / "share/dbus-1/services/org.freedesktop.impl.portal.desktop.enzuiremote.service")
     remote.write_text("[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.enzuiremote\n"
                       f"Exec=/usr/bin/env XDPH_BUS_NAME=org.freedesktop.impl.portal.desktop.enzuiremote {prefix}/lib/enzui/bin/xdg-desktop-portal-enzui-remote\n")
+    proxy = at(prefix / "lib/systemd/user/xdg-desktop-portal.service.d/75-enzui-proxy.conf")
+    copy(ROOT / "config/portal/75-enzui-proxy.conf", proxy, 0o644)
+    track(proxy, "portal")
     for path in (at(prefix / "share/xdg-desktop-portal/portals/enzui.portal"), at(prefix / "share/xdg-desktop-portal/enzui-portals.conf"), service,
                  at(prefix / "share/xdg-desktop-portal/portals/enzui-remote.portal"), remote):
         track(path, "portal")

@@ -63,3 +63,4 @@ welcome-shortcuts-title = Scorciatoie da tastiera
 welcome-shortcuts-subtitle = Inizia con queste scorciatoie di uso quotidiano.
 welcome-shortcuts-overlay = Premi { $shortcut } in qualsiasi momento per vedere tutte le scorciatoie da tastiera.
 welcome-shortcuts-settings = Vedi tutte le associazioni in Impostazioni › Scorciatoie da tastiera.
+welcome-show-dock = Mostra il Dock

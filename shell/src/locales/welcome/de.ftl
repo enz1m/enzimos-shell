@@ -63,3 +63,4 @@ welcome-shortcuts-title = Tastenkürzel
 welcome-shortcuts-subtitle = Beginnen Sie mit diesen alltäglichen Tastenkürzeln.
 welcome-shortcuts-overlay = Drücken Sie jederzeit { $shortcut }, um alle Tastenkürzel zu sehen.
 welcome-shortcuts-settings = Alle Belegungen finden Sie unter Einstellungen › Tastenkürzel.
+welcome-show-dock = Dock anzeigen

@@ -141,6 +141,12 @@ pub fn helper() -> Option<std::path::PathBuf> {
     };
     helper.is_file().then_some(helper)
 }
+
+/// Whether the session offers delegated isolation and the worker is installed.
+pub fn runtime_available() -> bool {
+    std::env::var("ENZUI_PLUGIN_ISOLATION").as_deref() == Ok("delegated") && helper().is_some()
+}
+
 impl Worker {
     pub async fn spawn(
         pool: &BudgetPool,

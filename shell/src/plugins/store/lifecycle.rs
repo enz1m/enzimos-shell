@@ -14,7 +14,7 @@ use std::{
 };
 
 impl Store {
-    /// Seeds the collecting clipboard for new stores and the application dock.
+    /// Seeds the collecting clipboard and optional application dock for new stores.
     /// Independent markers preserve removal and existing configuration.
     pub fn initialize_defaults(&self) -> Result<bool, String> {
         self.locked(|| {
@@ -267,6 +267,15 @@ impl Store {
                 return Err(tr("shell-plugin-setting-is-outside-its-schema").into());
             }
             record.config[key] = value;
+            if id == super::super::applications::DOCK_PLUGIN
+                && key == "icon_size"
+                && record
+                    .config
+                    .get(crate::dock::FOLLOW_DESKTOP_ICON_SIZE)
+                    .is_some()
+            {
+                record.config[crate::dock::FOLLOW_DESKTOP_ICON_SIZE] = false.into();
+            }
             record.config_revision = serial;
             Ok(record.clone())
         })

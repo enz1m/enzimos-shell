@@ -1,4 +1,5 @@
 use crate::search::{AppTarget, Item, Target, WindowTarget};
+use crate::shell_style::ShellStyle;
 use enzui_shell::i18n::tr;
 use iced::{Rectangle, Size};
 use serde::{Deserialize, Serialize};
@@ -19,7 +20,9 @@ macro_rules! choice {
 }
 choice!(Position, Bottom, [Bar => ("bar",tr("shell-in-the-bar")), Top => ("top",tr("shell-top")), Bottom => ("bottom",tr("shell-bottom")), Left => ("left",tr("shell-left")), Right => ("right",tr("shell-right"))]);
 choice!(Style, Desktop, [Desktop => ("desktop",tr("shell-dock-match-desktop")), Island => ("island",tr("shell-island")), Panel => ("panel",tr("shell-edge-panel")), Minimal => ("minimal",tr("shell-icons-only"))]);
-choice!(Visibility, Never, [Never => ("never",tr("shell-always-visible")), Always => ("always",tr("shell-autohide")), Overlap => ("overlap",tr("shell-hide-when-windows-overlap")), Fullscreen => ("fullscreen",tr("shell-hide-for-fullscreen-apps"))]);
+choice!(Visibility, Never, [Desktop => ("desktop",tr("shell-dock-match-desktop")), Never => ("never",tr("shell-always-visible")), Always => ("always",tr("shell-autohide")), Overlap => ("overlap",tr("shell-hide-when-windows-overlap")), Fullscreen => ("fullscreen",tr("shell-hide-for-fullscreen-apps"))]);
+
+pub const FOLLOW_DESKTOP_ICON_SIZE: &str = "follow_desktop_icon_size";
 
 choice!(Material, Panels, [Panels => ("panels",tr("shell-dock-follow-panels")), Glass => ("glass",tr("shell-glass")), Frosted => ("frosted",tr("shell-dock-frosted")), Solid => ("solid",tr("shell-dock-solid"))]);
 choice!(Indicator, Dashes, [Dots => ("dots",tr("shell-dock-dots")), Dashes => ("dashes",tr("shell-dock-dashes")), Glow => ("glow",tr("shell-dock-glow")), Count => ("count",tr("shell-dock-count")), None => ("none",tr("shell-none"))]);
@@ -34,6 +37,7 @@ pub struct Preferences {
     pub material: Material,
     pub indicator: Indicator,
     pub icon_size: u16,
+    pub follow_desktop_icon_size: bool,
     pub spacing: u16,
     pub radius: u16,
     pub highlight_radius: u16,
@@ -57,6 +61,7 @@ impl Default for Preferences {
             material: Material::default(),
             indicator: Indicator::default(),
             icon_size: 24,
+            follow_desktop_icon_size: false,
             spacing: 4,
             radius: 12,
             highlight_radius: 6,
@@ -121,7 +126,7 @@ impl Position {
 
     /// Whether the Settings control applies to this dock position.
     pub fn shows_setting(self, key: &str) -> bool {
-        key != "visible"
+        !matches!(key, "visible" | FOLLOW_DESKTOP_ICON_SIZE)
             && (self != Self::Bar
                 || !matches!(
                     key,
@@ -138,6 +143,13 @@ impl Position {
 }
 
 impl Preferences {
+    pub fn desktop_icon_size(style: ShellStyle) -> u16 {
+        match style {
+            ShellStyle::Frame => 24,
+            ShellStyle::Islands => 28,
+        }
+    }
+
     pub fn shares_sidebar(&self, side: crate::settings::SidebarEdge) -> bool {
         use crate::settings::SidebarEdge;
         self.enabled
@@ -148,7 +160,7 @@ impl Preferences {
     }
 
     #[must_use]
-    pub fn effective(&self, bar: crate::settings::BarEdge) -> Self {
+    pub fn effective(&self, bar: crate::settings::BarEdge, shell_style: ShellStyle) -> Self {
         let mut effective = self.clone();
         effective.position = self.position.for_bar(bar);
         if effective.position == Position::Bar {
@@ -161,6 +173,16 @@ impl Preferences {
             effective.radius = defaults.radius;
             effective.highlight_radius = defaults.highlight_radius;
             effective.margin = defaults.margin;
+        } else {
+            if self.follow_desktop_icon_size {
+                effective.icon_size = Self::desktop_icon_size(shell_style);
+            }
+            if self.visibility == Visibility::Desktop {
+                effective.visibility = match shell_style {
+                    ShellStyle::Frame => Visibility::Fullscreen,
+                    ShellStyle::Islands => Visibility::Overlap,
+                };
+            }
         }
         effective
     }
@@ -211,7 +233,10 @@ impl Preferences {
             Change::Position(v) => next.position = *v,
             Change::Style(v) => next.style = *v,
             Change::Visibility(v) => next.visibility = *v,
-            Change::IconSize(v) => next.icon_size = *v,
+            Change::IconSize(v) => {
+                next.icon_size = *v;
+                next.follow_desktop_icon_size = false;
+            }
             Change::Spacing(v) => next.spacing = *v,
             Change::Radius(v) => next.radius = *v,
             Change::HighlightRadius(v) => next.highlight_radius = *v,
@@ -973,7 +998,7 @@ pub fn input_regions(
 
 pub fn obscured(p: &Preferences, geometry: &Geometry, windows: &[Window]) -> bool {
     match p.visibility {
-        Visibility::Never => false,
+        Visibility::Desktop | Visibility::Never => false,
         Visibility::Always => true,
         Visibility::Fullscreen => fullscreen(geometry, windows),
         Visibility::Overlap => windows.iter().any(|w| {
@@ -1372,18 +1397,29 @@ mod tests {
             position: Position::Top,
             ..Preferences::default()
         };
-        assert_eq!(preferences.effective(BarEdge::Top).position, Position::Bar);
+        assert_eq!(
+            preferences
+                .effective(BarEdge::Top, ShellStyle::Frame)
+                .position,
+            Position::Bar
+        );
         preferences.style = Style::Island;
         preferences.material = Material::Solid;
         preferences.icon_size = 64;
-        let in_bar = preferences.effective(BarEdge::Top);
+        let in_bar = preferences.effective(BarEdge::Top, ShellStyle::Frame);
         assert_eq!(in_bar.position, Position::Bar);
         assert_eq!(in_bar.style, Style::Desktop);
         assert_eq!(in_bar.material, Material::Panels);
         assert_eq!(in_bar.icon_size, Preferences::default().icon_size);
-        assert_eq!(preferences.effective(BarEdge::Bottom), preferences);
+        assert_eq!(
+            preferences.effective(BarEdge::Bottom, ShellStyle::Frame),
+            preferences
+        );
         preferences.position = Position::Bar;
-        assert_eq!(preferences.effective(BarEdge::Bottom), in_bar);
+        assert_eq!(
+            preferences.effective(BarEdge::Bottom, ShellStyle::Frame),
+            in_bar
+        );
     }
 
     #[test]

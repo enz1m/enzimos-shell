@@ -87,6 +87,10 @@ impl Store {
         parse(&self.document()?)
     }
 
+    pub(crate) fn legacy_dock(&self) -> Result<Option<serde_json::Value>, String> {
+        Ok(self.document()?.get("dock").cloned())
+    }
+
     pub(crate) fn import_fonts_if_absent(
         &self,
         fonts: &crate::font_settings::Fonts,

@@ -2,7 +2,7 @@
   "format": 1,
   "id": "app-dock",
   "name": "App dock",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Optional application dock with grouped windows, folder favorites and desktop shortcuts.",
   "permissions": [
     "shell.bar",
@@ -102,14 +102,16 @@
       "key": "visibility",
       "label": "Visibility",
       "kind": "choice",
-      "default": "never",
+      "default": "desktop",
       "choices": [
+        "desktop",
         "never",
         "always",
         "overlap",
         "fullscreen"
       ],
       "labels": {
+        "desktop": "Match desktop",
         "never": "Always visible",
         "always": "Autohide",
         "overlap": "Hide when windows overlap",
@@ -123,6 +125,12 @@
       "default": 24,
       "min": 12,
       "max": 64
+    },
+    {
+      "key": "follow_desktop_icon_size",
+      "label": "Use the desktop's default icon size",
+      "kind": "toggle",
+      "default": true
     },
     {
       "key": "spacing",

@@ -64,3 +64,4 @@ welcome-shortcuts-title = Keyboard shortcuts
 welcome-shortcuts-subtitle = Start with these everyday shortcuts.
 welcome-shortcuts-overlay = Press { $shortcut } any time to see all keyboard shortcuts.
 welcome-shortcuts-settings = See all bindings in Settings › Keyboard Shortcuts.
+welcome-show-dock = Show Dock

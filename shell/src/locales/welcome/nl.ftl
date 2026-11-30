@@ -63,3 +63,4 @@ welcome-shortcuts-title = Sneltoetsen
 welcome-shortcuts-subtitle = Begin met deze dagelijkse sneltoetsen.
 welcome-shortcuts-overlay = Druk op elk moment op { $shortcut } om alle sneltoetsen te zien.
 welcome-shortcuts-settings = Bekijk alle toewijzingen in Instellingen › Sneltoetsen.
+welcome-show-dock = Dock tonen

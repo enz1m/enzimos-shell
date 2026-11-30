@@ -63,3 +63,4 @@ welcome-shortcuts-title = Skróty klawiszowe
 welcome-shortcuts-subtitle = Zacznij od tych codziennych skrótów.
 welcome-shortcuts-overlay = Naciśnij { $shortcut } w dowolnej chwili, aby zobaczyć wszystkie skróty klawiszowe.
 welcome-shortcuts-settings = Zobacz wszystkie przypisania w Ustawienia › Skróty klawiszowe.
+welcome-show-dock = Pokaż dok

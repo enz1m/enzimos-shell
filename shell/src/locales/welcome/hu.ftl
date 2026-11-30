@@ -63,3 +63,4 @@ welcome-shortcuts-title = Billentyűparancsok
 welcome-shortcuts-subtitle = Kezdje ezekkel a mindennapi billentyűparancsokkal.
 welcome-shortcuts-overlay = Az összes billentyűparancs megtekintéséhez bármikor nyomja meg a(z) { $shortcut } billentyűparancsot.
 welcome-shortcuts-settings = Az összes hozzárendelést a Beállítások › Billentyűparancsok részben találja.
+welcome-show-dock = Dokk megjelenítése

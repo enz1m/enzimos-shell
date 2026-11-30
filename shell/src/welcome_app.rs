@@ -12,6 +12,10 @@ use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_core::wizard::Wizard;
 use enzui_shell::i18n::tr;
 use enzui_shell::local_ai::{self, Online, ProviderEdit, download};
+use enzui_shell::plugins::{
+    store::{Record as PluginRecord, Store as PluginStore},
+    worker::runtime_available,
+};
 use enzui_shell::settings::{BarEdge, Change, Metric, Settings, Store, TextStep};
 use enzui_shell::shell_style::ShellStyle;
 use enzui_shell::shortcut_map;
@@ -77,6 +81,9 @@ pub(crate) enum Message {
     DiskUnlock(disk_unlock::Message),
     Wizard(WizardEvent),
     Loaded(Result<Settings, String>),
+    DockRead(Result<Option<DockSetting>, String>),
+    ShowDock(bool),
+    DockSaved(Result<DockSetting, String>),
     ThemeRead(Choices),
     Change(Change),
     Saved(Result<Settings, String>),
@@ -120,6 +127,21 @@ struct PendingScale {
     deadline: Instant,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DockSetting {
+    digest: [u8; 32],
+    shown: bool,
+}
+
+impl From<PluginRecord> for DockSetting {
+    fn from(record: PluginRecord) -> Self {
+        Self {
+            digest: record.digest(),
+            shown: record.enabled() && record.config()["visible"] != false,
+        }
+    }
+}
+
 pub(crate) struct Welcome {
     themes: ThemeIntegration,
     wizard: Wizard,
@@ -129,6 +151,8 @@ pub(crate) struct Welcome {
     loaded: bool,
     writes: VecDeque<Change>,
     writing: bool,
+    dock: Option<DockSetting>,
+    dock_writing: bool,
     choices: Choices,
     displays: Option<Displays>,
     scale_menu_open: bool,
@@ -172,6 +196,8 @@ impl Welcome {
             loaded: false,
             writes: VecDeque::new(),
             writing: false,
+            dock: None,
+            dock_writing: false,
             choices: Choices::default(),
             displays: None,
             scale_menu_open: false,
@@ -197,6 +223,7 @@ impl Welcome {
             record_failed: false,
             disk_unlock: None,
         };
+        let dock = read_dock(store.clone());
         let load = Task::perform(
             blocking(
                 move || store.load(),
@@ -227,6 +254,7 @@ impl Welcome {
             Task::batch([
                 boot.map(|event| Message::Theme(Box::new(event))),
                 load,
+                dock,
                 theme,
                 disk_unlock,
                 read_displays(),
@@ -350,12 +378,23 @@ impl Welcome {
             .collect()
     }
 
+    fn finish_pending(&mut self) -> Task<Message> {
+        if self.writing || !self.writes.is_empty() || self.dock_writing {
+            return Task::none();
+        }
+        let Some(skip) = self.finish_after_write.take() else {
+            return Task::none();
+        };
+        self.finishing = false;
+        self.finish(skip)
+    }
+
     fn finish(&mut self, skip: bool) -> Task<Message> {
         if self.finishing || self.changing_scale || (!skip && self.ai && self.catalog_loading) {
             return Task::none();
         }
         self.finishing = true;
-        if self.writing {
+        if self.writing || self.dock_writing {
             self.finish_after_write = Some(skip);
             return Task::none();
         }
@@ -490,12 +529,52 @@ impl Welcome {
                 self.writing = false;
                 if self.writes.is_empty() {
                     self.settings = settings;
-                    if let Some(skip) = self.finish_after_write.take() {
-                        self.finishing = false;
-                        return self.finish(skip);
-                    }
+                    return self.finish_pending();
                 }
                 self.write_next()
+            }
+            Message::DockRead(Ok(dock)) => {
+                self.dock = dock;
+                Task::none()
+            }
+            Message::DockRead(Err(error)) => {
+                self.error = Some(error);
+                Task::none()
+            }
+            Message::ShowDock(shown) => {
+                let Some(dock) = self
+                    .dock
+                    .filter(|dock| dock.shown != shown && self.live() && !self.dock_writing)
+                else {
+                    return Task::none();
+                };
+                self.dock_writing = true;
+                let settings = self.store.clone();
+                Task::perform(
+                    blocking(
+                        move || {
+                            PluginStore::for_settings(settings)?
+                                .enable_dock(dock.digest, shown)
+                                .map(DockSetting::from)
+                        },
+                        Err(tr("welcome-could-not-save").to_owned()),
+                    ),
+                    Message::DockSaved,
+                )
+            }
+            Message::DockSaved(Ok(dock)) => {
+                self.dock = Some(dock);
+                self.dock_writing = false;
+                self.finish_pending()
+            }
+            Message::DockSaved(Err(error)) => {
+                self.dock = None;
+                self.dock_writing = false;
+                if self.finish_after_write.take().is_some() {
+                    self.finishing = false;
+                }
+                self.error = Some(tr!("welcome-save-failed", "reason" => error));
+                read_dock(self.store.clone())
             }
             Message::ThemeRead(choices) => {
                 self.choices = choices;
@@ -1053,8 +1132,23 @@ impl Welcome {
                 column(cards).spacing(12).into()
             }
         });
-        let mut body =
-            column![self.scale_setting(), self.section("welcome-layout", styles)].spacing(24);
+        let dock_shown = self.dock.is_some_and(|dock| dock.shown);
+        let dock = enz_preferences_row(tr("welcome-show-dock"))
+            .switch(dock_shown, Message::ShowDock)
+            .enabled(
+                self.live()
+                    && self.dock.is_some()
+                    && !self.dock_writing
+                    && (dock_shown || runtime_available()),
+            )
+            .id_prefix("welcome-dock")
+            .into_element();
+        let mut body = column![
+            self.scale_setting(),
+            self.section("welcome-layout", styles),
+            dock,
+        ]
+        .spacing(24);
         if current == ShellStyle::Islands {
             body = body.push(
                 enz_preferences_row(tr("welcome-connected-islands"))
@@ -1596,6 +1690,22 @@ fn read_displays() -> Task<Message> {
     )
 }
 
+fn read_dock(settings: Store) -> Task<Message> {
+    Task::perform(
+        blocking(
+            move || {
+                let store = PluginStore::for_settings(settings)?;
+                if runtime_available() {
+                    store.initialize_defaults()?;
+                }
+                store.bundled_dock().map(|dock| dock.map(DockSetting::from))
+            },
+            Err(tr("welcome-could-not-read-settings").to_owned()),
+        ),
+        Message::DockRead,
+    )
+}
+
 pub(crate) fn main() -> std::process::ExitCode {
     let launch = Launch::from_args(std::env::args().skip(1));
     let completed = welcome::record_path().is_some_and(|path| welcome::completed(&path));
@@ -1628,6 +1738,37 @@ pub(crate) fn main() -> std::process::ExitCode {
         Err(error) => {
             eprintln!("enzui-welcome: {error}");
             std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::futures::StreamExt;
+
+    #[tokio::test]
+    async fn welcome_dock_switch_persists_both_choices() {
+        let temp = tempfile::tempdir().unwrap();
+        let settings = Store::at(temp.path().join("settings.json")).unwrap();
+        let plugins = PluginStore::for_settings(settings.clone()).unwrap();
+        plugins.initialize_defaults().unwrap();
+        let (mut welcome, _) = Welcome::new(settings.clone());
+        let _ = welcome.update(Message::Loaded(settings.load()));
+
+        let mut read = iced_runtime::task::into_stream(read_dock(settings)).unwrap();
+        let Some(iced_runtime::Action::Output(message)) = read.next().await else {
+            panic!("Welcome did not read the Dock setting");
+        };
+        let _ = welcome.update(message);
+        for shown in [true, false] {
+            let task = welcome.update(Message::ShowDock(shown));
+            let mut saved = iced_runtime::task::into_stream(task).unwrap();
+            let Some(iced_runtime::Action::Output(message)) = saved.next().await else {
+                panic!("Welcome did not save the Dock setting");
+            };
+            let _ = welcome.update(message);
+            assert_eq!(plugins.bundled_dock().unwrap().unwrap().enabled(), shown);
         }
     }
 }

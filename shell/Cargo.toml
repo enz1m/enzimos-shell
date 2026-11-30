@@ -121,7 +121,6 @@ test = false
 [[bin]]
 name = "enzui-welcome"
 path = "src/bin/enzui-welcome.rs"
-test = false
 
 [dependencies]
 ab_glyph = "=0.2.32"

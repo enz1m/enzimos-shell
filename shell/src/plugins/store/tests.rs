@@ -191,23 +191,127 @@ fn store_behaviour() {
 }
 
 #[test]
-fn dock_starts_enabled_and_remains_off_after_the_user_disables_it() {
+fn dock_starts_off_and_uses_the_desktop_presets_until_customized() {
+    use crate::{
+        dock::{Position, Style, Visibility},
+        settings::BarEdge,
+        shell_style::ShellStyle,
+    };
+
     let temp = tempfile::tempdir().unwrap();
     let (store, _) = attached(temp.path());
     store.initialize_defaults().unwrap();
-    let dock = || {
-        store
-            .registry()
+    let dock = || store.bundled_dock().unwrap().unwrap();
+    let effective = |record: &Record, style| {
+        let package = store.package(record).unwrap();
+        super::super::applications::preferences(package.manifest(), record.config())
             .unwrap()
-            .entries
-            .into_iter()
-            .find(|record| record.id() == "app-dock")
-            .unwrap()
+            .effective(BarEdge::Top, style)
     };
-    assert!(dock().enabled());
-    store.enable_dock(dock().digest(), false).unwrap();
+    let seeded = dock();
+    assert!(!seeded.enabled());
+    store.enable_dock(seeded.digest(), true).unwrap();
+    let enabled = dock();
+    assert!(enabled.enabled());
+    for (style, size, visibility) in [
+        (ShellStyle::Frame, 24, Visibility::Fullscreen),
+        (ShellStyle::Islands, 28, Visibility::Overlap),
+    ] {
+        let preferences = effective(&enabled, style);
+        assert!(preferences.enabled);
+        assert_eq!(preferences.position, Position::Bottom);
+        assert_eq!(preferences.style, Style::Desktop);
+        assert_eq!(preferences.icon_size, size);
+        assert_eq!(preferences.visibility, visibility);
+    }
+
+    for (key, value) in [
+        ("icon_size", json!(24)),
+        ("position", json!("right")),
+        ("visibility", json!("never")),
+    ] {
+        store
+            .configure(enabled.id(), enabled.digest(), key, value)
+            .unwrap();
+    }
+    store.enable_dock(enabled.digest(), false).unwrap();
     store.initialize_defaults().unwrap();
     assert!(!dock().enabled());
+    store.enable_dock(enabled.digest(), true).unwrap();
+    let customized = effective(&dock(), ShellStyle::Islands);
+    assert_eq!(customized.icon_size, 24);
+    assert_eq!(customized.position, Position::Right);
+    assert_eq!(customized.visibility, Visibility::Never);
+}
+
+#[test]
+fn dock_upgrade_keeps_an_enabled_installation_and_its_previous_preferences() {
+    let temp = tempfile::tempdir().unwrap();
+    let (store, _) = attached(temp.path());
+    let mut manifest: Value =
+        serde_json::from_slice(super::super::applications::package().unwrap().bytes()).unwrap();
+    manifest["version"] = json!("1.2.0");
+    let fields = manifest["settings"].as_array_mut().unwrap();
+    fields.retain(|spec| spec["key"] != crate::dock::FOLLOW_DESKTOP_ICON_SIZE);
+    let visibility = fields
+        .iter_mut()
+        .find(|spec| spec["key"] == "visibility")
+        .unwrap();
+    visibility["choices"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|choice| choice != "desktop");
+    visibility["labels"]
+        .as_object_mut()
+        .unwrap()
+        .remove("desktop");
+    visibility["default"] = json!("never");
+    let previous = Package::parse(&serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let installed = store
+        .install(
+            &previous,
+            None,
+            previous.manifest().permissions.clone(),
+            true,
+        )
+        .unwrap();
+    let configured = store
+        .configure(
+            installed.id(),
+            installed.digest(),
+            "position",
+            json!("right"),
+        )
+        .unwrap();
+    store.initialize_defaults().unwrap();
+    let upgraded = store.bundled_dock().unwrap().unwrap();
+    assert!(upgraded.enabled());
+    assert_ne!(upgraded.digest(), configured.digest());
+    for (key, value) in configured.config().as_object().unwrap() {
+        assert_eq!(upgraded.config()[key], *value);
+    }
+    assert_eq!(
+        upgraded.config()[crate::dock::FOLLOW_DESKTOP_ICON_SIZE],
+        false
+    );
+}
+
+#[test]
+fn dock_seed_imports_an_explicit_legacy_selection() {
+    let temp = tempfile::tempdir().unwrap();
+    let (store, settings) = attached(temp.path());
+    fs::write(
+        settings.path(),
+        br#"{"dock":{"enabled":true,"position":"left","visibility":"always","icon_size":32}}"#,
+    )
+    .unwrap();
+    store.initialize_defaults().unwrap();
+    let dock = store.bundled_dock().unwrap().unwrap();
+    assert!(dock.enabled());
+    assert_eq!(dock.config()["position"], "left");
+    assert_eq!(dock.config()["visibility"], "always");
+    assert_eq!(dock.config()["icon_size"], 32);
+    assert_eq!(dock.config()[crate::dock::FOLLOW_DESKTOP_ICON_SIZE], false);
 }
 
 #[test]
@@ -215,14 +319,6 @@ fn search_opt_in_persists_the_pin_and_activation_together() {
     let temp = tempfile::tempdir().unwrap();
     let (store, _) = attached(temp.path());
     store.initialize_defaults().unwrap();
-    let dock = store
-        .registry()
-        .unwrap()
-        .entries
-        .into_iter()
-        .find(|record| record.id() == "app-dock")
-        .unwrap();
-    store.enable_dock(dock.digest(), false).unwrap();
     let record = store
         .registry()
         .unwrap()

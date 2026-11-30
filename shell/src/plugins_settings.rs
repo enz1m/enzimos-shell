@@ -1,9 +1,11 @@
 use super::{Message as AppMessage, SettingsApp};
+use enzui_shell::dock::{FOLLOW_DESKTOP_ICON_SIZE, Preferences};
 use enzui_shell::i18n::tr;
 use enzui_shell::plugins::{
     discovery::{self, Candidate},
     manifest::{Package, Permission, SettingKind},
     store::{Record, Registry, Store},
+    worker::runtime_available,
 };
 use enzui_shell::{
     search::{Item, catalogue},
@@ -296,7 +298,11 @@ impl State {
                     digest,
                     key: k,
                     value,
-                } if id == record.id() && *digest == record.digest() && k == key => value.clone(),
+                } if id == record.id() && *digest == record.digest() => match (k.as_str(), key) {
+                    (edited, field) if edited == field => value.clone(),
+                    ("icon_size", FOLLOW_DESKTOP_ICON_SIZE) => false.into(),
+                    _ => old,
+                },
                 _ => old,
             })
     }
@@ -375,10 +381,6 @@ fn read(store: &Store) -> Result<Data, String> {
         discovered: discovery::installed(),
         favorite_apps,
     })
-}
-fn runtime_available() -> bool {
-    std::env::var("ENZUI_PLUGIN_ISOLATION").as_deref() == Ok("delegated")
-        && enzui_shell::plugins::worker::helper().is_some()
 }
 impl SettingsApp {
     pub(super) fn read_plugins(&mut self) -> Task<AppMessage> {
@@ -1099,10 +1101,14 @@ impl SettingsApp {
             if dock && !position.shows_setting(&spec.key) {
                 continue;
             }
-            let current = if dock && spec.key == "position" {
-                json!(position.key())
-            } else {
-                self.plugins.config(record, &spec.key)
+            let current = match (dock, spec.key.as_str()) {
+                (true, "position") => json!(position.key()),
+                (true, "icon_size")
+                    if self.plugins.config(record, FOLLOW_DESKTOP_ICON_SIZE) == true =>
+                {
+                    json!(Preferences::desktop_icon_size(self.settings.shell_style))
+                }
+                _ => self.plugins.config(record, &spec.key),
             };
             let plugin = id.to_owned();
             let key = spec.key.clone();
@@ -1417,10 +1423,26 @@ mod tests {
         .unwrap();
         manifest["version"] = json!("1.1.0");
         manifest["program"] = json!(include_str!("../../examples/plugins/app-dock/main.py"));
-        manifest["settings"]
+        let fields = manifest["settings"].as_array_mut().unwrap();
+        fields.retain(|spec| {
+            !matches!(
+                spec["key"].as_str(),
+                Some("material" | "indicator" | FOLLOW_DESKTOP_ICON_SIZE)
+            )
+        });
+        let visibility = fields
+            .iter_mut()
+            .find(|spec| spec["key"] == "visibility")
+            .unwrap();
+        visibility["choices"]
             .as_array_mut()
             .unwrap()
-            .retain(|spec| !matches!(spec["key"].as_str(), Some("material" | "indicator")));
+            .retain(|choice| choice != "desktop");
+        visibility["labels"]
+            .as_object_mut()
+            .unwrap()
+            .remove("desktop");
+        visibility["default"] = json!("never");
         let previous = Package::parse(&serde_json::to_vec(&manifest).unwrap()).unwrap();
         store
             .install(
@@ -1472,7 +1494,7 @@ mod tests {
                 .manifest()
                 .settings
                 .iter()
-                .filter(|spec| spec.key != "visible")
+                .filter(|spec| enzui_shell::dock::Position::Left.shows_setting(&spec.key))
             {
                 let route = format!("dock/{}", spec.key);
                 assert!(dock.controls.iter().any(|entry| entry.route == route));

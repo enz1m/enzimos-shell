@@ -64,3 +64,4 @@ welcome-shortcuts-title = Atajos de teclado
 welcome-shortcuts-subtitle = Empieza con estos atajos de uso diario.
 welcome-shortcuts-overlay = Pulsa { $shortcut } en cualquier momento para ver todos los atajos de teclado.
 welcome-shortcuts-settings = Consulta todos los atajos en Ajustes › Atajos de teclado.
+welcome-show-dock = Mostrar el Dock

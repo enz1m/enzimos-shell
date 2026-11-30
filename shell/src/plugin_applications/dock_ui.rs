@@ -618,7 +618,7 @@ impl Shell {
         let desired = self
             .dock_owner()
             .map_or(&defaults, |claim| &claim.preferences)
-            .effective(self.bar);
+            .effective(self.bar, self.desired_settings.shell_style);
         let owner_changed = match (self.dock.synced_owner.as_ref(), self.dock_owner()) {
             (Some((owner, element)), Some(claim)) => {
                 owner != &claim.owner || element != &claim.element

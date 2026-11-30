@@ -63,3 +63,4 @@ welcome-shortcuts-title = Kortkommandon
 welcome-shortcuts-subtitle = Börja med de här vardagliga kortkommandona.
 welcome-shortcuts-overlay = Tryck { $shortcut } när som helst för att se alla kortkommandon.
 welcome-shortcuts-settings = Se alla tangentbindningar i Inställningar › Kortkommandon.
+welcome-show-dock = Visa dockan

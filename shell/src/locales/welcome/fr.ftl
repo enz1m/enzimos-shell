@@ -63,3 +63,4 @@ welcome-shortcuts-title = Raccourcis clavier
 welcome-shortcuts-subtitle = Commencez avec ces raccourcis du quotidien.
 welcome-shortcuts-overlay = Appuyez sur { $shortcut } à tout moment pour voir tous les raccourcis clavier.
 welcome-shortcuts-settings = Consultez tous les raccourcis dans Paramètres › Raccourcis clavier.
+welcome-show-dock = Afficher le Dock

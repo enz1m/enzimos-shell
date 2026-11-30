@@ -11,21 +11,31 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, fs};
 
 impl Record {
-    pub(crate) fn dock_can_enable_from_search(&self) -> bool {
-        if self.id != applications::DOCK_PLUGIN
-            || (self.enabled && self.config["visible"] != false)
-            || !self.grants.contains(&Permission::Applications)
-            || !self.grants.contains(&Permission::Bar)
-        {
-            return false;
-        }
+    fn is_bundled_dock(&self) -> bool {
         static DIGEST: std::sync::OnceLock<Option<[u8; 32]>> = std::sync::OnceLock::new();
-        *DIGEST.get_or_init(|| applications::package().ok().map(|package| package.digest()))
-            == Some(self.digest)
+        self.id == applications::DOCK_PLUGIN
+            && *DIGEST.get_or_init(|| applications::package().ok().map(|package| package.digest()))
+                == Some(self.digest)
+    }
+
+    pub(crate) fn dock_can_enable_from_search(&self) -> bool {
+        self.is_bundled_dock()
+            && !(self.enabled && self.config["visible"] != false)
+            && self.grants.contains(&Permission::Applications)
+            && self.grants.contains(&Permission::Bar)
     }
 }
 
 impl Store {
+    /// Returns the installed Dock when it matches the bundled package.
+    pub fn bundled_dock(&self) -> Result<Option<Record>, String> {
+        Ok(self
+            .registry()?
+            .entries
+            .into_iter()
+            .find(Record::is_bundled_dock))
+    }
+
     pub fn enable_dock_and_pin(&self, offer: &Record, id: String) -> Result<Record, String> {
         self.transaction(|state| {
             let active = state.entries.iter().filter(|record| record.enabled).count();
@@ -83,17 +93,24 @@ impl Store {
             }
             let package = applications::package()?;
             let mut config = package.manifest().defaults();
-            if let Some(settings) = self.settings.as_ref().and_then(|s| s.load().ok()) {
-                let value = serde_json::to_value(settings.dock)
-                    .map_err(|_| tr("shell-invalid-old-dock-configuration"))?;
-                for (key, value) in value
-                    .as_object()
-                    .ok_or_else(|| tr("shell-invalid-serialized-application-preferences"))?
-                {
-                    if key != "enabled" {
-                        config[key] = value.clone();
+            let mut enabled = false;
+            if let Some(legacy) = self
+                .settings
+                .as_ref()
+                .and_then(|settings| settings.legacy_dock().ok().flatten())
+                && let Ok(preferences) = crate::dock::Preferences::from_json(Some(&legacy))
+            {
+                for spec in &package.manifest().settings {
+                    if let Some(value) = legacy.get(&spec.key).filter(|v| spec.accepts(v)) {
+                        config[&spec.key] = value.clone();
                     }
                 }
+                if legacy.get("icon_size").is_some() {
+                    config[crate::dock::FOLLOW_DESKTOP_ICON_SIZE] = false.into();
+                }
+                enabled = preferences.enabled
+                    && registry.entries.iter().filter(|r| r.enabled).count()
+                        < super::super::budget::MAX_WORKERS;
             }
             package.manifest().validate_config(&config)?;
             registry.serial = registry
@@ -103,8 +120,7 @@ impl Store {
             let record = Record {
                 id: applications::DOCK_PLUGIN.into(),
                 digest: package.digest(),
-                enabled: registry.entries.iter().filter(|r| r.enabled).count()
-                    < super::super::budget::MAX_WORKERS,
+                enabled,
                 activation: registry.serial,
                 config_revision: registry.serial,
                 grants: BTreeSet::from([Permission::Bar, Permission::Applications]),
@@ -134,13 +150,15 @@ impl Store {
 
         const BUNDLED_V1_1: &str =
             "eea15915617416f8a4f72e7895fe1cdffcf2d7b718cf93412a6630b912b96a09";
+        const BUNDLED_V1_2: &str =
+            "8175fc78dea540023ed37f4551f71833e4f772fdd0c6da15b969d767e0613b8e";
 
         let mut registry = self.registry()?;
         let Some(record) = registry.entries.iter_mut().find(|record| {
             record.id == applications::DOCK_PLUGIN
                 && matches!(
                     fingerprint(record.digest).as_str(),
-                    BUNDLED_V1 | BUNDLED_V1_1
+                    BUNDLED_V1 | BUNDLED_V1_1 | BUNDLED_V1_2
                 )
         }) else {
             return Ok(false);
@@ -152,6 +170,7 @@ impl Store {
                 config[&spec.key] = previous.clone();
             }
         }
+        config[crate::dock::FOLLOW_DESKTOP_ICON_SIZE] = false.into();
         let legacy = fingerprint(record.digest) == BUNDLED_V1;
         if legacy
             && config["style"] == "island"

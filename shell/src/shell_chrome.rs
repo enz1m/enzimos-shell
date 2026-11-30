@@ -54,7 +54,7 @@ impl Shell {
                         self.quiet = true;
                         self.sync_secondary_bars()
                     }
-                    // A new scale on the same output keeps the shell, so the
+                    // A scale or position change on the same output keeps the shell, so the
                     // chrome stays on screen: restarting hid the whole bar for
                     // about two seconds. The bar and sidebar are placed again
                     // at the new logical size. A bar being placed already, or
@@ -63,7 +63,7 @@ impl Shell {
                     // placement in the saved style.
                     // An announced change places the bar once the compositor
                     // has settled the output (see `rescale_checked`).
-                    OutputChange::Rescaled => {
+                    OutputChange::Reflow => {
                         self.quiet = false;
                         self.bar_output_stale = true;
                         if self.rescale_hold.is_none_or(|hold| hold.placing) {

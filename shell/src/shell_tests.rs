@@ -423,10 +423,10 @@ fn shell_behaviour() {
                 }),
             ));
         };
-        let _ = shell.update(Message::OutputsChecked(OutputChange::Rescaled));
+        let _ = shell.update(Message::OutputsChecked(OutputChange::Reflow));
         assert!(shell.bar_busy && shell.chrome_shown());
         // A second rescale while that placement runs is placed once it ends.
-        let _ = shell.update(Message::OutputsChecked(OutputChange::Rescaled));
+        let _ = shell.update(Message::OutputsChecked(OutputChange::Reflow));
         placed(&mut shell, 1805.0);
         assert_eq!(shell.bar_size, iced::Size::new(1805.0, 50.0));
         assert!(shell.bar_busy && shell.chrome_shown());
@@ -438,7 +438,7 @@ fn shell_behaviour() {
         // Before its saved style is in place, a starting shell leaves the
         // rescale to its first placement, which must not use the default style.
         shell.chrome_styled = false;
-        let _ = shell.update(Message::OutputsChecked(OutputChange::Rescaled));
+        let _ = shell.update(Message::OutputsChecked(OutputChange::Reflow));
         assert!(!shell.bar_busy);
     }
     // Settings keeps the chrome hidden until the settled bar placement lands.
@@ -490,22 +490,22 @@ fn shell_behaviour() {
         let first = generation(&shell);
         // While the output changes, and before its pinning, the bar is not
         // placed; it stays hidden at the old size and the new.
-        let _ = shell.update(Message::OutputsChecked(OutputChange::Rescaled));
+        let _ = shell.update(Message::OutputsChecked(OutputChange::Reflow));
         assert!(!shell.bar_busy && !shell.chrome_shown());
         let _ = shell.update(Message::Command(Command::OutputRescaled));
         assert!(shell.rescale_hold.unwrap().applied.is_some());
         let _ = shell.update(Message::RescaleChecked(
             first,
-            OutputChange::Rescaled,
+            OutputChange::Reflow,
             false,
         ));
         assert!(!shell.bar_busy && !shell.chrome_shown());
         // Settled: placed once more, still hidden until that placement lands.
-        let _ = shell.update(Message::RescaleChecked(first, OutputChange::Rescaled, true));
+        let _ = shell.update(Message::RescaleChecked(first, OutputChange::Reflow, true));
         assert!(shell.bar_busy && shell.rescale_hold.unwrap().placing);
         assert!(!shell.chrome_shown());
         // A rescale while it is placed places it again before it shows.
-        let _ = shell.update(Message::OutputsChecked(OutputChange::Rescaled));
+        let _ = shell.update(Message::OutputsChecked(OutputChange::Reflow));
         placed(&mut shell, Ok(1504.0));
         assert!(shell.bar_busy && shell.rescale_hold.is_some() && !shell.chrome_shown());
         placed(&mut shell, Ok(1805.0));
@@ -518,19 +518,19 @@ fn shell_behaviour() {
         let _ = shell.update(Message::Command(Command::OutputRescaling));
         let older = generation(&shell);
         let _ = shell.update(Message::Command(Command::OutputRescaled));
-        let _ = shell.update(Message::RescaleChecked(older, OutputChange::Rescaled, true));
+        let _ = shell.update(Message::RescaleChecked(older, OutputChange::Reflow, true));
         assert!(shell.bar_busy);
         let _ = shell.update(Message::Command(Command::OutputRescaling));
         let newer = generation(&shell);
         assert_ne!(older, newer);
         assert!(shell.rescale_hold.unwrap().applied.is_none());
-        let _ = shell.update(Message::RescaleChecked(older, OutputChange::Rescaled, true));
+        let _ = shell.update(Message::RescaleChecked(older, OutputChange::Reflow, true));
         let _ = shell.update(Message::RescaleLimit(older));
         placed(&mut shell, Ok(1504.0));
         assert!(shell.rescale_hold.is_some_and(|hold| !hold.placing));
         assert!(!shell.chrome_shown());
         let _ = shell.update(Message::Command(Command::OutputRescaled));
-        let _ = shell.update(Message::RescaleChecked(newer, OutputChange::Rescaled, true));
+        let _ = shell.update(Message::RescaleChecked(newer, OutputChange::Reflow, true));
         placed(&mut shell, Ok(1504.0));
         shown_after_fade(&mut shell);
 

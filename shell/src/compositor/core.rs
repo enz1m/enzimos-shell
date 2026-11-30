@@ -798,8 +798,8 @@ impl Compositor {
     }
 
     /// How the primary output differs from the one the shell's frame was made
-    /// for: another output, size or rotation needs a new shell; a new scale
-    /// on the same output needs only the bar placed again.
+    /// for: another output, size or rotation needs a new shell; a scale or
+    /// origin change on the same output needs only the bar placed again.
     pub async fn primary_change(&self, frame_lost: bool) -> OutputChange {
         let Ok(output) = self.desktop_output().await else {
             return OutputChange::Same;
@@ -936,7 +936,7 @@ fn oriented_output(mut output: serde_json::Value) -> serde_json::Value {
 
 #[cfg(test)]
 mod output_tests {
-    use super::select_output;
+    use super::{OutputChange, OutputKey, select_output};
     use serde_json::json;
 
     #[test]
@@ -957,6 +957,17 @@ mod output_tests {
         assert_eq!(name(Some("DP-4"), false), "DP-1");
         assert_eq!(name(Some("unplugged"), false), "DP-1");
     }
+
+    #[test]
+    fn changing_the_primary_origin_repositions_the_bar() {
+        let mut output = json!({"name":"DP-2","width":1920,"height":1080,"scale":1,"x":1920,"y":0});
+        let initial = OutputKey::of(&output);
+        output["x"] = json!(1280);
+        let current = OutputKey::of(&output);
+        assert_eq!(initial.change_to(&current, false), OutputChange::Reflow);
+        assert_eq!(initial.change_to(&current, true), OutputChange::Moved);
+        assert_eq!(current.change_to(&current, false), OutputChange::Same);
+    }
 }
 
 /// The shell's answer to a rescale announcement, on the event socket.
@@ -974,9 +985,8 @@ fn event_call(name: &str) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutputChange {
     Same,
-    /// Same output, size and rotation at another scale. The frame helper
-    /// follows the compositor's new logical size and buffer scale itself.
-    Rescaled,
+    /// Same output, size and rotation at another scale or desktop position.
+    Reflow,
     Moved,
 }
 
@@ -986,6 +996,7 @@ pub(crate) struct OutputKey {
     width: u64,
     height: u64,
     scale: String,
+    position: (i64, i64),
     transform: i64,
 }
 
@@ -996,32 +1007,36 @@ impl OutputKey {
             width: output["width"].as_u64().unwrap_or(0),
             height: output["height"].as_u64().unwrap_or(0),
             scale: output["scale"].to_string(),
+            position: (
+                output["x"].as_i64().unwrap_or(0),
+                output["y"].as_i64().unwrap_or(0),
+            ),
             transform: output["transform"].as_i64().unwrap_or(0),
         }
     }
 
     pub(crate) fn change_to(&self, current: &Self, frame_lost: bool) -> OutputChange {
-        let rescaled = Self {
+        let reflowed = Self {
             scale: current.scale.clone(),
+            position: current.position,
             ..self.clone()
         };
-        if frame_lost || rescaled != *current {
+        if frame_lost || reflowed != *current {
             OutputChange::Moved
-        } else if self.scale != current.scale {
-            OutputChange::Rescaled
+        } else if self != current {
+            OutputChange::Reflow
         } else {
             OutputChange::Same
         }
     }
 }
 
-/// Records the scale a bar was placed at, once the bar has been laid out for
-/// it. Only a rescale is recorded: anything else still needs a new shell.
-pub(crate) fn record_rescale(output: &serde_json::Value) {
+/// Records the geometry once the bar has been laid out for the same output.
+pub(crate) fn record_reflow(output: &serde_json::Value) {
     let current = OutputKey::of(output);
     if let Ok(mut recorded) = PRIMARY.lock()
         && let Some(primary) = recorded.as_mut()
-        && primary.change_to(&current, false) == OutputChange::Rescaled
+        && primary.change_to(&current, false) == OutputChange::Reflow
     {
         *primary = current;
     }

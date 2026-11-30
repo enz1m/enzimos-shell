@@ -565,21 +565,30 @@ def primary_output(config, identity):
     return chosen["name"]
 
 
-def logical_output_size(config, identity, output_name):
+def logical_output_geometry(config, identity, output_name):
     monitors = json.loads(control(config, identity, "-j", "monitors"))
     output = next((m for m in monitors if m["name"] == output_name), None)
     if output is None or output["scale"] <= 0:
         return None
-    return round(output["width"] / output["scale"]), round(output["height"] / output["scale"])
+    width, height = output["width"], output["height"]
+    if output.get("transform", 0) % 2:
+        width, height = height, width
+    scale = output["scale"]
+    return output.get("x", 0), output.get("y", 0), round(width / scale), round(height / scale)
+
+
+def logical_output_size(config, identity, output_name):
+    geometry = logical_output_geometry(config, identity, output_name)
+    return geometry[2:] if geometry else None
 
 
 def frame_strips_ready(config, identity, output_name):
-    size = logical_output_size(config, identity, output_name)
-    if size is None:
+    geometry = logical_output_geometry(config, identity, output_name)
+    if geometry is None:
         return False
-    width, height = size
-    expected = {(0, 0, width, 116), (0, height - 116, width, 116),
-                (0, 0, 64, height), (width - 64, 0, 64, height)}
+    x, y, width, height = geometry
+    expected = {(x, y, width, 116), (x, y + height - 116, width, 116),
+                (x, y, 64, height), (x + width - 64, y, 64, height)}
     if len(expected) != 4 or width <= 128 or height <= 232:
         return False
     layers = json.loads(control(config, identity, "-j", "layers"))
@@ -667,6 +676,10 @@ def saved_displays_lua(settings):
             continue
         if key.startswith("port:"):
             output = key[5:]
+            # The Shell restores EDID-qualified entries after it can read the
+            # connected display identity from the output-management protocol.
+            if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", output):
+                continue
         else:
             parts = key.split("|")
             if len(parts) != 3:

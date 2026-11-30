@@ -802,6 +802,8 @@ class PlatformTests(unittest.TestCase):
              "refresh_mhz": 60001, "rotation": "normal", "scale": 1.5, "x": 0, "y": 0},
             {"enabled": True, "key": "port:HDMI-A-1", "width": 1920, "height": 1080, "refresh_mhz": 60000,
              "rotation": "left", "scale": 1, "x": 1504, "y": 0},
+            {"enabled": True, "key": "port:DP-2|Red Hat, Inc.|QEMU Monitor|", "width": 1920, "height": 1080,
+             "refresh_mhz": 60000, "rotation": "normal", "scale": 1, "x": 0, "y": 0},
             {"enabled": True, "key": "Bad\"|x\n|y", "width": 1920, "height": 1080, "refresh_mhz": 60000, "scale": 1, "x": 0, "y": 0},
             {"enabled": False, "key": "Off|Mon|1", "width": 1920, "height": 1080, "refresh_mhz": 60000, "scale": 1, "x": 0, "y": 0},
             {"enabled": True, "key": "A|B|C", "width": 1920, "height": 1080, "refresh_mhz": 60000, "scale": 9, "x": 0, "y": 0}]}))
@@ -809,6 +811,7 @@ class PlatformTests(unittest.TestCase):
         self.assertIn('hl.monitor({ output = "desc:Panasonic Industry Company VVX14T092N00 0x89210600", mode = "2256x1504@60.001", position = "auto", scale = 1.5, transform = 0, reserved = { top = 36 } })', lua)
         self.assertIn('hl.monitor({ output = "HDMI-A-1", mode = "1920x1080@60", position = "auto", scale = 1.0, transform = 3, reserved = { top = 36 } })', lua)
         self.assertEqual(lua.count("hl.monitor("), 2)
+        self.assertNotIn("DP-2", lua)
         self.assertIn('enzui_saved_display_outputs = { ["desc:Panasonic Industry Company VVX14T092N00 0x89210600"] = true, ["HDMI-A-1"] = true }', lua)
         self.assertEqual(platform.saved_displays_lua(self.root / "missing.json"), b"")
         config = platform.runtime_config(platform.ROOT / "config/hyprland.lua", False, installed=True, settings=settings)
@@ -1011,6 +1014,16 @@ class PlatformTests(unittest.TestCase):
             with mock.patch.object(platform, "control", side_effect=control), mock.patch.object(platform, "member", return_value=True):
                 return platform.frame_strips_ready(config, {}, "WAYLAND-1")
         self.assertTrue(ready())
+        monitor.update(x=1280, y=-80)
+        self.assertFalse(ready())
+        for strip in strips:
+            strip["x"] += monitor["x"]
+            strip["y"] += monitor["y"]
+        self.assertTrue(ready())
+        for strip in strips:
+            strip["x"] -= monitor["x"]
+            strip["y"] -= monitor["y"]
+        monitor.update(x=0, y=0)
         level = "3"
         self.assertFalse(ready())
         level = "2"

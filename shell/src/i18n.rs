@@ -544,7 +544,10 @@ mod tests {
     fn polish_clock_date_inflects_the_month() {
         let localizer = Localizer::new(catalog(), vec!["pl".parse().unwrap()], Locale::default());
         let day = chrono::NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
-        localizer.scope(|| assert!(clock_date(day, false).contains("30 listopada")));
+        localizer.scope(|| {
+            let visible = clock_date(day, false).replace(['\u{2068}', '\u{2069}'], "");
+            assert!(visible.contains("30 listopada"), "{visible}");
+        });
     }
 
     use std::collections::BTreeSet;

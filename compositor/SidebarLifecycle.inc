@@ -239,7 +239,7 @@ static void init(HANDLE handle) {
                 panelFrameWake.reset();
             else {
                 wakePanelFrame(w);
-                g_pHyprRenderer->damageMonitor(output.lock());
+                g_pHyprRenderer->damageMonitor(w->m_monitor.lock());
             }
         }
         if (stage == RENDER_POST_WINDOW) {

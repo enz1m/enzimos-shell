@@ -1,5 +1,5 @@
 static bool shapedControl(PHLWINDOW w) {
-    return barRegions.enabled && panelOwned(w) && w->backend().metadata().appID == "dev.enzui.ControlCenter";
+    return barRegions.enabled && panelOwned(w) && w->m_monitor == output && w->backend().metadata().appID == "dev.enzui.ControlCenter";
 }
 struct PanelContour {
     PHLWINDOWREF window;

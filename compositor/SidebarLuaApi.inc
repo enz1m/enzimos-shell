@@ -2,7 +2,7 @@ static void wakePanelFrame(PHLWINDOW w) {
     if (auto surface = w->backend().surface()) {
         const auto now = Time::steadyNow();
         if (w->alphaNonZero()) surface->frame(now);
-        else surface->presentFeedback(now, output.lock(), true);
+        else surface->presentFeedback(now, w->m_monitor.lock(), true);
     }
 }
 // A hidden retained panel must finish painting before it can be revealed.
@@ -16,7 +16,7 @@ static int panelFrame(lua_State *L) {
         panelFrameWake = PanelFrameWake{w, Time::steadyNow() + std::chrono::milliseconds(120)};
         w->setSuspended(false);
         wakePanelFrame(w);
-        g_pHyprRenderer->damageMonitor(output.lock());
+        g_pHyprRenderer->damageMonitor(w->m_monitor.lock());
     } else if (panelFrameWake && panelFrameWake->window == w)
         panelFrameWake.reset();
     return result(L, true);
@@ -233,15 +233,16 @@ static int anchorPanel(lua_State *L) {
         if (!lua_isnumber(L, i) || !std::isfinite(lua_tonumber(L, i)))
             return result(L, false);
     CBox target{lua_tonumber(L, 3), lua_tonumber(L, 4), lua_tonumber(L, 5), lua_tonumber(L, 6)};
-    const auto local = target.copy().translate(-output->m_position);
-    if (!Enzui::panelAnchorFits(local.x, local.y, local.w, local.h, output->m_size.x, output->m_size.y, bar))
+    const auto monitor = w->m_monitor.lock();
+    const auto local = target.copy().translate(-monitor->m_position);
+    if (!Enzui::panelAnchorFits(local.x, local.y, local.w, local.h, monitor->m_size.x, monitor->m_size.y, bar))
         return result(L, false);
     std::erase_if(panelAnchors, [&](const auto &anchor) { return !panelOwned(anchor.window.lock()) || anchor.window == w; });
     if (panelAnchors.size() >= 8)
         return result(L, false);
     const auto current = w->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
     panelAnchors.push_back(PanelAnchor{.window = w, .target = target, .guard = current, .initialX = current.x, .bottom = bottom});
-    damage();
+    g_pHyprRenderer->damageMonitor(monitor);
     return result(L, true);
 }
 static int panelState(lua_State *L) {

@@ -98,7 +98,8 @@ local function placement(m,width,height,island,owner)
 end
 local function search_dim(owner,w,epoch,dim,fade)
     local scene=hl.plugin and hl.plugin.enzui_sidebar_scene
-    if scene and type(scene.search_dim)=="function" then
+    if scene and type(scene.search_dim)=="function"
+        and (not enzui_bar_output or w.monitor.name==enzui_bar_output) then
         dispatch(hl.dsp.window.set_prop({window=w,prop="dim_around",value="0"}))
         assert(scene.search_dim(owner,w.address,epoch,dim,fade),"Search background fade rejected")
     else

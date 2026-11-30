@@ -415,12 +415,14 @@ static void clearRail() {
     rail = {};
 }
 static bool panelOwned(PHLWINDOW w) {
-    if (!ownerAlive() || !w || !w->mapped() || w->backend().pid() != ownerPid ||
-        w->m_monitor != output || remote(w))
+    if (!ownerAlive() || !w || !w->mapped() || w->backend().pid() != ownerPid || remote(w))
+        return false;
+    const auto monitor = w->m_monitor.lock();
+    if (!monitor || !monitor->enabled() || monitor->isMirror())
         return false;
     const auto &name = w->backend().metadata().appID;
-    return name == "dev.enzui.Desktop" || name == "dev.enzui.ControlCenter" || name == "dev.enzui.PluginPanel" ||
-           name == "dev.enzui.NotificationCenter" ||
+    return (name == "dev.enzui.Desktop" && monitor == output) || name == "dev.enzui.ControlCenter" ||
+           name == "dev.enzui.PluginPanel" || name == "dev.enzui.NotificationCenter" ||
            (name == "dev.enzui.QuickSearch" && w->m_workspace &&
             w->m_workspace->type() == Workspace::eWorkspaceType::NORMAL);
 }
@@ -460,7 +462,7 @@ static void updatePanelAnchors() {
                                          address(w), position.x, position.y);
         if (HyprlandAPI::invokeHyprctlCommand("eval", command) == "ok")
             ++anchor.moves;
-        damage();
+        g_pHyprRenderer->damageMonitor(w->m_monitor.lock());
     }
 }
 static void samplePocket(Time::steady_tp now) {

@@ -137,6 +137,7 @@ function enzui_apply_shell_layout(output,edge,metrics)
         end
     end
     enzui_bar_edge=edge
+    enzui_bar_output=output
     return {ok=true}
 end
 

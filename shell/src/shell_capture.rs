@@ -556,7 +556,7 @@ impl Shell {
                         .filter(|area| {
                             area.x + area.width <= width && area.y + area.height <= height
                         })
-                        .unwrap_or(Rect {
+                        .unwrap_or_else(|| Rect {
                             x: (width / 4.0).round(),
                             y: (height / 4.0).round(),
                             width: (width / 2.0).round(),

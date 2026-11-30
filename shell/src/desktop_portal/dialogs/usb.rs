@@ -185,7 +185,7 @@ mod tests {
     fn only_chosen_devices_are_granted_with_their_requested_access() {
         let writable = Options::from([("writable".into(), owned(Value::from(true)))]);
         let requested = vec![
-            ("a".to_owned(), Options::new(), writable.clone()),
+            ("a".to_owned(), Options::new(), writable),
             ("b".to_owned(), Options::new(), Options::new()),
         ];
         let shown = devices(&requested).expect("valid request");

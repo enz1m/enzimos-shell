@@ -18,6 +18,8 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 LIVE_SCENES = ROOT / "enzwall/scenes"
+# Saved desktop language keys, as in the Shell's `Language::KEYS`.
+LANGUAGES = ("auto", "en-US", "en-GB", "de", "es", "fr", "it", "hu", "nl", "pl", "pt-BR", "sv")
 loader = importlib.machinery.SourceFileLoader("wallpaper_platform", str(ROOT / "scripts/start-shell-platform"))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 platform = importlib.util.module_from_spec(spec)
@@ -398,7 +400,7 @@ def run():
                 document = json.loads(platform.read_private(settings, 65536)) if seen is not None else {}
                 wanted = preferences(document.get("wallpaper", {}))
                 language = document.get("language", "auto")
-                if language not in ("auto", "es", "en-US"):
+                if language not in LANGUAGES:
                     raise ValueError("Invalid desktop language")
                 wanted["language"] = language
                 parsed = seen

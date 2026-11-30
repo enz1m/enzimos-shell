@@ -694,6 +694,23 @@ mod tests {
         assert_eq!(label_index("ja"), 0);
     }
 
+    // The wallpaper worker refuses a settings file whose language it does
+    // not know, which would stop the desktop background following changes.
+    #[test]
+    fn wallpaper_worker_accepts_every_language_setting() {
+        let worker = include_str!("../../scripts/run-wallpaper");
+        let line = worker
+            .lines()
+            .find(|line| line.starts_with("LANGUAGES = ("))
+            .expect("the worker lists its languages");
+        let listed: Vec<&str> = line
+            .split('"')
+            .skip(1)
+            .step_by(2)
+            .collect();
+        assert_eq!(listed, Language::KEYS);
+    }
+
     #[test]
     fn regional_formats_do_not_depend_on_interface_language() {
         use enzui_core::civil_date::Weekday;

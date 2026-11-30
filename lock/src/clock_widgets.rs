@@ -49,7 +49,7 @@ pub(crate) fn view(
     if prefs.show_date {
         // Each new size reshapes and rasterizes the date again, so it moves
         // in half-point steps rather than on every frame of the rise.
-        let size = ((24.0 - 8.0 * wake) * 2.0).round() / 2.0;
+        let size = date_size(width, wake, stacked);
         let short = width < size * 12.5;
         face = face.push(
             text(i18n::clock_date(now.date_naive(), short))
@@ -99,6 +99,14 @@ pub(crate) fn view(
         }
     }
     face.into()
+}
+
+fn date_size(clock_width: f32, wake: f32, stacked: bool) -> f32 {
+    // A fixed logical font size changes the proportions on mixed-scale
+    // displays. Match the width of the clock artwork on each surface.
+    let ratio = if stacked { 0.078 } else { 0.025 };
+    let size = (clock_width * ratio).clamp(14.0, 56.0) * (1.0 - 0.12 * wake);
+    (size * 2.0).round() / 2.0
 }
 
 pub(crate) fn geometry(
@@ -260,4 +268,14 @@ fn graphic_font(time: &str, family: &str, weight: u16) -> Arc<Graphic> {
     });
     *cache = Some((key, std::sync::Arc::clone(&graphic)));
     graphic
+}
+
+#[cfg(test)]
+mod date_tests {
+    #[test]
+    fn idle_date_scales_with_the_clock_on_mixed_dpi_outputs() {
+        let first = super::date_size(960.0, 0.0, false) * 1.5;
+        let second = super::date_size(1440.0, 0.0, false);
+        assert!((first - second).abs() <= 0.5);
+    }
 }

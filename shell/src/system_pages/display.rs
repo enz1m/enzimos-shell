@@ -294,6 +294,33 @@ impl SettingsApp {
                     .enabled(self.controls_live())
                     .into_element(),
             );
+            let choices = std::iter::once((
+                tr("shell-primary-display-automatic").to_owned(),
+                Parent::Change(enzui_shell::settings::Change::PrimaryDisplay(None)),
+            ))
+            .chain(displays.outputs.iter().filter(|o| o.enabled).map(|o| (
+                o.title(),
+                Parent::Change(enzui_shell::settings::Change::PrimaryDisplay(Some(o.name.clone()))),
+            )))
+            .collect();
+            let preferred = self.settings.primary_display.as_deref();
+            let selected = preferred.map(|name| {
+                displays.outputs.iter().find(|o| o.name == name).map_or_else(|| name.to_owned(), Output::title)
+            }).unwrap_or_else(|| tr("shell-primary-display-automatic").to_owned());
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-primary-display"))
+                    .icon("monitor")
+                    .id_prefix("control-display/primary")
+                    .value_menu(
+                        selected,
+                        self.menu.as_deref() == Some("display/primary"),
+                        Parent::Menu("display/primary".into(), true),
+                        Parent::Menu("display/primary".into(), false),
+                        choices,
+                    )
+                    .enabled(self.controls_live())
+                    .into_element(),
+            );
             let name = output.name.clone();
             let owned = displays.clone();
             // The last display that is on cannot be turned off.

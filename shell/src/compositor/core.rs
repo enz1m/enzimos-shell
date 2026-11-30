@@ -756,34 +756,25 @@ impl Compositor {
     }
 
     pub async fn desktop_output(&self) -> Result<serde_json::Value, String> {
+        self.select_desktop_output(false).await
+    }
+
+    /// The active local output, with the primary display as a fallback.
+    pub async fn focused_output(&self) -> Result<serde_json::Value, String> {
+        self.select_desktop_output(true).await
+    }
+
+    async fn select_desktop_output(&self, focused: bool) -> Result<serde_json::Value, String> {
         let value: serde_json::Value =
             serde_json::from_str(&self.request(&["-j", "monitors"]).await?)
                 .map_err(|_| tr("shell-invalid-desktop-output-list"))?;
         let outputs = value
             .as_array()
             .ok_or_else(|| tr("shell-missing-desktop-outputs"))?;
-        let eligible = |v: &&serde_json::Value| {
-            v["name"]
-                .as_str()
-                .is_some_and(|name| !name.starts_with("ENZREMOTE-"))
-        };
-        // The top-left physical output of the layout hosts the shell; the
-        // installed launcher (scripts/start-shell-platform) uses the same rule.
-        let position = |v: &serde_json::Value, key: &str| v[key].as_i64().unwrap_or(0);
-        let mut output = outputs
-            .iter()
-            .filter(eligible)
-            .min_by_key(|v| (position(v, "y"), position(v, "x"), position(v, "id")))
-            .cloned()
-            .ok_or_else(|| tr("shell-no-desktop-output-is-available"))?;
-        // Hyprland reports the mode's size; callers lay out in the output's
-        // visible orientation, which a 90 or 270 degree rotation turns.
-        if output["transform"].as_i64().is_some_and(|t| t % 2 == 1) {
-            let (width, height) = (output["width"].take(), output["height"].take());
-            output["width"] = height;
-            output["height"] = width;
-        }
-        Ok(output)
+        let preferred =
+            crate::settings::Store::from_environment().and_then(|store| store.primary_display());
+        select_output(outputs, preferred.as_deref(), focused)
+            .ok_or_else(|| tr("shell-no-desktop-output-is-available").into())
     }
 
     /// How the primary output differs from the one the shell's frame was made
@@ -879,6 +870,66 @@ impl Compositor {
                 .map(str::trim),
             Ok("false")
         )
+    }
+}
+
+fn select_output(
+    outputs: &[serde_json::Value],
+    preferred: Option<&str>,
+    focused: bool,
+) -> Option<serde_json::Value> {
+    let position = |output: &serde_json::Value, key: &str| output[key].as_i64().unwrap_or(0);
+    let mut output = outputs
+        .iter()
+        .filter(|output| {
+            output["name"]
+                .as_str()
+                .is_some_and(crate::desktop_frame::valid_output)
+                && output["disabled"] != true
+                && output["mirrorOf"]
+                    .as_str()
+                    .is_none_or(|name| name == "none")
+        })
+        .min_by_key(|output| {
+            (
+                !(focused && output["focused"] == true),
+                preferred.is_none_or(|name| output["name"] != name),
+                position(output, "y"),
+                position(output, "x"),
+                position(output, "id"),
+            )
+        })?
+        .clone();
+    if output["transform"].as_i64().is_some_and(|t| t % 2 == 1) {
+        let (width, height) = (output["width"].take(), output["height"].take());
+        output["width"] = height;
+        output["height"] = width;
+    }
+    Some(output)
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::select_output;
+    use serde_json::json;
+
+    #[test]
+    fn primary_and_focus_follow_available_local_outputs() {
+        let rows = [
+            json!({"name":"DP-1","x":0,"focused":true,"mirrorOf":"none"}),
+            json!({"name":"DP-2","x":1280,"mirrorOf":"none"}),
+            json!({"name":"DP-3","focus":true,"mirrorOf":"1"}),
+            json!({"name":"DP-4","disabled":true,"mirrorOf":"none"}),
+            json!({"name":"ENZREMOTE-1","focused":true,"mirrorOf":"none"}),
+        ];
+        let name =
+            |preferred, focused| select_output(&rows, preferred, focused).unwrap()["name"].clone();
+        assert_eq!(name(None, false), "DP-1");
+        assert_eq!(name(Some("DP-2"), false), "DP-2");
+        assert_eq!(name(Some("DP-2"), true), "DP-1");
+        assert_eq!(name(Some("DP-3"), false), "DP-1");
+        assert_eq!(name(Some("DP-4"), false), "DP-1");
+        assert_eq!(name(Some("unplugged"), false), "DP-1");
     }
 }
 

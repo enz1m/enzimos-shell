@@ -1570,7 +1570,7 @@ impl Shell {
 
     // An installed shell follows primary-output changes by exiting for supervisor restart; apps
     // remain running.
-    fn check_outputs(&mut self) -> Task<Message> {
+    pub(crate) fn check_outputs(&mut self) -> Task<Message> {
         if enzui_shell::desktop_session::mode() != enzui_shell::desktop_session::Mode::Installed {
             return Task::none();
         }

@@ -75,6 +75,14 @@ impl Store {
         Ok(value)
     }
 
+    pub(crate) fn primary_display(&self) -> Option<String> {
+        let document = self.document().ok()?;
+        document["primary_display"]
+            .as_str()
+            .filter(|name| super::model::valid_primary_display(name))
+            .map(str::to_owned)
+    }
+
     pub fn load(&self) -> Result<Settings, String> {
         parse(&self.document()?)
     }
@@ -317,6 +325,15 @@ impl Store {
                 Change::AccessibilityMenu(on) => value["accessibility_menu"] = on.into(),
                 Change::RestoreApps(on) => value["restore_apps"] = on.into(),
                 Change::DisplayMirror(on) => value["display_mirror"] = on.into(),
+                Change::PrimaryDisplay(ref output) => {
+                    if output
+                        .as_deref()
+                        .is_some_and(|name| !super::model::valid_primary_display(name))
+                    {
+                        return Err(tr("shell-invalid-primary-display").into());
+                    }
+                    value["primary_display"] = serde_json::json!(output);
+                }
                 Change::ScreenTime(on) => value["screen_time"] = on.into(),
                 Change::WorldClockAdd(ref zone) => {
                     let mut clocks =

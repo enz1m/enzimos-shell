@@ -542,12 +542,25 @@ def desktop_output(config):
 
 
 def primary_output(config, identity):
-    # Match Compositor::desktop_output: top-left physical output, excluding ENZREMOTE loans.
-    monitors = [m for m in json.loads(control(config, identity, "-j", "monitors")) if not str(m.get("name", "")).startswith("ENZREMOTE-")]
+    # Match Compositor::desktop_output when launching the frame and bar.
+    def eligible(monitor):
+        name = monitor.get("name", "")
+        return (isinstance(name, str) and not name.startswith("ENZREMOTE-")
+                and monitor.get("mirrorOf", "none") == "none"
+                and not monitor.get("disabled", False))
+
+    monitors = [m for m in json.loads(control(config, identity, "-j", "monitors")) if eligible(m)]
     if not monitors:
         raise RuntimeError("No display output is connected")
-    chosen = min(monitors, key=lambda m: (m.get("y", 0), m.get("x", 0), m.get("id", 0)))
-    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", str(chosen["name"])):
+    preferred = None
+    try:
+        settings = json.loads(read_private(Path(config["settings"]), 65536))
+        if isinstance(settings, dict):
+            preferred = settings.get("primary_display")
+    except (OSError, ValueError, RuntimeError):
+        pass
+    chosen = min(monitors, key=lambda m: (m["name"] != preferred, m.get("y", 0), m.get("x", 0), m.get("id", 0)))
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", chosen["name"]):
         raise RuntimeError("Invalid output name")
     return chosen["name"]
 

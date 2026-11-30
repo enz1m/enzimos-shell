@@ -86,7 +86,13 @@ impl Shell {
             self.controllers = Default::default();
         }
         let mirror_changed = self.desired_settings.display_mirror != settings.display_mirror;
+        let primary_changed = self.desired_settings.primary_display != settings.primary_display;
         self.desired_settings = settings.clone();
+        let primary = if primary_changed && self.bar_ready {
+            self.check_outputs()
+        } else {
+            Task::none()
+        };
         let mirror = if mirror_changed {
             self.next_tick_at = Instant::now() + self.idle_tick_period();
             self.mirror_tick(false)
@@ -194,6 +200,7 @@ impl Shell {
             Task::none()
         };
         Task::batch([
+            primary,
             redraw,
             icons,
             tiling,

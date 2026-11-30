@@ -520,6 +520,20 @@ class PlatformTests(unittest.TestCase):
         other.write_bytes(b"other")
         self.assertEqual(platform.runtime_config(other, True), b"other")
 
+    def test_primary_display_falls_back_until_the_selected_connector_returns(self):
+        settings = self.root / "settings.json"
+        platform.publish(settings, {"primary_display": "DP-2"})
+        config = {"settings": str(settings)}
+        monitors = [{"name": "DP-1", "x": 0}, {"name": "DP-2", "x": 1280}]
+        with mock.patch.object(platform, "control", return_value=json.dumps(monitors)) as control:
+            self.assertEqual(platform.primary_output(config, {}), "DP-2")
+            monitors[1]["disabled"] = True
+            control.return_value = json.dumps(monitors)
+            self.assertEqual(platform.primary_output(config, {}), "DP-1")
+            monitors[1]["disabled"] = False
+            control.return_value = json.dumps(monitors)
+            self.assertEqual(platform.primary_output(config, {}), "DP-2")
+
     def test_installed_output_starts_without_ppi_heuristics(self):
         source = self.root / "hyprland.lua"
         source.write_bytes(b"fixture\n")

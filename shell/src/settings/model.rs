@@ -59,6 +59,8 @@ pub struct Settings {
     pub restore_apps: bool,
     /// Every other display shows the main display.
     pub display_mirror: bool,
+    /// Connector preferred for the bar and dock, when available.
+    pub primary_display: Option<String>,
     /// Keep a local, private history of unlocked time and focused apps.
     pub screen_time: bool,
     /// IANA time zones shown as world clocks in the clock popover.
@@ -111,6 +113,7 @@ impl Default for Settings {
             accessibility_menu: false,
             restore_apps: false,
             display_mirror: false,
+            primary_display: None,
             screen_time: false,
             world_clocks: Vec::new(),
             metrics: Metrics::default(),
@@ -255,6 +258,7 @@ impl Settings {
             Change::AccessibilityMenu(value) => self.accessibility_menu = value,
             Change::RestoreApps(value) => self.restore_apps = value,
             Change::DisplayMirror(value) => self.display_mirror = value,
+            Change::PrimaryDisplay(ref value) => self.primary_display = value.clone(),
             Change::ScreenTime(value) => self.screen_time = value,
             Change::WorldClockAdd(ref zone) => add_world_clock(&mut self.world_clocks, zone)?,
             Change::WorldClockRemove(ref zone) => self.world_clocks.retain(|known| known != zone),
@@ -314,6 +318,7 @@ pub enum Change {
     AccessibilityMenu(bool),
     RestoreApps(bool),
     DisplayMirror(bool),
+    PrimaryDisplay(Option<String>),
     ScreenTime(bool),
     WorldClockAdd(String),
     WorldClockRemove(String),
@@ -561,6 +566,10 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         accessibility_menu: boolean("accessibility_menu")?.unwrap_or(false),
         restore_apps: boolean("restore_apps")?.unwrap_or(false),
         display_mirror: boolean("display_mirror")?.unwrap_or(false),
+        primary_display: value["primary_display"]
+            .as_str()
+            .filter(|name| valid_primary_display(name))
+            .map(str::to_owned),
         screen_time: boolean("screen_time")?.unwrap_or(false),
         world_clocks: world_clocks_from_json(value.get("world_clocks")),
         compositor: crate::desktop_preferences::CompositorPreferences::shortcuts_from_account(
@@ -690,4 +699,13 @@ pub(super) fn desktop_tiling_from_json(
         )?;
     }
     Ok(modes)
+}
+
+pub(super) fn valid_primary_display(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with("ENZREMOTE-")
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
 }

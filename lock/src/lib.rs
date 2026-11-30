@@ -334,6 +334,15 @@ fn rest(ui: &ui::Ui, now: Instant) -> Duration {
     minute.min(prompt).max(Duration::from_millis(5))
 }
 
+/// Consume only the event that reveals a resting lock prompt.
+fn take_wake_key(mode: Mode, resting: bool, keys: &mut Vec<keys::Key>) -> bool {
+    if mode != Mode::Lock || !resting || keys.is_empty() {
+        return false;
+    }
+    keys.remove(0);
+    true
+}
+
 const GPU_WAIT: Duration = Duration::from_millis(600);
 /// How long a see-through lock waits for its backdrops before fading in over black.
 const REVEAL_WAIT: Duration = Duration::from_secs(1);
@@ -1036,6 +1045,12 @@ pub fn run(mode: Mode) -> Result<(), String> {
             if resting || !state.keys.is_empty() {
                 enzui_shell::power_boost::request();
             }
+            if take_wake_key(mode, resting, &mut state.keys) && state.keys.is_empty() {
+                state.held = None;
+                if let Some(keyboard) = &mut state.keyboard {
+                    keyboard.reset_compose();
+                }
+            }
             ui.last_input = Some(now);
         }
         ui.caps_lock = state
@@ -1462,6 +1477,17 @@ fn hyprland_xray() -> bool {
 #[cfg(test)]
 mod wake_tests {
     use super::drain_open;
+
+    #[test]
+    fn resting_lock_drops_only_the_wake_key() {
+        use super::{Mode, keys::Key, take_wake_key};
+
+        let mut keys = vec![Key::Text(" ".into()), Key::Text("a".into())];
+        assert!(!take_wake_key(Mode::Greeter, true, &mut keys));
+        assert!(!take_wake_key(Mode::Lock, false, &mut keys));
+        assert!(take_wake_key(Mode::Lock, true, &mut keys));
+        assert!(matches!(keys.as_slice(), [Key::Text(text)] if text == "a"));
+    }
 
     #[test]
     fn sleep_lock_needs_an_opaque_frame_for_every_remaining_output() {

@@ -169,6 +169,23 @@ class WallpaperTests(unittest.TestCase):
         self.assertEqual(worker.motion({"motion": "auto"}, {"phone_desktop": True}), "balanced")
         self.assertEqual(worker.motion({"motion": "smooth"}, {"phone_desktop": True}), "smooth")
 
+    def test_default_shows_the_default_live_scene_only_where_the_desktop_ships_it(self):
+        scenes, binaries = self.root / "scenes", self.root / "bin"
+        binaries.mkdir()
+        config = {"shell_bin_dir": str(binaries)}
+        saved = worker.preferences({"kind": "default", "scene": "tide"})
+        with mock.patch.object(worker, "LIVE_SCENES", scenes):
+            self.assertEqual(worker.shown(saved, config), saved)
+            (scenes / worker.DEFAULT_SCENE).mkdir(parents=True)
+            (scenes / worker.DEFAULT_SCENE / "scene.toml").write_text("format = 1\n")
+            self.assertEqual(worker.shown(saved, config), saved)
+            (binaries / "enzwall").write_text("")
+            shown = worker.shown(saved, config)
+            self.assertEqual((shown["kind"], shown["scene"]), ("live", worker.DEFAULT_SCENE))
+            self.assertEqual(saved["kind"], "default")
+            chosen = worker.preferences({"kind": "color"})
+            self.assertIs(worker.shown(chosen, config), chosen)
+
     def test_atomically_replaced_settings_start_a_new_renderer_until_the_compositor_exits(self):
         runtime, profile, binaries = self.root / "runtime", self.root / "profile", self.root / "bin"
         for directory in (runtime, profile, binaries):

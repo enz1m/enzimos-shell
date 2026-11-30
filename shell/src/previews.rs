@@ -349,6 +349,7 @@ fn backdrop(
     directory: &Path,
 ) -> Result<RgbaImage, String> {
     use crate::desktop_preferences::WallpaperKind;
+    let wallpaper = &wallpaper.resolved();
     let chosen = match wallpaper.kind {
         WallpaperKind::Color => {
             let hex = wallpaper.color.trim_start_matches('#');

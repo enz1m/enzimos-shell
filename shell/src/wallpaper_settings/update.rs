@@ -1,6 +1,6 @@
 use super::super::{Message as AppMessage, Page, SettingsApp};
 use super::{
-    gallery::{parse_gallery, parse_live_scenes, run_child},
+    gallery::{Gallery, merge_galleries, parse_gallery, parse_live_scenes, run_child},
     preview::{LivePreviewResult, Message, PreviewVisual, gallery_folder, message, parse_color},
 };
 use enzui_shell::i18n::tr;
@@ -54,10 +54,29 @@ impl SettingsApp {
         let (cancel, receiver) = tokio::sync::watch::channel(false);
         self.wallpaper.gallery_cancel = Some(cancel);
         let live = self.read_live_scenes(&root, receiver.clone());
+        let included_folder = root.join("assets/wallpapers");
+        let included_input =
+            serde_json::to_vec(&serde_json::json!({"folder":included_folder,"cache":cache}))
+                .unwrap_or_default();
         let gallery = Task::perform(
             async move {
+                let script = root.join("scripts/wallpaper-gallery");
+                // The included pictures are best effort: the user's own
+                // folder stays usable when a desktop ships none.
+                let included = match run_child(
+                    tokio::process::Command::new(&script),
+                    included_input,
+                    receiver.clone(),
+                    Duration::from_secs(20),
+                    65536,
+                )
+                .await
+                {
+                    Ok((true, output)) => parse_gallery(&output, &cache).unwrap_or_default(),
+                    _ => Gallery::default(),
+                };
                 let (ok, output) = run_child(
-                    tokio::process::Command::new(root.join("scripts/wallpaper-gallery")),
+                    tokio::process::Command::new(&script),
                     input,
                     receiver,
                     Duration::from_secs(20),
@@ -70,7 +89,7 @@ impl SettingsApp {
                     )
                     .into());
                 }
-                parse_gallery(&output, &cache)
+                Ok(merge_galleries(included, parse_gallery(&output, &cache)?))
             },
             move |result| message(Message::GalleryLoaded(generation, result)),
         );
@@ -182,7 +201,7 @@ impl SettingsApp {
         if self
             .wallpaper
             .view_kind
-            .unwrap_or(self.settings.wallpaper.kind)
+            .unwrap_or_else(|| self.settings.wallpaper.resolved().kind)
             != WallpaperKind::Live
         {
             return Task::none();
@@ -231,13 +250,14 @@ impl SettingsApp {
             Message::Kind(kind) if !self.closing && !self.wallpaper.busy => {
                 self.menu = None;
                 self.wallpaper.view_kind = Some(kind);
-                if kind == WallpaperKind::Default {
-                    apply = Some(WallpaperChange::Kind(kind));
-                }
                 if kind == WallpaperKind::Image && preference.image.is_some() {
                     apply = Some(WallpaperChange::Kind(kind));
                 }
-                if kind == WallpaperKind::Live && preference.scene.is_some() {
+                // A `default` preference already shows a live scene.
+                if kind == WallpaperKind::Live
+                    && preference.kind != WallpaperKind::Default
+                    && preference.scene.is_some()
+                {
                     apply = Some(WallpaperChange::Kind(kind));
                 }
             }

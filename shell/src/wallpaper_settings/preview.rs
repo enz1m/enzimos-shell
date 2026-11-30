@@ -1,7 +1,7 @@
 use super::super::Message as AppMessage;
 use super::gallery::{Gallery, LiveScene};
 use enzui_shell::desktop_preferences::{
-    Wallpaper as WallpaperPreference, WallpaperFit, WallpaperKind, valid_scene_id,
+    DEFAULT_SCENE, Wallpaper as WallpaperPreference, WallpaperFit, WallpaperKind, valid_scene_id,
 };
 use enzui_shell::i18n::tr;
 use enzui_widgets::{
@@ -159,6 +159,7 @@ impl State {
         root: &Path,
         minute: u64,
     ) -> Option<LivePreviewKey> {
+        let preference = &preference.resolved();
         if self.view_kind.unwrap_or(preference.kind) != WallpaperKind::Live {
             return None;
         }
@@ -166,7 +167,7 @@ impl State {
             .scene
             .as_deref()
             .filter(|id| valid_scene_id(id))
-            .or_else(|| self.live.first().map(|scene| scene.id.as_str()))?;
+            .unwrap_or(DEFAULT_SCENE);
         Some(LivePreviewKey {
             scene: root.join("enzwall/scenes").join(scene),
             hide_clock: preference.hide_clock,
@@ -216,6 +217,7 @@ impl State {
     }
 
     pub(crate) fn preview_visual(&self, preference: &WallpaperPreference) -> PreviewVisual {
+        let preference = &preference.resolved();
         let kind = self.view_kind.unwrap_or(preference.kind);
         let default = || {
             std::env::var_os("ENZUI_DESKTOP_ROOT").map(|root| {
@@ -238,9 +240,9 @@ impl State {
             WallpaperKind::Color => None,
             WallpaperKind::Live => preference
                 .scene
-                .as_ref()
-                .and_then(|id| self.live.iter().find(|scene| &scene.id == id))
-                .or_else(|| self.live.first())
+                .as_deref()
+                .or(Some(DEFAULT_SCENE))
+                .and_then(|id| self.live.iter().find(|scene| scene.id == id))
                 .and_then(|scene| scene.preview.clone()),
         };
         path.map_or_else(

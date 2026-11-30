@@ -704,6 +704,8 @@ impl CompositorPreferences {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WallpaperKind {
+    /// No choice saved yet, or the former Default choice: the desktop shows
+    /// [`DEFAULT_SCENE`]. Settings never offers it, so it is only ever read.
     #[default]
     Default,
     Color,
@@ -816,6 +818,8 @@ impl Default for Wallpaper {
         }
     }
 }
+/// The live scene a new desktop starts with, presented as "Lumen".
+pub const DEFAULT_SCENE: &str = "still";
 pub fn valid_scene_id(id: &str) -> bool {
     let bytes = id.as_bytes();
     (1..=32).contains(&bytes.len())
@@ -825,6 +829,18 @@ pub fn valid_scene_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
 }
 impl Wallpaper {
+    /// The wallpaper the desktop shows, with a `default` preference followed
+    /// to the default live scene. Renderers without that scene fall back to
+    /// the bundled picture themselves.
+    #[must_use]
+    pub fn resolved(&self) -> Self {
+        let mut shown = self.clone();
+        if shown.kind == WallpaperKind::Default {
+            shown.kind = WallpaperKind::Live;
+            shown.scene = Some(DEFAULT_SCENE.into());
+        }
+        shown
+    }
     pub fn apply(&mut self, change: WallpaperChange) -> Result<(), String> {
         let mut next = self.clone();
         match change {
@@ -1323,6 +1339,25 @@ mod tests {
             assert!(p.validate().is_err());
             p.image = Some("/owned/picture.png".into());
             assert!(p.validate().is_ok());
+        }
+        // A saved or missing `default` shows the default live scene and keeps
+        // the stored value, so the wallpaper worker's status still matches it.
+        {
+            for saved in [
+                serde_json::json!({}),
+                serde_json::json!({"kind":"default","scene":"tide"}),
+            ] {
+                let p = Wallpaper::from_json(Some(&saved)).unwrap();
+                assert_eq!(p.kind, WallpaperKind::Default);
+                let shown = p.resolved();
+                assert_eq!(shown.kind, WallpaperKind::Live);
+                assert_eq!(shown.scene.as_deref(), Some(DEFAULT_SCENE));
+                assert!(shown.validate().is_ok());
+            }
+            let chosen =
+                Wallpaper::from_json(Some(&serde_json::json!({"kind":"live","scene":"tide"})))
+                    .unwrap();
+            assert_eq!(chosen.resolved(), chosen);
         }
         // Sabotage: return a fixed 12 from `CompositorPreferences::rounding`.
         {

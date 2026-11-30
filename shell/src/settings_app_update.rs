@@ -12,7 +12,7 @@ impl SettingsApp {
         let shown = self
             .wallpaper
             .view_kind
-            .unwrap_or(self.settings.wallpaper.kind);
+            .unwrap_or_else(|| self.settings.wallpaper.resolved().kind);
         if matches!(
             route,
             "wallpaper/live"

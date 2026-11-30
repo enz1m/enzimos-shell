@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 LIVE_SCENES = ROOT / "enzwall/scenes"
 # Saved desktop language keys, as in the Shell's `Language::KEYS`.
 LANGUAGES = ("auto", "en-US", "en-GB", "de", "es", "fr", "it", "hu", "nl", "pl", "pt-BR", "sv")
+# The live scene a new desktop starts with; preferences saved as "default" follow it.
+DEFAULT_SCENE = "still"
 loader = importlib.machinery.SourceFileLoader("wallpaper_platform", str(ROOT / "scripts/start-shell-platform"))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 platform = importlib.util.module_from_spec(spec)
@@ -54,6 +56,15 @@ def preferences(value):
     if result["kind"] == "image" and image is None:
         raise ValueError("Choose a wallpaper image")
     return result
+
+
+def shown(value, config):
+    """The wallpaper to draw. "default" is the default live scene where this desktop ships it,
+    and the bundled picture otherwise; the published request keeps the saved value."""
+    if value["kind"] != "default" or not (LIVE_SCENES / DEFAULT_SCENE / "scene.toml").is_file() \
+            or not (Path(config["shell_bin_dir"]) / "enzwall").is_file():
+        return value
+    return {**value, "kind": "live", "scene": DEFAULT_SCENE}
 
 
 def arguments(value, default, binary, image=None, animate=False):
@@ -282,7 +293,9 @@ def run():
             status_write_failed = False
             last_status = value
 
-    def start(value, output, reuse_live=True):
+    def start(value, output, reuse_live=True, resolve=True):
+        if resolve:
+            value = shown(value, config)
         identity_now = platform.compositor(config)
         live = value["kind"] == "live"
         if live and reuse_live and current is not None and current.poll() is None and shown_output.get(current.pid) == output:
@@ -397,7 +410,7 @@ def run():
                     seen = (info.st_ino, info.st_mtime_ns, info.st_size, info.st_mode)
                 except FileNotFoundError:
                     seen = None
-                live = requested is not None and requested["kind"] == "live"
+                live = requested is not None and shown(requested, config)["kind"] == "live"
                 output_changed = live and current is not None and current.pid in sockets and shown_output[current.pid] != output
                 backdrop_lost = live and current is not None and current.pid in sockets and (backdrop is None or backdrop.poll() is not None)
                 if seen == parsed and not unreadable and current is not None and current.poll() is None and not output_changed and not backdrop_lost:
@@ -417,35 +430,36 @@ def run():
                 unreadable = False
                 if wanted != requested or current is None or current.poll() is not None or output_changed or backdrop_lost:
                     requested = wanted
+                    wanted_live = shown(wanted, config)["kind"] == "live"
                     try:
                         replaced_backdrop = False
-                        if wanted["kind"] == "live" and (current is None or current.pid in sockets or current.poll() is not None):
+                        if wanted_live and (current is None or current.pid in sockets or current.poll() is not None):
                             if backdrop is None or backdrop.poll() is not None:
                                 retire(backdrop)
-                                backdrop = start(preferences({}), output)
+                                backdrop = start(preferences({}), output, resolve=False)
                                 replaced_backdrop = True
                         candidate = start(wanted, output, reuse_live=not replaced_backdrop)
                         previous, current = current, candidate
                         if previous is not candidate:
-                            if wanted["kind"] == "live" and previous is not None and previous.pid not in sockets and previous.poll() is None:
+                            if wanted_live and previous is not None and previous.pid not in sockets and previous.poll() is None:
                                 retire(backdrop)
                                 backdrop = previous
                             else:
                                 retire(previous)
-                        if wanted["kind"] != "live":
+                        if not wanted_live:
                             retire(backdrop)
                             backdrop = None
                         status(wanted, None)
                     except Exception as error:
                         if current is None:
-                            current, backdrop = (backdrop, None) if backdrop is not None else (start(preferences({}), output), None)
+                            current, backdrop = (backdrop, None) if backdrop is not None else (start(preferences({}), output, resolve=False), None)
                         status(wanted, str(error))
                 elif failed(current):
                     status(wanted, "Wallpaper rendering failed; choose the image again or retry")
             except (OSError, ValueError, RuntimeError):
                 if current is None:
                     try:
-                        current = start(preferences({}), platform.desktop_output(config))
+                        current = start(preferences({}), platform.desktop_output(config), resolve=False)
                     except Exception:
                         pass
                 unreadable = True

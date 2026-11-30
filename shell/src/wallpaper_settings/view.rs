@@ -1,6 +1,7 @@
 use super::super::{Message as AppMessage, SettingsApp};
+use super::gallery::GalleryEntry;
 use super::preview::{Message, PreviewVisual, message, parse_color, preview_element};
-use enzui_shell::desktop_preferences::{WallpaperFit, WallpaperKind};
+use enzui_shell::desktop_preferences::{DEFAULT_SCENE, WallpaperFit, WallpaperKind};
 use enzui_shell::i18n::tr;
 use enzui_shell::tr;
 use enzui_widgets::{
@@ -10,7 +11,8 @@ use enzui_widgets::{
     image::{EnzImageFit, enz_image},
     motion::cross_fade,
     responsive_grid::{CellFn, enz_responsive_grid_keyed},
-    text::enz_text,
+    text::{TextAlign, enz_text},
+    view_switcher::{SwitcherPage, enz_view_switcher},
 };
 use iced::{
     Element, Length,
@@ -28,7 +30,10 @@ impl SettingsApp {
         let p = &self.settings.wallpaper;
         let enabled = !self.closing && !self.wallpaper.busy && self.picker_read.is_none();
         let palette = self.tokens().palette;
-        let kind = self.wallpaper.view_kind.unwrap_or(p.kind);
+        let kind = self
+            .wallpaper
+            .view_kind
+            .unwrap_or_else(|| p.resolved().kind);
         let incoming = self.wallpaper.displayed(p);
         let outgoing = self
             .wallpaper
@@ -99,34 +104,48 @@ impl SettingsApp {
             .copy_only(true)
             .key(("wallpaper-picture", self.wallpaper.gallery_generation))
             .into();
-        let source = self.choice_setting(
+        let kinds = [
+            WallpaperKind::Live,
+            WallpaperKind::Image,
+            WallpaperKind::Color,
+        ];
+        let source = self.mark_setting(
             "wallpaper/source",
-            match kind {
-                WallpaperKind::Default => tr("shell-default"),
-                WallpaperKind::Color => tr("shell-solid-color"),
-                WallpaperKind::Image => tr("shell-picture"),
-                WallpaperKind::Live => tr("shell-live"),
-            },
-            vec![
-                (
-                    tr("shell-default").into(),
-                    message(Message::Kind(WallpaperKind::Default)),
-                ),
-                (
-                    tr("shell-picture").into(),
-                    message(Message::Kind(WallpaperKind::Image)),
-                ),
-                (
-                    tr("shell-solid-color").into(),
-                    message(Message::Kind(WallpaperKind::Color)),
-                ),
-                (
-                    tr("shell-live").into(),
-                    message(Message::Kind(WallpaperKind::Live)),
-                ),
-            ],
+            container(
+                enz_view_switcher(
+                    vec![
+                        SwitcherPage::new("live", tr("shell-live")).with_icon("sparkles"),
+                        SwitcherPage::new("still", tr("shell-wallpaper-still")).with_icon("image"),
+                        SwitcherPage::new("color", tr("shell-color")).with_icon("palette"),
+                    ],
+                    kinds.iter().position(|k| *k == kind).unwrap_or(0),
+                    move |index| message(Message::Kind(kinds[index.min(2)])),
+                )
+                .aria_label(tr("shell-wallpaper-type"))
+                .tab_id_prefix("wallpaper-kind")
+                .into_element(),
+            )
+            .width(Length::Fill)
+            .align_x(iced::Alignment::Center),
         );
-        let mut body = column![preview, source].spacing(14);
+        let (name, detail) = self.wallpaper_caption(kind);
+        let caption = column![
+            enz_text(name)
+                .size_px(self.text_px(15.0))
+                .weight(iced::font::Weight::Semibold)
+                .align(TextAlign::Center)
+                .single_line_elided()
+                .into_element(),
+            enz_text(detail)
+                .size_px(self.text_px(12.0))
+                .align(TextAlign::Center)
+                .muted_on(palette.background)
+                .into_element(),
+        ]
+        .spacing(2)
+        .width(Length::Fill)
+        .align_x(iced::Alignment::Center);
+        let mut body = column![preview, caption, source].spacing(14);
         if kind == WallpaperKind::Color {
             let mut picker =
                 enz_color_picker(self.wallpaper.hsva, |value| message(Message::Picked(value)))
@@ -175,6 +194,7 @@ impl SettingsApp {
                 ),
             );
         } else if kind == WallpaperKind::Live {
+            body = body.push(self.mark_setting("wallpaper/live", self.live_gallery()));
             body = body.push(
                 self.choice_setting(
                     "wallpaper/motion",
@@ -200,143 +220,8 @@ impl SettingsApp {
                     message(Message::HideDate(hide))
                 }),
             );
-            body = body.push(self.mark_setting("wallpaper/live", self.live_gallery()));
         } else {
-            let header = row![
-                container(
-                    column![
-                        enz_text(enzui_shell::i18n::tr("shell-wallpapers"))
-                            .size_px(self.text_px(16.0))
-                            .into_element(),
-                        enz_text(enzui_shell::i18n::tr("shell-pictures-wallpapers"))
-                            .size_px(self.text_px(12.0))
-                            .muted_on(palette.background)
-                            .into_element()
-                    ]
-                    .spacing(2)
-                )
-                .width(Length::Fill),
-                enz_button(
-                    if self.wallpaper.gallery_loading {
-                        enzui_shell::i18n::tr("shell-loading")
-                    } else {
-                        enzui_shell::i18n::tr("shell-refresh")
-                    },
-                    message(Message::RefreshGallery)
-                )
-                .id("wallpaper-gallery-refresh".into())
-                .kind(ButtonKind::Quiet)
-                .icon("refresh-cw")
-                .size(ButtonSize::Sm)
-                // Browsing remains enabled during import; handlers reject re-entry.
-                .enabled(
-                    self.wallpaper
-                        .can_choose_source(self.closing, self.picker_read.is_some())
-                        && !self.wallpaper.gallery_loading,
-                )
-                .into_element(),
-                enz_button(tr("shell-choose-file"), message(Message::Browse))
-                    .id("wallpaper-choose-file".into())
-                    .kind(ButtonKind::Quiet)
-                    .icon("folder-open")
-                    .size(ButtonSize::Sm)
-                    .enabled(
-                        self.wallpaper
-                            .can_choose_source(self.closing, self.picker_read.is_some()),
-                    )
-                    .into_element(),
-            ]
-            .spacing(6)
-            .align_y(iced::Alignment::Center);
-            body = body.push(header);
-            let cells: Vec<(String, CellFn<'_, AppMessage>)> = self
-                .wallpaper
-                .gallery
-                .entries
-                .iter()
-                .map(|entry| {
-                    let selected = self.wallpaper.gallery_choice.as_ref() == Some(&entry.id);
-                    let generation = self.wallpaper.gallery_generation;
-                    let tokens = ClickableTokens {
-                        border: if selected {
-                            palette.accent
-                        } else {
-                            iced::Color::TRANSPARENT
-                        },
-                        ..ClickableTokens::from_palette(&palette)
-                    };
-                    (
-                        entry.id.clone(),
-                        Box::new(move || {
-                            let image = enz_image(entry.thumbnail.clone())
-                                .radius(10.0)
-                                .alt_text("")
-                                .height(Length::Fixed(100.0))
-                                .fit(EnzImageFit::Cover)
-                                .placeholder_background(iced::Color::TRANSPARENT)
-                                .into_element();
-                            enz_clickable(
-                                column![
-                                    image,
-                                    container(
-                                        enz_text(&entry.title)
-                                            .size_px(self.text_px(12.0))
-                                            .single_line_elided()
-                                            .into_element()
-                                    )
-                                    .padding(iced::Padding::ZERO.left(4).right(4)),
-                                ]
-                                .spacing(5),
-                                message(Message::SelectGallery(generation, entry.id.clone())),
-                            )
-                            .id(format!("wallpaper-gallery-{}", entry.id).into())
-                            .aria_label(tr!("shell-use-wallpaper", "arg0" => entry.title.clone()))
-                            .tokens(tokens)
-                            // Keep border width constant so selection changes cannot reflow the
-                            // grid.
-                            .padding(4)
-                            .radius(14.0)
-                            .border_width(2.0)
-                            .width(Length::Fill)
-                            // Keep tiles in Tab order during import; generation guards reject
-                            // stale choices.
-                            .enabled(!self.closing && self.picker_read.is_none())
-                            .into_element()
-                        }) as CellFn<'_, AppMessage>,
-                    )
-                })
-                .collect();
-            if cells.is_empty() {
-                body = body.push(
-                    enz_text(if self.wallpaper.gallery_loading {
-                        tr("shell-loading-local-wallpapers")
-                    } else {
-                        tr("shell-add-png-jpeg-or-webp-images-to-pictures-wallpapers-then-refresh")
-                    })
-                    .muted_on(palette.background)
-                    .into_element(),
-                );
-            } else {
-                body = body.push(
-                    enz_responsive_grid_keyed(cells)
-                        .columns_compact(2)
-                        .columns_narrow(2)
-                        .columns_medium(3)
-                        .columns_wide(3)
-                        .into_element(),
-                );
-            }
-            if self.wallpaper.gallery.truncated || self.wallpaper.gallery.skipped > 0 {
-                body = body.push(
-                    enz_text(tr!("shell-showing-up-to-48-wallpapers-unreadable-or-unsupported-images-skipped", "arg0" => format!("{:}", self.wallpaper.gallery.skipped)))
-                    .size_px(self.text_px(12.0))
-                    .muted_on(palette.background)
-                    .into_element(),
-                );
-            }
-            if let Some(error) = &self.wallpaper.gallery_error {
-                body = body.push(enz_text(error).into_element());
-            }
+            body = body.push(self.mark_setting("wallpaper/still", self.still_gallery()));
         }
         // Fit describes how an image is mapped onto the output; a solid colour
         // has no such choice, so the row is absent rather than inert.
@@ -352,6 +237,7 @@ impl SettingsApp {
                 ),
             );
         }
+        body = body.push(self.lock_wallpaper_row());
         if let Some(error) = &self.wallpaper.status {
             body = body.push(enz_text(error).into_element()).push(
                 enz_button(tr("shell-retry-background"), message(Message::Retry))
@@ -365,9 +251,253 @@ impl SettingsApp {
         body.into()
     }
 
+    /// What the preview shows, named under it so the current choice is
+    /// obvious even before the galleries load.
+    fn wallpaper_caption(&self, kind: WallpaperKind) -> (String, &'static str) {
+        let shown = self.settings.wallpaper.resolved();
+        match kind {
+            WallpaperKind::Live | WallpaperKind::Default => {
+                let id = shown.scene.as_deref().unwrap_or(DEFAULT_SCENE);
+                let name = self
+                    .wallpaper
+                    .live
+                    .iter()
+                    .find(|scene| scene.id == id)
+                    .map_or_else(
+                        || default_scene_name(id).unwrap_or(id).to_owned(),
+                        |scene| scene_name(scene).to_owned(),
+                    );
+                (name, tr("shell-live-wallpaper"))
+            }
+            WallpaperKind::Image => {
+                let chosen = self.wallpaper.gallery_choice.as_ref().and_then(|id| {
+                    self.wallpaper
+                        .gallery
+                        .entries
+                        .iter()
+                        .find(|entry| &entry.id == id)
+                });
+                let name = match chosen {
+                    Some(entry) => entry.title.clone(),
+                    None if shown.kind == WallpaperKind::Image => {
+                        tr("shell-custom-image").to_owned()
+                    }
+                    None => tr("shell-choose-a-picture-below").to_owned(),
+                };
+                (name, tr("shell-still-wallpaper"))
+            }
+            WallpaperKind::Color => (self.wallpaper.color.to_uppercase(), tr("shell-solid-color")),
+        }
+    }
+
+    fn still_tile<'a>(&'a self, entry: &'a GalleryEntry) -> (String, CellFn<'a, AppMessage>) {
+        let palette = self.tokens().palette;
+        let selected = self.wallpaper.gallery_choice.as_ref() == Some(&entry.id);
+        let generation = self.wallpaper.gallery_generation;
+        let tokens = ClickableTokens {
+            border: if selected {
+                palette.accent
+            } else {
+                iced::Color::TRANSPARENT
+            },
+            ..ClickableTokens::from_palette(&palette)
+        };
+        (
+            entry.id.clone(),
+            Box::new(move || {
+                let image = enz_image(entry.thumbnail.clone())
+                    .radius(10.0)
+                    .alt_text("")
+                    .height(Length::Fixed(100.0))
+                    .fit(EnzImageFit::Cover)
+                    .placeholder_background(iced::Color::TRANSPARENT)
+                    .into_element();
+                enz_clickable(
+                    column![
+                        image,
+                        container(
+                            enz_text(&entry.title)
+                                .size_px(self.text_px(12.0))
+                                .single_line_elided()
+                                .into_element()
+                        )
+                        .padding(iced::Padding::ZERO.left(4).right(4)),
+                    ]
+                    .spacing(5),
+                    message(Message::SelectGallery(generation, entry.id.clone())),
+                )
+                .id(format!("wallpaper-gallery-{}", entry.id).into())
+                .aria_label(tr!("shell-use-wallpaper", "arg0" => entry.title.clone()))
+                .tokens(tokens)
+                // Keep border width constant so selection changes cannot reflow the grid.
+                .padding(4)
+                .radius(14.0)
+                .border_width(2.0)
+                .width(Length::Fill)
+                // Keep tiles in Tab order during import; generation guards reject stale choices.
+                .enabled(!self.closing && self.picker_read.is_none())
+                .into_element()
+            }) as CellFn<'a, AppMessage>,
+        )
+    }
+
+    fn section_heading(&self, title: &'static str, note: &'static str) -> Element<'_, AppMessage> {
+        let palette = self.tokens().palette;
+        column![
+            enz_text(title).size_px(self.text_px(16.0)).into_element(),
+            enz_text(note)
+                .size_px(self.text_px(12.0))
+                .muted_on(palette.background)
+                .into_element(),
+        ]
+        .spacing(2)
+        .into()
+    }
+
+    fn still_grid<'a>(
+        &self,
+        cells: Vec<(String, CellFn<'a, AppMessage>)>,
+    ) -> Element<'a, AppMessage> {
+        enz_responsive_grid_keyed(cells)
+            .columns_compact(2)
+            .columns_narrow(2)
+            .columns_medium(3)
+            .columns_wide(3)
+            .into_element()
+    }
+
+    /// Pictures that come with enzimOS, then the user's own from
+    /// Pictures/Wallpapers or any file they choose.
+    fn still_gallery(&self) -> Element<'_, AppMessage> {
+        let palette = self.tokens().palette;
+        let entries = &self.wallpaper.gallery.entries;
+        let mut body = column![].spacing(10);
+        let included: Vec<_> = entries
+            .iter()
+            .filter(|entry| entry.included)
+            .map(|entry| self.still_tile(entry))
+            .collect();
+        if !included.is_empty() {
+            body = body
+                .push(self.section_heading(
+                    tr("shell-included-wallpapers"),
+                    tr("shell-designed-for-enzimos"),
+                ))
+                .push(self.still_grid(included))
+                .push(Space::new().height(6));
+        }
+        let choosable = self
+            .wallpaper
+            .can_choose_source(self.closing, self.picker_read.is_some());
+        let header = row![
+            container(
+                self.section_heading(tr("shell-your-pictures"), tr("shell-pictures-wallpapers"),)
+            )
+            .width(Length::Fill),
+            enz_button(
+                if self.wallpaper.gallery_loading {
+                    tr("shell-loading")
+                } else {
+                    tr("shell-refresh")
+                },
+                message(Message::RefreshGallery)
+            )
+            .id("wallpaper-gallery-refresh".into())
+            .kind(ButtonKind::Quiet)
+            .icon("refresh-cw")
+            .size(ButtonSize::Sm)
+            // Browsing remains enabled during import; handlers reject re-entry.
+            .enabled(choosable && !self.wallpaper.gallery_loading)
+            .into_element(),
+            enz_button(tr("shell-choose-file"), message(Message::Browse))
+                .id("wallpaper-choose-file".into())
+                .kind(ButtonKind::Quiet)
+                .icon("folder-open")
+                .size(ButtonSize::Sm)
+                .enabled(choosable)
+                .into_element(),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center);
+        body = body.push(header);
+        let own: Vec<_> = entries
+            .iter()
+            .filter(|entry| !entry.included)
+            .map(|entry| self.still_tile(entry))
+            .collect();
+        if own.is_empty() {
+            body = body.push(
+                enz_text(if self.wallpaper.gallery_loading {
+                    tr("shell-loading-local-wallpapers")
+                } else {
+                    tr("shell-add-png-jpeg-or-webp-images-to-pictures-wallpapers-then-refresh")
+                })
+                .muted_on(palette.background)
+                .into_element(),
+            );
+        } else {
+            body = body.push(self.still_grid(own));
+        }
+        if self.wallpaper.gallery.truncated || self.wallpaper.gallery.skipped > 0 {
+            body = body.push(
+                enz_text(tr!("shell-showing-up-to-48-wallpapers-unreadable-or-unsupported-images-skipped", "arg0" => format!("{:}", self.wallpaper.gallery.skipped)))
+                .size_px(self.text_px(12.0))
+                .muted_on(palette.background)
+                .into_element(),
+            );
+        }
+        if let Some(error) = &self.wallpaper.gallery_error {
+            body = body.push(enz_text(error).into_element());
+        }
+        body.into()
+    }
+
+    /// The lock screen's picture, also offered under Date & Time, so the two
+    /// backgrounds are chosen in one place.
+    fn lock_wallpaper_row(&self) -> Element<'_, AppMessage> {
+        let custom = self.settings.session.lock_clock.background.is_some();
+        let live = self.controls_live();
+        self.mark_setting(
+            "wallpaper/lock",
+            crate::settings_app::settings_row(tr("shell-lock-screen"))
+                .subtitle(if custom {
+                    tr("shell-custom-image")
+                } else {
+                    tr("shell-follow-desktop-wallpaper")
+                })
+                .icon("lock")
+                .control(
+                    row![
+                        enz_button(
+                            tr("shell-desktop"),
+                            AppMessage::Change(enzui_shell::settings::Change::Session(
+                                enzui_shell::session_preferences::SessionChange::LockBackground(
+                                    None
+                                ),
+                            ))
+                        )
+                        .id("wallpaper-lock-desktop".into())
+                        .kind(ButtonKind::Plain)
+                        .size(ButtonSize::Sm)
+                        .enabled(live && custom)
+                        .into_element(),
+                        enz_button(tr("shell-image-2"), AppMessage::LockBackgroundChoose)
+                            .id("wallpaper-lock-image".into())
+                            .kind(ButtonKind::Secondary)
+                            .size(ButtonSize::Sm)
+                            .enabled(live && !self.wallpaper.pending())
+                            .into_element(),
+                    ]
+                    .spacing(6),
+                )
+                .into_element(),
+        )
+    }
+
     fn live_gallery(&self) -> Element<'_, AppMessage> {
         let palette = self.tokens().palette;
-        let chosen = self.settings.wallpaper.scene.as_deref();
+        let shown = self.settings.wallpaper.resolved();
+        let chosen = shown.scene.as_deref();
         let header = column![
             enz_text(tr("shell-live-wallpapers"))
                 .size_px(self.text_px(16.0))
@@ -382,8 +512,10 @@ impl SettingsApp {
             .wallpaper
             .live
             .iter()
+            .filter(|scene| scene.id == DEFAULT_SCENE)
+            .chain(self.wallpaper.live.iter().filter(|scene| scene.id != DEFAULT_SCENE))
             .map(|scene| {
-                let selected = self.settings.wallpaper.kind == WallpaperKind::Live && chosen == Some(scene.id.as_str());
+                let selected = shown.kind == WallpaperKind::Live && chosen == Some(scene.id.as_str());
                 let tokens = ClickableTokens {
                     border: if selected { palette.accent } else { iced::Color::TRANSPARENT },
                     ..ClickableTokens::from_palette(&palette)
@@ -391,8 +523,8 @@ impl SettingsApp {
                 let traits = match (scene.animated, scene.parallax) {
                     (true, true) => enzui_shell::i18n::tr("shell-animated-parallax"),
                     (true, false) => tr("shell-animated"),
-                    (false, true) => enzui_shell::i18n::tr("shell-still-parallax"),
-                    (false, false) => tr("shell-still"),
+                    (false, true) => tr("shell-no-motion-parallax"),
+                    (false, false) => tr("shell-no-motion"),
                 };
                 (
                     scene.id.clone(),
@@ -412,7 +544,7 @@ impl SettingsApp {
                                 picture,
                                 container(
                                     column![
-                                        enz_text(&scene.name).size_px(self.text_px(12.0)).single_line_elided().into_element(),
+                                        enz_text(scene_name(scene)).size_px(self.text_px(12.0)).single_line_elided().into_element(),
                                         enz_text(traits)
                                             .size_px(self.text_px(11.0))
                                             .muted_on(palette.surface)
@@ -427,7 +559,7 @@ impl SettingsApp {
                             message(Message::SelectLive(scene.id.clone())),
                         )
                         .id(format!("wallpaper-live-{}", scene.id).into())
-                        .aria_label(tr!("shell-use-live-wallpaper", "arg0" => scene.name.clone(), "arg1" => scene.description.clone()))
+                        .aria_label(tr!("shell-use-live-wallpaper", "arg0" => scene_name(scene).to_owned(), "arg1" => scene.description.clone()))
                         .tokens(tokens)
                         .padding(4)
                         .radius(14.0)
@@ -466,4 +598,15 @@ impl SettingsApp {
         }
         body.into()
     }
+}
+
+/// Bundled scenes whose own titles clash with the page's wording: the
+/// default scene is called "Still" by enzwall, the name the page now gives
+/// to pictures.
+fn default_scene_name(id: &str) -> Option<&'static str> {
+    (id == DEFAULT_SCENE).then_some("Lumen")
+}
+
+fn scene_name(scene: &super::gallery::LiveScene) -> &str {
+    default_scene_name(&scene.id).unwrap_or(&scene.name)
 }

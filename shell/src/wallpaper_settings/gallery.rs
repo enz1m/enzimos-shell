@@ -9,6 +9,9 @@ pub(crate) struct GalleryEntry {
     pub(crate) thumbnail: String,
     pub(crate) digest: String,
     pub(crate) title: String,
+    /// Shipped with the desktop rather than found in the user's folder.
+    #[serde(skip)]
+    pub(crate) included: bool,
 }
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub(crate) struct Gallery {
@@ -53,6 +56,32 @@ pub(crate) fn parse_live_scenes(output: &[u8], scenes: &Path) -> Result<Vec<Live
         return Err(tr("shell-invalid-live-wallpaper-entries").into());
     }
     Ok(list)
+}
+
+/// The desktop's own pictures first, then the user's; a picture the user
+/// copied from the included set keeps its included place.
+pub(crate) fn merge_galleries(included: Gallery, own: Gallery) -> Gallery {
+    let mut entries: Vec<GalleryEntry> = included
+        .entries
+        .into_iter()
+        .map(|entry| GalleryEntry {
+            included: true,
+            ..entry
+        })
+        .collect();
+    for entry in own.entries {
+        if !entries
+            .iter()
+            .any(|seen| seen.id == entry.id || seen.digest == entry.digest)
+        {
+            entries.push(entry);
+        }
+    }
+    Gallery {
+        entries,
+        truncated: own.truncated,
+        skipped: own.skipped,
+    }
 }
 
 pub(crate) fn valid_digest(text: &str) -> bool {

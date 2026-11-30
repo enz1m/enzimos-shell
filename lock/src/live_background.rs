@@ -70,6 +70,7 @@ impl Live {
         size: (u32, u32),
         reduced_motion: bool,
     ) -> Option<Self> {
+        let wallpaper = &wallpaper.resolved();
         if wallpaper.kind != WallpaperKind::Live || prefs.background.is_some() {
             return None;
         }

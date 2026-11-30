@@ -200,3 +200,60 @@ fn all_apps_keep_their_place_in_the_frame() {
         }
     }
 }
+
+#[test]
+fn choosing_an_app_closes_search_before_its_use_reorders_the_apps() {
+    let mut shell = shell();
+    let id = window::Id::unique();
+    shell.search.window = Some(id);
+    shell.search.showing = true;
+    shell.search.visible = true;
+    shell.search.started = true;
+    shell.search.presented = true;
+    shell.search.apps_ready = true;
+    shell.search.preferences = enzui_shell::search::preferences::Preferences::default();
+    shell.search.apps = Arc::new(
+        (0..8)
+            .map(|index| {
+                Item::new(
+                    format!("app:{index}"),
+                    Category::Apps,
+                    format!("App {index}"),
+                    "Application",
+                    "Open",
+                    "app-window",
+                    Some(Target::App(enzui_shell::search::AppTarget::Prepared(
+                        format!("{index}.desktop"),
+                    ))),
+                )
+            })
+            .collect(),
+    );
+    shell.search_recompute();
+    let ids = |shell: &Shell| -> Vec<String> {
+        shell
+            .search
+            .top_apps
+            .iter()
+            .map(|item| item.id.clone())
+            .collect()
+    };
+    let order = ids(&shell);
+    let chosen = shell.search.top_apps[3].clone();
+    let saves = shell.settings_generation;
+    let _ = shell.search_message(Message::Activate(shell.search.model.ticket(&chosen)));
+    // Search closes on the press, and the closing card keeps its order.
+    assert!(!shell.search.showing);
+    assert_eq!(ids(&shell), order);
+    assert_eq!(
+        shell.settings_generation, saves,
+        "no use is saved while the card shows"
+    );
+    let epoch = shell.search.epoch;
+    let _ = shell.search_message(Message::Hidden(id, epoch));
+    assert_eq!(shell.settings_generation, saves);
+    // Parked off screen, the use is recorded.
+    let _ = shell.search_message(Message::Parked(epoch, Ok(())));
+    assert_ne!(shell.settings_generation, saves);
+    assert!(shell.search.pending_uses.is_empty());
+}

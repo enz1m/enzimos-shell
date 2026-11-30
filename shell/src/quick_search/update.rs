@@ -26,6 +26,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+// Uses chosen during one opening, recorded when the card is parked.
+const PENDING_USES: usize = 16;
 // How far apart the compositor's report of a press and the press reaching
 // Search's window may be and still be one press.
 const OUTSIDE_WINDOW: Duration = Duration::from_millis(250);
@@ -268,15 +270,22 @@ impl Shell {
                     move |result| Message::Parked(epoch, result),
                 )
             }
-            Message::Parked(epoch, Err(error)) if epoch == self.search.epoch => {
+            Message::Parked(epoch, result) if epoch == self.search.epoch => {
+                let record = self.search_record_uses();
+                let Err(error) = result else {
+                    return record;
+                };
                 self.notice = Some(error);
                 if !self.search.showing {
-                    self.search
-                        .window
-                        .take()
-                        .map_or_else(Task::none, window::close)
+                    Task::batch([
+                        record,
+                        self.search
+                            .window
+                            .take()
+                            .map_or_else(Task::none, window::close),
+                    ])
                 } else {
-                    Task::none()
+                    record
                 }
             }
             Message::Preedit {
@@ -608,14 +617,16 @@ impl Shell {
                         return iced::widget::operation::focus("quick-search-input");
                     }
                 };
-                let usage = if ticket.id.starts_with("app:")
+                // Recorded once the card has left the screen: the new ranking
+                // reorders the apps, which the closing card must not show.
+                if (ticket.id.starts_with("app:")
                     || ticket.id.starts_with("setting:")
-                    || ticket.id.starts_with("action:")
+                    || ticket.id.starts_with("action:"))
+                    && !self.search.pending_uses.contains(&ticket.id)
+                    && self.search.pending_uses.len() < PENDING_USES
                 {
-                    self.save_setting(SettingChange::Search(Change::RecordUse(ticket.id.clone())))
-                } else {
-                    Task::none()
-                };
+                    self.search.pending_uses.push(ticket.id.clone());
+                }
                 let action = match target {
                     Target::Copy(value) => {
                         self.search.feedback = Some(tr("shell-copying-result").into());
@@ -674,6 +685,20 @@ impl Shell {
                             Task::batch([close, self.update(ShellMessage::ToggleControls)])
                         }
                     },
+                    // Apps, windows and Settings close Search as they are chosen;
+                    // a failure to open one is reported as a notice.
+                    target @ (Target::App(_)
+                    | Target::Window(_)
+                    | Target::Settings(_)
+                    | Target::SettingsSection(_)) => {
+                        let compositor = self.compositor.clone();
+                        let root = self.root.clone();
+                        let open = perform(
+                            async move { compositor.execute_search_target(&root, target).await },
+                            Message::Opened,
+                        );
+                        Task::batch([self.close_search(), open])
+                    }
                     target @ (Target::Provider { .. } | Target::ProviderSearch { .. }) => self
                         .search_open_in_app(
                             Ticket {
@@ -684,15 +709,7 @@ impl Shell {
                         ),
                     target => {
                         self.search.action_busy = true;
-                        if !matches!(
-                            target,
-                            Target::App(_)
-                                | Target::Window(_)
-                                | Target::Settings(_)
-                                | Target::SettingsSection(_)
-                        ) {
-                            self.search.feedback = Some(tr("shell-opening").into());
-                        }
+                        self.search.feedback = Some(tr("shell-opening").into());
                         let compositor = self.compositor.clone();
                         let root = self.root.clone();
                         let epoch = self.search.epoch;
@@ -707,7 +724,7 @@ impl Shell {
                 } else {
                     Task::none()
                 };
-                Task::batch([usage, action, focus])
+                Task::batch([action, focus])
             }
             Message::ProviderToken(epoch, window, ticket, target, token)
                 if epoch == self.search.epoch
@@ -734,6 +751,10 @@ impl Shell {
                     .into(),
                 );
                 iced::widget::operation::focus("quick-search-input")
+            }
+            Message::Opened(Err(error)) => {
+                self.notice = Some(error);
+                Task::none()
             }
             Message::Done(epoch, result) if epoch == self.search.epoch => {
                 self.search.action_busy = false;
@@ -1051,6 +1072,14 @@ impl Shell {
         self.search.feedback = Some(tr("shell-applying-desktop-preference").into());
         self.search.pending_desktop = Some(change.clone());
         self.save_setting(change)
+    }
+    fn search_record_uses(&mut self) -> Task<ShellMessage> {
+        let uses = std::mem::take(&mut self.search.pending_uses);
+        Task::batch(
+            uses.into_iter()
+                .map(|id| self.save_setting(SettingChange::Search(Change::RecordUse(id))))
+                .collect::<Vec<_>>(),
+        )
     }
     pub(super) fn search_save_preference(&mut self, change: Change) -> Task<ShellMessage> {
         let mut value = self.search.preferences.clone();

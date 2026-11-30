@@ -97,6 +97,8 @@ pub(crate) struct State {
     pub(super) file_error: Option<String>,
     pub clipboard: search_clipboard::State,
     pub(super) action_busy: bool,
+    /// Results chosen while shown, recorded as used once the card is parked.
+    pub(super) pending_uses: Vec<String>,
     pub(super) copy_epoch: Option<u64>,
     pub(super) alias: Option<(String, String)>,
     pub(super) alias_draft: String,
@@ -210,6 +212,8 @@ pub(crate) enum Message {
     ClipboardTarget(u64, Result<enzui_shell::clipboard::session::Target, String>),
     Clipboard(search_clipboard::Message),
     Done(u64, Result<(), String>),
+    /// An app, window or Settings page chosen in a Search that has closed.
+    Opened(Result<(), String>),
     Copied(u64, bool),
     Refresh,
     Favorite(Ticket),

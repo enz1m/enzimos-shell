@@ -274,6 +274,80 @@ impl Compositor {
         Ok(())
     }
 
+    /// Place the optional bars on enabled local outputs other than the primary.
+    pub async fn prepare_secondary_bars(
+        &self,
+        enabled: bool,
+        edge: crate::settings::BarEdge,
+        metrics: crate::settings::Metrics,
+    ) -> Result<Vec<ControlGeometry>, String> {
+        let primary = self.desktop_output().await?;
+        let primary = primary["name"]
+            .as_str()
+            .ok_or_else(|| tr("shell-missing-output-name"))?;
+        let mut bars = Vec::new();
+        if enabled {
+            for output in self.desktop_outputs().await? {
+                let Some(name) = output["name"].as_str().filter(|name| *name != primary) else {
+                    continue;
+                };
+                let Some(width) = output["width"].as_f64() else {
+                    continue;
+                };
+                let Some(scale) = output["scale"].as_f64().filter(|s| (0.5..=4.0).contains(s))
+                else {
+                    continue;
+                };
+                let width = (width / scale).round() as f32;
+                if (320.0..=16384.0).contains(&width) {
+                    bars.push(ControlGeometry {
+                        width,
+                        height: f32::from(metrics.bar),
+                        output: name.into(),
+                        attachment: Default::default(),
+                    });
+                }
+            }
+            bars.sort_unstable_by(|left, right| left.output.cmp(&right.output));
+        }
+        let slots = bars
+            .iter()
+            .enumerate()
+            .map(|(slot, bar)| format!("[{}]={slot}", serde_json::json!(bar.output)))
+            .collect::<Vec<_>>()
+            .join(",");
+        let edge = match edge {
+            crate::settings::BarEdge::Top => "top",
+            crate::settings::BarEdge::Bottom => "bottom",
+        };
+        let lua = format!(
+            "{}\nreturn enzui_layout_secondary_bars({}, {}, {}, {}, {{{slots}}})",
+            concat!(
+                include_str!("../../../config/shell-metrics.lua"),
+                "
+        ",
+                include_str!("../../../config/sidebar-visibility.lua"),
+                "
+        ",
+                include_str!("../../../config/shell-reservations.lua"),
+                "
+        ",
+                include_str!("../../../config/output-size.lua"),
+                "
+        ",
+                include_str!("../../../config/shell-layout.lua")
+            ),
+            serde_json::json!(primary),
+            serde_json::json!(edge),
+            metrics.lua(),
+            std::process::id(),
+        );
+        if self.request(&["eval", &lua]).await?.trim() != "ok" {
+            return Err(tr("shell-bar-placement-was-rejected").into());
+        }
+        Ok(bars)
+    }
+
     pub async fn apply_bar_position(
         &self,
         edge: crate::settings::BarEdge,

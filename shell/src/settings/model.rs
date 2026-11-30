@@ -61,6 +61,8 @@ pub struct Settings {
     pub display_mirror: bool,
     /// Connector preferred for the bar and dock, when available.
     pub primary_display: Option<String>,
+    /// Show the bar on the other connected displays as well.
+    pub bar_all_displays: bool,
     /// Keep a local, private history of unlocked time and focused apps.
     pub screen_time: bool,
     /// IANA time zones shown as world clocks in the clock popover.
@@ -114,6 +116,7 @@ impl Default for Settings {
             restore_apps: false,
             display_mirror: false,
             primary_display: None,
+            bar_all_displays: false,
             screen_time: false,
             world_clocks: Vec::new(),
             metrics: Metrics::default(),
@@ -259,6 +262,7 @@ impl Settings {
             Change::RestoreApps(value) => self.restore_apps = value,
             Change::DisplayMirror(value) => self.display_mirror = value,
             Change::PrimaryDisplay(ref value) => self.primary_display = value.clone(),
+            Change::BarAllDisplays(on) => self.bar_all_displays = on,
             Change::ScreenTime(value) => self.screen_time = value,
             Change::WorldClockAdd(ref zone) => add_world_clock(&mut self.world_clocks, zone)?,
             Change::WorldClockRemove(ref zone) => self.world_clocks.retain(|known| known != zone),
@@ -319,6 +323,7 @@ pub enum Change {
     RestoreApps(bool),
     DisplayMirror(bool),
     PrimaryDisplay(Option<String>),
+    BarAllDisplays(bool),
     ScreenTime(bool),
     WorldClockAdd(String),
     WorldClockRemove(String),
@@ -570,6 +575,7 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
             .as_str()
             .filter(|name| valid_primary_display(name))
             .map(str::to_owned),
+        bar_all_displays: boolean("bar_all_displays")?.unwrap_or(false),
         screen_time: boolean("screen_time")?.unwrap_or(false),
         world_clocks: world_clocks_from_json(value.get("world_clocks")),
         compositor: crate::desktop_preferences::CompositorPreferences::shortcuts_from_account(

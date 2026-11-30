@@ -87,9 +87,15 @@ impl Shell {
         }
         let mirror_changed = self.desired_settings.display_mirror != settings.display_mirror;
         let primary_changed = self.desired_settings.primary_display != settings.primary_display;
+        let bars_changed = self.desired_settings.bar_all_displays != settings.bar_all_displays;
         self.desired_settings = settings.clone();
         let primary = if primary_changed && self.bar_ready {
             self.check_outputs()
+        } else {
+            Task::none()
+        };
+        let secondary = if bars_changed {
+            self.sync_secondary_bars()
         } else {
             Task::none()
         };
@@ -201,6 +207,7 @@ impl Shell {
         };
         Task::batch([
             primary,
+            secondary,
             redraw,
             icons,
             tiling,

@@ -112,7 +112,8 @@ local function refresh(closing)
         end
     end
     for _, window in ipairs(windows) do
-        if window.class == "dev.enzui.Desktop" or window.class == "dev.enzui.AssistantTrigger" then
+        if window.class == "dev.enzui.Desktop" or window.class == "dev.enzui.AssistantTrigger"
+            or (window.class or ""):match("^dev%.enzui%.SecondaryBar%-%d+$") then
             set_tag(window, chrome_tag, window.monitor ~= nil and covered[window.monitor.name] == true)
         end
     end

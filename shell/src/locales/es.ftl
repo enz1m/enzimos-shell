@@ -3050,6 +3050,7 @@ shell-trust-and-search = Confiar en la red
 shell-adding = Añadiendo...
 shell-drag-a-display-to-move-it-next-to-another-it-snaps-edge-to-edge = Arrastra una pantalla para moverla junto a otra. Se rompe borde a borde.
 shell-select-a-display-to-change-it = Seleccione una pantalla para cambiarla.
+shell-bar-on-all-displays = Mostrar la barra en todas las pantallas
 shell-primary-display = Pantalla principal
 shell-primary-display-automatic = Automática
 shell-invalid-primary-display = Pantalla principal no válida

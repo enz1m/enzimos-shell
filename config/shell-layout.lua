@@ -85,7 +85,9 @@ function enzui_apply_shell_layout(output,edge,metrics)
     -- An output that no longer hosts the shell gives its band back.
     for _,other in ipairs(hl.get_monitors()) do
         local band=other.reserved
-        if other.name~=output and other.enabled and band and not other.name:match("^ENZREMOTE%-")
+        if other.name~=output and other.enabled and band
+            and not (enzui_secondary_bars and enzui_secondary_bars[other.name])
+            and not other.name:match("^ENZREMOTE%-")
             and (band.left~=0 or band.right~=0 or band.top~=0 or band.bottom~=0) then
             pcall(enzui_apply_reservations,other,{left=0,right=0,top=0,bottom=0})
         end
@@ -124,4 +126,46 @@ if hl.on and not enzui_float_admission then
             if not monitor or monitor.name:match("^ENZREMOTE%-") or monitor.is_mirror then return end
             enzui_reflow_output_windows(monitor,window)
     end)
+end
+
+
+-- A secondary bar uses its own client and reserves only its own output.
+function enzui_layout_secondary_bars(primary,edge,metrics,owner,outputs)
+    local previous=enzui_secondary_bars or {}
+    enzui_secondary_bars={}
+    local monitors={}
+    for _,monitor in ipairs(hl.get_monitors()) do
+        if monitor.enabled and not monitor.is_mirror then monitors[monitor.name]=monitor end
+    end
+    for name,_ in pairs(previous) do
+        if name~=primary and monitors[name] and outputs[name]==nil then
+            enzui_apply_reservations(monitors[name],{left=0,right=0,top=0,bottom=0})
+        end
+    end
+    metrics=enzui_resolve_metrics(metrics)
+    for name,slot in pairs(outputs) do
+        local monitor=monitors[name]
+        if monitor and name~=primary and not name:match("^ENZREMOTE%-") then
+            local width,height=enzui_output_w(monitor),enzui_output_h(monitor)
+            local y=edge=="top" and 0 or height-metrics.bar
+            local class="dev.enzui.SecondaryBar-"..slot
+            local band={left=0,right=0,top=0,bottom=0}
+            band[edge]=metrics.bar
+            local key=table.concat({edge,width,height,metrics.bar,slot,monitor.x,monitor.y,owner},":")
+            if previous[name]~=key then
+                enzui_apply_reservations(monitor,band)
+                hl.window_rule({name="desktop-secondary-bar-"..slot,match={class="^dev[.]enzui[.]SecondaryBar-"..slot.."$"},
+                    monitor=name,move="0 "..y,size=width.." "..metrics.bar,min_size=width.." "..metrics.bar,max_size=width.." "..metrics.bar,
+                    float=true,pin=true,border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_initial_focus=true,no_xdg_drags=true})
+                for _,window in ipairs(hl.get_windows()) do
+                    if window.mapped and window.pid==owner and window.class==class and window.monitor and window.monitor.name==name then
+                        hl.dispatch(hl.dsp.window.resize({window=window,x=width,y=metrics.bar}))
+                        hl.dispatch(hl.dsp.window.move({window=window,x=monitor.x,y=monitor.y+y}))
+                    end
+                end
+            end
+            enzui_secondary_bars[name]=key
+        end
+    end
+    return {ok=true}
 end

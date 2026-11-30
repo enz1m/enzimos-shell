@@ -8,6 +8,11 @@ local shell_classes = {
     ["dev.enzui.Shortcuts"] = true,
     ["dev.enzui.AssistantPanel"] = true, ["dev.enzui.AssistantTrigger"] = true,
 }
+local function shell_class(class)
+    class=class or ""
+    return shell_classes[class] or class:match("^dev%.enzui%.SecondaryBar%-%d+$")
+        or class:match("^dev%.enzui%.Capture%-%d+$")
+end
 local function valid_id(id)
     return type(id) == "number" and id % 1 == 0 and id > 0 and id < 2147483000
 end
@@ -76,7 +81,7 @@ function enzui_desktop_state(output)
     for _,window in ipairs(hl.get_windows()) do
         local ws,mon=window.workspace,window.monitor
         if window.mapped and ws and valid_id(ws.id) and mon and mon.name==output
-            and not shell_classes[window.class] and not parked(window) then
+            and not shell_class(window.class) and not parked(window) then
             counts[ws.id]=(counts[ws.id] or 0)+1
         end
     end
@@ -104,7 +109,7 @@ local function activate(output,id)
     for _,window in ipairs(hl.get_windows()) do
         if window.mapped and not window.hidden and window.workspace and window.workspace.id==id
             and window.monitor and window.monitor.name==output
-            and not shell_classes[window.class] and not parked(window) then
+            and not shell_class(window.class) and not parked(window) then
             local rank=window.focus_history_id or 2147483647
             if rank<0 then rank=2147483647 end
             if not target or rank<target.rank then target={window=window,rank=rank} end

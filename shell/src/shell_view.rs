@@ -488,6 +488,18 @@ impl Shell {
             )
         } else if id == self.panel {
             self.panel_view()
+        } else if self.secondary_bars.values().any(|bar| bar.id == id) {
+            let surface = self.tokens().palette.surface;
+            container(iced::widget::responsive(move |size| {
+                self.bar_contents(size.width, false)
+            }))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(surface.into()),
+                ..Default::default()
+            })
+            .into()
         } else if Some(id) == self.overview {
             let island = matches!(
                 self.overview_attachment,
@@ -976,7 +988,7 @@ impl Shell {
     }
 
     // One bar element's own view, or `None` when it shows nothing.
-    fn bar_item(&self, id: &str) -> Option<Element<'_, Message>> {
+    fn bar_item(&self, id: &str, primary: bool) -> Option<Element<'_, Message>> {
         if self
             .dock
             .surface_element
@@ -989,7 +1001,8 @@ impl Shell {
                     })
             })
         {
-            return if self.dock_active()
+            return if primary
+                && self.dock_active()
                 && self.dock.preferences.position == enzui_shell::dock::Position::Bar
                 && !self.dock.entries.is_empty()
             {
@@ -1066,6 +1079,7 @@ impl Shell {
     pub(crate) fn bar_zone(
         &self,
         section: enzui_shell::bar_layout::Section,
+        primary: bool,
     ) -> Option<Element<'_, Message>> {
         let middle = section == enzui_shell::bar_layout::Section::Middle;
         let activity = middle
@@ -1092,7 +1106,7 @@ impl Shell {
                     .then(|| ("builtin.osk", self.osk_item()));
                 menu.into_iter()
                     .chain(keyboard)
-                    .chain(self.bar_item(i.id()).map(|view| (i.id(), view)))
+                    .chain(self.bar_item(i.id(), primary).map(|view| (i.id(), view)))
             })
             .chain(activity)
             .chain(sharing)
@@ -1103,7 +1117,7 @@ impl Shell {
                     .align_y(iced::Alignment::Center);
                 match self.metrics.islands {
                     // A glass island's body is the compositor's.
-                    Some(style) if !style.joined_bar && !self.bar_glass_on => {
+                    Some(style) if !style.joined_bar && (!primary || !self.bar_glass_on) => {
                         let surface = self.tokens().palette.surface;
                         let radius = self.metrics.island_radius();
                         island
@@ -1155,10 +1169,10 @@ impl Shell {
         })
     }
 
-    pub(crate) fn bar_contents(&self, width: f32) -> Element<'_, Message> {
+    pub(crate) fn bar_contents(&self, width: f32, primary: bool) -> Element<'_, Message> {
         use enzui_shell::bar_layout::Section;
         use enzui_widgets::scroll_view::{Axis, enz_scroll_view};
-        let items = Section::ALL.map(|section| (section, self.bar_zone(section)));
+        let items = Section::ALL.map(|section| (section, self.bar_zone(section, primary)));
         let count = items
             .iter()
             .filter(|(_, item)| item.is_some())
@@ -1186,7 +1200,8 @@ impl Shell {
             .height(f32::from(self.metrics.bar));
         for (section, item) in items {
             if let Some(item) = item {
-                let has_dock = self.dock_active()
+                let has_dock = primary
+                    && self.dock_active()
                     && self.dock.preferences.position == enzui_shell::dock::Position::Bar
                     && self.dock.surface_element.as_ref().is_some_and(|(_, dock)| {
                         self.desired_settings
@@ -1230,7 +1245,7 @@ impl Shell {
     }
     pub(crate) fn panel_view(&self) -> Element<'_, Message> {
         let palette = self.window_tokens(Some(self.panel)).palette;
-        let zones = iced::widget::responsive(move |size| self.bar_contents(size.width))
+        let zones = iced::widget::responsive(move |size| self.bar_contents(size.width, true))
             .height(f32::from(self.metrics.bar));
         let zones = enzui_shell::bar_geometry::observe(
             zones.into(),

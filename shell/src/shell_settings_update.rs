@@ -238,6 +238,7 @@ impl Shell {
                 self.bar_style_fade = false;
                 Task::none()
             }
+            Message::SecondaryBarsReady(result) => self.secondary_bars_ready(result),
             Message::BarApplied(edge, metrics, result) => {
                 self.bar_busy = false;
                 self.bar_style_fade = false;
@@ -284,6 +285,7 @@ impl Shell {
                             fade,
                             next,
                             self.settings_shortcut(),
+                            self.sync_secondary_bars(),
                             self.notification_geometry_changed(),
                             self.place_dictation(),
                             Task::done(Message::WarmControls),
@@ -319,5 +321,73 @@ impl Shell {
             }
             _ => Task::none(),
         }
+    }
+}
+
+impl Shell {
+    pub(crate) fn sync_secondary_bars(&mut self) -> Task<Message> {
+        if !self.bar_ready
+            || !enzui_shell::desktop_session::mode().managed()
+            || (!self.desired_settings.bar_all_displays
+                && self.secondary_bars.is_empty()
+                && !self.secondary_busy)
+        {
+            return Task::none();
+        }
+        if self.secondary_busy {
+            self.secondary_dirty = true;
+            return Task::none();
+        }
+        self.secondary_busy = true;
+        let compositor = self.compositor.clone();
+        let (show, edge, metrics) = (
+            self.desired_settings.bar_all_displays,
+            self.bar,
+            self.metrics,
+        );
+        Task::perform(
+            async move { compositor.prepare_secondary_bars(show, edge, metrics).await },
+            Message::SecondaryBarsReady,
+        )
+    }
+
+    fn secondary_bars_ready(
+        &mut self,
+        result: Result<Vec<enzui_shell::compositor::ControlGeometry>, String>,
+    ) -> Task<Message> {
+        self.secondary_busy = false;
+        let mut tasks = Vec::new();
+        if let Ok(bars) = result {
+            let mut old = std::mem::take(&mut self.secondary_bars);
+            for (slot, geometry) in bars.into_iter().enumerate() {
+                let size = iced::Size::new(geometry.width, geometry.height);
+                let existing = old.remove(&geometry.output);
+                let id = match existing {
+                    Some(bar) if bar.slot == slot => {
+                        if bar.size != size {
+                            tasks.push(resize_chrome(bar.id, size));
+                        }
+                        bar.id
+                    }
+                    previous => {
+                        if let Some(bar) = previous {
+                            tasks.push(window::close(bar.id));
+                        }
+                        let app_id = format!("dev.enzui.SecondaryBar-{slot}");
+                        let (id, open) =
+                            window::open(super::window_settings(&app_id, size.width, size.height));
+                        tasks.push(open.map(Message::Opened));
+                        id
+                    }
+                };
+                self.secondary_bars
+                    .insert(geometry.output, super::SecondaryBar { slot, id, size });
+            }
+            tasks.extend(old.into_values().map(|bar| window::close(bar.id)));
+        }
+        if std::mem::take(&mut self.secondary_dirty) {
+            tasks.push(self.sync_secondary_bars());
+        }
+        Task::batch(tasks)
     }
 }

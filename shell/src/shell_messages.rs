@@ -187,6 +187,7 @@ pub(super) enum Message {
         Result<(), String>,
     ),
     BarApplied(BarEdge, Metrics, Result<ControlGeometry, String>),
+    SecondaryBarsReady(Result<Vec<ControlGeometry>, String>),
     BarStyleHidden,
     /// The frame fades while the shell changes style.
     FrameFadeTick,

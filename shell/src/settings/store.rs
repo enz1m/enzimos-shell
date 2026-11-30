@@ -334,6 +334,7 @@ impl Store {
                     }
                     value["primary_display"] = serde_json::json!(output);
                 }
+                Change::BarAllDisplays(on) => value["bar_all_displays"] = on.into(),
                 Change::ScreenTime(on) => value["screen_time"] = on.into(),
                 Change::WorldClockAdd(ref zone) => {
                     let mut clocks =

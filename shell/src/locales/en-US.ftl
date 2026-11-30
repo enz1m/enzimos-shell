@@ -3000,6 +3000,7 @@ shell-trust-and-search = Trust network
 shell-adding = Adding…
 shell-drag-a-display-to-move-it-next-to-another-it-snaps-edge-to-edge = Drag a display to move it next to another. It snaps edge to edge.
 shell-select-a-display-to-change-it = Select a display to change it.
+shell-bar-on-all-displays = Show the bar on all displays
 shell-primary-display = Primary display
 shell-primary-display-automatic = Automatic
 shell-invalid-primary-display = Invalid primary display

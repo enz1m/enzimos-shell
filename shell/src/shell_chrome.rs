@@ -52,7 +52,7 @@ impl Shell {
                     OutputChange::Moved => enzui_shell::compositor::restart_for_new_output(),
                     OutputChange::Same => {
                         self.quiet = true;
-                        Task::none()
+                        self.sync_secondary_bars()
                     }
                     // A new scale on the same output keeps the shell, so the
                     // chrome stays on screen: restarting hid the whole bar for

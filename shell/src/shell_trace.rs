@@ -147,6 +147,7 @@ impl Message {
             Self::SettingsSaved(..) => "SettingsSaved",
             Self::DesktopPreferencesApplied(..) => "DesktopPreferencesApplied",
             Self::BarApplied(..) => "BarApplied",
+            Self::SecondaryBarsReady(..) => "SecondaryBarsReady",
             Self::BarStyleHidden => "BarStyleHidden",
             Self::FrameFadeTick => "FrameFadeTick",
             Self::RailAlphaTick => "RailAlphaTick",

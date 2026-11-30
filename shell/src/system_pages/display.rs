@@ -321,6 +321,16 @@ impl SettingsApp {
                     .enabled(self.controls_live())
                     .into_element(),
             );
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-bar-on-all-displays"))
+                    .icon("monitor")
+                    .id_prefix("control-display/bar-all-displays")
+                    .switch(self.settings.bar_all_displays, |on| {
+                        Parent::Change(enzui_shell::settings::Change::BarAllDisplays(on))
+                    })
+                    .enabled(self.controls_live())
+                    .into_element(),
+            );
             let name = output.name.clone();
             let owned = displays.clone();
             // The last display that is on cannot be turned off.

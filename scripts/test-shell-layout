@@ -165,3 +165,23 @@ enzui_saved_display_outputs = {["desc:Panasonic Industry Company VVX14T092N00 0x
 startup()
 assert(scaled["eDP-1"] == nil)
 enzui_saved_display_outputs = nil
+
+
+local second={name="SECOND",width=1920,height=1080,scale=1.5,x=1440,y=0,
+    refresh_rate=60,transform=0,enabled=true,is_mirror=false}
+hl.get_monitors=function()return{monitor,second}end
+local bar_rule
+hl.window_rule=function(args)
+    if args.name=="desktop-secondary-bar-2" then bar_rule=args end
+end
+hl.monitor=function(args)
+    local target=args.output=="SECOND" and second or monitor
+    target.reserved=args.reserved
+end
+assert(enzui_layout_secondary_bars("TEST","bottom",nil,9,{SECOND=2}).ok)
+assert(bar_rule and bar_rule.monitor=="SECOND" and bar_rule.size=="1280 36" and bar_rule.move=="0 684")
+assert(second.reserved.bottom==36)
+assert(enzui_apply_shell_layout("TEST","top").ok and second.reserved.bottom==36)
+assert(enzui_layout_secondary_bars("TEST","top",nil,9,{}).ok)
+assert(second.reserved.bottom==0 and monitor.reserved.top==36)
+print("Secondary bar: fractional geometry and independent reservation lifecycle passed")

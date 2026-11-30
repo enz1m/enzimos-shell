@@ -70,6 +70,12 @@ use shell_window_settings::{clock, resize_chrome, window_settings};
 use iced::{Task, window};
 use std::{collections::VecDeque, path::PathBuf, time::Instant};
 
+struct SecondaryBar {
+    slot: usize,
+    id: window::Id,
+    size: iced::Size,
+}
+
 struct Shell {
     dock: dock_ui::State,
     compositor: Compositor,
@@ -111,6 +117,9 @@ struct Shell {
     search: quick_search::State,
     root: PathBuf,
     panel: window::Id,
+    secondary_bars: std::collections::BTreeMap<String, SecondaryBar>,
+    secondary_busy: bool,
+    secondary_dirty: bool,
     launcher: Option<window::Id>,
     launcher_geometry: Option<ControlGeometry>,
     launcher_generation: u64,
@@ -392,6 +401,9 @@ impl Shell {
             search: Default::default(),
             root,
             panel,
+            secondary_bars: Default::default(),
+            secondary_busy: false,
+            secondary_dirty: false,
             launcher: None,
             launcher_geometry: None,
             launcher_generation: 0,
@@ -1077,6 +1089,7 @@ impl Shell {
             | Message::BarGeometry(..)
             | Message::BarRegionsApplied(..)
             | Message::BarApplied(..)
+            | Message::SecondaryBarsReady(..)
             | Message::BarStyleHidden
             | Message::FrameFadeTick
             | Message::RailAlphaTick

@@ -1,4 +1,4 @@
-local function search_surface(owner)
+local function search_surface(owner,allow_absent)
     assert(type(owner)=="number" and owner%1==0 and owner>1,"Invalid search owner")
     local found
     for _,w in ipairs(hl.get_windows()) do
@@ -7,7 +7,7 @@ local function search_surface(owner)
             found=w
         end
     end
-    assert(found,"Search surface is unavailable")
+    assert(found or allow_absent,"Search surface is unavailable")
     return found
 end
 local function dispatch(action)
@@ -200,9 +200,13 @@ function enzui_search_refocus_spread()
 end
 function enzui_search_park(owner,epoch)
     transition(owner,epoch)
-    local w=search_surface(owner)
-    assert(local_window(w),"Search surface changed ownership")
+    local w=search_surface(owner,true)
     enzui_search_presented = nil
+    if not w then
+        enzui_search_return=nil
+        return {ok=true}
+    end
+    assert(local_window(w),"Search surface changed ownership")
     local target
     if hl.get_active_window()==w then
         local saved=enzui_search_return

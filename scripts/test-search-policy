@@ -103,7 +103,8 @@ assert(enzui_search_present(42,monitor.name,740,570,5).ok)
 active=panel
 assert(enzui_search_park(42,6).ok and active==panel)
 search.mapped=false
-assert(not pcall(enzui_search_park,42,8))
+before=#actions
+assert(enzui_search_park(42,8).ok and #actions==before and not enzui_search_presented)
 search.mapped=true
 before=#actions
 assert(not pcall(enzui_search_present,42,monitor.name,740,570,7) and #actions==before)

@@ -191,10 +191,38 @@ fn store_behaviour() {
 }
 
 #[test]
+fn dock_starts_enabled_and_remains_off_after_the_user_disables_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let (store, _) = attached(temp.path());
+    store.initialize_defaults().unwrap();
+    let dock = || {
+        store
+            .registry()
+            .unwrap()
+            .entries
+            .into_iter()
+            .find(|record| record.id() == "app-dock")
+            .unwrap()
+    };
+    assert!(dock().enabled());
+    store.enable_dock(dock().digest(), false).unwrap();
+    store.initialize_defaults().unwrap();
+    assert!(!dock().enabled());
+}
+
+#[test]
 fn search_opt_in_persists_the_pin_and_activation_together() {
     let temp = tempfile::tempdir().unwrap();
     let (store, _) = attached(temp.path());
     store.initialize_defaults().unwrap();
+    let dock = store
+        .registry()
+        .unwrap()
+        .entries
+        .into_iter()
+        .find(|record| record.id() == "app-dock")
+        .unwrap();
+    store.enable_dock(dock.digest(), false).unwrap();
     let record = store
         .registry()
         .unwrap()

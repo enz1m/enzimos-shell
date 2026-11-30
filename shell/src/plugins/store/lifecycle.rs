@@ -14,7 +14,7 @@ use std::{
 };
 
 impl Store {
-    /// Seeds the collecting clipboard for new stores and the disabled application dock.
+    /// Seeds the collecting clipboard for new stores and the application dock.
     /// Independent markers preserve removal and existing configuration.
     pub fn initialize_defaults(&self) -> Result<bool, String> {
         self.locked(|| {

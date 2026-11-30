@@ -103,7 +103,8 @@ impl Store {
             let record = Record {
                 id: applications::DOCK_PLUGIN.into(),
                 digest: package.digest(),
-                enabled: false,
+                enabled: registry.entries.iter().filter(|r| r.enabled).count()
+                    < super::super::budget::MAX_WORKERS,
                 activation: registry.serial,
                 config_revision: registry.serial,
                 grants: BTreeSet::from([Permission::Bar, Permission::Applications]),

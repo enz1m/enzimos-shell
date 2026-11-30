@@ -15,11 +15,12 @@ pub enum Kind {
     Photos,
     Files,
     Text,
+    Pdf,
     Terminal,
 }
 
 impl Kind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Web,
         Self::Mail,
         Self::Calendar,
@@ -28,6 +29,7 @@ impl Kind {
         Self::Photos,
         Self::Files,
         Self::Text,
+        Self::Pdf,
         Self::Terminal,
     ];
     #[must_use]
@@ -41,6 +43,7 @@ impl Kind {
             Self::Photos => tr("shell-photos"),
             Self::Files => tr("shell-files"),
             Self::Text => tr("shell-text"),
+            Self::Pdf => tr("shell-pdf-documents"),
             Self::Terminal => tr("shell-terminal"),
         }
     }
@@ -67,6 +70,7 @@ impl Kind {
             Self::Photos => &["image/jpeg", "image/png", "image/gif", "image/webp"],
             Self::Files => &["inode/directory"],
             Self::Text => &["text/plain", "text/markdown"],
+            Self::Pdf => &["application/pdf"],
             Self::Terminal => &[],
         }
     }

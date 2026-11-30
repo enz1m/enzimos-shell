@@ -5845,3 +5845,5 @@ shell-printer-manual-add = Add a printer by address
 shell-printer-manual-name = Printer name
 shell-printer-address = Printer address
 shell-printer-address-help = Enter a hostname, IP address or full IPP or IPPS address.
+shell-pdf-documents = PDF documents
+shell-default-pdf-description = Opens PDF files

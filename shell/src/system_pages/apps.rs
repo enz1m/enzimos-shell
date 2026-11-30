@@ -90,6 +90,7 @@ impl SettingsApp {
             Kind::Photos => ("image", tr("shell-pictures")),
             Kind::Files => ("folder", tr("shell-folders")),
             Kind::Text => ("file-text", tr("shell-plain-text-and-notes")),
+            Kind::Pdf => ("file-text", tr("shell-default-pdf-description")),
             Kind::Terminal => ("terminal", tr("shell-super-return-opens-it")),
         };
         let label = |index: usize| {

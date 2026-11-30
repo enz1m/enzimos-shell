@@ -5794,3 +5794,5 @@ shell-printer-manual-add = Añadir una impresora por dirección
 shell-printer-manual-name = Nombre de la impresora
 shell-printer-address = Dirección de la impresora
 shell-printer-address-help = Introduce un nombre de host, una dirección IP o una dirección IPP o IPPS completa.
+shell-pdf-documents = Documentos PDF
+shell-default-pdf-description = Abre archivos PDF

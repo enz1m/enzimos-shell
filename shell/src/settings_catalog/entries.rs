@@ -1554,7 +1554,7 @@ pub static ENTRIES: &[Entry] = &[
         "accessibility/color_filter",
         "shell-access-color-filter",
         "shell-seeing",
-        "shell-access-color-filter"
+        "shell-access-color-filter-search-keywords"
     ),
     entry!(
         Accessibility,

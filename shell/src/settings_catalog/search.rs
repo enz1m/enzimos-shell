@@ -160,7 +160,14 @@ pub fn search_groups(
         .filter(|page| visible(*page, None))
     {
         let page_label = page.title_key();
-        let page_score = name_score(page_label, &compact_query, &words);
+        let mut page_score = name_score(page_label, &compact_query, &words);
+        if page == Category::Backups {
+            page_score = page_score.min(name_score(
+                "shell-history-backups-search-alias",
+                &compact_query,
+                &words,
+            ));
+        }
         let page_rank = match page_score {
             0 => SearchRank::ExactPage,
             1 => SearchRank::PagePrefix,
@@ -255,6 +262,28 @@ pub fn search_groups(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alternate_settings_names_resolve_to_their_destinations() {
+        crate::i18n::canonical(|| {
+            for query in ["History and Backups", "History & Backups"] {
+                let groups = search_groups(query, |_, _| true);
+                assert_eq!(
+                    groups.first().map(|group| (group.destination, group.rank)),
+                    Some((SearchDestination::Page(Category::Backups), SearchRank::ExactPage)),
+                    "{query}"
+                );
+            }
+            for query in ["Color filters", "Color filter"] {
+                let groups = search_groups(query, |_, _| true);
+                assert!(
+                    groups.iter().any(|group| group.category == Category::Accessibility
+                        && group.controls.iter().any(|entry| entry.route == "accessibility/color_filter")),
+                    "{query}"
+                );
+            }
+        });
+    }
 
     #[test]
     fn disk_unlock_is_found_in_privacy_and_security() {

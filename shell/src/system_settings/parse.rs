@@ -1,6 +1,5 @@
 use super::*;
 use enzui_shell::i18n::tr;
-use enzui_shell::tr;
 
 pub(super) fn terse_fields(line: &str) -> Vec<String> {
     let mut fields = vec![String::new()];
@@ -441,36 +440,10 @@ pub(super) fn device_icon(info: &str) -> DeviceKind {
     }
 }
 
-// upower durations use fractional minutes or hours.
-fn friendly_duration(value: &str) -> Option<String> {
-    let mut words = value.split_whitespace();
-    let amount: f64 = words
-        .next()?
-        .parse()
-        .ok()
-        .filter(|n: &f64| n.is_finite() && *n >= 0.0)?;
-    let minutes = match words.next()? {
-        u if u.starts_with("second") => amount / 60.0,
-        u if u.starts_with("minute") => amount,
-        u if u.starts_with("hour") => amount * 60.0,
-        u if u.starts_with("day") => amount * 1440.0,
-        _ => return None,
-    };
-    let minutes = minutes.round().max(1.0) as u64;
-    Some(match (minutes / 60, minutes % 60) {
-        (0, m) => tr!("shell-min-3", "arg0" => format!("{:}", m)),
-        (h, 0) => format!("{h} h"),
-        (h, m) => {
-            tr!("shell-h-min-2", "arg0" => format!("{:}", h), "arg1" => format!("{:}", m))
-        }
-    })
-}
-
 pub(super) fn upower_battery(text: &str) -> Option<BatteryState> {
     let mut percent = None;
     let mut present = false;
     let mut state = String::new();
-    let mut remaining = None;
     let mut battery_kind = false;
     for line in text.lines() {
         let trimmed = line.trim();
@@ -485,7 +458,6 @@ pub(super) fn upower_battery(text: &str) -> Option<BatteryState> {
             "present" | "is-present" => present = value == "yes",
             "state" => value.clone_into(&mut state),
             "percentage" => percent = value.trim_end_matches('%').parse::<f32>().ok(),
-            "time to empty" | "time to full" => remaining = friendly_duration(value),
             _ => {}
         }
     }
@@ -507,7 +479,8 @@ pub(super) fn upower_battery(text: &str) -> Option<BatteryState> {
             _ => tr("shell-battery"),
         }
         .into(),
-        remaining,
+        // Its time divides by the instantaneous rate; see battery_estimate.
+        remaining: None,
     })
 }
 

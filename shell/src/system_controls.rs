@@ -35,6 +35,8 @@ pub struct Battery {
     pub charging: bool,
     /// Mains or USB power is connected, whether or not the battery charges.
     pub external_power: bool,
+    /// The time remaining as shown, from UPower's history of the battery.
+    pub estimate: crate::battery_estimate::Estimate,
 }
 /// The glyph for a battery's charge. Lucide's plain `battery` is an empty
 /// outline, so every level names one that shows how full it is.
@@ -581,6 +583,7 @@ impl SystemControls {
             percent,
             charging: status.as_deref() == Some("Charging"),
             external_power: external_power(&adapters_online, status.as_deref()),
+            estimate: crate::battery_estimate::Estimate::None,
         })
     }
     pub async fn apply(&self, action: &Action) -> Result<(), String> {
@@ -1164,6 +1167,7 @@ esac"#,
                     percent: 100,
                     charging: false,
                     external_power: true,
+                    estimate: crate::battery_estimate::Estimate::None,
                 }
             );
             assert_eq!(battery.icon(), "battery-full");

@@ -74,11 +74,33 @@ pub(crate) async fn reading() -> Option<(Battery, u32)> {
         if !(0.0..=100.0).contains(&percent) {
             return None;
         }
+        let number = |key: &str| {
+            properties
+                .get(key)
+                .and_then(|value| f64::try_from(value).ok())
+                .filter(|value| value.is_finite())
+                .unwrap_or(0.0)
+        };
+        let estimate = crate::battery_estimate::read(
+            &system,
+            crate::battery_estimate::Reading {
+                now: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+                state,
+                percent,
+                energy: number("Energy"),
+                energy_full: number("EnergyFull"),
+                rate: number("EnergyRate"),
+            },
+        )
+        .await;
         Some((
             Battery {
                 percent: percent.round() as u8,
                 charging: state == 1,
                 external_power: !on_battery.ok()?,
+                estimate,
             },
             level,
         ))
@@ -215,6 +237,7 @@ mod tests {
             percent: 28,
             charging: false,
             external_power: false,
+            estimate: crate::battery_estimate::Estimate::None,
         };
         assert_eq!(
             warnings.step(Some(&battery), Some(3)),

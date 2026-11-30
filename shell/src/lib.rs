@@ -25,6 +25,7 @@ pub mod backup_notices;
 pub mod bar_geometry;
 pub mod bar_item;
 pub mod bar_layout;
+pub mod battery_estimate;
 pub mod battery_warnings;
 pub mod brand;
 pub mod bus;

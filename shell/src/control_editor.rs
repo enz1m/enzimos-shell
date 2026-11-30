@@ -41,7 +41,7 @@ impl State {
 }
 #[derive(Clone, Debug)]
 pub(super) enum Message {
-    Snapshot(SystemSnapshot),
+    Snapshot(Box<SystemSnapshot>),
     Grid(Edit),
     Details(Option<QuickAction>),
     Shape(QuickAction, Shape, Arc<Layout>),
@@ -95,12 +95,12 @@ impl SettingsApp {
         self.controls.reading = true;
         let system = SystemControls::from_environment();
         Task::perform(async move { system.snapshot().await }, |snapshot| {
-            Parent::Controls(Message::Snapshot(snapshot))
+            Parent::Controls(Message::Snapshot(Box::new(snapshot)))
         })
     }
     pub(super) fn controls_message(&mut self, message: Message) -> Task<Parent> {
         if let Message::Snapshot(system) = message {
-            self.controls.system = system;
+            self.controls.system = *system;
             self.controls.reading = false;
             self.controls.loaded = true;
             return Task::none();

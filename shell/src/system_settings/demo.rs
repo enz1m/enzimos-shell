@@ -235,7 +235,9 @@ fn initial() -> State {
                 percent: 68,
                 charging: false,
                 state: "On battery".into(),
-                remaining: Some("4 h 10 min".into()),
+                remaining: crate::battery_estimate::describe(
+                    crate::battery_estimate::Estimate::Empty(15_000),
+                ),
             }),
             profiles: Some(Profiles {
                 active: "balanced".into(),

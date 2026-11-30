@@ -97,7 +97,14 @@ pub(crate) fn status_button(shell: &Shell) -> Element<'_, Message> {
         icons = icons.push(enz_icon("bluetooth").size(size).into_element());
     }
     if let Some(battery) = &s.battery {
-        icons = icons.push(enz_icon(battery.icon()).size(size + 3.0).into_element());
+        let icon = enz_icon(battery.icon()).size(size + 3.0).into_element();
+        // The bar's surface is only as tall as the bar, so the tooltip opens
+        // beside the icon rather than below it.
+        icons = icons.push(enzui_widgets::tooltip::enz_tooltip(
+            icon,
+            battery_summary(battery),
+            iced::widget::tooltip::Position::Left,
+        ));
     }
     if s.game_mode
         .as_ref()
@@ -110,11 +117,20 @@ pub(crate) fn status_button(shell: &Shell) -> Element<'_, Message> {
         .aria_label(tr("shell-control-center-2"))
         .description(if shell.privacy.any() {
             shell.privacy.describe()
+        } else if let Some(battery) = &s.battery {
+            format!("{} · {}", network_label(shell), battery_summary(battery))
         } else {
             network_label(shell).to_owned()
         })
         .id("control-center".into())
         .into_element()
+}
+/// "62% · About 3 h 20 min left", or the percentage alone.
+fn battery_summary(battery: &enzui_shell::system_controls::Battery) -> String {
+    match enzui_shell::battery_estimate::describe(battery.estimate) {
+        Some(time) => format!("{}% · {time}", battery.percent),
+        None => format!("{}%", battery.percent),
+    }
 }
 fn network_label(shell: &Shell) -> &'static str {
     if shell.system.network.ethernet {
@@ -1167,9 +1183,10 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                     .size(f32::from(shell.metrics.icon))
                     .tint(p.text_muted)
                     .into_element(),
-                enz_text(format!("{}%", battery.percent))
+                enz_text(battery_summary(battery))
                     .size_px((font - 1.0).max(10.0))
                     .muted_on(p.surface)
+                    .wrapping(iced::widget::text::Wrapping::None)
                     .into_element(),
             ]
             .spacing(6)

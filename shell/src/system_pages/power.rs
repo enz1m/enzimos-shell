@@ -119,14 +119,7 @@ impl SettingsApp {
                 };
                 let mut status = battery.state.clone();
                 if let Some(remaining) = &battery.remaining {
-                    status = format!(
-                        "{status} · {remaining} {}",
-                        if battery.charging {
-                            tr("shell-until-full")
-                        } else {
-                            tr("shell-remaining")
-                        }
-                    );
+                    status = format!("{status} · {remaining}");
                 }
                 let palette = self.tokens().palette;
                 container(

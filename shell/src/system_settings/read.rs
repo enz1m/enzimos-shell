@@ -516,25 +516,44 @@ impl SystemSettings {
 
     pub(super) async fn power(&self) -> Power {
         let run = &self.controls;
-        let battery = match run
-            .run(
-                "upower",
-                &["-i", "/org/freedesktop/UPower/devices/DisplayDevice"],
-            )
-            .await
-        {
-            Ok(text) => parse::upower_battery(&text),
-            Err(_) => run.battery().await.map(|b| BatteryState {
+        // UPower's averaged estimate, as the bar and the Control Center show
+        // it; its own `upower -i` time divides by the instantaneous rate.
+        let battery = match crate::battery_warnings::reading().await {
+            Some((b, _)) => Some(BatteryState {
                 percent: b.percent,
                 charging: b.charging,
                 state: if b.charging {
                     tr("shell-charging")
+                } else if b.external_power && b.percent >= 95 {
+                    tr("shell-fully-charged")
+                } else if b.external_power {
+                    tr("shell-plugged-in-not-charging")
                 } else {
                     tr("shell-on-battery")
                 }
                 .into(),
-                remaining: None,
+                remaining: crate::battery_estimate::describe(b.estimate),
             }),
+            None => match run
+                .run(
+                    "upower",
+                    &["-i", "/org/freedesktop/UPower/devices/DisplayDevice"],
+                )
+                .await
+            {
+                Ok(text) => parse::upower_battery(&text),
+                Err(_) => run.battery().await.map(|b| BatteryState {
+                    percent: b.percent,
+                    charging: b.charging,
+                    state: if b.charging {
+                        tr("shell-charging")
+                    } else {
+                        tr("shell-on-battery")
+                    }
+                    .into(),
+                    remaining: None,
+                }),
+            },
         };
         let profiles = self.power_profiles().await;
         let lid = run

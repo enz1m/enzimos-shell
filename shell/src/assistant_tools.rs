@@ -32,7 +32,7 @@ pub fn title(tool: &str) -> String {
 /// the tool's label with the file or folder it names.
 #[must_use]
 pub fn summary(tool: &str, harness_title: &str, arguments: &Value) -> String {
-    if !harness_title.trim().is_empty() {
+    if !harness_title.trim().is_empty() && harness_title.trim() != tool {
         return harness_title.to_owned();
     }
     let named = match tool {
@@ -67,12 +67,16 @@ mod tests {
     #[test]
     fn tool_calls_read_as_actions_on_the_named_file() {
         assert_eq!(
-            summary("file_read", "", &json!({"path": "Documents/notes.txt"})),
-            "Read notes.txt"
+            summary(
+                "file_read",
+                "file_read",
+                &json!({"path": "Documents/notes.txt"})
+            ),
+            "Read \u{2068}notes.txt\u{2069}"
         );
         assert_eq!(
             summary("files_list", "", &json!({"path": "Documents/"})),
-            "List Documents"
+            "List \u{2068}Documents\u{2069}"
         );
         assert_eq!(summary("file_read", "", &json!({})), "Read a file");
         assert_eq!(

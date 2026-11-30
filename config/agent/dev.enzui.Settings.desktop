@@ -1,9 +1,25 @@
 [Desktop Entry]
 Type=Application
 Name=Settings
+Name[de]=Einstellungen
 Name[es]=Ajustes
+Name[fr]=Paramètres
+Name[it]=Impostazioni
+Name[hu]=Beállítások
+Name[nl]=Instellingen
+Name[pl]=Ustawienia
+Name[pt_BR]=Configurações
+Name[sv]=Inställningar
 Comment=Desktop and appearance
+Comment[de]=Desktop und Darstellung
 Comment[es]=Escritorio y apariencia
+Comment[fr]=Bureau et apparence
+Comment[it]=Desktop e aspetto
+Comment[hu]=Asztal és megjelenés
+Comment[nl]=Bureaublad en weergave
+Comment[pl]=Pulpit i wygląd
+Comment[pt_BR]=Área de trabalho e aparência
+Comment[sv]=Skrivbord och utseende
 Icon=dev.enzui.Settings
 Exec=/usr/lib/enzui/bin/enzui-settings
 DBusActivatable=true

@@ -1,7 +1,15 @@
 [Desktop Entry]
 Type=Application
 Name=Assistant
+Name[de]=Assistent
 Name[es]=Asistente
+Name[fr]=Assistant
+Name[hu]=Asszisztens
+Name[it]=Assistente
+Name[nl]=Assistent
+Name[pl]=Asystent
+Name[pt_BR]=Assistente
+Name[sv]=Assistent
 Icon=enzui-assistant
 Exec=/usr/lib/enzui/bin/enzui-assistant
 NoDisplay=true

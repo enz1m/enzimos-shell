@@ -1,7 +1,15 @@
 [Desktop Entry]
 Type=Application
 Name=Welcome
+Name[de]=Willkommen
 Name[es]=Bienvenida
+Name[fr]=Bienvenue
+Name[hu]=Üdvözlés
+Name[it]=Benvenuto
+Name[nl]=Welkom
+Name[pl]=Powitanie
+Name[pt_BR]=Boas-vindas
+Name[sv]=Välkommen
 Icon=distributor-logo-enzimos
 Exec=/usr/lib/enzui/bin/enzui-welcome --first-login
 NoDisplay=true

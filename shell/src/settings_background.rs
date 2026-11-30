@@ -81,10 +81,26 @@ pub(super) fn background_json() -> Result<Vec<u8>, String> {
     )
 )]
 pub(super) fn desktop_entry() -> String {
-    format!(
-        "[Desktop Entry]\nType=Application\nName=Settings\nName[es]=Ajustes\nComment=Desktop and appearance\nComment[es]=Escritorio y apariencia\nIcon=dev.enzui.Settings\n\
-         Exec={INSTALLED_EXECUTABLE}\nDBusActivatable=true\nCategories=Settings;System;\nOnlyShowIn=enzUI;\n"
-    )
+    use enzui_shell::i18n::{english, translated_labels};
+    use std::fmt::Write;
+
+    let mut desktop = String::from("[Desktop Entry]\nType=Application\n");
+    for (field, key) in [
+        ("Name", "shell-settings"),
+        ("Comment", "shell-desktop-and-appearance"),
+    ] {
+        let _ = writeln!(desktop, "{field}={}", english(key));
+        for (locale, label) in translated_labels(key) {
+            let locale = locale.replace('-', "_");
+            let _ = writeln!(desktop, "{field}[{locale}]={label}");
+        }
+    }
+    let _ = write!(
+        desktop,
+        "Icon=dev.enzui.Settings\nExec={INSTALLED_EXECUTABLE}\nDBusActivatable=true\n\
+         Categories=Settings;System;\nOnlyShowIn=enzUI;\n"
+    );
+    desktop
 }
 
 #[cfg_attr(

@@ -4,46 +4,132 @@ use enzui_core::localization::{
 use std::{collections::BTreeMap, sync::OnceLock};
 
 const ENGLISH: &str = include_str!("locales/en-US.ftl");
-const SPANISH: &str = include_str!("locales/es.ftl");
 const WELCOME_ENGLISH: &str = include_str!("locales/welcome/en-US.ftl");
-const WELCOME_SPANISH: &str = include_str!("locales/welcome/es.ftl");
 
+/// Desktop translations by catalog tag: the Shell's catalog, then Welcome's.
+/// British English holds only the messages that differ from American English.
+pub(crate) const TRANSLATIONS: [(&str, &str, &str); 10] = [
+    (
+        "en-GB",
+        include_str!("locales/en-GB.ftl"),
+        include_str!("locales/welcome/en-GB.ftl"),
+    ),
+    (
+        "de",
+        include_str!("locales/de.ftl"),
+        include_str!("locales/welcome/de.ftl"),
+    ),
+    (
+        "es",
+        include_str!("locales/es.ftl"),
+        include_str!("locales/welcome/es.ftl"),
+    ),
+    (
+        "fr",
+        include_str!("locales/fr.ftl"),
+        include_str!("locales/welcome/fr.ftl"),
+    ),
+    (
+        "it",
+        include_str!("locales/it.ftl"),
+        include_str!("locales/welcome/it.ftl"),
+    ),
+    (
+        "hu",
+        include_str!("locales/hu.ftl"),
+        include_str!("locales/welcome/hu.ftl"),
+    ),
+    (
+        "nl",
+        include_str!("locales/nl.ftl"),
+        include_str!("locales/welcome/nl.ftl"),
+    ),
+    (
+        "pl",
+        include_str!("locales/pl.ftl"),
+        include_str!("locales/welcome/pl.ftl"),
+    ),
+    (
+        "pt-BR",
+        include_str!("locales/pt-BR.ftl"),
+        include_str!("locales/welcome/pt-BR.ftl"),
+    ),
+    (
+        "sv",
+        include_str!("locales/sv.ftl"),
+        include_str!("locales/welcome/sv.ftl"),
+    ),
+];
+
+// The installer offers the same languages, in the same order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Language {
     #[default]
     Automatic,
     English,
+    BritishEnglish,
+    German,
     Spanish,
+    French,
+    Italian,
+    Hungarian,
+    Dutch,
+    Polish,
+    BrazilianPortuguese,
+    Swedish,
 }
 
 impl Language {
-    pub const ALL: [Self; 3] = [Self::Automatic, Self::English, Self::Spanish];
+    pub const ALL: [Self; 12] = [
+        Self::Automatic,
+        Self::English,
+        Self::BritishEnglish,
+        Self::German,
+        Self::Spanish,
+        Self::French,
+        Self::Italian,
+        Self::Hungarian,
+        Self::Dutch,
+        Self::Polish,
+        Self::BrazilianPortuguese,
+        Self::Swedish,
+    ];
+
+    /// Saved setting values, in [`Self::ALL`] order.
+    pub const KEYS: [&'static str; 12] = [
+        "auto", "en-US", "en-GB", "de", "es", "fr", "it", "hu", "nl", "pl", "pt-BR", "sv",
+    ];
 
     pub fn key(self) -> &'static str {
-        match self {
-            Self::Automatic => "auto",
-            Self::English => "en-US",
-            Self::Spanish => "es",
-        }
+        Self::KEYS[self as usize]
     }
 
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|language| language.key() == key)
     }
 
+    // Each language is named in itself, as in the installer.
     pub fn label(self) -> &'static str {
         match self {
             Self::Automatic => tr("language-automatic"),
-            Self::English => "English",
+            Self::English => "English (United States)",
+            Self::BritishEnglish => "English (United Kingdom)",
+            Self::German => "Deutsch",
             Self::Spanish => "Español",
+            Self::French => "Français",
+            Self::Italian => "Italiano",
+            Self::Hungarian => "Magyar",
+            Self::Dutch => "Nederlands",
+            Self::Polish => "Polski",
+            Self::BrazilianPortuguese => "Português (Brasil)",
+            Self::Swedish => "Svenska",
         }
     }
 
     fn preferred(self) -> Vec<Locale> {
         match self {
             Self::Automatic => localization::preferred_locales(),
-            Self::English => vec![Locale::default()],
-            Self::Spanish => vec!["es".parse().expect("a supported locale")],
+            language => vec![language.key().parse().expect("a supported locale")],
         }
     }
 }
@@ -123,14 +209,16 @@ pub(crate) fn catalog() -> Catalog {
                 .add_resource("en-US", ENGLISH)
                 .expect("valid embedded English messages");
             builder
-                .add_resource("es", SPANISH)
-                .expect("valid embedded Spanish messages");
-            builder
                 .add_resource("en-US", WELCOME_ENGLISH)
                 .expect("valid embedded English Welcome messages");
-            builder
-                .add_resource("es", WELCOME_SPANISH)
-                .expect("valid embedded Spanish Welcome messages");
+            for (tag, shell, welcome) in TRANSLATIONS {
+                builder
+                    .add_resource(tag, shell)
+                    .expect("valid embedded translated messages");
+                builder
+                    .add_resource(tag, welcome)
+                    .expect("valid embedded translated Welcome messages");
+            }
             builder.build()
         })
         .clone()
@@ -172,33 +260,81 @@ pub fn current() -> Localizer {
     localization::scoped().unwrap_or_else(|| localizer().clone())
 }
 
-// Metadata getters borrow labels; immutable catalog caches keep those borrows valid across language switches.
-fn texts() -> &'static [BTreeMap<&'static str, String>; 2] {
-    static TEXT: OnceLock<[BTreeMap<&'static str, String>; 2]> = OnceLock::new();
-    TEXT.get_or_init(|| {
-        [Locale::default(), "es".parse().expect("a supported locale")].map(|locale| {
-            let localizer = Localizer::new(catalog(), vec![locale], Locale::default());
-            ENGLISH
-                .lines()
-                .chain(WELCOME_ENGLISH.lines())
-                .filter_map(|line| {
-                    line.split_once(" = ")
-                        .filter(|(_, value)| !value.contains('$'))
-                        .map(|(key, _)| key)
-                })
-                .map(|key| (key, localizer.text(key)))
-                .collect()
+/// The catalog tags whose static labels [`tr`] caches: English, then [`TRANSLATIONS`].
+const LABEL_LOCALES: [&str; TRANSLATIONS.len() + 1] = {
+    let mut tags = ["en-US"; TRANSLATIONS.len() + 1];
+    let mut index = 0;
+    while index < TRANSLATIONS.len() {
+        tags[index + 1] = TRANSLATIONS[index].0;
+        index += 1;
+    }
+    tags
+};
+
+/// How many languages have their own static label cache.
+pub const LABEL_LANGUAGES: usize = LABEL_LOCALES.len();
+
+/// The [`LABEL_LOCALES`] entry that serves `locale`: its exact tag, else the first with its language.
+pub(crate) fn label_index(locale: &str) -> usize {
+    let language = locale.split('-').next().unwrap_or_default();
+    LABEL_LOCALES
+        .iter()
+        .position(|tag| tag.eq_ignore_ascii_case(locale))
+        .or_else(|| {
+            LABEL_LOCALES
+                .iter()
+                .position(|tag| tag.split('-').next() == Some(language))
         })
+        .unwrap_or(0)
+}
+
+/// The [`LABEL_LOCALES`] index of the current language.
+pub fn current_label_index() -> usize {
+    let locale = current().locale().to_string();
+    label_index(locale.split("-u-").next().unwrap_or_default())
+}
+
+// Metadata getters borrow labels; immutable catalog caches keep those borrows valid across language switches.
+fn texts(index: usize) -> &'static BTreeMap<&'static str, String> {
+    static TEXT: [OnceLock<BTreeMap<&'static str, String>>; LABEL_LOCALES.len()] =
+        [const { OnceLock::new() }; LABEL_LOCALES.len()];
+    TEXT[index].get_or_init(|| {
+        let locale = LABEL_LOCALES[index].parse().expect("a supported locale");
+        let localizer = Localizer::new(catalog(), vec![locale], Locale::default());
+        ENGLISH
+            .lines()
+            .chain(WELCOME_ENGLISH.lines())
+            .filter_map(|line| {
+                line.split_once(" = ")
+                    .filter(|(_, value)| !value.contains('$'))
+                    .map(|(key, _)| key)
+            })
+            .map(|key| (key, localizer.text(key)))
+            .collect()
     })
 }
 
 pub fn english(key: &str) -> &'static str {
-    texts()[0].get(key).map_or("…", String::as_str)
+    texts(0).get(key).map_or("…", String::as_str)
+}
+
+/// Localized variants of a static label that differ from its English text.
+pub fn translated_labels(key: &str) -> impl Iterator<Item = (&'static str, &'static str)> {
+    let source = english(key);
+    LABEL_LOCALES
+        .into_iter()
+        .enumerate()
+        .skip(1)
+        .filter_map(move |(index, locale)| {
+            let label = texts(index).get(key)?.as_str();
+            (label != source).then_some((locale, label))
+        })
 }
 
 pub fn tr(key: &'static str) -> &'static str {
-    let index = usize::from(current().locale().to_string().split('-').next() == Some("es"));
-    texts()[index].get(key).map_or(key, String::as_str)
+    texts(current_label_index())
+        .get(key)
+        .map_or(key, String::as_str)
 }
 
 pub fn message(key: &str, arguments: &Arguments<'_>) -> String {
@@ -239,7 +375,11 @@ pub fn local_timestamp<Tz: chrono::TimeZone>(
     clock_24h: bool,
 ) -> String {
     let local = timestamp.with_timezone(&chrono::Local);
-    format!("{} · {}", date(local.date_naive(), false), time(&local, clock_24h))
+    format!(
+        "{} · {}",
+        date(local.date_naive(), false),
+        time(&local, clock_24h)
+    )
 }
 
 #[macro_export]
@@ -319,20 +459,28 @@ fn format_clock_date(date: chrono::NaiveDate, short: bool) -> String {
 pub fn label(value: &str) -> &str {
     static KEYS: OnceLock<BTreeMap<&'static str, &'static str>> = OnceLock::new();
     let keys = KEYS.get_or_init(|| {
-        texts()
+        texts(0)
             .iter()
-            .flat_map(|catalog| catalog.iter().map(|(key, text)| (text.as_str(), *key)))
+            .map(|(key, text)| (text.as_str(), *key))
             .collect()
     });
-    keys.get(value).map_or(value, |key| tr(key))
+    if let Some(key) = keys.get(value) {
+        return tr(key);
+    }
+    // Text already in the current language is shown as given.
+    value
 }
 
 pub fn desktop_text<'a>(fields: &BTreeMap<&str, &'a str>, key: &str) -> Option<&'a str> {
-    let locale = current().locale().to_string().replace('-', "_");
-    let language = locale.split('_').next().unwrap_or("en");
+    let locale = current().locale().to_string();
+    let base = locale.split("-u-").next().unwrap_or(&locale);
+    let desktop_locale = base.replace('-', "_");
+    let language = base.split('-').next().unwrap_or("en");
+    let catalog_locale = LABEL_LOCALES[label_index(base)].replace('-', "_");
     fields
-        .get(format!("{key}[{locale}]").as_str())
+        .get(format!("{key}[{desktop_locale}]").as_str())
         .or_else(|| fields.get(format!("{key}[{language}]").as_str()))
+        .or_else(|| fields.get(format!("{key}[{catalog_locale}]").as_str()))
         .or_else(|| fields.get(key))
         .copied()
 }
@@ -357,6 +505,132 @@ pub fn argument(value: &impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
+
+    /// Messages by ID, with each message's continuation lines joined to its first.
+    fn messages(resource: &str) -> BTreeMap<&str, String> {
+        let mut messages = BTreeMap::new();
+        let mut current: Option<(&str, String)> = None;
+        for line in resource.lines() {
+            if line.starts_with(' ') {
+                if let Some((_, text)) = current.as_mut() {
+                    text.push('\n');
+                    text.push_str(line.trim());
+                }
+                continue;
+            }
+            if let Some((key, text)) = current.take() {
+                messages.insert(key, text);
+            }
+            if let Some((key, value)) = line.split_once(" =")
+                && !line.starts_with('#')
+            {
+                current = Some((key.trim(), value.trim().to_owned()));
+            }
+        }
+        if let Some((key, text)) = current {
+            messages.insert(key, text);
+        }
+        messages
+    }
+
+    /// The variables a message references and the markup tags it contains.
+    fn placeables(text: &str) -> (BTreeSet<String>, Vec<String>) {
+        let variables = text
+            .split('$')
+            .skip(1)
+            .map(|tail| {
+                tail.chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                    .collect()
+            })
+            .collect();
+        let mut tags: Vec<_> = text
+            .split('<')
+            .skip(1)
+            .filter_map(|tail| tail.split_once('>').map(|(tag, _)| tag))
+            .filter(|tag| {
+                tag.trim_start_matches('/')
+                    .starts_with(|c: char| c.is_ascii_alphabetic())
+            })
+            .map(str::to_owned)
+            .collect();
+        tags.sort();
+        (variables, tags)
+    }
+
+    fn sample_arguments(variables: &BTreeSet<String>) -> Arguments<'static> {
+        let mut arguments = Arguments::new();
+        for name in variables {
+            arguments.set(name.clone(), 2);
+        }
+        arguments
+    }
+
+    #[test]
+    fn every_translation_has_every_message_with_its_placeables() {
+        let english = [ENGLISH, WELCOME_ENGLISH].map(messages);
+        let mut failures = Vec::new();
+        for (tag, shell, welcome) in TRANSLATIONS {
+            let partial = tag == "en-GB";
+            let locale: Locale = tag.parse().unwrap();
+            let localizer = Localizer::new(catalog(), vec![locale], Locale::default());
+            for (reference, translation) in english.iter().zip([shell, welcome].map(messages)) {
+                for (key, source) in reference {
+                    let Some(text) = translation.get(key) else {
+                        if !partial {
+                            failures.push(format!("{tag}: missing {key}"));
+                        }
+                        continue;
+                    };
+                    let (variables, tags) = placeables(source);
+                    let (translated_variables, translated_tags) = placeables(text);
+                    if variables != translated_variables || tags != translated_tags {
+                        failures.push(format!(
+                            "{tag}/{key}: placeables {translated_variables:?} {translated_tags:?}, expected {variables:?} {tags:?}"
+                        ));
+                    }
+                    let resolved = localizer.resolve(key, Some(&sample_arguments(&variables)));
+                    if !resolved.errors.is_empty() || resolved.locale.as_deref() != Some(tag) {
+                        failures.push(format!(
+                            "{tag}/{key}: resolved from {:?} with {:?}",
+                            resolved.locale, resolved.errors
+                        ));
+                    }
+                }
+                for key in translation
+                    .keys()
+                    .filter(|key| !reference.contains_key(*key))
+                {
+                    failures.push(format!("{tag}: obsolete {key}"));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "{} catalog problems:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
+    }
+
+    #[test]
+    fn every_language_setting_selects_its_catalog() {
+        for language in Language::ALL.into_iter().skip(1) {
+            assert_eq!(Language::from_key(language.key()), Some(language));
+            let localizer = Localizer::new(catalog(), language.preferred(), Locale::default());
+            let resolved = localizer.resolve("language-title", None);
+            let expected = if language == Language::BritishEnglish {
+                "en-US"
+            } else {
+                language.key()
+            };
+            assert_eq!(resolved.locale.as_deref(), Some(expected), "{language:?}");
+        }
+        assert_eq!(label_index("pt-PT"), label_index("pt-BR"));
+        assert_eq!(label_index("de-AT"), label_index("de"));
+        assert_eq!(label_index("ja"), 0);
+    }
 
     #[test]
     fn regional_formats_do_not_depend_on_interface_language() {
@@ -383,7 +657,10 @@ mod tests {
             let stamp_24 = local_timestamp(local, true);
             let stamp_12 = local_timestamp(local, false);
             assert!(stamp_24.ends_with("17:34"), "{stamp_24}");
-            assert!(stamp_12.contains("5:34") && stamp_12.ends_with("PM"), "{stamp_12}");
+            assert!(
+                stamp_12.contains("5:34") && stamp_12.ends_with("PM"),
+                "{stamp_12}"
+            );
         });
     }
 }

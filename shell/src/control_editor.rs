@@ -51,11 +51,10 @@ pub(super) enum Message {
     Reset(Arc<Layout>),
 }
 fn shape_choices() -> &'static [RadioChoice<'static, Shape>] {
-    static CHOICES: [OnceLock<[RadioChoice<'static, Shape>; Shape::ALL.len()]>; 2] =
-        [const { OnceLock::new() }; 2];
-    let locale = enzui_shell::i18n::current().locale().to_string();
-    let spanish = locale.split('-').next() == Some("es");
-    CHOICES[usize::from(spanish)]
+    const LANGUAGES: usize = enzui_shell::i18n::LABEL_LANGUAGES;
+    static CHOICES: [OnceLock<[RadioChoice<'static, Shape>; Shape::ALL.len()]>; LANGUAGES] =
+        [const { OnceLock::new() }; LANGUAGES];
+    CHOICES[enzui_shell::i18n::current_label_index()]
         .get_or_init(|| Shape::ALL.map(|shape| RadioChoice::new(shape.key(), shape, shape.label())))
 }
 

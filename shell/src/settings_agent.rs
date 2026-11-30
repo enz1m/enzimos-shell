@@ -107,7 +107,7 @@ pub static ENTRIES: [Entry; 18] = [
         "Language for the desktop and shell applications.",
         "date_time",
         Scope::User,
-        Kind::Choice(&["auto", "en-US", "es"]),
+        Kind::Choice(&crate::i18n::Language::KEYS),
     ),
     entry(
         Key::DarkMode,

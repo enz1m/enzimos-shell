@@ -759,10 +759,9 @@ impl SystemSettings {
         }
         let folders = tokio::task::spawn_blocking(|| {
             let home = crate::chooser_places::home().canonicalize().ok()?;
-            if home.parent().is_none() {
-                return None;
-            }
-            let mut folders = crate::chooser_places::user_folders().into_iter()
+            home.parent()?;
+            let mut folders = crate::chooser_places::user_folders()
+                .into_iter()
                 .filter_map(|place| Some((place.label, place.path.canonicalize().ok()?)))
                 .filter(|(_, path)| path != &home && path.starts_with(&home))
                 .collect::<Vec<_>>();
@@ -775,17 +774,34 @@ impl SystemSettings {
                 }
             }
             Some(distinct)
-        }).await.ok().flatten().ok_or_else(failure)?;
+        })
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(failure)?;
         let mut sizes = Vec::new();
         for (label, path) in folders {
             let Some(path) = path.to_str() else { continue };
-            let output = self.controls.run_with(
-                "du",
-                &["--summarize", "--one-file-system", "--block-size=1", "--", path],
-                None, std::time::Duration::from_secs(2),
-            ).await;
+            let output = self
+                .controls
+                .run_with(
+                    "du",
+                    &[
+                        "--summarize",
+                        "--one-file-system",
+                        "--block-size=1",
+                        "--",
+                        path,
+                    ],
+                    None,
+                    std::time::Duration::from_secs(2),
+                )
+                .await;
             if let Ok(output) = output
-                && let Some(size) = output.split_ascii_whitespace().next().and_then(|size| size.parse::<u64>().ok())
+                && let Some(size) = output
+                    .split_ascii_whitespace()
+                    .next()
+                    .and_then(|size| size.parse::<u64>().ok())
             {
                 sizes.push((label, size));
             }
@@ -815,9 +831,9 @@ impl SystemSettings {
             let block = s.f_frsize.max(1);
             (s.f_blocks * block, s.f_bavail * block)
         });
-        let compositor = if std::env::var_os("ENZUI_HYPR_RUNROOT").is_some() {
-            Some("Hyprland".to_owned())
-        } else if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+        let compositor = if std::env::var_os("ENZUI_HYPR_RUNROOT").is_some()
+            || std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
+        {
             Some("Hyprland".to_owned())
         } else if std::env::var_os("SWAYSOCK").is_some()
             || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|_| {
@@ -862,12 +878,11 @@ impl SystemSettings {
         match backend.query("system").await {
             Ok(value) => {
                 let mut state = enzimos::SystemState::from_json(&value);
-                state.last_update_check = std::fs::metadata(
-                    "/var/lib/enzimos-update-status/last-checked",
-                )
-                .and_then(|metadata| metadata.modified())
-                .ok()
-                .map(chrono::DateTime::from);
+                state.last_update_check =
+                    std::fs::metadata("/var/lib/enzimos-update-status/last-checked")
+                        .and_then(|metadata| metadata.modified())
+                        .ok()
+                        .map(chrono::DateTime::from);
                 Backed::Ready(state)
             }
             Err(refusal) => Backed::Refused(refusal.message()),

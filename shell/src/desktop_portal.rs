@@ -382,6 +382,10 @@ impl Chooser {
         *next
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Keep each caller field of the portal request explicit."
+    )]
     async fn ask(
         &self,
         server: &zbus::ObjectServer,

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, fs};
 
 impl Record {
-    fn is_bundled_dock(&self) -> bool {
+    pub(in crate::plugins) fn is_bundled_dock(&self) -> bool {
         static DIGEST: std::sync::OnceLock<Option<[u8; 32]>> = std::sync::OnceLock::new();
         self.id == applications::DOCK_PLUGIN
             && *DIGEST.get_or_init(|| applications::package().ok().map(|package| package.digest()))
@@ -108,6 +108,12 @@ impl Store {
                 if legacy.get("icon_size").is_some() {
                     config[crate::dock::FOLLOW_DESKTOP_ICON_SIZE] = false.into();
                 }
+                if legacy.get("highlight_radius").is_some() {
+                    config[crate::dock::FOLLOW_DOCK_HIGHLIGHT] = false.into();
+                }
+                if preferences.enabled && legacy.get("pins").is_none() {
+                    config["pins"] = json!([]);
+                }
                 enabled = preferences.enabled
                     && registry.entries.iter().filter(|r| r.enabled).count()
                         < super::super::budget::MAX_WORKERS;
@@ -152,26 +158,38 @@ impl Store {
             "eea15915617416f8a4f72e7895fe1cdffcf2d7b718cf93412a6630b912b96a09";
         const BUNDLED_V1_2: &str =
             "8175fc78dea540023ed37f4551f71833e4f772fdd0c6da15b969d767e0613b8e";
+        const BUNDLED_V1_3: &str =
+            "b4c04699d769a00df69301f6bb3d682e03dabdcb65f73c9df5746b9fb99e0f4f";
 
         let mut registry = self.registry()?;
         let Some(record) = registry.entries.iter_mut().find(|record| {
             record.id == applications::DOCK_PLUGIN
                 && matches!(
                     fingerprint(record.digest).as_str(),
-                    BUNDLED_V1 | BUNDLED_V1_1 | BUNDLED_V1_2
+                    BUNDLED_V1 | BUNDLED_V1_1 | BUNDLED_V1_2 | BUNDLED_V1_3
                 )
         }) else {
             return Ok(false);
         };
         let package = applications::package()?;
         let mut config = package.manifest().defaults();
+        let unused = !record.enabled
+            && record.fault.is_none()
+            && record.activation == record.config_revision
+            && record.config["pins"] == json!([]);
         for spec in &package.manifest().settings {
+            if unused && spec.key == "pins" {
+                continue;
+            }
             if let Some(previous) = record.config.get(&spec.key).filter(|v| spec.accepts(v)) {
                 config[&spec.key] = previous.clone();
             }
         }
-        config[crate::dock::FOLLOW_DESKTOP_ICON_SIZE] = false.into();
-        let legacy = fingerprint(record.digest) == BUNDLED_V1;
+        let previous = fingerprint(record.digest);
+        if previous != BUNDLED_V1_3 {
+            config[crate::dock::FOLLOW_DESKTOP_ICON_SIZE] = false.into();
+        }
+        let legacy = previous == BUNDLED_V1;
         if legacy
             && config["style"] == "island"
             && config["spacing"] == 4
@@ -183,6 +201,12 @@ impl Store {
         if legacy {
             config["hover_previews"] = true.into();
         }
+        if config["style"] == "desktop" && config["radius"] == 12 {
+            config["radius"] = crate::dock::Preferences::default().radius.into();
+        }
+        config[crate::dock::FOLLOW_DOCK_HIGHLIGHT] =
+            (config["highlight_radius"] == crate::dock::Preferences::default().highlight_radius)
+                .into();
         package.manifest().validate_config(&config)?;
         registry.serial = registry
             .serial

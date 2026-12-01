@@ -356,22 +356,19 @@ fn read(store: &Store) -> Result<Data, String> {
     let pins = registry
         .entries
         .iter()
-        .find(|record| record.id() == enzui_shell::plugins::applications::DOCK_PLUGIN)
-        .and_then(|record| record.config()["pins"].as_array());
+        .filter(|record| record.id() != enzui_shell::plugins::applications::DOCK_PLUGIN)
+        .filter_map(|record| record.config()["pins"].as_array())
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect::<BTreeSet<_>>();
     let mut favorite_apps = Vec::new();
-    if let Some(pins) = pins.filter(|pins| !pins.is_empty()) {
+    if !pins.is_empty() {
         let root = std::env::var_os("ENZUI_DESKTOP_ROOT")
             .map_or_else(|| PathBuf::from("/usr/share/enzui"), PathBuf::from);
         favorite_apps = catalogue::scan(&root, &catalogue::directories())
             .into_iter()
             .filter(|item| {
-                item.is_installed_app()
-                    && pins.iter().any(|pin| {
-                        let Some(pin) = pin.as_str() else {
-                            return false;
-                        };
-                        item.dock_pin_id(|id| id == pin) == pin
-                    })
+                item.is_installed_app() && pins.contains(item.dock_pin_id(|id| pins.contains(id)))
             })
             .collect();
     }
@@ -1417,48 +1414,15 @@ mod tests {
 
         let (_root, mut app, _) = fixture();
         let store = app.plugins.store.as_ref().unwrap().clone();
-        let mut manifest: Value = serde_json::from_str(include_str!(
-            "../../examples/plugins/app-dock/manifest.json"
-        ))
-        .unwrap();
-        manifest["version"] = json!("1.1.0");
-        manifest["program"] = json!(include_str!("../../examples/plugins/app-dock/main.py"));
-        let fields = manifest["settings"].as_array_mut().unwrap();
-        fields.retain(|spec| {
-            !matches!(
-                spec["key"].as_str(),
-                Some("material" | "indicator" | FOLLOW_DESKTOP_ICON_SIZE)
-            )
-        });
-        let visibility = fields
-            .iter_mut()
-            .find(|spec| spec["key"] == "visibility")
-            .unwrap();
-        visibility["choices"]
-            .as_array_mut()
-            .unwrap()
-            .retain(|choice| choice != "desktop");
-        visibility["labels"]
-            .as_object_mut()
-            .unwrap()
-            .remove("desktop");
-        visibility["default"] = json!("never");
-        let previous = Package::parse(&serde_json::to_vec(&manifest).unwrap()).unwrap();
-        store
-            .install(
-                &previous,
-                None,
-                previous.manifest().permissions.clone(),
-                true,
-            )
-            .unwrap();
-        store
-            .configure("app-dock", previous.digest(), "position", json!("left"))
-            .unwrap();
-        store
-            .configure("app-dock", previous.digest(), "visible", json!(false))
-            .unwrap();
         store.initialize_defaults().unwrap();
+        let digest = store.bundled_dock().unwrap().unwrap().digest();
+        store
+            .configure("app-dock", digest, "position", json!("left"))
+            .unwrap();
+        store
+            .configure("app-dock", digest, "visible", json!(false))
+            .unwrap();
+        store.enabled("app-dock", digest, true).unwrap();
         app.plugins.data = Some(read(&store).unwrap());
         let (hidden, _) = app.plugins.dock().unwrap();
         assert!(hidden.enabled());
@@ -1498,6 +1462,9 @@ mod tests {
             {
                 let route = format!("dock/{}", spec.key);
                 assert!(dock.controls.iter().any(|entry| entry.route == route));
+            }
+            for removed in ["dock/pins", "dock/folders", "dock/downloads"] {
+                assert!(settings_catalog::find(removed).is_none());
             }
             let autohide = settings_catalog::search_groups("autohide", |_, _| true);
             assert_eq!(autohide[0].destination, dock.destination);
@@ -1546,10 +1513,13 @@ mod tests {
                     "radius",
                     "highlight_radius",
                     "margin",
+                    "pins",
+                    "folders",
+                    "downloads",
                 ] {
                     assert!(!app.dock_route_shown(key), "{key}");
                 }
-                for key in ["enabled", "position", "indicator", "pins", "hover_previews"] {
+                for key in ["enabled", "position", "indicator", "hover_previews"] {
                     assert!(app.dock_route_shown(key), "{key}");
                 }
             }

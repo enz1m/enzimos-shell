@@ -213,6 +213,15 @@ fn dock_starts_off_and_uses_the_desktop_presets_until_customized() {
     store.enable_dock(seeded.digest(), true).unwrap();
     let enabled = dock();
     assert!(enabled.enabled());
+    assert_eq!(
+        enabled.config()["pins"],
+        json!([
+            "app:desktop/org.enzim.Browser.desktop",
+            "app:files-app",
+            "app:desktop/io.github.enzui.Store.desktop",
+            "app:enzui-settings"
+        ])
+    );
     for (style, size, visibility) in [
         (ShellStyle::Frame, 24, Visibility::Fullscreen),
         (ShellStyle::Islands, 28, Visibility::Overlap),
@@ -227,6 +236,7 @@ fn dock_starts_off_and_uses_the_desktop_presets_until_customized() {
 
     for (key, value) in [
         ("icon_size", json!(24)),
+        ("pins", json!([])),
         ("position", json!("right")),
         ("visibility", json!("never")),
     ] {
@@ -239,6 +249,7 @@ fn dock_starts_off_and_uses_the_desktop_presets_until_customized() {
     assert!(!dock().enabled());
     store.enable_dock(enabled.digest(), true).unwrap();
     let customized = effective(&dock(), ShellStyle::Islands);
+    assert!(customized.pins.is_empty());
     assert_eq!(customized.icon_size, 24);
     assert_eq!(customized.position, Position::Right);
     assert_eq!(customized.visibility, Visibility::Never);
@@ -248,25 +259,10 @@ fn dock_starts_off_and_uses_the_desktop_presets_until_customized() {
 fn dock_upgrade_keeps_an_enabled_installation_and_its_previous_preferences() {
     let temp = tempfile::tempdir().unwrap();
     let (store, _) = attached(temp.path());
-    let mut manifest: Value =
-        serde_json::from_slice(super::super::applications::package().unwrap().bytes()).unwrap();
-    manifest["version"] = json!("1.2.0");
-    let fields = manifest["settings"].as_array_mut().unwrap();
-    fields.retain(|spec| spec["key"] != crate::dock::FOLLOW_DESKTOP_ICON_SIZE);
-    let visibility = fields
-        .iter_mut()
-        .find(|spec| spec["key"] == "visibility")
-        .unwrap();
-    visibility["choices"]
-        .as_array_mut()
-        .unwrap()
-        .retain(|choice| choice != "desktop");
-    visibility["labels"]
-        .as_object_mut()
-        .unwrap()
-        .remove("desktop");
-    visibility["default"] = json!("never");
-    let previous = Package::parse(&serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let previous = Package::parse(include_bytes!(
+        "../../../../tests/fixtures/app-dock-1.3.0.json"
+    ))
+    .unwrap();
     let installed = store
         .install(
             &previous,
@@ -287,13 +283,14 @@ fn dock_upgrade_keeps_an_enabled_installation_and_its_previous_preferences() {
     let upgraded = store.bundled_dock().unwrap().unwrap();
     assert!(upgraded.enabled());
     assert_ne!(upgraded.digest(), configured.digest());
+    assert_eq!(upgraded.config()["position"], "right");
+    assert_eq!(upgraded.config()["radius"], 32);
     for (key, value) in configured.config().as_object().unwrap() {
-        assert_eq!(upgraded.config()[key], *value);
+        if !matches!(key.as_str(), "radius" | "downloads") {
+            assert_eq!(upgraded.config()[key], *value);
+        }
     }
-    assert_eq!(
-        upgraded.config()[crate::dock::FOLLOW_DESKTOP_ICON_SIZE],
-        false
-    );
+    assert!(upgraded.config().get("downloads").is_none());
 }
 
 #[test]
@@ -353,9 +350,9 @@ fn search_opt_in_persists_the_pin_and_activation_together() {
         .unwrap();
     assert!(saved.enabled());
     assert_eq!(saved.config()["visible"], true);
-    let mut expected = record.config()["pins"].as_array().unwrap().clone();
-    expected.push(id.into());
-    assert_eq!(saved.config()["pins"], Value::Array(expected));
+    let pins = saved.config()["pins"].as_array().unwrap();
+    assert_eq!(pins.len(), 5);
+    assert_eq!(pins.last().and_then(Value::as_str), Some(id.as_str()));
     assert!(
         store
             .enable_dock_and_pin(&record, "app:other".into())

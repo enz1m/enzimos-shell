@@ -23,6 +23,12 @@ choice!(Style, Desktop, [Desktop => ("desktop",tr("shell-dock-match-desktop")), 
 choice!(Visibility, Never, [Desktop => ("desktop",tr("shell-dock-match-desktop")), Never => ("never",tr("shell-always-visible")), Always => ("always",tr("shell-autohide")), Overlap => ("overlap",tr("shell-hide-when-windows-overlap")), Fullscreen => ("fullscreen",tr("shell-hide-for-fullscreen-apps"))]);
 
 pub const FOLLOW_DESKTOP_ICON_SIZE: &str = "follow_desktop_icon_size";
+pub const FOLLOW_DOCK_HIGHLIGHT: &str = "follow_dock_highlight";
+const MAX_ROUNDING: u16 = 32;
+
+pub fn scaled_radius(rounding: u16, shorter_side: f32) -> f32 {
+    shorter_side * 0.5 * (f32::from(rounding.min(MAX_ROUNDING)) / f32::from(MAX_ROUNDING))
+}
 
 choice!(Material, Panels, [Panels => ("panels",tr("shell-dock-follow-panels")), Glass => ("glass",tr("shell-glass")), Frosted => ("frosted",tr("shell-dock-frosted")), Solid => ("solid",tr("shell-dock-solid"))]);
 choice!(Indicator, Dashes, [Dots => ("dots",tr("shell-dock-dots")), Dashes => ("dashes",tr("shell-dock-dashes")), Glow => ("glow",tr("shell-dock-glow")), Count => ("count",tr("shell-dock-count")), None => ("none",tr("shell-none"))]);
@@ -41,6 +47,7 @@ pub struct Preferences {
     pub spacing: u16,
     pub radius: u16,
     pub highlight_radius: u16,
+    pub follow_dock_highlight: bool,
     pub margin: u16,
     pub show_running: bool,
     pub current_desktop: bool,
@@ -49,7 +56,6 @@ pub struct Preferences {
     pub hover_previews: bool,
     pub overview: bool,
     pub applications: bool,
-    pub downloads: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -63,8 +69,9 @@ impl Default for Preferences {
             icon_size: 24,
             follow_desktop_icon_size: false,
             spacing: 4,
-            radius: 12,
+            radius: 32,
             highlight_radius: 6,
+            follow_dock_highlight: false,
             margin: 8,
             show_running: true,
             current_desktop: false,
@@ -73,7 +80,6 @@ impl Default for Preferences {
             hover_previews: false,
             overview: false,
             applications: false,
-            downloads: false,
         }
     }
 }
@@ -126,19 +132,26 @@ impl Position {
 
     /// Whether the Settings control applies to this dock position.
     pub fn shows_setting(self, key: &str) -> bool {
-        !matches!(key, "visible" | FOLLOW_DESKTOP_ICON_SIZE)
-            && (self != Self::Bar
-                || !matches!(
-                    key,
-                    "style"
-                        | "material"
-                        | "visibility"
-                        | "icon_size"
-                        | "spacing"
-                        | "radius"
-                        | "highlight_radius"
-                        | "margin"
-                ))
+        !matches!(
+            key,
+            "visible"
+                | FOLLOW_DESKTOP_ICON_SIZE
+                | FOLLOW_DOCK_HIGHLIGHT
+                | "pins"
+                | "folders"
+                | "downloads"
+        ) && (self != Self::Bar
+            || !matches!(
+                key,
+                "style"
+                    | "material"
+                    | "visibility"
+                    | "icon_size"
+                    | "spacing"
+                    | "radius"
+                    | "highlight_radius"
+                    | "margin"
+            ))
     }
 }
 
@@ -198,8 +211,8 @@ impl Preferences {
     pub fn validate(&self) -> Result<(), String> {
         if !(12..=64).contains(&self.icon_size)
             || self.spacing > 24
-            || self.radius > 32
-            || self.highlight_radius > 32
+            || self.radius > MAX_ROUNDING
+            || self.highlight_radius > MAX_ROUNDING
             || self.margin > 24
         {
             return Err(tr("shell-dock-sizes-are-outside-their-supported-range").into());
@@ -239,7 +252,10 @@ impl Preferences {
             }
             Change::Spacing(v) => next.spacing = *v,
             Change::Radius(v) => next.radius = *v,
-            Change::HighlightRadius(v) => next.highlight_radius = *v,
+            Change::HighlightRadius(v) => {
+                next.highlight_radius = *v;
+                next.follow_dock_highlight = false;
+            }
             Change::Margin(v) => next.margin = *v,
             Change::ShowRunning(v) => next.show_running = *v,
             Change::CurrentDesktop(v) => next.current_desktop = *v,
@@ -342,7 +358,6 @@ pub(crate) fn valid_folders<'a>(uris: impl IntoIterator<Item = &'a str>) -> bool
 pub enum Action {
     Overview,
     Applications,
-    Downloads,
 }
 
 #[derive(Clone, Debug)]
@@ -356,7 +371,6 @@ impl Builtin {
         match self {
             Self::Action(Action::Overview) => tr("shell-dock-window-overview").into(),
             Self::Action(Action::Applications) => tr("shell-dock-app-launcher").into(),
-            Self::Action(Action::Downloads) => tr("shell-dock-downloads").into(),
             Self::Folder(uri) => folder_path(uri).map_or_else(String::new, |path| {
                 crate::search::catalogue::display_text(
                     &path
@@ -373,7 +387,6 @@ impl Builtin {
         match self {
             Self::Action(Action::Overview) => "panels-top-left",
             Self::Action(Action::Applications) => "grid-2x2",
-            Self::Action(Action::Downloads) => "folder-down",
             Self::Folder(_) => "folder",
         }
     }
@@ -679,7 +692,6 @@ pub fn groups(
             [
                 (preferences.overview, Action::Overview),
                 (preferences.applications, Action::Applications),
-                (preferences.downloads, Action::Downloads),
             ]
             .into_iter()
             .filter(|(enabled, _)| *enabled)
@@ -690,13 +702,20 @@ pub fn groups(
             Builtin::Folder(uri) => format!("folder:{uri}"),
             Builtin::Action(Action::Overview) => "dock:overview".into(),
             Builtin::Action(Action::Applications) => "dock:apps".into(),
-            Builtin::Action(Action::Downloads) => "dock:downloads".into(),
         };
         result.push(Group {
             id,
             title: builtin.title(),
             icon: builtin.icon().into(),
-            image: None,
+            image: match &builtin {
+                Builtin::Folder(uri) => folder_path(uri).and_then(|path| {
+                    let themed = |name| crate::icon_theme::lookup_for_output(name, size, pixels);
+                    crate::chooser_places::user_folder_icon(&path)
+                        .and_then(themed)
+                        .or_else(|| themed("folder"))
+                }),
+                Builtin::Action(_) => None,
+            },
             app: None,
             file_target: None,
             pinned: matches!(builtin, Builtin::Folder(_)),
@@ -934,24 +953,13 @@ pub fn geometry(
         Position::Top | Position::Bottom if framed => frame,
         _ => 0.0,
     };
-    let radius = if framed {
-        f32::from(metrics.radius).min(thickness / 2.0)
-    } else if let Some(style) = island {
-        if f32::from(style.radius) >= f32::from(style.height) / 2.0 {
-            thickness.min(span) / 2.0
-        } else {
-            f32::from(style.radius)
-        }
-    } else {
-        f32::from(p.radius)
-    };
     Geometry {
         screen,
         body,
         sensor,
         vertical,
         padding,
-        radius: radius.min(thickness.min(span) / 2.0),
+        radius: scaled_radius(p.radius, thickness.min(span)),
         framed,
         reserve: (inset + thickness - covered).max(0.0),
         output: String::new(),
@@ -1388,6 +1396,27 @@ mod tests {
             input_regions(&dock, &preferences, false, false),
             vec![(dock.body, dock.radius)]
         );
+        for (setting, expected) in [(0, 0.0), (16, dock.body.height / 4.0)] {
+            let custom = Preferences {
+                radius: setting,
+                ..preferences.clone()
+            };
+            let resized = geometry(
+                &custom,
+                Slots::new(&custom, metrics, false).span(6),
+                screen,
+                BarEdge::Top,
+                metrics,
+                (20, 20),
+                false,
+            );
+            assert_eq!(resized.body, dock.body);
+            assert_eq!(resized.radius, expected);
+            assert_eq!(
+                input_regions(&resized, &custom, false, false),
+                vec![(dock.body, expected)]
+            );
+        }
     }
 
     #[test]

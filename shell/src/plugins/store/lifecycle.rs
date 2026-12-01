@@ -230,7 +230,7 @@ impl Store {
                 .ok_or_else(|| tr("shell-plugin-changed-reload-settings"))?;
             if enabled {
                 let package = self.package(record)?;
-                if show_dock && record.config.get("visible") == Some(&Value::Bool(false)) {
+                if show_dock && record.config["visible"] == false {
                     record.config["visible"] = true.into();
                     package.manifest().validate_config(&record.config)?;
                     record.config_revision = serial;
@@ -267,14 +267,17 @@ impl Store {
                 return Err(tr("shell-plugin-setting-is-outside-its-schema").into());
             }
             record.config[key] = value;
-            if id == super::super::applications::DOCK_PLUGIN
-                && key == "icon_size"
-                && record
-                    .config
-                    .get(crate::dock::FOLLOW_DESKTOP_ICON_SIZE)
-                    .is_some()
-            {
-                record.config[crate::dock::FOLLOW_DESKTOP_ICON_SIZE] = false.into();
+            if id == super::super::applications::DOCK_PLUGIN {
+                let follow = match key {
+                    "icon_size" => Some(crate::dock::FOLLOW_DESKTOP_ICON_SIZE),
+                    "highlight_radius" => Some(crate::dock::FOLLOW_DOCK_HIGHLIGHT),
+                    _ => None,
+                };
+                if let Some(follow) = follow
+                    && record.config.get(follow).is_some()
+                {
+                    record.config[follow] = false.into();
+                }
             }
             record.config_revision = serial;
             Ok(record.clone())

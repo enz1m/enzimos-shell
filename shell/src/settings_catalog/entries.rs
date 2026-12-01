@@ -1054,20 +1054,6 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Shell,
-        "dock/pins",
-        "shell-dock-app-favorites",
-        "shell-dock",
-        "shell-dock-search-pins"
-    ),
-    entry!(
-        Shell,
-        "dock/folders",
-        "shell-dock-folder-favorites",
-        "shell-dock",
-        "shell-dock-search-folders"
-    ),
-    entry!(
-        Shell,
         "dock/hover_previews",
         "shell-dock-live-previews",
         "shell-dock",
@@ -1086,13 +1072,6 @@ pub static ENTRIES: &[Entry] = &[
         "shell-dock-app-launcher",
         "shell-dock",
         "shell-dock-search-applications"
-    ),
-    entry!(
-        Shell,
-        "dock/downloads",
-        "shell-dock-downloads",
-        "shell-dock",
-        "shell-dock-search-downloads"
     ),
     entry!(
         Shell,

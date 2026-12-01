@@ -2,7 +2,7 @@
   "format": 1,
   "id": "app-dock",
   "name": "App dock",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Optional application dock with grouped windows, folder favorites and desktop shortcuts.",
   "permissions": [
     "shell.bar",
@@ -142,19 +142,25 @@
     },
     {
       "key": "radius",
-      "label": "Dock corner radius (px)",
+      "label": "Dock corner radius",
       "kind": "integer",
-      "default": 12,
+      "default": 32,
       "min": 0,
       "max": 32
     },
     {
       "key": "highlight_radius",
-      "label": "Icon highlight rounding (px)",
+      "label": "Icon highlight rounding",
       "kind": "integer",
       "default": 6,
       "min": 0,
       "max": 32
+    },
+    {
+      "key": "follow_dock_highlight",
+      "label": "Follow the dock shape for icon highlights",
+      "kind": "toggle",
+      "default": true
     },
     {
       "key": "margin",
@@ -180,7 +186,12 @@
       "key": "pins",
       "label": "Favorite applications",
       "kind": "applications",
-      "default": []
+      "default": [
+        "app:desktop/org.enzim.Browser.desktop",
+        "app:files-app",
+        "app:desktop/io.github.enzui.Store.desktop",
+        "app:enzui-settings"
+      ]
     },
     {
       "key": "hover_previews",
@@ -197,12 +208,6 @@
     {
       "key": "applications",
       "label": "Application launcher",
-      "kind": "toggle",
-      "default": false
-    },
-    {
-      "key": "downloads",
-      "label": "Downloads folder",
       "kind": "toggle",
       "default": false
     },

@@ -20,8 +20,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-const THUMBNAIL_WIDTH: u32 = 160;
-const THUMBNAIL_HEIGHT: u32 = 106;
+const THUMBNAIL_WIDTH: u32 = 240;
+const THUMBNAIL_HEIGHT: u32 = 150;
+const FRAME_INSET: f32 = 8.0;
+const CARD_GAP: f32 = 6.0;
 
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
@@ -245,8 +247,12 @@ pub(crate) fn place(
         Position::Right => body.x - 18.0,
         _ => screen.width - 24.0,
     };
-    let width = (count.clamp(1, 6) as f32 * 176.0 + 12.0).min(inward.max(1.0));
-    let height = 148.0_f32.min((screen.height - 24.0).max(1.0));
+    let count = count.clamp(1, 6);
+    let width = (count as f32 * THUMBNAIL_WIDTH as f32
+        + count.saturating_sub(1) as f32 * CARD_GAP
+        + 2.0 * FRAME_INSET)
+        .min(inward.max(1.0));
+    let height = (THUMBNAIL_HEIGHT as f32 + 2.0 * FRAME_INSET).min((screen.height - 24.0).max(1.0));
     let (x, y) = match position {
         Position::Left => (body.x + body.width + 6.0, point.y - height / 2.0),
         Position::Right => (body.x - width - 6.0, point.y - height / 2.0),
@@ -635,96 +641,122 @@ impl Shell {
         radius: f32,
         glass: bool,
     ) -> Option<Element<'_, Message>> {
-        const FRAME_INSET: f32 = 6.0;
         let preview = self.dock.preview.preview.as_ref()?;
         let palette = self.window_tokens(self.dock.window).palette;
         let snapshot = self.dock.snapshot.as_ref()?;
-        let cards = preview
-            .windows
+        let group = self
+            .dock
+            .entries
             .iter()
-            .map(|w| {
-                let cached = self.dock.preview.picture(&w.target, preview.pixels);
-                let picture = cached
-                    .and_then(|p| p.handle.as_ref())
-                    .filter(|_| !w.minimized);
-                let content: Element<'_, Message> = if let Some(picture) = picture {
-                    container(
+            .find(|entry| entry.group.id == preview.id)?;
+        let bounds = preview.bounds;
+        let inset = FRAME_INSET.min(bounds.width.min(bounds.height) / 4.0);
+        let area = iced::Size::new(bounds.width - 2.0 * inset, bounds.height - 2.0 * inset);
+        let card = iced::Size::new(area.width.min(THUMBNAIL_WIDTH as f32), area.height);
+        let cards = preview.windows.iter().map(|w| {
+            let cached = self.dock.preview.picture(&w.target, preview.pixels);
+            let picture = cached
+                .and_then(|p| p.handle.as_ref())
+                .filter(|_| !w.minimized);
+            let title = if w.title.is_empty() {
+                &group.group.title
+            } else {
+                &w.title
+            };
+            let context = window_context(w, snapshot);
+            let accessible_title =
+                context.map_or_else(|| title.clone(), |context| format!("{title} · {context}"));
+            let caption = || {
+                enzui_widgets::text::enz_text(title.as_str())
+                    .width(iced::Length::Fill)
+                    .single_line_elided()
+                    .size(enzui_widgets::text::TextSize::Caption)
+            };
+            let content: Element<'_, Message> =
+                if let Some(picture @ image::Handle::Rgba { width, height, .. }) = picture {
+                    let size = iced::ContentFit::Contain
+                        .fit(iced::Size::new(*width as f32, *height as f32), card);
+                    let image_radius = (radius - inset)
+                        .max(0.0)
+                        .min(size.width.min(size.height) / 2.0);
+                    let label_inset = (image_radius * 0.3 + 6.0).min(size.width / 4.0);
+                    let caption = container(caption().color(iced::Color::WHITE))
+                        .padding([3.0, 7.0])
+                        .style(move |_| container::Style {
+                            background: Some(iced::Color::BLACK.scale_alpha(0.76).into()),
+                            border: iced::Border::default().rounded(4.0_f32.min(image_radius)),
+                            ..Default::default()
+                        });
+                    let caption = container(caption)
+                        .padding(
+                            iced::Padding::ZERO
+                                .left(label_inset)
+                                .right(label_inset)
+                                .bottom(label_inset),
+                        )
+                        .align_bottom(size.height);
+                    container(iced::widget::stack![
                         image(picture.clone())
-                            .width(THUMBNAIL_WIDTH as f32)
-                            .height(THUMBNAIL_HEIGHT as f32)
-                            .content_fit(iced::ContentFit::Contain),
-                    )
-                    .center_x(164)
-                    .center_y(106)
+                            .width(size.width)
+                            .height(size.height)
+                            .border_radius(image_radius),
+                        caption,
+                    ])
+                    .center_x(card.width)
+                    .center_y(card.height)
                     .into()
                 } else {
                     container(
-                        enzui_widgets::text::enz_text(if w.minimized {
-                            tr("shell-minimized")
-                        } else if cached.is_none() {
-                            tr("shell-loading-preview")
-                        } else {
-                            tr("shell-preview-unavailable")
-                        })
-                        .size(enzui_widgets::text::TextSize::Caption)
-                        .into_element(),
+                        column![
+                            caption(),
+                            enzui_widgets::text::enz_text(if w.minimized {
+                                tr("shell-minimized")
+                            } else if cached.is_none() {
+                                tr("shell-loading-preview")
+                            } else {
+                                tr("shell-preview-unavailable")
+                            })
+                            .size(enzui_widgets::text::TextSize::Caption)
+                            .color(palette.text_muted),
+                        ]
+                        .spacing(4)
+                        .align_x(iced::Alignment::Center),
                     )
-                    .center_x(164)
-                    .center_y(106)
+                    .padding(8)
+                    .center_x(card.width)
+                    .center_y(card.height)
                     .into()
                 };
-                let active = w.active;
-                let context = window_context(w, snapshot);
-                let mut caption = row![
-                    enzui_widgets::text::enz_text(&w.title)
-                        .width(iced::Length::Fill)
-                        .no_wrap()
-                        .size(enzui_widgets::text::TextSize::Caption)
-                        .into_element()
-                ]
-                .spacing(6)
-                .align_y(iced::Alignment::Center);
-                if let Some(context) = &context {
-                    caption = caption.push(
-                        enzui_widgets::text::enz_text(context.clone())
-                            .no_wrap()
-                            .size(enzui_widgets::text::TextSize::Caption)
-                            .color(palette.text_muted)
-                            .into_element(),
-                    );
-                }
-                let title = context.map_or_else(
-                    || w.title.clone(),
-                    |context| format!("{} · {context}", w.title),
-                );
-                enzui_widgets::pressable::enz_pressable(
-                    column![content, caption].width(164).spacing(4).into(),
-                    message(Event::Focus(w.target.clone())),
-                )
-                .style(enzui_widgets::pressable::PressableStyle::Plain)
-                .padding(4)
-                .radius((radius - FRAME_INSET).max(0.0))
-                .surface_colors_resolved(move |_| enzui_widgets::pressable::SurfaceColors {
-                    background: active.then_some(palette.surface_selected),
-                    hover_background: Some(palette.surface_hover),
-                    border: None,
-                })
-                .aria_label(if w.minimized {
-                    tr!("shell-show-minimized-window", "title" => w.title.clone())
-                } else {
-                    tr!("shell-show-2", "arg0" => title)
-                })
-                .into_element()
+            enzui_widgets::pressable::enz_pressable(
+                content,
+                message(Event::Focus(w.target.clone())),
+            )
+            .style(enzui_widgets::pressable::PressableStyle::Plain)
+            .width(card.width)
+            .radius(
+                (radius - inset)
+                    .max(0.0)
+                    .min(card.width.min(card.height) / 2.0),
+            )
+            .surface_colors_resolved(|_| enzui_widgets::pressable::SurfaceColors {
+                background: None,
+                hover_background: Some(iced::Color::TRANSPARENT),
+                border: None,
             })
-            .collect::<Vec<_>>();
-        let bounds = preview.bounds;
-        let content = enzui_widgets::scroll_view::enz_scroll_view(row(cards).spacing(4))
+            .aria_label(if w.minimized {
+                tr!("shell-show-minimized-window", "title" => title.clone())
+            } else {
+                tr!("shell-show-2", "arg0" => accessible_title)
+            })
+            .into_element()
+        });
+        let content = enzui_widgets::scroll_view::enz_scroll_view(row(cards).spacing(CARD_GAP))
             .axis(enzui_widgets::scroll_view::Axis::Horizontal)
-            .width(bounds.width - 2.0 * FRAME_INSET)
-            .height(bounds.height - 2.0 * FRAME_INSET)
+            .width(area.width)
+            .height(area.height)
             .into_element();
         let body = container(content)
-            .padding(FRAME_INSET)
+            .padding(inset)
             .width(bounds.width)
             .height(bounds.height)
             .style(move |_| container::Style {

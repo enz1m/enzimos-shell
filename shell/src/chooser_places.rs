@@ -72,32 +72,60 @@ fn read_bounded(path: &Path) -> String {
     }
 }
 
+fn user_folder(home: &Path, user_dirs: &str, key: &str) -> Option<PathBuf> {
+    user_dirs.lines().find_map(|line| {
+        let value = line
+            .strip_prefix(key)?
+            .strip_prefix('=')?
+            .trim()
+            .trim_matches('"');
+        let path = value.strip_prefix("$HOME").map_or_else(
+            || PathBuf::from(value),
+            |rest| home.join(rest.trim_start_matches('/')),
+        );
+        path.is_absolute().then_some(path)
+    })
+}
+
+pub(crate) fn user_folder_icon(path: &Path) -> Option<&'static str> {
+    static ICONS: std::sync::LazyLock<Vec<(PathBuf, &'static str)>> =
+        std::sync::LazyLock::new(|| {
+            let home = home();
+            let user_dirs = read_bounded(&config_home(&home).join("user-dirs.dirs"));
+            std::iter::once((home.clone(), "user-home"))
+                .chain(
+                    [
+                        ("XDG_DOCUMENTS_DIR", "folder-documents"),
+                        ("XDG_DOWNLOAD_DIR", "folder-download"),
+                        ("XDG_PICTURES_DIR", "folder-pictures"),
+                        ("XDG_MUSIC_DIR", "folder-music"),
+                        ("XDG_VIDEOS_DIR", "folder-videos"),
+                        ("XDG_PUBLICSHARE_DIR", "folder-publicshare"),
+                        ("XDG_TEMPLATES_DIR", "folder-templates"),
+                        ("XDG_DESKTOP_DIR", "user-desktop"),
+                    ]
+                    .into_iter()
+                    .filter_map(|(key, icon)| {
+                        user_folder(&home, &user_dirs, key).map(|path| (path, icon))
+                    }),
+                )
+                .map(|(path, icon)| (path.canonicalize().unwrap_or(path), icon))
+                .collect()
+        });
+    ICONS
+        .iter()
+        .find_map(|(folder, icon)| (folder == path).then_some(*icon))
+}
+
 /// Home, the user's folders from `user-dirs.dirs` (standard names otherwise).
 pub fn standard(home: &Path, user_dirs: &str) -> Vec<Place> {
-    let lookup = |key: &str, fallback: &str| {
-        user_dirs
-            .lines()
-            .find_map(|line| {
-                let value = line
-                    .strip_prefix(key)?
-                    .strip_prefix('=')?
-                    .trim()
-                    .trim_matches('"');
-                let path = value.strip_prefix("$HOME").map_or_else(
-                    || PathBuf::from(value),
-                    |rest| home.join(rest.trim_start_matches('/')),
-                );
-                path.is_absolute().then_some(path)
-            })
-            .unwrap_or_else(|| home.join(fallback))
-    };
     let mut places = vec![Place {
         label: tr("place-home").into(),
         icon: HOME_ICON,
         path: home.to_path_buf(),
     }];
     for (key, fallback, label, icon) in USER_FOLDERS {
-        let path = lookup(key, fallback);
+        let path = user_folder(home, user_dirs, key).unwrap_or_else(|| home.join(fallback));
         if path != home && path.is_dir() {
             places.push(Place {
                 label: crate::i18n::label(label).into(),

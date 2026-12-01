@@ -190,6 +190,7 @@ fn start_actor(
     let manifest = Arc::new(package.manifest().clone());
     let actor_owner = owner.clone();
     let actor_record = record.clone();
+    let bundled_dock = record.is_bundled_dock();
     let task = tokio::spawn(async move {
         let result=async {
             let mut worker=tokio::select!{biased; _=&mut stopping=>return Ok(()),worker=Worker::spawn(&pool,&package,actor_record.config(),actor_record.grants())=>worker?};
@@ -198,6 +199,8 @@ fn start_actor(
             let mut needs_ping = true;
             let mut latest: Option<Arc<Snapshot>> = None;
             let mut request_id = 0u64;
+            let mut dock_config = None;
+            let mut next_dock_config = tokio::time::Instant::now();
             let result = loop {
                 let result = tokio::select! {
                     _ = &mut stopping => break Ok(()),
@@ -214,11 +217,22 @@ fn start_actor(
                             }
                             Some(ActorCommand::Reply { id, result }) => json!({"type":"response","id":id,"result":result}),
                             Some(ActorCommand::Provider(data)) => json!({"type":"provider","data":data}),
+                            Some(ActorCommand::Config(config)) if bundled_dock => {
+                                dock_config = Some(config);
+                                continue;
+                            }
                             Some(ActorCommand::Config(config)) => json!({"type":"config","config":config}),
                         };
                         needs_ping = true;
                         worker.send(&frame).await
                     }
+                    () = tokio::time::sleep_until(next_dock_config), if dock_config.is_some() => {
+                        let Some(config) = dock_config.take() else { continue; };
+                        // A Dock config can produce a claim and two heartbeat replies.
+                        next_dock_config = tokio::time::Instant::now() + Duration::from_millis(125);
+                        needs_ping = true;
+                        worker.send(&json!({"type":"config","config":config})).await
+                    },
                     () = std::future::ready(()), if needs_ping && pong_deadline.is_none() => async {
                         sequence = sequence.checked_add(1).ok_or(Fault::Protocol)?;
                         worker.send(&json!({"type":"ping","sequence":sequence})).await?;

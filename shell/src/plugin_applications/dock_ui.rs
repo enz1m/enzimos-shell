@@ -108,11 +108,15 @@ pub(crate) enum Event {
     KeyboardReady(window::Id, Result<(), String>),
     Click(String),
     Launch(String),
-    LaunchFlashExpired(String, u64),
     DropFolders(FileDrop),
     DropOnApp(String, FileDrop),
     Reorder(enzui_core::drag::DropRequest),
-    Folders(enzui_shell::plugins::service::Owner, FileDrop, Vec<String>),
+    Folders(
+        enzui_shell::plugins::service::Owner,
+        FileDrop,
+        Vec<String>,
+        Option<String>,
+    ),
     Invoke(String, Origin, ContextMenuEvent),
     Menu(ContextMenuEvent),
     Anchor(u64, Result<iced::Point, String>),
@@ -165,7 +169,6 @@ pub(crate) struct State {
     pub bar_scroll: enzui_widgets::scroll_view::ScrollGeometryCell,
     dock_scroll: enzui_widgets::scroll_view::ScrollGeometryCell,
     reveal: dock_motion::Track,
-    launches: std::collections::BTreeMap<String, u64>,
     pub menu: Option<Menu>,
     pub closed: ContextMenuState,
     pub search_model: MenuModel,
@@ -235,7 +238,6 @@ impl Default for State {
             bar_scroll: Default::default(),
             dock_scroll: Default::default(),
             reveal: Default::default(),
-            launches: Default::default(),
             menu: None,
             closed: ContextMenuState::closed(),
             search_model: MenuModel::new(vec![
@@ -459,12 +461,15 @@ fn group_icon<'a>(
     palette: &enzui_theme::Palette,
     backing: bool,
 ) -> Element<'a, Message> {
-    let glyph = match &group.image {
-        Some(image) => enzui_shell::icon_theme::source(image).into_element(size),
-        None => enzui_widgets::icon::enz_icon(&group.icon)
+    let glyph = if matches!(group.builtin, Some(Builtin::Action(Action::Applications))) {
+        enzui_shell::brand::mark(size).into_element()
+    } else if let Some(image) = &group.image {
+        enzui_shell::icon_theme::source(image).into_element(size)
+    } else {
+        enzui_widgets::icon::enz_icon(&group.icon)
             .size(size)
             .tint(palette.text)
-            .into_element(),
+            .into_element()
     };
     if !backing {
         return glyph;
@@ -683,7 +688,6 @@ impl Shell {
         if owner_changed || was != self.dock.preferences.enabled {
             self.dock.badges_generation = self.dock.badges_generation.wrapping_add(1);
             self.dock.badges.clear();
-            self.dock.launches.clear();
         }
         self.dock.menu_serial = self.dock.menu_serial.wrapping_add(1);
         self.dock.action_serial = self.dock.action_serial.wrapping_add(1);
@@ -876,9 +880,6 @@ impl Shell {
             })
             .collect();
         self.dock
-            .launches
-            .retain(|id, _| self.dock.entries.iter().any(|entry| entry.group.id == *id));
-        self.dock
             .preview
             .update_windows(&self.dock.entries, snapshot.screen);
         let pinned = self
@@ -955,9 +956,6 @@ impl Shell {
             && (self.dock.icons_ready || !detached)
             && !self.dock.entries.is_empty();
         let motion = self.tokens().motion;
-        if motion.reduced_motion || self.dock.fullscreen || (detached && self.dock.hidden) {
-            self.dock.launches.clear();
-        }
         self.dock.reveal.retarget(
             f32::from(visible),
             Instant::now(),
@@ -1411,77 +1409,17 @@ impl Shell {
                 }
                 self.dock_save(change)
             }
-            Event::DropOnApp(id, drop) => {
-                if drop.is_temporary() {
+            Event::DropOnApp(id, drop) => self.dock_file_drop(drop, Some(id)),
+            Event::DropFolders(drop) => self.dock_file_drop(drop, None),
+            Event::Folders(owner, drop, folders, app) => {
+                if self.dock_owner().is_none_or(|claim| claim.owner != owner) {
                     return Task::none();
                 }
-                let Some(claim) = self.dock_owner() else {
-                    return Task::none();
-                };
-                let Some(app) = self
-                    .dock
-                    .entries
-                    .iter()
-                    .find(|entry| entry.group.id == id)
-                    .and_then(|entry| entry.group.file_target.clone())
-                else {
-                    return Task::none();
-                };
-                let authority = Arc::clone(&claim.authority);
-                self.dock.preview.clear();
-                self.dock.action_serial = self.dock.action_serial.wrapping_add(1);
-                let serial = self.dock.action_serial;
-                let compositor = self.compositor.clone();
-                Task::perform(
-                    async move {
-                        if !authority.is_active() {
-                            return Err(tr("shell-plugin-authority-changed").into());
-                        }
-                        compositor.open_dock_files(app, drop.paths()).await?;
-                        drop.finish();
-                        Ok(())
-                    },
-                    move |result| message(Event::Done(serial, result)),
-                )
-            }
-            Event::DropFolders(drop) => {
-                if drop.is_temporary() {
-                    return Task::none();
-                }
-                let Some(claim) = self.dock_owner().filter(|claim| {
-                    claim.owner.id == enzui_shell::plugins::applications::DOCK_PLUGIN
-                }) else {
-                    return Task::none();
-                };
-                let owner = claim.owner.clone();
-                Task::perform(
-                    async move {
-                        let paths = drop.paths().to_vec();
-                        let folders = tokio::task::spawn_blocking(move || {
-                            paths
-                                .into_iter()
-                                .take(dock::MAX_FOLDERS * 4)
-                                .filter_map(|path| path.canonicalize().ok())
-                                .filter(|path| path.is_dir())
-                                .map(|path| enzui_shell::desktop_portal::uri(&path))
-                                .filter(|uri| dock::folder_path(uri).is_some())
-                                .collect()
-                        })
-                        .await
-                        .unwrap_or_default();
-                        (drop, folders)
-                    },
-                    move |(drop, folders)| message(Event::Folders(owner, drop, folders)),
-                )
-            }
-            Event::Folders(owner, drop, folders) => {
-                if !folders.is_empty()
-                    && self.dock_owner().is_some_and(|claim| claim.owner == owner)
-                {
+                if !folders.is_empty() && (app.is_none() || folders.len() == drop.paths().len()) {
                     drop.finish();
                     return self.dock_save(Change::PinFolders(folders));
                 }
-                Task::none()
+                app.map_or_else(Task::none, |id| self.dock_open_files(&id, drop))
             }
             Event::Click(id) => {
                 let Some(entry) = self.dock.entries.iter().find(|e| e.group.id == id) else {
@@ -1514,7 +1452,7 @@ impl Shell {
                 if let Some(window) = group.windows.first() {
                     return self.dock_windows(vec![window.target.clone()], "focus");
                 }
-                self.dock_launch(group.id, group.app, false)
+                self.dock_launch(group.app, false)
             }
             Event::Launch(id) => {
                 let Some(app) = self
@@ -1527,15 +1465,7 @@ impl Shell {
                     return Task::none();
                 };
                 self.dock.preview.clear();
-                self.dock_launch(id, Some(app), true)
-            }
-            Event::LaunchFlashExpired(id, serial) => {
-                if self.dock.launches.get(&id) == Some(&serial) {
-                    self.dock.launches.remove(&id);
-                } else {
-                    self.quiet = true;
-                }
-                Task::none()
+                self.dock_launch(Some(app), true)
             }
             Event::IconBounds(serial, id, origin, Some(bounds))
                 if serial == self.dock.menu_serial =>
@@ -1727,18 +1657,83 @@ impl Shell {
             move |point| message(Event::Anchor(serial, point)),
         )
     }
+    fn dock_file_drop(&mut self, drop: FileDrop, app: Option<String>) -> Task<Message> {
+        if drop.is_temporary() {
+            return Task::none();
+        }
+        let Some(claim) = self.dock_owner() else {
+            return Task::none();
+        };
+        if claim.owner.id != enzui_shell::plugins::applications::DOCK_PLUGIN
+            || self.dock.preferences.folders.len() == dock::MAX_FOLDERS
+        {
+            return app.map_or_else(Task::none, |id| self.dock_open_files(&id, drop));
+        }
+        let owner = claim.owner.clone();
+        Task::perform(
+            async move {
+                let paths = drop.paths().to_vec();
+                let folders = tokio::task::spawn_blocking(move || {
+                    paths
+                        .into_iter()
+                        .take(dock::MAX_FOLDERS * 4)
+                        .filter_map(|path| path.canonicalize().ok())
+                        .filter(|path| path.is_dir())
+                        .map(|path| enzui_shell::desktop_portal::uri(&path))
+                        .filter(|uri| dock::folder_path(uri).is_some())
+                        .collect()
+                })
+                .await
+                .unwrap_or_default();
+                (drop, folders)
+            },
+            move |(drop, folders)| message(Event::Folders(owner, drop, folders, app)),
+        )
+    }
+
+    fn dock_open_files(&mut self, id: &str, drop: FileDrop) -> Task<Message> {
+        let Some(claim) = self.dock_owner() else {
+            return Task::none();
+        };
+        let Some(app) = self
+            .dock
+            .entries
+            .iter()
+            .find(|entry| entry.group.id == id)
+            .and_then(|entry| entry.group.file_target.clone())
+        else {
+            return Task::none();
+        };
+        let authority = Arc::clone(&claim.authority);
+        self.dock.preview.clear();
+        self.dock.action_serial = self.dock.action_serial.wrapping_add(1);
+        let serial = self.dock.action_serial;
+        let compositor = self.compositor.clone();
+        Task::perform(
+            async move {
+                if !authority.is_active() {
+                    return Err(tr("shell-plugin-authority-changed").into());
+                }
+                compositor.open_dock_files(app, drop.paths()).await?;
+                drop.finish();
+                Ok(())
+            },
+            move |result| message(Event::Done(serial, result)),
+        )
+    }
+
     fn dock_builtin(&mut self, builtin: Builtin) -> Task<Message> {
         let Some(authority) = self.dock_owner().map(|claim| Arc::clone(&claim.authority)) else {
             return Task::none();
         };
         self.dock.preview.clear();
-        match builtin {
+        let uri = match builtin {
             Builtin::Action(Action::Overview) => {
                 return self.spread_message(crate::window_spread::SpreadMessage::Toggle);
             }
             Builtin::Action(Action::Applications) => return Task::done(Message::ShowLauncher),
-            _ => {}
-        }
+            Builtin::Folder(uri) => uri,
+        };
         let compositor = self.compositor.clone();
         let root = self.root.clone();
         self.dock.action_serial = self.dock.action_serial.wrapping_add(1);
@@ -1748,27 +1743,15 @@ impl Shell {
                 if !authority.is_active() {
                     return Err(tr("shell-plugin-authority-changed").into());
                 }
-                let path = match builtin {
-                    Builtin::Folder(uri) => dock::folder_path(&uri),
-                    Builtin::Action(Action::Downloads) => tokio::task::spawn_blocking(|| {
-                        enzui_shell::chooser_places::user_folders()
-                            .into_iter()
-                            .find(|place| place.icon == "download")
-                            .map(|place| place.path)
-                    })
-                    .await
-                    .ok()
-                    .flatten(),
-                    _ => None,
-                }
-                .ok_or_else(|| tr("shell-dock-folder-unavailable"))?;
+                let path =
+                    dock::folder_path(&uri).ok_or_else(|| tr("shell-dock-folder-unavailable"))?;
                 compositor.open_dock_folder(&root, &path).await
             },
             move |result| message(Event::Done(serial, result)),
         )
     }
 
-    fn dock_launch(&mut self, id: String, app: Option<AppTarget>, new: bool) -> Task<Message> {
+    fn dock_launch(&mut self, app: Option<AppTarget>, new: bool) -> Task<Message> {
         let Some(authority) = self
             .dock_owner()
             .filter(|_| self.dock_active())
@@ -1779,27 +1762,9 @@ impl Shell {
         let Some(app) = app else { return Task::none() };
         self.dock.action_serial = self.dock.action_serial.wrapping_add(1);
         let serial = self.dock.action_serial;
-        let flash = self
-            .tokens()
-            .motion
-            .spring_slowdown()
-            .map_or_else(Task::none, |slowdown| {
-                self.dock.launches.insert(id.clone(), serial);
-                let spring = enzui_theme::ExpressiveMotion::DefaultSpatial
-                    .spring()
-                    .slowed(slowdown);
-                let duration = Duration::from_secs_f32(spring.settle_time(1.0, 0.0, 1e-3, 1e-2));
-                Task::perform(
-                    async move {
-                        tokio::time::sleep(duration).await;
-                        id
-                    },
-                    move |id| message(Event::LaunchFlashExpired(id, serial)),
-                )
-            });
         let root = self.root.clone();
         let compositor = self.compositor.clone();
-        let launch = Task::perform(
+        Task::perform(
             async move {
                 if !authority.is_active() {
                     return Err(tr("shell-plugin-authority-changed").into());
@@ -1813,8 +1778,7 @@ impl Shell {
                 }
             },
             move |result| message(Event::Done(serial, result)),
-        );
-        Task::batch([flash, launch])
+        )
     }
     pub(crate) fn dock_windows(
         &mut self,
@@ -1871,7 +1835,7 @@ impl Shell {
                 if action == "earlier" { -1 } else { 1 },
             )),
             "settings" => self.dock_plugin_settings(),
-            "new" => self.dock_launch(group.id, group.app, !group.windows.is_empty()),
+            "new" => self.dock_launch(group.app, !group.windows.is_empty()),
             "close" => self.dock_windows(
                 group.windows.iter().map(|w| w.target.clone()).collect(),
                 "close",
@@ -1982,8 +1946,8 @@ impl Shell {
         let slot_padding = edge_padding(edge, target - cross);
         let radius = if matches!(origin, Origin::Bar) {
             self.metrics.bar_item_radius(7.0).min(cross / 2.0)
-        } else {
-            // The highlight stays concentric with the dock body, so a pill dock gets capsule highlights.
+        } else if p.follow_dock_highlight {
+            // A concentric highlight follows the default plate shape.
             let concentric = self
                 .dock
                 .geometry
@@ -1997,9 +1961,9 @@ impl Shell {
                     };
                     geometry.radius - (thickness - cross).max(0.0) / 2.0
                 });
-            f32::from(p.highlight_radius)
-                .max(concentric)
-                .min(cross / 2.0)
+            dock::scaled_radius(p.highlight_radius, cross).max(concentric)
+        } else {
+            dock::scaled_radius(p.highlight_radius, cross)
         };
         use enzui_widgets::pressable::{
             PressableStyle, PressableTokens, SurfaceColors, enz_pressable,
@@ -2185,29 +2149,6 @@ impl Shell {
                     .center_x(slot.width)
                     .center_y(slot.height)
                     .into(),
-                );
-            } else {
-                layers.push(space().into());
-            }
-            if let Some(serial) = self.dock.launches.get(&id) {
-                let flash = container(space())
-                    .width(slot.width)
-                    .height(slot.height)
-                    .style(move |_| container::Style {
-                        background: Some(actionable_accent.scale_alpha(0.24).into()),
-                        border: iced::Border {
-                            width: 1.0,
-                            color: actionable_accent,
-                            radius: radius.into(),
-                        },
-                        ..Default::default()
-                    });
-                let fade = enzui_widgets::motion::animated(flash)
-                    .opacity(0.0)
-                    .enters_from(iced::Vector::ZERO, 1.0);
-                layers.push(
-                    enzui_widgets::keyed_row::keyed_row(vec![(serial.to_string(), fade.into())])
-                        .into(),
                 );
             } else {
                 layers.push(space().into());

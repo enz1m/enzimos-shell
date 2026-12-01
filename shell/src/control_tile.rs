@@ -900,10 +900,10 @@ pub fn view<'a, Message: Clone + 'a>(
     }
 }
 
-/// The volume pill: a soft track, the accent fill and a borderless white knob.
+/// The volume pill: the framework's soft groove with no outline, the accent
+/// fill and a borderless white knob.
 fn pill_slider(p: &enzui_theme::Palette) -> enzui_widgets::slider::SliderTokens {
     let mut tokens = enzui_widgets::slider::SliderTokens::from_palette(p);
-    tokens.track = p.surface_hover;
     tokens.track_border_width = Some(0.0);
     tokens.thumb = iced::Color::WHITE;
     tokens.thumb_dragging = iced::Color::WHITE;

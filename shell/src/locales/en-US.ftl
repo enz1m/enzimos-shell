@@ -3053,6 +3053,7 @@ shell-update-package-remaining = { $arg0 ->
 shell-rolling-update-waiting-for-check = Waiting for an automatic check on an unmetered connection
 shell-rolling-update-check-failed = Could not check for system updates. { $arg0 }
 shell-rolling-update-apply-failed = Could not install the update. { $arg0 }
+shell-update-refused-boot-generations-full = Nothing was changed. This computer already keeps four enzimOS versions, the most it can, and an older one could not be removed yet. enzimOS removes older versions about 20 minutes after it starts. Leave the computer on for a while, then install the update again. If this message comes back, restart first so any unfinished system change can finish.
 shell-rolling-update-manual-boot = Restart and choose the new enzimOS version from the boot menu.
 shell-rolling-update-review-changed = The available updates changed. Review the new update before installing.
 shell-rolling-update-changes = { $arg0 } packages to install or upgrade, { $arg1 } to remove

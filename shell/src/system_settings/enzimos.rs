@@ -77,6 +77,19 @@ pub fn code_message(code: &str) -> &'static str {
     }
 }
 
+/// Why an update stopped before it changed anything. The backend's
+/// `failed-no-change` message is a stable code when Settings can name the
+/// cause and the next step, and otherwise the backend's own short reason.
+pub fn update_failure_message(message: &str) -> String {
+    match message {
+        "boot-generations-full" => tr("shell-update-refused-boot-generations-full").into(),
+        other => crate::tr!(
+            "shell-rolling-update-apply-failed",
+            "arg0" => other.chars().take(260).collect::<String>()
+        ),
+    }
+}
+
 /// A fresh job identifier: 32 lowercase hex digits.
 pub fn request_id() -> String {
     use std::io::Read;
@@ -1009,4 +1022,18 @@ pub fn trust_rows(value: &Value) -> Vec<TrustRow> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod update_failure_tests {
+    use super::update_failure_message;
+
+    #[test]
+    fn a_full_generation_catalog_reads_as_a_next_step() {
+        let message = update_failure_message("boot-generations-full");
+        assert!(message.contains("Nothing was changed"), "{message}");
+        assert!(!message.contains("boot-generations-full"), "{message}");
+        // Other reasons keep the backend's words.
+        assert!(update_failure_message("disk full").contains("disk full"));
+    }
 }

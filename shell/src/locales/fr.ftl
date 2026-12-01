@@ -3041,6 +3041,7 @@ shell-rolling-update-postponed = Mise à jour reportée pendant la préparation 
 shell-rolling-update-waiting-for-check = En attente d’une vérification automatique sur une connexion non limitée
 shell-rolling-update-check-failed = Impossible de rechercher les mises à jour du système. { $arg0 }
 shell-rolling-update-apply-failed = Impossible d’installer la mise à jour. { $arg0 }
+shell-update-refused-boot-generations-full = Rien n’a été modifié. Cet ordinateur conserve déjà quatre versions d’enzimOS, le maximum, et une version plus ancienne n’a pas encore pu être supprimée. enzimOS supprime les anciennes versions environ 20 minutes après son démarrage. Laissez l’ordinateur allumé un moment, puis réinstallez la mise à jour. Si ce message réapparaît, redémarrez d’abord pour qu’une modification du système inachevée puisse se terminer.
 shell-rolling-update-manual-boot = Redémarrez et choisissez la nouvelle version d’enzimOS dans le menu de démarrage.
 shell-rolling-update-review-changed = Les mises à jour disponibles ont changé. Examinez la nouvelle mise à jour avant de l’installer.
 shell-rolling-update-changes = { $arg0 } paquets à installer ou mettre à niveau, { $arg1 } à supprimer

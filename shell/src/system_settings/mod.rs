@@ -818,8 +818,9 @@ impl SystemSettings {
                 Some("prepared-not-rebooted" | "prepared-manual-boot") => Ok(true),
                 Some("postponed") => Err(tr("shell-rolling-update-postponed").into()),
                 Some("review-changed") => Err(tr("shell-rolling-update-review-changed").into()),
-                Some("failed-no-change") => Err(crate::tr!("shell-rolling-update-apply-failed",
-                    "arg0" => result["message"].as_str().unwrap_or_default().chars().take(260).collect::<String>())),
+                Some("failed-no-change") => Err(enzimos::update_failure_message(
+                    result["message"].as_str().unwrap_or_default(),
+                )),
                 _ => Err(enzimos::Refusal::Invalid.message()),
             },
             Ok(_) => Ok(true),

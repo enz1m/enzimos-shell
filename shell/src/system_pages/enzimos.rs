@@ -187,6 +187,16 @@ impl SettingsApp {
             },
             (_, None | Some(JobState::Done(Ok(false)))) => match (rolling, available) {
                 (_, Some((summary, install))) => (summary, Some((start, install, writes))),
+                // An install that stopped before changing anything leaves
+                // its reason as the update status.
+                (Some(RollingUpdate::Failed(message)), _)
+                    if message == "boot-generations-full" =>
+                {
+                    (
+                        enzui_shell::system_settings::enzimos::update_failure_message(message),
+                        None,
+                    )
+                }
                 (Some(RollingUpdate::Failed(message)), _) => (
                     tr!("shell-rolling-update-check-failed", "arg0" => message.clone()),
                     None,

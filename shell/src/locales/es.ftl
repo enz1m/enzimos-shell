@@ -3041,6 +3041,7 @@ shell-rolling-update-postponed = Actualización pospuesta mientras se preparan p
 shell-rolling-update-waiting-for-check = Esperando una comprobación automática con una conexión sin límite de datos
 shell-rolling-update-check-failed = No se pudieron buscar actualizaciones del sistema. { $arg0 }
 shell-rolling-update-apply-failed = No se pudo instalar la actualización. { $arg0 }
+shell-update-refused-boot-generations-full = No se ha cambiado nada. Este equipo ya conserva cuatro versiones de enzimOS, el máximo, y todavía no se ha podido quitar una anterior. enzimOS quita las versiones anteriores unos 20 minutos después de iniciarse. Deja el equipo encendido un rato y vuelve a instalar la actualización. Si este mensaje vuelve a aparecer, reinicia primero para que pueda terminar cualquier cambio del sistema pendiente.
 shell-rolling-update-manual-boot = Reinicia y elige la nueva versión de enzimOS en el menú de arranque.
 shell-rolling-update-review-changed = Las actualizaciones disponibles cambiaron. Revisa la nueva actualización antes de instalar.
 shell-rolling-update-changes = { $arg0 } paquetes por instalar o actualizar y { $arg1 } por eliminar

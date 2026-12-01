@@ -577,3 +577,36 @@ fn shell_behaviour() {
         }
     }
 }
+
+#[test]
+fn assistant_focus_loss_respects_preference_and_pin() {
+    let mut shell = controls_shell();
+    let id = window::Id::unique();
+    for (close_on_blur, pinned, should_remain_open) in [
+        (true, false, false),
+        (true, true, true),
+        (false, false, true),
+    ] {
+        shell.desired_settings.assistant_close_on_blur = close_on_blur;
+        shell.desired_settings.assistant_pinned = pinned;
+        shell.assistant.panel = Some(assistant::Pane {
+            window: id,
+            geometry: Default::default(),
+            visible: true,
+            started: true,
+        });
+
+        let _ = shell.assistant_window_event(id, &window::Event::Unfocused);
+        assert_eq!(
+            shell.assistant.panel.as_ref().unwrap().visible,
+            should_remain_open
+        );
+        let _ = shell.assistant_window_event(id, &window::Event::Focused);
+        assert_eq!(
+            shell.assistant.panel.as_ref().unwrap().visible,
+            should_remain_open
+        );
+        let _ = shell.assistant_window_event(id, &window::Event::CloseRequested);
+        assert!(!shell.assistant.panel.as_ref().unwrap().visible);
+    }
+}

@@ -2244,6 +2244,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Agents,
+        "agents/assistant-close-on-blur",
+        "shell-assistant-close-on-blur",
+        "shell-assistant",
+        "shell-assistant-agent-harness-ai-model-provider-workspace-skills-mcp-tools-session"
+    ),
+    entry!(
+        Agents,
         "agents/skills",
         "ai-assistant-extensions-title",
         "ai-assistant-extensions-title",

@@ -435,7 +435,15 @@ impl SettingsApp {
                 .into_element()
         };
         let edit = |edit: Edit| ParentMessage::Assistant(Message::Edit(edit));
-        let mut rows = column![].spacing(2);
+        let mut rows = column![self.switch_setting_noted(
+            "agents/assistant-close-on-blur",
+            self.settings.assistant_close_on_blur,
+            tr("shell-assistant-pinned-exception"),
+            |enabled| ParentMessage::Change(enzui_shell::settings::Change::AssistantCloseOnBlur(
+                enabled
+            )),
+        )]
+        .spacing(2);
         if !agent_harness::installed() {
             rows = rows.push(
                 crate::settings_app::settings_row(tr("shell-the-assistant-is-not-installed"))

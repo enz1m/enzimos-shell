@@ -380,3 +380,26 @@ fn history_fixture(store: &Store) -> crate::notifications::server::Snapshot {
     });
     snapshot
 }
+
+#[test]
+fn assistant_focus_preferences_default_and_persist_independently() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::at(temp.path().join("settings.json")).unwrap();
+    std::fs::write(store.path(), r#"{"light":true}"#).unwrap();
+
+    let original = store.load().unwrap();
+    assert!(original.assistant_close_on_blur);
+    assert!(!original.assistant_pinned);
+
+    store.update(Change::AssistantPinned(true)).unwrap();
+    let pinned = store.load().unwrap();
+    assert!(pinned.assistant_close_on_blur);
+    assert!(pinned.assistant_pinned);
+
+    store.update(Change::AssistantCloseOnBlur(false)).unwrap();
+    store.update(Change::AssistantPinned(false)).unwrap();
+    let saved = store.load().unwrap();
+    assert!(!saved.assistant_close_on_blur);
+    assert!(!saved.assistant_pinned);
+    assert!(saved.light);
+}

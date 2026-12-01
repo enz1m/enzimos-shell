@@ -461,6 +461,12 @@ impl Shell {
                 .tooltip(tr("shell-chat-history"))
                 .into_element()
         };
+        let pinned = self.desired_settings.assistant_pinned;
+        let pin_label = if pinned {
+            tr("shell-assistant-unpin-panel")
+        } else {
+            tr("shell-assistant-pin-panel")
+        };
         let progress: Element<'_, ShellMessage> =
             if let Some(progress) = &state.model_picker.progress {
                 container(
@@ -510,6 +516,13 @@ impl Shell {
                 .aria_label(tr("shell-new-chat"))
                 .tooltip(tr("shell-new-chat"))
                 .enabled(state.running.is_none() && !state.approval_busy)
+                .into_element(),
+            enz_toolbar_icon("pin", message(Message::Pin(!pinned)))
+                .tokens(self.icon_tokens())
+                .id("assistant-pin".into())
+                .active(pinned)
+                .aria_label(pin_label)
+                .tooltip(pin_label)
                 .into_element(),
             enz_toolbar_icon("x", message(Message::Close))
                 .tokens(self.icon_tokens())

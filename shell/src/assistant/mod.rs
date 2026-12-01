@@ -14,7 +14,7 @@ mod view;
 
 use crate::{Message as ShellMessage, Shell};
 use enzui_shell::compositor::{ControlGeometry, TriggerLayout};
-use enzui_shell::settings::{AssistantCorner, BarEdge, Metrics};
+use enzui_shell::settings::{AssistantCorner, BarEdge, Change, Metrics};
 use iced::{Task, widget::text_editor, window};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -48,6 +48,7 @@ pub(crate) enum Message {
     SaveHistoryAction,
     HistoryActionDone(HistoryAction, Result<Value, String>),
     ModelSettings,
+    Pin(bool),
     Shortcuts(bool),
     TriggerPlaced(u64, Result<(String, TriggerLayout), String>),
     Hover(bool),
@@ -516,9 +517,8 @@ impl Shell {
                 }
                 list()
             }
-            Message::ModelSettings => self
-                .close_assistant()
-                .chain(Task::done(ShellMessage::SettingsPage("agents/assistant"))),
+            Message::ModelSettings => Task::done(ShellMessage::SettingsPage("agents/assistant")),
+            Message::Pin(pinned) => self.save_setting(Change::AssistantPinned(pinned)),
             Message::Regenerate => self.assistant_revise(None),
             Message::EditLast => {
                 if self.assistant.can_revise()
@@ -1453,20 +1453,30 @@ impl Shell {
                     .assistant
                     .panel
                     .as_mut()
-                    .filter(|pane| pane.window == id)
+                    .filter(|pane| pane.window == id && !pane.started)
                 {
-                    let first = !pane.started;
                     pane.visible = true;
                     pane.started = true;
-                    if first {
-                        return iced::widget::operation::focus(COMPOSER);
-                    }
+                    return iced::widget::operation::focus(COMPOSER);
                 }
                 Task::none()
             }
             window::Event::Unfocused => {
                 self.assistant.drag = None;
-                self.cancel_assistant_shortcut()
+                // The attachment portal temporarily takes focus from its parent.
+                if self.desired_settings.assistant_close_on_blur
+                    && !self.desired_settings.assistant_pinned
+                    && !self.assistant.attachment_loader.choosing()
+                    && self
+                        .assistant
+                        .panel
+                        .as_ref()
+                        .is_some_and(|pane| pane.started && pane.visible)
+                {
+                    self.close_assistant()
+                } else {
+                    self.cancel_assistant_shortcut()
+                }
             }
             window::Event::CloseRequested => self.close_assistant(),
             window::Event::Closed => {

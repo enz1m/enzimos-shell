@@ -168,6 +168,10 @@ impl Store {
                         .into();
                 }
                 Change::AssistantEnabled(enabled) => value["assistant_enabled"] = enabled.into(),
+                Change::AssistantCloseOnBlur(enabled) => {
+                    value["assistant_close_on_blur"] = enabled.into();
+                }
+                Change::AssistantPinned(pinned) => value["assistant_pinned"] = pinned.into(),
                 Change::ControllerNotifications(enabled) => {
                     value["controller_notifications"] = enabled.into();
                 }

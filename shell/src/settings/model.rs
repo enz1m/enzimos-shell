@@ -27,6 +27,10 @@ pub struct Settings {
     pub activity_status: bool,
     /// The AI assistant's corner button and panel (on by default).
     pub assistant_enabled: bool,
+    /// Dismiss the Assistant panel on focus loss unless it is pinned.
+    pub assistant_close_on_blur: bool,
+    /// Keep the Assistant panel open on focus loss across launches.
+    pub assistant_pinned: bool,
     /// A short notification when a game controller connects.
     pub controller_notifications: bool,
     pub assistant_corner: super::AssistantCorner,
@@ -99,6 +103,8 @@ impl Default for Settings {
             sidebar_enabled: true,
             activity_status: true,
             assistant_enabled: true,
+            assistant_close_on_blur: true,
+            assistant_pinned: false,
             controller_notifications: true,
             assistant_corner: super::AssistantCorner::BottomRight,
             assistant_width: DEFAULT_ASSISTANT_WIDTH,
@@ -176,6 +182,8 @@ impl Settings {
             Change::SidebarEnabled(value) => self.sidebar_enabled = value,
             Change::ActivityStatus(value) => self.activity_status = value,
             Change::AssistantEnabled(value) => self.assistant_enabled = value,
+            Change::AssistantCloseOnBlur(value) => self.assistant_close_on_blur = value,
+            Change::AssistantPinned(value) => self.assistant_pinned = value,
             Change::ControllerNotifications(value) => self.controller_notifications = value,
             Change::AssistantCorner(value) => self.assistant_corner = value,
             Change::AssistantWidth(value) => {
@@ -313,6 +321,8 @@ pub enum Change {
     SidebarEnabled(bool),
     ActivityStatus(bool),
     AssistantEnabled(bool),
+    AssistantCloseOnBlur(bool),
+    AssistantPinned(bool),
     ControllerNotifications(bool),
     AssistantCorner(super::AssistantCorner),
     AssistantWidth(u16),
@@ -515,6 +525,8 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         sidebar_enabled: boolean("sidebar_enabled")?.unwrap_or(true),
         activity_status: boolean("activity_status")?.unwrap_or(true),
         assistant_enabled: boolean("assistant_enabled")?.unwrap_or(true),
+        assistant_close_on_blur: boolean("assistant_close_on_blur")?.unwrap_or(true),
+        assistant_pinned: boolean("assistant_pinned")?.unwrap_or(false),
         controller_notifications: boolean("controller_notifications")?.unwrap_or(true),
         assistant_corner: match value.get("assistant_corner") {
             None => super::AssistantCorner::BottomRight,

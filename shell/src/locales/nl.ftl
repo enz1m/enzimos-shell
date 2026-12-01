@@ -3697,6 +3697,7 @@ shell-cannot-draw-on-the-lock-surface = Kan niet tekenen op het vergrendelopperv
 shell-the-compositor-does-not-support-secure-session-locking = De compositor ondersteunt geen beveiligde sessievergrendeling
 shell-graphics-initialization-panicked = Grafische initialisatie is vastgelopen
 shell-incorrect-password-try-again = Onjuist wachtwoord. Probeer het opnieuw.
+shell-this-account-can-t-sign-in-right-now = Dit account kan zich op dit moment niet aanmelden.
 shell-lock-surface-renderer-was-not-prepared = Renderer voor vergrendeloppervlak is niet voorbereid
 shell-no-shared-memory-rendering-support = Geen ondersteuning voor weergave via gedeeld geheugen
 shell-the-compositor-ended-the-lock = De compositor heeft de vergrendeling beëindigd

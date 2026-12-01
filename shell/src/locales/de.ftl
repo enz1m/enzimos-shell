@@ -3697,6 +3697,7 @@ shell-cannot-draw-on-the-lock-surface = Auf der Sperroberfläche kann nicht geze
 shell-the-compositor-does-not-support-secure-session-locking = Der Compositor unterstützt keine sichere Sitzungssperre
 shell-graphics-initialization-panicked = Die Grafikinitialisierung ist abgestürzt
 shell-incorrect-password-try-again = Falsches Passwort. Versuchen Sie es erneut.
+shell-this-account-can-t-sign-in-right-now = Dieses Konto kann sich derzeit nicht anmelden.
 shell-lock-surface-renderer-was-not-prepared = Der Renderer der Sperroberfläche wurde nicht vorbereitet
 shell-no-shared-memory-rendering-support = Keine Unterstützung für Rendering mit gemeinsamem Speicher
 shell-the-compositor-ended-the-lock = Der Compositor hat die Sperre beendet

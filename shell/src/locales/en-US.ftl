@@ -3710,6 +3710,7 @@ shell-cannot-draw-on-the-lock-surface = Cannot draw on the lock surface
 shell-the-compositor-does-not-support-secure-session-locking = The compositor does not support secure session locking
 shell-graphics-initialization-panicked = Graphics initialization panicked
 shell-incorrect-password-try-again = Incorrect password. Try again.
+shell-this-account-can-t-sign-in-right-now = This account can't sign in right now.
 shell-lock-surface-renderer-was-not-prepared = Lock surface renderer was not prepared
 shell-no-shared-memory-rendering-support = No shared-memory rendering support
 shell-the-compositor-ended-the-lock = The compositor ended the lock

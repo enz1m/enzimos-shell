@@ -3701,6 +3701,7 @@ shell-cannot-draw-on-the-lock-surface = Nie można rysować na powierzchni bloka
 shell-the-compositor-does-not-support-secure-session-locking = Kompozytor nie obsługuje bezpiecznego blokowania sesji
 shell-graphics-initialization-panicked = Panika podczas inicjalizacji grafiki
 shell-incorrect-password-try-again = Nieprawidłowe hasło. Spróbuj ponownie.
+shell-this-account-can-t-sign-in-right-now = To konto nie może się teraz zalogować.
 shell-lock-surface-renderer-was-not-prepared = Renderer powierzchni blokady nie został przygotowany
 shell-no-shared-memory-rendering-support = Brak obsługi renderowania w pamięci współdzielonej
 shell-the-compositor-ended-the-lock = Kompozytor zakończył blokadę

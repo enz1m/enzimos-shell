@@ -211,13 +211,14 @@ pub(super) fn greeter_event(
                 greeter.notice = Some(text);
             }
         }
-        greetd::Event::Failed(_) => {
+        greetd::Event::Failed(failure) => {
             ui.phase = ui::Phase::Idle;
             ui.password.clear();
-            ui.error = Some((
-                tr("shell-incorrect-password-try-again").into(),
-                Instant::now(),
-            ));
+            let message = match failure {
+                greetd::Failure::Password => "shell-incorrect-password-try-again",
+                greetd::Failure::AccountRefused => "shell-this-account-can-t-sign-in-right-now",
+            };
+            ui.error = Some((tr(message).into(), Instant::now()));
             if let Some(greeter) = ui.greeter.as_mut() {
                 greeter.prompt = None;
             }
@@ -307,5 +308,26 @@ mod tests {
         assert_eq!(events.try_recv().ok(), Some(7));
         let mut drained = [0_u8; 8];
         assert_eq!((&wake).read(&mut drained).ok(), Some(1));
+    }
+
+    #[test]
+    fn a_refused_account_is_not_reported_as_a_wrong_password() {
+        let (requests, _) = mpsc::channel();
+        let mut launching = false;
+        let mut ui = ui::Ui::new("Fixture".into(), true);
+        greeter_event(
+            &mut ui,
+            greetd::Event::Failed(greetd::Failure::AccountRefused),
+            &requests,
+            &mut launching,
+        );
+        assert_eq!(ui.status(), "This account can't sign in right now.");
+        greeter_event(
+            &mut ui,
+            greetd::Event::Failed(greetd::Failure::Password),
+            &requests,
+            &mut launching,
+        );
+        assert_eq!(ui.status(), "Incorrect password. Try again.");
     }
 }

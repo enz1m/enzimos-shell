@@ -179,11 +179,31 @@ pub(crate) enum Request {
     },
 }
 
+/// Why greetd refused a sign-in attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Failure {
+    Password,
+    /// The password was accepted but PAM account management refused the account.
+    AccountRefused,
+}
+
+impl Failure {
+    // greetd reports every PAM failure as `auth_error`; only its description names the PAM
+    // step, as "pam_acct_mgmt: <code>" with an optional "abort error: " style prefix.
+    fn from_description(description: &str) -> Self {
+        if description.split(": ").any(|step| step == "pam_acct_mgmt") {
+            Self::AccountRefused
+        } else {
+            Self::Password
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Event {
     Prompt { text: String, secret: bool },
     Notice(String),
-    Failed(String),
+    Failed(Failure),
     Authenticated,
     Launched,
     Error(String),
@@ -413,7 +433,7 @@ fn conversation_worker(
                         user = None;
                         break;
                     }
-                    let _ = events.send(Event::Failed(text));
+                    let _ = events.send(Event::Failed(Failure::from_description(&text)));
                     let _ = backend.call(json!({"type": "cancel_session"}));
                     active = false;
                     break;
@@ -498,12 +518,30 @@ mod tests {
             );
             reply(
                 &mut server,
-                json!({"type":"error", "error_type":"auth_error", "description":"bad"}),
+                json!({"type":"error", "error_type":"auth_error", "description":"pam_authenticate: AUTH_ERR"}),
             );
-            assert!(matches!(
+            assert_eq!(
                 replies.recv_timeout(Duration::from_secs(2)).unwrap(),
-                Event::Failed(_)
-            ));
+                Event::Failed(Failure::Password)
+            );
+            assert_eq!(request(&mut server)["type"], "cancel_session");
+            reply(&mut server, json!({"type":"success"}));
+            assert!(server.read(&mut [0]).is_err());
+            tx.send(Request::Answer("expired".into())).unwrap();
+            assert_eq!(request(&mut server)["type"], "create_session");
+            reply(
+                &mut server,
+                json!({"type":"auth_message", "auth_message_type":"secret", "auth_message":"Password:"}),
+            );
+            assert_eq!(request(&mut server)["response"], "expired");
+            reply(
+                &mut server,
+                json!({"type":"error", "error_type":"auth_error", "description":"pam_acct_mgmt: ACCT_EXPIRED"}),
+            );
+            assert_eq!(
+                replies.recv_timeout(Duration::from_secs(2)).unwrap(),
+                Event::Failed(Failure::AccountRefused)
+            );
             assert_eq!(request(&mut server)["type"], "cancel_session");
             reply(&mut server, json!({"type":"success"}));
             assert!(server.read(&mut [0]).is_err());
@@ -660,6 +698,30 @@ mod tests {
                 Reply::Error("x".into())
             );
             assert_eq!(parse(&json!({"type": "success"})), Reply::Success);
+            for description in [
+                "pam_acct_mgmt: PERM_DENIED",
+                "pam_acct_mgmt: SYSTEM_ERR",
+                "abort error: pam_acct_mgmt: ABORT",
+                "new auth token required: pam_acct_mgmt: NEW_AUTHTOK_REQD",
+            ] {
+                assert_eq!(
+                    Failure::from_description(description),
+                    Failure::AccountRefused,
+                    "{description}"
+                );
+            }
+            for description in [
+                "pam_authenticate: AUTH_ERR",
+                "pam_authenticate: MAXTRIES",
+                "",
+                "bad",
+            ] {
+                assert_eq!(
+                    Failure::from_description(description),
+                    Failure::Password,
+                    "{description}"
+                );
+            }
 
             let mut preview = Backend::Preview {
                 expected: "right".into(),

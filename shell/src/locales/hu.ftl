@@ -3697,6 +3697,7 @@ shell-cannot-draw-on-the-lock-surface = Nem lehet rajzolni a zárolási felület
 shell-the-compositor-does-not-support-secure-session-locking = A kompozitor nem támogatja a biztonságos munkamenet-zárolást
 shell-graphics-initialization-panicked = A grafika inicializálása összeomlott
 shell-incorrect-password-try-again = Helytelen jelszó. Próbálja újra.
+shell-this-account-can-t-sign-in-right-now = Ezzel a fiókkal jelenleg nem lehet bejelentkezni.
 shell-lock-surface-renderer-was-not-prepared = A zárolási felület megjelenítője nem lett előkészítve
 shell-no-shared-memory-rendering-support = Nincs megosztott memóriás megjelenítési támogatás
 shell-the-compositor-ended-the-lock = A kompozitor befejezte a zárolást

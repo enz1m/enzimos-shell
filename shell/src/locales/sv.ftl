@@ -3697,6 +3697,7 @@ shell-cannot-draw-on-the-lock-surface = Det går inte att rita på låsytan
 shell-the-compositor-does-not-support-secure-session-locking = Kompositorn stöder inte säker sessionslåsning
 shell-graphics-initialization-panicked = Grafikinitieringen fick panik
 shell-incorrect-password-try-again = Fel lösenord. Försök igen.
+shell-this-account-can-t-sign-in-right-now = Det här kontot kan inte logga in just nu.
 shell-lock-surface-renderer-was-not-prepared = Renderaren för låsytan förbereddes inte
 shell-no-shared-memory-rendering-support = Inget stöd för rendering i delat minne
 shell-the-compositor-ended-the-lock = Kompositorn avslutade låset

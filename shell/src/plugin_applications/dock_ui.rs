@@ -939,7 +939,8 @@ impl Shell {
             self.dock.hide_pending = false;
             self.dock.hide_serial = self.dock.hide_serial.wrapping_add(1);
         }
-        self.dock.hidden = empty || self.dock.fullscreen
+        self.dock.hidden = empty
+            || self.dock.fullscreen
             || (dock::obscured(p, &geometry, &snapshot.windows)
                 && !self.dock.hovered
                 && !self.dock.hide_pending
@@ -1944,26 +1945,59 @@ impl Shell {
         };
         let cross = (target - frame_inset).max(1.0);
         let slot_padding = edge_padding(edge, target - cross);
+        // The radius that keeps a highlight concentric with the plate: the
+        // plate's radius less the gap between them, which the dock keeps the
+        // same along its sides and at its ends.
+        let concentric = self
+            .dock
+            .geometry
+            .as_ref()
+            .filter(|_| matches!(origin, Origin::Dock) && p.style != Style::Minimal)
+            .map(|geometry| {
+                let gap = geometry.padding[usize::from(geometry.vertical)];
+                (geometry.radius - gap).clamp(0.0, cross / 2.0)
+            });
         let radius = if matches!(origin, Origin::Bar) {
             self.metrics.bar_item_radius(7.0).min(cross / 2.0)
         } else if p.follow_dock_highlight {
-            // A concentric highlight follows the default plate shape.
-            let concentric = self
-                .dock
-                .geometry
-                .as_ref()
-                .filter(|_| p.style != Style::Minimal)
-                .map_or(0.0, |geometry| {
-                    let thickness = if geometry.vertical {
-                        geometry.body.width
-                    } else {
-                        geometry.body.height
-                    };
-                    geometry.radius - (thickness - cross).max(0.0) / 2.0
-                });
-            dock::scaled_radius(p.highlight_radius, cross).max(concentric)
+            dock::scaled_radius(p.highlight_radius, cross).max(concentric.unwrap_or(0.0))
         } else {
             dock::scaled_radius(p.highlight_radius, cross)
+        };
+        // The first and last highlights follow the plate's end caps on their
+        // outer corners whatever the highlight rounding, so they never reach
+        // closer to the plate's edge there than along its sides. A framed dock
+        // is square where it meets the frame.
+        let framed = self.dock.geometry.as_ref().is_some_and(|g| g.framed);
+        let end_corners = |first: bool, last: bool| -> Option<iced::border::Radius> {
+            let outer = concentric.filter(|outer| *outer > radius + 0.5)?;
+            if !first && !last {
+                return None;
+            }
+            let mut corners = iced::border::Radius::new(radius);
+            let set = |corner: &mut f32, end: bool, open: bool| {
+                if end && (open || !framed) {
+                    *corner = outer;
+                }
+            };
+            let (top, bottom, left, right) = (
+                edge != Position::Top,
+                edge != Position::Bottom,
+                edge != Position::Left,
+                edge != Position::Right,
+            );
+            if vertical {
+                set(&mut corners.top_left, first, left);
+                set(&mut corners.top_right, first, right);
+                set(&mut corners.bottom_left, last, left);
+                set(&mut corners.bottom_right, last, right);
+            } else {
+                set(&mut corners.top_left, first, top);
+                set(&mut corners.bottom_left, first, bottom);
+                set(&mut corners.top_right, last, top);
+                set(&mut corners.bottom_right, last, bottom);
+            }
+            Some(corners)
         };
         use enzui_widgets::pressable::{
             PressableStyle, PressableTokens, SurfaceColors, enz_pressable,
@@ -2068,8 +2102,10 @@ impl Shell {
                     .find(|entry| entry.group.id == slot.group.id)
                     .map(|entry| &entry.model);
                 (&slot.group, model)
-            }));
-        for (group, model) in rows {
+            }))
+            .collect::<Vec<_>>();
+        let last_row = rows.len().saturating_sub(1);
+        for (row, (group, model)) in rows.into_iter().enumerate() {
             let id = group.id.clone();
             let width = button_width(group);
             let Some(model) = model else {
@@ -2310,6 +2346,10 @@ impl Shell {
             .id(format!("dock-app-{id}").into())
             .enabled(group.builtin.is_some() || group.app.is_some() || running)
             .into_element();
+            let button = match end_corners(row == 0, row == last_row) {
+                Some(corners) => enzui_widgets::rounded_clip::rounded_clip(button, corners).into(),
+                None => button,
+            };
             let hover_id = id.clone();
             let leave_id = id.clone();
             let button = mouse_area(container(button).padding(slot_padding))
@@ -2503,11 +2543,12 @@ impl Shell {
         let mask = if self.dock.menu.is_some() {
             enzui_shell::desktop_glass::InputMask::Full
         } else {
-            let mut regions: Vec<_> = dock::input_regions(g, p, true, self.dock.fullscreen || empty)
-                .into_iter()
-                .chain(preview)
-                .map(|(bounds, radius)| (bounds, radius.into()))
-                .collect();
+            let mut regions: Vec<_> =
+                dock::input_regions(g, p, true, self.dock.fullscreen || empty)
+                    .into_iter()
+                    .chain(preview)
+                    .map(|(bounds, radius)| (bounds, radius.into()))
+                    .collect();
             if p.position != Position::Bar && !empty && !self.dock.hidden && progress > 0.0 {
                 let input_radius = if p.style == Style::Minimal {
                     0.0.into()
@@ -2627,7 +2668,8 @@ impl Shell {
                         .into(),
                 );
             }
-            if !empty && !self.dock.fullscreen
+            if !empty
+                && !self.dock.fullscreen
                 && matches!(
                     p.visibility,
                     dock::Visibility::Always | dock::Visibility::Overlap

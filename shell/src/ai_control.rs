@@ -288,13 +288,13 @@ impl Client {
             if !header.path().is_some_and(|p| p.as_str() == path.as_str()) {
                 continue;
             }
-            match header.member().map(|member| member.as_str()) {
+            match header.member().map(zbus::names::MemberName::as_str) {
                 Some("Progress") if progress.is_some() => {
                     let (done, total): (u64, u64) = signal.body().deserialize()?;
-                    if let Some(percent) = done.saturating_mul(100).checked_div(total) {
-                        if let Some(progress) = progress {
-                            progress.send_replace(Some(percent.min(100) as u8));
-                        }
+                    if let Some(percent) = done.saturating_mul(100).checked_div(total)
+                        && let Some(progress) = progress
+                    {
+                        progress.send_replace(Some(percent.min(100) as u8));
                     }
                 }
                 Some("Finished") => {

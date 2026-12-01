@@ -179,6 +179,10 @@ impl SettingsApp {
         )
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Each Settings route supplies its label, available values, and selection callback."
+    )]
     fn choice<'a>(
         &self,
         route: &'static str,

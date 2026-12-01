@@ -294,7 +294,7 @@ impl Reading {
     pub fn apply(&mut self, request: &Request) {
         match (self, request) {
             (Self::Network(network), Request::Proxy(config)) => {
-                network.proxy = Some(config.clone())
+                network.proxy = Some(config.clone());
             }
             (Self::Agents(a), Request::AgentRevokeIdentity(id)) => {
                 for identity in a.identities.iter_mut().filter(|i| i.id == *id) {

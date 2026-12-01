@@ -774,7 +774,7 @@ impl SettingsApp {
                         .await;
                         if result
                             .as_ref()
-                            .is_err_and(|error| control::unsupported(error))
+                            .is_err_and(control::unsupported)
                             && let Some((revision, persistent)) = fallback
                         {
                             let fallback = match change {

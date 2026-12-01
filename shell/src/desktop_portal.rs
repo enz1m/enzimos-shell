@@ -491,6 +491,10 @@ struct Files(std::sync::Arc<Chooser>);
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.FileChooser")]
 impl Files {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "The FileChooser D-Bus method supplies these arguments."
+    )]
     async fn open_file(
         &self,
         #[zbus(object_server)] server: &zbus::ObjectServer,
@@ -514,6 +518,10 @@ impl Files {
             )
             .await
     }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "The FileChooser D-Bus method supplies these arguments."
+    )]
     async fn save_file(
         &self,
         #[zbus(object_server)] server: &zbus::ObjectServer,
@@ -537,6 +545,10 @@ impl Files {
             )
             .await
     }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "The FileChooser D-Bus method supplies these arguments."
+    )]
     async fn save_files(
         &self,
         #[zbus(object_server)] server: &zbus::ObjectServer,

@@ -217,7 +217,6 @@ pub struct Service {
 }
 
 impl Service {
-    #[must_use]
     pub fn installed(&self) -> impl Iterator<Item = &Model> {
         self.models.iter().filter(|model| model.installed)
     }
@@ -1008,7 +1007,7 @@ mod tests {
             service(&all, ServiceId::Writing).model.as_deref(),
             Some("lfm3")
         );
-        let mut with_writing = services.clone();
+        let mut with_writing = services;
         with_writing
             .as_array_mut()
             .unwrap()

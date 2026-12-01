@@ -14,6 +14,7 @@
 #include "src/layout/target/WindowTarget.hpp"
 #include "src/output/Monitor.hpp"
 #include "src/render/Renderer.hpp"
+#include "src/workspace/query/Query.hpp"
 #include <aquamarine/backend/Backend.hpp>
 #include <aquamarine/output/Output.hpp>
 #include <sys/random.h>
@@ -280,7 +281,7 @@ void CDesktopLease::returnDialogs() {
         if (!dialog.window || !dialog.window->mapped()) continue;
         auto w=dialog.window.lock();
         if (m_originalWorkspace) {
-            move(w,m_originalWorkspace->getConfigName());
+            move(w,Workspace::selector(*m_originalWorkspace));
             const auto offset=dialog.existing ? dialog.desktopOffset : (m_restoreBox.size()-dialog.desktopSize)/2.0;
             geometry(w,{m_restoreBox.pos()+offset,dialog.desktopSize});
         }
@@ -313,10 +314,10 @@ void CDesktopLease::activate() {
     if (ownsWindow(localFocus)) localFocus=p;
     if (!w || !w->mapped() || !closeSize(box(w).pos(),m_originalBox.pos()) || !closeSize(box(w).size(),m_originalBox.size()) || w->m_workspace != m_originalWorkspace)
         throw std::runtime_error("Desktop window changed during handoff preparation");
-    move(p,m_originalWorkspace->getConfigName());
+    move(p,Workspace::selector(*m_originalWorkspace));
     floating(p,m_originalFloating);
     if (m_originalFloating) geometry(p,m_originalBox);
-    else m_originalWorkspace->m_space->algorithm()->swapTargets(w->layoutTarget(),p->layoutTarget());
+    else m_originalWorkspace->space()->algorithm()->swapTargets(w->layoutTarget(),p->layoutTarget());
     if (ownsWindow(Desktop::focusState()->window())) Desktop::focusState()->fullWindowFocus(p,Desktop::FOCUS_REASON_DESKTOP_STATE_CHANGE);
     Desktop::windowState()->swapOrder(w,p);
     tag(w,"+enzremote-guard-"+m_id);
@@ -397,9 +398,9 @@ void CDesktopLease::finishRestore(bool settled) {
     if (p && p->mapped()) fullscreen(p,0,0);
     fullscreen(w,0,0);
     tag(w,"-enzremote-mobile-"+m_id);
-    move(w,m_originalWorkspace->getConfigName()); floating(w,m_restoreFloating);
+    move(w,Workspace::selector(*m_originalWorkspace)); floating(w,m_restoreFloating);
     if (m_restoreFloating) geometry(w,m_restoreBox);
-    else if (p && p->mapped() && !p->isFloating()) m_originalWorkspace->m_space->algorithm()->swapTargets(w->layoutTarget(),p->layoutTarget());
+    else if (p && p->mapped() && !p->isFloating()) m_originalWorkspace->space()->algorithm()->swapTargets(w->layoutTarget(),p->layoutTarget());
     fullscreen(w,m_restoreInternalFS,m_restoreClientFS);
     if (p && p->mapped()) Desktop::windowState()->swapOrder(w,p);
     tag(w,"-enzremote-guard-"+m_id);

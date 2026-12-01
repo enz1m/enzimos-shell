@@ -5885,15 +5885,20 @@ shell-chooser-copy-failed = The path could not be copied
 shell-chooser-rename-failed = Couldn’t rename the item: { $error }
 shell-chooser-network = Network Locations
 
-welcome-tpm-title = Unlock this disk automatically with the TPM
-welcome-tpm-description = Enter your disk passphrase and authenticate as an administrator to finish setup. Keep your passphrase and recovery key. TPM unlock will take effect after you shut down completely and power on again.
+welcome-tpm-title = Unlock the disk automatically
+welcome-tpm-subtitle = Optional. With the TPM, this computer starts without asking for the disk passphrase.
+welcome-step-disk-unlock = Disk unlock
+welcome-tpm-enable = Unlock with the TPM
+welcome-tpm-enable-description = Keep your passphrase and recovery key. They still unlock the disk.
+welcome-tpm-background = Setup finishes in the background after Welcome closes, once recovery is ready. enzimOS then asks for your account password and notifies you. It takes effect after you shut down completely and power on again.
+welcome-tpm-done-title = Automatic disk unlock is set up
+welcome-tpm-failed-title = Automatic disk unlock was not set up
+welcome-tpm-failed = Disk unlock setup could not start: { $reason }
+welcome-tpm-not-started = Try again, or set it up later in Settings › Privacy & Security › Disk unlock.
 welcome-tpm-done = TPM unlock is set up. Shut down completely and power on again to use it.
 welcome-tpm-settings = Check Settings › Privacy & Security › Disk unlock for the current method.
 welcome-tpm-use-pin = Require a PIN at startup
-welcome-tpm-later = Set Up Later
-welcome-tpm-continue = Continue
 welcome-tpm-confirm-pin = Confirm PIN
-welcome-tpm-preparing = Waiting for the system to finish preparing recovery.
 
 shell-change-own-password = Change password
 shell-current-password = Current password

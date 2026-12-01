@@ -11,7 +11,7 @@ use enzui_core::semantics::{Role, Semantics};
 use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_core::wizard::Wizard;
 use enzui_shell::i18n::tr;
-use enzui_shell::local_ai::{self, Online, ProviderEdit, download};
+use enzui_shell::local_ai::{self, Online, ProviderEdit};
 use enzui_shell::plugins::{
     store::{Record as PluginRecord, Store as PluginStore},
     worker::runtime_available,
@@ -52,6 +52,7 @@ const DESKTOP: usize = 0;
 const APPEARANCE: usize = 1;
 const WINDOWS: usize = 2;
 const AI: usize = 3;
+const DISK_UNLOCK: usize = 5;
 const STEPS: usize = 5;
 // Matches the Settings display confirmation.
 const SCALE_CONFIRM: Duration = Duration::from_secs(15);
@@ -91,7 +92,6 @@ pub(crate) enum Message {
     Choose(Choices),
     ThemeSaved(Result<Choices, String>),
     DisplaysRead(Displays),
-    ScaleMenu(bool),
     Scale(f64),
     PlaceWindow,
     ScaleApplied(Result<Vec<display::Change>, String>),
@@ -100,7 +100,6 @@ pub(crate) enum Message {
     Reverted(Result<(), String>),
     Tick(Instant),
     AiEnabled(bool),
-    DownloadTick,
     Provider(usize),
     Key(Secret),
     Reveal,
@@ -118,6 +117,7 @@ pub(crate) enum Message {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
     Queue(String),
+    DiskUnlock(String),
     Ai(String),
     Record(String),
 }
@@ -155,7 +155,6 @@ pub(crate) struct Welcome {
     dock_writing: bool,
     choices: Choices,
     displays: Option<Displays>,
-    scale_menu_open: bool,
     changing_scale: bool,
     scale: Option<PendingScale>,
     now: Instant,
@@ -170,8 +169,6 @@ pub(crate) struct Welcome {
     text_model: Option<String>,
     speech_model: Option<String>,
     finishing: bool,
-    download_ids: Vec<String>,
-    download_progress: Vec<download::Reading>,
     finish_after_write: Option<bool>,
     error: Option<String>,
     record_failed: bool,
@@ -200,7 +197,6 @@ impl Welcome {
             dock_writing: false,
             choices: Choices::default(),
             displays: None,
-            scale_menu_open: false,
             changing_scale: false,
             scale: None,
             now: Instant::now(),
@@ -216,8 +212,6 @@ impl Welcome {
             text_model: None,
             speech_model: None,
             finishing: false,
-            download_ids: Vec::new(),
-            download_progress: Vec::new(),
             finish_after_write: None,
             error: None,
             record_failed: false,
@@ -286,11 +280,6 @@ impl Welcome {
                 matches!(event, Event::Opened { .. } | Event::Rescaled(_))
                     .then_some(Message::PlaceWindow)
             }),
-            if self.finishing && !self.download_ids.is_empty() {
-                iced::time::every(Duration::from_millis(500)).map(|_| Message::DownloadTick)
-            } else {
-                Subscription::none()
-            },
             if self.scale.is_some() {
                 iced::time::every(Duration::from_millis(250)).map(Message::Tick)
             } else {
@@ -405,7 +394,11 @@ impl Welcome {
         } else {
             self.selected_models()
         };
-        self.download_ids.clone_from(&queued);
+        let enrollment = if skip {
+            None
+        } else {
+            self.disk_unlock.as_mut().and_then(disk_unlock::Setup::take)
+        };
         let local_enabled = self.ai;
         let session = welcome::Session::from_environment();
         let ai = if !skip && (self.ai || !self.added.is_empty()) {
@@ -422,25 +415,14 @@ impl Welcome {
                     if !skip && session.installed && !session.remote {
                         local_ai::set_enabled(local_enabled).map_err(Failure::Ai)?;
                     }
+                    // Settings runs the downloads in their own unit and shows
+                    // their progress, so Welcome closes once they are queued.
                     if !queued.is_empty() {
                         welcome::queue_models(&welcome::settings_program(), &queued)
                             .map_err(Failure::Queue)?;
-                        for id in &queued {
-                            loop {
-                                let state = download::reading(id).ok_or_else(|| {
-                                    Failure::Queue(
-                                        tr("shell-model-download-interrupted").to_owned(),
-                                    )
-                                })?;
-                                if state.phase == download::Phase::Installed {
-                                    break;
-                                }
-                                if !state.pending() {
-                                    return Err(Failure::Queue(state.label()));
-                                }
-                                std::thread::sleep(Duration::from_millis(500));
-                            }
-                        }
+                    }
+                    if let Some(enrollment) = &enrollment {
+                        disk_unlock::spawn(enrollment).map_err(Failure::DiskUnlock)?;
                     }
                     let path = welcome::record_path()
                         .ok_or_else(|| Failure::Record(tr("welcome-no-home").to_owned()))?;
@@ -466,33 +448,17 @@ impl Welcome {
                 self.key_labels = keys;
                 Task::none()
             }
-            Message::DiskUnlock(disk_unlock::Message::Available(preparing)) => {
-                if !self.finishing
-                    && let Some(preparing) = preparing
-                {
-                    let (setup, pending) = disk_unlock::Setup::new(preparing);
-                    self.disk_unlock = Some(setup);
-                    return pending.map(Message::DiskUnlock);
-                }
-                Task::none()
-            }
-            Message::DiskUnlock(disk_unlock::Message::Dismiss) => {
-                if self.disk_unlock.as_ref().is_some_and(|setup| !setup.busy()) {
-                    self.disk_unlock = None;
+            Message::DiskUnlock(disk_unlock::Message::Available(available)) => {
+                if available && self.disk_unlock.is_none() && !self.finishing {
+                    self.disk_unlock = Some(disk_unlock::Setup::new());
+                    self.wizard = extended(&self.wizard, STEPS + 1);
                 }
                 Task::none()
             }
             Message::DiskUnlock(event) => {
-                self.disk_unlock.as_mut().map_or_else(Task::none, |setup| {
-                    setup.update(event).map(Message::DiskUnlock)
-                })
-            }
-            Message::CloseRequested
-                if self
-                    .disk_unlock
-                    .as_ref()
-                    .is_some_and(disk_unlock::Setup::busy) =>
-            {
+                if let Some(setup) = &mut self.disk_unlock {
+                    setup.update(event);
+                }
                 Task::none()
             }
             Message::Wizard(WizardEvent::Finish) => self.finish(false),
@@ -620,15 +586,10 @@ impl Welcome {
                 self.displays = Some(displays);
                 Task::none()
             }
-            Message::ScaleMenu(open) => {
-                self.scale_menu_open = open;
-                Task::none()
-            }
             Message::PlaceWindow => {
                 Task::batch([Task::future(place_window()).discard(), read_displays()])
             }
             Message::Scale(scale) => {
-                self.scale_menu_open = false;
                 if self.changing_scale || self.scale.is_some() {
                     return Task::none();
                 }
@@ -716,14 +677,6 @@ impl Welcome {
                 }
                 Task::none()
             }
-            Message::DownloadTick => {
-                self.download_progress = self
-                    .download_ids
-                    .iter()
-                    .filter_map(|id| download::reading(id))
-                    .collect();
-                Task::none()
-            }
             Message::Provider(index) => {
                 self.provider = index.min(PROVIDERS.len() - 1);
                 Task::none()
@@ -800,10 +753,11 @@ impl Welcome {
             Message::Finished(Ok(())) => iced::exit(),
             Message::Finished(Err(failure)) => {
                 self.finishing = false;
-                self.download_ids.clear();
-                self.download_progress.clear();
                 match failure {
                     Failure::Ai(reason) => self.error = Some(reason),
+                    Failure::DiskUnlock(reason) => {
+                        self.error = Some(tr!("welcome-tpm-failed", "reason" => reason));
+                    }
                     Failure::Queue(reason) => {
                         self.error = Some(tr!("welcome-downloads-failed", "reason" => reason));
                     }
@@ -823,24 +777,7 @@ impl Welcome {
             .layout(ShellLayout::TitlebarContent)
             .titlebar(move || {
                 enz_title_bar()
-                    .center(
-                        if let Some(state) =
-                            self.download_progress.iter().find(|state| state.pending())
-                        {
-                            container(
-                                enzui_widgets::progress_bar::enz_progress_bar(state.fraction())
-                                    .bar_height(4.0)
-                                    .label(&state.label())
-                                    .into_element(),
-                            )
-                            .width(120)
-                            .into()
-                        } else if self.disk_unlock.is_some() {
-                            enz_text(tr("shell-disk-unlock")).into_element()
-                        } else {
-                            self.progress_indicator()
-                        },
-                    )
+                    .center(self.progress_indicator())
                     .show_close(false)
                     .id("welcome-titlebar")
                     .into_element()
@@ -855,10 +792,12 @@ impl Welcome {
             ("windows", tr("welcome-step-windows")),
             ("ai", tr("welcome-step-ai")),
             ("shortcuts", tr("welcome-step-shortcuts")),
+            ("disk-unlock", tr("welcome-step-disk-unlock")),
         ];
         let current = self.wizard.current();
         let pages = steps
             .into_iter()
+            .take(self.wizard.steps())
             .enumerate()
             .map(|(index, (id, label))| {
                 SwitcherPage::new(id, label).with_enabled(self.wizard.is_reached(index))
@@ -879,18 +818,6 @@ impl Welcome {
 
     fn body(&self) -> Element<'_, Message> {
         let spacing = self.themes.theme().spacing;
-        if let Some(setup) = &self.disk_unlock {
-            let form = setup.view().map(Message::DiskUnlock);
-            return enz_scroll_view(
-                container(
-                    container(form).width(Length::Fill.max(enzui_theme::text_scale::ui_px(640.0))),
-                )
-                .center_x(Length::Fill)
-                .padding(spacing.space6),
-            )
-            .height(Length::Fill)
-            .into_element();
-        }
         let current = self.wizard.current();
         let page = column![
             self.heading(),
@@ -899,10 +826,14 @@ impl Welcome {
                 APPEARANCE => self.appearance_page(),
                 WINDOWS => self.windows_page(),
                 AI => self.ai_page(),
+                DISK_UNLOCK => self.disk_unlock.as_ref().map_or_else(
+                    || self.shortcuts_page(),
+                    |setup| setup.view(self.live()).map(Message::DiskUnlock),
+                ),
                 _ => self.shortcuts_page(),
             }
         ]
-        .spacing(spacing.space5);
+        .spacing(24);
         let scrolled = enz_scroll_view(
             container(
                 container(page).width(Length::Fill.max(enzui_theme::text_scale::ui_px(720.0))),
@@ -911,23 +842,7 @@ impl Welcome {
         )
         .height(Length::Fill)
         .into_element();
-        // Notices stay above the footer so a scale countdown is never scrolled away.
         let mut content = column![scrolled].spacing(spacing.space4);
-        if let Some(pending) = &self.scale {
-            let left = pending
-                .deadline
-                .saturating_duration_since(self.now)
-                .as_secs()
-                + 1;
-            content = content.push(
-                enz_banner(tr("welcome-scale-confirm"))
-                    .body(tr!("welcome-scale-reverting", "seconds" => left.to_string()))
-                    .tone(BannerTone::Warning)
-                    .action_text(tr("welcome-keep"))
-                    .on_action(Message::KeepScale)
-                    .secondary_action(tr("welcome-revert"), Message::RevertScale),
-            );
-        }
         if let Some(error) = &self.error {
             let mut banner = enz_banner(error.clone()).tone(BannerTone::Danger);
             if self.record_failed {
@@ -971,6 +886,11 @@ impl Welcome {
                         && self.scale.is_none()
                         && !self.adding
                         && !(self.wizard.is_last() && self.ai && self.catalog_loading)
+                        && !(self.wizard.is_last()
+                            && self
+                                .disk_unlock
+                                .as_ref()
+                                .is_some_and(|setup| !setup.ready()))
                 ),
         ]
         .spacing(8)
@@ -993,6 +913,7 @@ impl Welcome {
             APPEARANCE => ("welcome-appearance-title", "welcome-appearance-subtitle"),
             WINDOWS => ("welcome-windows-title", "welcome-windows-subtitle"),
             AI => ("welcome-ai-title", "welcome-ai-subtitle"),
+            DISK_UNLOCK if self.disk_unlock.is_some() => ("welcome-tpm-title", "welcome-tpm-subtitle"),
             _ => ("welcome-shortcuts-title", "welcome-shortcuts-subtitle"),
         };
         row![
@@ -1342,7 +1263,6 @@ impl Welcome {
     }
 
     fn scale_setting(&self) -> Element<'_, Message> {
-        let row = enz_preferences_row(tr("welcome-scale")).icon("zoom-in");
         let primary = self
             .displays
             .as_ref()
@@ -1350,25 +1270,79 @@ impl Welcome {
             .and_then(|displays| displays.outputs.iter().find(|output| output.enabled))
             .and_then(|output| Some((output.current_mode()?, output.scale)));
         let Some((mode, current)) = primary else {
-            return row.subtitle(tr("welcome-scale-unavailable")).into_element();
+            return self.section(
+                "welcome-scale",
+                enz_text(tr("welcome-scale-unavailable"))
+                    .tone(TextTone::Muted)
+                    .wrap(true)
+                    .into_element(),
+            );
         };
         let options = SCALES
             .into_iter()
             .filter(|&scale| {
                 (scale - current).abs() < 1e-6 || (scale >= 1.0 && supports_scale(mode, scale))
             })
-            .map(|scale| (format!("{:.0}%", scale * 100.0), Message::Scale(scale)))
-            .collect();
-        row.id_prefix("welcome-scale")
-            .value_menu(
-                format!("{:.0}%", current * 100.0),
-                self.scale_menu_open,
-                Message::ScaleMenu(true),
-                Message::ScaleMenu(false),
-                options,
-            )
-            .enabled(self.live() && self.scale.is_none())
-            .into_element()
+            .map(|scale| (scale, format!("{:.0}%", scale * 100.0)));
+        let chosen = SCALES
+            .into_iter()
+            .find(|scale| (scale - current).abs() < 1e-6);
+        let choices = self.segments(
+            "welcome-scale",
+            options,
+            chosen,
+            Message::Scale,
+            self.scale.is_none(),
+        );
+        let mut body = column![choices].spacing(10);
+        if let Some(pending) = &self.scale {
+            body = body.push(self.scale_confirmation(pending));
+        }
+        self.section("welcome-scale", body)
+    }
+
+    /// A compact Keep/Revert strip under the scale choices while a new scale awaits confirmation.
+    fn scale_confirmation(&self, pending: &PendingScale) -> Element<'_, Message> {
+        let left = pending
+            .deadline
+            .saturating_duration_since(self.now)
+            .as_secs()
+            + 1;
+        let palette = self.themes.theme().palette.clone();
+        let radius = enzui_theme::text_defaults::shape_radius(|shape| shape.card);
+        container(
+            row![
+                enzui_widgets::enz_icon("zoom-in").size(16.0).into_element(),
+                enz_text(tr("welcome-scale-confirm"))
+                    .weight_rung(enzui_theme::WeightRung::Semibold)
+                    .into_element(),
+                enz_text(tr!("welcome-scale-countdown", "seconds" => left.to_string()))
+                    .tone(TextTone::Muted)
+                    .into_element(),
+                Space::new().width(Length::Fill),
+                enz_button(tr("welcome-revert"), Message::RevertScale)
+                    .kind(ButtonKind::Secondary)
+                    .size(enzui_widgets::button::ButtonSize::Sm)
+                    .id("welcome-scale-revert".into()),
+                enz_button(tr("welcome-keep"), Message::KeepScale)
+                    .kind(ButtonKind::Accent)
+                    .size(enzui_widgets::button::ButtonSize::Sm)
+                    .id("welcome-scale-keep".into()),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        )
+        .padding([6, 10])
+        .style(move |_| container::Style {
+            background: Some(palette.accent.scale_alpha(0.10).into()),
+            border: iced::Border {
+                color: palette.accent.scale_alpha(0.45),
+                width: 1.0,
+                radius: radius.into(),
+            },
+            ..Default::default()
+        })
+        .into()
     }
 
     fn shortcut(&self, id: &str) -> Option<&str> {
@@ -1631,17 +1605,6 @@ impl Welcome {
                 Self::model_caption(&offer.title, detail),
                 on_choose(Some(offer.id.clone())),
             ));
-            if let Some(progress) = self
-                .download_progress
-                .iter()
-                .find(|state| state.model == offer.id)
-            {
-                rows = rows.push(
-                    enz_text(progress.label())
-                        .tone(TextTone::Muted)
-                        .into_element(),
-                );
-            }
         }
         self.section(title, rows)
     }
@@ -1658,6 +1621,21 @@ impl Welcome {
         .align_y(Alignment::Center)
         .into()
     }
+}
+
+/// The same position in a wizard with `steps` pages.
+fn extended(wizard: &Wizard, steps: usize) -> Wizard {
+    let mut next = Wizard::new(steps);
+    let reached = (0..wizard.steps())
+        .take_while(|step| wizard.is_reached(*step))
+        .count();
+    for _ in 1..reached {
+        next.advance();
+    }
+    while next.current() > wizard.current() {
+        next.back();
+    }
+    next
 }
 
 async fn place_window() {
@@ -1707,6 +1685,12 @@ fn read_dock(settings: Store) -> Task<Message> {
 }
 
 pub(crate) fn main() -> std::process::ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [argument, mode] = args.as_slice()
+        && argument == disk_unlock::ENROLL_ARGUMENT
+    {
+        return disk_unlock::helper_main(mode);
+    }
     let launch = Launch::from_args(std::env::args().skip(1));
     let completed = welcome::record_path().is_some_and(|path| welcome::completed(&path));
     if !welcome::opens(launch, welcome::Session::from_environment(), completed) {

@@ -2521,8 +2521,14 @@ impl Shell {
                 && (!g.framed || input.is_some_and(SurfaceInput::glass_supports_corners))
         });
         let popup_radius = self.dock_popup_radius();
+        let window_rounding = f32::from(self.desired_settings.compositor.rounding());
         let preview = self.dock.preview.preview.as_ref().map(|p| {
-            let radius = popup_radius.min(p.bounds.width.min(p.bounds.height) / 2.0);
+            let radius = crate::dock_hover::preview_radius(
+                &p.windows,
+                p.bounds,
+                popup_radius,
+                window_rounding,
+            );
             (p.bounds, radius)
         });
         let preview_glass = preview

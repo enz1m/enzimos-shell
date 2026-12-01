@@ -22,8 +22,61 @@ use std::{
 
 const THUMBNAIL_WIDTH: u32 = 240;
 const THUMBNAIL_HEIGHT: u32 = 150;
+/// A tall window's card stays wide enough to name it.
+const MIN_CARD_WIDTH: f32 = 112.0;
 const FRAME_INSET: f32 = 8.0;
 const CARD_GAP: f32 = 6.0;
+
+/// How much a window shrinks to fit its card, and the card's size: the
+/// window's own shape, so all of it shows.
+fn fitted(window: &Window) -> (f32, iced::Size) {
+    let size = window.bounds.size();
+    let room = iced::Size::new(THUMBNAIL_WIDTH as f32, THUMBNAIL_HEIGHT as f32);
+    if !(size.width.is_finite()
+        && size.height.is_finite()
+        && size.width >= 1.0
+        && size.height >= 1.0)
+    {
+        return (0.0, room);
+    }
+    let scale = (room.width / size.width)
+        .min(room.height / size.height)
+        .min(1.0);
+    (
+        scale,
+        iced::Size::new(
+            (size.width * scale)
+                .round()
+                .max(MIN_CARD_WIDTH.min(room.width)),
+            (size.height * scale).round().max(1.0),
+        ),
+    )
+}
+
+/// The picture's corner radius: the window's own corners at the picture's
+/// scale. A larger one would cut off what the window draws in its corners.
+fn picture_radius(windows: &[Window], window_rounding: f32) -> Option<f32> {
+    windows
+        .iter()
+        .map(|w| window_rounding * fitted(w).0)
+        .reduce(f32::min)
+}
+
+/// The preview's corner radius: concentric with its pictures, and never
+/// rounder than the dock's popups.
+pub(crate) fn preview_radius(
+    windows: &[Window],
+    bounds: Rectangle,
+    popup_radius: f32,
+    window_rounding: f32,
+) -> f32 {
+    let inset = FRAME_INSET.min(bounds.width.min(bounds.height) / 4.0);
+    let half = bounds.width.min(bounds.height) / 2.0;
+    picture_radius(windows, window_rounding)
+        .map_or(popup_radius, |picture| popup_radius.min(inset + picture))
+        .min(half)
+        .max(0.0)
+}
 
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
@@ -190,13 +243,19 @@ impl State {
         if windows.is_empty() {
             self.clear();
         } else {
-            if preview.windows.len() != windows.len() {
+            let resized = preview.windows.len() != windows.len()
+                || preview
+                    .windows
+                    .iter()
+                    .zip(&windows)
+                    .any(|(old, new)| fitted(old).1 != fitted(new).1);
+            if resized {
                 preview.bounds = place(
                     screen,
                     preview.body,
                     preview.point,
                     preview.position,
-                    windows.len(),
+                    &windows,
                 );
             }
             preview.windows = windows;
@@ -240,19 +299,30 @@ pub(crate) fn place(
     body: Rectangle,
     point: iced::Point,
     position: Position,
-    count: usize,
+    windows: &[Window],
 ) -> Rectangle {
     let inward = match position {
         Position::Left => screen.width - body.x - body.width - 18.0,
         Position::Right => body.x - 18.0,
         _ => screen.width - 24.0,
     };
-    let count = count.clamp(1, 6);
-    let width = (count as f32 * THUMBNAIL_WIDTH as f32
-        + count.saturating_sub(1) as f32 * CARD_GAP
-        + 2.0 * FRAME_INSET)
-        .min(inward.max(1.0));
-    let height = (THUMBNAIL_HEIGHT as f32 + 2.0 * FRAME_INSET).min((screen.height - 24.0).max(1.0));
+    let cards = windows
+        .iter()
+        .take(6)
+        .map(|w| fitted(w).1)
+        .collect::<Vec<_>>();
+    let room = iced::Size::new(THUMBNAIL_WIDTH as f32, THUMBNAIL_HEIGHT as f32);
+    let (span, tallest) = if cards.is_empty() {
+        (room.width, room.height)
+    } else {
+        (
+            cards.iter().map(|c| c.width).sum::<f32>()
+                + cards.len().saturating_sub(1) as f32 * CARD_GAP,
+            cards.iter().map(|c| c.height).fold(0.0, f32::max),
+        )
+    };
+    let width = (span + 2.0 * FRAME_INSET).min(inward.max(1.0));
+    let height = (tallest + 2.0 * FRAME_INSET).min((screen.height - 24.0).max(1.0));
     let (x, y) = match position {
         Position::Left => (body.x + body.width + 6.0, point.y - height / 2.0),
         Position::Right => (body.x - width - 6.0, point.y - height / 2.0),
@@ -474,7 +544,7 @@ impl Shell {
                 self.dock.preview.preview = Some(Preview {
                     serial,
                     next: 0,
-                    bounds: place(g.screen, body, point, position, windows.len()),
+                    bounds: place(g.screen, body, point, position, &windows),
                     windows,
                     id,
                     body,
@@ -652,8 +722,12 @@ impl Shell {
         let bounds = preview.bounds;
         let inset = FRAME_INSET.min(bounds.width.min(bounds.height) / 4.0);
         let area = iced::Size::new(bounds.width - 2.0 * inset, bounds.height - 2.0 * inset);
-        let card = iced::Size::new(area.width.min(THUMBNAIL_WIDTH as f32), area.height);
+        // Concentric with the frame, so each picture's corners follow the
+        // preview's outline at an even inset.
+        let image_radius = (radius - inset).max(0.0);
         let cards = preview.windows.iter().map(|w| {
+            let card = fitted(w).1;
+            let card = iced::Size::new(card.width.min(area.width), card.height.min(area.height));
             let cached = self.dock.preview.picture(&w.target, preview.pixels);
             let picture = cached
                 .and_then(|p| p.handle.as_ref())
@@ -676,34 +750,43 @@ impl Shell {
                 if let Some(picture @ image::Handle::Rgba { width, height, .. }) = picture {
                     let size = iced::ContentFit::Contain
                         .fit(iced::Size::new(*width as f32, *height as f32), card);
-                    let image_radius = (radius - inset)
-                        .max(0.0)
-                        .min(size.width.min(size.height) / 2.0);
-                    let label_inset = (image_radius * 0.3 + 6.0).min(size.width / 4.0);
-                    let caption = container(caption().color(iced::Color::WHITE))
-                        .padding([3.0, 7.0])
-                        .style(move |_| container::Style {
-                            background: Some(iced::Color::BLACK.scale_alpha(0.76).into()),
-                            border: iced::Border::default().rounded(4.0_f32.min(image_radius)),
-                            ..Default::default()
-                        });
-                    let caption = container(caption)
+                    let corner = image_radius.min(size.width.min(size.height) / 2.0);
+                    // The name sits on a scrim that fades up from the
+                    // picture's bottom edge, inset as far from the sides as
+                    // from the bottom.
+                    let label = container(caption().color(iced::Color::WHITE))
                         .padding(
                             iced::Padding::ZERO
-                                .left(label_inset)
-                                .right(label_inset)
-                                .bottom(label_inset),
+                                .top(inset * 2.0)
+                                .left(inset)
+                                .right(inset)
+                                .bottom(inset - 2.0),
                         )
-                        .align_bottom(size.height);
+                        .width(size.width)
+                        .style(move |_| container::Style {
+                            background: Some(
+                                iced::gradient::Linear::new(0.0)
+                                    .add_stop(0.0, iced::Color::BLACK.scale_alpha(0.62))
+                                    .add_stop(0.55, iced::Color::BLACK.scale_alpha(0.38))
+                                    .add_stop(1.0, iced::Color::TRANSPARENT)
+                                    .into(),
+                            ),
+                            border: iced::Border::default().rounded(
+                                iced::border::Radius::default()
+                                    .bottom_left(corner)
+                                    .bottom_right(corner),
+                            ),
+                            ..Default::default()
+                        });
                     container(iced::widget::stack![
                         image(picture.clone())
                             .width(size.width)
                             .height(size.height)
-                            .border_radius(image_radius),
-                        caption,
+                            .border_radius(corner),
+                        container(label).align_bottom(size.height),
                     ])
                     .center_x(card.width)
-                    .center_y(card.height)
+                    .center_y(area.height)
                     .into()
                 } else {
                     container(
@@ -724,7 +807,7 @@ impl Shell {
                     )
                     .padding(8)
                     .center_x(card.width)
-                    .center_y(card.height)
+                    .center_y(area.height)
                     .into()
                 };
             enzui_widgets::pressable::enz_pressable(
@@ -733,11 +816,7 @@ impl Shell {
             )
             .style(enzui_widgets::pressable::PressableStyle::Plain)
             .width(card.width)
-            .radius(
-                (radius - inset)
-                    .max(0.0)
-                    .min(card.width.min(card.height) / 2.0),
-            )
+            .radius(image_radius.min(card.width.min(card.height) / 2.0))
             .surface_colors_resolved(|_| enzui_widgets::pressable::SurfaceColors {
                 background: None,
                 hover_background: Some(iced::Color::TRANSPARENT),
@@ -788,6 +867,57 @@ impl Shell {
 mod tests {
     use super::*;
     use iced::mouse::ScrollDelta;
+
+    fn sized(width: f32, height: f32) -> Window {
+        Window {
+            target: WindowTarget {
+                address: "0x1".into(),
+                stable_id: "1".into(),
+                pid: 1000,
+                start: 1,
+                sidebar: None,
+            },
+            app_id: None,
+            title: String::new(),
+            class: "qa".into(),
+            workspace: 1,
+            output: 0,
+            bounds: Rectangle {
+                x: 0.0,
+                y: 0.0,
+                width,
+                height,
+            },
+            fullscreen: false,
+            active: false,
+            urgent: false,
+            minimized: false,
+        }
+    }
+
+    #[test]
+    fn previews_fit_each_window_and_round_no_more_than_its_corners() {
+        let screen = iced::Size::new(1440.0, 900.0);
+        let body = Rectangle::new(iced::Point::new(600.0, 848.0), iced::Size::new(200.0, 42.0));
+        let point = iced::Point::new(700.0, 869.0);
+        let wide = [sized(1200.0, 300.0)];
+        let bounds = place(screen, body, point, Position::Bottom, &wide);
+        assert_eq!((bounds.width, bounds.height), (240.0 + 16.0, 60.0 + 16.0));
+        let tall = [sized(380.0, 660.0)];
+        let bounds = place(screen, body, point, Position::Bottom, &tall);
+        assert_eq!(
+            (bounds.width, bounds.height),
+            (MIN_CARD_WIDTH + 16.0, 150.0 + 16.0)
+        );
+        // A pill dock's 32 px popup radius would clip a 240 px picture's
+        // corners; the preview follows the window's 12 px corners at 1/5.
+        let radius = preview_radius(&wide, bounds, 32.0, 12.0);
+        assert!(
+            (radius - (FRAME_INSET + 12.0 * 0.2)).abs() < 0.01,
+            "{radius}"
+        );
+        assert_eq!(preview_radius(&wide, bounds, 0.0, 12.0), 0.0);
+    }
 
     #[test]
     fn returning_to_the_previewed_icon_keeps_the_card_open() {

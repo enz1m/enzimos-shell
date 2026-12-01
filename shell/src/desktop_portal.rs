@@ -9,6 +9,8 @@ use std::sync::Mutex;
 use tokio::sync::{mpsc, oneshot};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
+mod access_peer;
+
 pub const BUS_NAME: &str = "org.freedesktop.impl.portal.desktop.enzui";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 
@@ -161,6 +163,8 @@ pub enum Outcome {
 pub struct AccessRequest {
     pub id: u64,
     pub app_id: String,
+    pub parent: String,
+    pub modal: bool,
     pub title: String,
     pub subtitle: String,
     pub body: String,
@@ -354,6 +358,7 @@ struct Chooser {
 
 struct PortalRequest {
     id: u64,
+    owner: zbus::names::OwnedUniqueName,
     events: mpsc::UnboundedSender<Event>,
     cancel: Option<std::sync::Arc<tokio::sync::Notify>>,
 }
@@ -364,11 +369,20 @@ impl PortalRequest {
         clippy::unused_async,
         reason = "This method implements an asynchronous D-Bus interface."
     )]
-    async fn close(&self) {
+    async fn close(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> zbus::fdo::Result<()> {
+        if header.sender() != Some(&*self.owner) {
+            return Err(zbus::fdo::Error::AccessDenied(
+                "Request belongs to another connection".into(),
+            ));
+        }
         let _ = self.events.send(Event::Close(self.id));
         if let Some(cancel) = &self.cancel {
             cancel.notify_one();
         }
+        Ok(())
     }
 }
 
@@ -389,6 +403,7 @@ impl Chooser {
     async fn ask(
         &self,
         server: &zbus::ObjectServer,
+        owner: Option<&zbus::names::UniqueName<'_>>,
         handle: ObjectPath<'_>,
         kind: Kind,
         app_id: &str,
@@ -396,20 +411,29 @@ impl Chooser {
         title: &str,
         options: HashMap<String, OwnedValue>,
     ) -> (u32, HashMap<String, OwnedValue>) {
+        let Some(owner) = owner else {
+            return (2, HashMap::new());
+        };
         let id = self.next_id();
         let mut request = Request::parse(id, kind, app_id, title, &options);
         request.parent = parent.chars().take(512).collect();
         let handle: OwnedObjectPath = handle.into();
-        let _ = server
-            .at(
-                &handle,
-                PortalRequest {
-                    id,
-                    events: self.events.clone(),
-                    cancel: None,
-                },
-            )
-            .await;
+        if !matches!(
+            server
+                .at(
+                    &handle,
+                    PortalRequest {
+                        id,
+                        owner: owner.to_owned().into(),
+                        events: self.events.clone(),
+                        cancel: None,
+                    },
+                )
+                .await,
+            Ok(true)
+        ) {
+            return (2, HashMap::new());
+        }
         let (reply, answer) = oneshot::channel();
         let outcome = if self
             .events
@@ -470,6 +494,7 @@ impl Files {
     async fn open_file(
         &self,
         #[zbus(object_server)] server: &zbus::ObjectServer,
+        #[zbus(header)] header: zbus::message::Header<'_>,
         handle: ObjectPath<'_>,
         app_id: &str,
         parent_window: &str,
@@ -479,6 +504,7 @@ impl Files {
         self.0
             .ask(
                 server,
+                header.sender(),
                 handle,
                 Kind::Open,
                 app_id,
@@ -491,6 +517,7 @@ impl Files {
     async fn save_file(
         &self,
         #[zbus(object_server)] server: &zbus::ObjectServer,
+        #[zbus(header)] header: zbus::message::Header<'_>,
         handle: ObjectPath<'_>,
         app_id: &str,
         parent_window: &str,
@@ -500,6 +527,7 @@ impl Files {
         self.0
             .ask(
                 server,
+                header.sender(),
                 handle,
                 Kind::Save,
                 app_id,
@@ -512,6 +540,7 @@ impl Files {
     async fn save_files(
         &self,
         #[zbus(object_server)] server: &zbus::ObjectServer,
+        #[zbus(header)] header: zbus::message::Header<'_>,
         handle: ObjectPath<'_>,
         app_id: &str,
         parent_window: &str,
@@ -521,6 +550,7 @@ impl Files {
         self.0
             .ask(
                 server,
+                header.sender(),
                 handle,
                 Kind::SaveFiles,
                 app_id,
@@ -538,10 +568,12 @@ impl Files {
 
 struct Access {
     chooser: std::sync::Arc<Chooser>,
+    peers: access_peer::Peers,
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Access")]
 impl Access {
+    #[zbus(out_args("response", "results"))]
     #[allow(
         clippy::too_many_arguments,
         reason = "The view composes independent state and actions supplied by its caller."
@@ -549,20 +581,36 @@ impl Access {
     async fn access_dialog(
         &self,
         #[zbus(object_server)] server: &zbus::ObjectServer,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
         handle: ObjectPath<'_>,
         app_id: &str,
-        _parent_window: &str,
+        parent_window: &str,
         title: &str,
         subtitle: &str,
         body: &str,
         options: HashMap<String, OwnedValue>,
-    ) -> (u32, HashMap<String, OwnedValue>) {
+    ) -> zbus::fdo::Result<(u32, HashMap<String, OwnedValue>)> {
+        let owner = self.peers.authorize(connection, header.sender()).await?;
+        if !handle
+            .as_str()
+            .starts_with("/org/freedesktop/portal/desktop/request/")
+        {
+            return Err(zbus::fdo::Error::InvalidArgs(
+                "Invalid Access request path".into(),
+            ));
+        }
         let chooser = &self.chooser;
         let id = chooser.next_id();
         let bounded = |text: &str, limit: usize| text.chars().take(limit).collect::<String>();
         let request = AccessRequest {
             id,
             app_id: bounded(app_id, 255),
+            parent: bounded(parent_window, 512),
+            modal: options
+                .get("modal")
+                .and_then(|v| bool::try_from(v).ok())
+                .unwrap_or(true),
             title: bounded(title, 200),
             subtitle: bounded(subtitle, 400),
             body: bounded(body, 1000),
@@ -577,26 +625,38 @@ impl Access {
             choices: access_choices(&options),
         };
         let handle: OwnedObjectPath = handle.into();
-        let _ = server
+        let cancel = std::sync::Arc::new(tokio::sync::Notify::new());
+        if !server
             .at(
                 &handle,
                 PortalRequest {
                     id,
+                    owner,
                     events: chooser.events.clone(),
-                    cancel: None,
+                    cancel: Some(std::sync::Arc::clone(&cancel)),
                 },
             )
-            .await;
+            .await
+            .map_err(zbus::fdo::Error::from)?
+        {
+            return Err(zbus::fdo::Error::FileExists(
+                "Access request already open".into(),
+            ));
+        }
         let (reply, answer) = oneshot::channel();
         let answer = if chooser.events.send(Event::Access(request, reply)).is_ok() {
-            answer.await.unwrap_or_default()
+            tokio::select! {
+                biased;
+                () = cancel.notified() => AccessAnswer::default(),
+                answer = answer => answer.unwrap_or_default(),
+            }
         } else {
             AccessAnswer::default()
         };
         let _ = server.remove::<PortalRequest, _>(&handle).await;
         // Anything but an explicit grant is a refusal.
         if !answer.granted {
-            return (1, HashMap::new());
+            return Ok((1, HashMap::new()));
         }
         let mut results = HashMap::new();
         if !answer.choices.is_empty() {
@@ -607,7 +667,7 @@ impl Access {
                 .collect();
             results.insert("choices".to_owned(), owned(Value::from(choices)));
         }
-        (0, results)
+        Ok((0, results))
     }
 }
 
@@ -800,10 +860,14 @@ impl Background {
         &self,
         #[zbus(connection)] connection: &zbus::Connection,
         #[zbus(object_server)] server: &zbus::ObjectServer,
+        #[zbus(header)] header: zbus::message::Header<'_>,
         handle: ObjectPath<'_>,
         app_id: &str,
         name: &str,
     ) -> (u32, HashMap<String, OwnedValue>) {
+        let Some(owner) = header.sender() else {
+            return (2, HashMap::new());
+        };
         // Snapshot the change counter before querying so an intervening window map is not missed.
         let mut windows_changed = self.windows_changed.clone();
         windows_changed.borrow_and_update();
@@ -825,6 +889,8 @@ impl Background {
         let request = AccessRequest {
             id,
             app_id: app_id.chars().take(255).collect(),
+            parent: String::new(),
+            modal: false,
             title: tr!("shell-is-running-in-the-background", "arg0" => shown.clone()),
             subtitle: tr("shell-it-has-no-open-windows").into(),
             body: tr("shell-allow-it-to-keep-running-if-you-close-it-any-work-it-is-doing-stops")
@@ -835,16 +901,22 @@ impl Background {
         };
         let handle: OwnedObjectPath = handle.into();
         let cancel = std::sync::Arc::new(tokio::sync::Notify::new());
-        let _ = server
-            .at(
-                &handle,
-                PortalRequest {
-                    id,
-                    events: chooser.events.clone(),
-                    cancel: Some(std::sync::Arc::clone(&cancel)),
-                },
-            )
-            .await;
+        if !matches!(
+            server
+                .at(
+                    &handle,
+                    PortalRequest {
+                        id,
+                        owner: owner.to_owned().into(),
+                        events: chooser.events.clone(),
+                        cancel: Some(std::sync::Arc::clone(&cancel)),
+                    },
+                )
+                .await,
+            Ok(true)
+        ) {
+            return (2, HashMap::new());
+        }
         let (reply, mut answer) = oneshot::channel();
         let result = if chooser.events.send(Event::Access(request, reply)).is_ok() {
             loop {
@@ -956,6 +1028,14 @@ async fn serve_on(
     builder: zbus::connection::Builder<'_>,
     events: mpsc::UnboundedSender<Event>,
 ) -> Result<zbus::Connection, String> {
+    serve_on_with_peers(builder, events, access_peer::Peers::installed()).await
+}
+
+async fn serve_on_with_peers(
+    builder: zbus::connection::Builder<'_>,
+    events: mpsc::UnboundedSender<Event>,
+    peers: access_peer::Peers,
+) -> Result<zbus::Connection, String> {
     let chooser = std::sync::Arc::new(Chooser {
         events,
         next: Mutex::new(0),
@@ -969,6 +1049,7 @@ async fn serve_on(
             PATH,
             Access {
                 chooser: std::sync::Arc::clone(&chooser),
+                peers,
             },
         )
         .map_err(|_| tr("shell-could-not-publish-the-access-dialog"))?
@@ -1161,6 +1242,120 @@ mod tests {
         }
     }
 
+    fn test_access_peers() -> access_peer::Peers {
+        let executable = std::env::current_exe().expect("test executable");
+        access_peer::Peers {
+            frontend: executable.clone(),
+            broker: executable,
+        }
+    }
+
+    async fn connect_test_peer(bus: &PrivateBus, name: &'static str) -> zbus::Connection {
+        zbus::connection::Builder::address(bus.address.as_str())
+            .expect("client address")
+            .name(name)
+            .expect("peer name")
+            .build()
+            .await
+            .expect("connect peer")
+    }
+
+    #[tokio::test]
+    async fn access_requires_installed_bus_owner_and_close_requires_request_owner() {
+        use std::time::Duration;
+
+        let bus = PrivateBus::start();
+        let builder = || zbus::connection::Builder::address(bus.address.as_str()).unwrap();
+        let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+        let mut peers = test_access_peers();
+        peers.broker = std::env::current_exe()
+            .unwrap()
+            .with_file_name("missing-broker");
+        let _portal_conn = serve_on_with_peers(builder(), events_tx, peers)
+            .await
+            .unwrap();
+        let frontend = connect_test_peer(&bus, access_peer::FRONTEND).await;
+        let wrong_executable = builder()
+            .name(access_peer::BROKER)
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+        let unrelated = builder().build().await.unwrap();
+        let handle = "/org/freedesktop/portal/desktop/request/access_owner";
+        let ask = |connection: zbus::Connection| async move {
+            connection
+                .call_method(
+                    Some(BUS_NAME),
+                    PATH,
+                    Some("org.freedesktop.impl.portal.Access"),
+                    "AccessDialog",
+                    &(
+                        ObjectPath::try_from(handle).unwrap(),
+                        "org.example.App",
+                        "wayland:exported-handle",
+                        "Allow access?",
+                        "Subtitle",
+                        "Body",
+                        HashMap::from([("modal", OwnedValue::from(false))]),
+                    ),
+                )
+                .await
+        };
+        let close = |connection: zbus::Connection| async move {
+            connection
+                .call_method(
+                    Some(BUS_NAME),
+                    handle,
+                    Some("org.freedesktop.impl.portal.Request"),
+                    "Close",
+                    &(),
+                )
+                .await
+        };
+        let access_denied = |result: zbus::Result<zbus::Message>| {
+            assert!(matches!(result, Err(zbus::Error::MethodError(name, ..))
+                if name == "org.freedesktop.DBus.Error.AccessDenied"));
+        };
+
+        access_denied(ask(wrong_executable).await);
+        access_denied(ask(unrelated.clone()).await);
+        assert!(events_rx.try_recv().is_err());
+
+        let pending = tokio::spawn(ask(frontend.clone()));
+        let Event::Access(request, _reply) =
+            tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
+                .await
+                .unwrap()
+                .unwrap()
+        else {
+            panic!("expected Access event");
+        };
+        assert_eq!(request.parent, "wayland:exported-handle");
+        assert!(!request.modal);
+        assert_eq!(request.app_id, "org.example.App");
+        assert_eq!(request.title, "Allow access?");
+        assert_eq!(request.subtitle, "Subtitle");
+        assert_eq!(request.body, "Body");
+
+        access_denied(close(unrelated).await);
+        let duplicate = ask(frontend.clone()).await;
+        assert!(matches!(duplicate, Err(zbus::Error::MethodError(name, ..))
+            if name == "org.freedesktop.DBus.Error.FileExists"));
+        assert!(events_rx.try_recv().is_err());
+
+        close(frontend).await.unwrap();
+        let answer = tokio::time::timeout(Duration::from_secs(5), pending)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let (response, _): (u32, HashMap<String, OwnedValue>) =
+            answer.body().deserialize().unwrap();
+        assert_eq!(response, 1);
+        assert!(matches!(events_rx.try_recv(), Ok(Event::Close(id)) if id == request.id));
+    }
+
     #[derive(Default)]
     struct MockFeedState {
         generation: u64,
@@ -1212,14 +1407,10 @@ mod tests {
         let (events_tx, mut events_rx) = mpsc::unbounded_channel();
         let portal_builder =
             zbus::connection::Builder::address(bus.address.as_str()).expect("portal address");
-        let _portal_conn = serve_on(portal_builder, events_tx)
+        let _portal_conn = serve_on_with_peers(portal_builder, events_tx, test_access_peers())
             .await
             .expect("serve portal");
-        let client = zbus::connection::Builder::address(bus.address.as_str())
-            .expect("client address")
-            .build()
-            .await
-            .expect("connect client");
+        let client = connect_test_peer(&bus, access_peer::BROKER).await;
         let ask = |handle: &'static str| {
             let client = client.clone();
             tokio::spawn(async move {
@@ -1342,15 +1533,11 @@ mod tests {
         let (events_tx, mut events_rx) = mpsc::unbounded_channel();
         let portal_builder =
             zbus::connection::Builder::address(bus.address.as_str()).expect("portal address");
-        let _portal_conn = serve_on(portal_builder, events_tx)
+        let _portal_conn = serve_on_with_peers(portal_builder, events_tx, test_access_peers())
             .await
             .expect("serve portal");
 
-        let client = zbus::connection::Builder::address(bus.address.as_str())
-            .expect("client address")
-            .build()
-            .await
-            .expect("connect client");
+        let client = connect_test_peer(&bus, access_peer::FRONTEND).await;
 
         let call_notify = |client: zbus::Connection, handle: &'static str, app_id: &'static str| {
             tokio::spawn(async move {

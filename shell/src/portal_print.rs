@@ -146,6 +146,7 @@ impl Print {
     async fn request<F, Fut>(
         &self,
         server: &zbus::ObjectServer,
+        sender: Option<&zbus::names::UniqueName<'_>>,
         handle: ObjectPath<'_>,
         run: F,
     ) -> Response
@@ -153,6 +154,9 @@ impl Print {
         F: FnOnce(u64, Arc<Notify>) -> Fut,
         Fut: Future<Output = Response>,
     {
+        let Some(sender) = sender else {
+            return failure("Missing request sender.");
+        };
         let id = self.chooser.next_id();
         let cancel = Arc::new(Notify::new());
         let handle: OwnedObjectPath = handle.into();
@@ -161,6 +165,7 @@ impl Print {
                 &handle,
                 PortalRequest {
                     id,
+                    owner: sender.to_owned().into(),
                     events: self.chooser.events.clone(),
                     cancel: Some(Arc::clone(&cancel)),
                 },
@@ -278,7 +283,7 @@ impl Print {
         options: Dict,
     ) -> Response {
         let caller = Caller::new(&header, &handle, app_id);
-        self.request(server, handle, |id, cancel| async move {
+        self.request(server, header.sender(), handle, |id, cancel| async move {
             let selection = match self
                 .ask(
                     id,
@@ -331,7 +336,7 @@ impl Print {
         options: Dict,
     ) -> Response {
         let caller = Caller::new(&header, &handle, app_id);
-        self.request(server, handle, |id, cancel| async move {
+        self.request(server, header.sender(), handle, |id, cancel| async move {
             let prepared = options
                 .get("token")
                 .and_then(|token| u32::try_from(token).ok())

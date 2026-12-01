@@ -60,6 +60,7 @@ enum Message {
     Portal(Incoming),
     Theme(Box<ThemeEvent>),
     ChooserParent(window::Id, Option<Arc<parent::ParentLease>>),
+    ConsentParent(window::Id, Option<Arc<parent::ParentLease>>),
     Prompt(window::Id, prompt::Action),
     PromptParent(window::Id, Option<Arc<parent::ParentLease>>),
     PromptToken(window::Id, String, Option<String>),
@@ -184,6 +185,7 @@ struct Dialog {
 struct Consent {
     request: AccessRequest,
     reply: Option<oneshot::Sender<AccessAnswer>>,
+    parent: Option<Arc<parent::ParentLease>>,
     gate: ArmGate,
 }
 
@@ -1307,6 +1309,11 @@ impl App {
                     dialog.parent = lease;
                 }
             }
+            Message::ConsentParent(window, lease) => {
+                if let Some(dialog) = self.consents.get_mut(&window) {
+                    dialog.parent = lease;
+                }
+            }
             Message::Portal(Incoming(event)) => {
                 match event.lock().ok().and_then(|mut e| e.take()) {
                     Some(Event::Appearance { light }) => {
@@ -1346,8 +1353,11 @@ impl App {
                             drop(reply);
                             return Task::none();
                         }
+                        let parent = request.parent.clone();
+                        let modal = request.modal;
                         let consent = Consent {
                             request,
+                            parent: None,
                             reply: Some(reply),
                             gate: ArmGate::default(),
                         };
@@ -1369,7 +1379,11 @@ impl App {
                             ..Default::default()
                         });
                         self.consents.insert(window, consent);
-                        return open.map(Message::Shown);
+                        return open.then(move |window| {
+                            parent::connect(window, parent.clone(), modal)
+                                .map(move |lease| Message::ConsentParent(window, lease))
+                                .chain(Task::done(Message::Shown(window)))
+                        });
                     }
                     Some(Event::Print(request, reply)) => {
                         if self.closed.remove(&request.id) {
@@ -1645,9 +1659,7 @@ impl App {
                         dialog.select_all();
                     }
 
-                    Key::Named(Named::Backspace | Named::ArrowUp)
-                        if modifiers.alt() =>
-                    {
+                    Key::Named(Named::Backspace | Named::ArrowUp) if modifiers.alt() => {
                         return self.update(Message::Up(window));
                     }
                     Key::Named(Named::Backspace) if modifiers.is_empty() => {
@@ -2671,6 +2683,7 @@ fn acting_window(message: &Message) -> Option<window::Id> {
         | Message::DismissReplace(..)
         | Message::ReplaceFocus(..)
         | Message::ChooserParent(..)
+        | Message::ConsentParent(..)
         | Message::PromptParent(..)
         | Message::PromptToken(..)
         | Message::PromptEscape(_)

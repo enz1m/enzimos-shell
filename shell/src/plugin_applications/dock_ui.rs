@@ -99,6 +99,7 @@ pub(crate) enum Event {
     Apps(u64, Vec<App>),
     Loaded(u64, Result<Snapshot, String>),
     Prepared(u64, Result<(), String>),
+    IconsReady(window::Id),
     Hover(bool, bool),
     TouchContact(iced::touch::Finger, bool),
     RestorePointerHover(iced::Point),
@@ -176,6 +177,8 @@ pub(crate) struct State {
     pub dirty: bool,
     pub apps_busy: bool,
     pub opening: bool,
+    /// Whether the dock window has its raster icons; it stays out of view until then.
+    pub icons_ready: bool,
     pub hovered: bool,
     pub hover_body: bool,
     pub hover_sensor: bool,
@@ -248,6 +251,7 @@ impl Default for State {
             dirty: false,
             apps_busy: false,
             opening: false,
+            icons_ready: false,
             hovered: false,
             hover_body: false,
             hover_sensor: false,
@@ -948,6 +952,7 @@ impl Shell {
         let visible = self.dock.preferences.enabled
             && detached
             && !self.dock.hidden
+            && (self.dock.icons_ready || !detached)
             && !self.dock.entries.is_empty();
         let motion = self.tokens().motion;
         if motion.reduced_motion || self.dock.fullscreen || (detached && self.dock.hidden) {
@@ -965,6 +970,28 @@ impl Shell {
             ),
             enzui_theme::MotionToken::Normal,
         );
+    }
+
+    /// Uploads the dock's raster icons to its window before the first reveal.
+    /// Raster images decode in the background, so a dock shown at once would
+    /// present its plate a frame before its icons.
+    pub(crate) fn dock_load_icons(&self, id: window::Id) -> Task<Message> {
+        let uploads: Vec<_> = self
+            .dock
+            .entries
+            .iter()
+            .filter_map(|entry| entry.group.image.as_deref())
+            .filter(|path| {
+                !path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+            })
+            .map(|path| {
+                iced_runtime::image::allocate_in(id, iced::widget::image::Handle::from_path(path))
+                    .discard::<Message>()
+            })
+            .collect();
+        Task::batch(uploads).chain(Task::done(message(Event::IconsReady(id))))
     }
 
     fn first_dock_focus(&self) -> Option<iced::widget::Id> {
@@ -1297,7 +1324,15 @@ impl Shell {
                 let (id, open) =
                     window::open(window_settings("dev.enzui.Dock", size.width, size.height));
                 self.dock.window = Some(id);
+                self.dock.icons_ready = false;
                 open.map(Message::Opened)
+            }
+            Event::IconsReady(id) => {
+                if self.dock.window == Some(id) && !self.dock.icons_ready {
+                    self.dock.icons_ready = true;
+                    self.dock_sync_reveal();
+                }
+                Task::none()
             }
             Event::Hover(hovered, body) => {
                 if self.dock.touch_cursor || (self.dock.fullscreen && self.dock.menu.is_none()) {
@@ -1948,7 +1983,23 @@ impl Shell {
         let radius = if matches!(origin, Origin::Bar) {
             self.metrics.bar_item_radius(7.0).min(cross / 2.0)
         } else {
-            f32::from(p.highlight_radius).min(cross / 2.0)
+            // The highlight stays concentric with the dock body, so a pill dock gets capsule highlights.
+            let concentric = self
+                .dock
+                .geometry
+                .as_ref()
+                .filter(|_| p.style != Style::Minimal)
+                .map_or(0.0, |geometry| {
+                    let thickness = if geometry.vertical {
+                        geometry.body.width
+                    } else {
+                        geometry.body.height
+                    };
+                    geometry.radius - (thickness - cross).max(0.0) / 2.0
+                });
+            f32::from(p.highlight_radius)
+                .max(concentric)
+                .min(cross / 2.0)
         };
         use enzui_widgets::pressable::{
             PressableStyle, PressableTokens, SurfaceColors, enz_pressable,

@@ -126,7 +126,8 @@ impl Shell {
             Message::Opened(id) if Some(id) == self.dock.window => {
                 let compositor = self.compositor.clone();
                 let geometry = self.dock.geometry.clone();
-                Task::perform(
+                let icons = self.dock_load_icons(id);
+                Task::batch([icons, Task::perform(
                     async move {
                         if let Some(g) = geometry {
                             compositor.place_dock(&g).await
@@ -135,7 +136,7 @@ impl Shell {
                         }
                     },
                     |r| Message::Dock(crate::dock_ui::Event::Done(0, r)),
-                )
+                )])
             }
             Message::Window(id, event) if self.assistant.owns(id) => {
                 self.assistant_window_event(id, &event)

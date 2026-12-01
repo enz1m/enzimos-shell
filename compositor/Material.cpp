@@ -1389,14 +1389,18 @@ static std::pair<Vector2D, Vector2D> glassPlacement(PHLWINDOW w, PHLMONITOR moni
     const auto size = w->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
     const auto geometry = w->backend().geometry().box;
     // Hyprland crops ordinary surface buffers to the window box; only small surfaces are
-    // scaled.
+    // scaled, and outside an interactive resize they are centered in that box.
     Vector2D stretch = {1, 1};
+    Vector2D centering;
     if (const auto view = w->wlSurface(); view && view->small() && !view->m_fillIgnoreSmall) {
         const auto reported = w->backend().reportedSize();
         if (reported.x > 0 && reported.y > 0)
             stretch = {size.x / reported.x, size.y / reported.y};
+        const auto &drag = g_layoutManager->dragController();
+        if (!(drag->target() && drag->mode() == MBIND_RESIZE))
+            centering = view->correctSmallVec();
     }
-    return {pos - monitor->m_position - Vector2D{geometry.x, geometry.y} * stretch, stretch};
+    return {pos + centering - monitor->m_position - Vector2D{geometry.x, geometry.y} * stretch, stretch};
 }
 
 bool hasGlass(PHLWINDOW w) {

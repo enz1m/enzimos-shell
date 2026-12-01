@@ -681,14 +681,16 @@ pub fn memory_range(
 
 impl MemoryRange {
     /// The limits offered: every step in range, and the current value.
+    /// A step that reads the same as the current value or a limit
+    /// (2,304 and 2,400 MiB are both "2.3 GB") is left out.
     #[must_use]
     pub fn choices(&self, current: u32) -> Vec<u32> {
-        let mut values: Vec<u32> = (self.min.div_ceil(MEMORY_STEP_MIB)
-            ..=self.max / MEMORY_STEP_MIB)
-            .map(|step| step * MEMORY_STEP_MIB)
-            .collect();
-        for value in [self.min, self.max, current] {
-            if !values.contains(&value) {
+        let steps = (self.min.div_ceil(MEMORY_STEP_MIB)..=self.max / MEMORY_STEP_MIB)
+            .map(|step| step * MEMORY_STEP_MIB);
+        let mut values = vec![current];
+        for value in [self.min, self.max].into_iter().chain(steps) {
+            let label = gigabytes(value.into());
+            if !values.iter().any(|v| gigabytes((*v).into()) == label) {
                 values.push(value);
             }
         }
@@ -975,6 +977,16 @@ mod tests {
         assert_eq!(range.max, 19_200 / 256 * 256);
         assert_eq!(range.choices(2400).first(), Some(&1024));
         assert!(range.choices(2400).contains(&2400));
+        // 2,304 MiB would also read "2.3 GB" beside the 2,400 MiB default.
+        let labels: Vec<_> = range
+            .choices(2400)
+            .iter()
+            .map(|mib| gigabytes((*mib).into()))
+            .collect();
+        assert!(!range.choices(2400).contains(&2304), "{labels:?}");
+        let mut unique = labels.clone();
+        unique.dedup();
+        assert_eq!(unique, labels);
         // A value someone set above today's range stays selectable.
         let range = memory_range(&desktop, 2048, 256, 1024);
         assert_eq!(range.max, 2048);

@@ -1,5 +1,5 @@
 use super::*;
-use enzui_shell::system_settings::enzimos::RecoveryPreparation;
+use enzui_shell::system_settings::enzimos::{RecoveryPreparation, UpdateRecovery};
 use enzui_shell::i18n::tr;
 use enzui_shell::system_settings::{
     Backed, LongJob,
@@ -121,6 +121,7 @@ impl SettingsApp {
                     }
                     LongJob::BackupNow => tr("shell-backing-up-you-can-keep-working").into(),
                     LongJob::RetryRecovery => tr("shell-recovery-image-is-being-prepared").into(),
+                    LongJob::RecoverUpdate => tr("shell-update-cleaning-up").into(),
                 },
                 None,
             ),
@@ -164,6 +165,9 @@ impl SettingsApp {
             (LongJob::RetryRecovery, Some(JobState::Done(Ok(true)))) => {
                 (tr("shell-recovery-image-is-ready").into(), None)
             }
+            (LongJob::RecoverUpdate, Some(JobState::Done(Ok(_)))) => {
+                (tr("shell-update-cleaned-up").into(), None)
+            }
             (LongJob::BackupNow, Some(JobState::Done(Ok(_)))) => (
                 tr("shell-the-backup-finished").into(),
                 Some((start, Parent::System(Message::StartJob(job, None)), writes)),
@@ -190,7 +194,10 @@ impl SettingsApp {
                 // An install that stopped before changing anything leaves
                 // its reason as the update status.
                 (Some(RollingUpdate::Failed(message)), _)
-                    if message == "boot-generations-full" =>
+                    if matches!(
+                        message.as_str(),
+                        "boot-generations-full" | "interrupted-change-needs-review"
+                    ) =>
                 {
                     (
                         enzui_shell::system_settings::enzimos::update_failure_message(message),
@@ -213,7 +220,7 @@ impl SettingsApp {
         let mut row = crate::settings_app::settings_row(title).subtitle(subtitle);
         row = match job {
             LongJob::BackupNow => row.icon("hard-drive-upload"),
-            LongJob::RetryRecovery => row.icon("life-buoy"),
+            LongJob::RetryRecovery | LongJob::RecoverUpdate => row.icon("life-buoy"),
             LongJob::InstallUpdates => row,
         };
         match button {
@@ -345,6 +352,22 @@ impl SettingsApp {
             ),
         );
         let mut updates = column![check, install].spacing(2);
+        let recovering = self.system.jobs.get(&LongJob::RecoverUpdate);
+        if state.update_recovery == UpdateRecovery::Recoverable || recovering.is_some() {
+            updates = updates.push(self.job_row(
+                LongJob::RecoverUpdate,
+                tr("shell-update-interrupted"),
+                tr("shell-update-interrupted-description"),
+                tr("shell-update-clean-up"),
+                None,
+            ));
+        } else if state.update_recovery == UpdateRecovery::ReviewRequired {
+            updates = updates.push(self.info_row(
+                "life-buoy",
+                tr("shell-update-interrupted"),
+                tr("shell-update-interrupted-review"),
+            ));
+        }
         if let Some(RollingUpdate::Available {
             count,
             removals,

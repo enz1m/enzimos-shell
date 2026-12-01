@@ -384,6 +384,7 @@ fn initial() -> State {
             current_generation: Some("enzimos-2".into()),
             recovery_images_ready: true,
             recovery_preparation: Default::default(),
+            update_recovery: Default::default(),
             rolling_update: None,
             last_update_check: None,
         },
@@ -530,6 +531,10 @@ pub(super) fn long_job(job: LongJob) {
         LongJob::RetryRecovery => {
             s.updates.recovery_preparation = Default::default();
             s.updates.recovery_images_ready = true;
+        }
+        LongJob::RecoverUpdate => {
+            s.updates.update_recovery = Default::default();
+            s.updates.generations.retain(|g| g.state != "preparing");
         }
         LongJob::InstallUpdates => {
             let next = s

@@ -654,7 +654,9 @@ impl SettingsApp {
                     return Task::none();
                 }
                 let state = match job {
-                    LongJob::InstallUpdates | LongJob::RetryRecovery => JobState::Preparing,
+                    LongJob::InstallUpdates | LongJob::RetryRecovery | LongJob::RecoverUpdate => {
+                        JobState::Preparing
+                    }
                     LongJob::BackupNow => JobState::Running,
                 };
                 self.system.jobs.insert(job, state);
@@ -676,6 +678,16 @@ impl SettingsApp {
             Message::JobDone(job, result) => {
                 let approval_refused = result.is_err()
                     && self.system.jobs.get(&job) == Some(&JobState::AwaitingApproval);
+                // A cleaned-up interruption replaces the install's uncertain outcome.
+                if job == LongJob::RecoverUpdate
+                    && result.is_ok()
+                    && matches!(
+                        self.system.jobs.get(&LongJob::InstallUpdates),
+                        Some(JobState::Done(Err(_)))
+                    )
+                {
+                    self.system.jobs.remove(&LongJob::InstallUpdates);
+                }
                 self.system.jobs.insert(job, JobState::Done(result));
                 let read = self.read_system(true);
                 if approval_refused && self.page == Category::Updates {
@@ -761,6 +773,7 @@ impl SettingsApp {
                     .is_some_and(|previous| reading.refused_over(previous))
                 {
                     self.system.read_at.insert(panel, Instant::now());
+                    self.settle_interrupted_update(&reading);
                     self.system.readings.insert(panel, *reading);
                 }
                 if let Some((job, review)) = self.system.deferred_job.take() {
@@ -1168,6 +1181,30 @@ impl SettingsApp {
                     self.apply_next_system()
                 }
             }
+        }
+    }
+    /// The backend reports an interrupted update only while no system change
+    /// runs, so an install this page still shows as running has ended: show
+    /// that instead of waiting for a status the job will never send.
+    fn settle_interrupted_update(&mut self, reading: &Reading) {
+        let Reading::Updates(enzui_shell::system_settings::Backed::Ready(state)) = reading else {
+            return;
+        };
+        if state.update_recovery == enzui_shell::system_settings::enzimos::UpdateRecovery::None {
+            return;
+        }
+        if self.system.jobs.get(&LongJob::InstallUpdates) == Some(&JobState::Running) {
+            self.system.jobs.insert(
+                LongJob::InstallUpdates,
+                JobState::Done(Err(tr("shell-update-stopped-before-finishing").into())),
+            );
+        }
+        // A later interruption offers the cleanup again.
+        if matches!(
+            self.system.jobs.get(&LongJob::RecoverUpdate),
+            Some(JobState::Done(Ok(_)))
+        ) {
+            self.system.jobs.remove(&LongJob::RecoverUpdate);
         }
     }
     fn start_system_job(&self, job: LongJob, review: Option<String>) -> Task<Parent> {

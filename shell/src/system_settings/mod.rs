@@ -187,6 +187,7 @@ pub enum LongJob {
     BackupNow,
     InstallUpdates,
     RetryRecovery,
+    RecoverUpdate,
 }
 
 /// Progress reported by system plan and submit calls.
@@ -791,6 +792,7 @@ impl SystemSettings {
             LongJob::BackupNow => (3, "backup-create"),
             LongJob::InstallUpdates => (5, "update-apply"),
             LongJob::RetryRecovery => (34, "recovery-preparation-retry"),
+            LongJob::RecoverUpdate => (35, "update-recovery"),
         };
         let started = chrono::Utc::now().timestamp();
         let response = if job == LongJob::InstallUpdates {
@@ -804,7 +806,7 @@ impl SystemSettings {
                 Ok(_) => Err(enzimos::Refusal::Code("job-plan-changed".into())),
                 Err(error) => Err(error),
             }
-        } else if job == LongJob::RetryRecovery {
+        } else if matches!(job, LongJob::RetryRecovery | LongJob::RecoverUpdate) {
             match backend.plan(schema, operation, None).await {
                 Ok(plan) => backend.finish_observed(&plan, hours, on_update_phase).await,
                 Err(error) => Err(error),

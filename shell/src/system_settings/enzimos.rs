@@ -83,6 +83,7 @@ pub fn code_message(code: &str) -> &'static str {
 pub fn update_failure_message(message: &str) -> String {
     match message {
         "boot-generations-full" => tr("shell-update-refused-boot-generations-full").into(),
+        "interrupted-change-needs-review" => tr("shell-update-interrupted-review").into(),
         other => crate::tr!(
             "shell-rolling-update-apply-failed",
             "arg0" => other.chars().take(260).collect::<String>()
@@ -417,7 +418,14 @@ impl Backend {
             }
             tokio::time::sleep(wait).await;
             // A status call that fails leaves the outcome unknown.
-            state = match self.call("Operation", Some(step("status", None))).await {
+            // A status call that hangs is treated like a withheld one.
+            let status = tokio::time::timeout(
+                Duration::from_secs(60),
+                self.call("Operation", Some(step("status", None))),
+            )
+            .await
+            .unwrap_or_else(|_| Err(Refusal::Code("service-busy".into())));
+            state = match status {
                 Ok(state) => {
                     wait = Duration::from_secs(1);
                     state
@@ -591,6 +599,17 @@ pub enum RecoveryPreparation {
     Retryable,
 }
 
+/// What an interrupted system update left behind, as `Query system` reports it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UpdateRecovery {
+    #[default]
+    None,
+    /// An administrator can discard the unfinished version from Settings.
+    Recoverable,
+    /// Something other than an update is unfinished; it needs review.
+    ReviewRequired,
+}
+
 /// `Query system`, as the About and Updates pages use it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SystemState {
@@ -605,6 +624,7 @@ pub struct SystemState {
     pub current_generation: Option<String>,
     pub recovery_images_ready: bool,
     pub recovery_preparation: RecoveryPreparation,
+    pub update_recovery: UpdateRecovery,
     pub rolling_update: Option<RollingUpdate>,
     pub last_update_check: Option<chrono::DateTime<chrono::Utc>>,
 }
@@ -784,6 +804,11 @@ impl SystemState {
                 Some("interrupted") => RecoveryPreparation::Interrupted,
                 Some("retryable") => RecoveryPreparation::Retryable,
                 _ => RecoveryPreparation::Preparing,
+            },
+            update_recovery: match value["update_recovery"].as_str() {
+                Some("recoverable") => UpdateRecovery::Recoverable,
+                Some("review-required") => UpdateRecovery::ReviewRequired,
+                _ => UpdateRecovery::None,
             },
             // A flag or a count of ready images, depending on the backend release.
             recovery_images_ready: match value.get("recovery_images_ready") {

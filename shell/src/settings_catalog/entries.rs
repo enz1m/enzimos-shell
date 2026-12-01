@@ -2104,6 +2104,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Ai,
+        "ai/service-image-labels",
+        "ai-service-labels",
+        "ai-services-title",
+        "ai-search-labels"
+    ),
+    entry!(
+        Ai,
         "ai/service-background-removal",
         "ai-service-background-removal",
         "ai-services-title",

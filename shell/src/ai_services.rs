@@ -20,12 +20,13 @@ pub enum ServiceId {
     Ocr,
     Translation,
     Detection,
+    Labels,
     BackgroundRemoval,
     Embeddings,
 }
 
 impl ServiceId {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Chat,
         Self::Writing,
         Self::Transcription,
@@ -33,6 +34,7 @@ impl ServiceId {
         Self::Ocr,
         Self::Translation,
         Self::Detection,
+        Self::Labels,
         Self::BackgroundRemoval,
         Self::Embeddings,
     ];
@@ -48,6 +50,7 @@ impl ServiceId {
             Self::Ocr => "ocr",
             Self::Translation => "translation",
             Self::Detection => "object-detection",
+            Self::Labels => "image-labels",
             Self::BackgroundRemoval => "background-removal",
             Self::Embeddings => "embeddings",
         }
@@ -69,6 +72,7 @@ impl ServiceId {
             Self::Ocr => "ocr",
             Self::Translation => "translation",
             Self::Detection => "vision.detect",
+            Self::Labels => "vision.labels",
             Self::BackgroundRemoval => "image.remove-background",
             Self::Embeddings => "embeddings",
         }
@@ -85,6 +89,7 @@ impl ServiceId {
             Self::Ocr => "ai/ocr",
             Self::Translation => "ai/translation",
             Self::Detection => "ai/object-detection",
+            Self::Labels => "ai/image-labels",
             Self::BackgroundRemoval => "ai/background-removal",
             Self::Embeddings => "ai/embeddings",
         }
@@ -101,6 +106,7 @@ impl ServiceId {
             Self::Ocr => "ai/service-ocr",
             Self::Translation => "ai/service-translation",
             Self::Detection => "ai/service-object-detection",
+            Self::Labels => "ai/service-image-labels",
             Self::BackgroundRemoval => "ai/service-background-removal",
             Self::Embeddings => "ai/service-embeddings",
         }
@@ -116,6 +122,7 @@ impl ServiceId {
             Self::Ocr => "ai-service-ocr",
             Self::Translation => "ai-service-translation",
             Self::Detection => "ai-service-detection",
+            Self::Labels => "ai-service-labels",
             Self::BackgroundRemoval => "ai-service-background-removal",
             Self::Embeddings => "ai-service-embeddings",
         }
@@ -132,6 +139,7 @@ impl ServiceId {
             Self::Ocr => "ai-service-ocr-summary",
             Self::Translation => "ai-service-translation-summary",
             Self::Detection => "ai-service-detection-summary",
+            Self::Labels => "ai-service-labels-summary",
             Self::BackgroundRemoval => "ai-service-background-removal-summary",
             Self::Embeddings => "ai-service-embeddings-summary",
         }
@@ -147,6 +155,7 @@ impl ServiceId {
             Self::Ocr => "scan-text",
             Self::Translation => "languages",
             Self::Detection => "scan-eye",
+            Self::Labels => "tag",
             Self::BackgroundRemoval => "image",
             Self::Embeddings => "waypoints",
         }
@@ -991,7 +1000,9 @@ mod tests {
              "removable": false, "bytes": 1_610_612_736u64},
             {"id": "paddle", "title": "PaddleOCR", "services": ["ocr"], "installed": false,
              "bytes": 12_845_564, "downloadable": true, "removable": true},
-            {"id": "big", "services": ["ocr"], "installed": false, "downloadable": false}
+            {"id": "big", "services": ["ocr"], "installed": false, "downloadable": false},
+            {"id": "mobilenet", "title": "MobileNetV4", "services": ["vision.labels"],
+             "installed": false, "bytes": 38_900_000, "downloadable": true, "removable": true}
         ]);
         let all = from_control(&services, &models);
         assert_eq!(all.iter().map(|s| s.id).collect::<Vec<_>>(), ServiceId::ALL);
@@ -1045,6 +1056,16 @@ mod tests {
             service(&all, ServiceId::Detection).availability,
             Availability::NeedsUpdate
         );
+        let labels = service(&all, ServiceId::Labels);
+        assert_eq!(labels.availability, Availability::Ready);
+        assert_eq!(
+            labels
+                .models
+                .iter()
+                .map(|m| (m.id.as_str(), m.installed, m.needs_runtime))
+                .collect::<Vec<_>>(),
+            [("mobilenet", false, false)]
+        );
         assert!(!service(&all, ServiceId::Embeddings).importable);
     }
 
@@ -1061,6 +1082,7 @@ mod tests {
             assert_eq!(ServiceId::from_key(id.key()), Some(id));
         }
         assert_eq!(ServiceId::Detection.bus_id(), "vision.detect");
+        assert_eq!(ServiceId::Labels.bus_id(), "vision.labels");
         assert_eq!(ServiceId::Transcription.section_route(), "ai/voice-typing");
         for id in ServiceId::ALL {
             assert!(

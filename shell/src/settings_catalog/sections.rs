@@ -499,6 +499,11 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Ai,
+        label: "ai-service-labels",
+        route: "ai/image-labels",
+    },
+    Section {
+        category: Category::Ai,
         label: "ai-service-background-removal",
         route: "ai/background-removal",
     },

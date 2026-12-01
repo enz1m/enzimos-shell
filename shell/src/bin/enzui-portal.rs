@@ -2444,9 +2444,13 @@ impl App {
 
         // Metadata columns give way first, then the preview, so names stay
         // readable in a chooser on a small or scaled display.
+        // The preview pane appears only for a selected entry, so the list
+        // spans the whole width otherwise, as in Files.
         let files = iced::widget::responsive(move |size| -> Element<'_, Message> {
-            let show_preview = !dialog.grid && size.width >= 720.0;
-            let room = size.width - if show_preview { 176.0 } else { 0.0 };
+            let preview = (!dialog.grid && size.width >= 720.0)
+                .then(|| self.preview(dialog))
+                .flatten();
+            let room = size.width - if preview.is_some() { 176.0 } else { 0.0 };
             // The metadata columns take 340 px; keep at least 180 px for names.
             let columns = if room >= 520.0 {
                 DEFAULT_COLUMNS
@@ -2492,9 +2496,8 @@ impl App {
                 .empty_title(empty)
                 .into_element();
             let mut body = row![container(browser).width(Length::Fill).height(Length::Fill)];
-            if show_preview {
-                body = body.push(container(self.preview(dialog).unwrap_or_else(|| Space::new().into()))
-                    .width(176).height(Length::Fill));
+            if let Some(preview) = preview {
+                body = body.push(container(preview).width(176).height(Length::Fill));
             }
             Element::from(body.height(Length::Fill))
         });

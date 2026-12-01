@@ -246,7 +246,11 @@ impl SettingsApp {
         };
         enz_app_shell(|| self.page_view())
             .layout(ShellLayout::TitlebarSidebarContent)
-            .tokens(ShellTokens::default().sidebar_width(theme.sizing.sidebar_width + 24.0))
+            .tokens(
+                ShellTokens::default()
+                    .sidebar_width(theme.sizing.sidebar_width + 24.0)
+                    .pane_gutter(0.0),
+            )
             .breakpoints(theme.breakpoints)
             .on_window_gesture(Message::Window)
             .maximized(self.chrome.maximized())

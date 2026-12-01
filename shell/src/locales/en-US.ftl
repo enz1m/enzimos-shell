@@ -1551,6 +1551,7 @@ shell-duplicate-plugin-ui-key = Duplicate plugin UI key
 shell-invalid-plugin-text-tone = Invalid plugin text tone
 shell-ambiguous-entry-actions = Ambiguous entry actions
 shell-unsupported-plugin-ui-node = Unsupported plugin UI node
+shell-plugin-header-requires-icon-actions = Plugin panel headers accept only icon actions
 shell-invalid-plugin-ui-revision = Invalid plugin UI revision
 shell-plugin-bar-permission-is-not-granted = Plugin bar permission is not granted
 shell-unknown-or-duplicate-plugin-element-identity = Unknown or duplicate plugin element identity

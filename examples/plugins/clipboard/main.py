@@ -74,16 +74,10 @@ class Clipboard:
         footer = []
         if self.error:
             footer.append(action('dismiss-error', 'Dismiss error', 'x'))
-        footer.extend([
-            # A named switch: an icon alone does not say what it pauses.
-            {'type': 'toggle', 'key': 'collect', 'id': 'collect',
-             'label': 'Save history', 'value': self.collecting},
-            # A labelled button apart from the switch: a bare bin beside
-            # "Save history" read as part of it. Pinned entries go too.
-            {'type': 'action', 'key': 'clear', 'id': 'clear', 'label': 'Clear history',
-             'detail': None, 'icon': None, 'thumbnail': None, 'enabled': bool(self.entries)},
-        ])
-        height = max(180, 116 + max(1, min(8, len(ordered))) * 40 +
+        footer.append({'type': 'toggle', 'key': 'collect', 'id': 'collect',
+                       'label': 'Save history', 'hide_label': True, 'value': self.collecting})
+        header = [action('clear', 'Clear history', 'trash-2', bool(self.entries))]
+        height = max(180, 128 + max(1, min(8, len(ordered))) * 40 +
                      (64 if self.error else 0))
         # The bar keeps a stable name: copied text never shows on the bar, where
         # anyone looking at (or sharing) the screen would see it.
@@ -93,7 +87,7 @@ class Clipboard:
             'tooltip': f"Clipboard history · {len(self.entries)} items" +
                        ('' if self.collecting else ' · paused'),
             'panel': {'title': 'Clipboard history', 'width': 400, 'height': height,
-                      'nodes': nodes, 'footer': footer, 'entry_list': True},
+                      'nodes': nodes, 'header': header, 'footer': footer, 'entry_list': True},
         }]})
 
     def handle(self, message):

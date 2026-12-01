@@ -1551,6 +1551,7 @@ shell-duplicate-plugin-ui-key = Zduplikowany klucz interfejsu wtyczki
 shell-invalid-plugin-text-tone = Nieprawidłowy ton tekstu wtyczki
 shell-ambiguous-entry-actions = Niejednoznaczne działania wpisu
 shell-unsupported-plugin-ui-node = Nieobsługiwany węzeł interfejsu wtyczki
+shell-plugin-header-requires-icon-actions = Nagłówki paneli wtyczek obsługują tylko akcje z ikonami
 shell-invalid-plugin-ui-revision = Nieprawidłowa wersja interfejsu wtyczki
 shell-plugin-bar-permission-is-not-granted = Nie przyznano wtyczce uprawnienia do paska
 shell-unknown-or-duplicate-plugin-element-identity = Nieznana lub zduplikowana tożsamość elementu wtyczki

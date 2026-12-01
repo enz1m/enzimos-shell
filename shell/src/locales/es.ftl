@@ -1551,6 +1551,7 @@ shell-duplicate-plugin-ui-key = Clave de interfaz del complemento duplicada
 shell-invalid-plugin-text-tone = Tono de texto del complemento no válido
 shell-ambiguous-entry-actions = Acciones de entrada ambiguas
 shell-unsupported-plugin-ui-node = Nodo de interfaz del complemento no compatible
+shell-plugin-header-requires-icon-actions = Las cabeceras de los paneles de complementos solo admiten acciones con iconos
 shell-invalid-plugin-ui-revision = Revisión de la interfaz del complemento no válida
 shell-plugin-bar-permission-is-not-granted = No se ha concedido el permiso de barra del complemento
 shell-unknown-or-duplicate-plugin-element-identity = Identidad del elemento del complemento desconocida o duplicada

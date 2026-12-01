@@ -1551,6 +1551,7 @@ shell-duplicate-plugin-ui-key = Dubblerad nyckel i tilläggets gränssnitt
 shell-invalid-plugin-text-tone = Ogiltig textton för tillägg
 shell-ambiguous-entry-actions = Tvetydiga poståtgärder
 shell-unsupported-plugin-ui-node = Gränssnittsnod i tillägg som inte stöds
+shell-plugin-header-requires-icon-actions = Rubriker i instickspaneler stöder bara ikonåtgärder
 shell-invalid-plugin-ui-revision = Ogiltig revision av tilläggets gränssnitt
 shell-plugin-bar-permission-is-not-granted = Tillägget har inte beviljats fältbehörighet
 shell-unknown-or-duplicate-plugin-element-identity = Okänd eller dubblerad identitet för tilläggselement

@@ -171,11 +171,9 @@ pub fn panel<'a, Message: Clone + 'a>(
                 footer,
                 Context {
                     inline: true,
-                    ..context
+                    ..context.clone()
                 },
             ))
-            // Room between footer actions, so an action (clear) never reads
-            // as the label of the switch beside it.
             .spacing(16.0)
                 .align_y(iced::Alignment::Center)
         ]
@@ -185,8 +183,25 @@ pub fn panel<'a, Message: Clone + 'a>(
             .size_px(crate::panel_style::title_px(f32::from(metrics.text)))
             .weight_rung(enzui_theme::WeightRung::Semibold)
             .into_element();
-        // The same inset as the shell's other popovers.
-        return container(column![title, body, footer].spacing(crate::panel_style::GAP))
+        let header = if view.header.is_empty() {
+            title
+        } else {
+            row![
+                container(title).width(Length::Fill),
+                keyed_row(children(
+                    &view.header,
+                    Context {
+                        inline: true,
+                        ..context
+                    }
+                ))
+                .spacing(8.0)
+                .align_y(iced::Alignment::Center)
+            ]
+            .align_y(iced::Alignment::Center)
+            .into()
+        };
+        return container(column![header, body, footer].spacing(crate::panel_style::GAP))
             .padding(crate::panel_style::INSET)
             .width(Length::Fill)
             .height(Length::Fill)
@@ -575,9 +590,30 @@ fn node<'a, Message: Clone + 'a>(
             .padding(iced::Padding::default().bottom(ENTRY_GAP))
             .into()
         }
-        NodeKind::Toggle { id, label, value } => {
+        NodeKind::Toggle {
+            id,
+            label,
+            value,
+            hide_label,
+        } => {
             let action = std::rc::Rc::clone(&context.action);
             let id = id.clone();
+            let switch = enz_toggle(*value, "", move |value| {
+                action(Interaction {
+                    id: id.clone(),
+                    value: Some(value),
+                })
+            })
+            .id_prefix(widget_id)
+            .aria_label(label.clone())
+            .into_element();
+            if *hide_label {
+                return enzui_widgets::tooltip::enz_tooltip(
+                    switch,
+                    label,
+                    iced::widget::tooltip::Position::Top,
+                );
+            }
             row![
                 enz_text(label)
                     .size_px(font)
@@ -587,13 +623,7 @@ fn node<'a, Message: Clone + 'a>(
                         Length::Fill
                     })
                     .into_element(),
-                enz_toggle(*value, "", move |value| action(Interaction {
-                    id: id.clone(),
-                    value: Some(value)
-                }))
-                .id_prefix(widget_id)
-                .aria_label(label.clone())
-                .into_element()
+                switch
             ]
             .spacing(10)
             .align_y(iced::Alignment::Center)

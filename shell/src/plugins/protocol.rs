@@ -25,6 +25,7 @@ pub struct Panel {
     pub width: u16,
     pub height: u16,
     pub nodes: Vec<Node>,
+    pub header: Vec<Node>,
     pub footer: Option<Vec<Node>>,
     pub entry_list: bool,
 }
@@ -58,6 +59,7 @@ pub enum NodeKind {
         id: String,
         label: String,
         value: bool,
+        hide_label: bool,
     },
     IconAction {
         id: String,
@@ -163,6 +165,7 @@ impl Snapshot {
             .and_then(|e| e.panel.as_ref())
             .is_some_and(|p| {
                 contains(&p.nodes, id, value)
+                    || contains(&p.header, id, value)
                     || p.footer
                         .as_ref()
                         .is_some_and(|nodes| contains(nodes, id, value))
@@ -320,11 +323,25 @@ fn nodes_with_limit(
                     }
                 }
                 Some("toggle") => {
-                    fields(value, &["type", "key", "id", "label", "value"])?;
+                    let mut names = vec!["type", "key", "id", "label", "value"];
+                    if value.get("hide_label").is_some() {
+                        names.push("hide_label");
+                    }
+                    fields(value, &names)?;
+                    let label = text(&value["label"], 120, false)?;
+                    let hide_label = value
+                        .get("hide_label")
+                        .map(boolean)
+                        .transpose()?
+                        .unwrap_or(false);
+                    if hide_label && label.trim().is_empty() {
+                        return Err(tr("shell-invalid-plugin-text").into());
+                    }
                     NodeKind::Toggle {
                         id: action(&value["id"])?,
-                        label: text(&value["label"], 120, false)?,
+                        label,
                         value: boolean(&value["value"])?,
+                        hide_label,
                     }
                 }
                 Some("icon_action") => {
@@ -437,6 +454,9 @@ fn snapshot(
             if v.get("entry_list").is_some() {
                 names.push("entry_list");
             }
+            if v.get("header").is_some() && v.get("footer").is_some() {
+                names.push("header");
+            }
             fields(v, &names)?;
             let entry_list = v
                 .get("entry_list")
@@ -470,7 +490,19 @@ fn snapshot(
                     tr("shell-entry-lists-require-a-footer-and-only-entry-text-nodes").into(),
                 );
             }
+            let header = v
+                .get("header")
+                .map(|v| nodes_with_limit(v, 0, &mut left, &mut keys, 3))
+                .transpose()?
+                .unwrap_or_default();
+            if header
+                .iter()
+                .any(|node| !matches!(node.kind, NodeKind::IconAction { .. }))
+            {
+                return Err(tr("shell-plugin-header-requires-icon-actions").into());
+            }
             Ok(Panel {
+                header,
                 title: text(&v["title"], 80, false)?,
                 width: dimension(&v["width"], 240, 640)?,
                 height: dimension(&v["height"], 120, 800)?,
@@ -667,6 +699,33 @@ mod tests {
     fn ui() -> Value {
         json!({"type":"snapshot","revision":1,"elements":[{"id":"status","icon":"clipboard","label":"Clipboard","tooltip":"History","panel":{"title":"Clipboard","width":400,"height":500,"nodes":[{"type":"action","key":"clear","id":"clear","label":"Clear history","detail":null,"icon":"trash-2","thumbnail":null,"enabled":true}]}}]})
     }
+    #[test]
+    fn compact_header_actions_and_unlabelled_switches_are_bounded_and_authorized() {
+        let manifest = manifest();
+        let grants = BTreeSet::from([Permission::Bar, Permission::Panels]);
+        let mut v = ui();
+        let panel = &mut v["elements"][0]["panel"];
+        panel["nodes"] = json!([]);
+        panel["header"] = json!([{
+            "type": "icon_action", "key": "clear", "id": "clear", "label": "Clear history",
+            "icon": "trash-2", "enabled": true
+        }]);
+        panel["footer"] = json!([{
+            "type": "toggle", "key": "collect", "id": "collect", "label": "Save history",
+            "value": true, "hide_label": true
+        }]);
+        let Output::Snapshot(snapshot) = decode(&v, &manifest, &grants).unwrap() else {
+            panic!("expected panel snapshot");
+        };
+        assert!(snapshot.permits_action("status", "clear", None));
+        assert!(!snapshot.permits_action("status", "clear", Some(false)));
+        assert!(snapshot.permits_action("status", "collect", Some(false)));
+
+        let panel = &mut v["elements"][0]["panel"];
+        panel["footer"][0]["label"] = json!("");
+        assert!(decode(&v, &manifest, &grants).is_err());
+    }
+
     #[test]
     fn protocol_behaviour() {
         // Application surface requires both grants and rejects guest commands.

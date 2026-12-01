@@ -1551,6 +1551,7 @@ shell-duplicate-plugin-ui-key = Clé d’interface de module en double
 shell-invalid-plugin-text-tone = Tonalité de texte de module non valide
 shell-ambiguous-entry-actions = Actions d’entrée ambiguës
 shell-unsupported-plugin-ui-node = Nœud d’interface de module non pris en charge
+shell-plugin-header-requires-icon-actions = Les en-têtes des panneaux d’extensions acceptent uniquement les actions par icône
 shell-invalid-plugin-ui-revision = Révision d’interface de module non valide
 shell-plugin-bar-permission-is-not-granted = L’autorisation de barre du module n’est pas accordée
 shell-unknown-or-duplicate-plugin-element-identity = Identité d’élément de module inconnue ou en double

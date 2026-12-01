@@ -88,13 +88,15 @@ invalid; display correlation IDs do not relax action or capability validation.
 
 ## Compact panels and entry actions
 
-An optional `footer` array on a panel selects compact presentation. It shares the
-ordinary 16-child/160-node/depth-6/key-uniqueness limits with `nodes`; an absent
-footer retains the original titled panel. Compact panels omit the title/close
-header and keep a **host-owned** origin button, labelled with the installed
-manifest name and ID, which opens Plugins Settings. Guest footer nodes cannot
-replace that origin control. Escape and outside clicks dismiss the panel; inert
-interior clicks do not.
+An optional `footer` array selects compact presentation. It shares the ordinary
+16-child/160-node/depth-6/key-uniqueness limits with `nodes`. A compact panel
+may also provide a `header` array of up to three `icon_action` nodes beside
+the title, under the same node and key limits. The footer includes a host-owned
+button that opens Plugins Settings, labelled with the installed manifest name
+and ID. Escape and outside clicks dismiss the panel.
+
+A `toggle` accepts optional boolean `hide_label`. When true, its nonempty
+`label` names the switch for accessibility and appears as a tooltip.
 
 Additional node forms (all fields listed are required):
 

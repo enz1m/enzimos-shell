@@ -1551,6 +1551,7 @@ shell-duplicate-plugin-ui-key = Ismétlődő bővítmény-UI-kulcs
 shell-invalid-plugin-text-tone = Érvénytelen bővítményszöveg-tónus
 shell-ambiguous-entry-actions = Nem egyértelmű bejegyzésműveletek
 shell-unsupported-plugin-ui-node = Nem támogatott bővítmény-UI-csomópont
+shell-plugin-header-requires-icon-actions = A bővítménypanelek fejléce csak ikonos műveleteket fogad el
 shell-invalid-plugin-ui-revision = Érvénytelen bővítmény-UI-változat
 shell-plugin-bar-permission-is-not-granted = A bővítmény sávengedélye nincs megadva
 shell-unknown-or-duplicate-plugin-element-identity = Ismeretlen vagy ismétlődő bővítményelem-azonosító

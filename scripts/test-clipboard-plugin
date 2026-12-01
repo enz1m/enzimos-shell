@@ -105,7 +105,7 @@ class ClipboardTest(unittest.TestCase):
         self.assertEqual(len(panel['nodes']), 128)
         self.assertEqual(panel['nodes'][0]['key'], f'{139:032x}')
         self.assertEqual(panel['nodes'][-1]['key'], f'{12:032x}')
-        self.assertLessEqual(panel['height'], 440)  # eight 40 px tiles and the chrome
+        self.assertLessEqual(panel['height'], 448)  # eight 40 px tiles and the chrome
         self.assertFalse(any(n['key'] == 'pages' for n in panel['nodes']))
         for _ in range(12):
             self.actions(f'{139:032x}')
@@ -150,15 +150,21 @@ class ClipboardTest(unittest.TestCase):
 
     def test_compact_footer_and_content_height(self):
         empty = self.messages[-1]['elements'][0]['panel']
-        self.assertEqual([n['key'] for n in empty['footer']], ['collect', 'clear'])
+        self.assertEqual([n['key'] for n in empty['footer']], ['collect'])
         self.assertEqual(empty['footer'][0]['type'], 'toggle')
+        self.assertTrue(empty['footer'][0]['hide_label'])
+        self.assertEqual(empty['header'], [{
+            'type': 'icon_action', 'key': 'clear', 'id': 'clear', 'label': 'Clear history',
+            'icon': 'trash-2', 'enabled': False,
+        }])
         self.assertEqual(empty['footer'][0]['label'], 'Save history')
         self.entry(1); self.entry(2)
         two = self.messages[-1]['elements'][0]['panel']
         self.entry(3)
         three = self.messages[-1]['elements'][0]['panel']
+        self.assertTrue(two['header'][0]['enabled'])
         self.assertLess(two['height'], three['height'])
-        self.assertLess(three['height'], 240)
+        self.assertEqual(three['height'] - two['height'], 40)
         self.assertTrue(all(n['type'] == 'entry' for n in three['nodes']))
 
     def test_pin_to_top_keeps_retention_and_clear_privacy_limits(self):

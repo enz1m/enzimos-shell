@@ -1551,6 +1551,7 @@ shell-duplicate-plugin-ui-key = Dubbele plugin-UI-sleutel
 shell-invalid-plugin-text-tone = Ongeldige teksttoon van plugin
 shell-ambiguous-entry-actions = Dubbelzinnige itemacties
 shell-unsupported-plugin-ui-node = Niet-ondersteund plugin-UI-knooppunt
+shell-plugin-header-requires-icon-actions = Koppen van plug-inpanelen accepteren alleen pictogramacties
 shell-invalid-plugin-ui-revision = Ongeldige plugin-UI-revisie
 shell-plugin-bar-permission-is-not-granted = Balkmachtiging van plugin is niet verleend
 shell-unknown-or-duplicate-plugin-element-identity = Onbekende of dubbele identiteit van pluginelement

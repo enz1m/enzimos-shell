@@ -1551,6 +1551,7 @@ shell-duplicate-plugin-ui-key = Doppelter Schlüssel in der Plugin-Oberfläche
 shell-invalid-plugin-text-tone = Ungültiger Texttonfall des Plugins
 shell-ambiguous-entry-actions = Mehrdeutige Eintragsaktionen
 shell-unsupported-plugin-ui-node = Nicht unterstützter Knoten der Plugin-Oberfläche
+shell-plugin-header-requires-icon-actions = Kopfzeilen von Plugin-Panels erlauben nur Symbolaktionen
 shell-invalid-plugin-ui-revision = Ungültige Revision der Plugin-Oberfläche
 shell-plugin-bar-permission-is-not-granted = Die Leistenberechtigung des Plugins wurde nicht erteilt
 shell-unknown-or-duplicate-plugin-element-identity = Unbekannte oder doppelte Identität des Plugin-Elements

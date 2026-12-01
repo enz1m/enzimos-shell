@@ -1,0 +1,1111 @@
+//! Settings › AI: every on-device AI service with its model and runtime,
+//! how AI runs on this computer, one section per service, and cloud
+//! providers. The Assistant's own features stay on the Assistant page.
+
+use super::{ControlChange, Message, State, control, send};
+use crate::settings_app::{Message as ParentMessage, SettingsApp, settings_row};
+use enzui_shell::ai_services::{
+    self, Availability, HttpInputs, Service as AiService, ServiceId, gigabytes,
+};
+use enzui_shell::i18n::tr;
+use enzui_shell::local_ai::{self, Change, Failure, Inference, Service};
+use enzui_shell::tr;
+use enzui_widgets::button::{ButtonKind, enz_button};
+use enzui_widgets::combo_box::enz_combo_box;
+use iced::{Element, widget::column};
+
+type Rows<'a> = iced::widget::Column<'a, ParentMessage>;
+
+fn availability_text(availability: &Availability) -> String {
+    match availability {
+        Availability::Ready => tr("ai-status-ready").to_owned(),
+        Availability::Downloading(Some(percent)) => {
+            tr!("ai-status-downloading-percent", "percent" => percent.to_string())
+        }
+        Availability::Downloading(None) => tr("ai-status-downloading").to_owned(),
+        Availability::NotInstalled => tr("ai-status-no-model").to_owned(),
+        Availability::Unsupported => tr("ai-status-unsupported").to_owned(),
+        Availability::NeedsUpdate => tr("ai-status-needs-update").to_owned(),
+        Availability::Off => tr("shell-off").to_owned(),
+    }
+}
+
+/// A runtime's name, or its id for a runtime this version does not know.
+pub(super) fn runtime_title(runtime: &str) -> String {
+    ai_services::runtime_title_key(runtime)
+        .map_or_else(|| runtime.to_owned(), |key| tr(key).to_owned())
+}
+
+impl State {
+    /// The runtime a benchmark started now runs on.
+    pub(super) fn benchmark_runtime(&self) -> String {
+        self.inference().map_or_else(String::new, |inference| {
+            match inference.preferences.backend.as_str() {
+                "auto" => inference
+                    .backend
+                    .clone()
+                    .unwrap_or_else(|| "auto".to_owned()),
+                backend => backend.to_owned(),
+            }
+        })
+    }
+}
+
+impl SettingsApp {
+    // `None` until the Assistant is set up.
+    fn assistant_provider(&self) -> Option<String> {
+        match &self.assistant.config {
+            Some(Ok(Some(config))) => Some(enzui_shell::agent_harness::summary(config).provider),
+            _ => None,
+        }
+    }
+
+    fn assistant_local_model(&self) -> Option<String> {
+        match &self.assistant.config {
+            Some(Ok(Some(config))) => {
+                let summary = enzui_shell::agent_harness::summary(config);
+                (summary.provider == "local" && !summary.model.is_empty()).then_some(summary.model)
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn ai_services(&self) -> Vec<AiService> {
+        let state = &self.local_ai;
+        let assistant_model = self.assistant_local_model();
+        let mut services = ai_services::from_http(&HttpInputs {
+            inference: state.inference(),
+            enabled: state.enabled,
+            offers: &state.offers,
+            downloads: &state.downloads,
+            writing_model: state.writing.model.as_deref(),
+            assistant_model: assistant_model.as_deref(),
+        });
+        if let Some(snapshot) = &state.control {
+            for (legacy, control) in services.iter_mut().zip(&snapshot.services) {
+                if matches!(
+                    control.id,
+                    ServiceId::Chat | ServiceId::Transcription | ServiceId::Writing
+                ) {
+                    if control.availability != Availability::NeedsUpdate {
+                        legacy.runtime.clone_from(&control.runtime);
+                        legacy.runtimes.clone_from(&control.runtimes);
+                    }
+                    if control.id == ServiceId::Writing
+                        && snapshot.app_writing_service
+                        && !snapshot.independent_writing
+                    {
+                        legacy.model.clone_from(&control.model);
+                        legacy.availability = if state.enabled {
+                            control.availability.clone()
+                        } else {
+                            Availability::Off
+                        };
+                        continue;
+                    }
+                    if control.id != ServiceId::Writing || !snapshot.independent_writing {
+                        for model in control.installed() {
+                            if let Some(known) =
+                                legacy.models.iter_mut().find(|known| known.id == model.id)
+                            {
+                                known.title.clone_from(&model.title);
+                            } else {
+                                legacy.models.push(model.clone());
+                            }
+                        }
+                        if state.enabled && legacy.model.is_none() && control.model.is_some() {
+                            legacy.model.clone_from(&control.model);
+                            legacy.availability = control.availability.clone();
+                        }
+                        continue;
+                    }
+                }
+                *legacy = control.clone();
+                if !state.enabled {
+                    legacy.availability = Availability::Off;
+                }
+            }
+        }
+        services
+    }
+
+    fn sub_heading<'a>(&self, text: &'static str) -> Element<'a, ParentMessage> {
+        iced::widget::container(
+            enzui_widgets::text::enz_text(text)
+                .size_px(self.text_px(13.0))
+                .weight_rung(enzui_theme::WeightRung::Semibold)
+                .into_element(),
+        )
+        .padding([10, 10])
+        .into()
+    }
+
+    fn service_row<'a>(&self, service: &AiService) -> Element<'a, ParentMessage> {
+        let id = service.id;
+        let cloud = (id == ServiceId::Chat)
+            .then(|| self.assistant_provider())
+            .flatten()
+            .filter(|provider| provider != "local");
+        let (subtitle, status) = if let Some(provider) = &cloud {
+            (
+                tr!("ai-runs-in-the-cloud", "provider" => self.provider_title(provider).to_owned()),
+                tr("ai-status-cloud").to_owned(),
+            )
+        } else if let Some(model) = &service.model {
+            let title = service
+                .models
+                .iter()
+                .find(|entry| entry.id == *model)
+                .map_or_else(|| self.model_title(model), |entry| entry.title.as_str());
+            let mut parts = vec![title.to_owned()];
+            if !service.runtime.is_empty() {
+                parts.push(runtime_title(&service.runtime));
+            }
+            (parts.join(" · "), availability_text(&service.availability))
+        } else {
+            (
+                tr(id.summary_key()).to_owned(),
+                availability_text(&service.availability),
+            )
+        };
+        self.mark_setting(
+            id.row_route(),
+            settings_row(tr(id.title_key()))
+                .subtitle(subtitle)
+                .icon(id.icon())
+                .action(status, ParentMessage::Section(id.section_route()))
+                .id(format!("ai-service-{}", id.key()).into())
+                .into_element(),
+        )
+    }
+
+    fn choice<'a>(
+        &self,
+        route: &'static str,
+        title: &'static str,
+        subtitle: String,
+        id: &'static str,
+        names: Vec<String>,
+        selected: Option<usize>,
+        enabled: bool,
+        pick: impl Fn(usize) -> Option<Message> + 'a,
+    ) -> Element<'a, ParentMessage> {
+        let control = enz_combo_box("", names, None, |_| ParentMessage::Noop)
+            .aria_label(title)
+            .on_select_index(move |index| pick(index).map_or(ParentMessage::Noop, send))
+            .selected_index(selected)
+            .enabled(enabled)
+            .width(220)
+            .id(id.into())
+            .into_element();
+        let row = settings_row(title)
+            .subtitle(subtitle)
+            .subtitle_wrap(true)
+            .control(control)
+            .into_element();
+        if route.is_empty() {
+            row
+        } else {
+            self.mark_setting(route, row)
+        }
+    }
+
+    fn control_runtime_rows<'a>(&self, mut rows: Rows<'a>, memory: &control::Memory) -> Rows<'a> {
+        let live = !self.local_ai.model_busy() && self.controls_live();
+        rows = rows.push(self.sub_heading(tr("ai-runtime-title")));
+        let ram = gigabytes(memory.ram.into());
+        let detail = match memory.vram {
+            Some(mib) => {
+                tr!("ai-hardware-with-graphics", "memory" => ram, "graphics" => gigabytes(mib.into()))
+            }
+            None => tr!("ai-hardware-shared-graphics", "memory" => ram),
+        };
+        rows = rows.push(
+            settings_row(tr("ai-this-computer"))
+                .subtitle(detail)
+                .icon("memory-stick")
+                .into_element(),
+        );
+        let range = ai_services::MemoryRange {
+            min: memory.minimum,
+            max: memory.safe_max,
+            safe: memory.safe_max,
+            service_max: memory.safe_max,
+        };
+        let choices = range.choices(memory.cap);
+        rows = rows.push(
+            self.choice(
+                "ai/memory-limit",
+                tr("ai-memory-limit"),
+                tr!("ai-memory-limit-detail", "safe" => gigabytes(memory.safe_max.into())),
+                "ai-memory-limit",
+                choices
+                    .iter()
+                    .map(|mib| tr!("ai-gigabytes", "size" => gigabytes((*mib).into())))
+                    .collect(),
+                choices.iter().position(|mib| *mib == memory.cap),
+                live,
+                move |index| {
+                    choices
+                        .get(index)
+                        .map(|mib| Message::Control(ControlChange::Memory("cap_mib", *mib)))
+                },
+            ),
+        );
+        if memory.vram_max > 0 {
+            rows = rows.push(
+                settings_row(tr("ai-vram-limit"))
+                    .subtitle(
+                        tr!("ai-vram-limit-detail", "safe" => gigabytes(memory.vram_max.into())),
+                    )
+                    .icon("gpu")
+                    .into_element(),
+            );
+        }
+        let idle = super::presets(memory.idle, &ai_services::IDLE_CHOICES);
+        let idle = idle
+            .into_iter()
+            .filter(|seconds| (memory.idle_min..=memory.idle_max).contains(seconds))
+            .collect::<Vec<_>>();
+        rows.push(
+            self.choice(
+                "ai/idle-unload",
+                tr("ai-idle-unload"),
+                tr("ai-idle-unload-detail").into(),
+                "ai-idle-unload",
+                idle.iter()
+                    .map(|seconds| super::seconds(*seconds))
+                    .collect(),
+                idle.iter().position(|seconds| *seconds == memory.idle),
+                live,
+                move |index| {
+                    idle.get(index).map(|seconds| {
+                        Message::Control(ControlChange::Memory("idle_unload_seconds", *seconds))
+                    })
+                },
+            ),
+        )
+    }
+
+    fn runtime_rows<'a>(&self, mut rows: Rows<'a>, inference: &Inference) -> Rows<'a> {
+        let state = &self.local_ai;
+        let p = &inference.preferences;
+        let live = inference.persistent && !state.model_busy() && self.controls_live();
+        let hardware = &state.hardware;
+        rows = rows.push(self.sub_heading(tr("ai-runtime-title")));
+        let memory = hardware
+            .memory_mib
+            .map_or_else(|| "?".to_owned(), gigabytes);
+        let detail = match hardware.gpu_memory_mib() {
+            Some(graphics) => {
+                tr!("ai-hardware-with-graphics", "memory" => memory, "graphics" => gigabytes(graphics))
+            }
+            None => tr!("ai-hardware-shared-graphics", "memory" => memory),
+        };
+        rows = rows.push(
+            settings_row(tr("ai-this-computer"))
+                .subtitle(detail)
+                .subtitle_wrap(true)
+                .icon("memory-stick")
+                .into_element(),
+        );
+        let range = ai_services::memory_range(
+            hardware,
+            p.memory_mib,
+            ai_services::HTTP_MIN_MEMORY_MIB,
+            ai_services::HTTP_MAX_MEMORY_MIB,
+        );
+        let memory = range.choices(p.memory_mib);
+        let mut subtitle = tr!("ai-memory-limit-detail", "safe" => gigabytes(range.safe.into()));
+        if range.service_max < range.safe {
+            subtitle.push(' ');
+            subtitle.push_str(
+                &tr!("ai-memory-limit-service-max", "max" => gigabytes(range.service_max.into())),
+            );
+        }
+        rows = rows.push(
+            self.choice(
+                "ai/memory-limit",
+                tr("ai-memory-limit"),
+                subtitle,
+                "ai-memory-limit",
+                memory
+                    .iter()
+                    .map(|mib| tr!("ai-gigabytes", "size" => gigabytes((*mib).into())))
+                    .collect(),
+                memory.iter().position(|mib| *mib == p.memory_mib),
+                live,
+                move |index| {
+                    memory
+                        .get(index)
+                        .map(|mib| Message::Set(Change::MemoryMib(*mib)))
+                },
+            ),
+        );
+        let idle = super::presets(p.idle_seconds, &ai_services::IDLE_CHOICES);
+        rows = rows.push(self.choice(
+            "ai/idle-unload",
+            tr("ai-idle-unload"),
+            tr("ai-idle-unload-detail").to_owned(),
+            "ai-idle-unload",
+            idle.iter().map(|s| super::seconds(*s)).collect(),
+            idle.iter().position(|s| *s == p.idle_seconds),
+            live,
+            move |index| {
+                idle.get(index)
+                    .map(|s| Message::Set(Change::IdleSeconds(*s)))
+            },
+        ));
+        let gpu_installed = inference
+            .installed_runtimes
+            .iter()
+            .any(|runtime| ai_services::runtime_uses_gpu(runtime));
+        let gpu_on = p.backend != "cpu";
+        rows = rows.push(
+            self.mark_setting(
+                "ai/gpu",
+                settings_row(tr("ai-use-gpu"))
+                    .subtitle(tr(if gpu_installed {
+                        "ai-use-gpu-detail"
+                    } else {
+                        "ai-gpu-unavailable"
+                    }))
+                    .subtitle_wrap(true)
+                    .icon("gpu")
+                    .switch(gpu_on && gpu_installed, |on| {
+                        send(Message::Set(Change::Backend(
+                            if on { "auto" } else { "cpu" }.to_owned(),
+                        )))
+                    })
+                    .enabled(live && gpu_installed)
+                    .into_element(),
+            ),
+        );
+        self.thread_row(rows, inference)
+    }
+
+    fn thread_row<'a>(&self, mut rows: Rows<'a>, inference: &Inference) -> Rows<'a> {
+        let p = &inference.preferences;
+        let live = inference.persistent && !self.local_ai.model_busy() && self.controls_live();
+        let threads: [Option<u8>; 3] = [None, Some(1), Some(2)];
+        rows = rows.push(self.choice(
+            "ai/threads",
+            tr("shell-processor-threads"),
+            tr("shell-how-much-of-the-processor-a-request-may-use").to_owned(),
+            "ai-threads",
+            vec![
+                tr("shell-automatic").to_owned(),
+                enzui_shell::i18n::count("processor-thread-count", 1),
+                enzui_shell::i18n::count("processor-thread-count", 2),
+            ],
+            threads.iter().position(|t| *t == p.cpu_threads),
+            live,
+            move |index| {
+                threads
+                    .get(index)
+                    .map(|t| Message::Set(Change::CpuThreads(*t)))
+            },
+        ));
+        if !inference.persistent {
+            rows = rows.push(self.caption_row_text(Failure::ReadOnly.message(Service::Inference)));
+        }
+        rows
+    }
+
+    fn services_card<'a>(&'a self, services: &[AiService]) -> Element<'a, ParentMessage> {
+        let state = &self.local_ai;
+        let mut rows = column![].spacing(2);
+        if self.model_import_offered() {
+            rows = rows.push(
+                self.mark_setting(
+                    "ai/local-ai-enable",
+                    settings_row(tr("shell-model-enable-local"))
+                        .icon("cpu")
+                        .subtitle(tr("ai-enable-local-detail"))
+                        .subtitle_wrap(true)
+                        .switch(state.enabled, |enabled| send(Message::SetEnabled(enabled)))
+                        .enabled(!state.model_busy() && self.controls_live())
+                        .into_element(),
+                ),
+            );
+        }
+        match &state.inference {
+            None => {
+                rows = rows.push(
+                    settings_row(tr("shell-checking"))
+                        .enabled(false)
+                        .into_element(),
+                );
+            }
+            Some(Err(failure)) if state.enabled && state.control.is_none() => {
+                let (title, subtitle) = match failure {
+                    Failure::Unavailable => (
+                        tr("shell-not-running"),
+                        tr("shell-the-on-device-ai-service-runs-for-this-login-once-enzimos-provides-a-model").to_owned(),
+                    ),
+                    other => (tr("shell-not-available"), other.message(Service::Inference)),
+                };
+                rows = rows.push(
+                    settings_row(title)
+                        .subtitle(subtitle)
+                        .subtitle_wrap(true)
+                        .icon("triangle-alert")
+                        .into_element(),
+                );
+            }
+            _ => {}
+        }
+        rows = rows.push(self.mark_setting("ai/services", column![].spacing(0)));
+        for service in services {
+            rows = rows.push(self.service_row(service));
+        }
+        if self.model_import_offered() {
+            rows = rows.push(self.add_model_row());
+        }
+        if state.enabled {
+            if let Some(inference) = state.inference() {
+                rows = self.loaded_row(rows, inference);
+            }
+            if let Some(snapshot) = &state.control {
+                rows = self.control_runtime_rows(rows, &snapshot.memory);
+                if let Some(inference) = state.inference() {
+                    rows = self.thread_row(rows, inference);
+                }
+            } else if let Some(inference) = state.inference() {
+                rows = self.runtime_rows(rows, inference);
+            }
+        }
+        if let Some(notice) = self.local_ai_notice(Service::Inference) {
+            rows = rows.push(notice);
+        }
+        self.section_card_for("ai/services", rows)
+            .title(tr("ai-services-title"))
+            .description(tr("ai-services-description"))
+            .into_element()
+    }
+
+    fn loaded_row<'a>(&self, rows: Rows<'a>, inference: &Inference) -> Rows<'a> {
+        let (title, mut details) = match &inference.loaded_model {
+            Some(model) => (
+                tr!("shell-model-loaded", "arg0" => self.model_title(model).to_owned()),
+                Vec::new(),
+            ),
+            None => (
+                tr("shell-model-standby").to_owned(),
+                vec![tr("shell-no-model-loaded-one-loads-when-something-asks").to_owned()],
+            ),
+        };
+        if let Some(backend) = &inference.backend {
+            details.push(tr!("shell-on-2", "arg0" => runtime_title(backend)));
+        }
+        if inference.jobs > 0 {
+            details.push(enzui_shell::i18n::count(
+                "amount-requests-running",
+                inference.jobs,
+            ));
+        }
+        if let Some(peak) = inference.peak_rss_mib {
+            details.push(tr!("shell-used-up-to-mb", "arg0" => peak.to_string()));
+        }
+        let mut rows = rows.push(
+            settings_row(title)
+                .subtitle(details.join(" · "))
+                .subtitle_wrap(true)
+                .icon("activity")
+                .into_element(),
+        );
+        if let Some(failure) = &inference.failure {
+            rows = rows.push(
+                settings_row(tr("shell-the-last-request-failed"))
+                    .subtitle(failure.clone())
+                    .subtitle_wrap(true)
+                    .icon("triangle-alert")
+                    .into_element(),
+            );
+        }
+        rows
+    }
+
+    fn add_model_row<'a>(&self) -> Element<'a, ParentMessage> {
+        let state = &self.local_ai;
+        let enabled = !state.model_busy() && self.controls_live();
+        let buttons = iced::widget::row![
+            enz_button(
+                tr("ai-add-model-file-button"),
+                ParentMessage::FileChooser(super::super::settings_file_chooser::Message::OpenModel),
+            )
+            .id("local-ai-model-import".into())
+            .kind(ButtonKind::Secondary)
+            .enabled(enabled)
+            .into_element(),
+            enz_button(
+                tr("ai-add-model-folder-button"),
+                ParentMessage::FileChooser(
+                    super::super::settings_file_chooser::Message::OpenModelFolder,
+                ),
+            )
+            .id("local-ai-speech-import".into())
+            .kind(ButtonKind::Secondary)
+            .enabled(enabled)
+            .into_element(),
+        ]
+        .spacing(6);
+        let target: Element<'_, ParentMessage> = settings_row(tr("ai-add-model-file"))
+            .subtitle(tr("ai-add-model-file-detail"))
+            .subtitle_wrap(true)
+            .icon("package")
+            .control(buttons)
+            .into_element();
+        self.mark_setting(
+            "ai/add-model",
+            enzui_widgets::file_drop::enz_file_drop_target_with_receipt(target, |drop| {
+                send(Message::Dropped(drop))
+            })
+            .enabled(enabled && state.native_drop.is_none())
+            .copy_only(true)
+            .key("local-ai-model-import"),
+        )
+    }
+
+    fn service_runtime_row<'a>(&self, service: &AiService) -> Option<Element<'a, ParentMessage>> {
+        let id = service.id;
+        let use_control = self.local_ai.control.as_ref().is_some_and(|snapshot| {
+            id != ServiceId::Transcription
+                && (id != ServiceId::Writing || snapshot.independent_writing)
+        });
+        if service.runtimes.is_empty() {
+            return None;
+        }
+        let mut subtitle = String::new();
+        if service.runtimes.len() == 1 {
+            subtitle.push_str(
+                &tr!("ai-runtime-only", "runtime" => runtime_title(&service.runtimes[0])),
+            );
+        } else if service.id == ServiceId::Writing {
+            // Its models and benchmarks are under Chat and Assistant.
+            subtitle.push_str(tr(
+                "shell-automatic-picks-the-qualified-one-for-this-computer",
+            ));
+            if !subtitle.ends_with('.') {
+                subtitle.push('.');
+            }
+        } else {
+            subtitle.push_str(tr("ai-runtime-detail"));
+        }
+        for other in &service.runtime_shared_with {
+            subtitle.push(' ');
+            subtitle
+                .push_str(&tr!("ai-runtime-shared", "service" => tr(other.title_key()).to_owned()));
+        }
+        let runtimes = service.runtimes.clone();
+        let live = (use_control
+            || self
+                .local_ai
+                .inference()
+                .is_some_and(|inference| inference.persistent))
+            && !self.local_ai.model_busy()
+            && self.controls_live()
+            && runtimes.len() > 1;
+        Some(self.choice(
+            "",
+            tr("ai-runtime"),
+            subtitle,
+            match service.id {
+                ServiceId::Writing => "ai-runtime-writing-tools",
+                ServiceId::Transcription => "ai-runtime-transcription",
+                ServiceId::Chat => "ai-runtime-chat",
+                _ => service.id.key(),
+            },
+            runtimes.iter().map(|r| runtime_title(r)).collect(),
+            runtimes.iter().position(|r| *r == service.runtime),
+            live,
+            move |index| {
+                runtimes.get(index).map(|runtime| {
+                    if use_control {
+                        Message::Control(ControlChange::Runtime(id, runtime.clone()))
+                    } else {
+                        Message::Set(Change::Backend(runtime.clone()))
+                    }
+                })
+            },
+        ))
+    }
+
+    fn service_unavailable_row<'a>(
+        &self,
+        service: &AiService,
+    ) -> Option<Element<'a, ParentMessage>> {
+        let (title, detail, icon) = match service.availability {
+            Availability::NeedsUpdate => (
+                "ai-needs-update-title",
+                "ai-needs-update-detail",
+                "download",
+            ),
+            Availability::Off => ("ai-local-off-title", "ai-local-off-detail", "power"),
+            Availability::Unsupported => (
+                "ai-status-unsupported",
+                "ai-unsupported-detail",
+                "triangle-alert",
+            ),
+            _ => return None,
+        };
+        Some(
+            settings_row(tr(title))
+                .subtitle(tr(detail))
+                .subtitle_wrap(true)
+                .icon(icon)
+                .into_element(),
+        )
+    }
+
+    fn local_only_row<'a>(&self) -> Element<'a, ParentMessage> {
+        settings_row(tr("ai-where-it-runs"))
+            .subtitle(tr("ai-local-only"))
+            .subtitle_wrap(true)
+            .icon("shield-check")
+            .into_element()
+    }
+
+    fn chat_section<'a>(&'a self, service: &AiService) -> Element<'a, ParentMessage> {
+        let state = &self.local_ai;
+        let mut rows = self.assistant_provider_rows();
+        match self.assistant_provider() {
+            Some(provider) if provider != "local" => rows = rows.push(self.cloud_notice_row()),
+            Some(_) => {}
+            // Without the Assistant, chat runs only here.
+            None => rows = rows.push(self.local_only_row()),
+        }
+        if let Some(row) = self.service_unavailable_row(service) {
+            rows = rows.push(row);
+        }
+        if let Some(inference) = state.inference()
+            && state.enabled
+        {
+            let p = &inference.preferences;
+            let live = inference.persistent && !state.model_busy() && self.controls_live();
+            if !inference.models.is_empty() {
+                let models = inference.models.clone();
+                let has_control = state.control.is_some();
+                rows = rows.push(
+                    self.choice(
+                        "ai/default-text-model",
+                        tr("shell-model-default-text"),
+                        tr("shell-used-when-an-app-or-the-assistant-does-not-ask-for-one")
+                            .to_owned(),
+                        "local-ai-model",
+                        models
+                            .iter()
+                            .map(|m| self.model_title(m).to_owned())
+                            .collect(),
+                        models.iter().position(|m| *m == p.default_model),
+                        live,
+                        move |index| {
+                            models.get(index).cloned().map(|model| {
+                                if has_control {
+                                    Message::Control(ControlChange::Select(ServiceId::Chat, model))
+                                } else {
+                                    Message::Set(Change::DefaultModel(model))
+                                }
+                            })
+                        },
+                    ),
+                );
+            }
+            let context = std::iter::once(None)
+                .chain(
+                    super::presets(p.context.unwrap_or(8192), &[4096, 6144, 8192])
+                        .into_iter()
+                        .map(Some),
+                )
+                .collect::<Vec<_>>();
+            rows = rows.push(self.choice(
+                "ai/context",
+                tr("shell-context-length"),
+                tr("shell-how-much-text-a-request-can-carry-longer-uses-more-memory").to_owned(),
+                "local-ai-context",
+                context
+                    .iter()
+                    .map(|c| match (c, inference.default_context) {
+                        (Some(tokens), _) => tr!("shell-tokens", "arg0" => tokens.to_string()),
+                        (None, Some(tokens)) if p.context.is_none() => {
+                            tr!("shell-assistant-automatic-context", "tokens" => tokens.to_string())
+                        }
+                        (None, _) => tr("shell-automatic").to_owned(),
+                    })
+                    .collect(),
+                context.iter().position(|c| *c == p.context),
+                live,
+                move |index| context.get(index).copied().map(|c| Message::Set(Change::Context(c))),
+            ));
+            if let Some(row) = self.service_runtime_row(service) {
+                rows = rows.push(row);
+            }
+            rows = rows.push(self.sub_heading(tr("ai-models-title")));
+            rows = self.benchmark_rows(rows, &inference.models, false);
+        }
+        if state.enabled {
+            rows = self.available_model_rows(rows, false);
+            rows = self.catalog_retry_row(rows);
+        }
+        self.section_card_for("ai/chat", rows)
+            .title(tr("ai-service-chat"))
+            .description(tr("ai-service-chat-summary"))
+            .into_element()
+    }
+
+    fn catalog_retry_row<'a>(&self, rows: Rows<'a>) -> Rows<'a> {
+        let state = &self.local_ai;
+        if state.offers.iter().any(|offer| !offer.added) {
+            return rows;
+        }
+        rows.push(
+            settings_row(tr("shell-model-catalog"))
+                .subtitle(tr("shell-model-catalog-network"))
+                .subtitle_wrap(true)
+                .control(
+                    enz_button(tr("shell-retry"), send(Message::RefreshCatalog))
+                        .id("local-ai-catalog-retry".into())
+                        .kind(ButtonKind::Secondary)
+                        .enabled(self.controls_live() && !state.model_busy())
+                        .into_element(),
+                )
+                .into_element(),
+        )
+    }
+
+    fn writing_section<'a>(&'a self, service: &AiService) -> Element<'a, ParentMessage> {
+        let state = &self.local_ai;
+        let mut rows = column![
+            self.mark_setting(
+                "ai/writing-tools",
+                settings_row(tr("writing-enabled"))
+                    .switch(state.writing.enabled, |enabled| send(
+                        Message::WritingEnabled(enabled)
+                    ))
+                    .enabled(self.controls_live())
+                    .into_element()
+            ),
+            self.mark_setting(
+                "ai/writing-shortcut",
+                settings_row(tr("writing-shortcut"))
+                    .control(
+                        enz_button(
+                            tr("writing-shortcut-edit"),
+                            ParentMessage::Section("keyboard/shortcut-writing-tools")
+                        )
+                        .kind(ButtonKind::Secondary)
+                        .enabled(self.controls_live())
+                        .id("writing-shortcut-edit".into())
+                        .into_element()
+                    )
+                    .into_element(),
+            ),
+        ]
+        .spacing(2);
+        let independent = state
+            .control
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.independent_writing);
+        if !independent {
+            rows = rows.push(self.writing_model_row());
+        }
+        if let Some(row) = self.service_unavailable_row(service) {
+            rows = rows.push(row);
+        } else {
+            rows = rows.push(self.local_only_row());
+            if state.enabled {
+                if independent {
+                    rows = self.control_model_rows(rows, service);
+                } else if let Some(row) = self.service_runtime_row(service) {
+                    rows = rows.push(row);
+                }
+            }
+        }
+        if let Some(error) = &state.writing_error {
+            rows = rows.push(self.caption_row_text(error.clone()));
+        }
+        self.section_card_for("ai/writing-tools", rows)
+            .title(tr("writing-tools"))
+            .description(tr("writing-settings-description"))
+            .into_element()
+    }
+
+    fn voice_section<'a>(&'a self, service: &AiService) -> Element<'a, ParentMessage> {
+        let state = &self.local_ai;
+        let live = state.enabled && !state.model_busy() && self.controls_live();
+        let mut rows = column![
+            self.mark_setting(
+                "ai/voice-typing",
+                settings_row(tr("shell-ai-dictation-shortcut"))
+                    .subtitle(tr("shell-model-voice-description"))
+                    .subtitle_wrap(true)
+                    .control(
+                        enz_button(
+                            tr("shell-shortcuts"),
+                            ParentMessage::Section("keyboard/shortcut-reference"),
+                        )
+                        .id("dictation-shortcuts".into())
+                        .kind(ButtonKind::Secondary)
+                        .enabled(self.controls_live())
+                        .into_element(),
+                    )
+                    .into_element(),
+            )
+        ]
+        .spacing(2);
+        if let Some(row) = self.service_unavailable_row(service) {
+            rows = rows.push(row);
+        } else {
+            rows = rows.push(self.local_only_row());
+        }
+        let streaming_installed = local_ai::streaming_speech_installed();
+        if streaming_installed {
+            let ready = state
+                .offers
+                .iter()
+                .filter(|offer| offer.streaming && offer.added)
+                .count()
+                == 2
+                || (state.offers.iter().all(|offer| !offer.streaming)
+                    && local_ai::streaming_speech_ready());
+            rows = rows.push(
+                self.mark_setting(
+                    "ai/streaming-speech",
+                    settings_row(tr("shell-dictation-streaming-english"))
+                        .subtitle(tr(if ready {
+                            "shell-dictation-streaming-description"
+                        } else {
+                            "shell-dictation-streaming-download-description"
+                        }))
+                        .subtitle_wrap(true)
+                        .icon("mic")
+                        .switch(state.streaming_enabled && ready, |enabled| {
+                            send(Message::StreamingSpeech(enabled))
+                        })
+                        .enabled(live)
+                        .into_element(),
+                ),
+            );
+        }
+        if let Some(inference) = state.inference()
+            && state.enabled
+        {
+            let voice = inference.voice_model();
+            let title = if streaming_installed {
+                tr("shell-dictation-fallback-model")
+            } else {
+                tr("shell-model-default-speech")
+            };
+            let subtitle = match voice {
+                Some(_) => tr("ai-speech-model-detail").to_owned(),
+                None if streaming_installed => {
+                    tr("shell-dictation-fallback-unavailable").to_owned()
+                }
+                None => tr("shell-voice-typing-needs-a-speech-model").to_owned(),
+            };
+            let mut row = settings_row(title)
+                .subtitle(subtitle)
+                .subtitle_wrap(true)
+                .icon("mic");
+            if !inference.speech_models.is_empty() {
+                let models = inference.speech_models.clone();
+                let selected = models.iter().position(|m| Some(m.as_str()) == voice);
+                row = row.control(
+                    enz_combo_box(
+                        "",
+                        models
+                            .iter()
+                            .map(|m| self.model_title(m).to_owned())
+                            .collect::<Vec<_>>(),
+                        None,
+                        |_| ParentMessage::Noop,
+                    )
+                    .id("local-ai-speech-model".into())
+                    .aria_label(tr("shell-speech-model"))
+                    .on_select_index(move |index| {
+                        models.get(index).map_or(ParentMessage::Noop, |id| {
+                            send(Message::SpeechDefault(id.clone()))
+                        })
+                    })
+                    .selected_index(selected)
+                    .enabled(live)
+                    .width(220)
+                    .into_element(),
+                );
+            }
+            rows = rows.push(self.mark_setting("ai/speech-model", row.into_element()));
+            if let Some(row) = self.service_runtime_row(service) {
+                rows = rows.push(row);
+            }
+            rows = rows.push(self.sub_heading(tr("ai-models-title")));
+            rows = self.benchmark_rows(rows, &inference.speech_models, true);
+        }
+        if state.enabled {
+            rows = self.available_model_rows(rows, true);
+        }
+        self.section_card_for("ai/voice-typing", rows)
+            .title(tr("ai-service-transcription"))
+            .description(tr("ai-service-transcription-summary"))
+            .into_element()
+    }
+
+    fn control_model_rows<'a>(&self, mut rows: Rows<'a>, service: &AiService) -> Rows<'a> {
+        let live = self.controls_live() && !self.local_ai.model_busy();
+        if let Some(row) = self.service_runtime_row(service) {
+            rows = rows.push(row);
+        }
+        let installed = service
+            .installed()
+            .map(|model| (model.id.clone(), model.title.clone()))
+            .collect::<Vec<_>>();
+        let id = service.id;
+        if !installed.is_empty() {
+            rows = rows.push(
+                self.choice(
+                    "",
+                    tr("ai-current-model"),
+                    String::new(),
+                    service.id.section_route(),
+                    installed.iter().map(|(_, title)| title.clone()).collect(),
+                    installed
+                        .iter()
+                        .position(|(id, _)| Some(id) == service.model.as_ref()),
+                    live,
+                    move |index| {
+                        installed.get(index).map(|(model, _)| {
+                            Message::Control(ControlChange::Select(id, model.clone()))
+                        })
+                    },
+                ),
+            );
+        }
+        for model in &service.models {
+            let mut row = settings_row(model.title.clone()).icon(service.id.icon());
+            let mut details = model
+                .description
+                .iter()
+                .chain(model.size.iter())
+                .cloned()
+                .collect::<Vec<_>>();
+            if model.installed {
+                let (detail, benchmark) = self.benchmark_control(
+                    service.id,
+                    &model.id,
+                    service.runtime.clone(),
+                    &service.runtimes,
+                );
+                details.push(detail);
+                let mut buttons = iced::widget::row![benchmark].spacing(6);
+                if model.removable {
+                    buttons = buttons.push(
+                        enz_button(
+                            tr("shell-remove"),
+                            send(Message::Control(ControlChange::Remove(model.id.clone()))),
+                        )
+                        .kind(ButtonKind::Secondary)
+                        .enabled(live)
+                        .into_element(),
+                    );
+                }
+                row = row.control(buttons);
+            } else if let Some((downloading, percent)) = &self.local_ai.control_download
+                && model.id == *downloading
+            {
+                details.push(availability_text(&Availability::Downloading(*percent)));
+            } else if !model.needs_runtime {
+                row = row.control(
+                    enz_button(
+                        tr("shell-download"),
+                        send(Message::Control(ControlChange::Install(model.id.clone()))),
+                    )
+                    .kind(ButtonKind::Secondary)
+                    .enabled(live)
+                    .into_element(),
+                );
+            }
+            rows = rows.push(
+                row.subtitle(details.join("\n"))
+                    .subtitle_wrap(true)
+                    .into_element(),
+            );
+        }
+        rows
+    }
+
+    fn other_service_section<'a>(&self, service: &AiService) -> Element<'a, ParentMessage> {
+        let mut rows = column![].spacing(2);
+        if let Some(row) = self.service_unavailable_row(service) {
+            rows = rows.push(row);
+        }
+        if service.availability != Availability::NeedsUpdate {
+            rows = rows.push(self.local_only_row());
+        }
+        if self.local_ai.enabled {
+            rows = self.control_model_rows(rows, service);
+        }
+        self.section_card_for(service.id.section_route(), rows)
+            .title(tr(service.id.title_key()))
+            .description(tr(service.id.summary_key()))
+            .into_element()
+    }
+
+    pub(super) fn cloud_notice_row<'a>(&self) -> Element<'a, ParentMessage> {
+        settings_row(tr("ai-cloud-notice-title"))
+            .subtitle(tr("ai-cloud-notice"))
+            .subtitle_wrap(true)
+            .icon("cloud-upload")
+            .into_element()
+    }
+
+    fn cloud_card<'a>(&'a self) -> Element<'a, ParentMessage> {
+        let state = &self.local_ai;
+        let mut rows = column![self.cloud_notice_row()].spacing(2);
+        match &state.gateway {
+            None => {
+                rows = rows.push(
+                    settings_row(tr("shell-checking"))
+                        .enabled(false)
+                        .into_element(),
+                );
+            }
+            Some(Err(failure)) => {
+                let subtitle = match failure {
+                    Failure::Unavailable => {
+                        tr("shell-the-ai-provider-service-is-not-running-for-this-login").to_owned()
+                    }
+                    other => other.message(Service::Gateway),
+                };
+                rows = rows.push(
+                    settings_row(tr("shell-not-running"))
+                        .subtitle(subtitle)
+                        .subtitle_wrap(true)
+                        .icon("cloud")
+                        .into_element(),
+                );
+            }
+            Some(Ok(gateway)) => rows = rows.push(self.gateway_rows(gateway)),
+        }
+        if let Some(notice) = self.local_ai_notice(Service::Gateway) {
+            rows = rows.push(notice);
+        }
+        self.section_card_for("ai/cloud", rows)
+            .title(tr("ai-cloud-title"))
+            .description(tr("ai-cloud-description"))
+            .into_element()
+    }
+
+    /// Settings › AI.
+    pub(crate) fn ai_page<'a>(&'a self, body: Rows<'a>) -> Rows<'a> {
+        let services = self.ai_services();
+        let mut body = body.push(self.services_card(&services));
+        for service in &services {
+            body = body.push(match service.id {
+                ServiceId::Chat => self.chat_section(service),
+                ServiceId::Writing => self.writing_section(service),
+                ServiceId::Transcription => self.voice_section(service),
+                _ => self.other_service_section(service),
+            });
+        }
+        body.push(self.cloud_card())
+    }
+}

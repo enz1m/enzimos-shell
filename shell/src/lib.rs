@@ -10,6 +10,7 @@ extern crate self as enzui_shell;
 pub mod activity;
 pub mod agent_center;
 pub mod agent_harness;
+pub mod ai_services;
 pub mod agent_mock;
 pub mod app_permissions;
 pub mod app_scope;

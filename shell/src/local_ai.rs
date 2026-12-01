@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub mod download;
+pub mod keyring;
 
 const MAX_REPLY: u64 = 256 * 1024;
 
@@ -129,6 +130,13 @@ fn request_bytes(method: &str, path: &str, body: Option<&Value>) -> Vec<u8> {
 #[derive(Debug, Clone)]
 /// Speed and sampled memory for a fixed local model workload.
 pub enum Benchmark {
+    Control {
+        runtime: String,
+        first_ms: f64,
+        throughput: f64,
+        unit: String,
+        memory_mib: f64,
+    },
     Text {
         first_ms: f64,
         tokens_per_second: f64,
@@ -868,13 +876,19 @@ pub enum ProviderEdit {
     Remove(String),
 }
 
-/// Applies one edit to a provider configuration; returns the credential
-/// file to write (path, key) or remove (path, None).
-pub fn edit_providers(
-    config: &mut Value,
-    edit: &ProviderEdit,
-    credentials: &std::path::Path,
-) -> Result<Option<(PathBuf, Option<String>)>, String> {
+/// What a provider edit does to the keys kept for providers.
+#[derive(Debug, PartialEq, Eq)]
+pub enum KeyChange {
+    /// Save this key in the keyring for the named provider.
+    Store(String, String),
+    /// Remove the provider's key from the keyring, and a key file an earlier
+    /// version wrote for it.
+    Forget(String, Option<PathBuf>),
+}
+
+/// Applies one edit to a provider configuration; returns what to change
+/// in the keyring.
+pub fn edit_providers(config: &mut Value, edit: &ProviderEdit) -> Result<Option<KeyChange>, String> {
     if !config["providers"].is_object() {
         config["providers"] = json!({});
     }
@@ -896,14 +910,19 @@ pub fn edit_providers(
             if key.is_some_and(|k| k.len() > 4096 || !k.bytes().all(|c| (33..=126).contains(&c))) {
                 return Err(tr("shell-the-key-is-not-valid").into());
             }
-            let file = credentials.join(format!("{}.key", online.name));
+            let replaced = config["providers"][&online.name]["credential_file"]
+                .as_str()
+                .map(PathBuf::from);
             let mut provider = json!({"kind": "openai-compatible", "enabled": true,
                 "base_url": online.base_url.trim_end_matches('/'), "capabilities": ["chat"]});
             if key.is_some() {
-                provider["credential_file"] = json!(file.to_string_lossy());
+                provider["credential_keyring"] = json!(true);
             }
             config["providers"][&online.name] = provider;
-            Ok(key.map(|key| (file, Some(key.to_owned()))))
+            Ok(Some(match key {
+                Some(key) => KeyChange::Store(online.name.clone(), key.to_owned()),
+                None => KeyChange::Forget(online.name.clone(), replaced),
+            }))
         }
         ProviderEdit::AddChatGpt => {
             config["providers"]["chatgpt"] = json!({"kind": "chatgpt-login", "enabled": true});
@@ -922,9 +941,10 @@ pub fn edit_providers(
             if config["default_provider"] == json!(name) {
                 config["default_provider"] = json!("local");
             }
-            Ok(removed["credential_file"]
-                .as_str()
-                .map(|file| (PathBuf::from(file), None)))
+            Ok(Some(KeyChange::Forget(
+                name.clone(),
+                removed["credential_file"].as_str().map(PathBuf::from),
+            )))
         }
     }
 }
@@ -971,12 +991,29 @@ pub fn change_providers(edit: &ProviderEdit) -> Result<(), String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => starter_providers(),
         Err(_) => return Err(tr("shell-the-configuration-cannot-be-written").into()),
     };
-    let credentials = path.with_file_name("credentials");
-    let credential = edit_providers(&mut config, edit, &credentials)?;
-    match &credential {
-        Some((file, Some(key))) => write_private(file, key.as_bytes())?,
-        Some((file, None)) => {
-            let _ = std::fs::remove_file(file);
+    let keys = edit_providers(&mut config, edit)?;
+    // The key is saved before the configuration names it, so the gateway
+    // never sees a provider whose key is missing.
+    let block_on = |work: std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + '_>>| {
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => runtime.block_on(work),
+            Err(_) => tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|_| tr("ai-keyring-unavailable").to_owned())?
+                .block_on(work),
+        }
+    };
+    match &keys {
+        Some(KeyChange::Store(name, key)) => block_on(Box::pin(keyring::store(name, key)))?,
+        Some(KeyChange::Forget(name, file)) => {
+            block_on(Box::pin(keyring::forget(name)))?;
+            // Only a key file inside the credentials folder Settings wrote.
+            if let Some(file) = file.as_ref().filter(|file| {
+                file.parent() == Some(path.with_file_name("credentials").as_path())
+            }) {
+                let _ = std::fs::remove_file(file);
+            }
         }
         None => {}
     }
@@ -1071,5 +1108,58 @@ pub fn chatgpt_sign_out() -> Result<(), Failure> {
                 .take(200)
                 .collect(),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn online(name: &str, key: Option<&str>) -> ProviderEdit {
+        ProviderEdit::AddOnline(Online {
+            name: name.to_owned(),
+            base_url: "https://openrouter.ai/api/v1/".to_owned(),
+            key: key.map(str::to_owned),
+        })
+    }
+
+    #[test]
+    fn provider_keys_go_to_the_keyring_never_the_configuration() {
+        let mut config = starter_providers();
+        let change = edit_providers(&mut config, &online("openrouter", Some(" sk-or-1 "))).unwrap();
+        assert_eq!(
+            change,
+            Some(KeyChange::Store("openrouter".into(), "sk-or-1".into()))
+        );
+        let provider = &config["providers"]["openrouter"];
+        assert_eq!(provider["credential_keyring"], json!(true));
+        assert_eq!(provider["base_url"], json!("https://openrouter.ai/api/v1"));
+        assert!(provider.get("credential_file").is_none());
+        assert!(!config.to_string().contains("sk-or-1"));
+    }
+
+    #[test]
+    fn removing_or_replacing_a_provider_forgets_its_key() {
+        let mut config = starter_providers();
+        config["providers"]["old"] = json!({"kind": "openai-compatible", "enabled": true,
+            "base_url": "https://api.example.com/v1",
+            "credential_file": "/home/u/.config/enzimos/credentials/old.key"});
+        config["default_provider"] = json!("old");
+        assert_eq!(
+            edit_providers(&mut config, &online("old", None)).unwrap(),
+            Some(KeyChange::Forget(
+                "old".into(),
+                Some(PathBuf::from("/home/u/.config/enzimos/credentials/old.key"))
+            ))
+        );
+        assert!(config["providers"]["old"].get("credential_keyring").is_none());
+        assert_eq!(
+            edit_providers(&mut config, &ProviderEdit::Remove("old".into())).unwrap(),
+            Some(KeyChange::Forget("old".into(), None))
+        );
+        assert_eq!(config["default_provider"], json!("local"));
+        assert!(edit_providers(&mut config, &ProviderEdit::Remove("local".into())).is_err());
+        assert!(edit_providers(&mut config, &online("bad", Some("two words"))).is_err());
+        assert!(edit_providers(&mut config, &online("Bad Name", None)).is_err());
     }
 }

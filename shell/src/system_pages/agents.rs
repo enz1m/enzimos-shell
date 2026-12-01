@@ -121,11 +121,9 @@ impl SettingsApp {
                 });
             }
         }
-        let mut body = self
-            .local_ai_sections(body)
+        let mut body = body
             .push(self.assistant_section())
-            .push(self.voice_typing_section())
-            .push(self.writing_tools_section())
+            .push(self.assistant_extensions_section())
             .push(
                 self.section_card_for(route, rows)
                     .title(tr("shell-permissions"))

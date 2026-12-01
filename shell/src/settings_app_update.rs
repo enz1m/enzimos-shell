@@ -6,7 +6,6 @@ impl SettingsApp {
     /// for the current choice, such as the wallpaper kind.
     fn show_route_section(&mut self, route: &str) {
         use enzui_shell::desktop_preferences::WallpaperKind;
-        self.reveal_local_ai_route(route);
         if route == "wallpaper/color" {
             self.wallpaper.reveal_color_editor();
         }

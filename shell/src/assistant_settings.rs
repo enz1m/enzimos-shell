@@ -17,7 +17,7 @@ use iced::{
 pub(super) struct State {
     loading: bool,
     // `Ok(None)`: no configuration yet.
-    config: Option<Result<Option<serde_json::Value>, String>>,
+    pub(super) config: Option<Result<Option<serde_json::Value>, String>>,
     running: bool,
     models: Option<Result<Vec<String>, String>>,
     root: String,
@@ -510,7 +510,7 @@ impl SettingsApp {
             .collect();
         rows = rows.push(
             self.mark_setting(
-                "agents/assistant-provider",
+                "ai/chat-provider",
                 crate::settings_app::settings_row(tr("shell-assistant-provider"))
                     .subtitle(tr("shell-assistant-provider-detail"))
                     .subtitle_wrap(true)

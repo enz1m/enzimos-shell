@@ -522,11 +522,17 @@ impl SettingsApp {
         if self.page == Category::Remote {
             return self.remote_read(force);
         }
-        if self.page == Category::Agents {
+        if self.page == Category::Ai {
             let assistant = self.assistant_read();
             let local_ai = self.local_ai_read();
             if assistant.units() + local_ai.units() > 0 {
                 return Task::batch([assistant, local_ai]);
+            }
+        }
+        if self.page == Category::Agents {
+            let assistant = self.assistant_read();
+            if assistant.units() > 0 {
+                return assistant;
             }
         }
         if self.page == Category::Keyboard
@@ -1432,6 +1438,7 @@ impl SettingsApp {
             Category::About => self.about_page(body),
             Category::Updates => self.updates_page(body),
             Category::Backups => self.safety_page(body),
+            Category::Ai => self.ai_page(body),
             Category::Agents => self.agents_page(body),
             Category::Input => self.pointer_page(body),
             Category::Keyboard => self.keyboard_page(body),

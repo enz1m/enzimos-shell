@@ -30,7 +30,7 @@ impl Purpose {
         match self {
             Self::Vpn => super::Page::Network,
             Self::SshKey => super::Page::Remote,
-            Self::Model | Self::ModelFolder => super::Page::Agents,
+            Self::Model | Self::ModelFolder => super::Page::Ai,
             Self::Phone => super::Page::Phone,
             Self::SearchFolder(_) => super::Page::Search,
         }

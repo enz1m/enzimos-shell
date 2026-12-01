@@ -95,6 +95,7 @@ pub fn category(page: &str) -> Option<Category> {
         "updates" => Category::Updates,
         "backups" => Category::Backups,
         "about" => Category::About,
+        "ai" => Category::Ai,
         "agents" => Category::Agents,
         "apps" => Category::Apps,
         "users" => Category::Users,
@@ -288,12 +289,38 @@ fn all_entries() -> impl Iterator<Item = Entry> {
 }
 
 pub fn find(route: &str) -> Option<Entry> {
-    let route = if route == "dock/visible" {
-        "dock/enabled"
-    } else {
-        route
+    let route = match route {
+        "dock/visible" => "dock/enabled",
+        route => moved_route(route).unwrap_or(route),
     };
     all_entries().find(|entry| entry.route == route)
+}
+
+/// AI settings left the Agents page for their own page; links saved with
+/// the earlier routes still arrive at the same setting.
+fn moved_route(route: &str) -> Option<&'static str> {
+    Some(match route {
+        "agents/ai-providers" | "agents/local-ai" => "ai/services",
+        "agents/local-ai-enable" => "ai/local-ai-enable",
+        "agents/local-ai-import" | "agents/speech-import" => "ai/add-model",
+        "agents/default-text-model" => "ai/default-text-model",
+        "agents/runtime-options" | "agents/runtime-memory" => "ai/memory-limit",
+        "agents/runtime-threads" => "ai/threads",
+        "agents/runtime-idle" => "ai/idle-unload",
+        "agents/runtime-context" => "ai/context",
+        "agents/runtime-engine" => "ai/gpu",
+        "agents/streaming-speech" => "ai/streaming-speech",
+        "agents/default-speech-model" | "agents/speech-models" => "ai/speech-model",
+        "agents/online-providers" => "ai/cloud",
+        "agents/default-ai-provider" => "ai/default-provider",
+        "agents/add-ai-provider" => "ai/add-provider",
+        "agents/assistant-provider" => "ai/chat-provider",
+        "agents/voice-typing" => "ai/voice-typing",
+        "agents/writing-tools" => "ai/writing-tools",
+        "agents/writing-model" => "ai/writing-model",
+        "agents/writing-shortcut" => "ai/writing-shortcut",
+        _ => return None,
+    })
 }
 pub fn valid_route(route: &str) -> bool {
     SearchDestination::from_id(route).is_some() || find(route).is_some()

@@ -27,6 +27,7 @@ pub enum Category {
     Updates,
     Backups,
     Developer,
+    Ai,
     Agents,
     PrivacySecurity,
     Apps,
@@ -35,7 +36,7 @@ pub enum Category {
 }
 impl Category {
     /// Sidebar order; [`Group`] splits it into captioned runs.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::Appearance,
         Self::Shell,
         Self::Windows,
@@ -58,6 +59,7 @@ impl Category {
         Self::Disks,
         Self::PrivacySecurity,
         Self::Apps,
+        Self::Ai,
         Self::Agents,
         Self::Updates,
         Self::Backups,
@@ -101,6 +103,7 @@ impl Category {
             | Self::Developer
             | Self::PrivacySecurity
             | Self::Apps
+            | Self::Ai
             | Self::Agents
             | Self::About => Group::System,
         }
@@ -134,7 +137,8 @@ impl Category {
             Self::Developer => "shell-developer",
             Self::Updates => "shell-updates",
             Self::Backups => "shell-history-backups",
-            Self::Agents => "shell-agents",
+            Self::Ai => "ai-page-title",
+            Self::Agents => "ai-assistant-page-title",
             Self::Users => "shell-users",
             Self::PrivacySecurity => "shell-privacy-security",
             Self::Apps => "shell-apps",
@@ -169,7 +173,8 @@ impl Category {
             Self::Developer => tr("shell-optional-developer-tools-and-how-project-folders-open"),
             Self::Updates => tr("shell-install-new-versions-of-enzimos-and-see-the-installed-ones"),
             Self::Backups => tr("shell-snapshots-of-your-home-folder-and-encrypted-backups"),
-            Self::Agents => tr("shell-what-ai-agents-may-do-in-your-apps-and-what-they-did"),
+            Self::Ai => tr("ai-page-summary"),
+            Self::Agents => tr("ai-assistant-page-summary"),
             Self::Users => tr("shell-profile-pictures-local-accounts-and-administrator-access"),
             Self::PrivacySecurity => tr("shell-disk-unlock"),
             Self::Apps => tr("shell-which-apps-open-your-links-and-files"),
@@ -202,6 +207,7 @@ impl Category {
             Self::Developer => "code",
             Self::Updates => "download",
             Self::Backups => "history",
+            Self::Ai => "sparkles",
             Self::Agents => "bot",
             Self::Users => "users",
             Self::PrivacySecurity => "shield",
@@ -235,6 +241,7 @@ impl Category {
             Self::Developer => "developer",
             Self::Updates => "updates",
             Self::Backups => "backups",
+            Self::Ai => "ai",
             Self::Agents => "agents",
             Self::Users => "users",
             Self::PrivacySecurity => "privacy-security",

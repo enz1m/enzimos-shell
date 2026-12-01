@@ -458,9 +458,59 @@ pub const SECTIONS: &[Section] = &[
         route: "apps/screen_time",
     },
     Section {
-        category: Category::Agents,
-        label: "shell-ai-providers",
-        route: "agents/ai-providers",
+        category: Category::Ai,
+        label: "ai-services-title",
+        route: "ai/services",
+    },
+    Section {
+        category: Category::Ai,
+        label: "ai-service-chat",
+        route: "ai/chat",
+    },
+    Section {
+        category: Category::Ai,
+        label: "writing-tools",
+        route: "ai/writing-tools",
+    },
+    Section {
+        category: Category::Ai,
+        label: "shell-voice-typing",
+        route: "ai/voice-typing",
+    },
+    Section {
+        category: Category::Ai,
+        label: "ai-service-speech",
+        route: "ai/text-to-speech",
+    },
+    Section {
+        category: Category::Ai,
+        label: "ai-service-ocr",
+        route: "ai/ocr",
+    },
+    Section {
+        category: Category::Ai,
+        label: "ai-service-translation",
+        route: "ai/translation",
+    },
+    Section {
+        category: Category::Ai,
+        label: "ai-service-detection",
+        route: "ai/object-detection",
+    },
+    Section {
+        category: Category::Ai,
+        label: "ai-service-background-removal",
+        route: "ai/background-removal",
+    },
+    Section {
+        category: Category::Ai,
+        label: "ai-service-embeddings",
+        route: "ai/embeddings",
+    },
+    Section {
+        category: Category::Ai,
+        label: "ai-cloud-title",
+        route: "ai/cloud",
     },
     Section {
         category: Category::Agents,
@@ -469,13 +519,8 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Agents,
-        label: "shell-voice-typing",
-        route: "agents/voice-typing",
-    },
-    Section {
-        category: Category::Agents,
-        label: "writing-tools",
-        route: "agents/writing-tools",
+        label: "ai-assistant-extensions-title",
+        route: "agents/skills",
     },
     Section {
         category: Category::Agents,

@@ -88,7 +88,11 @@ fn initial() -> State {
         },
         network: Network {
             proxy: Some(crate::network_proxy::Configuration::default()),
-            hotspot: hotspot::Status { supported: true, ready: true, active: None },
+            hotspot: hotspot::Status {
+                supported: true,
+                ready: true,
+                active: None,
+            },
             networking: Some(true),
             firewall: Some(Firewall {
                 running: true,
@@ -379,6 +383,7 @@ fn initial() -> State {
             ],
             current_generation: Some("enzimos-2".into()),
             recovery_images_ready: true,
+            recovery_preparation: Default::default(),
             rolling_update: None,
             last_update_check: None,
         },
@@ -481,7 +486,10 @@ pub(super) fn apply(request: &Request) {
     with(|s| {
         match request {
             Request::HotspotStart { ssid, .. } => {
-                s.network.hotspot.active = Some(hotspot::Active { ssid: ssid.clone(), uuid: "demo-hotspot".into() });
+                s.network.hotspot.active = Some(hotspot::Active {
+                    ssid: ssid.clone(),
+                    uuid: "demo-hotspot".into(),
+                });
             }
             Request::HotspotStop(uuid) if uuid == "demo-hotspot" => s.network.hotspot.active = None,
             _ => {}
@@ -519,6 +527,10 @@ pub(super) fn apply(request: &Request) {
 
 pub(super) fn long_job(job: LongJob) {
     with(|s| match job {
+        LongJob::RetryRecovery => {
+            s.updates.recovery_preparation = Default::default();
+            s.updates.recovery_images_ready = true;
+        }
         LongJob::InstallUpdates => {
             let next = s
                 .updates

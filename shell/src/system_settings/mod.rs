@@ -75,7 +75,10 @@ pub enum Request {
     AudioDevice(crate::audio_devices::Device),
     WifiRadio(bool),
     Proxy(crate::network_proxy::Configuration),
-    HotspotStart { ssid: String, password: Secret },
+    HotspotStart {
+        ssid: String,
+        password: Secret,
+    },
     HotspotStop(String),
     Vpn(String, bool),
     VpnRemove(String),
@@ -183,9 +186,10 @@ pub enum Request {
 pub enum LongJob {
     BackupNow,
     InstallUpdates,
+    RetryRecovery,
 }
 
-/// Progress reported by the existing update plan and submit calls.
+/// Progress reported by system plan and submit calls.
 #[derive(Clone, Copy, Debug)]
 pub enum UpdateJobPhase {
     AwaitingApproval,
@@ -289,7 +293,9 @@ impl Reading {
     /// Shows a request's expected outcome until the next reading confirms it.
     pub fn apply(&mut self, request: &Request) {
         match (self, request) {
-            (Self::Network(network), Request::Proxy(config)) => network.proxy = Some(config.clone()),
+            (Self::Network(network), Request::Proxy(config)) => {
+                network.proxy = Some(config.clone())
+            }
             (Self::Agents(a), Request::AgentRevokeIdentity(id)) => {
                 for identity in a.identities.iter_mut().filter(|i| i.id == *id) {
                     identity.revoked = true;
@@ -737,15 +743,16 @@ impl SystemSettings {
         if self.demo {
             return Ok(());
         }
-        self.controls.run_with(
-            "systemctl",
-            &["--job-mode=fail", "start", "enzimos-update-refresh.service"],
-            None,
-            std::time::Duration::from_secs(3 * 3600 + 60),
-        )
-        .await
-        .map(drop)
-        .map_err(|_| tr("shell-update-check-failed").into())
+        self.controls
+            .run_with(
+                "systemctl",
+                &["--job-mode=fail", "start", "enzimos-update-refresh.service"],
+                None,
+                std::time::Duration::from_secs(3 * 3600 + 60),
+            )
+            .await
+            .map(drop)
+            .map_err(|_| tr("shell-update-check-failed").into())
     }
 
     /// Restarts the computer, after an update has been staged.
@@ -783,6 +790,7 @@ impl SystemSettings {
         let (schema, operation) = match job {
             LongJob::BackupNow => (3, "backup-create"),
             LongJob::InstallUpdates => (5, "update-apply"),
+            LongJob::RetryRecovery => (34, "recovery-preparation-retry"),
         };
         let started = chrono::Utc::now().timestamp();
         let response = if job == LongJob::InstallUpdates {
@@ -794,6 +802,11 @@ impl SystemSettings {
                     backend.finish_observed(&plan, hours, on_update_phase).await
                 }
                 Ok(_) => Err(enzimos::Refusal::Code("job-plan-changed".into())),
+                Err(error) => Err(error),
+            }
+        } else if job == LongJob::RetryRecovery {
+            match backend.plan(schema, operation, None).await {
+                Ok(plan) => backend.finish_observed(&plan, hours, on_update_phase).await,
                 Err(error) => Err(error),
             }
         } else {
@@ -1201,13 +1214,22 @@ esac"#,
             let log = lines.join("\n");
             assert!(lines.contains(&"connection delete uuid aaaa-wifi"), "{log}");
             assert_eq!(
-                lines.iter().filter(|line| **line == "connection delete uuid aaaa-new").count(),
+                lines
+                    .iter()
+                    .filter(|line| **line == "connection delete uuid aaaa-new")
+                    .count(),
                 1,
                 "{log}",
             );
-            assert!(lines.contains(&"connection modify uuid aaaa-retained connection.id Other"), "{log}");
+            assert!(
+                lines.contains(&"connection modify uuid aaaa-retained connection.id Other"),
+                "{log}"
+            );
             assert!(!log.contains("delete uuid aaaa-retained"), "{log}");
-            assert!(lines.contains(&"--wait 90 connection up uuid aaaa-retained"), "{log}");
+            assert!(
+                lines.contains(&"--wait 90 connection up uuid aaaa-retained"),
+                "{log}"
+            );
             assert!(
                 !log.contains("aaaa-vpn") && !log.contains("delete id"),
                 "{log}"

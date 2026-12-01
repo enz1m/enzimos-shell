@@ -1,4 +1,5 @@
 use super::*;
+use enzui_shell::system_settings::enzimos::RecoveryPreparation;
 use enzui_shell::i18n::tr;
 use enzui_shell::system_settings::{
     Backed, LongJob,
@@ -119,6 +120,7 @@ impl SettingsApp {
                             .into()
                     }
                     LongJob::BackupNow => tr("shell-backing-up-you-can-keep-working").into(),
+                    LongJob::RetryRecovery => tr("shell-recovery-image-is-being-prepared").into(),
                 },
                 None,
             ),
@@ -159,6 +161,9 @@ impl SettingsApp {
                     writes,
                 )),
             ),
+            (LongJob::RetryRecovery, Some(JobState::Done(Ok(true)))) => {
+                (tr("shell-recovery-image-is-ready").into(), None)
+            }
             (LongJob::BackupNow, Some(JobState::Done(Ok(_)))) => (
                 tr("shell-the-backup-finished").into(),
                 Some((start, Parent::System(Message::StartJob(job, None)), writes)),
@@ -196,9 +201,11 @@ impl SettingsApp {
             },
         };
         let mut row = crate::settings_app::settings_row(title).subtitle(subtitle);
-        if job == LongJob::BackupNow {
-            row = row.icon("hard-drive-upload");
-        }
+        row = match job {
+            LongJob::BackupNow => row.icon("hard-drive-upload"),
+            LongJob::RetryRecovery => row.icon("life-buoy"),
+            LongJob::InstallUpdates => row,
+        };
         match button {
             Some((label, message, enabled)) => {
                 row = row.control(
@@ -299,7 +306,11 @@ impl SettingsApp {
                 .icon("refresh-cw")
                 .subtitle(detail)
                 .action(
-                    if checking { tr("shell-updates-checking") } else { tr("shell-update-check-now") },
+                    if checking {
+                        tr("shell-updates-checking")
+                    } else {
+                        tr("shell-update-check-now")
+                    },
                     Parent::System(Message::CheckUpdates),
                 )
                 .enabled(
@@ -377,7 +388,27 @@ impl SettingsApp {
         }
         let recovery = self.mark_setting(
             "updates/recovery",
-            if state.recovery_images_ready {
+            if state.recovery_preparation == RecoveryPreparation::Retryable
+                || self
+                    .system
+                    .jobs
+                    .get(&LongJob::RetryRecovery)
+                    .is_some_and(JobState::is_active)
+            {
+                self.job_row(
+                    LongJob::RetryRecovery,
+                    tr("shell-recovery-preparation-interrupted"),
+                    tr("shell-retry-recovery-preparation-description"),
+                    tr("shell-retry-recovery-preparation"),
+                    None,
+                )
+            } else if state.recovery_preparation == RecoveryPreparation::Interrupted {
+                self.info_row(
+                    "life-buoy",
+                    tr("shell-recovery-preparation-interrupted"),
+                    tr("shell-recovery-preparation-review-required"),
+                )
+            } else if state.recovery_images_ready {
                 self.info_row(
                     "life-buoy",
                     tr("shell-recovery-image-is-ready"),

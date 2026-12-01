@@ -570,6 +570,14 @@ pub fn memory_policy(value: &Value) -> Option<super::MemoryPolicy> {
     })
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RecoveryPreparation {
+    #[default]
+    Preparing,
+    Interrupted,
+    Retryable,
+}
+
 /// `Query system`, as the About and Updates pages use it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SystemState {
@@ -583,6 +591,7 @@ pub struct SystemState {
     /// `None`: still running the initial installation.
     pub current_generation: Option<String>,
     pub recovery_images_ready: bool,
+    pub recovery_preparation: RecoveryPreparation,
     pub rolling_update: Option<RollingUpdate>,
     pub last_update_check: Option<chrono::DateTime<chrono::Utc>>,
 }
@@ -758,6 +767,11 @@ impl SystemState {
                 .map(text),
             rolling_update: RollingUpdate::from_json(&value["updates"]),
             last_update_check: None,
+            recovery_preparation: match value["recovery_preparation"].as_str() {
+                Some("interrupted") => RecoveryPreparation::Interrupted,
+                Some("retryable") => RecoveryPreparation::Retryable,
+                _ => RecoveryPreparation::Preparing,
+            },
             // A flag or a count of ready images, depending on the backend release.
             recovery_images_ready: match value.get("recovery_images_ready") {
                 Some(Value::Bool(ready)) => *ready,

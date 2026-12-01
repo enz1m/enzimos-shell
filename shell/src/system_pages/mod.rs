@@ -242,7 +242,7 @@ pub(super) enum Message {
     Pairing(Pairing),
     Platform(Box<enzui_shell::platform::Platform>),
     StartJob(LongJob, Option<String>),
-    UpdateJobPhase(UpdateJobPhase),
+    UpdateJobPhase(LongJob, UpdateJobPhase),
     JobDone(LongJob, Result<bool, String>),
     ShowUpdatePackages(bool),
     Reboot,
@@ -635,10 +635,9 @@ impl SettingsApp {
                 self.system.checking_updates = true;
                 self.system.update_check = None;
                 let backend = self.system.backend.clone();
-                Task::perform(
-                    async move { backend.check_updates().await },
-                    |result| Parent::System(Message::UpdatesChecked(result)),
-                )
+                Task::perform(async move { backend.check_updates().await }, |result| {
+                    Parent::System(Message::UpdatesChecked(result))
+                })
             }
             Message::UpdatesChecked(result) => {
                 self.system.checking_updates = false;
@@ -655,7 +654,7 @@ impl SettingsApp {
                     return Task::none();
                 }
                 let state = match job {
-                    LongJob::InstallUpdates => JobState::Preparing,
+                    LongJob::InstallUpdates | LongJob::RetryRecovery => JobState::Preparing,
                     LongJob::BackupNow => JobState::Running,
                 };
                 self.system.jobs.insert(job, state);
@@ -666,12 +665,12 @@ impl SettingsApp {
                     self.start_system_job(job, review)
                 }
             }
-            Message::UpdateJobPhase(phase) => {
+            Message::UpdateJobPhase(job, phase) => {
                 let state = match phase {
                     UpdateJobPhase::AwaitingApproval => JobState::AwaitingApproval,
                     UpdateJobPhase::Installing => JobState::Running,
                 };
-                self.system.jobs.insert(LongJob::InstallUpdates, state);
+                self.system.jobs.insert(job, state);
                 Task::none()
             }
             Message::JobDone(job, result) => {
@@ -682,7 +681,7 @@ impl SettingsApp {
                 if approval_refused && self.page == Category::Updates {
                     Task::batch([
                         read,
-                        iced::widget::operation::focus("enzimos-job-InstallUpdates"),
+                        iced::widget::operation::focus(format!("enzimos-job-{job:?}")),
                     ])
                 } else {
                     read
@@ -1178,7 +1177,7 @@ impl SettingsApp {
                 use iced::futures::SinkExt as _;
                 let result = backend
                     .long_job(job, review.as_deref(), |phase| {
-                        let _ = events.try_send(Message::UpdateJobPhase(phase));
+                        let _ = events.try_send(Message::UpdateJobPhase(job, phase));
                     })
                     .await;
                 let _ = events.send(Message::JobDone(job, result)).await;

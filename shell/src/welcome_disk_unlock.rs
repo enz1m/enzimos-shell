@@ -404,7 +404,7 @@ mod tests {
         setup.update(Message::ConfirmPin(SecretText::new("1234".into())));
         let enrollment = setup.take().expect("complete input enrolls");
         assert_eq!(enrollment.mode, "pin");
-        assert_eq!(enrollment.secret.expose_secret(), "disk words\01234");
+        assert_eq!(enrollment.secret.expose_secret(), "disk words\x001234");
         assert!(setup.take().is_none(), "the secret is handed over once");
 
         let mut skipped = Setup::new();

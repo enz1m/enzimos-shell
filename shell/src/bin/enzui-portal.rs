@@ -21,6 +21,10 @@ use enzui_theme::{EnzTheme, EnzThemeMode};
 use enzui_widgets::context_menu_host::{
     ContextMenuEvent, ContextMenuState, apply_event, enz_optional_point_context_menu_host,
 };
+use enzui_widgets::app_shell::{ShellLayout, ShellTokens, enz_app_shell, enz_app_shell_sized, enz_window_settings};
+use enzui_widgets::nav_split::NavSplitState;
+use enzui_widgets::title_bar::enz_title_bar;
+use enzui_widgets::title_bar_gesture::WindowCommand;
 use enzui_widgets::{
     breadcrumb::{BreadcrumbEditEvent, BreadcrumbTokens, edit_focus_operation, enz_breadcrumb},
     button::{ButtonKind, enz_button},
@@ -117,6 +121,8 @@ enum Message {
     Shown(window::Id),
     Focused(window::Id),
     Armed,
+    Window(window::Id, WindowCommand),
+    Sidebar(window::Id, NavSplitState),
 }
 
 const RENAME: &str = "chooser-rename";
@@ -172,6 +178,7 @@ struct Dialog {
     sensitive: bool,
     clock_24h: bool,
     gate: ArmGate,
+    nav: NavSplitState,
 }
 
 struct Consent {
@@ -200,6 +207,8 @@ struct App {
     prints: HashMap<window::Id, portal_print::Dialog>,
     print_parent_protocol: Option<portal_print::ParentProtocol>,
     prompts: HashMap<window::Id, prompt::Prompt>,
+    // Created on the first dialog that fits its content.
+    measurer: std::cell::OnceCell<Option<Measurer>>,
     // Requests the portal closed before their window was shown.
     closed: std::collections::HashSet<u64>,
     themes: ThemeIntegration,
@@ -376,6 +385,7 @@ impl Dialog {
             sensitive: false,
             clock_24h,
             gate: ArmGate::default(),
+            nav: NavSplitState::new(),
         }
     }
 
@@ -851,8 +861,9 @@ fn read_listing(
     Ok(model)
 }
 
+// Wide enough to list every column beside the preview within the app chrome.
 fn default_chooser_size() -> iced::Size {
-    iced::Size::new(980.0, 640.0)
+    iced::Size::new(1020.0, 640.0)
 }
 
 fn chooser_size(width: f32, height: f32) -> Option<iced::Size> {
@@ -956,6 +967,7 @@ impl App {
                 prints: HashMap::new(),
                 print_parent_protocol: None,
                 prompts: HashMap::new(),
+                measurer: std::cell::OnceCell::new(),
                 closed: Default::default(),
                 themes,
                 last_folder: folder_state.as_ref().and_then(|path| {
@@ -1018,6 +1030,24 @@ impl App {
         }
         window::close(window)
     }
+    fn measurer(&self) -> Option<&Measurer> {
+        self.measurer.get_or_init(Measurer::new).as_ref()
+    }
+
+    fn window_title(&self, window: window::Id) -> String {
+        if let Some(dialog) = self.prints.get(&window) {
+            return dialog.title().to_owned();
+        }
+        if let Some(prompt) = self.prompts.get(&window) {
+            return prompt.title().to_owned();
+        }
+        match (self.dialogs.get(&window), self.consents.get(&window)) {
+            (Some(dialog), _) => dialog.title(),
+            (None, Some(consent)) => consent.request.title.clone(),
+            _ => tr("shell-files").to_owned(),
+        }
+    }
+
     fn armed(&self, window: window::Id) -> bool {
         self.dialogs
             .get(&window)
@@ -1081,6 +1111,17 @@ impl App {
                 }
             }
             Message::Armed => {}
+            // The title bar offers only Close; dialogs other than the chooser keep their size.
+            Message::Window(window, WindowCommand::Close) => return self.update(Message::Cancel(window)),
+            Message::Window(_, WindowCommand::Minimize) => {}
+            Message::Window(window, WindowCommand::ToggleMaximize | WindowCommand::Resize(_))
+                if !self.dialogs.contains_key(&window) => {}
+            Message::Window(window, command) => return command.into_task(window),
+            Message::Sidebar(window, state) => {
+                if let Some(dialog) = self.dialogs.get_mut(&window) {
+                    dialog.nav = state;
+                }
+            }
             Message::Theme(event) => {
                 return self
                     .themes
@@ -1282,12 +1323,7 @@ impl App {
                             size: self.chooser_size,
                             position: window::Position::Centered,
                             min_size: Some(iced::Size::new(420.0, 320.0)),
-                            exit_on_close_request: false,
-                            platform_specific: window::settings::PlatformSpecific {
-                                application_id: "dev.enzui.FileChooser".into(),
-                                ..Default::default()
-                            },
-                            ..Default::default()
+                            ..chrome_settings("dev.enzui.FileChooser", ShellLayout::TitlebarSidebarContent)
                         });
                         let parent = request.parent.clone();
                         let modal = request.modal;
@@ -1310,10 +1346,21 @@ impl App {
                             drop(reply);
                             return Task::none();
                         }
-                        let height = 280.0 + 36.0 * request.choices.len() as f32;
+                        let consent = Consent {
+                            request,
+                            reply: Some(reply),
+                            gate: ArmGate::default(),
+                        };
+                        let height = self.measurer().map_or(280.0, |measurer| {
+                            let (content, footer) = self.consent_parts(window::Id::unique(), &consent);
+                            let padding = iced::Padding::new(CONSENT_PADDING);
+                            measurer.dialog_height(content, footer, 460.0, padding, CONSENT_SPACING, 0.0)
+                        });
                         let (window, open) = window::open(window::Settings {
                             size: iced::Size::new(460.0, height),
                             resizable: false,
+                            // A permission prompt, drawn like the Shell's own system prompts.
+                            decorations: false,
                             exit_on_close_request: false,
                             platform_specific: window::settings::PlatformSpecific {
                                 application_id: "dev.enzui.PortalAccess".into(),
@@ -1321,64 +1368,48 @@ impl App {
                             },
                             ..Default::default()
                         });
-                        self.consents.insert(
-                            window,
-                            Consent {
-                                request,
-                                reply: Some(reply),
-                                gate: ArmGate::default(),
-                            },
-                        );
+                        self.consents.insert(window, consent);
                         return open.map(Message::Shown);
                     }
                     Some(Event::Print(request, reply)) => {
                         if self.closed.remove(&request.id) {
                             return Task::none();
                         }
-                        let size = if request.selection.is_some() {
-                            iced::Size::new(480.0, 476.0)
-                        } else {
-                            iced::Size::new(460.0, 192.0)
-                        };
-                        let (window, open) = window::open(window::Settings {
-                            size,
-                            min_size: Some(iced::Size::new(360.0, 192.0)),
-                            exit_on_close_request: false,
-                            platform_specific: window::settings::PlatformSpecific {
-                                application_id: "dev.enzui.PortalPrint".into(),
-                                ..Default::default()
-                            },
-                            ..Default::default()
+                        let width = if request.selection.is_some() { 480.0 } else { 460.0 };
+                        let dialog = portal_print::Dialog::new(request, reply);
+                        let height = self.measurer().map_or(476.0, |measurer| {
+                            let (content, footer) = dialog.parts(window::Id::unique(), self.tokens());
+                            measurer.dialog_height(content, footer, width, BODY_PADDING, PRINT_SPACING, titlebar_height())
                         });
-                        self.prints
-                            .insert(window, portal_print::Dialog::new(request, reply));
+                        let (window, open) = window::open(window::Settings {
+                            size: iced::Size::new(width, height),
+                            min_size: Some(iced::Size::new(360.0, 120.0)),
+                            ..chrome_settings("dev.enzui.PortalPrint", ShellLayout::TitlebarContent)
+                        });
+                        self.prints.insert(window, dialog);
                         return open.map(Message::Shown);
                     }
                     Some(Event::Dialog(request, reply)) => {
                         if self.closed.remove(&request.id) {
                             return Task::none();
                         }
-                        let height = match &request.kind {
+                        let prompt = prompt::Prompt::new(request, reply);
+                        let height = match &prompt.request.kind {
                             PortalDialogKind::OpenWith { .. } => 420.0,
-                            PortalDialogKind::Install { .. } => 310.0,
-                            PortalDialogKind::ShareAccount { .. } => 340.0,
                             PortalDialogKind::SetWallpaper { .. } => 460.0,
-                            PortalDialogKind::UseDevices { devices } => {
-                                (190.0 + 56.0 * devices.len().min(6) as f32).min(540.0)
-                            }
+                            _ => self.measurer().map_or(340.0, |measurer| {
+                                let (content, footer) = prompt.parts(window::Id::unique(), self.tokens().clone());
+                                measurer.dialog_height(content, footer, 480.0, BODY_PADDING, PROMPT_SPACING, titlebar_height())
+                            }),
                         };
+                        let request = &prompt.request;
                         let parent = request.parent.clone();
                         let modal = request.modal;
                         let settings = window::Settings {
                             size: iced::Size::new(480.0, height),
                             resizable: false,
                             minimizable: false,
-                            exit_on_close_request: false,
-                            platform_specific: window::settings::PlatformSpecific {
-                                application_id: "dev.enzui.PortalDialog".into(),
-                                ..Default::default()
-                            },
-                            ..Default::default()
+                            ..chrome_settings("dev.enzui.PortalDialog", ShellLayout::TitlebarContent)
                         };
                         let (window, open) = match &request.activation_token {
                             Some(token) => window::open_with_activation(
@@ -1387,8 +1418,7 @@ impl App {
                             ),
                             None => window::open(settings),
                         };
-                        self.prompts
-                            .insert(window, prompt::Prompt::new(request, reply));
+                        self.prompts.insert(window, prompt);
                         return open.then(move |window| {
                             Task::batch([
                                 Task::done(Message::Shown(window)),
@@ -1689,6 +1719,16 @@ impl App {
             {
                 return self.finish(window, Outcome::Cancelled);
             }
+            // Enter confirms only the app choice; prompts that share data or
+            // devices need the button.
+            Message::Key(window, iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter), modifiers)
+                if modifiers.is_empty()
+                    && self.prompts.get(&window).is_some_and(|prompt| {
+                        matches!(prompt.request.kind, PortalDialogKind::OpenWith { .. })
+                    }) =>
+            {
+                return self.update(Message::Prompt(window, prompt::Action::Accept));
+            }
             Message::Key(..) | Message::PromptEscape(_) => {}
             Message::Accept(window) => {
                 let Some(dialog) = self.dialogs.get_mut(&window) else {
@@ -1910,6 +1950,25 @@ impl App {
         consent: &'a Consent,
     ) -> Element<'a, Message> {
         let palette = self.tokens().palette.clone();
+        let (content, buttons) = self.consent_parts(window, consent);
+        container(column![fitted(content), buttons].spacing(CONSENT_SPACING))
+            .padding(CONSENT_PADDING)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(palette.surface.into()),
+                ..Default::default()
+            })
+            .into()
+    }
+
+    // The request and its answer buttons.
+    fn consent_parts<'a>(
+        &'a self,
+        window: window::Id,
+        consent: &'a Consent,
+    ) -> (Element<'a, Message>, Element<'a, Message>) {
+        let palette = self.tokens().palette.clone();
         let request = &consent.request;
         let mut content = column![
             row![
@@ -1957,31 +2016,19 @@ impl App {
                 .into_element(),
             );
         }
-        content = content.push(
-            row![
-                Space::new().width(Length::Fill),
-                enz_button(request.deny_label.clone(), Message::Grant(window, false))
-                    .kind(ButtonKind::Secondary)
-                    .id("access-deny".into())
-                    .into_element(),
-                enz_button(request.grant_label.clone(), Message::Grant(window, true))
-                    .id("access-grant".into())
-                    .enabled(consent.gate.armed())
-                    .into_element(),
-            ]
-            .spacing(8),
-        );
-        // The window's size is fixed; spare height goes evenly above and below.
-        container(content)
-            .padding(24)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .center_y(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(palette.surface.into()),
-                ..Default::default()
-            })
-            .into()
+        let buttons = row![
+            Space::new().width(Length::Fill),
+            enz_button(request.deny_label.clone(), Message::Grant(window, false))
+                .kind(ButtonKind::Secondary)
+                .id("access-deny".into())
+                .into_element(),
+            enz_button(request.grant_label.clone(), Message::Grant(window, true))
+                .id("access-grant".into())
+                .enabled(consent.gate.armed())
+                .into_element(),
+        ]
+        .spacing(8);
+        (content.into(), buttons.into())
     }
 
     fn place_row<'a>(
@@ -2007,12 +2054,7 @@ impl App {
             .into_element()
     }
 
-    fn sidebar<'a>(
-        &self,
-        window: window::Id,
-        dialog: &'a Dialog,
-        width: f32,
-    ) -> Element<'a, Message> {
+    fn sidebar<'a>(&self, window: window::Id, dialog: &'a Dialog) -> Element<'a, Message> {
         let palette = self.tokens().palette.clone();
         let heading = |text: &'static str| -> Element<'a, Message> {
             container(
@@ -2096,22 +2138,13 @@ impl App {
                 !dialog.recent && dialog.folder == place.path,
             ));
         }
-        container(scrollable(container(sidebar).padding(8)).height(Length::Fill))
-            .width(width)
+        scrollable(container(sidebar).padding(8))
             .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(palette.surface_alt.into()),
-                ..Default::default()
-            })
             .into()
     }
 
-    fn toolbar<'a>(
-        &self,
-        window: window::Id,
-        dialog: &'a Dialog,
-        compact: bool,
-    ) -> Element<'a, Message> {
+    // The title bar's tools: the enclosing folder, the path and view toggles.
+    fn toolbar<'a>(&self, window: window::Id, dialog: &'a Dialog) -> Element<'a, Message> {
         let palette = self.tokens().palette.clone();
         let home = home();
         let path: Element<'a, Message> = if dialog.recent && dialog.editing.is_none() {
@@ -2193,8 +2226,17 @@ impl App {
             .into_element(),
         ]
         .spacing(8)
+        .width(Length::Fill)
         .align_y(Alignment::Center);
-        let bar = container(bar).height(40).align_y(Alignment::Center);
+        bar.into()
+    }
+
+    fn search_row<'a>(
+        &self,
+        window: window::Id,
+        dialog: &'a Dialog,
+        compact: bool,
+    ) -> Element<'a, Message> {
         let search = enz_search_field(&dialog.query, move |query| Message::Query(window, query))
             .placeholder(if dialog.recent {
                 tr("shell-search-recent-files")
@@ -2205,12 +2247,9 @@ impl App {
             .on_submit(Message::SearchSubmit(window))
             .id(iced::widget::Id::new(SEARCH))
             .into_element();
+        // List columns sort by their headers; icons and narrow lists need a menu.
         if !compact && !dialog.grid {
-            return row![bar.width(Length::Fill), container(search).width(200)]
-                .spacing(8)
-                .align_y(Alignment::Center)
-                .height(40)
-                .into();
+            return container(search).width(Length::Fill).into();
         }
         let keys = [SortKey::Name, SortKey::Modified, SortKey::Size];
         let labels: Vec<_> = keys.iter().map(|key| key.label()).collect();
@@ -2227,15 +2266,10 @@ impl App {
         .width(112)
         .id("chooser-sort".into())
         .into_element();
-        column![
-            bar,
-            row![container(search).width(Length::Fill), sort]
-                .spacing(8)
-                .align_y(Alignment::Center)
-                .height(40)
-        ]
-        .spacing(6)
-        .into()
+        row![container(search).width(Length::Fill), sort]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into()
     }
 
     fn preview<'a>(&self, dialog: &'a Dialog) -> Option<Element<'a, Message>> {
@@ -2317,17 +2351,74 @@ impl App {
     fn view(&self, window: window::Id) -> Element<'_, Message> {
         i18n::localizer().view(|| {
         if let Some(dialog) = self.prints.get(&window) {
-            return dialog.view(window, self.tokens());
+            let tokens = self.tokens();
+            return dialog_chrome(window, dialog.title().to_owned(), Some("printer"), move || dialog.view(window, tokens));
         }
         if let Some(consent) = self.consents.get(&window) {
             return self.consent_view(window, consent);
         }
         if let Some(prompt) = self.prompts.get(&window) {
-            return prompt.view(window, self.tokens().clone());
+            let tokens = self.tokens();
+            return dialog_chrome(window, prompt.title().to_owned(), None, move || prompt.view(window, tokens.clone()));
         }
         let Some(dialog) = self.dialogs.get(&window) else { return Space::new().into() };
-        iced::widget::responsive(move |size| -> Element<'_, Message> {
-        let compact = size.width < 760.0;
+        let title = dialog.title();
+        let base = enz_app_shell_sized(move |width| self.chooser_content(window, dialog, width < 560.0))
+            .layout(ShellLayout::TitlebarSidebarContent)
+            .breakpoints(self.tokens().breakpoints)
+            .state(dialog.nav)
+            .on_sidebar_state(move |state| Message::Sidebar(window, state))
+            .on_window_gesture(move |command| Message::Window(window, command))
+            .titlebar(move || {
+                enz_title_bar()
+                    .id(format!("chooser-{window}"))
+                    .push(self.toolbar(window, dialog))
+                    .into_element()
+            })
+            .sidebar_titlebar({
+                let title = title.clone();
+                move || enz_title_bar().title(title.clone()).id(format!("chooser-sidebar-{window}")).into_element()
+            })
+            .sidebar_label(title)
+            .sidebar(move || self.sidebar(window, dialog))
+            .into_element();
+        let base = enz_optional_point_context_menu_host(
+            base,
+            dialog.menu.as_ref().map(|menu| (&menu.model, &menu.state)),
+            move |event| Message::Menu(window, event),
+        ).into_element();
+        if dialog.replacing.is_empty() {
+            base
+        } else {
+            let title = if dialog.replacing.len() == 1 {
+                tr!("shell-replace-2", "arg0" => dialog.replacing[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+            } else {
+                tr!("shell-replace-existing-files", "arg0" => format!("{:}", dialog.replacing.len()))
+            };
+            use enzui_core::modal::DismissCause;
+            use enzui_widgets::confirm_dialog::{ConfirmDialogEvent, enz_confirm_dialog};
+            enz_confirm_dialog(
+                title,
+                tr("shell-chooser-replace-description"),
+                &dialog.replace_state,
+                move |event| match event {
+                    ConfirmDialogEvent::Resolved(DismissCause::DefaultAction) => Message::Replace(window),
+                    ConfirmDialogEvent::Resolved(_) => Message::DismissReplace(window),
+                    event => Message::ReplaceFocus(window, event),
+                },
+            )
+            .cancel_label(tr("shell-cancel"))
+            .confirm_label(tr("shell-replace"))
+            .confirm_kind(ButtonKind::Destructive)
+            .id_prefix("chooser-replace")
+            .into_host(base)
+        }
+        })
+    }
+
+    // The chooser's page: search, listing and the decision row. Its title
+    // bar carries the path and view controls.
+    fn chooser_content<'a>(&'a self, window: window::Id, dialog: &'a Dialog, compact: bool) -> Element<'a, Message> {
         let palette = self.tokens().palette.clone();
         let request = &dialog.request;
         let accept = request.accept_label.clone().unwrap_or_else(|| {
@@ -2344,7 +2435,8 @@ impl App {
         let files = iced::widget::responsive(move |size| -> Element<'_, Message> {
             let show_preview = !dialog.grid && size.width >= 720.0;
             let room = size.width - if show_preview { 176.0 } else { 0.0 };
-            let columns = if room >= 560.0 {
+            // The metadata columns take 340 px; keep at least 180 px for names.
+            let columns = if room >= 520.0 {
                 DEFAULT_COLUMNS
             } else if room >= 360.0 {
                 &[FileColumn::Modified][..]
@@ -2510,47 +2602,12 @@ impl App {
             bottom = bottom.push(footer);
         }
 
-        // The window title names the request; the path leads the content.
-        let content = column![self.toolbar(window, dialog, compact), main, bottom].spacing(12).padding(iced::Padding { top: 14.0, right: 16.0, bottom: 14.0, left: 16.0 });
-        let base: Element<'_, Message> = container(row![self.sidebar(window, dialog, if compact { 132.0 } else { 210.0 }), content.width(Length::Fill).height(Length::Fill)].height(Length::Fill))
+        column![self.search_row(window, dialog, compact), main, bottom]
+            .spacing(12)
+            .padding(iced::Padding { top: 4.0, right: 16.0, bottom: 14.0, left: 16.0 })
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(move |_| container::Style { background: Some(palette.surface.into()), ..Default::default() })
-            .into();
-        let base = enz_optional_point_context_menu_host(
-            base,
-            dialog.menu.as_ref().map(|menu| (&menu.model, &menu.state)),
-            move |event| Message::Menu(window, event),
-        ).into_element();
-        if dialog.replacing.is_empty() {
-            base
-        } else {
-            let title = if dialog.replacing.len() == 1 {
-                tr!("shell-replace-2", "arg0" => dialog.replacing[0].file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
-            } else {
-                tr!("shell-replace-existing-files", "arg0" => format!("{:}", dialog.replacing.len()))
-            };
-            use enzui_core::modal::DismissCause;
-            use enzui_widgets::confirm_dialog::{ConfirmDialogEvent, enz_confirm_dialog};
-            enz_confirm_dialog(
-                title,
-                tr("shell-chooser-replace-description"),
-                &dialog.replace_state,
-                move |event| match event {
-                    ConfirmDialogEvent::Resolved(DismissCause::DefaultAction) => Message::Replace(window),
-                    ConfirmDialogEvent::Resolved(_) => Message::DismissReplace(window),
-                    event => Message::ReplaceFocus(window, event),
-                },
-            )
-            .cancel_label(tr("shell-cancel"))
-            .confirm_label(tr("shell-replace"))
-            .confirm_kind(ButtonKind::Destructive)
-            .id_prefix("chooser-replace")
-            .into_host(base)
-        }
-        }).into()
-
-        })
+            .into()
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -2620,6 +2677,8 @@ fn acting_window(message: &Message) -> Option<window::Id> {
         | Message::Shown(_)
         | Message::Focused(_)
         | Message::Armed
+        | Message::Window(..)
+        | Message::Sidebar(..)
         | Message::Cancel(_)
         | Message::Closed(_)
         | Message::PrintSurface(..)
@@ -2656,6 +2715,123 @@ fn acting_window(message: &Message) -> Option<window::Id> {
     }
 }
 
+// Portal windows an app opens draw the same title bar as the app itself, so the
+// compositor adds none of its own.
+fn chrome_settings(application_id: &str, layout: ShellLayout) -> window::Settings {
+    let mut settings = enz_window_settings(layout);
+    settings.exit_on_close_request = false;
+    settings.platform_specific.application_id = application_id.into();
+    settings
+}
+
+// Dialog heights follow their content up to this cap; longer content scrolls.
+const MAX_DIALOG_HEIGHT: f32 = 560.0;
+const MIN_DIALOG_HEIGHT: f32 = 120.0;
+// Body padding under a title bar: text lines up with the title above it.
+const BODY_PADDING: iced::Padding = iced::Padding {
+    top: 4.0,
+    right: 12.0,
+    bottom: 16.0,
+    left: 12.0,
+};
+const PROMPT_SPACING: f32 = 14.0;
+const PRINT_SPACING: f32 = 18.0;
+// A permission prompt has no title bar.
+const CONSENT_PADDING: f32 = 20.0;
+const CONSENT_SPACING: f32 = 20.0;
+
+// A dialog body below a title bar: the content, then its buttons.
+fn dialog_body<'a>(
+    content: Element<'a, Message>,
+    footer: Element<'a, Message>,
+    spacing: f32,
+) -> Element<'a, Message> {
+    container(column![content, footer].spacing(spacing))
+        .padding(BODY_PADDING)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+// Content that scrolls once the window reaches its height cap.
+fn fitted<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
+    scrollable(content).height(Length::Fill).into()
+}
+
+// Lays dialog parts out off screen, so a dialog window can open at the height
+// its content needs. A client cannot resize its window once the compositor
+// has configured it, and only the Shell may ask the compositor to.
+struct Measurer(iced::Renderer);
+
+impl Measurer {
+    fn new() -> Option<Self> {
+        use iced::advanced::renderer::{Headless, Settings};
+        iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            Settings::default(),
+            Some("tiny-skia"),
+        ))
+        .map(Self)
+    }
+
+    fn height(&self, mut element: Element<'_, Message>, width: f32) -> f32 {
+        use iced::advanced::layout::{Limits, Measure};
+        use iced::advanced::widget::Tree;
+        // A new tree has no children until it is reconciled with the widget.
+        let mut tree = Tree::new(element.as_widget());
+        tree.diff(element.as_widget_mut());
+        let limits = Limits::new(iced::Size::ZERO, iced::Size::new(width, f32::INFINITY));
+        element
+            .as_widget_mut()
+            .measure(&mut tree, &self.0, &limits)
+            .size()
+            .height
+    }
+
+    // The window height that shows `content` and `footer` in full, within
+    // the height limits. `chrome` is the title bar above the body.
+    fn dialog_height(
+        &self,
+        content: Element<'_, Message>,
+        footer: Element<'_, Message>,
+        width: f32,
+        padding: iced::Padding,
+        spacing: f32,
+        chrome: f32,
+    ) -> f32 {
+        let inner = width - padding.left - padding.right;
+        let body = self.height(content, inner) + spacing + self.height(footer, inner);
+        (chrome + padding.top + padding.bottom + body)
+            .clamp(MIN_DIALOG_HEIGHT, MAX_DIALOG_HEIGHT)
+            .ceil()
+    }
+}
+
+fn titlebar_height() -> f32 {
+    ShellTokens::default().titlebar_height
+}
+
+fn dialog_chrome<'a>(
+    window: window::Id,
+    title: String,
+    icon: Option<&'static str>,
+    body: impl Fn() -> Element<'a, Message> + 'a,
+) -> Element<'a, Message> {
+    // Flush with the window edges, as in Calculator: no gap around the pane.
+    enz_app_shell(body)
+        .layout(ShellLayout::TitlebarContent)
+        .tokens(ShellTokens::default().gap(0.0))
+        .on_window_gesture(move |command| Message::Window(window, command))
+        .titlebar(move || {
+            let bar = enz_title_bar().title(title.clone()).id(format!("portal-dialog-{window}"));
+            match icon {
+                Some(icon) => bar.app_icon(icon),
+                None => bar,
+            }
+            .into_element()
+        })
+        .into_element()
+}
+
 const CONSENT_ICON: &str = "shield-question-mark";
 const RECENT_ICON: &str = "clock";
 
@@ -2690,19 +2866,7 @@ fn main() -> iced::Result {
     i18n::initialize();
     enzui_widgets::app_setup::run_with_services(
         iced::daemon(App::new, App::update, App::view)
-            .title(|app: &App, window| {
-                if let Some(dialog) = app.prints.get(&window) {
-                    return dialog.title().to_owned();
-                }
-                if let Some(prompt) = app.prompts.get(&window) {
-                    return prompt.title().to_owned();
-                }
-                match (app.dialogs.get(&window), app.consents.get(&window)) {
-                    (Some(dialog), _) => dialog.title(),
-                    (None, Some(consent)) => consent.request.title.clone(),
-                    _ => tr("shell-files").to_owned(),
-                }
-            })
+            .title(|app: &App, window| app.window_title(window))
             .theme(|app: &App, _| app.tokens().iced_theme())
             .subscription(App::subscription),
         enzui_widgets::app_setup::AppServices::default()

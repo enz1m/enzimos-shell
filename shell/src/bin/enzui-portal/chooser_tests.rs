@@ -34,6 +34,7 @@ fn chooser(
         prints: HashMap::new(),
         print_parent_protocol: None,
         prompts: HashMap::new(),
+        measurer: std::cell::OnceCell::new(),
         closed: Default::default(),
         themes: ThemeIntegration::unmanaged_compiled_theme(EnzTheme::dark()).0,
         last_folder: None,
@@ -449,4 +450,25 @@ fn rename_refuses_to_replace_then_renames_to_a_free_name() {
         std::fs::read_to_string(folder.path().join("new")).unwrap(),
         "first"
     );
+}
+
+#[test]
+fn dialogs_open_at_the_height_their_text_needs() {
+    use iced::widget::text;
+    let measurer = Measurer::new().expect("the software renderer starts without a display");
+    let height = |lines: usize| {
+        let body = "Editor keeps the camera open while you edit your picture. ".repeat(lines);
+        measurer.dialog_height(
+            text(body).into(),
+            text("Allow").into(),
+            460.0,
+            BODY_PADDING,
+            PROMPT_SPACING,
+            titlebar_height(),
+        )
+    };
+    let (short, long) = (height(1), height(6));
+    assert!(short >= MIN_DIALOG_HEIGHT);
+    assert!(long > short, "{long} should exceed {short}");
+    assert_eq!(height(200), MAX_DIALOG_HEIGHT);
 }

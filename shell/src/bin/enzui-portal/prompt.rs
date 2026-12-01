@@ -11,7 +11,7 @@ use enzui_widgets::{
     icon::{IconSource, enz_icon},
     search_field::enz_search_field,
     sidebar_row::enz_sidebar_row,
-    text::{TextSize, enz_text},
+    text::enz_text,
     text_field::enz_text_field,
 };
 use iced::widget::{Space, column, container, image, row, scrollable, svg};
@@ -175,7 +175,31 @@ impl Prompt {
         }
     }
 
+    // The app list and the wallpaper preview take the window's fixed height;
+    // the other prompts open at the height their content needs.
+    pub(super) fn fits(&self) -> bool {
+        !matches!(
+            self.request.kind,
+            PortalDialogKind::OpenWith { .. } | PortalDialogKind::SetWallpaper { .. }
+        )
+    }
+
     pub(super) fn view(&self, window: window::Id, theme: EnzTheme) -> Element<'_, Message> {
+        let (content, footer) = self.parts(window, theme);
+        let content = if self.fits() {
+            super::fitted(content)
+        } else {
+            content
+        };
+        super::dialog_body(content, footer, super::PROMPT_SPACING)
+    }
+
+    // The request's content and its button row.
+    pub(super) fn parts(
+        &self,
+        window: window::Id,
+        theme: EnzTheme,
+    ) -> (Element<'_, Message>, Element<'_, Message>) {
         let palette = theme.palette;
         let action = move |action| Message::Prompt(window, action);
         let label = |text: String| {
@@ -257,7 +281,7 @@ impl Prompt {
                     details = details.push(label(target.clone()));
                 }
                 (
-                    scrollable(details).height(Length::Fill).into(),
+                    details.into(),
                     tr("shell-install"),
                 )
             }
@@ -291,7 +315,7 @@ impl Prompt {
                 }
                 details = details.push(account);
                 (
-                    scrollable(details).height(Length::Fill).into(),
+                    details.into(),
                     tr("shell-allow"),
                 )
             }
@@ -363,45 +387,22 @@ impl Prompt {
                     );
                 }
                 (
-                    column![label(header), scrollable(list).height(Length::Fill)]
-                        .spacing(12)
-                        .into(),
+                    column![label(header), list].spacing(12).into(),
                     tr("shell-allow"),
                 )
             }
         };
-        container(
-            column![
-                enz_text(self.title())
-                    .size(TextSize::Title3)
-                    .weight_rung(WeightRung::Semibold)
-                    .into_element(),
-                content,
-                row![
-                    Space::new().width(Length::Fill),
-                    enz_button(tr("shell-cancel"), Message::Cancel(window))
-                        .kind(ButtonKind::Secondary)
-                        .into_element(),
-                    enz_button(accept, action(Action::Accept))
-                        .enabled(
-                            self.gate.armed()
-                                && !self.awaiting_token
-                                && self.answer(None).is_some()
-                        )
-                        .into_element(),
-                ]
-                .spacing(8),
-            ]
-            .spacing(14),
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .padding(24)
-        .style(move |_| container::Style {
-            background: Some(palette.surface.into()),
-            ..Default::default()
-        })
-        .into()
+        let footer = row![
+            Space::new().width(Length::Fill),
+            enz_button(tr("shell-cancel"), Message::Cancel(window))
+                .kind(ButtonKind::Secondary)
+                .into_element(),
+            enz_button(accept, action(Action::Accept))
+                .enabled(self.gate.armed() && !self.awaiting_token && self.answer(None).is_some())
+                .into_element(),
+        ]
+        .spacing(8);
+        (content, footer.into())
     }
 }
 

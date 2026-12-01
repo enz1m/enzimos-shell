@@ -107,12 +107,17 @@ hl.window_rule({
 })
 hl.window_rule({
     name = "desktop-portal-access", match = { class = "^dev[.]enzui[.]PortalAccess$" },
-    float = true, center = true, pin = true, size = "460 280", border_size = 0, rounding = 16,
+    float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,
 })
+-- Dialogs an app opens through a portal draw their own title bar, like apps.
 hl.window_rule({
     name = "desktop-portal-print", match = { class = "^dev[.]enzui[.]PortalPrint$" },
-    float = true, center = true, border_size = 0, rounding = 16, decorate = false,
+    float = true, center = true,
+})
+hl.window_rule({
+    name = "desktop-portal-dialog", match = { class = "^dev[.]enzui[.]PortalDialog$" },
+    float = true, center = true,
 })
 hl.window_rule({
     name = "desktop-share-picker", match = { class = "^dev[.]enzui[.]SharePicker$" },

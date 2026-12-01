@@ -12,8 +12,8 @@ use enzui_widgets::{
     text::{TextSize, enz_text},
     text_field::enz_text_field,
 };
-use iced::widget::{Space, column, container, row, scrollable};
-use iced::{Alignment, Element, Length, Task};
+use iced::widget::{Space, column, row};
+use iced::{Element, Length, Task};
 use tokio::sync::oneshot;
 
 pub(super) use parent::ParentProtocol;
@@ -161,17 +161,16 @@ impl Dialog {
         window: window::Id,
         tokens: &enzui_theme::EnzTheme,
     ) -> Element<'_, Message> {
-        let header = row![
-            enzui_widgets::icon::enz_icon("printer")
-                .size(24.0)
-                .into_element(),
-            enz_text(self.title())
-                .size(TextSize::Title3)
-                .weight_rung(enzui_theme::WeightRung::Semibold)
-                .into_element(),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center);
+        let (content, footer) = self.parts(window, tokens);
+        super::dialog_body(super::fitted(content), footer, super::PRINT_SPACING)
+    }
+
+    // The print settings and the button row.
+    pub(super) fn parts(
+        &self,
+        window: window::Id,
+        tokens: &enzui_theme::EnzTheme,
+    ) -> (Element<'_, Message>, Element<'_, Message>) {
         let available = self.request.selection.is_some();
         let footer = row![Space::new().width(Length::Fill),];
         let footer = if available {
@@ -201,18 +200,7 @@ impl Dialog {
                     .into_element(),
             )
         };
-        container(
-            column![
-                header,
-                scrollable(self.fields(window, tokens)).height(Length::Fill),
-                footer.spacing(8),
-            ]
-            .spacing(18),
-        )
-        .padding(24)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+        (self.fields(window, tokens), footer.spacing(8).into())
     }
 
     fn fields(&self, window: window::Id, tokens: &enzui_theme::EnzTheme) -> Element<'_, Message> {

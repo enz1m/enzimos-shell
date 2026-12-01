@@ -5872,6 +5872,10 @@ shell-disk-unlock-new-pin = New PIN (4–16 digits)
 shell-disk-unlock-authorize = Authenticate and apply
 shell-disk-unlock-applying = Changing disk unlock…
 shell-disk-unlock-passphrase-refused = The disk passphrase did not unlock the original password slot.
+shell-disk-unlock-tpm-key-unsupported = This computer’s TPM can’t use this installation’s startup signing key. The disk still unlocks with its passphrase.
+shell-disk-unlock-tpm-locked-out = The TPM is locked after too many failed attempts. Try again later. The disk still unlocks with its passphrase.
+shell-disk-unlock-tpm-enrollment-incomplete = The TPM refused the new unlock key. The disk still unlocks with its passphrase.
+shell-disk-unlock-tpm-removal-incomplete = The previous TPM unlock key could not be removed. The disk still unlocks with its passphrase.
 shell-disk-unlock-search-keywords = disk unlock encryption tpm pin passphrase recovery key luks secure boot startup password
 
 shell-rolling-migration-review = Switch this { $arg0 } installation to rolling updates. Install or update { $arg1 } packages, remove { $arg2 }, adopt { $arg3 } desktop files, retire { $arg4 } obsolete files, and retain { $arg5 } changed files. The current version stays available while you try the new one.

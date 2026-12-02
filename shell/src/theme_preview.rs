@@ -280,10 +280,21 @@ pub(super) fn card(choices: Choices, mode: EnzThemeMode, other_mode: EnzThemeMod
             [margin + width + gap, y, width, height],
         )
     };
-    let other = window(&shown(choices.scheme, other_mode), choices, other_bounds);
-    let current = window(&shown(choices.scheme, mode), choices, current_bounds);
+    let other_palette = shown(choices.scheme, other_mode);
+    let current_palette = shown(choices.scheme, mode);
+    // A black shadow's blur only affects alpha, so it needs no RGB conversion.
+    let interpolation = if [&other_palette, &current_palette]
+        .iter()
+        .all(|palette| css(palette.get("shadow")) == "#000000")
+    {
+        r#" color-interpolation-filters="sRGB""#
+    } else {
+        ""
+    };
+    let other = window(&other_palette, choices, other_bounds);
+    let current = window(&current_palette, choices, current_bounds);
     format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}" role="img"><defs><filter id="soft" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="7"/></filter></defs>{other}{current}</svg>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}" role="img"><defs><filter id="soft" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur{interpolation} stdDeviation="7"/></filter></defs>{other}{current}</svg>"#
     )
 }
 
@@ -357,5 +368,51 @@ fn ink_on(fill: iced::Color) -> iced::Color {
         iced::Color::WHITE
     } else {
         iced::Color::from_rgb8(0x1D, 0x1D, 0x1F)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use enzui_shell::theme_palette::{DEFAULT_SEED, Seed, Style};
+    use resvg::{tiny_skia, usvg};
+
+    const SRGB: &str = r#" color-interpolation-filters="sRGB""#;
+
+    fn pixels(svg: &str) -> Vec<u8> {
+        let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+        let mut pixmap = tiny_skia::Pixmap::new(900, 360).unwrap();
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(1.5, 1.5),
+            &mut pixmap.as_mut(),
+        );
+        pixmap.take()
+    }
+
+    #[test]
+    fn only_black_shadows_blur_in_srgb_and_look_the_same() {
+        let (dark, light) = (EnzThemeMode::Dark, EnzThemeMode::Light);
+        let mut blurred = 0;
+        for style in Style::ALL {
+            for seed in [Seed::Default, Seed::Color(DEFAULT_SEED)] {
+                let choices = Choices {
+                    scheme: Scheme { style, seed },
+                    ..Choices::default()
+                };
+                for (mode, other) in [(dark, dark), (light, light), (light, dark)] {
+                    let svg = card(choices, mode, other);
+                    let black = [mode, other]
+                        .iter()
+                        .all(|&m| css(shown(choices.scheme, m).get("shadow")) == "#000000");
+                    assert_eq!(svg.contains(SRGB), black, "{style:?} {mode:?}/{other:?}");
+                    if black {
+                        assert!(pixels(&svg) == pixels(&svg.replace(SRGB, "")));
+                        blurred += 1;
+                    }
+                }
+            }
+        }
+        assert!(blurred > 0);
     }
 }

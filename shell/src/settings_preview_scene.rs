@@ -143,8 +143,14 @@ impl Scene<'_> {
     }
     fn finish(self) -> String {
         let p = self.palette;
+        // A black shadow's blur only affects alpha, so it needs no RGB conversion.
+        let interpolation = if css(p.shadow) == "#000000" {
+            r#" color-interpolation-filters="sRGB""#
+        } else {
+            ""
+        };
         format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><defs><linearGradient id="desktop" x2="1" y2="1"><stop stop-color="{}"/><stop offset="1" stop-color="{}"/></linearGradient><radialGradient id="glow"><stop stop-color="{}" stop-opacity="0.35"/><stop offset="1" stop-color="{}" stop-opacity="0"/></radialGradient><filter id="soft" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="5"/></filter><clipPath id="screen"><rect width="640" height="360" rx="16"/></clipPath></defs><g clip-path="url(#screen)"><rect width="640" height="360" fill="url(#desktop)"/><circle cx="120" cy="300" r="240" fill="url(#glow)"/><circle cx="560" cy="40" r="200" fill="url(#glow)"/>{}</g></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><defs><linearGradient id="desktop" x2="1" y2="1"><stop stop-color="{}"/><stop offset="1" stop-color="{}"/></linearGradient><radialGradient id="glow"><stop stop-color="{}" stop-opacity="0.35"/><stop offset="1" stop-color="{}" stop-opacity="0"/></radialGradient><filter id="soft" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur{interpolation} stdDeviation="5"/></filter><clipPath id="screen"><rect width="640" height="360" rx="16"/></clipPath></defs><g clip-path="url(#screen)"><rect width="640" height="360" fill="url(#desktop)"/><circle cx="120" cy="300" r="240" fill="url(#glow)"/><circle cx="560" cy="40" r="200" fill="url(#glow)"/>{}</g></svg>"#,
             css(p.accent_soft),
             css(p.surface_alt),
             css(p.accent),
@@ -475,4 +481,39 @@ pub(super) fn desktop(
         }
     }
     scene.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use resvg::{tiny_skia, usvg};
+
+    const SRGB: &str = r#" color-interpolation-filters="sRGB""#;
+
+    fn pixels(svg: &str) -> Vec<u8> {
+        let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+        let mut pixmap = tiny_skia::Pixmap::new(960, 540).unwrap();
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(1.5, 1.5),
+            &mut pixmap.as_mut(),
+        );
+        pixmap.take()
+    }
+
+    #[test]
+    fn black_shadows_blur_in_srgb_and_look_the_same() {
+        let settings = Settings::default();
+        for mut palette in [Palette::dark(), Palette::light()] {
+            for style in [ShellStyle::Frame, ShellStyle::Islands] {
+                let svg = desktop(&settings, &palette, style, style == ShellStyle::Frame, true);
+                assert_eq!(svg.contains(SRGB), css(palette.shadow) == "#000000");
+                assert!(pixels(&svg) == pixels(&svg.replace(SRGB, "")));
+            }
+            palette.shadow = iced::Color::from_rgb(0.2, 0.1, 0.3);
+            assert!(
+                !desktop(&settings, &palette, ShellStyle::Islands, false, false).contains(SRGB)
+            );
+        }
+    }
 }

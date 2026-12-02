@@ -7,6 +7,7 @@
 use enzui_core::form::SecretText;
 use enzui_shell::{
     i18n::tr,
+    session_activity::{self, State},
     system_settings::enzimos::{Backend, Refusal},
 };
 use enzui_widgets::{
@@ -27,6 +28,11 @@ pub(crate) const ENROLL_ARGUMENT: &str = "--enroll-disk-unlock";
 /// The longest the helper waits for recovery to be prepared.
 const RECOVERY_WAIT: Duration = Duration::from_secs(3 * 60 * 60);
 const RECOVERY_POLL: Duration = Duration::from_secs(10);
+const RETRY_DELAY: Duration = Duration::from_secs(15);
+const UNAVAILABLE_RETRIES: u32 = 20;
+/// How long a failure notification can still open Settings.
+const SETTINGS_OFFER: Duration = Duration::from_secs(60 * 60);
+const SETTINGS_PAGE: &str = "privacy-security/disk-unlock";
 
 pub(super) struct Setup {
     enabled: bool,
@@ -296,17 +302,37 @@ async fn recovery_preparing() -> bool {
         .is_ok_and(|result| result.unwrap_or(false))
 }
 
-async fn notify(summary: &str, body: &str) {
-    let Ok(connection) = zbus::Connection::session().await else {
-        return;
-    };
+/// The key of a notification's button; `default` is a click on the notification.
+const BUTTON: &str = "continue";
+
+/// A notification the helper posted, with its signals in the order they were sent.
+struct Posted {
+    signals: zbus::MessageStream,
+    id: u32,
+}
+
+/// Shows a notification, with a button labelled `action` when it is set.
+/// Notifications with an action never expire, so only the user closes them.
+async fn notify(summary: &str, body: &str, action: Option<&str>) -> Option<Posted> {
+    let connection = zbus::Connection::session().await.ok()?;
+    // Subscribed before posting, through one stream so a click's ActionInvoked
+    // is read before the NotificationClosed that follows it.
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.Notifications")
+        .ok()?
+        .build();
+    let signals = zbus::MessageStream::for_match_rule(rule, &connection, None)
+        .await
+        .ok()?;
     let mut hints = std::collections::HashMap::<&str, zbus::zvariant::Value<'_>>::new();
     hints.insert(
         "desktop-entry",
         zbus::zvariant::Value::from(enzui_shell::welcome::APP_ID),
     );
     hints.insert("category", zbus::zvariant::Value::from("device"));
-    let _ = connection
+    let actions = action.map_or_else(Vec::new, |label| vec!["default", label, BUTTON, label]);
+    let reply = connection
         .call_method(
             Some("org.freedesktop.Notifications"),
             "/org/freedesktop/Notifications",
@@ -318,29 +344,176 @@ async fn notify(summary: &str, body: &str) {
                 "lock",
                 summary,
                 body,
-                Vec::<&str>::new(),
+                actions,
                 hints,
-                0i32,
+                if action.is_some() { 0i32 } else { -1i32 },
             ),
         )
-        .await;
+        .await
+        .ok()?;
+    let id: u32 = reply.body().deserialize().ok()?;
+    Some(Posted { signals, id })
 }
 
-async fn enroll(mode: &str, password: SecretText, pin: Option<SecretText>) -> Result<(), Refusal> {
-    let deadline = tokio::time::Instant::now() + RECOVERY_WAIT;
-    while recovery_preparing().await {
+/// Whether the user activated the notification before closing it or `limit` passed.
+async fn activated(posted: Posted, limit: Duration) -> bool {
+    use iced::futures::StreamExt as _;
+    let Posted { mut signals, id } = posted;
+    let wait = async {
+        while let Some(Ok(message)) = signals.next().await {
+            let header = message.header();
+            match header.member().map(zbus::names::MemberName::as_str) {
+                Some("ActionInvoked") => {
+                    if let Ok((signal, key)) = message.body().deserialize::<(u32, String)>()
+                        && signal == id
+                    {
+                        return key == "default" || key == BUTTON;
+                    }
+                }
+                Some("NotificationClosed") => {
+                    if let Ok((signal, _)) = message.body().deserialize::<(u32, u32)>()
+                        && signal == id
+                    {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    };
+    tokio::time::timeout(limit, wait).await.unwrap_or(false)
+}
+
+/// Bounded retries for a backend that cannot be reached.
+#[derive(Default)]
+struct Retries {
+    unavailable: u32,
+}
+
+/// What the helper does after the backend refuses an attempt.
+#[derive(Debug, PartialEq, Eq)]
+enum Next {
+    /// Try again once the system or session settles.
+    Retry,
+    /// The authorization prompt went unanswered: ask the user to continue.
+    Ask,
+    /// Report the refusal.
+    Stop,
+}
+
+/// Recovery publishing and updates hold the operation lock, and the backend
+/// only authorizes an active, unlocked session, which a long wait outlives.
+/// A prompt left unanswered expires; backends before `authorization-expired`
+/// report it as an unknown result, so the caller checks first that nothing changed.
+fn after_refusal(error: &Refusal, session: State, retries: &mut Retries) -> Next {
+    match error {
+        Refusal::Code(code) if code == "service-busy" => Next::Retry,
+        Refusal::Code(code)
+            if matches!(code.as_str(), "not-authorized" | "caller-session-changed")
+                && matches!(session, State::Locked | State::Inactive) =>
+        {
+            Next::Retry
+        }
+        Refusal::Code(code) if code == "authorization-expired" || unknown(error) => Next::Ask,
+        Refusal::Unavailable if retries.unavailable < UNAVAILABLE_RETRIES => {
+            retries.unavailable += 1;
+            Next::Retry
+        }
+        _ => Next::Stop,
+    }
+}
+
+fn unknown(error: &Refusal) -> bool {
+    matches!(error, Refusal::Code(code) if code == "internal-result-unknown-do-not-retry-automatically")
+}
+
+/// The disk unlock mode the backend reports, when it can be read.
+async fn current_mode() -> Option<String> {
+    let backend = Backend::connect().await?;
+    let status = backend.query("disk-unlock").await.ok()?;
+    status["mode"].as_str().map(str::to_owned)
+}
+
+/// Waits while recovery is prepared or the session is locked; false at the deadline.
+async fn settle(deadline: tokio::time::Instant) -> bool {
+    let mut reported = None;
+    loop {
         if tokio::time::Instant::now() >= deadline {
-            return Err(Refusal::Unavailable);
+            return false;
+        }
+        let waiting = if recovery_preparing().await {
+            Some("recovery to be prepared")
+        } else if matches!(
+            session_activity::current().await,
+            State::Locked | State::Inactive
+        ) {
+            Some("the session to be unlocked")
+        } else {
+            None
+        };
+        let Some(waiting) = waiting else {
+            return true;
+        };
+        if reported != Some(waiting) {
+            eprintln!("enzui-welcome: disk unlock waits for {waiting}");
+            reported = Some(waiting);
         }
         tokio::time::sleep(RECOVERY_POLL).await;
     }
-    let backend = Backend::connect().await.ok_or(Refusal::Unavailable)?;
-    let status = backend.set_disk_unlock(mode, &password, pin.as_ref()).await?;
-    if status["available"] == true && status["mode"] == mode {
-        Ok(())
-    } else {
-        Err(Refusal::Uncertain)
+}
+
+/// Why the helper ended without enrolling.
+enum Outcome {
+    Refused(Refusal),
+    /// The user closed the request to continue.
+    Declined,
+}
+
+async fn enroll(mode: &str, password: SecretText, pin: Option<SecretText>) -> Result<(), Outcome> {
+    let deadline = tokio::time::Instant::now() + RECOVERY_WAIT;
+    let mut retries = Retries::default();
+    let mut last = Refusal::Unavailable;
+    while settle(deadline).await {
+        let attempt = match Backend::connect().await {
+            Some(backend) => backend.set_disk_unlock(mode, &password, pin.as_ref()).await,
+            None => Err(Refusal::Unavailable),
+        };
+        let error = match attempt {
+            Ok(status) if status["available"] == true && status["mode"] == mode => return Ok(()),
+            Ok(_) => return Err(Outcome::Refused(Refusal::Uncertain)),
+            Err(error) => error,
+        };
+        eprintln!("enzui-welcome: disk unlock refused: {error:?}");
+        let session = session_activity::current().await;
+        match after_refusal(&error, session, &mut retries) {
+            Next::Retry => tokio::time::sleep(RETRY_DELAY).await,
+            Next::Ask => {
+                match current_mode().await.as_deref() {
+                    Some(current) if current == mode => return Ok(()),
+                    Some("passphrase") => {}
+                    _ if unknown(&error) => return Err(Outcome::Refused(error)),
+                    _ => {}
+                }
+                let posted = notify(
+                    tr("welcome-tpm-continue-title"),
+                    tr("welcome-tpm-continue"),
+                    Some(tr("shell-continue")),
+                )
+                .await;
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                let Some(posted) = posted else {
+                    return Err(Outcome::Refused(error));
+                };
+                if !activated(posted, remaining).await {
+                    return Err(Outcome::Declined);
+                }
+            }
+            Next::Stop => return Err(Outcome::Refused(error)),
+        }
+        last = error;
     }
+    Err(Outcome::Refused(last))
 }
 
 /// Runs the helper: reads the passphrase (and PIN after a NUL) from standard
@@ -376,12 +549,30 @@ pub(crate) fn helper_main(mode: &str) -> std::process::ExitCode {
     runtime.block_on(async {
         match enroll(mode, password, pin).await {
             Ok(()) => {
-                notify(tr("welcome-tpm-done-title"), tr("welcome-tpm-done")).await;
+                eprintln!("enzui-welcome: disk unlock set to {mode}");
+                notify(tr("welcome-tpm-done-title"), tr("welcome-tpm-done"), None).await;
                 std::process::ExitCode::SUCCESS
             }
-            Err(error) => {
+            Err(Outcome::Declined) => {
+                eprintln!("enzui-welcome: disk unlock setup closed by the user");
+                std::process::ExitCode::FAILURE
+            }
+            Err(Outcome::Refused(error)) => {
+                eprintln!("enzui-welcome: disk unlock not set up: {error:?}");
                 let body = format!("{} {}", error.message(), tr("welcome-tpm-settings"));
-                notify(tr("welcome-tpm-failed-title"), &body).await;
+                if let Some(posted) = notify(
+                    tr("welcome-tpm-failed-title"),
+                    &body,
+                    Some(tr("shell-open-settings")),
+                )
+                .await
+                    && activated(posted, SETTINGS_OFFER).await
+                {
+                    let _ = std::process::Command::new(enzui_shell::welcome::settings_program())
+                        .env("ENZUI_SETTINGS_PAGE", SETTINGS_PAGE)
+                        .stdin(std::process::Stdio::null())
+                        .spawn();
+                }
                 std::process::ExitCode::FAILURE
             }
         }
@@ -410,5 +601,29 @@ mod tests {
         let mut skipped = Setup::new();
         skipped.update(Message::Enabled(false));
         assert!(skipped.ready() && skipped.take().is_none());
+    }
+
+    #[test]
+    fn helper_retries_only_refusals_that_can_clear() {
+        let code = |code: &str| Refusal::Code(code.into());
+        let mut retries = Retries::default();
+        let mut next = |error: &Refusal, session| after_refusal(error, session, &mut retries);
+        assert_eq!(next(&code("service-busy"), State::Active), Next::Retry);
+        assert_eq!(next(&code("not-authorized"), State::Locked), Next::Retry);
+        assert_eq!(
+            next(&code("not-authorized"), State::Active),
+            Next::Stop,
+            "a cancelled authorization is final"
+        );
+        assert_eq!(next(&code("disk-tpm-key-unsupported"), State::Active), Next::Stop);
+        assert_eq!(next(&code("authorization-expired"), State::Active), Next::Ask);
+        assert_eq!(
+            next(&code("internal-result-unknown-do-not-retry-automatically"), State::Active),
+            Next::Ask
+        );
+        for _ in 0..UNAVAILABLE_RETRIES {
+            assert_eq!(next(&Refusal::Unavailable, State::Active), Next::Retry);
+        }
+        assert_eq!(next(&Refusal::Unavailable, State::Active), Next::Stop);
     }
 }

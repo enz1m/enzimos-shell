@@ -48,6 +48,7 @@ impl Refusal {
 pub fn code_message(code: &str) -> &'static str {
     match code {
         "not-authorized" => tr("shell-the-change-was-not-authorized-2"),
+        "authorization-expired" => tr("shell-authorization-expired"),
         "disk-passphrase-refused" => tr("shell-disk-unlock-passphrase-refused"),
         "disk-unlock-unavailable" => tr("shell-disk-unlock-unavailable"),
         "disk-tpm-key-unsupported" => tr("shell-disk-unlock-tpm-key-unsupported"),

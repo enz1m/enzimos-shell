@@ -109,6 +109,23 @@ async fn read(proxy: &zbus::Proxy<'_>) -> State {
         .unwrap_or(State::Unknown)
 }
 
+/// The state of this user's graphical login, or `Unknown` when logind cannot say.
+pub async fn current() -> State {
+    let Ok(connection) = Connection::system().await else {
+        return State::Unknown;
+    };
+    let uid = rustix::process::geteuid().as_raw();
+    match tokio::time::timeout(
+        Duration::from_secs(3),
+        session(&connection, hint().as_deref(), uid),
+    )
+    .await
+    {
+        Ok(Some(proxy)) => read(&proxy).await,
+        _ => State::Unknown,
+    }
+}
+
 pub(crate) async fn local_account(connection: &Connection, require_active: bool) -> Option<String> {
     let active_account = async {
         let uid = rustix::process::geteuid().as_raw();

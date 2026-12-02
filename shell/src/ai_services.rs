@@ -723,6 +723,7 @@ mod tests {
                 context: None,
                 backend: backend.to_owned(),
                 default_model: models.first().copied().unwrap_or_default().to_owned(),
+                gpu_device: None,
             },
             models: models.iter().map(|m| (*m).to_owned()).collect(),
             default_context: None,
@@ -736,6 +737,7 @@ mod tests {
             failure: None,
             peak_rss_mib: None,
             installed_runtimes: runtimes.iter().map(|r| (*r).to_owned()).collect(),
+            gpus: Vec::new(),
         }
     }
 

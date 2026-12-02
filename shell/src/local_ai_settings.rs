@@ -32,7 +32,8 @@ pub(super) struct State {
     downloads: Vec<model_downloads::Reading>,
     hardware: enzui_shell::ai_services::Hardware,
     extensions: super::local_ai_extensions::State,
-    benchmark: Option<(String, Arc<Notify>, iced::task::Handle)>,
+    /// The model and runtime being measured.
+    benchmark: Option<(String, String, Arc<Notify>, iced::task::Handle)>,
     control_download: Option<(String, Option<u8>)>,
     benchmark_serial: u64,
     benchmarks: std::collections::BTreeMap<
@@ -546,6 +547,7 @@ impl SettingsApp {
                 }
                 state.benchmarks.remove(&(model.clone(), runtime.clone()));
                 let id = model.clone();
+                let benchmark_on = runtime.clone();
                 let cancel = Arc::new(Notify::new());
                 let cancel_requested = Arc::clone(&cancel);
                 let (benchmark_id, benchmark_runtime) = (model.clone(), runtime.clone());
@@ -599,7 +601,7 @@ impl SettingsApp {
                     move |result| send(Message::BenchmarkFinished(serial, model, runtime, result)),
                 )
                 .abortable();
-                state.benchmark = Some((id, cancel, handle.abort_on_drop()));
+                state.benchmark = Some((id, benchmark_on, cancel, handle.abort_on_drop()));
                 return task;
             }
             Message::BenchmarkFinished(serial, id, runtime, result) => {
@@ -618,7 +620,7 @@ impl SettingsApp {
                 }
             }
             Message::CancelBenchmark => {
-                if let Some((_, cancel, _)) = &state.benchmark {
+                if let Some((_, _, cancel, _)) = &state.benchmark {
                     cancel.notify_one();
                 }
             }
@@ -1204,101 +1206,149 @@ impl SettingsApp {
             .unwrap_or(id)
     }
 
-    fn benchmark_control<'a>(
+    /// One measured result as its table cells: first result, speed, memory.
+    fn benchmark_cells(result: &local_ai::Benchmark) -> [String; 3] {
+        let seconds = |ms: f64| tr!("ai-benchmark-seconds", "value" => format!("{:.2}", ms / 1000.0));
+        let memory = |mib: f64| tr!("ai-benchmark-megabytes", "value" => format!("{mib:.0}"));
+        match result {
+            local_ai::Benchmark::Text {
+                first_ms,
+                tokens_per_second,
+                memory_mib,
+            } => [
+                seconds(*first_ms),
+                tr!("ai-benchmark-tokens-rate", "value" => format!("{tokens_per_second:.1}")),
+                memory(*memory_mib),
+            ],
+            local_ai::Benchmark::Speech {
+                audio_seconds,
+                elapsed_seconds,
+                memory_mib,
+            } => [
+                seconds(elapsed_seconds * 1000.0),
+                tr!("ai-benchmark-realtime",
+                    "value" => format!("{:.1}", audio_seconds / elapsed_seconds.max(0.001))),
+                memory(*memory_mib),
+            ],
+            local_ai::Benchmark::Control {
+                first_ms,
+                throughput,
+                unit,
+                memory_mib,
+                ..
+            } => [
+                seconds(*first_ms),
+                format!("{throughput:.1} {unit}"),
+                memory(*memory_mib),
+            ],
+        }
+    }
+
+    /// Measured results for one model: a row per runtime it can use, with the
+    /// same columns for every model so results line up.
+    fn benchmark_table<'a>(
         &self,
         service: ServiceId,
         model: &str,
-        runtime: String,
         runtimes: &[String],
-    ) -> (String, Element<'a, ParentMessage>) {
+    ) -> Element<'a, ParentMessage> {
+        use enzui_widgets::{enz_text, text::TextSize, text::TextTone};
+        use iced::Length::{Fill, FillPortion};
+        use iced::widget::{container, row};
         let state = &self.local_ai;
-        let running = state
-            .benchmark
-            .as_ref()
-            .is_some_and(|(id, _, _)| id == model);
-        let mut results: Vec<String> = state
-                .benchmarks
-                .range((model.to_owned(), String::new())..)
-                .take_while(|((id, _), _)| id == model)
-                .map(|((_, runtime), result)| {
-                    let measured = match result {
-                        Ok(local_ai::Benchmark::Text {
-                            first_ms,
-                            tokens_per_second,
-                            memory_mib,
-                        }) => tr!("shell-ai-benchmark-text",
-                            "first" => format!("{:.2}", first_ms / 1000.0),
-                            "rate" => format!("{tokens_per_second:.1}"),
-                            "memory" => format!("{memory_mib:.0}")),
-                        Ok(local_ai::Benchmark::Speech {
-                            audio_seconds,
-                            elapsed_seconds,
-                            memory_mib,
-                        }) => tr!("shell-ai-benchmark-speech",
-                            "audio" => format!("{audio_seconds:.1}"),
-                            "elapsed" => format!("{elapsed_seconds:.2}"),
-                            "memory" => format!("{memory_mib:.0}")),
-                        Ok(local_ai::Benchmark::Control { first_ms, throughput, unit, memory_mib, .. }) =>
-                            tr!("ai-benchmark-measured",
-                                "first" => format!("{:.2}", first_ms / 1000.0),
-                                "rate" => format!("{throughput:.1}"),
-                                "unit" => unit.clone(),
-                                "memory" => format!("{memory_mib:.0}")),
-                        Err(error) => error.clone(),
-                    };
-                    tr!("ai-benchmark-on", "runtime" => page::runtime_title(runtime), "result" => measured)
-                })
-                .collect();
-        if running {
-            results.push(tr("shell-ai-benchmark-running").to_owned());
-        }
-        let detail = if results.is_empty() {
-            tr("ai-benchmark-none").to_owned()
-        } else {
-            results.join("\n")
+        let busy = state.benchmark.is_some();
+        let live = self.controls_live() && state.enabled;
+        // Every row has the same three outer columns, so the runtime column
+        // keeps one width whether a row shows results or a single message.
+        let columns = |runtime: Element<'a, ParentMessage>,
+                       middle: Element<'a, ParentMessage>,
+                       action: Element<'a, ParentMessage>| {
+            row![
+                container(runtime).width(FillPortion(3)),
+                container(middle)
+                    .width(FillPortion(7))
+                    .padding(iced::Padding::ZERO.left(8.0).right(8.0)),
+                container(action)
+                    .width(BENCHMARK_BUTTON_WIDTH)
+                    .align_right(BENCHMARK_BUTTON_WIDTH),
+            ]
+            .align_y(iced::Alignment::Center)
         };
-        let available = runtimes
-            .iter()
-            .filter(|runtime| runtime.as_str() != "auto")
-            .cloned()
-            .collect::<Vec<_>>();
-        let key = format!("local-ai-benchmark-{}-{model}", service.key());
-        if !running && available.len() > 1 {
-            let model = model.to_owned();
-            let button = enz_combo_box(
-                tr("shell-ai-benchmark"),
-                available
-                    .iter()
-                    .map(|runtime| page::runtime_title(runtime))
-                    .collect::<Vec<_>>(),
-                None,
-                |_| ParentMessage::Noop,
-            )
-            .id(key.into())
-            .aria_label(tr("shell-ai-benchmark"))
-            .enabled(self.controls_live() && state.enabled && !state.model_busy())
-            .width(190)
-            .on_select_index(move |index| {
-                available.get(index).map_or(ParentMessage::Noop, |runtime| {
-                    send(Message::Benchmark(service, model.clone(), runtime.clone()))
-                })
-            })
-            .into_element();
-            return (detail, button);
-        }
-        let (label, action) = if running {
-            (tr("shell-cancel"), Message::CancelBenchmark)
-        } else {
-            (
-                tr("shell-ai-benchmark"),
-                Message::Benchmark(service, model.to_owned(), runtime),
-            )
+        let cells = |texts: [Element<'a, ParentMessage>; 3]| -> Element<'a, ParentMessage> {
+            let [first, speed, memory] = texts;
+            row![
+                container(first).width(FillPortion(2)),
+                container(speed).width(FillPortion(3)),
+                container(memory).width(FillPortion(2)),
+            ]
+            .spacing(8)
+            .width(Fill)
+            .into()
         };
-        let benchmark = enz_button(label, send(action))
-            .id(key.into())
-            .kind(ButtonKind::Secondary)
-            .enabled(self.controls_live() && (running || (state.enabled && !state.model_busy())));
-        (detail, benchmark.into_element())
+        let header = |key: &'static str| -> Element<'a, ParentMessage> {
+            enz_text(tr(key))
+                .size(TextSize::Caption)
+                .tone(TextTone::Muted)
+                .single_line_elided()
+                .into_element()
+        };
+        let mut table = column![columns(
+            header("ai-benchmark-runtime"),
+            cells([
+                header("ai-benchmark-first"),
+                header("ai-benchmark-speed"),
+                header("ai-benchmark-memory"),
+            ]),
+            enz_text("").into_element(),
+        )]
+        .spacing(6);
+        for runtime in runtimes {
+            let running = state
+                .benchmark
+                .as_ref()
+                .is_some_and(|(id, on, _, _)| id == model && on == runtime);
+            let result = state.benchmarks.get(&(model.to_owned(), runtime.clone()));
+            let value = |text: String| -> Element<'a, ParentMessage> {
+                enz_text(text).single_line_elided().into_element()
+            };
+            let note = |text: String| -> Element<'a, ParentMessage> {
+                enz_text(text).tone(TextTone::Muted).wrap(true).into_element()
+            };
+            let middle = match (running, result) {
+                (true, _) => note(tr("shell-ai-benchmark-running").to_owned()),
+                (false, Some(Ok(result))) => {
+                    let [first, speed, memory] = Self::benchmark_cells(result);
+                    cells([value(first), value(speed), value(memory)])
+                }
+                (false, Some(Err(error))) => note(benchmark_failure(error)),
+                (false, None) => note(tr("ai-benchmark-not-run").to_owned()),
+            };
+            let (label, action, enabled) = if running {
+                (tr("shell-cancel"), Message::CancelBenchmark, self.controls_live())
+            } else {
+                (
+                    tr(if result.is_some() {
+                        "ai-benchmark-run-again"
+                    } else {
+                        "ai-benchmark-run"
+                    }),
+                    Message::Benchmark(service, model.to_owned(), runtime.clone()),
+                    live && !busy && !state.model_busy(),
+                )
+            };
+            table = table.push(columns(
+                value(page::runtime_title(runtime)),
+                middle,
+                enz_button(label, send(action))
+                    .id(format!("local-ai-benchmark-{}-{model}-{runtime}", service.key()).into())
+                    .kind(ButtonKind::Secondary)
+                    .enabled(enabled)
+                    .into_element(),
+            ));
+        }
+        container(table)
+            .padding(iced::Padding::ZERO.left(36.0).right(BENCHMARK_TABLE_RIGHT))
+            .into()
     }
 
     fn benchmark_rows<'a>(
@@ -1308,36 +1358,36 @@ impl SettingsApp {
         speech: bool,
     ) -> iced::widget::Column<'a, ParentMessage> {
         let state = &self.local_ai;
-        for model in models {
-            let (service, runtime) = if speech {
-                (ServiceId::Transcription, "cpu".into())
+        let service = if speech {
+            ServiceId::Transcription
+        } else {
+            ServiceId::Chat
+        };
+        let mut runtimes: Vec<String> = state
+            .control
+            .as_ref()
+            .and_then(|snapshot| snapshot.services.iter().find(|row| row.id == service))
+            .map(|service| service.runtimes.clone())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|runtime| runtime != "auto")
+            .collect();
+        if runtimes.is_empty() {
+            runtimes.push(if speech {
+                "cpu".to_owned()
             } else {
-                let runtime = state
-                    .control
-                    .as_ref()
-                    .and_then(|snapshot| {
-                        snapshot
-                            .services
-                            .iter()
-                            .find(|row| row.id == ServiceId::Chat)
-                            .map(|chat| chat.runtime.clone())
-                    })
-                    .unwrap_or_else(|| state.benchmark_runtime());
-                (ServiceId::Chat, runtime)
-            };
-            let runtimes = state
-                .control
-                .as_ref()
-                .and_then(|snapshot| snapshot.services.iter().find(|row| row.id == service))
-                .map_or(&[][..], |service| service.runtimes.as_slice());
-            let (detail, benchmark) = self.benchmark_control(service, model, runtime, runtimes);
-            let mut controls = iced::widget::row![benchmark].spacing(6);
+                state.benchmark_runtime()
+            });
+        }
+        for model in models {
+            let mut row = crate::settings_app::settings_row(self.model_title(model).to_owned())
+                .icon(if speech { "mic" } else { "cpu" });
             if state
                 .offers
                 .iter()
                 .any(|offer| offer.id == *model && offer.removable)
             {
-                controls = controls.push(
+                row = row.control(
                     enz_button(
                         tr("shell-remove"),
                         send(Message::RemoveModel(model.clone())),
@@ -1348,14 +1398,9 @@ impl SettingsApp {
                     .into_element(),
                 );
             }
-            rows = rows.push(
-                crate::settings_app::settings_row(self.model_title(model).to_owned())
-                    .subtitle(detail)
-                    .subtitle_wrap(true)
-                    .icon(if speech { "mic" } else { "cpu" })
-                    .control(controls)
-                    .into_element(),
-            );
+            rows = rows
+                .push(row.into_element())
+                .push(self.benchmark_table(service, model, &runtimes));
         }
         rows
     }
@@ -1485,5 +1530,45 @@ impl SettingsApp {
                 .control(model)
                 .into_element(),
         )
+    }
+}
+
+/// Width of the benchmark table's action column.
+const BENCHMARK_BUTTON_WIDTH: f32 = 112.0;
+/// Right inset that lines the table's buttons up with the model row's.
+const BENCHMARK_TABLE_RIGHT: f32 = 10.0;
+
+/// A benchmark failure in words a person can act on, without service internals.
+fn benchmark_failure(error: &str) -> String {
+    let lower = error.to_ascii_lowercase();
+    let key = if lower.contains("gpu") || lower.contains("device") || lower.contains("vulkan") {
+        "ai-benchmark-failed-gpu"
+    } else if lower.contains("memory") || lower.contains("budget") {
+        "ai-benchmark-failed-memory"
+    } else if lower.contains("timeout") || lower.contains("timed out") {
+        "ai-benchmark-failed-timeout"
+    } else if error == tr("shell-cancel") {
+        "ai-benchmark-not-run"
+    } else {
+        "ai-benchmark-failed"
+    };
+    tr(key).to_owned()
+}
+
+#[cfg(test)]
+mod benchmark_tests {
+    #[test]
+    fn service_internals_never_reach_the_benchmark_table() {
+        for raw in [
+            "GPU device must be explicit",
+            "audio pipe missing",
+            "model exceeded the configured RAM budget",
+            "timeout",
+            "connection refused (os error 111)",
+        ] {
+            let shown = super::benchmark_failure(raw);
+            assert_ne!(shown, raw);
+            assert!(!shown.contains("explicit") && !shown.contains("pipe"), "{shown}");
+        }
     }
 }

@@ -253,6 +253,8 @@ pub struct InferencePreferences {
     pub context: Option<u32>,
     pub backend: String,
     pub default_model: String,
+    /// The graphics device GPU runtimes use; `None` lets the runtime choose.
+    pub gpu_device: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -279,6 +281,17 @@ pub struct Inference {
     /// Engines installed on this system, as the service names them; empty
     /// from a service that does not report them.
     pub installed_runtimes: Vec<String>,
+    /// Graphics devices the GPU runtimes can use.
+    pub gpus: Vec<Gpu>,
+}
+
+/// One graphics device a GPU runtime reports.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gpu {
+    pub runtime: String,
+    pub id: String,
+    pub name: String,
+    pub memory_mib: u64,
 }
 
 impl Inference {
@@ -479,6 +492,9 @@ pub fn parse_inference(preferences: &Value, status: &Value, models: &Value) -> O
                 Value::Null => String::new(),
                 value => text(value, 128)?,
             },
+            gpu_device: p
+                .get("gpu_device")
+                .and_then(|value| text(value, 32)),
         },
         models: models["data"]
             .as_array()
@@ -546,6 +562,20 @@ pub fn parse_inference(preferences: &Value, status: &Value, models: &Value) -> O
             .take(4)
             .map(str::to_owned)
             .collect(),
+        gpus: status["gpus"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|gpu| {
+                Some(Gpu {
+                    runtime: text(&gpu["runtime"], 16)?,
+                    id: text(&gpu["id"], 32)?,
+                    name: text(&gpu["name"], 128)?,
+                    memory_mib: gpu["memory_mib"].as_u64().unwrap_or(0),
+                })
+            })
+            .take(8)
+            .collect(),
     })
 }
 
@@ -612,6 +642,7 @@ pub enum Change {
     Backend(String),
     DefaultModel(String),
     DefaultProvider(String),
+    GpuDevice(Option<String>),
 }
 
 impl Change {
@@ -649,6 +680,12 @@ impl Change {
             }
             Self::DefaultProvider(name) if !name.is_empty() && name.len() <= 64 => {
                 json!({"default_provider": name})
+            }
+            Self::GpuDevice(None) => json!({"gpu_device": null}),
+            Self::GpuDevice(Some(id))
+                if (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric()) =>
+            {
+                json!({"gpu_device": id})
             }
             _ => {
                 return Err(tr("shell-choose-one-of-the-offered-values"));

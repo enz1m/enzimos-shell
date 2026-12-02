@@ -582,6 +582,39 @@ impl SettingsApp {
         )
     }
 
+    /// The graphics card GPU runtimes use, offered when there is more than one.
+    fn gpu_row<'a>(&self, inference: &local_ai::Inference) -> Option<Element<'a, ParentMessage>> {
+        if inference.gpus.len() < 2 {
+            return None;
+        }
+        let choices = std::iter::once(None)
+            .chain(inference.gpus.iter().map(|gpu| Some(gpu.id.clone())))
+            .collect::<Vec<_>>();
+        let names = std::iter::once(tr("ai-gpu-automatic").to_owned())
+            .chain(inference.gpus.iter().map(|gpu| {
+                tr!("ai-gpu-choice", "name" => gpu.name.clone(), "memory" => gigabytes(gpu.memory_mib))
+            }))
+            .collect();
+        let selected = choices
+            .iter()
+            .position(|choice| *choice == inference.preferences.gpu_device);
+        let live = inference.persistent && !self.local_ai.model_busy() && self.controls_live();
+        Some(self.choice(
+            "",
+            tr("ai-gpu"),
+            tr("ai-gpu-detail").to_owned(),
+            "ai-gpu",
+            names,
+            selected,
+            live,
+            move |index| {
+                choices
+                    .get(index)
+                    .map(|choice| Message::Set(Change::GpuDevice(choice.clone())))
+            },
+        ))
+    }
+
     fn service_runtime_row<'a>(&self, service: &AiService) -> Option<Element<'a, ParentMessage>> {
         let id = service.id;
         let use_control = self.local_ai.control.as_ref().is_some_and(|snapshot| {
@@ -771,6 +804,9 @@ impl SettingsApp {
                 move |index| context.get(index).copied().map(|c| Message::Set(Change::Context(c))),
             ));
             if let Some(row) = self.service_runtime_row(service) {
+                rows = rows.push(row);
+            }
+            if let Some(row) = self.gpu_row(inference) {
                 rows = rows.push(row);
             }
             rows = rows.push(self.sub_heading(tr("ai-models-title")));
@@ -1027,17 +1063,10 @@ impl SettingsApp {
                 .chain(model.size.iter())
                 .cloned()
                 .collect::<Vec<_>>();
+            let mut table = None;
             if model.installed {
-                let (detail, benchmark) = self.benchmark_control(
-                    service.id,
-                    &model.id,
-                    service.runtime.clone(),
-                    &service.runtimes,
-                );
-                details.push(detail);
-                let mut buttons = iced::widget::row![benchmark].spacing(6);
                 if model.removable {
-                    buttons = buttons.push(
+                    row = row.control(
                         enz_button(
                             tr("shell-remove"),
                             send(Message::Control(ControlChange::Remove(model.id.clone()))),
@@ -1047,7 +1076,16 @@ impl SettingsApp {
                         .into_element(),
                     );
                 }
-                row = row.control(buttons);
+                let mut runtimes = service
+                    .runtimes
+                    .iter()
+                    .filter(|runtime| runtime.as_str() != "auto")
+                    .cloned()
+                    .collect::<Vec<_>>();
+                if runtimes.is_empty() {
+                    runtimes.push(service.runtime.clone());
+                }
+                table = Some(self.benchmark_table(service.id, &model.id, &runtimes));
             } else if let Some((downloading, percent)) = &self.local_ai.control_download
                 && model.id == *downloading
             {
@@ -1068,6 +1106,9 @@ impl SettingsApp {
                     .subtitle_wrap(true)
                     .into_element(),
             );
+            if let Some(table) = table {
+                rows = rows.push(table);
+            }
         }
         rows
     }

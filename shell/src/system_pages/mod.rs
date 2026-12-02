@@ -623,6 +623,7 @@ impl SettingsApp {
                 self.system.checking_updates = false;
                 self.system.update_check = Some(result);
                 self.system.read_at.remove(&Panel::Updates);
+                self.system.reread |= self.system.in_flight.is_some();
                 self.read_system(true)
             }
             Message::StartJob(job, review) => {
@@ -648,11 +649,18 @@ impl SettingsApp {
                 }
             }
             Message::UpdateJobPhase(job, phase) => {
-                let state = match phase {
+                let Some(state) = self
+                    .system
+                    .jobs
+                    .get_mut(&job)
+                    .filter(|state| state.is_active())
+                else {
+                    return Task::none();
+                };
+                *state = match phase {
                     UpdateJobPhase::AwaitingApproval => JobState::AwaitingApproval,
                     UpdateJobPhase::Installing => JobState::Running,
                 };
-                self.system.jobs.insert(job, state);
                 Task::none()
             }
             Message::JobDone(job, result) => {
@@ -668,6 +676,7 @@ impl SettingsApp {
                     self.system.jobs.remove(&LongJob::InstallUpdates);
                 }
                 self.system.jobs.insert(job, JobState::Done(result));
+                self.system.reread |= self.system.in_flight.is_some();
                 let read = self.read_system(true);
                 if approval_refused && self.page == Category::Updates {
                     Task::batch([
@@ -1164,10 +1173,13 @@ impl SettingsApp {
         let Reading::Updates(enzui_shell::system_settings::Backed::Ready(state)) = reading else {
             return;
         };
-        if state.update_recovery == enzui_shell::system_settings::enzimos::UpdateRecovery::None {
+        use enzui_shell::system_settings::enzimos::UpdateRecovery;
+        if state.update_recovery == UpdateRecovery::None {
             return;
         }
-        if self.system.jobs.get(&LongJob::InstallUpdates) == Some(&JobState::Running) {
+        if state.update_recovery != UpdateRecovery::BootFiles
+            && self.system.jobs.get(&LongJob::InstallUpdates) == Some(&JobState::Running)
+        {
             self.system.jobs.insert(
                 LongJob::InstallUpdates,
                 JobState::Done(Err(tr("shell-update-stopped-before-finishing").into())),
@@ -1190,7 +1202,18 @@ impl SettingsApp {
                         let _ = events.try_send(Message::UpdateJobPhase(job, phase));
                     })
                     .await;
+                use enzui_shell::system_settings::LongJobOutcome;
+                let review_changed = matches!(result, Ok(LongJobOutcome::ReviewChanged));
+                let result = result.and_then(|outcome| match outcome {
+                    LongJobOutcome::Completed(changed) => Ok(changed),
+                    LongJobOutcome::ReviewChanged => {
+                        Err(tr("shell-rolling-update-review-changed").into())
+                    }
+                });
                 let _ = events.send(Message::JobDone(job, result)).await;
+                if review_changed {
+                    let _ = events.send(Message::CheckUpdates).await;
+                }
             }),
             Parent::System,
         )
@@ -1469,6 +1492,20 @@ mod job_tests {
         let directory = tempfile::tempdir().unwrap();
         let app = SettingsApp::model(Store::at(directory.path().join("settings.json")).unwrap());
         (app, directory)
+    }
+
+    #[test]
+    fn update_progress_cannot_replace_the_terminal_result() {
+        let (mut app, _directory) = app();
+        let job = LongJob::InstallUpdates;
+        app.system.jobs.insert(job, JobState::Running);
+        let _ = app.system_message(Message::JobDone(job, Err("Review changed".into())));
+        let _ = app.system_message(Message::UpdateJobPhase(job, UpdateJobPhase::Installing));
+
+        assert_eq!(
+            app.system.jobs.get(&job),
+            Some(&JobState::Done(Err("Review changed".into())))
+        );
     }
 
     #[test]

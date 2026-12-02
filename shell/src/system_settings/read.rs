@@ -901,9 +901,12 @@ impl SystemSettings {
         let Some(backend) = self.enzimos().await else {
             return Backed::Missing;
         };
-        match backend.query("system").await {
+        let (system, publishing) =
+            tokio::join!(backend.query("system"), super::recovery_preparing());
+        match system {
             Ok(value) => {
                 let mut state = enzimos::SystemState::from_json(&value);
+                state.recovery_publishing = publishing;
                 state.last_update_check =
                     std::fs::metadata("/var/lib/enzimos-update-status/last-checked")
                         .and_then(|metadata| metadata.modified())

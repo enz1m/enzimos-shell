@@ -621,6 +621,8 @@ pub enum UpdateRecovery {
     None,
     /// An administrator can discard the unfinished version from Settings.
     Recoverable,
+    /// Only temporary boot files are left to clean up.
+    BootFiles,
     /// Something other than an update is unfinished; it needs review.
     ReviewRequired,
 }
@@ -638,6 +640,7 @@ pub struct SystemState {
     /// `None`: still running the initial installation.
     pub current_generation: Option<String>,
     pub recovery_images_ready: bool,
+    pub recovery_publishing: bool,
     pub recovery_preparation: RecoveryPreparation,
     pub update_recovery: UpdateRecovery,
     pub rolling_update: Option<RollingUpdate>,
@@ -821,10 +824,14 @@ impl SystemState {
                 _ => RecoveryPreparation::Preparing,
             },
             update_recovery: match value["update_recovery"].as_str() {
+                Some("recoverable") if value["update_recovery_detail"] == "boot-files" => {
+                    UpdateRecovery::BootFiles
+                }
                 Some("recoverable") => UpdateRecovery::Recoverable,
                 Some("review-required") => UpdateRecovery::ReviewRequired,
                 _ => UpdateRecovery::None,
             },
+            recovery_publishing: false,
             // A flag or a count of ready images, depending on the backend release.
             recovery_images_ready: match value.get("recovery_images_ready") {
                 Some(Value::Bool(ready)) => *ready,

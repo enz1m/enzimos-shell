@@ -268,42 +268,6 @@ pub(super) fn spawn(enrollment: &Enrollment) -> Result<(), String> {
     }
 }
 
-async fn recovery_jobs() -> zbus::Result<bool> {
-    use zbus::zvariant::OwnedObjectPath;
-
-    type Job = (
-        u32,
-        String,
-        String,
-        String,
-        OwnedObjectPath,
-        OwnedObjectPath,
-    );
-    let bus = zbus::Connection::system().await?;
-    let reply = bus
-        .call_method(
-            Some("org.freedesktop.systemd1"),
-            "/org/freedesktop/systemd1",
-            Some("org.freedesktop.systemd1.Manager"),
-            "ListJobs",
-            &(),
-        )
-        .await?;
-    let jobs: Vec<Job> = reply.body().deserialize()?;
-    Ok(jobs.iter().any(|(_, unit, _, _, _, _)| {
-        matches!(
-            unit.as_str(),
-            "enzimos-recovery-image.service" | "enzimos-recovery-env-publish.service"
-        )
-    }))
-}
-
-async fn recovery_preparing() -> bool {
-    tokio::time::timeout(Duration::from_secs(5), recovery_jobs())
-        .await
-        .is_ok_and(|result| result.unwrap_or(false))
-}
-
 /// The key of a notification's button; `default` is a click on the notification.
 const BUTTON: &str = "continue";
 const NOTIFICATIONS_SERVICE: &str = "org.freedesktop.Notifications";
@@ -456,7 +420,7 @@ async fn settle(deadline: tokio::time::Instant) -> bool {
         if tokio::time::Instant::now() >= deadline {
             return false;
         }
-        let waiting = if recovery_preparing().await {
+        let waiting = if enzui_shell::system_settings::recovery_preparing().await {
             Some("recovery to be prepared")
         } else if matches!(
             session_activity::current().await,

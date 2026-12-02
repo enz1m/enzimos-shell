@@ -686,6 +686,60 @@ pub struct SystemSettings {
     // Connected once, on first use: activation starts the backend.
     pub(super) enzimos: std::sync::Arc<tokio::sync::OnceCell<Option<enzimos::Backend>>>,
 }
+type SystemdJob = (
+    u32,
+    String,
+    String,
+    String,
+    zbus::zvariant::OwnedObjectPath,
+    zbus::zvariant::OwnedObjectPath,
+);
+
+async fn recovery_jobs(bus: &zbus::Connection) -> zbus::Result<bool> {
+    let reply = bus
+        .call_method(
+            Some("org.freedesktop.systemd1"),
+            "/org/freedesktop/systemd1",
+            Some("org.freedesktop.systemd1.Manager"),
+            "ListJobs",
+            &(),
+        )
+        .await?;
+    let jobs: Vec<SystemdJob> = reply.body().deserialize()?;
+    Ok(jobs.iter().any(|(_, unit, kind, _, _, _)| {
+        kind == "start"
+            && matches!(
+                unit.as_str(),
+                "enzimos-recovery-image.service" | "enzimos-recovery-env-publish.service"
+            )
+    }))
+}
+
+/// Whether a recovery image build or publication is starting.
+pub async fn recovery_preparing() -> bool {
+    crate::bus::bounded(async {
+        let Some(bus) = crate::bus::system().await else {
+            return false;
+        };
+        recovery_jobs(&bus).await.unwrap_or(false)
+    })
+    .await
+    .unwrap_or(false)
+}
+
+fn recovery_update_message() -> String {
+    format!(
+        "{}. {}",
+        tr("shell-recovery-image-is-being-prepared"),
+        tr("shell-updates-wait-until-it-is-ready")
+    )
+}
+
+pub enum LongJobOutcome {
+    Completed(bool),
+    ReviewChanged,
+}
+
 impl SystemSettings {
     pub fn from_environment() -> Self {
         let preview = crate::desktop_session::mode().nested();
@@ -740,7 +794,11 @@ impl SystemSettings {
         if self.demo {
             return Ok(());
         }
-        self.controls
+        if recovery_preparing().await {
+            return Err(recovery_update_message());
+        }
+        let refresh = self
+            .controls
             .run_with(
                 "systemctl",
                 &["--job-mode=fail", "start", "enzimos-update-refresh.service"],
@@ -748,8 +806,12 @@ impl SystemSettings {
                 std::time::Duration::from_secs(3 * 3600 + 60),
             )
             .await
-            .map(drop)
-            .map_err(|_| tr("shell-update-check-failed").into())
+            .map(drop);
+        match refresh {
+            Ok(()) => Ok(()),
+            Err(_) if recovery_preparing().await => Err(recovery_update_message()),
+            Err(_) => Err(tr("shell-update-check-failed").into()),
+        }
     }
 
     /// Restarts the computer, after an update has been staged.
@@ -759,14 +821,13 @@ impl SystemSettings {
         }
         self.controls.run("systemctl", &["reboot"]).await.map(drop)
     }
-    /// Runs a backup or update to its end. `Ok(false)`: there was nothing
-    /// to do (already up to date).
+    /// Runs a backup or update to its end.
     pub async fn long_job(
         &self,
         job: LongJob,
         review: Option<&str>,
         on_update_phase: impl FnMut(UpdateJobPhase),
-    ) -> Result<bool, String> {
+    ) -> Result<LongJobOutcome, String> {
         if !self.writes_allowed {
             return Err(tr("shell-system-changes-are-off-in-this-preview").into());
         }
@@ -777,7 +838,10 @@ impl SystemSettings {
             }
             tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
             demo::long_job(job);
-            return Ok(true);
+            return Ok(LongJobOutcome::Completed(true));
+        }
+        if job == LongJob::InstallUpdates && recovery_preparing().await {
+            return Err(recovery_update_message());
         }
         let backend = self
             .enzimos()
@@ -812,22 +876,24 @@ impl SystemSettings {
         };
         match response {
             Ok(result) if job == LongJob::InstallUpdates => match result["status"].as_str() {
-                Some("up-to-date") => Ok(false),
-                Some("prepared-not-rebooted" | "prepared-manual-boot") => Ok(true),
+                Some("up-to-date") => Ok(LongJobOutcome::Completed(false)),
+                Some("prepared-not-rebooted" | "prepared-manual-boot") => {
+                    Ok(LongJobOutcome::Completed(true))
+                }
                 Some("postponed") => Err(tr("shell-rolling-update-postponed").into()),
-                Some("review-changed") => Err(tr("shell-rolling-update-review-changed").into()),
+                Some("review-changed") => Ok(LongJobOutcome::ReviewChanged),
                 Some("failed-no-change") => Err(enzimos::update_failure_message(
                     result["message"].as_str().unwrap_or_default(),
                 )),
                 _ => Err(enzimos::Refusal::Invalid.message()),
             },
-            Ok(_) => Ok(true),
+            Ok(_) => Ok(LongJobOutcome::Completed(true)),
             // update-apply plans only against an update the system has already
             // been given (a signed local package set); without one it refuses.
             Err(enzimos::Refusal::Code(code))
                 if job == LongJob::InstallUpdates && code == "job-plan-changed" =>
             {
-                Err(tr("shell-rolling-update-review-changed").into())
+                Ok(LongJobOutcome::ReviewChanged)
             }
             Err(enzimos::Refusal::Code(code))
                 if job == LongJob::InstallUpdates && code == "job-plan-invalid" =>
@@ -851,6 +917,13 @@ impl SystemSettings {
                     .flatten()
                 });
                 Err(recorded.unwrap_or_else(|| enzimos::Refusal::Uncertain.message()))
+            }
+            Err(enzimos::Refusal::Code(code))
+                if job == LongJob::InstallUpdates
+                    && code == "service-busy"
+                    && recovery_preparing().await =>
+            {
+                Err(recovery_update_message())
             }
             Err(refusal) => Err(refusal.message()),
         }
@@ -1444,5 +1517,53 @@ esac"#,
         let path = root.join(name);
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod recovery_publisher_tests {
+    use super::*;
+
+    struct Manager(std::sync::Arc<std::sync::Mutex<Vec<SystemdJob>>>);
+
+    #[zbus::interface(name = "org.freedesktop.systemd1.Manager")]
+    impl Manager {
+        fn list_jobs(&self) -> Vec<SystemdJob> {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn recovery_publication_blocks_updates_only_while_its_start_job_exists() {
+        let bus = crate::test_bus::Bus::start();
+        let job = |id, unit: &str, action: &str| {
+            (
+                id,
+                unit.into(),
+                action.into(),
+                "running".into(),
+                format!("/org/freedesktop/systemd1/job/{id}")
+                    .try_into()
+                    .unwrap(),
+                "/org/freedesktop/systemd1/unit/fixture".try_into().unwrap(),
+            )
+        };
+        let jobs = std::sync::Arc::new(std::sync::Mutex::new(vec![
+            job(1, "enzimos-recovery-env-publish.service", "start"),
+            job(2, "enzimos-home-history.service", "start"),
+            job(3, "enzimos-recovery-image.service", "stop"),
+        ]));
+        let _manager = bus
+            .serve(
+                "org.freedesktop.systemd1",
+                "/org/freedesktop/systemd1",
+                Manager(std::sync::Arc::clone(&jobs)),
+            )
+            .await;
+        let client = bus.client().await;
+        assert!(recovery_jobs(&client).await.unwrap());
+
+        jobs.lock().unwrap().remove(0);
+        assert!(!recovery_jobs(&client).await.unwrap());
     }
 }

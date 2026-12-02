@@ -1,6 +1,6 @@
 use super::*;
-use enzui_shell::system_settings::enzimos::{RecoveryPreparation, UpdateRecovery};
 use enzui_shell::i18n::tr;
+use enzui_shell::system_settings::enzimos::{RecoveryPreparation, UpdateRecovery};
 use enzui_shell::system_settings::{
     Backed, LongJob,
     enzimos::{RollingUpdate, SystemState},
@@ -172,9 +172,6 @@ impl SettingsApp {
                 tr("shell-the-backup-finished").into(),
                 Some((start, Parent::System(Message::StartJob(job, None)), writes)),
             ),
-            (LongJob::InstallUpdates, _) if rolling == Some(&RollingUpdate::Current) => {
-                (tr("shell-enzimos-is-up-to-date").into(), None)
-            }
             (_, Some(JobState::Done(Err(error)))) => match available {
                 Some((summary, install)) => {
                     (format!("{error} {summary}"), Some((start, install, writes)))
@@ -189,6 +186,9 @@ impl SettingsApp {
                 ),
                 None => (error.clone(), None),
             },
+            (LongJob::InstallUpdates, _) if rolling == Some(&RollingUpdate::Current) => {
+                (tr("shell-enzimos-is-up-to-date").into(), None)
+            }
             (_, None | Some(JobState::Done(Ok(false)))) => match (rolling, available) {
                 (_, Some((summary, install))) => (summary, Some((start, install, writes))),
                 (Some(RollingUpdate::Failed(message)), _) => (
@@ -214,6 +214,9 @@ impl SettingsApp {
         };
         match button {
             Some((label, message, enabled)) => {
+                let refreshing = job == LongJob::InstallUpdates
+                    && self.system.checking_updates
+                    && matches!(&message, Parent::System(Message::StartJob(..)));
                 row = row.control(
                     enz_button(label, message)
                         .kind(if label == enzui_shell::i18n::tr("shell-restart-now") {
@@ -223,7 +226,7 @@ impl SettingsApp {
                         })
                         .size(ButtonSize::Sm)
                         .id(format!("enzimos-job-{job:?}").into())
-                        .enabled(enabled)
+                        .enabled(enabled && !refreshing)
                         .into_element(),
                 );
             }
@@ -300,9 +303,14 @@ impl SettingsApp {
             let date = enzui_shell::i18n::date(when.date_naive(), false);
             enzui_shell::tr!("shell-update-last-checked", "date" => date, "time" => enzui_shell::i18n::time(&when, self.settings.session.clock_24h))
         });
-        let detail = match &self.system.update_check {
-            Some(Err(message)) => message.clone(),
-            _ => last_check.unwrap_or_else(|| tr("shell-update-never-checked").into()),
+        let preparing = state.recovery_publishing;
+        let detail = if preparing {
+            tr("shell-updates-wait-until-it-is-ready").into()
+        } else {
+            match &self.system.update_check {
+                Some(Err(message)) => message.clone(),
+                _ => last_check.unwrap_or_else(|| tr("shell-update-never-checked").into()),
+            }
         };
         let checking = self.system.checking_updates;
         let check = self.mark_setting(
@@ -321,6 +329,7 @@ impl SettingsApp {
                 .enabled(
                     self.system_writes()
                         && !checking
+                        && !preparing
                         && !self
                             .system
                             .jobs
@@ -331,21 +340,43 @@ impl SettingsApp {
         );
         let install = self.mark_setting(
             "updates/install",
-            self.job_row(
+            if preparing && !self.system.jobs.get(&LongJob::InstallUpdates).is_some_and(JobState::is_active) {
+                self.info_row(
+                    "package",
+                    tr("shell-update-enzimos"),
+                    tr("shell-updates-wait-until-it-is-ready"),
+                )
+            } else {
+                self.job_row(
                 LongJob::InstallUpdates,
                 tr("shell-update-enzimos"),
                 tr("shell-installs-the-latest-enzimos-as-a-new-version-the-current-one-stays-available"),
                 tr("shell-install-updates"),
-                state.rolling_update.as_ref(),
-            ),
+                    state.rolling_update.as_ref(),
+                )
+            },
         );
         let mut updates = column![check, install].spacing(2);
         let recovering = self.system.jobs.get(&LongJob::RecoverUpdate);
-        if state.update_recovery == UpdateRecovery::Recoverable || recovering.is_some() {
+        if matches!(
+            state.update_recovery,
+            UpdateRecovery::Recoverable | UpdateRecovery::BootFiles
+        ) || recovering.is_some()
+        {
+            let (title, detail) = match state.update_recovery {
+                UpdateRecovery::Recoverable => (
+                    "shell-update-interrupted",
+                    "shell-update-interrupted-description",
+                ),
+                _ => (
+                    "shell-boot-files-cleanup",
+                    "shell-boot-files-cleanup-description",
+                ),
+            };
             updates = updates.push(self.job_row(
                 LongJob::RecoverUpdate,
-                tr("shell-update-interrupted"),
-                tr("shell-update-interrupted-description"),
+                tr(title),
+                tr(detail),
                 tr("shell-update-clean-up"),
                 None,
             ));
@@ -409,7 +440,7 @@ impl SettingsApp {
         }
         let recovery = self.mark_setting(
             "updates/recovery",
-            if state.recovery_preparation == RecoveryPreparation::Retryable
+            if (!preparing && state.recovery_preparation == RecoveryPreparation::Retryable)
                 || self
                     .system
                     .jobs
@@ -423,13 +454,13 @@ impl SettingsApp {
                     tr("shell-retry-recovery-preparation"),
                     None,
                 )
-            } else if state.recovery_preparation == RecoveryPreparation::Interrupted {
+            } else if !preparing && state.recovery_preparation == RecoveryPreparation::Interrupted {
                 self.info_row(
                     "life-buoy",
                     tr("shell-recovery-preparation-interrupted"),
                     tr("shell-recovery-preparation-review-required"),
                 )
-            } else if state.recovery_images_ready {
+            } else if state.recovery_images_ready && !preparing {
                 self.info_row(
                     "life-buoy",
                     tr("shell-recovery-image-is-ready"),

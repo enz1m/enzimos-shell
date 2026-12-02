@@ -421,6 +421,16 @@ impl Welcome {
                         welcome::queue_models(&welcome::settings_program(), &queued)
                             .map_err(Failure::Queue)?;
                     }
+                    // Streaming English is Voice Typing's default engine; a
+                    // failed download leaves the fallback model in charge.
+                    if !skip
+                        && local_enabled
+                        && local_ai::streaming_speech_installed()
+                        && local_ai::streaming_speech_enabled()
+                        && let Err(error) = local_ai::download_streaming_speech()
+                    {
+                        eprintln!("enzui-welcome: Streaming English was not queued: {error}");
+                    }
                     if let Some(enrollment) = &enrollment {
                         disk_unlock::spawn(enrollment).map_err(Failure::DiskUnlock)?;
                     }

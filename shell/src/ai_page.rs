@@ -151,6 +151,17 @@ impl SettingsApp {
                 tr!("ai-runs-in-the-cloud", "provider" => self.provider_title(provider).to_owned()),
                 tr("ai-status-cloud").to_owned(),
             )
+        } else if id == ServiceId::Transcription
+            && self.local_ai.enabled
+            && self.local_ai.streaming_enabled
+            && local_ai::streaming_speech_installed()
+            && local_ai::streaming_speech_ready()
+        {
+            let mut parts = vec![tr("shell-dictation-streaming-english").to_owned()];
+            if !service.runtime.is_empty() {
+                parts.push(runtime_title(&service.runtime));
+            }
+            (parts.join(" · "), availability_text(&Availability::Ready))
         } else if let Some(model) = &service.model {
             let title = service
                 .models
@@ -870,24 +881,31 @@ impl SettingsApp {
                 == 2
                 || (state.offers.iter().all(|offer| !offer.streaming)
                     && local_ai::streaming_speech_ready());
-            rows = rows.push(
-                self.mark_setting(
-                    "ai/streaming-speech",
-                    settings_row(tr("shell-dictation-streaming-english"))
-                        .subtitle(tr(if ready {
-                            "shell-dictation-streaming-description"
-                        } else {
-                            "shell-dictation-streaming-download-description"
-                        }))
-                        .subtitle_wrap(true)
-                        .icon("mic")
-                        .switch(state.streaming_enabled && ready, |enabled| {
-                            send(Message::StreamingSpeech(enabled))
-                        })
+            let row = settings_row(tr("shell-dictation-streaming-english"))
+                .subtitle(tr(if ready {
+                    "shell-dictation-streaming-description"
+                } else {
+                    "shell-dictation-streaming-download-description"
+                }))
+                .subtitle_wrap(true)
+                .icon("mic");
+            // Streaming English is the default engine: until its files are
+            // present the row offers the download rather than an off switch.
+            let row = if ready || !state.streaming_enabled {
+                row.switch(state.streaming_enabled && ready, |enabled| {
+                    send(Message::StreamingSpeech(enabled))
+                })
+                .enabled(live)
+            } else {
+                row.control(
+                    enz_button(tr("shell-download"), send(Message::StreamingSpeech(true)))
+                        .id("streaming-speech-download".into())
+                        .kind(ButtonKind::Secondary)
                         .enabled(live)
                         .into_element(),
-                ),
-            );
+                )
+            };
+            rows = rows.push(self.mark_setting("ai/streaming-speech", row.into_element()));
         }
         if let Some(inference) = state.inference()
             && state.enabled

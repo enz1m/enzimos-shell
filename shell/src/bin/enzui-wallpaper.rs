@@ -95,9 +95,8 @@ fn pixels(settings: &Preferences, width: u32, height: u32) -> Result<Vec<[u8; 3]
         .checked_mul(height)
         .filter(|size| *size <= 16 * 1024 * 1024)
         .ok_or_else(|| tr("shell-wallpaper-output-is-too-large"))? as usize;
-    let mut result = vec![settings.color; count];
     let Some(path) = &settings.image else {
-        return Ok(result);
+        return Ok(vec![settings.color; count]);
     };
     let image = raster::open(path).map_err(|_| tr("shell-wallpaper-image-could-not-be-decoded"))?;
     if image.width() == 0
@@ -109,65 +108,93 @@ fn pixels(settings: &Preferences, width: u32, height: u32) -> Result<Vec<[u8; 3]
         return Err(tr("shell-wallpaper-image-dimensions-exceed-their-bounds").into());
     }
     let image = image.to_rgba8();
-    let mut canvas = RgbaImage::from_pixel(
-        width,
-        height,
-        raster::Rgba([settings.color[0], settings.color[1], settings.color[2], 255]),
-    );
-    match settings.fit.as_str() {
-        "fill" => imageops::overlay(
-            &mut canvas,
-            &raster::DynamicImage::ImageRgba8(image)
-                .resize_to_fill(width, height, imageops::FilterType::Triangle)
-                .to_rgba8(),
-            0,
-            0,
-        ),
+    let canvas = match settings.fit.as_str() {
+        "fill" => raster::DynamicImage::ImageRgba8(image)
+            .resize_to_fill(width, height, imageops::FilterType::Triangle)
+            .to_rgba8(),
+        "stretch" => imageops::resize(&image, width, height, imageops::FilterType::Triangle),
         "fit" => {
+            let mut canvas = RgbaImage::from_pixel(
+                width,
+                height,
+                raster::Rgba([settings.color[0], settings.color[1], settings.color[2], 255]),
+            );
             let sized = raster::DynamicImage::ImageRgba8(image)
                 .resize(width, height, imageops::FilterType::Triangle)
                 .to_rgba8();
             let x = (i64::from(width) - i64::from(sized.width())) / 2;
             let y = (i64::from(height) - i64::from(sized.height())) / 2;
             imageops::overlay(&mut canvas, &sized, x, y);
+            canvas
         }
-        "center" => imageops::overlay(
-            &mut canvas,
-            &image,
-            (i64::from(width) - i64::from(image.width())) / 2,
-            (i64::from(height) - i64::from(image.height())) / 2,
-        ),
-        "stretch" => imageops::overlay(
-            &mut canvas,
-            &imageops::resize(&image, width, height, imageops::FilterType::Triangle),
-            0,
-            0,
-        ),
+        "center" => {
+            let mut canvas = RgbaImage::from_pixel(
+                width,
+                height,
+                raster::Rgba([settings.color[0], settings.color[1], settings.color[2], 255]),
+            );
+            imageops::overlay(
+                &mut canvas,
+                &image,
+                (i64::from(width) - i64::from(image.width())) / 2,
+                (i64::from(height) - i64::from(image.height())) / 2,
+            );
+            canvas
+        }
         "tile" => {
+            let mut canvas = RgbaImage::from_pixel(
+                width,
+                height,
+                raster::Rgba([settings.color[0], settings.color[1], settings.color[2], 255]),
+            );
             for y in (0..height).step_by(image.height() as usize) {
                 for x in (0..width).step_by(image.width() as usize) {
                     imageops::overlay(&mut canvas, &image, i64::from(x), i64::from(y));
                 }
             }
+            canvas
         }
         _ => unreachable!(),
-    }
-    for (dest, pixel) in result.iter_mut().zip(canvas.pixels()) {
+    };
+    let mut result = Vec::with_capacity(count);
+    for pixel in canvas.pixels() {
         let a = u32::from(pixel[3]);
-        for channel in 0..3 {
-            dest[channel] = ((u32::from(pixel[channel]) * a
-                + u32::from(settings.color[channel]) * (255 - a)
-                + 127)
-                / 255) as u8;
+        if a == 255 {
+            result.push([pixel[0], pixel[1], pixel[2]]);
+        } else {
+            result.push([
+                ((u32::from(pixel[0]) * a + u32::from(settings.color[0]) * (255 - a) + 127) / 255)
+                    as u8,
+                ((u32::from(pixel[1]) * a + u32::from(settings.color[1]) * (255 - a) + 127) / 255)
+                    as u8,
+                ((u32::from(pixel[2]) * a + u32::from(settings.color[2]) * (255 - a) + 127) / 255)
+                    as u8,
+            ]);
         }
     }
     Ok(result)
 }
 
 fn packed_pixel(rgb: [u8; 3], opacity: u8) -> [u8; 4] {
+    if opacity == 255 {
+        return [rgb[2], rgb[1], rgb[0], 255];
+    }
     let [r, g, b] =
         rgb.map(|component| ((u16::from(component) * u16::from(opacity) + 127) / 255) as u8);
     [b, g, r, opacity]
+}
+
+#[allow(
+    unsafe_code,
+    reason = "reclaim glibc brk heap pages after one-shot wallpaper decode"
+)]
+fn reclaim_heap() {
+    #[cfg(target_env = "gnu")]
+    // SAFETY: `malloc_trim(0)` is a thread-safe glibc hint that returns free
+    // top-of-heap pages to the OS without invalidating any live allocations.
+    unsafe {
+        let _ = libc::malloc_trim(0);
+    }
 }
 
 struct Screen {
@@ -175,6 +202,8 @@ struct Screen {
     layer: LayerSurface,
     scale: SurfaceScale,
     pixels: Vec<[u8; 3]>,
+    pool: Option<SlotPool>,
+    fade_pool: Option<SlotPool>,
     size: (u32, u32),
     started: Option<Instant>,
     pending_frame: Option<bool>,
@@ -189,7 +218,6 @@ struct Wallpaper {
     scale_protocols: Option<ScaleProtocols>,
     layer_shell: LayerShell,
     shm: Shm,
-    pool: SlotPool,
     settings: Preferences,
     screens: Vec<Screen>,
     announced: bool,
@@ -229,6 +257,8 @@ impl Wallpaper {
             layer,
             scale,
             pixels: Vec::new(),
+            pool: None,
+            fade_pool: None,
             size: (0, 0),
             started: None,
             pending_frame: None,
@@ -262,8 +292,19 @@ impl Wallpaper {
             255
         };
         let stride = width as i32 * 4;
-        let (buffer, data) = self
-            .pool
+        let frame_bytes = (stride as usize).saturating_mul(height as usize).max(4);
+        let pool = if opacity == 255 {
+            // Allocate the final opaque frame in a single-frame pool so any
+            // double-buffered fade pool can be released once acknowledged.
+            screen
+                .pool
+                .insert(SlotPool::new(frame_bytes, &self.shm).expect("Wallpaper frame pool"))
+        } else {
+            screen.fade_pool.get_or_insert_with(|| {
+                SlotPool::new(frame_bytes, &self.shm).expect("Wallpaper fade pool")
+            })
+        };
+        let (buffer, data) = pool
             .create_buffer(
                 width as i32,
                 height as i32,
@@ -339,6 +380,11 @@ impl CompositorHandler for Wallpaper {
         if !screen.dirty {
             if opaque {
                 screen.completed = true;
+                screen.pixels = Vec::new();
+                screen.fade_pool = None;
+                if self.screens.iter().all(|s| s.completed) {
+                    reclaim_heap();
+                }
             } else {
                 self.draw(index, qh);
             }
@@ -466,7 +512,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut state = Wallpaper {
         registry: RegistryState::new(&globals),
         output: OutputState::new(&globals, &qh),
-        pool: SlotPool::new(4, &shm)?,
         compositor,
         scale_protocols: ScaleProtocols::bind(&globals, &qh),
         layer_shell,

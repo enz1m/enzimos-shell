@@ -268,3 +268,6 @@ ai-translation-translate = Translate
 ai-translation-translating = Translating…
 ai-translation-took = Translated on this device in { $arg0 } ms
 ai-translation-failed = Translation failed
+shell-rolling-update-apply-failed = Could not install the update. No update was installed.
+shell-update-refused-boot-default = Restart into the default system version, then try the update again.
+shell-update-refused-retirement-review = An administrator needs to review an unfinished clean-up of older system versions before updates can install.

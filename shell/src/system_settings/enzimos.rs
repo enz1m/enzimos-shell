@@ -83,18 +83,28 @@ pub fn code_message(code: &str) -> &'static str {
     }
 }
 
-/// Why an update stopped before it changed anything. The backend's
-/// `failed-no-change` message is a stable code when Settings can name the
-/// cause and the next step, and otherwise the backend's own short reason.
+/// A next step for a recognized rolling update refusal.
+pub fn update_refusal_message(reason: &str) -> Option<&'static str> {
+    Some(match reason {
+        "boot-generations-full" => tr("shell-update-refused-boot-generations-full"),
+        "interrupted-change-needs-review" => tr("shell-update-interrupted-review"),
+        "boot-default-mismatch"
+        | "the boot default must name the running system before staging a rolling trial" => {
+            tr("shell-update-refused-boot-default")
+        }
+        "unfinished or foreign root retirement requires review"
+        | "unfinished or foreign boot retirement requires review" => {
+            tr("shell-update-refused-retirement-review")
+        }
+        _ => return None,
+    })
+}
+
 pub fn update_failure_message(message: &str) -> String {
-    match message {
-        "boot-generations-full" => tr("shell-update-refused-boot-generations-full").into(),
-        "interrupted-change-needs-review" => tr("shell-update-interrupted-review").into(),
-        other => crate::tr!(
-            "shell-rolling-update-apply-failed",
-            "arg0" => other.chars().take(260).collect::<String>()
-        ),
-    }
+    eprintln!("Rolling update installation refused: {message:?}");
+    update_refusal_message(message)
+        .unwrap_or_else(|| tr("shell-rolling-update-apply-failed"))
+        .into()
 }
 
 /// A fresh job identifier: 32 lowercase hex digits.
@@ -1056,13 +1066,21 @@ pub fn trust_rows(value: &Value) -> Vec<TrustRow> {
 
 #[cfg(test)]
 mod update_failure_tests {
-    use super::update_failure_message;
+    use super::{update_failure_message, update_refusal_message};
 
     #[test]
-    fn a_full_generation_catalog_reads_as_a_next_step() {
-        let message = update_failure_message("boot-generations-full");
-        assert!(message.contains("Nothing was changed"), "{message}");
-        assert!(!message.contains("boot-generations-full"), "{message}");
-        assert!(update_failure_message("disk full").contains("disk full"));
+    fn update_refusals_hide_backend_diagnostics() {
+        for reason in [
+            "boot-generations-full",
+            "boot-default-mismatch",
+            "the boot default must name the running system before staging a rolling trial",
+            "unfinished or foreign root retirement requires review",
+            "unfinished or foreign boot retirement requires review",
+            "interrupted-change-needs-review",
+        ] {
+            let message = update_refusal_message(reason).expect(reason);
+            assert!(!message.contains(reason), "{message}");
+        }
+        assert!(!update_failure_message("disk full").contains("disk full"));
     }
 }

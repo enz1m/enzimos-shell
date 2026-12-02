@@ -3035,8 +3035,10 @@ shell-update-package-remaining = { $arg0 ->
    *[other] { $arg0 } additional package changes
     }
 shell-rolling-update-waiting-for-check = Waiting for an automatic check on an unmetered connection
-shell-rolling-update-check-failed = Could not check for system updates. { $arg0 }
-shell-rolling-update-apply-failed = Could not install the update. { $arg0 }
+shell-rolling-update-check-failed = Could not check for system updates.
+shell-rolling-update-apply-failed = Could not install the update. No update was installed.
+shell-update-refused-boot-default = Restart into the default system version, then try the update again.
+shell-update-refused-retirement-review = An administrator needs to review an unfinished cleanup of older system versions before updates can install.
 shell-update-refused-boot-generations-full = Nothing was changed. An update adds two enzimOS versions and this computer keeps at most four, so an older version has to be removed first. enzimOS removes older versions automatically about 20 minutes after it starts. Leave the computer on for a while, then install the update again. If this message comes back, restart first so any unfinished system change can finish.
 shell-rolling-update-manual-boot = Restart and choose the new enzimOS version from the boot menu.
 shell-rolling-update-review-changed = The available updates changed. Review the new update before installing.

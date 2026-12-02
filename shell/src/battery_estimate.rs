@@ -107,6 +107,9 @@ pub fn estimate(reading: &Reading, rate: &[Record], charge: &[Record]) -> Estima
     }
     let start = session_start(&rate, reading.state);
     let session = &rate[start..];
+    if session.is_empty() {
+        return from_charge(reading, charge);
+    }
     let settle_from = settle_start(session);
     let settled = reading.now.saturating_sub(settle_from);
     let power = if charging {
@@ -291,7 +294,11 @@ fn from_charge(reading: &Reading, charge: &[Record]) -> Estimate {
         return Estimate::Calculating;
     };
     let span = last.time.saturating_sub(first.time);
-    let change = (last.value - first.value).abs();
+    let change = if charging {
+        last.value - first.value
+    } else {
+        first.value - last.value
+    };
     if span < 5 * 60 || change < 2.0 {
         return Estimate::Calculating;
     }

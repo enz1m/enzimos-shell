@@ -240,6 +240,12 @@ fn percentage_slope_without_power() {
         rate: 0.0,
     };
     assert_eq!(estimate(&now, &rate, &charge), Estimate::Empty(150 * 60));
+    assert_eq!(estimate(&now, &[], &charge), Estimate::Empty(150 * 60));
+
+    let rising: Vec<Record> = (0..=10)
+        .map(|i| record(i * 60, 70.0 + i as f64 * 0.5, DISCHARGING))
+        .collect();
+    assert_eq!(estimate(&now, &rate, &rising), Estimate::Calculating);
 }
 
 #[test]

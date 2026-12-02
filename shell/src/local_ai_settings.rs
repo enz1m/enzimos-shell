@@ -83,6 +83,8 @@ pub(super) enum Message {
     Set(Change),
     Control(ControlChange),
     ControlDone(Result<(), String>),
+    /// Make an always-allowed app ask again.
+    RevokeApp(String),
     ControlProgress(u8),
     Applied(Service, Result<String, Failure>),
     /// `enzimos-inference-models add`'s answer for a chosen file.
@@ -809,6 +811,19 @@ impl SettingsApp {
                 if let Some((_, progress)) = &mut state.control_download {
                     *progress = Some(percent);
                 }
+            }
+            Message::RevokeApp(app_id) => {
+                if !live {
+                    return Task::none();
+                }
+                state.notice = None;
+                return Task::perform(
+                    async move {
+                        let client = control::Client::connect().await?;
+                        client.revoke(&app_id).await
+                    },
+                    |result| send(Message::ControlDone(result.map_err(control::error_message))),
+                );
             }
             Message::ControlDone(result) => {
                 state.control_download = None;

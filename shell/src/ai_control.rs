@@ -19,6 +19,91 @@ pub(in crate::settings_app) struct Snapshot {
     pub memory: Memory,
     pub independent_writing: bool,
     pub app_writing_service: bool,
+    /// Apps the person chose to always allow, by app.
+    pub grants: Vec<AppGrant>,
+}
+
+/// An app that may always use some on-device AI services.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::settings_app) struct AppGrant {
+    pub app_id: String,
+    /// Its installed name, when it has a plain one.
+    pub name: Option<String>,
+    pub services: Vec<ServiceId>,
+}
+
+/// The service a broker capability id belongs to.
+fn grant_service(capability: &str) -> Option<ServiceId> {
+    if capability == "text" {
+        return Some(ServiceId::Writing);
+    }
+    ServiceId::ALL
+        .into_iter()
+        .find(|service| *service != ServiceId::Writing && service.bus_id() == capability)
+}
+
+/// Groups `ListGrants` rows by app, keeping only allowed ones.
+fn app_grants(rows: &Json) -> Vec<AppGrant> {
+    let mut apps: Vec<AppGrant> = Vec::new();
+    for row in rows.as_array().into_iter().flatten() {
+        let (Some(app_id), Some(service)) = (
+            row["app_id"].as_str().filter(|id| !id.is_empty()),
+            row["capability"].as_str().and_then(grant_service),
+        ) else {
+            continue;
+        };
+        if row["granted"] != true {
+            continue;
+        }
+        match apps.iter_mut().find(|app| app.app_id == app_id) {
+            Some(app) if !app.services.contains(&service) => app.services.push(service),
+            Some(_) => {}
+            None => apps.push(AppGrant {
+                app_id: app_id.to_owned(),
+                name: None,
+                services: vec![service],
+            }),
+        }
+    }
+    apps.sort_by(|a, b| a.app_id.cmp(&b.app_id));
+    apps
+}
+
+/// The `Name=` of an installed Flatpak's exported desktop entry.
+fn flatpak_name(app_id: &str) -> Option<String> {
+    let user = std::env::var_os("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".local/share"))
+        })
+        .map(|data| data.join("flatpak/exports/share/applications"));
+    let file = format!("{app_id}.desktop");
+    user.into_iter()
+        .chain([std::path::PathBuf::from(
+            "/var/lib/flatpak/exports/share/applications",
+        )])
+        .find_map(|dir| {
+            use std::io::Read as _;
+            let mut text = String::new();
+            std::fs::File::open(dir.join(&file))
+                .ok()?
+                .take(64 * 1024)
+                .read_to_string(&mut text)
+                .ok()?;
+            let mut entry = false;
+            text.lines().find_map(|line| {
+                let line = line.trim();
+                if line.starts_with('[') {
+                    entry = line == "[Desktop Entry]";
+                    return None;
+                }
+                let name = line.strip_prefix("Name=").filter(|_| entry)?.trim();
+                (!name.is_empty()
+                    && name.chars().count() <= 60
+                    && !name.chars().any(char::is_control))
+                .then(|| name.to_owned())
+            })
+        })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,6 +218,12 @@ impl Client {
                 .as_array()?
                 .iter()
                 .any(|entry| entry["id"] == "text");
+            // A broker without remembered grants answers with none.
+            let grants: Vec<Dict> = client.call("ListGrants", &()).await.unwrap_or_default();
+            let mut grants = app_grants(&Json::Array(grants.into_iter().map(object).collect()));
+            for app in &mut grants {
+                app.name = flatpak_name(&app.app_id);
+            }
             let memory = object(memory);
             let revision = memory["revision"].as_str()?.to_owned();
             let minimum = number(&memory, "min_cap_mib");
@@ -169,6 +260,7 @@ impl Client {
                 },
                 independent_writing,
                 app_writing_service,
+                grants,
             })
         })
         .await
@@ -211,6 +303,11 @@ impl Client {
             .call("AddLocalModel", &(fd, service.bus_id(), Options::new()))
             .await?;
         Ok(object(result)["id"].as_str().unwrap_or_default().to_owned())
+    }
+
+    /// Makes an app ask again before it uses on-device AI.
+    pub(super) async fn revoke(&self, app_id: &str) -> Result<()> {
+        self.call("RevokeGrant", &(app_id, "")).await
     }
 
     pub(super) async fn remove(&self, model: &str) -> Result<()> {
@@ -314,5 +411,27 @@ impl Client {
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod grant_tests {
+    use super::*;
+
+    #[test]
+    fn grants_are_grouped_by_app_with_their_services() {
+        let rows = json!([
+            {"app_id": "org.example.B", "capability": "chat", "granted": true},
+            {"app_id": "org.example.A", "capability": "ocr", "granted": true},
+            {"app_id": "org.example.B", "capability": "text", "granted": true},
+            {"app_id": "org.example.B", "capability": "chat", "granted": true},
+            {"app_id": "org.example.C", "capability": "chat", "granted": false},
+            {"app_id": "org.example.D", "capability": "unknown", "granted": true},
+        ]);
+        let apps = app_grants(&rows);
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0].app_id, "org.example.A");
+        assert_eq!(apps[0].services, vec![ServiceId::Ocr]);
+        assert_eq!(apps[1].services, vec![ServiceId::Chat, ServiceId::Writing]);
     }
 }

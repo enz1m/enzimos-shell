@@ -1195,6 +1195,54 @@ impl SettingsApp {
             .into_element()
     }
 
+    /// Apps the person chose to always allow, each with a way to make it ask again.
+    fn apps_card<'a>(&'a self) -> Element<'a, ParentMessage> {
+        let grants = self
+            .local_ai
+            .control
+            .as_ref()
+            .map(|snapshot| snapshot.grants.as_slice())
+            .unwrap_or_default();
+        let mut rows = column![].spacing(2);
+        if grants.is_empty() {
+            rows = rows.push(
+                settings_row(tr("ai-apps-none"))
+                    .icon("shield-check")
+                    .enabled(false)
+                    .into_element(),
+            );
+        }
+        for app in grants {
+            let services = app
+                .services
+                .iter()
+                .map(|service| tr(service.title_key()))
+                .collect::<Vec<_>>()
+                .join(", ");
+            rows = rows.push(
+                settings_row(app.name.clone().unwrap_or_else(|| app.app_id.clone()))
+                    .subtitle(tr!("ai-apps-always-allowed", "arg0" => services))
+                    .subtitle_wrap(true)
+                    .icon("app-window")
+                    .control(
+                        enz_button(
+                            tr("shell-remove"),
+                            send(Message::RevokeApp(app.app_id.clone())),
+                        )
+                        .id(format!("ai-app-revoke-{}", app.app_id).into())
+                        .kind(ButtonKind::Secondary)
+                        .enabled(self.controls_live())
+                        .into_element(),
+                    )
+                    .into_element(),
+            );
+        }
+        self.section_card_for("ai/apps", rows)
+            .title(tr("ai-apps-title"))
+            .description(tr("ai-apps-description"))
+            .into_element()
+    }
+
     pub(crate) fn ai_page<'a>(&'a self, body: Rows<'a>) -> Rows<'a> {
         let services = self.ai_services();
         let mut body = body.push(self.services_card(&services));
@@ -1206,7 +1254,7 @@ impl SettingsApp {
                 _ => self.other_service_section(service),
             });
         }
-        body.push(self.cloud_card())
+        body.push(self.apps_card()).push(self.cloud_card())
     }
 }
 

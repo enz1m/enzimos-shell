@@ -133,6 +133,7 @@ enum Message {
     LocalAi(local_ai_settings::Message),
     Noop,
     Page(Page),
+    Prewarm(Page),
     Category(enzui_shell::settings_catalog::Category, bool),
     Collapse,
     Section(&'static str),
@@ -243,6 +244,9 @@ struct SettingsApp {
     display_colors: Vec<enzui_shell::desktop_preferences::ColorSupport>,
     islands_supported: bool,
     page: Page,
+    /// The page the pointer, a finger or keyboard focus is approaching in
+    /// the sidebar, prepared before it opens.
+    prewarm: Option<Page>,
     navigation: navigation::Navigation,
     filter: String,
     expanded_search_groups: std::collections::HashSet<&'static str>,
@@ -352,6 +356,7 @@ impl SettingsApp {
             chrome: enzui_widgets::app_shell::ShellWindowState::deferred(),
             viewport_height: 768.0,
             nav: NavSplitState::new(),
+            prewarm: None,
             busy: false,
             resetting_layout: false,
             reading: true,

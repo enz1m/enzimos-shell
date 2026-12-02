@@ -950,42 +950,7 @@ impl SettingsApp {
         if !self.filter.trim().is_empty() {
             body = self.search_results();
         } else {
-            body = body.push(
-                enz_text(self.page.title())
-                    .size(TextSize::Title1)
-                    .heading(enzui_core::semantics::HeadingLevel::Page)
-                    .into_element(),
-            );
-            if self.page != Category::PrivacySecurity && self.disk_unlock_fell_back() {
-                body = body.push(
-                    column![
-                        enz_text(tr("shell-disk-unlock-fallback")).into_element(),
-                        enz_button(
-                            tr("shell-disk-unlock"),
-                            Message::Page(Category::PrivacySecurity)
-                        )
-                        .kind(ButtonKind::Secondary)
-                        .into_element(),
-                    ]
-                    .spacing(8),
-                );
-            }
-            body = match self.page {
-                Category::Appearance => body.push(self.appearance_settings()),
-                Category::Users => {
-                    let body = body.push(self.users_page());
-                    match self.fingerprint_card() {
-                        Some(card) => body.push(card),
-                        None => body,
-                    }
-                }
-                Category::Shell => self.shell_page(body, enabled),
-                Category::Windows => self.windows_page(body),
-                Category::Search => body.push(self.quick_search_settings()),
-                Category::Notifications => body.push(self.notification_settings()),
-                Category::Capture => self.capture_page(body),
-                _ => self.system_page(body),
-            };
+            body = self.page_body(self.page, body, enabled);
         }
         let scroll = enz_scroll_view(
             container(enzui_widgets::keyed_column::keyed_column(vec![(
@@ -1012,6 +977,88 @@ impl SettingsApp {
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
+    }
+
+    /// `page` as it opens, laid out ahead of navigation so its desktop
+    /// previews are rasterized before it appears. Only pages that draw those
+    /// previews are worth the extra layout.
+    pub(super) fn prewarmed_page(&self, page: Category) -> Option<Element<'_, Message>> {
+        if page == self.page
+            || self.picker.is_some()
+            || !self.filter.trim().is_empty()
+            || !matches!(
+                page,
+                Category::Appearance
+                    | Category::Shell
+                    | Category::Windows
+                    | Category::Notifications
+            )
+        {
+            return None;
+        }
+        let body = self.page_body(page, column![].spacing(32), !self.closing);
+        let scroll = enz_scroll_view(
+            container(enzui_widgets::keyed_column::keyed_column(vec![(
+                format!("{page:?}:"),
+                body.into(),
+            )]))
+            .padding(24)
+            .width(Length::Fill),
+        )
+        .id("settings-prewarm".into())
+        .scrollbar_tokens(self.tokens().scrollbar)
+        .backdrop(self.tokens().palette.background)
+        .into_element();
+        Some(
+            enzui_widgets::keyed_column::keyed_column(vec![(String::new(), scroll)])
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into(),
+        )
+    }
+
+    fn page_body<'a>(
+        &'a self,
+        page: Category,
+        mut body: Column<'a, Message>,
+        enabled: bool,
+    ) -> Column<'a, Message> {
+        body = body.push(
+            enz_text(page.title())
+                .size(TextSize::Title1)
+                .heading(enzui_core::semantics::HeadingLevel::Page)
+                .into_element(),
+        );
+        if page != Category::PrivacySecurity && self.disk_unlock_fell_back() {
+            body = body.push(
+                column![
+                    enz_text(tr("shell-disk-unlock-fallback")).into_element(),
+                    enz_button(
+                        tr("shell-disk-unlock"),
+                        Message::Page(Category::PrivacySecurity)
+                    )
+                    .kind(ButtonKind::Secondary)
+                    .into_element(),
+                ]
+                .spacing(8),
+            );
+        }
+        match page {
+            Category::Appearance => body.push(self.appearance_settings()),
+            Category::Users => {
+                let body = body.push(self.users_page());
+                match self.fingerprint_card() {
+                    Some(card) => body.push(card),
+                    None => body,
+                }
+            }
+            Category::Shell => self.shell_page(body, enabled),
+            Category::Windows => self.windows_page(body),
+            Category::Search => body.push(self.quick_search_settings()),
+            Category::Notifications => body.push(self.notification_settings()),
+            Category::Capture => self.capture_page(body),
+            _ => self.system_page(body),
+        }
     }
 }
 

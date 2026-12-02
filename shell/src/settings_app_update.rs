@@ -493,6 +493,15 @@ impl SettingsApp {
             Message::Assistant(message) => self.assistant_message(message),
             Message::LocalAi(message) => self.local_ai_message(message),
             Message::Noop => Task::none(),
+            Message::Prewarm(page) => {
+                let prewarm = (page != self.page).then_some(page);
+                if prewarm == self.prewarm {
+                    window::invalidate(window::Invalidation::none())
+                } else {
+                    self.prewarm = prewarm;
+                    Task::none()
+                }
+            }
             Message::DismissError(error) => {
                 if self.error.as_ref() == Some(&error) {
                     self.error = None;
@@ -502,6 +511,7 @@ impl SettingsApp {
             Message::Page(Page::Notifications) if !self.layout_preview => Task::none(),
             Message::Page(page) if self.route_refused(page.page()) => Task::none(),
             Message::Page(page) => {
+                self.prewarm = None;
                 self.file_chooser_leave();
                 self.startup.close();
                 self.sandbox_leave();

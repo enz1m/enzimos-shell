@@ -1,7 +1,7 @@
 use super::*;
 use enzui_shell::i18n::{self, tr};
 use enzui_shell::tr;
-
+use iced::widget::prewarm::intent;
 
 /// Vertical padding around a sidebar section label.
 const SECTION_PADDING_Y: f32 = 5.0;
@@ -330,7 +330,7 @@ impl SettingsApp {
                     let sections = self.sections(category);
                     match category.folder() {
                         None if sections.len() <= 1 => {
-                            categories = categories.push(
+                            categories = categories.push(intent(
                                 enz_sidebar_row(
                                     category.title(),
                                     Message::Category(category, true),
@@ -341,20 +341,29 @@ impl SettingsApp {
                                 .selected(self.page == category && self.filter.trim().is_empty())
                                 .enabled(!self.closing)
                                 .into_element(),
-                            );
+                                Message::Prewarm(category),
+                            ));
                         }
                         None => {
                             let active = self.page == category;
                             let expanded = self.navigation.expanded == Some(category);
-                            categories = categories.push(self.sidebar_expander(
-                                category.title(),
-                                category.icon(),
-                                category.page(),
-                                active,
-                                expanded,
-                                Message::Category(category, true),
-                                self.sidebar_sections(sections, 16.0, row_tokens, &theme.palette),
-                                theme,
+                            categories = categories.push(intent(
+                                self.sidebar_expander(
+                                    category.title(),
+                                    category.icon(),
+                                    category.page(),
+                                    active,
+                                    expanded,
+                                    Message::Category(category, true),
+                                    self.sidebar_sections(
+                                        sections,
+                                        16.0,
+                                        row_tokens,
+                                        &theme.palette,
+                                    ),
+                                    theme,
+                                ),
+                                Message::Prewarm(category),
                             ));
                         }
                         Some(current) if folder == Some(current) => {}
@@ -366,7 +375,7 @@ impl SettingsApp {
                                 .filter(|page| self.category_available(*page))
                             {
                                 let sections = self.sections(page);
-                                pages = pages.push(
+                                pages = pages.push(intent(
                                     enz_sidebar_row(page.title(), Message::Page(page))
                                         .tokens(row_tokens)
                                         .icon(page.icon())
@@ -380,7 +389,8 @@ impl SettingsApp {
                                         )
                                         .enabled(!self.closing)
                                         .into_element(),
-                                );
+                                    Message::Prewarm(page),
+                                ));
                                 if self.page == page && sections.len() > 1 {
                                     pages = pages.push(self.sidebar_sections(
                                         sections,
@@ -412,11 +422,16 @@ impl SettingsApp {
                         }
                     }
                 }
-                enzui_widgets::scroll_view::enz_scroll_view(categories.into_element())
-                    .id("settings-navigation".into())
-                    .scrollbar_tokens(theme.scrollbar)
-                    .backdrop(theme.palette.surface)
-                    .into_element()
+                // A page the pointer passed on its way out is not expected to open.
+                iced::widget::mouse_area(
+                    enzui_widgets::scroll_view::enz_scroll_view(categories.into_element())
+                        .id("settings-navigation".into())
+                        .scrollbar_tokens(theme.scrollbar)
+                        .backdrop(theme.palette.surface)
+                        .into_element(),
+                )
+                .on_exit(Message::Prewarm(self.page))
+                .into()
             })
             .state(self.nav)
             .sidebar_label(tr("shell-settings-categories"))
@@ -549,10 +564,13 @@ impl SettingsApp {
         }).to_owned())
     }
     pub(super) fn page_view(&self) -> Element<'_, Message> {
-        if self.picker.is_some() {
+        let page = if self.picker.is_some() {
             self.wallpaper_picker_view()
         } else {
             self.settings_page()
-        }
+        };
+        iced::widget::prewarm::prewarm(page)
+            .ahead(self.prewarm.and_then(|page| self.prewarmed_page(page)))
+            .into()
     }
 }

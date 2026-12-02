@@ -23,6 +23,8 @@ mod fonts;
 mod local_ai_extensions;
 #[path = "local_ai_settings.rs"]
 mod local_ai_settings;
+#[path = "local_ai_translate.rs"]
+mod local_ai_translate;
 #[path = "settings_lock.rs"]
 mod lock_settings;
 #[path = "model_downloads.rs"]

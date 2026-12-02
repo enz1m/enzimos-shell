@@ -32,6 +32,7 @@ pub(super) struct State {
     downloads: Vec<model_downloads::Reading>,
     hardware: enzui_shell::ai_services::Hardware,
     extensions: super::local_ai_extensions::State,
+    translate: super::local_ai_translate::State,
     /// The model and runtime being measured.
     benchmark: Option<(String, String, Arc<Notify>, iced::task::Handle)>,
     control_download: Option<(String, Option<u8>)>,
@@ -101,6 +102,7 @@ pub(super) enum Message {
     BenchmarkFinished(u64, String, String, Result<local_ai::Benchmark, String>),
     CancelBenchmark,
     Extensions(super::local_ai_extensions::Message),
+    Translate(super::local_ai_translate::Message),
     SetEnabled(bool),
     WritingEnabled(bool),
     WritingModel(Option<String>),
@@ -451,6 +453,7 @@ impl SettingsApp {
         let state = &mut self.local_ai;
         match message {
             Message::Extensions(message) => return state.extensions.update(message, live),
+            Message::Translate(message) => return state.translate.update(message),
             Message::Read(readings) => {
                 let (
                     inference,
@@ -488,6 +491,7 @@ impl SettingsApp {
                 state.inference = Some(inference);
                 state.gateway = Some(gateway);
                 state.chatgpt = chatgpt;
+                return super::local_ai_translate::refresh();
             }
             Message::WritingEnabled(_) | Message::WritingModel(_) => {
                 if !live {
@@ -1178,6 +1182,10 @@ impl SettingsApp {
             );
         }
         self.mark_setting("ai/add-provider", form)
+    }
+
+    pub(super) fn translation_test_rows<'a>(&self) -> Option<Element<'a, ParentMessage>> {
+        self.local_ai.translate.rows(self.controls_live())
     }
 
     pub(super) fn assistant_extensions_section(&self) -> Element<'_, ParentMessage> {

@@ -1123,6 +1123,11 @@ impl SettingsApp {
         }
         if self.local_ai.enabled {
             rows = self.control_model_rows(rows, service);
+            if service.id == ServiceId::Translation
+                && let Some(test) = self.translation_test_rows()
+            {
+                rows = rows.push(test);
+            }
         }
         self.section_card_for(service.id.section_route(), rows)
             .title(tr(service.id.title_key()))

@@ -804,10 +804,18 @@ impl Compositor {
             })
     }
 
-    /// Fits and centres this process's Welcome window in its output's work area.
-    pub async fn place_welcome(&self) {
+    /// Fits and centres this process's Welcome window in its output's work
+    /// area. Ahead of a change to an output's scale, it places the window in
+    /// the work area that output will have.
+    pub async fn place_welcome(&self, rescale: Option<(&str, f64)>) {
+        let rescale = rescale
+            .filter(|(_, scale)| scale.is_finite())
+            .and_then(|(output, scale)| {
+                Some(format!("{}, {scale}", serde_json::to_string(output).ok()?))
+            })
+            .unwrap_or_else(|| "nil, nil".to_owned());
         let lua = format!(
-            "{}\n{}\nreturn enzui_place_welcome({})",
+            "{}\n{}\nreturn enzui_place_welcome({}, {rescale})",
             include_str!("../../../config/output-size.lua"),
             include_str!("../../../config/welcome-placement.lua"),
             std::process::id(),

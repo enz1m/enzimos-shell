@@ -1754,13 +1754,18 @@ fn extended(wizard: &Wizard, steps: usize) -> Wizard {
 
 async fn place_window() {
     if let Ok(compositor) = enzui_shell::compositor::Compositor::from_environment() {
-        compositor.place_welcome().await;
+        compositor.place_welcome(None).await;
     }
 }
 
 async fn apply_scale(layout: Vec<display::Change>) -> Result<(), String> {
     let compositor = enzui_shell::compositor::Compositor::from_environment().ok();
     if let Some(compositor) = &compositor {
+        for change in layout.iter().filter(|change| change.enabled) {
+            compositor
+                .place_welcome(Some((&change.output, change.scale)))
+                .await;
+        }
         compositor.hide_chrome_for_rescale().await;
     }
     let applied = blocking(
@@ -1769,7 +1774,7 @@ async fn apply_scale(layout: Vec<display::Change>) -> Result<(), String> {
     )
     .await;
     if let Some(compositor) = &compositor {
-        compositor.place_welcome().await;
+        compositor.place_welcome(None).await;
         compositor.rescale_finished().await;
     }
     applied

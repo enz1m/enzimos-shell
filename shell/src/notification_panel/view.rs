@@ -95,9 +95,12 @@ impl Shell {
             };
             let palette = self.window_tokens(Some(id)).palette;
             let shown = self.notification.toast_display();
+            let several = shown.len() >= 2;
+            let last = shown.len().saturating_sub(1);
             let rows = shown
                 .iter()
-                .filter_map(|entry| {
+                .enumerate()
+                .filter_map(|(index, entry)| {
                     // Built from the snapshot when current, else the copy kept while leaving.
                     let entry = self
                         .notification
@@ -115,13 +118,19 @@ impl Shell {
                                 .into_iter()
                                 .find(|current| current.key == entry.key)
                         })?;
+                    // Each card carries the gap below it, so a leaving card closes up
+                    // completely; a lone card has nothing below it.
+                    let gap = if several || index < last {
+                        enzui_shell::notifications::card::STACK_GAP
+                    } else {
+                        0.0
+                    };
                     Some((
                         key_id(entry.key),
-                        self.notification_toast(entry, surface, &palette),
+                        self.notification_toast(entry, surface, &palette, gap),
                     ))
                 })
                 .collect();
-            let several = shown.len() >= 2;
             let (opacity, _) = self
                 .notification
                 .dismiss_all_opacity(std::time::Instant::now(), self.toast_timing());
@@ -129,9 +138,7 @@ impl Shell {
             if several {
                 rows.push(("dismiss-all".into(), self.dismiss_all_toasts(opacity)));
             }
-            let content = keyed_column(rows)
-                .spacing(enzui_shell::notifications::card::STACK_GAP)
-                .width(Length::Fill);
+            let content = keyed_column(rows).width(Length::Fill);
             let look = glass.map(|style| enzui_shell::glass_rows::Look {
                 tokens: enzui_shell::reveal::glass_tokens(style, tokens.motion.reduced_motion),
                 tint,
@@ -163,6 +170,7 @@ impl Shell {
                 .into();
             let margin = enzui_shell::notifications::card::SHADOW_MARGIN;
             let inner = margin + self.notification.toast_overshoot;
+            let edge = self.notification.toast_edge_margin;
             let start = matches!(
                 self.desired_settings.notifications.position,
                 Position::TopLeft | Position::BottomLeft
@@ -172,8 +180,8 @@ impl Shell {
                     .padding(iced::Padding {
                         top: margin,
                         bottom: margin,
-                        left: if start { margin } else { inner },
-                        right: if start { inner } else { margin },
+                        left: if start { edge } else { inner },
+                        right: if start { inner } else { edge },
                     })
                     .width(Length::Fill)
                     .height(Length::Fill)
@@ -192,6 +200,7 @@ impl Shell {
         entry: &'a Notification,
         surface: card::Surface,
         palette: &enzui_theme::Palette,
+        gap: f32,
     ) -> Element<'a, ShellMessage> {
         use enzui_shell::notifications::preferences::Position;
         let from_left = matches!(
@@ -230,7 +239,7 @@ impl Shell {
             open = 1.0 - t;
         }
         let card = self.notification_card(entry, surface, true, palette);
-        enzui_shell::glass_rows::shifted(card, dx, open)
+        enzui_shell::glass_rows::shifted_with_gap(card, dx, open, gap)
     }
     fn toast_reply_row<'a>(&'a self, entry: &'a Notification) -> Element<'a, ShellMessage> {
         let text = self

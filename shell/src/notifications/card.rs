@@ -21,6 +21,18 @@ pub const REPLY_ROW: f32 = 34.0;
 /// than its cards on every side.
 pub const SHADOW_MARGIN: f32 = crate::reveal::SHADOW;
 
+/// Returns the distance from the screen edge to the cards' visible edge and the shadow room
+/// the toast window keeps on that side. Island bars line the cards up with the islands' side
+/// gap, so a narrower gap trims the shadow on the screen side.
+pub fn toast_edge(edge: u32, islands: bool) -> (f32, f32) {
+    let edge = edge as f32;
+    if islands {
+        (edge, SHADOW_MARGIN.min(edge))
+    } else {
+        ((edge + 10.0).max(SHADOW_MARGIN), SHADOW_MARGIN)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Density {
     padding: f32,

@@ -684,9 +684,20 @@ impl Shell {
             .map(|entry| self.notification_card_height(entry))
             .collect();
         let overshoot = self.toast_overshoot();
+        let (left, right) = self.desktop_edges();
+        let start = matches!(
+            self.desired_settings.notifications.position,
+            enzui_shell::notifications::preferences::Position::TopLeft
+                | enzui_shell::notifications::preferences::Position::BottomLeft
+        );
+        let (_, edge_margin) = enzui_shell::notifications::card::toast_edge(
+            if start { left } else { right },
+            self.metrics.islands.is_some(),
+        );
         if !self.notification.toast_dirty
             && count == self.notification.toast_requested
             && overshoot == self.notification.toast_overshoot
+            && edge_margin == self.notification.toast_edge_margin
             && heights == self.notification.toast_heights
             && self.notification.toast.is_some()
         {
@@ -717,7 +728,7 @@ impl Shell {
         self.notification.toast_heights = heights;
         self.notification.toast_serial = self.notification.toast_serial.wrapping_add(1);
         let serial = self.notification.toast_serial;
-        let (left, right) = self.desktop_edges();
+        self.notification.toast_pending_edge_margin = edge_margin;
         let placement = ToastPlacement {
             bar: self.bar,
             metrics: self.metrics,
@@ -729,6 +740,7 @@ impl Shell {
             count,
             overshoot,
         };
+        self.notification.toast_placement = Some(placement);
         let compositor = self.compositor.clone();
         Task::perform(
             async move { compositor.prepare_notification_toasts(placement).await },
@@ -1082,14 +1094,35 @@ impl Shell {
                         self.notification.toast_shown = self.notification.toast_display();
                         self.notification.toast_requested = count;
                         self.notification.toast_overshoot = overshoot;
+                        self.notification.toast_edge_margin =
+                            self.notification.toast_pending_edge_margin;
                         let task_kind = if self.notification.toast.is_some() {
                             TaskKind::Resized
                         } else {
                             TaskKind::Opened
                         };
+                        let settle = self.notification.toast_placement.map_or_else(
+                            Task::none,
+                            |placement| {
+                                let compositor = self.compositor.clone();
+                                Task::perform(
+                                    async move {
+                                        tokio::time::sleep(std::time::Duration::from_millis(120))
+                                            .await;
+                                        compositor.settle_notification_toasts(placement).await
+                                    },
+                                    |result| {
+                                        if let Err(error) = result {
+                                            eprintln!("enzui-shell: toasts: {error}");
+                                        }
+                                        ShellMessage::RegionInterior
+                                    },
+                                )
+                            },
+                        );
                         let task = if let Some(pane) = self.notification.toast.as_mut() {
                             pane.geometry = geometry;
-                            resize_chrome(pane.window, size)
+                            resize_chrome(pane.window, size).chain(settle)
                         } else {
                             let (id, open) = window::open(window_settings(
                                 "dev.enzui.NotificationToasts",

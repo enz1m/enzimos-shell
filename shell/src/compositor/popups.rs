@@ -524,6 +524,25 @@ impl Compositor {
         &self,
         placement: ToastPlacement,
     ) -> Result<ControlGeometry, String> {
+        self.place_notification_toasts(placement, false).await
+    }
+
+    /// Moves the toast window back to its placement once the client has taken its new size:
+    /// a commit made under the previous size limits re-centres the window.
+    pub async fn settle_notification_toasts(
+        &self,
+        placement: ToastPlacement,
+    ) -> Result<(), String> {
+        self.place_notification_toasts(placement, true)
+            .await
+            .map(drop)
+    }
+
+    async fn place_notification_toasts(
+        &self,
+        placement: ToastPlacement,
+        settle: bool,
+    ) -> Result<ControlGeometry, String> {
         use crate::{notifications::preferences::Position, settings::BarEdge};
         let ToastPlacement {
             bar,
@@ -557,9 +576,9 @@ impl Compositor {
             (output["width"].as_f64().ok_or("Missing output width")? / scale).round() as f32;
         let screen_height =
             (output["height"].as_f64().ok_or("Missing output height")? / scale).round() as f32;
-        // Reserve window shadow margins beyond the panel's visible edge gap.
-        let edge_gap = if metrics.islands.is_some() { 0.0 } else { 10.0 };
-        let inset = |edge: u32| (edge as f32 + edge_gap).max(SHADOW_MARGIN);
+        let islands = metrics.islands.is_some();
+        let (left_gap, left_margin) = crate::notifications::card::toast_edge(left, islands);
+        let (right_gap, right_margin) = crate::notifications::card::toast_edge(right, islands);
         // Beside the bar the cards clear its band (islands float below their
         // edge gap); elsewhere they keep the frame's inner gap.
         let band =
@@ -572,16 +591,17 @@ impl Compositor {
         } else {
             far
         } - SHADOW_MARGIN;
-        let card_width = width.min((screen_width - inset(left) - inset(right)).max(1.0));
-        let width = card_width + 2.0 * SHADOW_MARGIN + overshoot;
+        let card_width = width.min((screen_width - left_gap - right_gap).max(1.0));
+        let start = matches!(position, Position::TopLeft | Position::BottomLeft);
+        let edge_margin = if start { left_margin } else { right_margin };
+        let width = card_width + SHADOW_MARGIN + edge_margin + overshoot;
         let height =
             notification_toast_height(&heights[..count.min(5)], screen_height - top - bottom)?;
         let lower = position.is_bottom(bar);
-        let start = matches!(position, Position::TopLeft | Position::BottomLeft);
         let x = if start {
-            inset(left) - SHADOW_MARGIN
+            left_gap - left_margin
         } else {
-            screen_width - inset(right) - card_width - SHADOW_MARGIN - overshoot
+            screen_width - right_gap - card_width - SHADOW_MARGIN - overshoot
         };
         let y = if lower {
             screen_height - bottom - height
@@ -592,15 +612,22 @@ impl Compositor {
         let absolute_y = y + output["y"].as_f64().ok_or("Missing output origin")? as f32;
         // Pinned, so a later client resize cannot re-centre the stack.
         let size = serde_json::json!(format!("{width} {height}"));
-        let lua = format!(
-            "{}\nhl.window_rule({{name=\"desktop-notification-toasts\",match={{class=\"^dev[.]enzui[.]NotificationToasts$\"}},float=true,pin=true,monitor={},move={},size={},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_initial_focus=true,no_xdg_drags=true}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class==\"dev.enzui.NotificationToasts\" then enzui_move_popup_to_output(w,{monitor});hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end",
-            include_str!("../../../config/control-center.lua"),
-            serde_json::to_string(name).expect("serializing a string cannot fail"),
-            serde_json::json!(format!("{x} {y}")),
-            serde_json::json!(format!("{width} {height}")),
-            std::process::id(),
-            monitor = serde_json::json!(name),
-        );
+        let lua = if settle {
+            format!(
+                "for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class==\"dev.enzui.NotificationToasts\" and w.size.x=={width} and w.size.y=={height} and (w.at.x~={absolute_x} or w.at.y~={absolute_y}) then hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end",
+                std::process::id(),
+            )
+        } else {
+            format!(
+                "{}\nhl.window_rule({{name=\"desktop-notification-toasts\",match={{class=\"^dev[.]enzui[.]NotificationToasts$\"}},float=true,pin=true,monitor={},move={},size={},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_initial_focus=true,no_xdg_drags=true}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class==\"dev.enzui.NotificationToasts\" then enzui_move_popup_to_output(w,{monitor});if w.size.x~={width} or w.size.y~={height} then hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) end if w.at.x~={absolute_x} or w.at.y~={absolute_y} then hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end end",
+                include_str!("../../../config/control-center.lua"),
+                serde_json::to_string(name).expect("serializing a string cannot fail"),
+                serde_json::json!(format!("{x} {y}")),
+                serde_json::json!(format!("{width} {height}")),
+                std::process::id(),
+                monitor = serde_json::json!(name),
+            )
+        };
         if self.request(&["eval", &lua]).await?.trim() != "ok" {
             return Err(tr("shell-notification-toast-placement-was-rejected").into());
         }

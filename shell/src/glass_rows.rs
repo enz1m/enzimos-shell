@@ -76,6 +76,23 @@ pub fn shifted<'a, Message: 'a>(
         child: child.into(),
         dx,
         open: open.clamp(0.0, 1.0),
+        gap: 0.0,
+    })
+}
+
+/// Like [`shifted`], with `gap` of trailing room that collapses with the row, so a
+/// stack laid out without spacing closes up completely as a row leaves.
+pub fn shifted_with_gap<'a, Message: 'a>(
+    child: impl Into<Element<'a, Message>>,
+    dx: f32,
+    open: f32,
+    gap: f32,
+) -> Element<'a, Message> {
+    Element::new(Shifted {
+        child: child.into(),
+        dx,
+        open: open.clamp(0.0, 1.0),
+        gap: gap.max(0.0),
     })
 }
 
@@ -90,11 +107,18 @@ struct Shifted<'a, Message> {
     child: Element<'a, Message>,
     dx: f32,
     open: f32,
+    gap: f32,
 }
+
+/// Marks a [`Shifted`] row's tree, whose first child is the card itself.
+struct ShiftedRow;
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Shifted<'_, Message> {
     fn size(&self) -> Size<Length> {
         self.child.as_widget().size()
+    }
+    fn tag(&self) -> iced::advanced::widget::tree::Tag {
+        iced::advanced::widget::tree::Tag::of::<ShiftedRow>()
     }
     fn diff(&mut self, tree: &mut Tree) {
         tree.diff_children(std::slice::from_mut(&mut self.child));
@@ -105,7 +129,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Shifted<'_, Messa
             .layout(&mut tree.children[0], renderer, limits);
         tree.children[0].translation = Vector::new(self.dx, 0.0);
         let size = tree.children[0].size;
-        tree.size = Size::new(size.width, size.height * self.open);
+        tree.size = Size::new(size.width, (size.height + self.gap) * self.open);
     }
     fn update(
         &mut self,
@@ -242,11 +266,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for GlassRows<'_, Mes
                 .children(&tree.children[0].children)
                 .zip(&tree.children[0].children)
                 .map(|(row, row_tree)| {
-                    row.bounds()
-                        + row_tree
-                            .children
-                            .first()
-                            .map_or(Vector::ZERO, |inner| inner.translation)
+                    let inner = row_tree.children.first();
+                    let mut bounds =
+                        row.bounds() + inner.map_or(Vector::ZERO, |inner| inner.translation);
+                    // A row's trailing gap takes neither glass nor input.
+                    if let Some(inner) = inner.filter(|inner| {
+                        row_tree.tag == iced::advanced::widget::tree::Tag::of::<ShiftedRow>()
+                            && inner.size.height > 0.0
+                    }) {
+                        bounds.height = bounds.height.min(inner.size.height);
+                    }
+                    bounds
                 })
                 .filter(|bounds| bounds.width >= 1.0 && bounds.height >= 1.0)
                 .collect();

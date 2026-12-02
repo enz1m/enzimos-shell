@@ -22,6 +22,10 @@ use iced::{
 use std::io::{Read as _, Write as _};
 use std::time::Duration;
 
+#[cfg(test)]
+#[path = "test_bus.rs"]
+mod test_bus;
+
 /// The argument that runs the background enrollment helper.
 pub(crate) const ENROLL_ARGUMENT: &str = "--enroll-disk-unlock";
 /// The longest the helper waits for recovery to be prepared.
@@ -302,6 +306,8 @@ async fn recovery_preparing() -> bool {
 
 /// The key of a notification's button; `default` is a click on the notification.
 const BUTTON: &str = "continue";
+const NOTIFICATIONS_SERVICE: &str = "org.freedesktop.Notifications";
+const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 
 /// A notification the helper posted, with its signals in the order they were sent.
 struct Posted {
@@ -310,14 +316,14 @@ struct Posted {
 }
 
 /// Shows a notification, with a button labelled `action` when it is set.
-/// Notifications with an action never expire, so only the user closes them.
+/// The helper withdraws actionable notifications when their wait expires.
 async fn notify(summary: &str, body: &str, action: Option<&str>) -> Option<Posted> {
     let connection = zbus::Connection::session().await.ok()?;
     // Subscribed before posting, through one stream so a click's ActionInvoked
     // is read before the NotificationClosed that follows it.
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
-        .interface("org.freedesktop.Notifications")
+        .interface(NOTIFICATIONS_SERVICE)
         .ok()?
         .build();
     let signals = zbus::MessageStream::for_match_rule(rule, &connection, None)
@@ -332,9 +338,9 @@ async fn notify(summary: &str, body: &str, action: Option<&str>) -> Option<Poste
     let actions = action.map_or_else(Vec::new, |label| vec!["default", label, BUTTON, label]);
     let reply = connection
         .call_method(
-            Some("org.freedesktop.Notifications"),
-            "/org/freedesktop/Notifications",
-            Some("org.freedesktop.Notifications"),
+            Some(NOTIFICATIONS_SERVICE),
+            NOTIFICATIONS_PATH,
+            Some(NOTIFICATIONS_SERVICE),
             "Notify",
             &(
                 tr("welcome-window-title"),
@@ -380,7 +386,19 @@ async fn activated(posted: Posted, limit: Duration) -> bool {
         }
         false
     };
-    tokio::time::timeout(limit, wait).await.unwrap_or(false)
+    if let Ok(activated) = tokio::time::timeout(limit, wait).await {
+        return activated;
+    }
+    let connection = zbus::Connection::from(&signals);
+    let close = connection.call_method(
+        Some(NOTIFICATIONS_SERVICE),
+        NOTIFICATIONS_PATH,
+        Some(NOTIFICATIONS_SERVICE),
+        "CloseNotification",
+        &id,
+    );
+    let _ = tokio::time::timeout(Duration::from_secs(2), close).await;
+    false
 }
 
 /// Bounded retries for a backend that cannot be reached.
@@ -578,6 +596,42 @@ pub(crate) fn helper_main(mode: &str) -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    };
+
+    #[tokio::test]
+    async fn a_timed_out_setup_offer_is_withdrawn() {
+        struct Notifications(Arc<AtomicU32>);
+
+        #[zbus::interface(name = "org.freedesktop.Notifications")]
+        impl Notifications {
+            fn close_notification(&self, id: u32) {
+                if self.0.load(Ordering::Relaxed) == id {
+                    self.0.store(0, Ordering::Relaxed);
+                }
+            }
+        }
+
+        let bus = test_bus::Bus::start();
+        let id = 1;
+        let active = Arc::new(AtomicU32::new(id));
+        let _server = bus
+            .serve(
+                "org.freedesktop.Notifications",
+                "/org/freedesktop/Notifications",
+                Notifications(Arc::clone(&active)),
+            )
+            .await;
+        let client = bus.client().await;
+        let posted = Posted {
+            signals: zbus::MessageStream::from(&client),
+            id,
+        };
+        assert!(!activated(posted, Duration::ZERO).await);
+        assert_eq!(active.load(Ordering::Relaxed), 0);
+    }
 
     #[test]
     fn finish_waits_for_complete_input_and_hands_over_one_secret() {

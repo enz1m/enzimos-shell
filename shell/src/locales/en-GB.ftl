@@ -270,3 +270,6 @@ ai-translation-failed = Translation failed
 shell-rolling-update-apply-failed = Could not install the update. No update was installed.
 shell-update-refused-boot-default = Restart into the default system version, then try the update again.
 shell-update-refused-retirement-review = An administrator needs to review an unfinished clean-up of older system versions before updates can install.
+shell-recovery-environment-is-being-published = Publishing the recovery environment
+shell-recovery-environment-publication-failed = The recovery environment could not be published
+shell-recovery-environment-may-be-unavailable-at-startup = The recovery environment may be unavailable from the boot menu

@@ -26,7 +26,7 @@ pub struct Usage {
 /// One app's playback streams, which its volume slider sets together.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AppAudio {
-    /// Groups the app's streams: its sandbox app ID, binary or name.
+    /// Groups the app's streams by their strongest available identity.
     pub key: String,
     /// The name PipeWire reports for the app.
     pub name: String,
@@ -178,6 +178,14 @@ fn app_audio(objects: &Objects) -> Vec<AppAudio> {
         let Some(level) = node_level(node) else {
             continue;
         };
+        let identity = [
+            "pipewire.access.portal.app_id",
+            "application.id",
+            "application.process.binary",
+            "application.name",
+        ]
+        .into_iter()
+        .find_map(|property| text(props, property).map(|value| format!("{property}:{value}")));
         let mut ids: Vec<String> = [
             "pipewire.access.portal.app_id",
             "application.id",
@@ -198,7 +206,7 @@ fn app_audio(objects: &Objects) -> Vec<AppAudio> {
         .collect();
         ids.dedup();
         let name = app_name(props);
-        let key = ids.first().cloned().unwrap_or_else(|| name.clone());
+        let key = identity.unwrap_or_else(|| format!("node:{id}"));
         match apps.iter_mut().find(|app| app.key == key) {
             Some(app) => {
                 app.nodes.push(*id);
@@ -441,6 +449,30 @@ mod app_audio_tests {
     }
 
     #[test]
+    fn playback_streams_with_the_same_icon_keep_distinct_volumes() {
+        let objects = [
+            stream(
+                40,
+                serde_json::json!({"media.class": "Stream/Output/Audio", "pipewire.access.portal.app_id": "", "application.icon-name": "multimedia-player", "application.process.binary": "player-one"}),
+                &[1.0],
+                false,
+            ),
+            stream(
+                41,
+                serde_json::json!({"media.class": "Stream/Output/Audio", "pipewire.access.portal.app_id": "", "application.icon-name": "multimedia-player", "application.process.binary": "player-two"}),
+                &[0.125],
+                false,
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let apps = app_audio(&objects);
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0].nodes, [40]);
+        assert_eq!(apps[1].nodes, [41]);
+    }
+
+    #[test]
     fn playback_streams_group_by_app_with_their_wpctl_levels() {
         let objects: Objects = [
             stream(
@@ -475,7 +507,7 @@ mod app_audio_tests {
         assert_eq!(apps[0].name, "Browser");
         assert_eq!(apps[0].ids, ["enzim-browser", "Browser"]);
         assert!(apps[0].muted);
-        assert_eq!(apps[1].key, "dev.enzui.Music");
+        assert_eq!(apps[1].key, "pipewire.access.portal.app_id:dev.enzui.Music");
         assert_eq!(apps[1].nodes, [40, 41]);
         assert_eq!(apps[1].percent, 50);
         assert!(!apps[1].muted);

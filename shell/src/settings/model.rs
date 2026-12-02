@@ -60,6 +60,9 @@ pub struct Settings {
     pub osk_button: bool,
     /// The accessibility menu's button in the bar.
     pub accessibility_menu: bool,
+    /// The bar's Sharing pill while this desktop is shared; the Control Center
+    /// still reports sharing when it is hidden.
+    pub sharing_indicator: bool,
     /// Reopen the apps that were open when this account last left.
     pub restore_apps: bool,
     /// Every other display shows the main display.
@@ -121,6 +124,7 @@ impl Default for Settings {
             input_method: None,
             osk_button: false,
             accessibility_menu: false,
+            sharing_indicator: true,
             restore_apps: false,
             display_mirror: false,
             primary_display: None,
@@ -269,6 +273,7 @@ impl Settings {
             Change::InputMethod(value) => self.input_method = Some(value),
             Change::OskButton(value) => self.osk_button = value,
             Change::AccessibilityMenu(value) => self.accessibility_menu = value,
+            Change::SharingIndicator(value) => self.sharing_indicator = value,
             Change::RestoreApps(value) => self.restore_apps = value,
             Change::DisplayMirror(value) => self.display_mirror = value,
             Change::PrimaryDisplay(ref value) => self.primary_display = value.clone(),
@@ -333,6 +338,7 @@ pub enum Change {
     InputMethod(bool),
     OskButton(bool),
     AccessibilityMenu(bool),
+    SharingIndicator(bool),
     RestoreApps(bool),
     DisplayMirror(bool),
     PrimaryDisplay(Option<String>),
@@ -586,6 +592,7 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         input_method: boolean("input_method")?,
         osk_button: boolean("osk_button")?.unwrap_or(false),
         accessibility_menu: boolean("accessibility_menu")?.unwrap_or(false),
+        sharing_indicator: boolean("sharing_indicator")?.unwrap_or(true),
         restore_apps: boolean("restore_apps")?.unwrap_or(false),
         display_mirror: boolean("display_mirror")?.unwrap_or(false),
         primary_display: value["primary_display"]

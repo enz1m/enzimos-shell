@@ -911,7 +911,9 @@ impl Shell {
     }
 
     fn sharing_indicator(&self) -> Option<Element<'_, Message>> {
-        let access = self.remote_sharing?;
+        let access = self
+            .remote_sharing
+            .filter(|_| self.desired_settings.sharing_indicator)?;
         let danger = self.tokens().palette.destructive;
         let dot = container(iced::widget::space())
             .width(10)
@@ -966,7 +968,11 @@ impl Shell {
                 self.has_visible_activity()
                     .then(|| "builtin.activity".to_owned()),
             )
-            .chain(self.remote_sharing.map(|_| "builtin.sharing".to_owned()))
+            .chain(
+                self.remote_sharing
+                    .filter(|_| self.desired_settings.sharing_indicator)
+                    .map(|_| "builtin.sharing".to_owned()),
+            )
             .collect()
     }
 

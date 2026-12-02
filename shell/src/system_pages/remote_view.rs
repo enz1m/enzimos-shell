@@ -603,6 +603,18 @@ impl SettingsApp {
                             .into_element(),
                     );
                 }
+                if overview.capabilities.desktop_sharing {
+                    sharing_rows = sharing_rows.push(
+                        crate::settings_app::settings_row(tr("shell-show-sharing-in-the-bar"))
+                            .subtitle(tr("shell-show-sharing-in-the-bar-detail"))
+                            .subtitle_wrap(true)
+                            .id_prefix("control-remote-sharing-indicator")
+                            .switch(self.settings.sharing_indicator, |on| {
+                                Parent::Change(enzui_shell::settings::Change::SharingIndicator(on))
+                            })
+                            .into_element(),
+                    );
+                }
                 if sharing.listening {
                     let viewers = sharing.viewers.map_or_else(
                         || tr("shell-viewer-count-unavailable").to_owned(),

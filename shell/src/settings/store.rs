@@ -336,6 +336,7 @@ impl Store {
                 Change::InputMethod(on) => value["input_method"] = on.into(),
                 Change::OskButton(on) => value["osk_button"] = on.into(),
                 Change::AccessibilityMenu(on) => value["accessibility_menu"] = on.into(),
+                Change::SharingIndicator(on) => value["sharing_indicator"] = on.into(),
                 Change::RestoreApps(on) => value["restore_apps"] = on.into(),
                 Change::DisplayMirror(on) => value["display_mirror"] = on.into(),
                 Change::PrimaryDisplay(ref output) => {

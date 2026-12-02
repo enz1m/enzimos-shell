@@ -478,7 +478,45 @@ fn privacy_list(shell: &Shell) -> Option<Element<'_, Message>> {
             .align_y(iced::Alignment::Center),
         );
     }
-    shell.privacy.any().then(|| list.into())
+    // With the bar's Sharing pill turned off, sharing is reported here instead.
+    let sharing = shell
+        .remote_sharing
+        .filter(|_| !shell.desired_settings.sharing_indicator);
+    if let Some(access) = sharing {
+        let permission = match access {
+            enzui_shell::remote_access::SharingGrant::ViewOnly => {
+                tr("shell-viewers-can-watch-this-desktop")
+            }
+            enzui_shell::remote_access::SharingGrant::Control => {
+                tr("shell-viewers-can-watch-and-control-this-desktop")
+            }
+        };
+        list = list.push(
+            enz_clickable(
+                row![
+                    enz_icon("screen-share")
+                        .size(16.0)
+                        .tint(p.destructive)
+                        .into_element(),
+                    enz_text(tr!("shell-desktop-sharing-is-on", "arg0" => permission.to_owned()))
+                        .size_px((font - 1.0).max(10.0))
+                        .wrap(true)
+                        .into_element(),
+                ]
+                .spacing(8)
+                .align_y(iced::Alignment::Center),
+                Message::SettingsPage("remote/sharing"),
+            )
+            .radius(8.0)
+            .aria_label(tr!(
+                "shell-desktop-sharing-enabled-open-remote-access-to-stop-sharing",
+                "arg0" => permission.to_owned()
+            ))
+            .id("control-center-desktop-sharing".into())
+            .into_element(),
+        );
+    }
+    (shell.privacy.any() || sharing.is_some()).then(|| list.into())
 }
 
 fn detail_panel<'a>(

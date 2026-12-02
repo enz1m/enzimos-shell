@@ -913,10 +913,7 @@ impl SystemSettings {
                         .map(chrono::DateTime::from);
                 Backed::Ready(state)
             }
-            Err(refusal) => Backed::Refused(match recovery_job {
-                Some(job) => super::recovery_wait_message(job),
-                None => refusal.message(),
-            }),
+            Err(refusal) => Backed::Refused(updates_refusal_message(&refusal, recovery_job)),
         }
     }
     pub(super) async fn safety(&self) -> Backed<enzimos::Safety> {
@@ -972,5 +969,38 @@ impl SystemSettings {
             }
         }
         Backed::Ready(safety)
+    }
+}
+
+fn updates_refusal_message(
+    refusal: &enzimos::Refusal,
+    recovery_job: Option<enzimos::RecoveryJob>,
+) -> String {
+    match recovery_job {
+        Some(job) if job.is_active() => super::recovery_wait_message(job),
+        _ => refusal.message(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_recovery_publication_does_not_mask_update_refusal() {
+        let refusal = enzimos::Refusal::Code("service-busy".into());
+        assert_eq!(
+            updates_refusal_message(&refusal, Some(enzimos::RecoveryJob::PublicationFailed)),
+            refusal.message()
+        );
+        assert_eq!(
+            updates_refusal_message(&refusal, Some(enzimos::RecoveryJob::BuildImage)),
+            super::super::recovery_wait_message(enzimos::RecoveryJob::BuildImage)
+        );
+        assert_eq!(
+            updates_refusal_message(&refusal, Some(enzimos::RecoveryJob::PublishEnvironment)),
+            super::super::recovery_wait_message(enzimos::RecoveryJob::PublishEnvironment)
+        );
+        assert_eq!(updates_refusal_message(&refusal, None), refusal.message());
     }
 }

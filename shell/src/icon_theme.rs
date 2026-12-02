@@ -337,14 +337,14 @@ impl Listings {
                 }
                 _ => {
                     let read = SystemTime::now();
-                    let names = std::fs::read_dir(folder)
-                        .map(|entries| {
-                            entries
-                                .filter_map(Result::ok)
-                                .map(|entry| entry.file_name())
-                                .collect()
-                        })
-                        .unwrap_or_default();
+                    let Ok(names) = std::fs::read_dir(folder).and_then(|entries| {
+                        entries
+                            .map(|entry| entry.map(|entry| entry.file_name()))
+                            .collect::<std::io::Result<_>>()
+                    }) else {
+                        self.folders.remove(key);
+                        return None;
+                    };
                     let settled = metadata
                         .modified()
                         .ok()
@@ -371,14 +371,19 @@ impl Listings {
         for part in Path::new(folder).components() {
             match part {
                 Component::CurDir => {}
-                Component::Normal(part) if self.names(&path)?.contains(part) => path.push(part),
+                Component::Normal(part)
+                    if self.names(&path).is_none_or(|names| names.contains(part)) =>
+                {
+                    path.push(part);
+                }
                 _ => return None,
             }
         }
-        let names = self.names(&path)?;
+        // A searchable directory can deny listing while allowing access by name.
+        let names = self.names(&path);
         files
             .iter()
-            .filter(|file| names.contains(OsStr::new(file)))
+            .filter(|file| names.is_none_or(|names| names.contains(OsStr::new(file))))
             .map(|file| path.join(file))
             .find(|file| usable(file))
     }
@@ -630,6 +635,41 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn lookup_finds_icons_in_search_only_directories() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base = tempfile::tempdir().expect("icon theme fixture");
+        let root = base.path().join("hicolor");
+        let size = root.join("48x48");
+        let apps = size.join("apps");
+        std::fs::create_dir_all(&apps).expect("theme directory");
+        std::fs::write(
+            root.join("index.theme"),
+            "[Icon Theme]\nName=Hicolor\nDirectories=48x48/apps\n\n[48x48/apps]\nSize=48\nType=Fixed\n",
+        )
+        .expect("theme index");
+        let icon = apps.join("terminal.svg");
+        std::fs::write(&icon, b"<svg/>").expect("icon");
+        for folder in [&size, &apps] {
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o100))
+                .expect("search permission");
+        }
+        let mut resolver = Resolver {
+            theme: "hicolor".to_owned(),
+            bases: vec![base.path().to_owned()],
+            themes: HashMap::new(),
+            chain: None,
+            found: HashMap::new(),
+        };
+        let found = resolver.lookup(&mut Listings::default(), "terminal", 48, 48);
+        for folder in [&size, &apps] {
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))
+                .expect("restore directory permissions");
+        }
+        assert_eq!(found, Some(icon));
+    }
+
     #[test]
     fn lookup_finds_icons_installed_after_an_earlier_lookup() {
         let base = tempfile::tempdir().expect("icon theme fixture");

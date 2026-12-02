@@ -243,7 +243,7 @@ impl Compositor {
             return Err(tr("shell-application-is-not-installed").into());
         }
         if id == "enzui-settings" {
-            return self.launch_settings_page(root, "appearance").await;
+            return self.launch_settings(root).await;
         }
         let quote =
             |path: &std::path::Path| format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"));
@@ -436,12 +436,16 @@ impl Compositor {
     pub async fn launch_notification_settings(&self, root: &std::path::Path) -> Result<(), String> {
         self.launch_settings_page(root, "notifications").await
     }
+    /// Opens Settings where it was last closed.
+    pub async fn launch_settings(&self, root: &std::path::Path) -> Result<(), String> {
+        self.launch_settings_target(root, None, None).await
+    }
     pub async fn launch_settings_page(
         &self,
         root: &std::path::Path,
         page: &str,
     ) -> Result<(), String> {
-        self.launch_settings_target(root, page, None).await
+        self.launch_settings_target(root, Some(page), None).await
     }
     pub async fn launch_settings_plugin(
         &self,
@@ -449,16 +453,16 @@ impl Compositor {
         id: &str,
     ) -> Result<(), String> {
         crate::bar_layout::Item::new(format!("plugin:{id}/entry"), true)?;
-        self.launch_settings_target(root, "plugins/installed", Some(id))
+        self.launch_settings_target(root, Some("plugins/installed"), Some(id))
             .await
     }
     async fn launch_settings_target(
         &self,
         root: &std::path::Path,
-        page: &str,
+        page: Option<&str>,
         plugin: Option<&str>,
     ) -> Result<(), String> {
-        if !crate::settings_catalog::valid_route(page) {
+        if page.is_some_and(|page| !crate::settings_catalog::valid_route(page)) {
             return Err(tr("shell-unknown-settings-page").into());
         }
         let executable = crate::catalog::executable(root, "enzui-settings");
@@ -467,16 +471,13 @@ impl Compositor {
         }
         let store = crate::settings::Store::from_environment()
             .ok_or_else(|| tr("shell-settings-store-is-unavailable"))?;
-        let quote =
-            |p: &std::path::Path| format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"));
-        let command = format!(
-            "env ENZUI_SETTINGS_PLUGIN={} ENZUI_SETTINGS_PAGE={} ENZUI_HYPR_CONTROL_BIN={} ENZUI_DESKTOP_ROOT={} ENZUI_SHELL_SETTINGS={} {}",
-            quote(std::path::Path::new(plugin.unwrap_or(""))),
+        let command = settings_command(
+            &self.executable,
+            root,
+            store.path(),
+            &executable,
             page,
-            quote(&self.executable),
-            quote(root),
-            quote(store.path()),
-            quote(&executable)
+            plugin,
         );
         let output = self.desktop_output().await?;
         let name = output["name"]
@@ -1216,6 +1217,52 @@ fn center_dialog_lua(dialog: &str, app: &str, pid: u32) -> String {
          hl.dispatch(hl.dsp.window.move({{window = dialog, x = x, y = y}})) \
          return 'moved'"
     )
+}
+
+/// The command that starts Settings. Without a page, Settings reopens where
+/// it was last closed.
+fn settings_command(
+    control: &std::path::Path,
+    root: &std::path::Path,
+    store: &std::path::Path,
+    executable: &std::path::Path,
+    page: Option<&str>,
+    plugin: Option<&str>,
+) -> String {
+    let quote = |p: &std::path::Path| format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"));
+    let page = page.map_or_else(String::new, |page| format!("ENZUI_SETTINGS_PAGE={page} "));
+    format!(
+        "env ENZUI_SETTINGS_PLUGIN={} {page}ENZUI_HYPR_CONTROL_BIN={} ENZUI_DESKTOP_ROOT={} ENZUI_SHELL_SETTINGS={} {}",
+        quote(std::path::Path::new(plugin.unwrap_or(""))),
+        quote(control),
+        quote(root),
+        quote(store),
+        quote(executable)
+    )
+}
+
+#[cfg(test)]
+mod settings_command_tests {
+    use std::path::Path;
+
+    #[test]
+    fn a_plain_launch_leaves_the_page_to_settings() {
+        let command = |page| {
+            super::settings_command(
+                Path::new("/ctl"),
+                Path::new("/root"),
+                Path::new("/store/settings.toml"),
+                Path::new("/root/enzui-settings"),
+                page,
+                None,
+            )
+        };
+        assert!(!command(None).contains("ENZUI_SETTINGS_PAGE"));
+        assert_eq!(
+            command(Some("sound")),
+            "env ENZUI_SETTINGS_PLUGIN='' ENZUI_SETTINGS_PAGE=sound ENZUI_HYPR_CONTROL_BIN='/ctl' ENZUI_DESKTOP_ROOT='/root' ENZUI_SHELL_SETTINGS='/store/settings.toml' '/root/enzui-settings'"
+        );
+    }
 }
 
 #[cfg(test)]

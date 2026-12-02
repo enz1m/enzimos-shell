@@ -911,7 +911,7 @@ impl Compositor {
                     return Ok(());
                 }
                 if id == "enzui-settings" {
-                    return self.launch_settings_page(root, "appearance").await;
+                    return self.launch_settings(root).await;
                 }
                 let launcher = root.join("scripts/launch-desktop-app");
                 command = scoped(

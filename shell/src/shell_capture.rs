@@ -156,6 +156,20 @@ impl Capture {
 }
 
 impl CaptureScreen {
+    fn set_area(&mut self, area: Option<Rect>) {
+        if self.area != area {
+            self.area = area;
+            self.reading = Reading::Idle;
+        }
+    }
+
+    fn set_kind(&mut self, kind: Kind) {
+        if self.kind != kind {
+            self.kind = kind;
+            self.reading = Reading::Idle;
+        }
+    }
+
     fn selection(&self) -> Option<Rect> {
         let frame = &self.frame;
         match self.kind {
@@ -425,20 +439,17 @@ impl Shell {
         let size = screen.frame.size;
         match screen.kind {
             Kind::Area | Kind::Text => {
-                if screen.kind == Kind::Text {
-                    screen.reading = Reading::Idle;
-                }
-                if let Some(area) = screen.area.as_mut() {
+                if let Some(area) = screen.area {
                     let moved = Rect {
                         x: area.x + dx,
                         y: area.y + dy,
-                        ..*area
+                        ..area
                     };
-                    *area = Rect {
+                    screen.set_area(Some(Rect {
                         x: moved.x.clamp(0.0, (size.0 - moved.width).max(0.0)),
                         y: moved.y.clamp(0.0, (size.1 - moved.height).max(0.0)),
                         ..moved
-                    };
+                    }));
                 }
             }
             Kind::Window if !screen.windows.is_empty() => {
@@ -644,13 +655,13 @@ impl Shell {
             CaptureAction::Record(record) => {
                 screen.record = record;
                 if record && screen.kind == Kind::Text {
-                    screen.kind = Kind::Area;
+                    screen.set_kind(Kind::Area);
                 }
                 Task::none()
             }
             CaptureAction::Kind(kind) => {
                 let entering = kind == Kind::Text && screen.kind != Kind::Text;
-                screen.kind = kind;
+                screen.set_kind(kind);
                 if kind == Kind::Text {
                     screen.record = false;
                 }
@@ -665,15 +676,6 @@ impl Shell {
             }
             CaptureAction::Moved(point) => {
                 screen.cursor = point;
-                if screen.kind == Kind::Text
-                    && matches!(
-                        screen.drag,
-                        Some(Drag::New(..) | Drag::Resize(..) | Drag::Move(..))
-                    )
-                    && matches!(screen.reading, Reading::Ready(_) | Reading::Problem(_))
-                {
-                    screen.reading = Reading::Idle;
-                }
                 let size = screen.frame.size;
                 let clamp = |point: Point| (point.x.clamp(0.0, size.0), point.y.clamp(0.0, size.1));
                 match (screen.kind, screen.drag) {
@@ -689,7 +691,7 @@ impl Shell {
                         }
                     }
                     (Kind::Area | Kind::Text, Some(Drag::New(from, _))) => {
-                        screen.area = Some(Rect::spanning(clamp(from), clamp(point)));
+                        screen.set_area(Some(Rect::spanning(clamp(from), clamp(point))));
                     }
                     (
                         Kind::Area | Kind::Text,
@@ -707,15 +709,18 @@ impl Shell {
                                 from.y + from.height
                             },
                         );
-                        screen.area = Some(Rect::spanning(
+                        screen.set_area(Some(Rect::spanning(
                             clamp(Point::new(x0, y0)),
                             clamp(Point::new(x1, y1)),
-                        ));
+                        )));
                     }
                     (Kind::Area | Kind::Text, Some(Drag::Move(dx, dy))) => {
-                        if let Some(area) = screen.area.as_mut() {
-                            area.x = (point.x - dx).clamp(0.0, (size.0 - area.width).max(0.0));
-                            area.y = (point.y - dy).clamp(0.0, (size.1 - area.height).max(0.0));
+                        if let Some(area) = screen.area {
+                            screen.set_area(Some(Rect {
+                                x: (point.x - dx).clamp(0.0, (size.0 - area.width).max(0.0)),
+                                y: (point.y - dy).clamp(0.0, (size.1 - area.height).max(0.0)),
+                                ..area
+                            }));
                         }
                     }
                     _ => {}
@@ -768,7 +773,7 @@ impl Shell {
                     && (from.y - screen.cursor.y).abs() < 4.0
                     && before.is_some()
                 {
-                    screen.area = before;
+                    screen.set_area(before);
                 }
                 // Text mode reads a new or changed area as soon as it is let go.
                 if screen.kind == Kind::Text
@@ -1032,4 +1037,79 @@ async fn keep(
     })
     .await
     .map_err(|_| tr("shell-the-screenshot-could-not-be-saved"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text_capture() -> (Shell, window::Id) {
+        let compositor = enzui_shell::compositor::Compositor::new(
+            "/usr/bin/true".into(),
+            "fixture".into(),
+        )
+        .unwrap();
+        let mut shell = Shell::new(compositor, "/".into()).0;
+        let id = window::Id::unique();
+        shell.capture.screens.insert(
+            id,
+            CaptureScreen {
+                frame: Frame {
+                    output: "fixture".into(),
+                    origin: (0, 0),
+                    size: (320.0, 240.0),
+                    plain: Handle::from_rgba(1, 1, vec![0; 4]),
+                    with_pointer: None,
+                    allocations: Vec::new(),
+                },
+                record: false,
+                kind: Kind::Text,
+                pointer: false,
+                area: Some(Rect::spanning((30.0, 30.0), (130.0, 130.0))),
+                drag: None,
+                cursor: Point::new(130.0, 80.0),
+                windows: Vec::new(),
+                selected: None,
+                reading: Reading::Working(1),
+                reads: 1,
+                pressed_area: None,
+            },
+        );
+        (shell, id)
+    }
+
+    fn page() -> text::Page {
+        text::Page {
+            words: vec![text::Word {
+                text: "Sample".into(),
+                rect: Rect::spanning((45.0, 60.0), (85.0, 78.0)),
+                line: 0,
+                block: 0,
+            }],
+        }
+    }
+
+    #[test]
+    fn capture_ocr_discards_a_result_when_its_area_changes_during_drag() {
+        let (mut shell, id) = text_capture();
+        let _ = shell.capture_action(id, CaptureAction::Pressed);
+        let _ = shell.capture_action(id, CaptureAction::Moved(Point::new(75.0, 80.0)));
+        let _ = shell.capture_action(id, CaptureAction::Recognized(1, Ok(page())));
+        assert_eq!(shell.capture.screens[&id].reading, Reading::Idle);
+        let _ = shell.capture_action(id, CaptureAction::Released);
+        assert_eq!(shell.capture.screens[&id].reading, Reading::Working(2));
+        let _ = shell.capture_action(id, CaptureAction::Recognized(2, Ok(page())));
+        assert!(matches!(shell.capture.screens[&id].reading, Reading::Ready(_)));
+    }
+
+    #[test]
+    fn capture_ocr_discards_results_when_switching_to_screenshot_or_recording() {
+        for action in [CaptureAction::Kind(Kind::Screen), CaptureAction::Record(true)] {
+            let (mut shell, id) = text_capture();
+            let _ = shell.capture_action(id, CaptureAction::Recognized(1, Ok(page())));
+            let _ = shell.capture_action(id, action);
+            let _ = shell.capture_shortcut(id, 'c');
+            assert_eq!(shell.capture.screens[&id].reading, Reading::Idle);
+        }
+    }
 }

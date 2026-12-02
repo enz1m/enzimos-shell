@@ -852,21 +852,19 @@ impl Compositor {
     }
 
     /// Runs one of an app's desktop-entry actions, such as opening a new window.
-    pub async fn launch_desktop_action(&self, app: AppTarget, action: &str) -> Result<(), String> {
+    pub async fn launch_desktop_action(&self, action: super::EntryAction) -> Result<(), String> {
         drop(session::Target::from_environment()?.connect()?);
-        let AppTarget::Desktop { path, identity } = app else {
-            return Err(tr("shell-application-is-no-longer-installed").into());
-        };
-        identity.verify(&path)?;
-        if !crate::parental::entry_allowed(&path) {
+        let path = &action.path;
+        action.identity.verify(path)?;
+        if !crate::parental::entry_allowed(path) {
             return Err(tr("shell-this-app-is-not-allowed-on-this-account").into());
         }
-        if let Some(name) = super::catalogue::dbus_activatable(&path)
-            && activate_action(&name, action).await.is_ok()
+        if let Some(name) = super::catalogue::dbus_activatable(path)
+            && activate_action(&name, &action.id).await.is_ok()
         {
             return Ok(());
         }
-        let words = super::catalogue::action_command(&path, action)
+        let words = super::catalogue::action_command(path, &action.id)
             .ok_or_else(|| tr("shell-application-could-not-be-started"))?;
         let app = path
             .file_stem()

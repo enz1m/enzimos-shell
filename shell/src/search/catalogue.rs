@@ -165,6 +165,7 @@ fn desktop_entry(
         .and_then(|exec| exec.split_whitespace().next())
         .map(PathBuf::from)
         .filter(|program| program.is_absolute());
+    let actions = desktop_actions(text, fields.get("Actions").copied(), path, &identity);
     let mut item = Item::new(
         if flatpak {
             format!("app:flatpak/{id}")
@@ -183,7 +184,7 @@ fn desktop_entry(
     )
     .with_image(image);
     item.theme_icon = fields.get("Icon").map(|icon| (*icon).to_owned());
-    item.actions = desktop_actions(text, fields.get("Actions").copied());
+    item.actions = actions;
     if fields.get("DBusActivatable") == Some(&"true")
         || fields
             .get("Exec")
@@ -197,7 +198,12 @@ fn desktop_entry(
     Some((item, program, flatpak))
 }
 /// The actions an entry lists in `Actions`, each with a name in its own section.
-fn desktop_actions(text: &str, listed: Option<&str>) -> Vec<super::EntryAction> {
+fn desktop_actions(
+    text: &str,
+    listed: Option<&str>,
+    path: &Path,
+    identity: &FileIdentity,
+) -> Vec<super::EntryAction> {
     let Some(listed) = listed else {
         return Vec::new();
     };
@@ -241,6 +247,8 @@ fn desktop_actions(text: &str, listed: Option<&str>) -> Vec<super::EntryAction> 
                 id: id.to_owned(),
                 name,
                 icon: fields.get("Icon").map(|icon| (*icon).to_owned()),
+                path: path.to_owned(),
+                identity: identity.clone(),
             })
         })
         .take(8)
@@ -484,6 +492,7 @@ pub fn scan_cancellable(
                 .with_image(item.image);
                 result[index].theme_icon = item.theme_icon;
                 result[index].file_target = item.file_target;
+                result[index].actions = item.actions;
                 continue;
             }
             if flatpak {
@@ -818,15 +827,21 @@ mod tests {
     #[test]
     fn desktop_actions_follow_the_listed_order_and_exec_quoting() {
         let text = "[Desktop Entry]\nName=Browser\nActions=new-private-window;new-window;missing;\n\n[Desktop Action new-window]\nName=New Window\nExec=flatpak run org.example.Browser --new-window %U\n\n[Desktop Action new-private-window]\nName=New Private Window\nExec=\"/opt/my app/browser\" --private \"a \\\"b\\\"\" 100%%\n";
-        let actions = desktop_actions(text, Some("new-private-window;new-window;missing;"));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("browser.desktop");
+        fs::write(&path, text).unwrap();
+        let identity = FileIdentity::capture(&path).unwrap();
+        let actions = desktop_actions(
+            text,
+            Some("new-private-window;new-window;missing;"),
+            &path,
+            &identity,
+        );
         assert_eq!(
             actions.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
             ["new-private-window", "new-window"]
         );
         assert_eq!(actions[1].name, "New Window");
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("browser.desktop");
-        fs::write(&path, text).unwrap();
         assert_eq!(
             action_command(&path, "new-window").unwrap(),
             ["flatpak", "run", "org.example.Browser", "--new-window"]
@@ -859,6 +874,40 @@ mod tests {
                 "100%",
             ]
         );
+    }
+
+    #[test]
+    fn prepared_app_keeps_actions_from_its_installed_desktop_entry() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let bin = root.join(".build/apps/bin");
+        fs::create_dir_all(&bin).unwrap();
+        let program = bin.join("files-app");
+        fs::write(&program, "").unwrap();
+        let desktop = root.join("io.github.enzui.Files.desktop");
+        fs::write(
+            &desktop,
+            format!(
+                "[Desktop Entry]\nType=Application\nName=Files\nExec={}\nActions=new-tab;\n\
+                 [Desktop Action new-tab]\nName=New Tab\nExec={} --new-tab\n",
+                program.display(),
+                program.display()
+            ),
+        )
+        .unwrap();
+        let items = scan(root, &[root.to_owned()]);
+        let files = items
+            .iter()
+            .find(|item| item.id == "app:files-app")
+            .unwrap();
+        assert_eq!(
+            files.target,
+            Some(Target::App(AppTarget::Prepared("files-app".into())))
+        );
+        assert_eq!(files.actions.len(), 1);
+        assert_eq!(files.actions[0].id, "new-tab");
+        assert_eq!(files.actions[0].path, desktop);
+        files.actions[0].identity.verify(&desktop).unwrap();
     }
 
     #[test]

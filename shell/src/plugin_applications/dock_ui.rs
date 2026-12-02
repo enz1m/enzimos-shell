@@ -1819,8 +1819,7 @@ impl Shell {
     /// Runs an app's desktop-entry action; from the dock only while its plugin holds authority.
     fn dock_launch_action(
         &mut self,
-        app: AppTarget,
-        action: String,
+        action: enzui_shell::search::EntryAction,
         from_dock: bool,
     ) -> Task<Message> {
         let authority = self
@@ -1838,7 +1837,7 @@ impl Shell {
                 if from_dock && authority.is_some_and(|authority| !authority.is_active()) {
                     return Err(tr("shell-plugin-authority-changed").into());
                 }
-                compositor.launch_desktop_action(app, &action).await
+                compositor.launch_desktop_action(action).await
             },
             move |result| message(Event::Done(serial, result)),
         )
@@ -1901,12 +1900,11 @@ impl Shell {
             "new" => self.dock_launch(group.app, !group.windows.is_empty()),
             action if action.starts_with("action:") => {
                 let id = action.trim_start_matches("action:");
-                match group.app {
-                    Some(app) if group.actions.iter().any(|known| known.id == id) => {
-                        self.dock_launch_action(app, id.to_owned(), true)
-                    }
-                    _ => Task::none(),
-                }
+                group
+                    .actions
+                    .into_iter()
+                    .find(|known| known.id == id)
+                    .map_or_else(Task::none, |action| self.dock_launch_action(action, true))
             }
             "close" => self.dock_windows(
                 group.windows.iter().map(|w| w.target.clone()).collect(),
@@ -2998,13 +2996,13 @@ impl Shell {
             }
             Some(id) if id.starts_with("action:") => {
                 let id = id.trim_start_matches("action:");
-                match &item.target {
-                    Some(Target::App(app)) if item.actions.iter().any(|known| known.id == id) => {
-                        let task = self.dock_launch_action(app.clone(), id.to_owned(), false);
+                item.actions
+                    .into_iter()
+                    .find(|known| known.id == id)
+                    .map_or_else(Task::none, |action| {
+                        let task = self.dock_launch_action(action, false);
                         Task::batch([task, self.close_search()])
-                    }
-                    _ => Task::none(),
-                }
+                    })
             }
             Some("settings") if self.dock_active() => self.dock_plugin_settings(),
             Some("settings") => Task::done(Message::SettingsPage("section/dock/enabled")),

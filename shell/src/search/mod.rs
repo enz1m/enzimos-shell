@@ -77,6 +77,8 @@ pub struct EntryAction {
     pub id: String,
     pub name: String,
     pub icon: Option<String>,
+    path: PathBuf,
+    identity: catalogue::FileIdentity,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {

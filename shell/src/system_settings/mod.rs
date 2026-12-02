@@ -44,16 +44,13 @@ impl Reading {
     /// Preserve the last valid reading when a busy backend refuses refresh.
     #[must_use]
     pub fn refused_over(&self, previous: &Reading) -> bool {
-        matches!(
-            (self, previous),
-            (
-                Reading::Updates(Backed::Refused(_)),
-                Reading::Updates(Backed::Ready(_))
-            ) | (
-                Reading::Safety(Backed::Refused(_)),
-                Reading::Safety(Backed::Ready(_))
-            )
-        )
+        match (self, previous) {
+            (Reading::Updates(Backed::Refused(_)), Reading::Updates(Backed::Ready(state))) => {
+                state.rolling_update == Some(enzimos::RollingUpdate::InProgress)
+            }
+            (Reading::Safety(Backed::Refused(_)), Reading::Safety(Backed::Ready(_))) => true,
+            _ => false,
+        }
     }
 }
 
@@ -695,7 +692,7 @@ type SystemdJob = (
     zbus::zvariant::OwnedObjectPath,
 );
 
-async fn recovery_jobs(bus: &zbus::Connection) -> zbus::Result<bool> {
+async fn recovery_jobs(bus: &zbus::Connection) -> zbus::Result<Option<enzimos::RecoveryJob>> {
     let reply = bus
         .call_method(
             Some("org.freedesktop.systemd1"),
@@ -706,33 +703,86 @@ async fn recovery_jobs(bus: &zbus::Connection) -> zbus::Result<bool> {
         )
         .await?;
     let jobs: Vec<SystemdJob> = reply.body().deserialize()?;
-    Ok(jobs.iter().any(|(_, unit, kind, _, _, _)| {
-        kind == "start"
-            && matches!(
-                unit.as_str(),
-                "enzimos-recovery-image.service" | "enzimos-recovery-env-publish.service"
-            )
-    }))
+    Ok(jobs
+        .iter()
+        .filter_map(|(_, unit, kind, _, _, _)| {
+            if kind != "start" {
+                return None;
+            }
+            match unit.as_str() {
+                "enzimos-recovery-image.service" => Some(enzimos::RecoveryJob::BuildImage),
+                "enzimos-recovery-env-publish.service" => {
+                    Some(enzimos::RecoveryJob::PublishEnvironment)
+                }
+                _ => None,
+            }
+        })
+        .max_by_key(|job| *job == enzimos::RecoveryJob::BuildImage))
 }
 
 /// Whether a recovery image build or publication is starting.
 pub async fn recovery_preparing() -> bool {
+    recovery_job().await.is_some()
+}
+
+async fn recovery_job() -> Option<enzimos::RecoveryJob> {
     crate::bus::bounded(async {
-        let Some(bus) = crate::bus::system().await else {
-            return false;
-        };
-        recovery_jobs(&bus).await.unwrap_or(false)
+        let bus = crate::bus::system().await?;
+        recovery_jobs(&bus).await.ok().flatten()
     })
     .await
-    .unwrap_or(false)
+    .flatten()
+}
+
+async fn recovery_status() -> Option<enzimos::RecoveryJob> {
+    crate::bus::bounded(async {
+        let bus = crate::bus::system().await?;
+        recovery_status_for(&bus).await.ok().flatten()
+    })
+    .await
+    .flatten()
+}
+
+async fn recovery_status_for(bus: &zbus::Connection) -> zbus::Result<Option<enzimos::RecoveryJob>> {
+    if let Some(job) = recovery_jobs(bus).await? {
+        return Ok(Some(job));
+    }
+    let manager = zbus::Proxy::new(
+        bus,
+        "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+    )
+    .await?;
+    let path: zbus::zvariant::OwnedObjectPath = manager
+        .call("GetUnit", &("enzimos-recovery-env-publish.service",))
+        .await?;
+    let unit = zbus::Proxy::new(
+        bus,
+        "org.freedesktop.systemd1",
+        path,
+        "org.freedesktop.systemd1.Unit",
+    )
+    .await?;
+    let state: String = unit.get_property("ActiveState").await?;
+    Ok((state == "failed").then_some(enzimos::RecoveryJob::PublicationFailed))
+}
+
+fn recovery_wait_message(job: enzimos::RecoveryJob) -> String {
+    let title = match job {
+        enzimos::RecoveryJob::BuildImage => tr("shell-recovery-image-is-being-prepared"),
+        enzimos::RecoveryJob::PublishEnvironment => {
+            tr("shell-recovery-environment-is-being-published")
+        }
+        enzimos::RecoveryJob::PublicationFailed => {
+            return tr("shell-recovery-environment-publication-failed").into();
+        }
+    };
+    format!("{title}. {}", tr("shell-updates-wait-until-it-is-ready"))
 }
 
 fn recovery_update_message() -> String {
-    format!(
-        "{}. {}",
-        tr("shell-recovery-image-is-being-prepared"),
-        tr("shell-updates-wait-until-it-is-ready")
-    )
+    recovery_wait_message(enzimos::RecoveryJob::BuildImage)
 }
 
 pub enum LongJobOutcome {
@@ -794,8 +844,8 @@ impl SystemSettings {
         if self.demo {
             return Ok(());
         }
-        if recovery_preparing().await {
-            return Err(recovery_update_message());
+        if let Some(job) = recovery_job().await {
+            return Err(recovery_wait_message(job));
         }
         let refresh = self
             .controls
@@ -1080,6 +1130,14 @@ mod tests {
                 );
                 assert!(
                     Reading::Updates(Backed::Refused("busy".into())).refused_over(
+                        &Reading::Updates(Backed::Ready(enzimos::SystemState {
+                            rolling_update: Some(enzimos::RollingUpdate::InProgress),
+                            ..enzimos::SystemState::default()
+                        }))
+                    )
+                );
+                assert!(
+                    !Reading::Updates(Backed::Refused("busy".into())).refused_over(
                         &Reading::Updates(Backed::Ready(enzimos::SystemState::default()))
                     )
                 );
@@ -1531,10 +1589,25 @@ mod recovery_publisher_tests {
         fn list_jobs(&self) -> Vec<SystemdJob> {
             self.0.lock().unwrap().clone()
         }
+
+        fn get_unit(&self, unit: &str) -> zbus::zvariant::OwnedObjectPath {
+            assert_eq!(unit, "enzimos-recovery-env-publish.service");
+            "/org/freedesktop/systemd1/unit/fixture".try_into().unwrap()
+        }
+    }
+
+    struct Publisher;
+
+    #[zbus::interface(name = "org.freedesktop.systemd1.Unit")]
+    impl Publisher {
+        #[zbus(property)]
+        fn active_state(&self) -> &'static str {
+            "failed"
+        }
     }
 
     #[tokio::test]
-    async fn recovery_publication_blocks_updates_only_while_its_start_job_exists() {
+    async fn recovery_status_distinguishes_build_publication_and_failure() {
         let bus = crate::test_bus::Bus::start();
         let job = |id, unit: &str, action: &str| {
             (
@@ -1552,18 +1625,34 @@ mod recovery_publisher_tests {
             job(1, "enzimos-recovery-env-publish.service", "start"),
             job(2, "enzimos-home-history.service", "start"),
             job(3, "enzimos-recovery-image.service", "stop"),
+            job(4, "enzimos-recovery-image.service", "start"),
         ]));
-        let _manager = bus
+        let manager = bus
             .serve(
                 "org.freedesktop.systemd1",
                 "/org/freedesktop/systemd1",
                 Manager(std::sync::Arc::clone(&jobs)),
             )
             .await;
+        manager
+            .object_server()
+            .at("/org/freedesktop/systemd1/unit/fixture", Publisher)
+            .await
+            .unwrap();
         let client = bus.client().await;
-        assert!(recovery_jobs(&client).await.unwrap());
-
+        assert_eq!(
+            recovery_status_for(&client).await.unwrap(),
+            Some(enzimos::RecoveryJob::BuildImage)
+        );
+        jobs.lock().unwrap().pop();
+        assert_eq!(
+            recovery_status_for(&client).await.unwrap(),
+            Some(enzimos::RecoveryJob::PublishEnvironment)
+        );
         jobs.lock().unwrap().remove(0);
-        assert!(!recovery_jobs(&client).await.unwrap());
+        assert!(recovery_jobs(&client).await.unwrap().is_none());
+        let failed = recovery_status_for(&client).await.unwrap().unwrap();
+        assert_eq!(failed, enzimos::RecoveryJob::PublicationFailed);
+        assert!(!failed.is_active());
     }
 }

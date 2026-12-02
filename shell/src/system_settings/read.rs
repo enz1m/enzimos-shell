@@ -901,12 +901,11 @@ impl SystemSettings {
         let Some(backend) = self.enzimos().await else {
             return Backed::Missing;
         };
-        let (system, publishing) =
-            tokio::join!(backend.query("system"), super::recovery_preparing());
+        let (system, recovery_job) = tokio::join!(backend.query("system"), super::recovery_status());
         match system {
             Ok(value) => {
                 let mut state = enzimos::SystemState::from_json(&value);
-                state.recovery_publishing = publishing;
+                state.recovery_job = recovery_job;
                 state.last_update_check =
                     std::fs::metadata("/var/lib/enzimos-update-status/last-checked")
                         .and_then(|metadata| metadata.modified())
@@ -914,7 +913,10 @@ impl SystemSettings {
                         .map(chrono::DateTime::from);
                 Backed::Ready(state)
             }
-            Err(refusal) => Backed::Refused(refusal.message()),
+            Err(refusal) => Backed::Refused(match recovery_job {
+                Some(job) => super::recovery_wait_message(job),
+                None => refusal.message(),
+            }),
         }
     }
     pub(super) async fn safety(&self) -> Backed<enzimos::Safety> {

@@ -1174,7 +1174,10 @@ impl SettingsApp {
             return;
         };
         use enzui_shell::system_settings::enzimos::UpdateRecovery;
-        if state.update_recovery == UpdateRecovery::None {
+        if state.update_recovery == UpdateRecovery::None
+            || state.rolling_update
+                == Some(enzui_shell::system_settings::enzimos::RollingUpdate::InProgress)
+        {
             return;
         }
         if state.update_recovery != UpdateRecovery::BootFiles

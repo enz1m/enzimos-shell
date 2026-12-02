@@ -614,6 +614,20 @@ pub enum RecoveryPreparation {
     Retryable,
 }
 
+/// State of first-boot recovery preparation reported by systemd.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecoveryJob {
+    BuildImage,
+    PublishEnvironment,
+    PublicationFailed,
+}
+
+impl RecoveryJob {
+    pub fn is_active(self) -> bool {
+        matches!(self, Self::BuildImage | Self::PublishEnvironment)
+    }
+}
+
 /// What an interrupted system update left behind, as `Query system` reports it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum UpdateRecovery {
@@ -640,7 +654,7 @@ pub struct SystemState {
     /// `None`: still running the initial installation.
     pub current_generation: Option<String>,
     pub recovery_images_ready: bool,
-    pub recovery_publishing: bool,
+    pub recovery_job: Option<RecoveryJob>,
     pub recovery_preparation: RecoveryPreparation,
     pub update_recovery: UpdateRecovery,
     pub rolling_update: Option<RollingUpdate>,
@@ -688,6 +702,7 @@ impl UpdatePackage {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RollingUpdate {
+    InProgress,
     Waiting,
     Current,
     Available {
@@ -816,7 +831,11 @@ impl SystemState {
                 .get("current_generation")
                 .filter(|v| !v.is_null())
                 .map(text),
-            rolling_update: RollingUpdate::from_json(&value["updates"]),
+            rolling_update: if value["update_in_progress"].as_bool() == Some(true) {
+                Some(RollingUpdate::InProgress)
+            } else {
+                RollingUpdate::from_json(&value["updates"])
+            },
             last_update_check: None,
             recovery_preparation: match value["recovery_preparation"].as_str() {
                 Some("interrupted") => RecoveryPreparation::Interrupted,
@@ -831,7 +850,7 @@ impl SystemState {
                 Some("review-required") => UpdateRecovery::ReviewRequired,
                 _ => UpdateRecovery::None,
             },
-            recovery_publishing: false,
+            recovery_job: None,
             // A flag or a count of ready images, depending on the backend release.
             recovery_images_ready: match value.get("recovery_images_ready") {
                 Some(Value::Bool(ready)) => *ready,
@@ -1089,5 +1108,28 @@ mod update_failure_tests {
             assert!(!message.contains(reason), "{message}");
         }
         assert!(!update_failure_message("disk full").contains("disk full"));
+    }
+}
+
+#[cfg(test)]
+mod running_update_tests {
+    use super::*;
+
+    #[test]
+    fn backend_progress_takes_precedence_over_a_cached_update_offer() {
+        let mut reply = serde_json::json!({
+            "update_in_progress": true,
+            "updates": {"source": "rolling", "status": "available", "count": 3,
+                        "removal_count": 0, "rolling_review_sha256": "review"}
+        });
+        assert_eq!(
+            SystemState::from_json(&reply).rolling_update,
+            Some(RollingUpdate::InProgress)
+        );
+        reply["update_in_progress"] = serde_json::Value::Bool(false);
+        assert!(matches!(
+            SystemState::from_json(&reply).rolling_update,
+            Some(RollingUpdate::Available { count: 3, .. })
+        ));
     }
 }

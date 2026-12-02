@@ -1,6 +1,6 @@
 use super::*;
 use enzui_shell::i18n::tr;
-use enzui_shell::system_settings::enzimos::{RecoveryPreparation, UpdateRecovery};
+use enzui_shell::system_settings::enzimos::{RecoveryJob, RecoveryPreparation, UpdateRecovery};
 use enzui_shell::system_settings::{
     Backed, LongJob,
     enzimos::{RollingUpdate, SystemState},
@@ -107,6 +107,13 @@ impl SettingsApp {
             tr("shell-rolling-migration-start")
         } else {
             start
+        };
+        let running = JobState::Running;
+        let state = if job == LongJob::InstallUpdates && rolling == Some(&RollingUpdate::InProgress)
+        {
+            Some(&running)
+        } else {
+            state
         };
         let (subtitle, button): (String, Option<(&str, Parent, bool)>) = match (job, state) {
             (_, Some(JobState::Preparing)) => (tr("shell-update-preparing-review").into(), None),
@@ -313,7 +320,8 @@ impl SettingsApp {
             let date = enzui_shell::i18n::date(when.date_naive(), false);
             enzui_shell::tr!("shell-update-last-checked", "date" => date, "time" => enzui_shell::i18n::time(&when, self.settings.session.clock_24h))
         });
-        let preparing = state.recovery_publishing;
+        let preparing = state.recovery_job.is_some_and(RecoveryJob::is_active);
+        let installing = state.rolling_update == Some(RollingUpdate::InProgress);
         let detail = if preparing {
             tr("shell-updates-wait-until-it-is-ready").into()
         } else {
@@ -340,6 +348,7 @@ impl SettingsApp {
                     self.system_writes()
                         && !checking
                         && !preparing
+                        && !installing
                         && !self
                             .system
                             .jobs
@@ -350,7 +359,7 @@ impl SettingsApp {
         );
         let install = self.mark_setting(
             "updates/install",
-            if preparing && !self.system.jobs.get(&LongJob::InstallUpdates).is_some_and(JobState::is_active) {
+            if preparing && !installing && !self.system.jobs.get(&LongJob::InstallUpdates).is_some_and(JobState::is_active) {
                 self.info_row(
                     "package",
                     tr("shell-update-enzimos"),
@@ -368,10 +377,11 @@ impl SettingsApp {
         );
         let mut updates = column![check, install].spacing(2);
         let recovering = self.system.jobs.get(&LongJob::RecoverUpdate);
-        if matches!(
-            state.update_recovery,
-            UpdateRecovery::Recoverable | UpdateRecovery::BootFiles
-        ) || recovering.is_some()
+        if !installing
+            && (matches!(
+                state.update_recovery,
+                UpdateRecovery::Recoverable | UpdateRecovery::BootFiles
+            ) || recovering.is_some())
         {
             let (title, detail) = match state.update_recovery {
                 UpdateRecovery::Recoverable => (
@@ -390,7 +400,7 @@ impl SettingsApp {
                 tr("shell-update-clean-up"),
                 None,
             ));
-        } else if state.update_recovery == UpdateRecovery::ReviewRequired {
+        } else if !installing && state.update_recovery == UpdateRecovery::ReviewRequired {
             updates = updates.push(self.info_row(
                 "life-buoy",
                 tr("shell-update-interrupted"),
@@ -469,6 +479,18 @@ impl SettingsApp {
                     "life-buoy",
                     tr("shell-recovery-preparation-interrupted"),
                     tr("shell-recovery-preparation-review-required"),
+                )
+            } else if state.recovery_job == Some(RecoveryJob::PublicationFailed) {
+                self.info_row(
+                    "circle-alert",
+                    tr("shell-recovery-environment-publication-failed"),
+                    tr("shell-recovery-environment-may-be-unavailable-at-startup"),
+                )
+            } else if state.recovery_job == Some(RecoveryJob::PublishEnvironment) {
+                self.info_row(
+                    "life-buoy",
+                    tr("shell-recovery-environment-is-being-published"),
+                    tr("shell-updates-wait-until-it-is-ready"),
                 )
             } else if state.recovery_images_ready && !preparing {
                 self.info_row(

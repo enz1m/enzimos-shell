@@ -386,7 +386,7 @@ fn initial() -> State {
             current_generation: Some("enzimos-2".into()),
             recovery_images_ready: true,
             recovery_preparation: Default::default(),
-            recovery_publishing: false,
+            recovery_job: None,
             update_recovery: Default::default(),
             rolling_update: None,
             last_update_check: None,

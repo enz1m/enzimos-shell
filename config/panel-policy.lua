@@ -124,3 +124,27 @@ if enzui_panel_policy_installed ~= 18 then
     bind("SUPER + mouse:273", mouse(hl.dsp.window.resize()), {mouse=true})
     enzui_panel_policy_installed = 18
 end
+
+-- A system prompt closes the Shell's transient panels, so none of them covers it.
+if hl.on and not enzui_prompt_panels_installed then
+    local prompts = {
+        ["dev.enzui.AgentConsent"] = true, ["dev.enzui.Authentication"] = true,
+        ["dev.enzui.DriveUnlock"] = true, ["dev.enzui.KeyringPrompt"] = true,
+        ["dev.enzui.NetworkSecrets"] = true, ["dev.enzui.Pinentry"] = true,
+        ["dev.enzui.PortalAccess"] = true,
+    }
+    local transient = {
+        ["dev.enzui.ControlCenter"] = true, ["dev.enzui.Launcher"] = true,
+        ["dev.enzui.NotificationCenter"] = true, ["dev.enzui.PluginPanel"] = true,
+        ["dev.enzui.QuickSearch"] = true, ["dev.enzui.WorkspaceOverview"] = true,
+    }
+    hl.on("window.open", function(window)
+        if not (window and prompts[window.class]) then return end
+        for _, other in ipairs(hl.get_windows()) do
+            if other.mapped and transient[other.class] then
+                hl.dispatch(hl.dsp.window.close({ window = other }))
+            end
+        end
+    end)
+    enzui_prompt_panels_installed = true
+end

@@ -75,6 +75,7 @@ pub fn build(roots: &[String], exclusions: &[String], cancel: &AtomicBool) -> In
             result.errors += 1;
             continue;
         };
+        let location = display_text(&directory.to_string_lossy(), 512);
         for entry in entries {
             if cancel.load(Ordering::Acquire) {
                 break;
@@ -142,7 +143,6 @@ pub fn build(roots: &[String], exclusions: &[String], cancel: &AtomicBool) -> In
             };
             let id = format!("file:{:x}", Sha256::digest(path.as_os_str().as_bytes()));
             let title = display_text(name, 256);
-            let location = display_text(&directory.to_string_lossy(), 512);
             let cost = path.as_os_str().len() * 2 + (title.len() + location.len()) * 4 + 512;
             if cost > MAX_BYTES.saturating_sub(bytes) {
                 result.truncated = true;
@@ -153,7 +153,7 @@ pub fn build(roots: &[String], exclusions: &[String], cancel: &AtomicBool) -> In
                 id,
                 Category::Files,
                 title,
-                location,
+                location.clone(),
                 tr("shell-open"),
                 if metadata.is_dir() { "folder" } else { "file" },
                 Some(Target::File {

@@ -337,16 +337,59 @@ impl Model {
             .count()
     }
 }
+/// [`subsequence_chars`] over ASCII text and token bytes.
+fn subsequence_ascii(text: &[u8], token: &[u8]) -> bool {
+    if token.len() < 2 || text.len() < token.len() {
+        return false;
+    }
+    let mut ti = 0;
+    let mut prev_alnum = false;
+    for &b in text {
+        let alnum = b.is_ascii_alphanumeric();
+        if alnum && !prev_alnum && b == token[ti] {
+            ti += 1;
+            if ti == token.len() {
+                return true;
+            }
+        }
+        prev_alnum = alnum;
+    }
+    let run = token.len() + (token.len() / 2).max(2);
+    let first = token[0];
+    let mut search_from = 0;
+    while let Some(rel) = text[search_from..].iter().position(|&b| b == first) {
+        let start = search_from + rel;
+        search_from = start + 1;
+        let limit = start.saturating_add(run).min(text.len());
+        let mut at = start;
+        let mut matched = true;
+        for &wanted in &token[1..] {
+            if at + 1 >= limit {
+                matched = false;
+                break;
+            }
+            if let Some(step) = text[at + 1..limit].iter().position(|&b| b == wanted) {
+                at += step + 1;
+            } else {
+                matched = false;
+                break;
+            }
+        }
+        if matched {
+            return true;
+        }
+    }
+    false
+}
+
 /// The loose match under the exact ones: `token` as the initials of the
 /// title's words ("lw" for LibreOffice Writer), or as its letters in order
 /// within a short run ("firfox" for Firefox). Letters scattered across the
 /// whole title do not count: "fire" is not LibreOffice Impress.
-fn subsequence(text: &str, token: &str) -> bool {
-    let token: Vec<char> = token.chars().collect();
-    if token.len() < 2 {
+fn subsequence_chars(text: &[char], token: &[char]) -> bool {
+    if token.len() < 2 || text.len() < token.len() {
         return false;
     }
-    let text: Vec<char> = text.chars().collect();
     let mut initials = text
         .iter()
         .enumerate()
@@ -364,17 +407,42 @@ fn subsequence(text: &str, token: &str) -> bool {
     (0..text.len())
         .filter(|start| text[*start] == token[0])
         .any(|start| {
+            let limit = start.saturating_add(run).min(text.len());
             let mut at = start;
             token[1..].iter().all(|wanted| {
-                text[at + 1..]
-                    .iter()
-                    .position(|ch| ch == wanted)
-                    .is_some_and(|step| {
-                        at += step + 1;
-                        at - start < run
-                    })
+                at + 1 < limit
+                    && text[at + 1..limit]
+                        .iter()
+                        .position(|ch| ch == wanted)
+                        .is_some_and(|step| {
+                            at += step + 1;
+                            true
+                        })
             })
         })
+}
+
+struct PreparedToken<'a> {
+    raw: &'a str,
+    chars: Vec<char>,
+}
+
+impl<'a> PreparedToken<'a> {
+    fn new(raw: &'a str) -> Self {
+        Self {
+            raw,
+            chars: raw.chars().collect(),
+        }
+    }
+
+    fn matches(&self, text: &str, text_chars: &mut Vec<char>) -> bool {
+        if text.is_ascii() && self.raw.is_ascii() {
+            return subsequence_ascii(text.as_bytes(), self.raw.as_bytes());
+        }
+        text_chars.clear();
+        text_chars.extend(text.chars());
+        subsequence_chars(text_chars, &self.chars)
+    }
 }
 pub fn browse_installed_apps<'a>(
     items: impl IntoIterator<Item = &'a Item>,
@@ -408,6 +476,14 @@ fn rank_bounded<'a>(
 ) -> Vec<Item> {
     let query = palette::normalize(query.trim());
     let words = palette::tokens(&query);
+    let prepared_tokens: Vec<PreparedToken<'_>> = words
+        .iter()
+        .map(|w| PreparedToken::new(w.as_str()))
+        .collect();
+    let can_subsequence =
+        !prepared_tokens.is_empty() && prepared_tokens.iter().all(|token| token.chars.len() >= 2);
+    let query_first = query.chars().next();
+    let mut text_chars = Vec::new();
     let alias = preferences.aliases.get(&query);
     let mut scored = Vec::new();
     for (ordinal, item) in items.into_iter().enumerate() {
@@ -435,11 +511,12 @@ fn rank_bounded<'a>(
                 Some(MatchQuality::Word) => 3,
                 _ => 4,
             }
-        } else if words
-            .iter()
-            .all(|token| subsequence(&item.normalized_title, token))
+        } else if can_subsequence
+            && prepared_tokens
+                .iter()
+                .all(|token| token.matches(&item.normalized_title, &mut text_chars))
         {
-            5 + usize::from(item.normalized_title.chars().next() != query.chars().next())
+            5 + usize::from(item.normalized_title.chars().next() != query_first)
         } else {
             continue;
         };
@@ -651,6 +728,69 @@ mod tests {
         )
     }
     #[test]
+    fn subsequence_paths_match_reference() {
+        fn reference(text: &str, token: &str) -> bool {
+            let token: Vec<char> = token.chars().collect();
+            if token.len() < 2 {
+                return false;
+            }
+            let text: Vec<char> = text.chars().collect();
+            let mut initials = text
+                .iter()
+                .enumerate()
+                .filter(|(index, ch)| {
+                    ch.is_alphanumeric() && (*index == 0 || !text[index - 1].is_alphanumeric())
+                })
+                .map(|(_, ch)| *ch);
+            if token
+                .iter()
+                .all(|wanted| initials.by_ref().any(|initial| initial == *wanted))
+            {
+                return true;
+            }
+            let run = token.len() + (token.len() / 2).max(2);
+            (0..text.len())
+                .filter(|start| text[*start] == token[0])
+                .any(|start| {
+                    let mut at = start;
+                    token[1..].iter().all(|wanted| {
+                        text[at + 1..]
+                            .iter()
+                            .position(|ch| ch == wanted)
+                            .is_some_and(|step| {
+                                at += step + 1;
+                                at - start < run
+                            })
+                    })
+                })
+        }
+        const ASCII: [char; 6] = ['a', 'b', 'f', ' ', '-', '1'];
+        const MIXED: [char; 9] = ['a', 'b', 'f', ' ', '-', '1', 'é', 'ж', '中'];
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % bound as u64) as usize
+        };
+        let mut text_chars = Vec::new();
+        for round in 0..200_000 {
+            let alphabet: &[char] = if round % 2 == 0 { &ASCII } else { &MIXED };
+            let text: String = (0..next(14))
+                .map(|_| alphabet[next(alphabet.len())])
+                .collect();
+            let token_alphabet: &[char] = if round % 3 == 0 { &MIXED } else { &ASCII };
+            let token: String = (0..next(6))
+                .map(|_| token_alphabet[next(token_alphabet.len())])
+                .collect();
+            assert_eq!(
+                PreparedToken::new(&token).matches(&text, &mut text_chars),
+                reference(&text, &token),
+                "{text:?} {token:?}"
+            );
+        }
+    }
+    #[test]
     fn search_behaviour() {
         {
             let titles = [
@@ -674,6 +814,7 @@ mod tests {
             assert_eq!(found("firfox"), ["Firefox"]);
             assert_eq!(found("lw"), ["LibreOffice Writer"]);
             assert_eq!(found("nhr"), ["Notification history retention"]);
+            assert!(found("lw w").is_empty());
         }
         {
             let items = [

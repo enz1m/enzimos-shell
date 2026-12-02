@@ -53,7 +53,19 @@ impl SettingsApp {
             }
             _ => None,
         };
-        let task = self.update_message(message);
+        let mut task = self.update_message(message);
+        if self.wallpaper.light != self.settings.light {
+            // A bundled still's preview follows the appearance to its other variant.
+            let before = self.wallpaper.displayed(&self.settings.wallpaper);
+            self.wallpaper.light = self.settings.light;
+            if self.page == super::Page::Appearance && !self.closing {
+                task = Task::batch([
+                    task,
+                    self.wallpaper
+                        .refresh_preview(&self.settings.wallpaper, before, false),
+                ]);
+            }
+        }
         let capture = if self.page != super::Page::Keyboard || self.closing {
             self.cancel_shortcut_capture()
         } else {

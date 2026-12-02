@@ -186,6 +186,47 @@ class WallpaperTests(unittest.TestCase):
             chosen = worker.preferences({"kind": "color"})
             self.assertIs(worker.shown(chosen, config), chosen)
 
+    def test_removed_pictures_show_the_default_scene_and_bundled_stills_follow_the_appearance(self):
+        scenes, binaries, bundled = self.root / "scenes", self.root / "bin", self.root / "assets/wallpapers"
+        binaries.mkdir()
+        bundled.mkdir(parents=True)
+        self.cache.mkdir()
+        (scenes / worker.DEFAULT_SCENE).mkdir(parents=True)
+        (scenes / worker.DEFAULT_SCENE / "scene.toml").write_text("format = 1\n")
+        (binaries / "enzwall").write_text("")
+        config = {"shell_bin_dir": str(binaries)}
+        retired = self.cache / (sorted(worker.RETIRED_IMPORTS)[0] + ".png")
+        own = self.cache / ("a" * 64 + ".png")
+        for path in (retired, own):
+            path.write_bytes(b"png")
+        for name in ("enzimos-drafting-dark.webp", "enzimos-drafting-light.webp", "enzimos-veil.webp"):
+            (bundled / name).write_bytes(b"webp")
+        picture = lambda path, light=False: {**worker.preferences({"kind": "image", "image": str(path)}), "light": light}
+        with mock.patch.object(worker, "LIVE_SCENES", scenes), mock.patch.object(worker, "BUNDLED", bundled):
+            for gone in (retired, self.cache / "missing.png"):
+                shown = worker.shown(picture(gone), config)
+                self.assertEqual((shown["kind"], shown["scene"]), ("live", worker.DEFAULT_SCENE))
+            self.assertEqual(worker.shown(picture(own, True), config)["image"], str(own))
+            dark, light = bundled / "enzimos-drafting-dark.webp", bundled / "enzimos-drafting-light.webp"
+            self.assertEqual(worker.shown(picture(dark, True), config)["image"], str(light))
+            self.assertEqual(worker.shown(picture(light), config)["image"], str(dark))
+            self.assertEqual(worker.shown(picture(dark), config)["image"], str(dark))
+            self.assertEqual(worker.shown(picture(bundled / "enzimos-veil.webp", True), config)["image"],
+                             str(bundled / "enzimos-veil.webp"))
+            # Without enzwall, a removed picture shows the bundled default picture, never nothing.
+            (binaries / "enzwall").unlink()
+            shown = worker.shown(picture(retired), config)
+            self.assertEqual(shown["kind"], "default")
+            self.assertEqual(worker.arguments(shown, ROOT / "assets/wallpaper.png", binaries / "enzui-wallpaper")[3],
+                             str(ROOT / "assets/wallpaper.png"))
+
+    def test_retired_pictures_match_the_shell(self):
+        source = (ROOT / "shell/src/desktop_preferences.rs").read_text()
+        block = source[source.index("pub const RETIRED_IMPORTS"):]
+        block = block[:block.index("];")]
+        self.assertEqual({line.strip().strip('",') for line in block.splitlines()[1:] if line.strip()},
+                         set(worker.RETIRED_IMPORTS))
+
     def test_atomically_replaced_settings_start_a_new_renderer_until_the_compositor_exits(self):
         runtime, profile, binaries = self.root / "runtime", self.root / "profile", self.root / "bin"
         for directory in (runtime, profile, binaries):

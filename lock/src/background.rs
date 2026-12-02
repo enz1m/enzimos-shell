@@ -160,16 +160,23 @@ pub(crate) fn load(wallpaper: &Wallpaper, width: u32, height: u32) -> Backdrop {
     }
 }
 
+/// The lock screen's own picture when it has one that still exists,
+/// otherwise the desktop wallpaper as the desktop shows it.
 pub(crate) fn selected(
     wallpaper: &Wallpaper,
     clock: &enzui_shell::session_preferences::LockClock,
+    light: bool,
 ) -> Wallpaper {
     let mut selected = wallpaper.clone();
     if let Some(path) = &clock.background {
         selected.kind = WallpaperKind::Image;
         selected.image = Some(path.clone());
+        if selected.resolved().kind == WallpaperKind::Image {
+            return selected;
+        }
+        selected = wallpaper.clone();
     }
-    selected
+    selected.resolved().themed(light)
 }
 
 pub(crate) fn luma(image: &RgbaImage) -> f32 {

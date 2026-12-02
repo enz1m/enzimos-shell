@@ -362,8 +362,11 @@ impl Preview {
                     if let Some(settings) =
                         enzui_shell::settings::Store::from_environment().and_then(|s| s.load().ok())
                     {
-                        let wallpaper =
-                            background::selected(&settings.wallpaper, &settings.session.lock_clock);
+                        let wallpaper = background::selected(
+                            &settings.wallpaper,
+                            &settings.session.lock_clock,
+                            settings.light,
+                        );
                         let (theme, reduced) = crate::appearance::theme();
                         self.theme = theme;
                         self.ui.reduced_motion = reduced || !settings.compositor.animations;

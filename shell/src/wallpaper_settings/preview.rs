@@ -1,5 +1,5 @@
 use super::super::Message as AppMessage;
-use super::gallery::{Gallery, LiveScene};
+use super::gallery::{Gallery, GalleryEntry, LiveScene};
 use enzui_shell::desktop_preferences::{
     DEFAULT_SCENE, Wallpaper as WallpaperPreference, WallpaperFit, WallpaperKind, valid_scene_id,
 };
@@ -138,6 +138,8 @@ pub(crate) struct State {
     pub(crate) gallery_cancel: Option<tokio::sync::watch::Sender<bool>>,
     pub(crate) gallery_error: Option<String>,
     pub(crate) gallery_choice: Option<String>,
+    /// The desktop's light appearance, which picks a bundled still's variant.
+    pub(crate) light: bool,
     // Cache gallery directory timestamps to avoid rereading unchanged contents.
     pub(crate) gallery_seen: Option<(PathBuf, Option<std::time::SystemTime>)>,
     pub(crate) gallery_reading: Option<(PathBuf, Option<std::time::SystemTime>)>,
@@ -185,7 +187,7 @@ impl State {
         self.live_preview_key(preference, &root, minute)
     }
 
-    pub(super) fn refresh_preview(
+    pub(crate) fn refresh_preview(
         &mut self,
         preference: &WallpaperPreference,
         before: PreviewVisual,
@@ -234,8 +236,9 @@ impl State {
                 .gallery_choice
                 .as_ref()
                 .and_then(|id| self.gallery.entries.iter().find(|entry| &entry.id == id))
+                .or_else(|| self.bundled_entry(preference))
                 .map(|entry| entry.thumbnail.clone())
-                .or_else(|| preference.image.clone())
+                .or_else(|| preference.themed(self.light).image)
                 .or_else(default),
             WallpaperKind::Color => None,
             WallpaperKind::Live => preference
@@ -256,6 +259,20 @@ impl State {
             .iter()
             .find(|(cached, _)| cached == path)
             .map(|(_, handle)| handle.clone())
+    }
+
+    /// The included gallery entry that shows `preference`, a bundled still,
+    /// in the variant for the current appearance.
+    pub(crate) fn bundled_entry(&self, preference: &WallpaperPreference) -> Option<&GalleryEntry> {
+        let shown = preference.themed(self.light);
+        let image = shown
+            .image
+            .as_deref()
+            .filter(|_| shown.kind == WallpaperKind::Image)?;
+        self.gallery
+            .entries
+            .iter()
+            .find(|entry| entry.included && entry.source == image)
     }
 
     pub(crate) fn displayed(&self, preference: &WallpaperPreference) -> PreviewVisual {

@@ -11,7 +11,7 @@ def install(folder):
     if folder.is_symlink() or not folder.is_dir() or folder.stat().st_uid != os.getuid():
         raise ValueError('Choose an owned wallpaper directory, not a symlink')
     installed, preserved = 0, 0
-    for image in sorted(source.glob('enzui-*.jpg')):
+    for image in sorted(source.glob('enzimos-*.webp')):
         try:
             fd = os.open(folder / image.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         except FileExistsError:
@@ -26,7 +26,7 @@ def install(folder):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='Add the original enzUI wallpapers without replacing existing files')
+    parser = argparse.ArgumentParser(description='Add the enzimOS still wallpapers without replacing existing files')
     parser.add_argument('directory', nargs='?', type=Path, default=Path.home() / 'Pictures/Wallpapers')
     args = parser.parse_args()
     installed, preserved = install(args.directory)

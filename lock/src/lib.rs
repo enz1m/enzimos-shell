@@ -795,7 +795,11 @@ pub fn run(mode: Mode) -> Result<(), String> {
             sizes.push((index, physical));
         }
     }
-    let wallpaper = background::selected(&settings.wallpaper, &settings.session.lock_clock);
+    let wallpaper = background::selected(
+        &settings.wallpaper,
+        &settings.session.lock_clock,
+        settings.light,
+    );
     let late_backdrops = (backdrops_tx.clone(), wallpaper.clone());
     std::thread::spawn(move || {
         for (index, (width, height)) in sizes {

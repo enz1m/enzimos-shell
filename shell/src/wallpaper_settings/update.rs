@@ -292,13 +292,21 @@ impl SettingsApp {
                     .iter()
                     .find(|entry| entry.id == id)
                 {
-                    self.image_purpose = super::super::ImagePurpose::Desktop;
-                    self.wallpaper.path = entry.source.clone();
-                    self.wallpaper.expected_digest = Some(entry.digest.clone());
-                    self.wallpaper.import_choice = Some(id.clone());
-                    self.wallpaper.gallery_choice = Some(id);
-                    let preview = self.wallpaper.refresh_preview(&preference, before, false);
-                    return Task::batch([preview, self.wallpaper_import()]);
+                    // The desktop's own stills are read in place, so a still
+                    // with a light and a dark file can follow the appearance.
+                    if entry.included {
+                        self.wallpaper.gallery_choice = None;
+                        self.wallpaper.view_kind = Some(WallpaperKind::Image);
+                        apply = Some(WallpaperChange::Image(entry.source.clone()));
+                    } else {
+                        self.image_purpose = super::super::ImagePurpose::Desktop;
+                        self.wallpaper.path = entry.source.clone();
+                        self.wallpaper.expected_digest = Some(entry.digest.clone());
+                        self.wallpaper.import_choice = Some(id.clone());
+                        self.wallpaper.gallery_choice = Some(id);
+                        let preview = self.wallpaper.refresh_preview(&preference, before, false);
+                        return Task::batch([preview, self.wallpaper_import()]);
+                    }
                 }
             }
             Message::SelectLive(id)

@@ -1,7 +1,9 @@
 use super::super::{Message as AppMessage, SettingsApp};
 use super::gallery::GalleryEntry;
 use super::preview::{Message, PreviewVisual, message, parse_color, preview_element};
-use enzui_shell::desktop_preferences::{DEFAULT_SCENE, WallpaperFit, WallpaperKind};
+use enzui_shell::desktop_preferences::{
+    DEFAULT_SCENE, WallpaperFit, WallpaperKind, bundled_counterpart, bundled_light,
+};
 use enzui_shell::i18n::tr;
 use enzui_shell::tr;
 use enzui_widgets::{
@@ -270,13 +272,18 @@ impl SettingsApp {
                 (name, tr("shell-live-wallpaper"))
             }
             WallpaperKind::Image => {
-                let chosen = self.wallpaper.gallery_choice.as_ref().and_then(|id| {
-                    self.wallpaper
-                        .gallery
-                        .entries
-                        .iter()
-                        .find(|entry| &entry.id == id)
-                });
+                let chosen = self
+                    .wallpaper
+                    .gallery_choice
+                    .as_ref()
+                    .and_then(|id| {
+                        self.wallpaper
+                            .gallery
+                            .entries
+                            .iter()
+                            .find(|entry| &entry.id == id)
+                    })
+                    .or_else(|| self.wallpaper.bundled_entry(&shown));
                 let name = match chosen {
                     Some(entry) => entry.title.clone(),
                     None if shown.kind == WallpaperKind::Image => {
@@ -292,7 +299,13 @@ impl SettingsApp {
 
     fn still_tile<'a>(&'a self, entry: &'a GalleryEntry) -> (String, CellFn<'a, AppMessage>) {
         let palette = self.tokens().palette;
-        let selected = self.wallpaper.gallery_choice.as_ref() == Some(&entry.id);
+        let selected = match &self.wallpaper.gallery_choice {
+            Some(id) => id == &entry.id,
+            None => self
+                .wallpaper
+                .bundled_entry(&self.settings.wallpaper)
+                .is_some_and(|shown| shown.id == entry.id),
+        };
         let generation = self.wallpaper.gallery_generation;
         let tokens = ClickableTokens {
             border: if selected {
@@ -341,6 +354,21 @@ impl SettingsApp {
         )
     }
 
+    /// A still with a light and a dark file shows only the one for the
+    /// current appearance.
+    fn shows_variant(&self, entry: &GalleryEntry) -> bool {
+        let source = std::path::Path::new(&entry.source);
+        bundled_light(source) == self.settings.light
+            || bundled_counterpart(source).is_none_or(|other| {
+                !self
+                    .wallpaper
+                    .gallery
+                    .entries
+                    .iter()
+                    .any(|seen| seen.included && std::path::Path::new(&seen.source) == other)
+            })
+    }
+
     fn section_heading(&self, title: &'static str, note: &'static str) -> Element<'_, AppMessage> {
         let palette = self.tokens().palette;
         column![
@@ -374,7 +402,7 @@ impl SettingsApp {
         let mut body = column![].spacing(10);
         let included: Vec<_> = entries
             .iter()
-            .filter(|entry| entry.included)
+            .filter(|entry| entry.included && self.shows_variant(entry))
             .map(|entry| self.still_tile(entry))
             .collect();
         if !included.is_empty() {

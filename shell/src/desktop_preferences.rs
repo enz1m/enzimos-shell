@@ -828,16 +828,76 @@ pub fn valid_scene_id(id: &str) -> bool {
             .iter()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
 }
+/// Private copies (`wallpapers/<sha256>.png`) of the pictures enzimOS
+/// shipped before its own designs. A preference naming one of them shows
+/// [`DEFAULT_SCENE`] instead. Keep in step with `RETIRED_IMPORTS` in
+/// `scripts/run-wallpaper`.
+pub const RETIRED_IMPORTS: [&str; 6] = [
+    "9ed29916d1038bb883bf9c8cf9ab91a16c740cef6eb17dfca71c4bee773b05c0",
+    "4b73dce1f771f95d3e1bb1e1736031d08189e1a0fce0d096421f6c9780676aa7",
+    "d9a6c63fed4d28d3fbba6d8ba59276cc1580075d2d3814e63f748af418c17597",
+    "c27879c00cf0aafb6932a0c213c9dce94eae3e70e114b3900793d0c0b9fcafdf",
+    "87280908db09b352aeee6bfeb9d6578ec3a8cefa3735d039914fc2f36105353f",
+    "3ecdac8671eeb8e96bc212c6c70a1cc170b032581a5cdf3f11d1dbf23b8a4ae3",
+];
+
+/// The other theme's file of a bundled still that comes in a dark and a
+/// light variant, such as `enzimos-drafting-dark.webp`.
+#[must_use]
+pub fn bundled_counterpart(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    let name = path.file_name()?.to_str()?;
+    let stem = name.strip_prefix("enzimos-")?.strip_suffix(".webp")?;
+    let other = if let Some(design) = stem.strip_suffix("-dark") {
+        format!("enzimos-{design}-light.webp")
+    } else {
+        format!("enzimos-{}-dark.webp", stem.strip_suffix("-light")?)
+    };
+    let parent = path.parent()?;
+    parent
+        .ends_with("assets/wallpapers")
+        .then(|| parent.join(other))
+}
+
+/// Whether a bundled still's file name names the light variant.
+#[must_use]
+pub fn bundled_light(path: &std::path::Path) -> bool {
+    path.to_str()
+        .is_some_and(|name| name.ends_with("-light.webp"))
+}
+
 impl Wallpaper {
-    /// The wallpaper the desktop shows, with a `default` preference followed
-    /// to the default live scene. Renderers without that scene fall back to
-    /// the bundled picture themselves.
+    /// The wallpaper the desktop shows. A `default` preference, and a
+    /// picture that is gone or that enzimOS no longer ships, follow the
+    /// default live scene; renderers without that scene fall back to the
+    /// bundled picture themselves. The saved value is never rewritten.
     #[must_use]
     pub fn resolved(&self) -> Self {
         let mut shown = self.clone();
-        if shown.kind == WallpaperKind::Default {
+        let removed = shown.kind == WallpaperKind::Image
+            && shown.image.as_deref().is_some_and(|image| {
+                let path = std::path::Path::new(image);
+                path.file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .is_some_and(|stem| RETIRED_IMPORTS.contains(&stem))
+                    || !path.is_file()
+            });
+        if shown.kind == WallpaperKind::Default || removed {
             shown.kind = WallpaperKind::Live;
             shown.scene = Some(DEFAULT_SCENE.into());
+        }
+        shown
+    }
+    /// A bundled still in its variant for the desktop's light or dark
+    /// appearance; any other wallpaper unchanged. Apply after [`Self::resolved`].
+    #[must_use]
+    pub fn themed(&self, light: bool) -> Self {
+        let mut shown = self.clone();
+        if shown.kind == WallpaperKind::Image
+            && let Some(image) = shown.image.as_deref().map(std::path::Path::new)
+            && bundled_light(image) != light
+            && let Some(other) = bundled_counterpart(image).filter(|other| other.is_file())
+        {
+            shown.image = Some(other.to_string_lossy().into_owned());
         }
         shown
     }
@@ -1358,6 +1418,53 @@ mod tests {
                 Wallpaper::from_json(Some(&serde_json::json!({"kind":"live","scene":"tide"})))
                     .unwrap();
             assert_eq!(chosen.resolved(), chosen);
+        }
+        // A picture enzimOS no longer ships, or one whose file is gone, shows
+        // the default live scene; the user's own pictures and the bundled
+        // stills stay, and a bundled still follows the light or dark theme.
+        {
+            let directory = tempfile::tempdir().unwrap();
+            let private = directory.path().join("wallpapers");
+            let bundled = directory.path().join("assets/wallpapers");
+            std::fs::create_dir_all(&private).unwrap();
+            std::fs::create_dir_all(&bundled).unwrap();
+            let picture = |path: &std::path::Path| Wallpaper {
+                kind: WallpaperKind::Image,
+                image: Some(path.to_string_lossy().into_owned()),
+                ..Wallpaper::default()
+            };
+            let retired = private.join(format!("{}.png", RETIRED_IMPORTS[1]));
+            let own = private.join(format!("{}.png", "a".repeat(64)));
+            for path in [&retired, &own] {
+                std::fs::write(path, b"png").unwrap();
+            }
+            for gone in [retired.clone(), private.join("missing.png")] {
+                let shown = picture(&gone).resolved().themed(true);
+                assert_eq!(shown.kind, WallpaperKind::Live);
+                assert_eq!(shown.scene.as_deref(), Some(DEFAULT_SCENE));
+                assert!(shown.validate().is_ok());
+            }
+            assert_eq!(picture(&own).resolved().themed(true), picture(&own));
+
+            let dark = bundled.join("enzimos-drafting-dark.webp");
+            let light = bundled.join("enzimos-drafting-light.webp");
+            let single = bundled.join("enzimos-veil.webp");
+            for path in [&dark, &light, &single] {
+                std::fs::write(path, b"webp").unwrap();
+            }
+            assert_eq!(picture(&dark).resolved().themed(true), picture(&light));
+            assert_eq!(picture(&dark).resolved().themed(false), picture(&dark));
+            assert_eq!(picture(&light).resolved().themed(false), picture(&dark));
+            assert_eq!(picture(&single).resolved().themed(true), picture(&single));
+            // A user's file with a matching name outside the bundled folder
+            // is never swapped.
+            let lookalike = private.join("enzimos-drafting-dark.webp");
+            std::fs::write(&lookalike, b"webp").unwrap();
+            std::fs::write(private.join("enzimos-drafting-light.webp"), b"webp").unwrap();
+            assert_eq!(
+                picture(&lookalike).resolved().themed(true),
+                picture(&lookalike)
+            );
         }
         // Sabotage: return a fixed 12 from `CompositorPreferences::rounding`.
         {

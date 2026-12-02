@@ -15,6 +15,23 @@ MAX_ENTRIES = 48
 MAX_SCAN = 2048
 MAX_BYTES = 32 * 1024 * 1024
 MAX_PIXELS = 16 * 1024 * 1024
+# The desktop's own stills in their designed order. A design with a light and a
+# dark file lists both; Settings shows the one for the current appearance.
+BUNDLED_ORDER = ('deep-field', 'veil', 'swatches', 'drafting', 'glass-folds', 'graphite')
+BUNDLED_TITLES = {'graphite-dark': 'Graphite', 'graphite-light': 'Paper'}
+
+
+def bundled_key(path):
+    design = path.stem.removeprefix('enzimos-').removesuffix('-dark').removesuffix('-light')
+    order = BUNDLED_ORDER.index(design) if design in BUNDLED_ORDER else len(BUNDLED_ORDER)
+    return order, path.name
+
+
+def bundled_title(path):
+    stem = path.stem.removeprefix('enzimos-')
+    if stem in BUNDLED_TITLES:
+        return BUNDLED_TITLES[stem]
+    return stem.removesuffix('-dark').removesuffix('-light').replace('-', ' ').title()
 
 
 def gallery(request, bundled=None):
@@ -31,7 +48,7 @@ def gallery(request, bundled=None):
         raise ValueError('Thumbnail storage is not private')
     candidates = []
     if bundled is not None:
-        candidates.extend(sorted(bundled.glob('enzui-*.jpg')))
+        candidates.extend(sorted(bundled.glob('enzimos-*.webp'), key=bundled_key))
     truncated = False
     started = time.monotonic()
     if folder.exists():
@@ -92,9 +109,13 @@ def gallery(request, bundled=None):
                 finally:
                     temporary.unlink(missing_ok=True)
             identity = hashlib.sha256(str(source).encode('utf-8') + b'\0' + key.encode()).hexdigest()
-            title = source.stem.removeprefix('enzui-').replace('-', ' ').replace('_', ' ')
-            if source.stem.startswith('enzui-'):
-                title = title.title()
+            if bundled is not None and source.parent == bundled:
+                title = bundled_title(source)
+            else:
+                # Copies of the earlier pictures keep their readable names.
+                title = source.stem.removeprefix('enzui-').replace('-', ' ').replace('_', ' ')
+                if source.stem.startswith('enzui-'):
+                    title = title.title()
             entries.append({'id': identity, 'source': str(source), 'thumbnail': str(target), 'digest': key,
                             'title': title})
         except (OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):

@@ -22,6 +22,18 @@ LIVE_SCENES = ROOT / "enzwall/scenes"
 LANGUAGES = ("auto", "en-US", "en-GB", "de", "es", "fr", "it", "hu", "nl", "pl", "pt-BR", "sv")
 # The live scene a new desktop starts with; preferences saved as "default" follow it.
 DEFAULT_SCENE = "still"
+BUNDLED = ROOT / "assets/wallpapers"
+BUNDLED_NAME = re.compile(r"enzimos-[a-z0-9-]+\.webp")
+# Private copies of the pictures enzimOS shipped before its own designs; as
+# `RETIRED_IMPORTS` in shell/src/desktop_preferences.rs, they show the default scene.
+RETIRED_IMPORTS = frozenset((
+    "9ed29916d1038bb883bf9c8cf9ab91a16c740cef6eb17dfca71c4bee773b05c0",
+    "4b73dce1f771f95d3e1bb1e1736031d08189e1a0fce0d096421f6c9780676aa7",
+    "d9a6c63fed4d28d3fbba6d8ba59276cc1580075d2d3814e63f748af418c17597",
+    "c27879c00cf0aafb6932a0c213c9dce94eae3e70e114b3900793d0c0b9fcafdf",
+    "87280908db09b352aeee6bfeb9d6578ec3a8cefa3735d039914fc2f36105353f",
+    "3ecdac8671eeb8e96bc212c6c70a1cc170b032581a5cdf3f11d1dbf23b8a4ae3",
+))
 loader = importlib.machinery.SourceFileLoader("wallpaper_platform", str(ROOT / "scripts/start-shell-platform"))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 platform = importlib.util.module_from_spec(spec)
@@ -58,9 +70,41 @@ def preferences(value):
     return result
 
 
+def bundled(image):
+    """The desktop's own still at `image`, or None for any other path."""
+    path = Path(image)
+    return path if path.parent == BUNDLED and BUNDLED_NAME.fullmatch(path.name) else None
+
+
+def themed(image, light):
+    """A bundled still with a light and a dark file, in the variant for the appearance."""
+    path = bundled(image)
+    if path is None:
+        return image
+    stem = path.name.removesuffix(".webp")
+    if light and stem.endswith("-dark"):
+        other = path.with_name(stem.removesuffix("-dark") + "-light.webp")
+    elif not light and stem.endswith("-light"):
+        other = path.with_name(stem.removesuffix("-light") + "-dark.webp")
+    else:
+        return image
+    return str(other) if other.is_file() else image
+
+
+def removed(image):
+    path = Path(image)
+    return path.stem in RETIRED_IMPORTS or not path.is_file()
+
+
 def shown(value, config):
-    """The wallpaper to draw. "default" is the default live scene where this desktop ships it,
-    and the bundled picture otherwise; the published request keeps the saved value."""
+    """The wallpaper to draw. "default", and a picture that is gone or that enzimOS no longer
+    ships, show the default live scene where this desktop ships it and the bundled picture
+    otherwise. A bundled still follows the light or dark appearance. The published request
+    keeps the saved value."""
+    if value["kind"] == "image" and removed(value["image"]):
+        value = {**value, "kind": "default"}
+    if value["kind"] == "image":
+        return {**value, "image": themed(value["image"], value.get("light", False))}
     if value["kind"] != "default" or not (LIVE_SCENES / DEFAULT_SCENE / "scene.toml").is_file() \
             or not (Path(config["shell_bin_dir"]) / "enzwall").is_file():
         return value
@@ -276,7 +320,7 @@ def run():
 
     def status(request, error):
         nonlocal last_status, status_write_failed
-        published = {key: value for key, value in request.items() if key != "language"} if isinstance(request, dict) else request
+        published = {key: value for key, value in request.items() if key not in ("language", "light")} if isinstance(request, dict) else request
         value = {"request": published, "error": error, "pid": current.pid if current is not None else None,
                  "language": request.get("language", "auto") if isinstance(request, dict) else "auto"}
         live_socket = sockets.get(current.pid) if current is not None else None
@@ -311,7 +355,8 @@ def run():
                         return current
             except (OSError, ValueError):
                 pass
-        image = image_snapshot(value["image"], settings, runtime / "wallpaper-images") if value["kind"] == "image" else None
+        image = image_snapshot(value["image"], settings, runtime / "wallpaper-images") \
+            if value["kind"] == "image" and bundled(value["image"]) is None else None
         animate = current is not None and current.poll() is None
         if live:
             serial[0] += 1
@@ -424,6 +469,9 @@ def run():
                 if language not in LANGUAGES:
                     raise ValueError("Invalid desktop language")
                 wanted["language"] = language
+                if wanted["kind"] == "image" and bundled(wanted["image"]) is not None:
+                    # Only a bundled still changes with the appearance.
+                    wanted["light"] = document.get("light", False) is True
                 parsed = seen
                 if unreadable and wanted == requested and current is not None and current.poll() is None:
                     status(wanted, None)

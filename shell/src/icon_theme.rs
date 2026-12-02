@@ -1,9 +1,12 @@
 //! Installed freedesktop icon-theme lookup with parent-theme fallbacks.
 
 use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
+    collections::{HashMap, HashSet},
+    ffi::{OsStr, OsString},
+    os::unix::fs::MetadataExt,
+    path::{Component, Path, PathBuf},
     sync::{Mutex, OnceLock, RwLock},
+    time::{Duration, SystemTime},
 };
 
 const EXTENSIONS: [&str; 2] = ["svg", "png"];
@@ -285,7 +288,108 @@ struct Resolver {
     theme: String,
     bases: Vec<PathBuf>,
     themes: HashMap<String, Option<Theme>>,
+    chain: Option<Vec<Theme>>,
     found: HashMap<(String, u32, u32), Option<PathBuf>>,
+}
+
+// A listing read this soon after its folder changed is read again: a second change in the
+// same timestamp tick would leave the modification time unchanged.
+const SETTLED_AFTER: Duration = Duration::from_secs(2);
+
+struct Listing {
+    stamp: (u64, u64, i64, i64),
+    settled: bool,
+    checked: u64,
+    names: HashSet<OsString>,
+}
+
+// Each lookup rechecks a folder's identity and modification time before reusing its listing,
+// so icons installed after an earlier lookup are found without a refresh.
+#[derive(Default)]
+struct Listings {
+    lookup: u64,
+    // Path bytes hash much faster than a component-wise Path.
+    folders: HashMap<OsString, Listing>,
+}
+
+impl Listings {
+    fn names(&mut self, folder: &Path) -> Option<&HashSet<OsString>> {
+        let lookup = self.lookup;
+        let key = folder.as_os_str();
+        if self
+            .folders
+            .get(key)
+            .is_none_or(|listing| listing.checked != lookup)
+        {
+            let Some(metadata) = std::fs::metadata(folder)
+                .ok()
+                .filter(std::fs::Metadata::is_dir)
+            else {
+                self.folders.remove(key);
+                return None;
+            };
+            let stamp = (
+                metadata.dev(),
+                metadata.ino(),
+                metadata.mtime(),
+                metadata.mtime_nsec(),
+            );
+            match self.folders.get_mut(key) {
+                Some(listing) if listing.settled && listing.stamp == stamp => {
+                    listing.checked = lookup;
+                }
+                _ => {
+                    let read = SystemTime::now();
+                    let names = std::fs::read_dir(folder)
+                        .map(|entries| {
+                            entries
+                                .filter_map(Result::ok)
+                                .map(|entry| entry.file_name())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let settled = metadata
+                        .modified()
+                        .ok()
+                        .and_then(|modified| read.duration_since(modified).ok())
+                        .is_some_and(|age| age > SETTLED_AFTER);
+                    self.folders.insert(
+                        key.to_owned(),
+                        Listing {
+                            stamp,
+                            settled,
+                            checked: lookup,
+                            names,
+                        },
+                    );
+                }
+            }
+        }
+        self.folders.get(key).map(|listing| &listing.names)
+    }
+
+    // A missing subfolder is known from its parent's listing, without a metadata read.
+    fn file(&mut self, root: &Path, folder: &str, files: &[String]) -> Option<PathBuf> {
+        let mut path = root.to_path_buf();
+        for part in Path::new(folder).components() {
+            match part {
+                Component::CurDir => {}
+                Component::Normal(part) if self.names(&path)?.contains(part) => path.push(part),
+                _ => return None,
+            }
+        }
+        let names = self.names(&path)?;
+        files
+            .iter()
+            .filter(|file| names.contains(OsStr::new(file)))
+            .map(|file| path.join(file))
+            .find(|file| usable(file))
+    }
+}
+
+fn listings() -> &'static Mutex<Listings> {
+    static LISTINGS: OnceLock<Mutex<Listings>> = OnceLock::new();
+    LISTINGS.get_or_init(Mutex::default)
 }
 
 fn selected() -> &'static RwLock<Option<String>> {
@@ -312,6 +416,9 @@ pub fn select(theme: Option<&str>) -> bool {
     *resolver()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *listings()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Listings::default();
     GENERATION.fetch_add(1, std::sync::atomic::Ordering::Release);
     true
 }
@@ -345,7 +452,14 @@ impl Resolver {
         self.themes.get(id).cloned().flatten()
     }
 
-    fn chain(&mut self) -> Vec<Theme> {
+    fn chain(&mut self) -> &[Theme] {
+        if self.chain.is_none() {
+            self.chain = Some(self.load_chain());
+        }
+        self.chain.as_deref().unwrap_or_default()
+    }
+
+    fn load_chain(&mut self) -> Vec<Theme> {
         let mut order = vec![self.theme.clone()];
         let mut chain = Vec::new();
         let mut index = 0;
@@ -368,14 +482,18 @@ impl Resolver {
         chain
     }
 
-    fn in_theme(theme: &Theme, name: &str, size: u32, pixels: u32) -> Option<PathBuf> {
-        let file = |dir: &Directory| {
-            theme.roots.iter().find_map(|root| {
-                EXTENSIONS
-                    .iter()
-                    .map(|ext| root.join(&dir.path).join(format!("{name}.{ext}")))
-                    .find(|path| usable(path))
-            })
+    fn in_theme(
+        listings: &mut Listings,
+        theme: &Theme,
+        files: &[String],
+        size: u32,
+        pixels: u32,
+    ) -> Option<PathBuf> {
+        let mut file = |dir: &Directory| {
+            theme
+                .roots
+                .iter()
+                .find_map(|root| listings.file(root, &dir.path, files))
         };
         if let Some(path) = theme
             .directories
@@ -383,7 +501,7 @@ impl Resolver {
             .filter(|dir| {
                 dir.size > 0 && size.saturating_mul(dir.scale) == pixels && dir.matches(size)
             })
-            .find_map(file)
+            .find_map(&mut file)
         {
             return Some(path);
         }
@@ -394,25 +512,27 @@ impl Resolver {
                 std::cmp::Reverse(dir.size.saturating_mul(dir.scale)),
             )
         });
-        candidates.into_iter().find_map(file)
+        candidates.into_iter().find_map(&mut file)
     }
 
-    fn lookup(&mut self, name: &str, size: u32, pixels: u32) -> Option<PathBuf> {
+    fn lookup(
+        &mut self,
+        listings: &mut Listings,
+        name: &str,
+        size: u32,
+        pixels: u32,
+    ) -> Option<PathBuf> {
         let key = (name.to_owned(), size, pixels);
         if let Some(found) = self.found.get(&key) {
             return found.clone();
         }
+        listings.lookup = listings.lookup.wrapping_add(1);
+        let files = EXTENSIONS.map(|ext| format!("{name}.{ext}"));
         let path = self
             .chain()
             .iter()
-            .find_map(|theme| Self::in_theme(theme, name, size, pixels))
-            .or_else(|| {
-                let pixmaps = Path::new("/usr/share/pixmaps");
-                EXTENSIONS
-                    .iter()
-                    .map(|ext| pixmaps.join(format!("{name}.{ext}")))
-                    .find(|p| usable(p))
-            });
+            .find_map(|theme| Self::in_theme(listings, theme, &files, size, pixels))
+            .or_else(|| listings.file(Path::new("/usr/share/pixmaps"), "", &files));
         self.found.insert(key, path.clone());
         path
     }
@@ -457,9 +577,13 @@ pub fn lookup_for_output(icon: &str, size: u32, pixels: u32) -> Option<PathBuf> 
         theme: selected.clone().unwrap_or_else(default_theme),
         bases: base_directories(),
         themes: HashMap::new(),
+        chain: None,
         found: HashMap::new(),
     });
-    resolver.lookup(name, size, pixels)
+    let mut listings = listings()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    resolver.lookup(&mut listings, name, size, pixels)
 }
 
 /// The drawable source for a resolved icon file.
@@ -493,8 +617,10 @@ mod tests {
             theme: "density".to_owned(),
             bases: vec![base.path().to_owned()],
             themes: HashMap::new(),
+            chain: None,
             found: HashMap::new(),
         };
+        let mut listings = Listings::default();
         for (pixels, directory) in [
             (24, "24/apps"),
             (36, "18@2/apps"),
@@ -502,9 +628,55 @@ mod tests {
             (24, "24/apps"),
         ] {
             assert_eq!(
-                resolver.lookup("terminal", 24, pixels),
+                resolver.lookup(&mut listings, "terminal", 24, pixels),
                 Some(root.join(directory).join("terminal.png")),
             );
         }
+    }
+    #[test]
+    fn lookup_finds_icons_installed_after_an_earlier_lookup() {
+        let base = tempfile::tempdir().expect("icon theme fixture");
+        let root = base.path().join("hicolor");
+        let apps = root.join("48x48/apps");
+        std::fs::create_dir_all(&apps).expect("theme directory");
+        std::fs::write(apps.join("present.svg"), b"<svg/>").expect("icon");
+        std::fs::write(
+            root.join("index.theme"),
+            "[Icon Theme]\nName=Hicolor\nDirectories=48x48/apps,scalable/apps\n\n[48x48/apps]\nSize=48\nType=Fixed\n\n[scalable/apps]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\n",
+        )
+        .expect("theme index");
+        // Settled folders, so their listings are reused while their modification times hold.
+        let settled = std::time::SystemTime::now() - Duration::from_secs(3600);
+        for folder in [&root, &root.join("48x48"), &apps] {
+            std::fs::File::open(folder)
+                .and_then(|folder| folder.set_modified(settled))
+                .expect("folder time");
+        }
+        let mut resolver = Resolver {
+            theme: "hicolor".to_owned(),
+            bases: vec![base.path().to_owned()],
+            themes: HashMap::new(),
+            chain: None,
+            found: HashMap::new(),
+        };
+        let mut listings = Listings::default();
+        assert_eq!(
+            resolver.lookup(&mut listings, "present", 48, 48),
+            Some(apps.join("present.svg"))
+        );
+        assert_eq!(resolver.lookup(&mut listings, "installed", 48, 48), None);
+        assert_eq!(resolver.lookup(&mut listings, "scaled", 48, 48), None);
+
+        std::fs::write(apps.join("added.png"), b"png").expect("installed icon");
+        std::fs::create_dir_all(root.join("scalable/apps")).expect("new size folder");
+        std::fs::write(root.join("scalable/apps/later.svg"), b"<svg/>").expect("icon");
+        assert_eq!(
+            resolver.lookup(&mut listings, "added", 48, 48),
+            Some(apps.join("added.png"))
+        );
+        assert_eq!(
+            resolver.lookup(&mut listings, "later", 48, 48),
+            Some(root.join("scalable/apps/later.svg"))
+        );
     }
 }

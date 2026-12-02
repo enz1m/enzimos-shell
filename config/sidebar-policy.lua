@@ -292,9 +292,11 @@ local function window_conflict(w)
     end
     return false
 end
-local function eligible(w)
+-- A maximized window (fullscreen mode 1) may start a pin drag: the drag restores it first.
+local function eligible(w,maximized)
     return w.mapped and w.pid and w.pid>1 and w.stable_id and not w.hidden and not shell_classes[w.class] and w.monitor and w.monitor.name==s.output
-        and w.workspace and type(w.workspace.id)=="number" and not w.pinned and w.fullscreen==0 and not w.group and not remote(w)
+        and w.workspace and type(w.workspace.id)=="number" and not w.pinned and (w.fullscreen==0 or (maximized and w.fullscreen==1))
+        and not w.group and not remote(w)
 end
 local function find(id)
     for index,e in ipairs(s.entries) do if e.id==id then return e,index end end
@@ -488,7 +490,13 @@ function enzui_sidebar_pin_window(w,before)
         s.error="ineligible";emit();return {ok=false}
     end
     for _,e in ipairs(s.entries) do if known(e) and e.window.address==w.address then return {ok=true} end end
-    local e={window=w,id=s.next_id,pid=w.pid,stable_id=w.stable_id,original=before or original(w),desktop=w.workspace.id,pinned_size=s.saved_sizes[w.stable_id]}
+    local first=before or original(w)
+    if not before then
+        -- Taken mid-drag at the screen edge: keep the window on its output when it returns.
+        first.at={x=math.max(first.output_x,math.min(first.at.x,first.output_x+first.output_w-first.size.x)),
+            y=math.max(first.output_y,math.min(first.at.y,first.output_y+first.output_h-first.size.y))}
+    end
+    local e={window=w,id=s.next_id,pid=w.pid,stable_id=w.stable_id,original=first,desktop=w.workspace.id,pinned_size=s.saved_sizes[w.stable_id]}
     e.size_limits=read_size_limits(w)
     local g=geometry(e)
     if g and not g.fits then s.error="size-limits";emit();return {ok=false} end
@@ -599,7 +607,10 @@ function enzui_sidebar_press()
     end
     local candidates={}
     for _,w in ipairs(hl.get_windows()) do
-        if eligible(w) and inside(point,w.at,w.size) then candidates[#candidates+1]={window=w,before=original(w),stable_id=w.stable_id,pid=w.pid} end
+        if eligible(w,true) and inside(point,w.at,w.size) then
+            -- A maximized window keeps the restored geometry it has when pinned.
+            candidates[#candidates+1]={window=w,before=w.fullscreen==0 and original(w) or nil,stable_id=w.stable_id,pid=w.pid}
+        end
     end
     s.drag={candidates=candidates,point=point}
 end
@@ -614,6 +625,8 @@ local function candidate_drag(candidate,released)
     if api and api.drag_active and api.drag_drop then
         return released and api.drag_drop(s.owner,w.address) or (not released and api.drag_active(s.owner,w.address))
     end
+    -- A window maximized at the press is restored once its drag starts.
+    if not candidate.before then return w.floating end
     return candidate.before.floating and moved(w,candidate.before)
 end
 function enzui_sidebar_release()
@@ -958,6 +971,8 @@ function enzui_sidebar_configure(output,side,bar,owner,metrics,motion,behavior,p
         if s.shown and not enzui_sidebar_hide().ok then return {ok=false} end
     end
     hl.window_rule({name="sidebar-app-chrome",match={tag="enzui-sidebar-app"},border_size=0,no_shadow=true,no_anim=true,no_xdg_drags=true,decorate=false})
+    -- The backing only paints behind the pane; pointer bindings such as Super+drag reach the app beneath.
+    hl.window_rule({name="sidebar-backing-input",match={class="^dev[.]enzui[.]SidebarBacking$"},no_focus=true})
     for _,e in ipairs(s.entries)do
         if owned(e) and not e.restoring then
             local tagged=false
@@ -971,8 +986,6 @@ end
 function enzui_sidebar_snapshot()
     sync_rail_input()
     s.heartbeat=0
-    -- The backing only paints behind the pane; pointer bindings such as Super+drag reach the app beneath.
-    hl.window_rule({name="sidebar-backing-input",match={class="^dev[.]enzui[.]SidebarBacking$"},no_focus=true})
     local g=geometry();assert(g,"Sidebar output unavailable")
     local rows={}
     for _,e in ipairs(visible_entries()) do

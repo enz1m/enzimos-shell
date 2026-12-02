@@ -56,7 +56,7 @@ for _,edge in ipairs({"top","bottom"})do
    for _,occupied in ipairs({false,true})do
     for padding=0,32 do
      local normal,fullscreen=enzui_sidebar_reservations(metrics,edge,side,{visibility=mode,fullscreen_padding=padding},occupied)
-     assert(normal[edge]==50 and fullscreen[edge]==50)
+     assert(normal[edge]==42 and fullscreen[edge]==42)
      local other_side=side=="left" and "right" or "left"
      assert(normal[other_side]==0 and fullscreen[other_side]==padding)
      assert(normal[side]==(occupied and mode=="reserved" and 60 or 0))

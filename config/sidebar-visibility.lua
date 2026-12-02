@@ -37,7 +37,8 @@ end
 function enzui_sidebar_reservations(metrics,edge,side,preferences,occupied)
     assert(edge=="top" or edge=="bottom","Invalid bar edge")
     assert(side=="left" or side=="right","Invalid sidebar edge")
-    local band=enzui_bar_band(metrics)
+    -- Windows keep their own gap from the islands' edge, like the screen edges.
+    local band=metrics.islands and metrics.bar+metrics.islands.edge_gap or enzui_bar_band(metrics)
     local reserved={left=metrics.frame,right=metrics.frame,top=edge=="top" and band or metrics.frame,bottom=edge=="bottom" and band or metrics.frame}
     local fullscreen={left=reserved.left,right=reserved.right,top=reserved.top,bottom=reserved.bottom}
     if metrics.islands and preferences then

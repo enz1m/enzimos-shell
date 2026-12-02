@@ -84,9 +84,9 @@ assert(enzui_resolve_metrics(joined_input).islands.joined_bar==true)
 joined_input.islands.joined_bar="yes";assert(not pcall(enzui_resolve_metrics,joined_input))
 enzui_sidebar={output="TEST",side="right",entries={{}},error="",behavior={visibility="reserved",fullscreen_padding=8}}
 enzui_apply_shell_layout("TEST","top",islands)
-assert(rule.reserved.right==60 and rule.reserved.left==0 and rule.reserved.top==50)
+assert(rule.reserved.right==60 and rule.reserved.left==0 and rule.reserved.top==42)
 enzui_sidebar.entries={};enzui_apply_shell_layout("TEST","top",islands)
-assert(rule.reserved.right==0 and rule.reserved.top==50)
+assert(rule.reserved.right==0 and rule.reserved.top==42)
 print("Shell layout: edge anchors, reserved sidebar, complete named-rule geometry, wildcard negative control and fail-closed targets passed.")
 
 local on_open

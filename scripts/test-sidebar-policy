@@ -602,7 +602,7 @@ other.fullscreen=2;other.at={x=0,y=0};other.size={x=800,y=480};point={x=500,y=40
 assert(enzui_sidebar_configure("TEST","left","top",888,floating,nil,{visibility="fullscreen",fullscreen_padding=8}).ok)
 assert(enzui_sidebar_snapshot():find('"autohidden":true',1,true) and not rail_source.visible)
 assert(backing_rule.enabled)
-assert(area.enabled and area.left==8 and area.right==8 and area.top==50 and area.bottom==8)
+assert(area.enabled and area.left==8 and area.right==8 and area.top==42 and area.bottom==8)
 point={x=1,y=260};clock.now=10.1;enzui_sidebar_snapshot();assert(not rail_source.visible)
 clock.now=10.3;enzui_sidebar_snapshot();assert(not rail_source.visible)
 point={x=32,y=260};clock.now=11;enzui_sidebar_snapshot();assert(not rail_source.visible)
@@ -617,7 +617,7 @@ other.monitor={name="OTHER"};enzui_sidebar_snapshot();assert(rail_source.visible
 other.monitor=output;enzui_sidebar_snapshot();assert(not rail_source.visible)
 assert(enzui_sidebar_configure("TEST","left","top",888,floating,nil,{visibility="reserved",fullscreen_padding=24}).ok)
 enzui_sidebar_snapshot();assert(not rail_source.visible and output.reserved.left==60)
-assert(area.left==60 and area.right==24 and area.top==50 and area.bottom==24)
+assert(area.left==60 and area.right==24 and area.top==42 and area.bottom==24)
 point={x=500,y=400};other.fullscreen=0;other.at={x=400,y=80};other.size={x=320,y=300}
 assert(enzui_sidebar_configure("TEST","left","top",888,floating,nil,{visibility="overlap",fullscreen_padding=8}).ok)
 enzui_sidebar_snapshot();assert(rail_source.visible and output.reserved.left==0)

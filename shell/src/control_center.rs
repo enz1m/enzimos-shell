@@ -366,7 +366,11 @@ pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
         .detail(detail.map(|action| Detail {
             action,
             open: shell.control_details_open,
-            height: control_tile::detail_height(action),
+            height: if action == QuickAction::Volume {
+                audio_detail_height(shell)
+            } else {
+                control_tile::detail_height(action)
+            },
             header_color: if info(shell, action).active {
                 theme.palette.accent
             } else {
@@ -832,6 +836,163 @@ fn quick_details(shell: &Shell, action: QuickAction) -> Option<Element<'_, Messa
     })
 }
 
+fn device_row<'a>(
+    shell: &Shell,
+    id: String,
+    icon: &'static str,
+    label: String,
+    selected: bool,
+    enabled: bool,
+    message: Message,
+) -> Element<'a, Message> {
+    let p = shell.window_tokens(shell.control_center).palette;
+    let font = f32::from(shell.metrics.text);
+    let ink = if enabled || selected {
+        p.text
+    } else {
+        p.text_muted_on(p.surface_alt)
+    };
+    let check: Element<'a, Message> = if selected {
+        enz_icon("check").size(14.0).tint(p.accent).into_element()
+    } else {
+        iced::widget::space().width(14).into()
+    };
+    let content = row![
+        enz_icon(icon).size(16.0).tint(ink).into_element(),
+        container(
+            enz_text(label)
+                .size_px((font - 1.0).max(10.0))
+                .color(ink)
+                .single_line_elided()
+                .into_element()
+        )
+        .width(Length::Fill),
+        check
+    ]
+    .spacing(8)
+    .align_y(iced::Alignment::Center);
+    enz_clickable(
+        container(content).padding([4, 8]).width(Length::Fill),
+        message,
+    )
+    .width(Length::Fill)
+    .radius(8.0)
+    .enabled(enabled && !selected && !shell.control_placing)
+    .id(id.into())
+    .into_element()
+}
+
+fn app_audio_row<'a>(
+    shell: &'a Shell,
+    app: &'a enzui_shell::privacy::AppAudio,
+) -> Element<'a, Message> {
+    let p = shell.window_tokens(shell.control_center).palette;
+    let font = f32::from(shell.metrics.text);
+    let identity = app
+        .ids
+        .iter()
+        .map(|id| enzui_shell::search::catalogue::app_identity(id))
+        .find(|(_, icon)| icon.is_some());
+    let name = identity
+        .as_ref()
+        .and_then(|(name, _)| name.clone())
+        .unwrap_or_else(|| app.name.clone());
+    let glyph: Element<'a, Message> = match identity.and_then(|(_, icon)| icon) {
+        Some(path) => enzui_shell::icon_theme::source(&path).into_element(20.0),
+        None => enz_icon("app-window")
+            .size(18.0)
+            .tint(p.text_muted)
+            .into_element(),
+    };
+    let percent = shell.app_audio.draft(&app.key).unwrap_or(app.percent);
+    let key = app.key.clone();
+    let mute_key = app.key.clone();
+    // The app's icon mutes it; a muted app shows a struck speaker instead.
+    let icon: Element<'a, Message> = if app.muted {
+        enz_icon("volume-x")
+            .size(18.0)
+            .tint(p.text_muted)
+            .into_element()
+    } else {
+        glyph
+    };
+    let mute = enz_clickable(
+        container(icon).center_x(28).center_y(28),
+        Message::AppMute(mute_key, !app.muted),
+    )
+    .radius(8.0)
+    .enabled(!shell.control_placing)
+    .aria_label(if app.muted {
+        tr!("shell-unmute-app", "arg0" => name.clone())
+    } else {
+        tr!("shell-mute-app", "arg0" => name.clone())
+    })
+    .id(format!("app-audio-mute-{}", app.key).into())
+    .into_element();
+    let slider = enzui_widgets::slider::enz_slider(0.0..=100.0, f32::from(percent), move |value| {
+        Message::AppVolume(key.clone(), value)
+    })
+    .step(1.0)
+    .step_marks(false)
+    .show_value(false)
+    .track_height(12.0)
+    .thumb_width(12.0)
+    .thumb_height(12.0)
+    .tokens(control_tile::pill_slider(&p))
+    .aria_label(&tr!("shell-volume-for-app", "arg0" => name.clone()))
+    .enabled(!shell.control_placing)
+    .id(format!("app-audio-volume-{}", app.key).into())
+    .into_element();
+    let ink = if app.muted {
+        p.text_muted_on(p.surface_alt)
+    } else {
+        p.text
+    };
+    row![
+        mute,
+        column![
+            enz_text(name)
+                .size_px((font - 2.0).max(10.0))
+                .color(ink)
+                .single_line_elided()
+                .into_element(),
+            slider,
+        ]
+        .spacing(2)
+        .width(Length::Fill),
+        container(
+            enz_text(format!("{percent}%"))
+                .size_px((font - 2.0).max(10.0))
+                .muted_on(p.surface_alt)
+                .into_element()
+        )
+        .width(36)
+        .align_x(iced::Alignment::End),
+    ]
+    .spacing(8)
+    // The right inset keeps the level clear of the list's scrollbar.
+    .padding(iced::Padding {
+        top: 2.0,
+        bottom: 2.0,
+        left: 8.0,
+        right: 14.0,
+    })
+    .align_y(iced::Alignment::Center)
+    .into()
+}
+
+/// The sound details' height for its current devices and apps.
+pub(super) fn audio_detail_height(shell: &Shell) -> f32 {
+    let devices = match &shell.audio_devices {
+        Some(Ok(devices)) => devices.nodes.len().max(1),
+        _ => 1,
+    };
+    let apps = shell.privacy.apps.len();
+    let sections = if apps > 0 { 3.0 } else { 2.0 };
+    let height = 28.0 + sections * 30.0 + devices.max(2) as f32 * 32.0 + apps as f32 * 52.0;
+    height.clamp(200.0, control_tile::detail_height(QuickAction::Volume))
+}
+
 fn audio_devices(shell: &Shell) -> Element<'_, Message> {
     use enzui_shell::audio_devices::Kind;
     let p = shell.window_tokens(shell.control_center).palette;
@@ -846,27 +1007,45 @@ fn audio_devices(shell: &Shell) -> Element<'_, Message> {
         .padding([4, 8])
         .into()
     };
+    // PipeWire's graph keeps the list current; only a system without it reads
+    // the devices on request.
+    let refresh =
+        (shell.privacy.audio_devices.is_none() && shell.audio_devices.is_some()).then(|| {
+            enz_toolbar_icon("refresh-cw", Message::RefreshAudioDevices)
+                .tokens(shell.window_icon_tokens(shell.control_center))
+                .size(26.0, 14.0)
+                .aria_label(tr("shell-refresh"))
+                .tooltip(tr("shell-refresh"))
+                .id("audio-devices-refresh".into())
+                .into_element()
+        });
     let mut body = column![];
     match &shell.audio_devices {
         None => body = body.push(note(tr("shell-checking-audio-devices").into())),
         Some(Err(error)) => body = body.push(note(error.clone())),
         Some(Ok(devices)) => {
+            let mut refresh = refresh;
             for (kind, title, icon) in [
                 (Kind::Output, tr("shell-output"), "speaker"),
                 (Kind::Input, tr("shell-input"), "mic"),
             ] {
-                body = body.push(section_label(shell, title));
+                let label = section_label(shell, title);
+                body = body.push(match refresh.take() {
+                    Some(button) => row![container(label).width(Length::Fill), button]
+                        .align_y(iced::Alignment::Center)
+                        .into(),
+                    None => label,
+                });
                 let nodes: Vec<_> = devices.nodes.iter().filter(|d| d.kind == kind).collect();
                 if nodes.is_empty() {
                     body = body.push(note(tr("shell-no-devices-available").into()));
                 }
                 for device in nodes {
-                    body = body.push(option_row(
+                    body = body.push(device_row(
                         shell,
                         format!("audio-device-{}", device.serial),
                         icon,
                         device.label.clone(),
-                        None,
                         devices.selected(device),
                         !shell.system_action_busy,
                         Message::SystemAction(Action::AudioDevice(device.clone())),
@@ -875,20 +1054,13 @@ fn audio_devices(shell: &Shell) -> Element<'_, Message> {
             }
         }
     }
-    detail_panel(
-        shell,
-        body,
-        vec![
-            enz_button(
-                enzui_shell::i18n::tr("shell-refresh"),
-                Message::RefreshAudioDevices,
-            )
-            .kind(ButtonKind::Quiet)
-            .icon("refresh-cw")
-            .enabled(shell.audio_devices.is_some())
-            .into_element(),
-        ],
-    )
+    if !shell.privacy.apps.is_empty() {
+        body = body.push(section_label(shell, tr("shell-apps")));
+        for app in &shell.privacy.apps {
+            body = body.push(app_audio_row(shell, app));
+        }
+    }
+    detail_panel(shell, body, Vec::new())
 }
 pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
     let p = shell.window_tokens(shell.control_center).palette;

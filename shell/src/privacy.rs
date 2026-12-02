@@ -19,6 +19,23 @@ pub struct Usage {
     pub input: Option<crate::system_controls::Audio>,
     /// The current device picker state when a PipeWire graph is available.
     pub audio_devices: Option<Devices>,
+    /// Apps with audio playback streams, one entry per app.
+    pub apps: Vec<AppAudio>,
+}
+
+/// One app's playback streams, which its volume slider sets together.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AppAudio {
+    /// Groups the app's streams: its sandbox app ID, binary or name.
+    pub key: String,
+    /// The name PipeWire reports for the app.
+    pub name: String,
+    /// Names to try for the app's desktop entry and icon, best first.
+    pub ids: Vec<String>,
+    /// The PipeWire node IDs of its playback streams.
+    pub nodes: Vec<u64>,
+    pub percent: u8,
+    pub muted: bool,
 }
 
 impl Usage {
@@ -99,6 +116,11 @@ fn default_level(objects: &Objects, name: Option<&str>) -> Option<crate::system_
         o["type"] == "PipeWire:Interface:Node"
             && props(o).and_then(|p| text(p, "node.name")) == Some(name)
     })?;
+    node_level(node)
+}
+
+/// A node's level as wpctl shows it: the cube root of its mean channel volume.
+fn node_level(node: &Value) -> Option<crate::system_controls::Audio> {
     let params = node.get("info")?.get("params")?.get("Props")?.as_array()?;
     let levels = params.iter().find(|p| p.get("channelVolumes").is_some())?;
     let volumes: Vec<f64> = levels
@@ -142,6 +164,67 @@ fn app_name(props: &serde_json::Map<String, serde_json::Value>) -> String {
     name.chars().filter(|c| !c.is_control()).take(48).collect()
 }
 
+/// Groups the graph's audio playback streams by app.
+fn app_audio(objects: &Objects) -> Vec<AppAudio> {
+    let mut apps: Vec<AppAudio> = Vec::new();
+    for (id, node) in objects {
+        if node["type"] != "PipeWire:Interface:Node" {
+            continue;
+        }
+        let Some(props) = props(node) else { continue };
+        if text(props, "media.class") != Some("Stream/Output/Audio") {
+            continue;
+        }
+        let Some(level) = node_level(node) else {
+            continue;
+        };
+        let mut ids: Vec<String> = [
+            "pipewire.access.portal.app_id",
+            "application.id",
+            "application.icon-name",
+            "application.icon_name",
+            "application.process.binary",
+            "application.name",
+        ]
+        .iter()
+        .filter_map(|key| text(props, key))
+        .map(|value| {
+            value
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(200)
+                .collect()
+        })
+        .collect();
+        ids.dedup();
+        let name = app_name(props);
+        let key = ids.first().cloned().unwrap_or_else(|| name.clone());
+        match apps.iter_mut().find(|app| app.key == key) {
+            Some(app) => {
+                app.nodes.push(*id);
+                // A group reads as muted only when every stream is.
+                app.muted &= level.muted;
+                app.percent = app.percent.max(level.percent);
+            }
+            None => apps.push(AppAudio {
+                key,
+                name,
+                ids,
+                nodes: vec![*id],
+                percent: level.percent,
+                muted: level.muted,
+            }),
+        }
+    }
+    apps.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.key.cmp(&b.key))
+    });
+    apps
+}
+
 /// Which apps are capturing what, from the merged graph.
 #[must_use]
 pub fn usage(objects: &Objects) -> Usage {
@@ -169,6 +252,7 @@ pub fn usage(objects: &Objects) -> Usage {
         output: default_level(objects, output),
         input: default_level(objects, input),
         audio_devices,
+        apps: app_audio(objects),
         ..Usage::default()
     };
     let nodes: BTreeMap<u64, &serde_json::Value> = objects
@@ -336,4 +420,64 @@ fn publish(sender: &tokio::sync::watch::Sender<Usage>, usage: Usage) -> bool {
         }
         changed
     })
+}
+
+#[cfg(test)]
+mod app_audio_tests {
+    use super::*;
+
+    fn stream(id: u64, props: Value, volumes: &[f64], mute: bool) -> (u64, Value) {
+        (
+            id,
+            serde_json::json!({
+                "id": id,
+                "type": "PipeWire:Interface:Node",
+                "info": {
+                    "props": props,
+                    "params": {"Props": [{"channelVolumes": volumes, "mute": mute}]}
+                }
+            }),
+        )
+    }
+
+    #[test]
+    fn playback_streams_group_by_app_with_their_wpctl_levels() {
+        let objects: Objects = [
+            stream(
+                40,
+                serde_json::json!({"media.class": "Stream/Output/Audio", "application.name": "Music", "pipewire.access.portal.app_id": "dev.enzui.Music"}),
+                &[0.125, 0.125],
+                false,
+            ),
+            stream(
+                41,
+                serde_json::json!({"media.class": "Stream/Output/Audio", "application.name": "Music", "pipewire.access.portal.app_id": "dev.enzui.Music"}),
+                &[0.064],
+                true,
+            ),
+            stream(
+                42,
+                serde_json::json!({"media.class": "Stream/Output/Audio", "application.name": "Browser", "application.process.binary": "enzim-browser"}),
+                &[1.0],
+                true,
+            ),
+            stream(
+                43,
+                serde_json::json!({"media.class": "Stream/Input/Audio", "application.name": "Recorder"}),
+                &[1.0],
+                false,
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let apps = app_audio(&objects);
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0].name, "Browser");
+        assert_eq!(apps[0].ids, ["enzim-browser", "Browser"]);
+        assert!(apps[0].muted);
+        assert_eq!(apps[1].key, "dev.enzui.Music");
+        assert_eq!(apps[1].nodes, [40, 41]);
+        assert_eq!(apps[1].percent, 50);
+        assert!(!apps[1].muted);
+    }
 }

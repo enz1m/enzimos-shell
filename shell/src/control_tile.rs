@@ -443,7 +443,8 @@ pub fn inline_value(shape: Shape) -> bool {
 pub fn detail_height(action: QuickAction) -> f32 {
     match action {
         QuickAction::Bluetooth | QuickAction::Network => 228.0,
-        QuickAction::Volume => 200.0,
+        // The most the sound details grow to; see `audio_detail_height`.
+        QuickAction::Volume => 360.0,
         QuickAction::NightLight => 150.0,
         QuickAction::PowerMode => 186.0,
         QuickAction::Keyboard => 196.0,
@@ -887,7 +888,7 @@ pub fn view<'a, Message: Clone + 'a>(
 
 /// The volume pill: the framework's soft groove with no outline, the accent
 /// fill and a borderless white knob.
-fn pill_slider(p: &enzui_theme::Palette) -> enzui_widgets::slider::SliderTokens {
+pub fn pill_slider(p: &enzui_theme::Palette) -> enzui_widgets::slider::SliderTokens {
     let mut tokens = enzui_widgets::slider::SliderTokens::from_palette(p);
     tokens.track_border_width = Some(0.0);
     tokens.thumb = iced::Color::WHITE;

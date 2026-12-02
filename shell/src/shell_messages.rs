@@ -158,6 +158,10 @@ pub(super) enum Message {
     PowerPolicy(String),
     SystemRefreshed(Option<Action>, Result<(), String>, SystemSnapshot),
     Volume(f32),
+    /// An app's playback level from its slider in the sound details.
+    AppVolume(String, f32),
+    AppMute(String, bool),
+    AppAudioApplied(String),
     Brightness(f32),
     Confirm(Action),
     Inhibitors(Action, Vec<enzui_shell::inhibitors::Inhibitor>),

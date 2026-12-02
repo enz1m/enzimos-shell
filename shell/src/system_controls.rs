@@ -203,6 +203,25 @@ impl SystemControls {
                 .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
         })
     }
+    /// Sets the level of an app's playback streams. WirePlumber remembers it
+    /// for the app's later streams.
+    pub async fn set_stream_volume(&self, nodes: &[u64], percent: u8) -> Result<(), String> {
+        let level = format!("{}%", percent.min(100));
+        for node in nodes {
+            self.run("wpctl", &["set-volume", &node.to_string(), &level])
+                .await?;
+        }
+        Ok(())
+    }
+    /// Mutes or unmutes an app's playback streams.
+    pub async fn set_stream_mute(&self, nodes: &[u64], muted: bool) -> Result<(), String> {
+        let value = if muted { "1" } else { "0" };
+        for node in nodes {
+            self.run("wpctl", &["set-mute", &node.to_string(), value])
+                .await?;
+        }
+        Ok(())
+    }
     /// Starts or stops a hands-free voice typing take.
     pub async fn toggle_dictation(&self) -> Result<String, String> {
         self.run("enzimos-dictation", &["toggle"]).await

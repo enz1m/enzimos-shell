@@ -1,6 +1,7 @@
 //! Desktop main executable.
 use enzui_shell::i18n::{self, tr};
 mod activities;
+mod app_audio;
 mod assistant;
 mod control_center;
 mod desktop_update;
@@ -167,6 +168,7 @@ struct Shell {
     pending_surface_focus: std::collections::HashSet<window::Id>,
     pending_surface_requests: std::collections::HashSet<window::Id>,
     volume_draft: Option<u8>,
+    app_audio: app_audio::State,
     brightness_draft: Option<u8>,
     confirm: Option<Action>,
     // Inhibitors block automatic power confirmation at the deadline.
@@ -449,6 +451,7 @@ impl Shell {
             pending_surface_focus: std::collections::HashSet::new(),
             pending_surface_requests: std::collections::HashSet::new(),
             volume_draft: None,
+            app_audio: app_audio::State::default(),
             brightness_draft: None,
             confirm: None,
             confirm_deadline: None,
@@ -978,6 +981,7 @@ impl Shell {
                 }
                 let devices_changed = self.privacy.audio_devices != usage.audio_devices;
                 self.privacy = usage;
+                self.app_audio.graph_updated();
                 if devices_changed {
                     Task::done(Message::RefreshAudioDevices)
                 } else {
@@ -1137,6 +1141,9 @@ impl Shell {
             | Message::ControlsReflowed(..)
             | Message::ControlBodyMeasured(..)
             | Message::Volume(..)
+            | Message::AppVolume(..)
+            | Message::AppMute(..)
+            | Message::AppAudioApplied(..)
             | Message::Brightness(..)
             | Message::RefreshAudioDevices
             | Message::AudioDevices(..)

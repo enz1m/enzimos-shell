@@ -988,6 +988,9 @@ impl Shell {
                     }
                 }
             }
+            message @ (Message::AppVolume(..)
+            | Message::AppMute(..)
+            | Message::AppAudioApplied(..)) => self.app_audio_message(message),
             Message::Volume(value) => {
                 if !self.control_placing && value.is_finite() && self.system.audio.is_some() {
                     let value = value.round().clamp(0.0, 100.0) as u8;

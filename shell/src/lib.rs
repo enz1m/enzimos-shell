@@ -129,6 +129,7 @@ pub mod startup_apps;
 pub mod surface_input;
 pub mod surface_scale;
 pub mod system_controls;
+pub mod system_dialog;
 pub mod system_settings;
 #[cfg(test)]
 mod test_bus;

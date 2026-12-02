@@ -80,11 +80,16 @@ hl.window_rule({
 
 hl.window_rule({
     name = "desktop-authentication", match = { class = "^dev[.]enzui[.]Authentication$" },
-    float = true, center = true, pin = true, size = "440 330", border_size = 0, rounding = 16,
+    float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,
 })
 hl.window_rule({
     name = "desktop-keyring", match = { class = "^dev[.]enzui[.]KeyringPrompt$" },
+    float = true, center = true, pin = true, border_size = 0, rounding = 16,
+    decorate = false, stay_focused = true, dim_around = true,
+})
+hl.window_rule({
+    name = "desktop-drive-unlock", match = { class = "^dev[.]enzui[.]DriveUnlock$" },
     float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,
 })

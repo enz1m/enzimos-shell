@@ -3,16 +3,16 @@
 use enzui_security::secret::SecretText;
 use enzui_shell::i18n::{self, tr};
 use enzui_shell::network_secrets::{Ask, Command, Event, Kind};
+use enzui_shell::system_dialog::{self, Note};
 use enzui_shell::tr;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
-    icon::enz_icon,
-    text::{TextSize, enz_text},
+    text::{TextSize, TextTone, enz_text},
     text_field::enz_text_field,
 };
-use iced::widget::{Space, column, container, row};
-use iced::{Alignment, Element, Length, Subscription, Task, window};
+use iced::widget::Space;
+use iced::{Element, Length, Subscription, Task, window};
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 use tokio::sync::mpsc;
@@ -29,7 +29,7 @@ fn send(command: Command) {
 enum Message {
     Agent(Event),
     Value(usize, SecretText),
-    Reveal(usize),
+    Reveal,
     Submit,
     Cancel,
     Closed(window::Id),
@@ -41,7 +41,7 @@ struct Dialog {
     ask: Ask,
     window: window::Id,
     values: Vec<SecretText>,
-    revealed: Vec<bool>,
+    revealed: bool,
     sent: bool,
     // The first field is focused once; later window focus keeps the user's field.
     focused: bool,
@@ -79,28 +79,22 @@ impl App {
         }
     }
     fn open(&mut self, ask: Ask) -> Task<Message> {
-        let height =
-            230.0 + 76.0 * ask.fields.len() as f32 + if ask.message.is_some() { 24.0 } else { 0.0 };
-        let (window, open) = window::open(window::Settings {
-            size: iced::Size::new(440.0, height.min(560.0)),
-            resizable: false,
-            decorations: false,
-            exit_on_close_request: false,
-            platform_specific: window::settings::PlatformSpecific {
-                application_id: "dev.enzui.NetworkSecrets".into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        });
         let count = ask.fields.len();
-        self.current = Some(Dialog {
+        let mut dialog = Dialog {
             ask,
-            window,
+            window: window::Id::unique(),
             values: (0..count).map(|_| SecretText::new(String::new())).collect(),
-            revealed: vec![false; count],
+            revealed: false,
             sent: false,
             focused: false,
-        });
+        };
+        let height = system_dialog::height(self.measured(&dialog), 320.0);
+        let (window, open) = window::open(system_dialog::window_settings(
+            "dev.enzui.NetworkSecrets",
+            height,
+        ));
+        dialog.window = window;
+        self.current = Some(dialog);
         open.discard()
             .chain(iced::widget::operation::focus(field_id(0)))
     }
@@ -140,13 +134,9 @@ impl App {
                     );
                 }
             }
-            Message::Reveal(index) => {
-                if let Some(revealed) = self
-                    .current
-                    .as_mut()
-                    .and_then(|d| d.revealed.get_mut(index))
-                {
-                    *revealed = !*revealed;
+            Message::Reveal => {
+                if let Some(dialog) = self.current.as_mut() {
+                    dialog.revealed = !dialog.revealed;
                 }
             }
             Message::Submit => {
@@ -194,101 +184,99 @@ impl App {
         }
         Task::none()
     }
+    fn measured<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
+        i18n::localizer().view(|| self.body(dialog))
+    }
     fn view(&self, window: window::Id) -> Element<'_, Message> {
-        i18n::localizer().view(|| {
-            let Some(dialog) = self.current.as_ref().filter(|d| d.window == window) else {
-                return Space::new().into();
-            };
-            let palette = self.tokens().palette;
-            let ask = &dialog.ask;
-            let (icon, title) = match ask.kind {
-                Kind::Vpn => (
-                    "shield",
-                    tr!("shell-sign-in-to-2", "arg0" => ask.connection.clone()),
-                ),
-                Kind::Wifi => (
-                    "wifi",
-                    tr!("shell-password-for", "arg0" => ask.connection.clone()),
-                ),
-                Kind::Enterprise => (
-                    "wifi",
-                    tr!("shell-sign-in-to-2", "arg0" => ask.connection.clone()),
-                ),
-                Kind::Other => (
-                    "lock-keyhole",
-                    tr!("shell-needs-a-secret", "arg0" => ask.connection.clone()),
-                ),
-            };
-            let explanation = match (ask.kind, ask.retry) {
-                (_, true) => tr("shell-that-was-not-accepted-check-it-and-try-again").to_owned(),
-                (Kind::Vpn, false) => {
-                    tr("shell-the-vpn-asks-for-this-each-time-it-connects-it-is-not-saved")
-                        .to_owned()
-                }
-                _ => tr("shell-the-network-needs-this-to-connect").to_owned(),
-            };
-            let mut content = column![
-                row![
-                    enz_icon(icon).size(22.0).into_element(),
-                    enz_text(title)
-                        .size(TextSize::Title3)
-                        .weight_rung(enzui_theme::WeightRung::Semibold)
-                        .into_element()
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center),
-                enz_text(explanation)
-                    .muted_on(palette.surface)
+        let Some(dialog) = self.current.as_ref().filter(|d| d.window == window) else {
+            return Space::new().into();
+        };
+        system_dialog::surface(self.measured(dialog), &self.tokens().palette)
+    }
+    fn body<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
+        let palette = self.tokens().palette;
+        let ask = &dialog.ask;
+        let (icon, title) = match ask.kind {
+            Kind::Vpn => (
+                "shield",
+                tr!("shell-sign-in-to-2", "arg0" => ask.connection.clone()),
+            ),
+            Kind::Wifi => (
+                "wifi",
+                tr!("shell-password-for", "arg0" => ask.connection.clone()),
+            ),
+            Kind::Enterprise => (
+                "wifi",
+                tr!("shell-sign-in-to-2", "arg0" => ask.connection.clone()),
+            ),
+            Kind::Other => (
+                "lock-keyhole",
+                tr!("shell-needs-a-secret", "arg0" => ask.connection.clone()),
+            ),
+        };
+        let explanation: Element<'_, Message> = if ask.retry {
+            enz_text(tr("shell-that-was-not-accepted-check-it-and-try-again"))
+                .tone_on(TextTone::Danger, palette.surface)
+                .width(Length::Fill)
+                .into_element()
+        } else if ask.kind == Kind::Vpn {
+            system_dialog::message(
+                tr("shell-the-vpn-asks-for-this-each-time-it-connects-it-is-not-saved"),
+                &palette,
+            )
+        } else {
+            system_dialog::message(tr("shell-the-network-needs-this-to-connect"), &palette)
+        };
+        let mut sections = vec![system_dialog::header(icon, title), explanation];
+        if let Some(message) = &ask.message {
+            sections.push(
+                enz_text(message.clone())
+                    .size(TextSize::Footnote)
+                    .width(Length::Fill)
                     .into_element(),
-            ]
-            .spacing(14);
-            if let Some(message) = &ask.message {
-                content = content.push(
-                    enz_text(message.clone())
-                        .size(TextSize::Footnote)
-                        .into_element(),
-                );
-            }
-            let last = ask.fields.len().saturating_sub(1);
-            for (index, field) in ask.fields.iter().enumerate() {
-                let revealed = dialog.revealed.get(index).copied().unwrap_or(false);
-                let input = enz_text_field(
-                    &field.label,
-                    "",
-                    dialog.values[index].expose_secret(),
-                    move |text| Message::Value(index, SecretText::new(text)),
-                )
-                .secure(field.secret && !revealed)
-                .id(field_id(index).into())
-                .enabled(!dialog.sent);
-                let input = if index == last {
-                    input.on_submit(Message::Submit)
+            );
+        }
+        let last = ask.fields.len().saturating_sub(1);
+        for (index, field) in ask.fields.iter().enumerate() {
+            let input = enz_text_field("", "", dialog.values[index].expose_secret(), move |text| {
+                Message::Value(index, SecretText::new(text))
+            })
+            .secure(field.secret && !dialog.revealed)
+            .id(field_id(index).into())
+            .enabled(!dialog.sent);
+            let input = if index == last {
+                input.on_submit(Message::Submit)
+            } else {
+                input
+            };
+            sections.push(system_dialog::field(
+                &field.label,
+                Note::None,
+                input,
+                &palette,
+            ));
+        }
+        let reveal = ask.fields.iter().any(|f| f.secret).then(|| {
+            enz_button(
+                if dialog.revealed {
+                    tr("shell-hide")
                 } else {
-                    input
-                };
-                let mut line = row![container(input.into_element()).width(Length::Fill)]
-                    .spacing(8)
-                    .align_y(Alignment::End);
-                if field.secret {
-                    line = line.push(
-                        enz_button(
-                            if revealed {
-                                tr("shell-hide")
-                            } else {
-                                tr("shell-show")
-                            },
-                            Message::Reveal(index),
-                        )
-                        .kind(ButtonKind::Plain)
-                        .into_element(),
-                    );
-                }
-                content = content.push(line);
-            }
-            let ready = !dialog.sent && dialog.values.iter().all(|v| !v.is_empty());
-            content = content.push(Space::new().height(Length::Fill)).push(
-                row![
-                    Space::new().width(Length::Fill),
+                    tr("shell-show")
+                },
+                Message::Reveal,
+            )
+            .kind(ButtonKind::Plain)
+            .icon(if dialog.revealed { "eye-off" } else { "eye" })
+            .aria_label(tr("shell-show-password"))
+            .selected(dialog.revealed)
+            .into_element()
+        });
+        let ready = !dialog.sent && dialog.values.iter().all(|v| !v.is_empty());
+        system_dialog::body(
+            sections,
+            system_dialog::actions(
+                reveal,
+                [
                     enz_button(enzui_shell::i18n::tr("shell-cancel"), Message::Cancel)
                         .kind(ButtonKind::Secondary)
                         .into_element(),
@@ -298,24 +286,14 @@ impl App {
                         } else {
                             enzui_shell::i18n::tr("shell-connect")
                         },
-                        Message::Submit
+                        Message::Submit,
                     )
                     .kind(ButtonKind::Accent)
                     .enabled(ready)
                     .into_element(),
-                ]
-                .spacing(8),
-            );
-            container(content)
-                .padding(24)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(palette.surface.into()),
-                    ..Default::default()
-                })
-                .into()
-        })
+                ],
+            ),
+        )
     }
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([

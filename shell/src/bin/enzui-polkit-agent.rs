@@ -5,10 +5,10 @@ use enzui_security::secret::SecretText;
 use enzui_shell::arm_delay::ArmGate;
 use enzui_shell::i18n::{self, tr};
 use enzui_shell::polkit_agent::{AuthRequest, Command, Event};
+use enzui_shell::system_dialog::{self, Note};
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
-    icon::enz_icon,
     text::{TextSize, enz_text},
     text_field::enz_text_field,
 };
@@ -39,9 +39,12 @@ enum Message {
     Armed,
 }
 
+const APP_ID: &str = "dev.enzui.Authentication";
+
 struct Dialog {
     request: AuthRequest,
     window: window::Id,
+    height: f32,
     uid: u32,
     prompt: Option<(String, bool)>,
     password: SecretText,
@@ -82,29 +85,44 @@ impl App {
     fn open(&mut self, request: AuthRequest) -> Task<Message> {
         i18n::initialize();
         self.light = Self::appearance();
-        let (window, open) = window::open(window::Settings {
-            size: iced::Size::new(440.0, 330.0),
-            resizable: false,
-            decorations: false,
-            exit_on_close_request: false,
-            platform_specific: window::settings::PlatformSpecific {
-                application_id: "dev.enzui.Authentication".into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        });
-        self.current = Some(Dialog {
+        let mut dialog = Dialog {
             uid: request.preferred,
             request,
-            window,
+            window: window::Id::unique(),
+            height: 0.0,
             prompt: None,
             password: SecretText::new(String::new()),
             notice: None,
             checking: false,
             gate: ArmGate::default(),
-        });
+        };
+        dialog.height = system_dialog::height(self.measured(&dialog), 300.0);
+        let (window, open) = window::open(system_dialog::window_settings(APP_ID, dialog.height));
+        dialog.window = window;
+        self.current = Some(dialog);
         open.map(Message::Shown)
             .chain(iced::widget::operation::focus(PASSWORD))
+    }
+    // A notice longer than the label line it replaces needs a taller window;
+    // the compositor keeps a mapped window's size, so the prompt reopens.
+    fn refit(&mut self) -> Task<Message> {
+        let needed = match self.current.as_ref() {
+            Some(dialog) => system_dialog::height(self.measured(dialog), dialog.height),
+            None => return Task::none(),
+        };
+        let Some(dialog) = self.current.as_mut().filter(|d| needed > d.height) else {
+            return Task::none();
+        };
+        let (window, open) = window::open(system_dialog::window_settings(APP_ID, needed));
+        let previous = std::mem::replace(&mut dialog.window, window);
+        dialog.height = needed;
+        dialog.gate = ArmGate::default();
+        window::close(previous)
+            .chain(open.map(Message::Shown))
+            .chain(iced::widget::operation::focus(PASSWORD))
+    }
+    fn measured<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
+        i18n::localizer().view(|| self.body(dialog))
     }
     fn update(&mut self, message: Message) -> Task<Message> {
         // Typing aimed at another window must not reach a dialog that just took focus.
@@ -141,6 +159,7 @@ impl App {
                 if let Some(dialog) = self.current.as_mut().filter(|d| d.request.id == id) {
                     dialog.notice = Some((text, error));
                     dialog.checking = false;
+                    return self.refit();
                 }
             }
             Message::Agent(Event::Done { id }) => {
@@ -222,111 +241,114 @@ impl App {
         Task::none()
     }
     fn view(&self, window: window::Id) -> Element<'_, Message> {
-        i18n::localizer().view(|| {
-            let Some(dialog) = self.current.as_ref().filter(|d| d.window == window) else {
-                return Space::new().into();
-            };
-            let palette = self.tokens().palette;
-            let person = dialog
-                .request
-                .identities
-                .iter()
-                .find(|p| p.uid == dialog.uid);
-            let name = person.map_or_else(
-                || tr("shell-administrator").to_owned(),
-                |p| p.display.clone(),
-            );
-            let initial: String = name
-                .chars()
-                .next()
-                .map(|c| c.to_uppercase().collect())
-                .unwrap_or_default();
-            let avatar = container(
-                enz_text(initial)
-                    .weight_rung(enzui_theme::WeightRung::Semibold)
-                    .into_element(),
-            )
-            .center_x(36)
-            .center_y(36)
-            .style(move |_| container::Style {
-                background: Some(palette.accent_soft.into()),
-                border: iced::Border {
-                    radius: 18.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
-            let mut who = row![
-                avatar,
-                column![
-                    enz_text(name)
-                        .weight_rung(enzui_theme::WeightRung::Semibold)
-                        .into_element(),
-                    enz_text(person.map(|p| p.name.clone()).unwrap_or_default())
-                        .size(TextSize::Footnote)
-                        .muted_on(palette.surface)
-                        .into_element()
-                ]
-            ]
-            .spacing(12)
-            .align_y(Alignment::Center);
-            if dialog.request.identities.len() > 1 {
-                who = who.push(Space::new().width(Length::Fill)).push(
-                    enz_button(tr("shell-switch"), Message::NextIdentity)
-                        .kind(ButtonKind::Plain)
-                        .enabled(!dialog.checking)
-                        .into_element(),
-                );
-            }
-            let (question, secret): (String, bool) = match &dialog.prompt {
-                Some((text, secret)) => {
-                    let text = text.trim_end_matches(':').trim();
-                    (
-                        if text.is_empty() || text.eq_ignore_ascii_case("password") {
-                            enzui_shell::i18n::current().text("shell-password")
-                        } else {
-                            text.to_owned()
-                        },
-                        *secret,
-                    )
-                }
-                None => (enzui_shell::i18n::current().text("shell-password"), true),
-            };
-            let mut field = enz_text_field(question, "", dialog.password.expose_secret(), |text| {
-                Message::Password(SecretText::new(text))
-            })
-            .secure(secret)
-            .on_submit(Message::Submit)
-            .id(PASSWORD.into())
-            .enabled(dialog.prompt.is_some() && !dialog.checking);
-            if let Some((notice, true)) = &dialog.notice {
-                field = field.error(notice.clone());
-            } else if let Some((notice, false)) = &dialog.notice {
-                field = field.description(notice.clone());
-            }
-            let ready = dialog.prompt.is_some() && !dialog.checking && !dialog.password.is_empty();
-            let content = column![
-                row![
-                    enz_icon("lock-keyhole").size(22.0).into_element(),
-                    enz_text(tr("shell-authentication-required"))
-                        .size(TextSize::Title3)
-                        .weight_rung(enzui_theme::WeightRung::Semibold)
-                        .into_element(),
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center),
-                enz_text(if dialog.request.message.is_empty() {
-                    tr("shell-an-application-wants-to-make-a-change-that-needs-an-administrator")
-                        .to_owned()
-                } else {
-                    dialog.request.message.clone()
-                })
-                .muted_on(palette.surface)
+        let Some(dialog) = self.current.as_ref().filter(|d| d.window == window) else {
+            return Space::new().into();
+        };
+        system_dialog::surface(self.measured(dialog), &self.tokens().palette)
+    }
+    fn body<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
+        let palette = self.tokens().palette;
+        let person = dialog
+            .request
+            .identities
+            .iter()
+            .find(|p| p.uid == dialog.uid);
+        let name = person.map_or_else(
+            || tr("shell-administrator").to_owned(),
+            |p| p.display.clone(),
+        );
+        let initial: String = name
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().collect())
+            .unwrap_or_default();
+        let avatar = container(
+            enz_text(initial)
+                .weight_rung(enzui_theme::WeightRung::Semibold)
                 .into_element(),
-                who,
-                field.into_element(),
-                row![
-                    Space::new().width(Length::Fill),
+        )
+        .center_x(32)
+        .center_y(32)
+        .style(move |_| container::Style {
+            background: Some(palette.accent_soft.into()),
+            border: iced::Border {
+                radius: 16.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let mut names = column![
+            enz_text(name.clone())
+                .weight_rung(enzui_theme::WeightRung::Semibold)
+                .single_line_elided()
+                .into_element()
+        ];
+        // The account name, when the display name does not already say it.
+        if let Some(account) = person.map(|p| p.name.clone()).filter(|n| *n != name) {
+            names = names.push(
+                enz_text(account)
+                    .size(TextSize::Footnote)
+                    .muted_on(palette.surface)
+                    .single_line_elided()
+                    .into_element(),
+            );
+        }
+        let mut who = row![avatar, names.width(Length::Fill)]
+            .spacing(10)
+            .align_y(Alignment::Center);
+        if dialog.request.identities.len() > 1 {
+            who = who.push(
+                enz_button(tr("shell-switch"), Message::NextIdentity)
+                    .kind(ButtonKind::Plain)
+                    .enabled(!dialog.checking)
+                    .into_element(),
+            );
+        }
+        let (question, secret): (String, bool) = match &dialog.prompt {
+            Some((text, secret)) => {
+                let text = text.trim_end_matches(':').trim();
+                (
+                    if text.is_empty() || text.eq_ignore_ascii_case("password") {
+                        enzui_shell::i18n::current().text("shell-password")
+                    } else {
+                        text.to_owned()
+                    },
+                    *secret,
+                )
+            }
+            None => (enzui_shell::i18n::current().text("shell-password"), true),
+        };
+        let input = enz_text_field("", "", dialog.password.expose_secret(), |text| {
+            Message::Password(SecretText::new(text))
+        })
+        .secure(secret)
+        .on_submit(Message::Submit)
+        .id(PASSWORD.into())
+        .enabled(dialog.prompt.is_some() && !dialog.checking);
+        let note = match &dialog.notice {
+            Some((notice, true)) => Note::Error(notice),
+            Some((notice, false)) => Note::Info(notice),
+            None => Note::None,
+        };
+        let ready = dialog.prompt.is_some() && !dialog.checking && !dialog.password.is_empty();
+        system_dialog::body(
+            [
+                system_dialog::header("lock-keyhole", tr("shell-authentication-required")),
+                system_dialog::message(
+                    if dialog.request.message.is_empty() {
+                        tr("shell-an-application-wants-to-make-a-change-that-needs-an-administrator")
+                            .to_owned()
+                    } else {
+                        dialog.request.message.clone()
+                    },
+                    &palette,
+                ),
+                who.into(),
+                system_dialog::field(&question, note, input, &palette),
+            ],
+            system_dialog::actions(
+                None,
+                [
                     enz_button(enzui_shell::i18n::tr("shell-cancel"), Message::Cancel)
                         .kind(ButtonKind::Secondary)
                         .id("authentication-cancel".into())
@@ -337,28 +359,15 @@ impl App {
                         } else {
                             enzui_shell::i18n::tr("shell-authenticate")
                         },
-                        Message::Submit
+                        Message::Submit,
                     )
+                    .kind(ButtonKind::Accent)
                     .id("authentication-submit".into())
                     .enabled(ready)
                     .into_element(),
-                ]
-                .spacing(8),
-            ]
-            .spacing(14);
-            // The compositor fixes the window's size; spare height goes evenly
-            // above and below rather than between the field and its buttons.
-            container(content)
-                .padding(24)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .center_y(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(palette.surface.into()),
-                    ..Default::default()
-                })
-                .into()
-        })
+                ],
+            ),
+        )
     }
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([

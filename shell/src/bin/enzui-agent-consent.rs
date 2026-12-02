@@ -3,13 +3,13 @@
 use enzui_shell::agent_center::{self, Decision, Pending};
 use enzui_shell::arm_delay::ArmGate;
 use enzui_shell::i18n::{self, tr};
+use enzui_shell::system_dialog;
 use enzui_shell::tr;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     badge::{BadgeTone, enz_badge},
     button::{ButtonKind, enz_button},
-    icon::enz_icon,
-    text::{TextSize, enz_text},
+    text::{TextSize, TextTone, enz_text},
 };
 use iced::widget::{Space, column, container, row};
 use iced::{Alignment, Element, Length, Subscription, Task, window};
@@ -30,6 +30,7 @@ enum Message {
 struct Dialog {
     request: Pending,
     window: window::Id,
+    height: f32,
     deciding: bool,
     notice: Option<String>,
     gate: ArmGate,
@@ -45,6 +46,9 @@ struct App {
 }
 
 const ICON: &str = "shield-question-mark";
+const APP_ID: &str = "dev.enzui.AgentConsent";
+const DETAILS_HEIGHT: f32 = 120.0;
+const DETAILS_PADDING: f32 = 10.0;
 
 fn debug(message: impl FnOnce() -> String) {
     if std::env::var_os("ENZUI_AGENT_CONSENT_DEBUG").is_some() {
@@ -89,32 +93,38 @@ impl App {
         let Some(request) = self.queue.first().cloned() else {
             return Task::none();
         };
-        let (window, open) = window::open(window::Settings {
-            size: iced::Size::new(
-                480.0,
-                if request.arguments.is_some() {
-                    500.0
-                } else {
-                    360.0
-                },
-            ),
-            resizable: false,
-            decorations: false,
-            exit_on_close_request: false,
-            platform_specific: window::settings::PlatformSpecific {
-                application_id: "dev.enzui.AgentConsent".into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        });
-        self.current = Some(Dialog {
+        let mut dialog = Dialog {
             request,
-            window,
+            window: window::Id::unique(),
+            height: 0.0,
             deciding: false,
             notice: None,
             gate: ArmGate::default(),
-        });
+        };
+        dialog.height = system_dialog::height(self.measured(&dialog), 360.0);
+        let (window, open) = window::open(system_dialog::window_settings(APP_ID, dialog.height));
+        dialog.window = window;
+        self.current = Some(dialog);
         open.map(Message::Shown)
+    }
+    // A notice can make the dialog taller than the compositor's fixed size for
+    // it; reopen at the new height, which also restarts the arming delay.
+    fn refit(&mut self) -> Task<Message> {
+        let needed = match self.current.as_ref() {
+            Some(dialog) => system_dialog::height(self.measured(dialog), dialog.height),
+            None => return Task::none(),
+        };
+        let Some(dialog) = self.current.as_mut().filter(|d| needed > d.height) else {
+            return Task::none();
+        };
+        let (window, open) = window::open(system_dialog::window_settings(APP_ID, needed));
+        let previous = std::mem::replace(&mut dialog.window, window);
+        dialog.height = needed;
+        dialog.gate = ArmGate::default();
+        window::close(previous).chain(open.map(Message::Shown))
+    }
+    fn measured<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
+        i18n::localizer().view(|| self.body(dialog))
     }
     fn close_current(&mut self) -> Task<Message> {
         self.current
@@ -222,7 +232,7 @@ impl App {
                     Err(error) => {
                         dialog.deciding = false;
                         dialog.notice = Some(error);
-                        Task::none()
+                        self.refit()
                     }
                 }
             }
@@ -240,29 +250,51 @@ impl App {
         }
     }
     fn view(&self, window: window::Id) -> Element<'_, Message> {
-        i18n::localizer().view(|| {
-        let Some(dialog) = self.current.as_ref().filter(|d| d.window == window) else { return Space::new().into() };
+        let Some(dialog) = self.current.as_ref().filter(|d| d.window == window) else {
+            return Space::new().into();
+        };
+        system_dialog::surface(self.measured(dialog), &self.tokens().palette)
+    }
+    fn body<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
         let palette = self.tokens().palette;
         let request = &dialog.request;
-        let named = |name: &str, id: &str| if name.is_empty() { id.to_owned() } else { name.to_owned() };
+        let named = |name: &str, id: &str| {
+            if name.is_empty() {
+                id.to_owned()
+            } else {
+                name.to_owned()
+            }
+        };
         let (effect, tone) = risk(&request.risk);
-        let allowed = |decision: Decision| request.allowed.iter().any(|scope| scope == scope_key(decision));
-        let mut header = row![
-            enz_icon(ICON).size(22.0).into_element(),
-            enz_text(tr!("shell-consent-allow-agent-to-use-app", "arg0" => named(&request.agent_name, &request.agent_id), "arg1" => named(&request.app_name, &request.app_id)))
-                .size(TextSize::Title3)
-                .weight_rung(enzui_theme::WeightRung::Semibold)
+        let allowed = |decision: Decision| {
+            request
+                .allowed
+                .iter()
+                .any(|scope| scope == scope_key(decision))
+        };
+        let position = (self.queue.len() > 1).then(|| {
+            let at = self
+                .queue
+                .iter()
+                .position(|p| p.request_id == request.request_id)
+                .map_or(1, |i| i + 1);
+            enz_text(tr!("shell-of", "arg0" => format!("{:}", at), "arg1" => format!("{:}", self.queue.len())))
+                .size(TextSize::Footnote)
+                .muted_on(palette.surface)
+                .into_element()
+        });
+        let header = system_dialog::header_with(
+            enzui_widgets::icon::enz_icon(ICON)
+                .size(20.0)
                 .into_element(),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center);
-        if self.queue.len() > 1 {
-            let at = self.queue.iter().position(|p| p.request_id == request.request_id).map_or(1, |i| i + 1);
-            header = header.push(Space::new().width(Length::Fill)).push(enz_text(tr!("shell-of", "arg0" => format!("{:}", at), "arg1" => format!("{:}", self.queue.len()))).size(TextSize::Footnote).muted_on(palette.surface).into_element());
-        }
+            tr!("shell-consent-allow-agent-to-use-app", "arg0" => named(&request.agent_name, &request.agent_id), "arg1" => named(&request.app_name, &request.app_id)),
+            position,
+        );
         let mut function = column![
             row![
-                enz_text(named(&request.function_title, &request.function_id)).weight_rung(enzui_theme::WeightRung::Semibold).into_element(),
+                enz_text(named(&request.function_title, &request.function_id))
+                    .weight_rung(enzui_theme::WeightRung::Semibold)
+                    .into_element(),
                 enz_badge(effect).tone(tone).into_element(),
             ]
             .spacing(8)
@@ -270,70 +302,119 @@ impl App {
         ]
         .spacing(4);
         if !request.function_description.is_empty() {
-            function = function.push(enz_text(request.function_description.clone()).muted_on(palette.surface).into_element());
+            function = function.push(system_dialog::message(
+                request.function_description.clone(),
+                &palette,
+            ));
         }
-        let identity = column![
-            enz_text(tr!("shell-consent-agent-id", "arg0" => request.agent_id.clone())).size(TextSize::Footnote).muted_on(palette.surface).into_element(),
-            enz_text(tr!("shell-consent-app-function", "arg0" => request.app_id.clone(), "arg1" => request.function_id.clone())).size(TextSize::Footnote).muted_on(palette.surface).into_element(),
-        ]
-        .spacing(2);
-        let busy = dialog.deciding;
-        let can_grant = !busy && dialog.gate.armed();
-        let mut allow = row![Space::new().width(Length::Fill)].spacing(8);
-        if allowed(Decision::Always) {
-            allow = allow.push(enz_button(tr("shell-always-allow"), Message::Decide(Decision::Always)).kind(ButtonKind::Secondary).enabled(can_grant).into_element());
-        }
-        if allowed(Decision::Session) {
-            allow = allow.push(enz_button(tr("shell-allow-this-session"), Message::Decide(Decision::Session)).kind(ButtonKind::Secondary).enabled(can_grant).into_element());
-        }
-        if allowed(Decision::Once) {
-            allow = allow.push(enz_button(tr("shell-allow-once"), Message::Decide(Decision::Once)).enabled(can_grant).into_element());
-        }
-        let refuse = row![
-            enz_button(enzui_shell::i18n::tr("shell-deny"), Message::Decide(Decision::Deny)).kind(ButtonKind::Secondary).id("agent-consent-deny".into()).enabled(!busy).into_element(),
-            enz_button(tr("shell-never-allow"), Message::Decide(Decision::Never)).kind(ButtonKind::Plain).enabled(!busy).into_element(),
-        ]
-        .spacing(8);
-        let mut content = column![header, function].spacing(14);
+        let mut sections = vec![header, function.into()];
+        // What exactly is being allowed: the call's own arguments.
         if let Some(arguments) = &request.arguments {
             let fill = palette.surface_alt;
-            content = content.push(
-                column![
-                    enz_text(tr("shell-consent-details")).size(TextSize::Footnote).weight_rung(enzui_theme::WeightRung::Semibold).into_element(),
-                    container(
-                        iced::widget::scrollable(
-                            enz_text(arguments.clone())
-                                .size(TextSize::Footnote)
-                                .font_role(enzui_theme::FontRole::Monospace)
-                                .into_element(),
-                        )
-                        .height(Length::Fill),
-                    )
-                    .padding(10)
-                    .height(Length::Fixed(132.0))
+            let text = || {
+                enz_text(arguments.clone())
+                    .size(TextSize::Footnote)
+                    .font_role(enzui_theme::FontRole::Monospace)
                     .width(Length::Fill)
-                    .style(move |_| container::Style {
-                        background: Some(fill.into()),
-                        border: iced::Border { radius: 8.0.into(), ..Default::default() },
-                        ..Default::default()
-                    }),
+                    .into_element()
+            };
+            // Short arguments take only their own height; long ones scroll.
+            let inner = system_dialog::WIDTH - 2.0 * system_dialog::PADDING - 2.0 * DETAILS_PADDING;
+            let box_height = system_dialog::measure::<Message>(text(), inner)
+                .map_or(DETAILS_HEIGHT, |height| height.min(DETAILS_HEIGHT))
+                + 2.0 * DETAILS_PADDING;
+            sections.push(
+                column![
+                    enz_text(tr("shell-consent-details"))
+                        .size(TextSize::Footnote)
+                        .weight_rung(enzui_theme::WeightRung::Semibold)
+                        .into_element(),
+                    container(iced::widget::scrollable(text()).height(Length::Fill))
+                        .padding(DETAILS_PADDING)
+                        .height(Length::Fixed(box_height))
+                        .width(Length::Fill)
+                        .style(move |_| container::Style {
+                            background: Some(fill.into()),
+                            border: iced::Border {
+                                radius: 8.0.into(),
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        }),
                 ]
-                .spacing(6),
+                .spacing(6)
+                .into(),
             );
         }
-        content = content.push(identity);
+        sections.push(
+            column![
+                enz_text(tr!("shell-consent-agent-id", "arg0" => request.agent_id.clone()))
+                    .size(TextSize::Footnote)
+                    .muted_on(palette.surface)
+                    .into_element(),
+                enz_text(tr!("shell-consent-app-function", "arg0" => request.app_id.clone(), "arg1" => request.function_id.clone()))
+                    .size(TextSize::Footnote)
+                    .muted_on(palette.surface)
+                    .into_element(),
+            ]
+            .spacing(2)
+            .into(),
+        );
         if let Some(notice) = &dialog.notice {
-            content = content.push(enz_text(notice.clone()).size(TextSize::Footnote).into_element());
+            sections.push(
+                enz_text(notice.clone())
+                    .size(TextSize::Footnote)
+                    .tone_on(TextTone::Danger, palette.surface)
+                    .width(Length::Fill)
+                    .into_element(),
+            );
         }
-        content = content.push(Space::new().height(Length::Fill)).push(refuse).push(allow);
-        container(content)
-            .padding(24)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(move |_| container::Style { background: Some(palette.surface.into()), ..Default::default() })
-            .into()
-
-        })
+        let busy = dialog.deciding;
+        let can_grant = !busy && dialog.gate.armed();
+        // The narrowest grant is the default action; broader ones sit above it.
+        let mut scopes: Vec<(Decision, &str)> = [
+            (Decision::Always, tr("shell-always-allow")),
+            (Decision::Session, tr("shell-allow-this-session")),
+            (Decision::Once, tr("shell-allow-once")),
+        ]
+        .into_iter()
+        .filter(|(decision, _)| allowed(*decision))
+        .collect();
+        let default = scopes.pop().map(|(decision, label)| {
+            enz_button(label, Message::Decide(decision))
+                .enabled(can_grant)
+                .into_element()
+        });
+        let grants: Vec<Element<'_, Message>> = scopes
+            .into_iter()
+            .map(|(decision, label)| {
+                enz_button(label, Message::Decide(decision))
+                    .kind(ButtonKind::Secondary)
+                    .enabled(can_grant)
+                    .into_element()
+            })
+            .collect();
+        let never = enz_button(tr("shell-never-allow"), Message::Decide(Decision::Never))
+            .kind(ButtonKind::Plain)
+            .enabled(!busy)
+            .into_element();
+        let deny = enz_button(
+            enzui_shell::i18n::tr("shell-deny"),
+            Message::Decide(Decision::Deny),
+        )
+        .kind(ButtonKind::Secondary)
+        .id("agent-consent-deny".into())
+        .enabled(!busy)
+        .into_element();
+        let decide = system_dialog::actions(Some(never), [deny].into_iter().chain(default));
+        let actions = if grants.is_empty() {
+            decide
+        } else {
+            column![system_dialog::actions(None, grants), decide]
+                .spacing(8)
+                .into()
+        };
+        system_dialog::body(sections, actions)
     }
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([

@@ -7,19 +7,14 @@ use enzui_shell::{
     arm_delay::ArmGate,
     i18n::{self, tr},
     pinentry::{Answer, Kind, Request, Session, Step},
+    system_dialog::{self, Note},
 };
 use enzui_theme::{EnzTheme, EnzThemeMode};
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
-    icon::enz_icon,
-    text::{TextSize, enz_text},
     text_field::enz_text_field,
 };
-use iced::{
-    Alignment, Element, Length, Subscription, Task,
-    widget::{Space, column, container, row},
-    window,
-};
+use iced::{Element, Subscription, Task, widget::Space, window};
 use std::{
     io::{BufRead, Read, Write},
     sync::{Mutex, OnceLock},
@@ -52,7 +47,6 @@ enum Message {
     Focused(window::Id),
     Shown(window::Id),
     Armed,
-    CapsLock(bool),
     Theme(Box<ThemeEvent>),
 }
 
@@ -81,19 +75,6 @@ impl Dialog {
             Kind::Confirm { .. } | Kind::Message => true,
         }
     }
-    fn height(&self) -> f32 {
-        let lines = self
-            .request
-            .texts
-            .description
-            .as_deref()
-            .map_or(1, |d| d.lines().count().clamp(1, 8)) as f32;
-        let fields = match self.request.kind {
-            Kind::Passphrase => 1.0 + f32::from(u8::from(self.request.texts.repeat.is_some())),
-            Kind::Confirm { .. } | Kind::Message => 0.0,
-        };
-        190.0 + 22.0 * lines + 76.0 * fields
-    }
 }
 
 // A gpg button label without its mnemonic marks: `_` marks the next
@@ -119,7 +100,6 @@ fn label(text: Option<&str>, fallback: &'static str) -> String {
 
 struct App {
     current: Option<Dialog>,
-    caps_lock: bool,
     themes: ThemeIntegration,
 }
 
@@ -145,7 +125,6 @@ impl App {
         (
             Self {
                 current: None,
-                caps_lock: false,
                 themes,
             },
             boot.map(|event| Message::Theme(Box::new(event))),
@@ -163,17 +142,9 @@ impl App {
             revealed: false,
             gate: ArmGate::default(),
         };
-        let (window, open) = window::open(window::Settings {
-            size: iced::Size::new(460.0, dialog.height()),
-            resizable: false,
-            decorations: false,
-            exit_on_close_request: false,
-            platform_specific: window::settings::PlatformSpecific {
-                application_id: "dev.enzui.Pinentry".into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        });
+        let height = system_dialog::height(self.measured(&dialog), 300.0);
+        let (window, open) =
+            window::open(system_dialog::window_settings("dev.enzui.Pinentry", height));
         dialog.window = window;
         let focus = match dialog.request.kind {
             Kind::Passphrase => iced::widget::operation::focus(PASSPHRASE),
@@ -280,151 +251,118 @@ impl App {
                     return focus;
                 }
             }
-            Message::CapsLock(on) => self.caps_lock = on,
         }
         Task::none()
     }
+    fn measured<'a>(&'a self, d: &'a Dialog) -> Element<'a, Message> {
+        i18n::localizer().view(|| self.body(d))
+    }
     fn view(&self, id: window::Id) -> Element<'_, Message> {
-        i18n::localizer().view(|| {
-            let Some(d) = self.current.as_ref().filter(|d| d.window == id) else {
-                return Space::new().into();
-            };
-            let texts = &d.request.texts;
-            let palette = self.tokens().palette.clone();
-            let title = texts
-                .title
-                .clone()
-                .unwrap_or_else(|| tr("shell-pinentry-title").to_owned());
-            let mut body = column![
-                row![
-                    container(enz_icon("key-round").size(24.0).into_element())
-                        .center_x(40)
-                        .center_y(40),
-                    enz_text(title)
-                        .size(TextSize::Title3)
-                        .weight_rung(enzui_theme::WeightRung::Semibold)
-                        .width(Length::Fill)
-                        .into_element(),
-                ]
-                .spacing(12)
-                .align_y(Alignment::Center),
-            ]
-            .spacing(14);
-            if let Some(description) = &texts.description {
-                body = body.push(
-                    enz_text(description.clone())
-                        .muted_on(palette.surface)
-                        .width(Length::Fill)
-                        .into_element(),
-                );
+        let Some(d) = self.current.as_ref().filter(|d| d.window == id) else {
+            return Space::new().into();
+        };
+        system_dialog::surface(self.measured(d), &self.tokens().palette)
+    }
+    fn body<'a>(&'a self, d: &'a Dialog) -> Element<'a, Message> {
+        let texts = &d.request.texts;
+        let palette = &self.tokens().palette;
+        let title = texts
+            .title
+            .clone()
+            .unwrap_or_else(|| tr("shell-pinentry-title").to_owned());
+        let mut sections = vec![system_dialog::header("key-round", title)];
+        if let Some(description) = &texts.description {
+            sections.push(system_dialog::message(description.clone(), palette));
+        }
+        if d.request.kind == Kind::Passphrase {
+            let prompt = texts
+                .prompt
+                .as_deref()
+                .map(|p| p.trim_end_matches(':').trim().to_owned())
+                .filter(|p| {
+                    !p.is_empty()
+                        && !p.eq_ignore_ascii_case("passphrase")
+                        && !p.eq_ignore_ascii_case("pin")
+                })
+                .unwrap_or_else(|| tr("shell-pinentry-passphrase").to_owned());
+            let mut input = enz_text_field("", "", d.passphrase.expose_secret(), |s| {
+                Message::Passphrase(SecretText::new(s))
+            })
+            .secure(!d.revealed)
+            .id(PASSPHRASE.into());
+            if texts.repeat.is_none() {
+                input = input.on_submit(Message::Submit);
             }
-            if d.request.kind == Kind::Passphrase {
-                let prompt = texts
-                    .prompt
-                    .as_deref()
-                    .map(|p| p.trim_end_matches(':').trim().to_owned())
-                    .filter(|p| {
-                        !p.is_empty()
-                            && !p.eq_ignore_ascii_case("passphrase")
-                            && !p.eq_ignore_ascii_case("pin")
-                    })
-                    .unwrap_or_else(|| tr("shell-pinentry-passphrase").to_owned());
-                let mut field = enz_text_field(prompt, "", d.passphrase.expose_secret(), |s| {
-                    Message::Passphrase(SecretText::new(s))
+            let note = texts.error.as_deref().map_or(Note::None, Note::Error);
+            sections.push(system_dialog::field(&prompt, note, input, palette));
+            if let Some(repeat) = &texts.repeat {
+                let repeat = Some(repeat.trim_end_matches(':').trim().to_owned())
+                    .filter(|r| !r.is_empty())
+                    .unwrap_or_else(|| tr("shell-pinentry-repeat").to_owned());
+                let input = enz_text_field("", "", d.repeat.expose_secret(), |s| {
+                    Message::Repeat(SecretText::new(s))
                 })
                 .secure(!d.revealed)
-                .id(PASSPHRASE.into());
-                if texts.repeat.is_none() {
-                    field = field.on_submit(Message::Submit);
-                }
-                if let Some(error) = &texts.error {
-                    field = field.error(error.clone());
-                } else if self.caps_lock {
-                    field = field.description(tr("shell-caps-lock-is-on"));
-                }
-                body = body.push(field.into_element());
-                if let Some(repeat) = &texts.repeat {
-                    let repeat = Some(repeat.trim_end_matches(':').trim().to_owned())
-                        .filter(|r| !r.is_empty())
-                        .unwrap_or_else(|| tr("shell-pinentry-repeat").to_owned());
-                    let mut field = enz_text_field(repeat, "", d.repeat.expose_secret(), |s| {
-                        Message::Repeat(SecretText::new(s))
-                    })
-                    .secure(!d.revealed)
-                    .id(REPEAT.into())
-                    .on_submit(Message::Submit);
-                    if d.mismatch() {
-                        field = field.error(
-                            texts
-                                .repeat_error
-                                .clone()
-                                .unwrap_or_else(|| tr("shell-pinentry-mismatch").to_owned()),
-                        );
-                    }
-                    body = body.push(field.into_element());
-                }
+                .id(REPEAT.into())
+                .on_submit(Message::Submit);
+                let mismatch = d.mismatch().then(|| {
+                    texts
+                        .repeat_error
+                        .as_deref()
+                        .unwrap_or_else(|| tr("shell-pinentry-mismatch"))
+                });
+                let note = mismatch.map_or(Note::None, Note::Error);
+                sections.push(system_dialog::field(&repeat, note, input, palette));
             }
-            let mut buttons = row![].spacing(8).align_y(Alignment::Center);
-            if d.request.kind == Kind::Passphrase {
-                buttons = buttons.push(
-                    enz_button(
-                        if d.revealed {
-                            tr("shell-hide")
-                        } else {
-                            tr("shell-show")
-                        },
-                        Message::Reveal,
-                    )
-                    .kind(ButtonKind::Plain)
-                    .icon(if d.revealed { "eye-off" } else { "eye" })
-                    .aria_label(tr("shell-show-password"))
-                    .selected(d.revealed)
-                    .into_element(),
-                );
-            }
-            buttons = buttons.push(Space::new().width(Length::Fill));
-            if d.request.kind != Kind::Message
-                && d.request.kind != (Kind::Confirm { one_button: true })
-            {
-                buttons = buttons.push(
-                    enz_button(
-                        label(texts.cancel.as_deref(), tr("shell-cancel")),
-                        Message::Cancel,
-                    )
-                    .kind(ButtonKind::Secondary)
-                    .id("pinentry-cancel".into())
-                    .into_element(),
-                );
-            }
-            if let (Kind::Confirm { one_button: false }, Some(not_ok)) =
-                (&d.request.kind, &texts.not_ok)
-            {
-                buttons = buttons.push(
-                    enz_button(label(Some(not_ok), tr("shell-cancel")), Message::Decline)
-                        .kind(ButtonKind::Secondary)
-                        .into_element(),
-                );
-            }
-            buttons = buttons.push(
+        }
+        let reveal = (d.request.kind == Kind::Passphrase).then(|| {
+            enz_button(
+                if d.revealed {
+                    tr("shell-hide")
+                } else {
+                    tr("shell-show")
+                },
+                Message::Reveal,
+            )
+            .kind(ButtonKind::Plain)
+            .icon(if d.revealed { "eye-off" } else { "eye" })
+            .aria_label(tr("shell-show-password"))
+            .selected(d.revealed)
+            .into_element()
+        });
+        let mut buttons = Vec::new();
+        if d.request.kind != Kind::Message && d.request.kind != (Kind::Confirm { one_button: true })
+        {
+            buttons.push(
                 enz_button(
-                    label(texts.ok.as_deref(), tr("shell-pinentry-ok")),
-                    Message::Submit,
+                    label(texts.cancel.as_deref(), tr("shell-cancel")),
+                    Message::Cancel,
                 )
-                .enabled(d.ready())
-                .id("pinentry-ok".into())
+                .kind(ButtonKind::Secondary)
+                .id("pinentry-cancel".into())
                 .into_element(),
             );
-            body = body.push(Space::new().height(Length::Fill)).push(buttons);
-            container(body)
-                .padding(24)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(palette.surface.into()),
-                    ..Default::default()
-                })
-                .into()
-        })
+        }
+        if let (Kind::Confirm { one_button: false }, Some(not_ok)) =
+            (&d.request.kind, &texts.not_ok)
+        {
+            buttons.push(
+                enz_button(label(Some(not_ok), tr("shell-cancel")), Message::Decline)
+                    .kind(ButtonKind::Secondary)
+                    .into_element(),
+            );
+        }
+        buttons.push(
+            enz_button(
+                label(texts.ok.as_deref(), tr("shell-pinentry-ok")),
+                Message::Submit,
+            )
+            .kind(ButtonKind::Accent)
+            .enabled(d.ready())
+            .id("pinentry-ok".into())
+            .into_element(),
+        );
+        system_dialog::body(sections, system_dialog::actions(reveal, buttons))
     }
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
@@ -439,9 +377,6 @@ impl App {
             iced::event::listen_with_interest(
                 iced::event::Interest::KEYBOARD,
                 |event, status, _| match (&event, status) {
-                    (iced::Event::Keyboard(iced::keyboard::Event::CapsLockChanged(on)), _) => {
-                        Some(Message::CapsLock(*on))
-                    }
                     (
                         iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                             key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),

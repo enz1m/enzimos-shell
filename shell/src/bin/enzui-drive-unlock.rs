@@ -7,16 +7,14 @@
 
 use enzui_security::secret::SecretText;
 use enzui_shell::i18n::{self, tr};
+use enzui_shell::system_dialog::{self, Note};
 use enzui_shell::tr;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
-    icon::enz_icon,
-    text::{TextSize, enz_text},
     text_field::enz_text_field,
 };
-use iced::widget::{Space, column, container, row};
-use iced::{Alignment, Element, Length, Subscription, Task, window};
+use iced::{Element, Subscription, Task, window};
 
 #[derive(Clone, Debug)]
 enum Message {
@@ -25,6 +23,7 @@ enum Message {
     Done(Result<(String, std::path::PathBuf), String>),
     Cancel,
     Opened,
+    Closed(window::Id),
 }
 
 struct App {
@@ -34,6 +33,8 @@ struct App {
     error: Option<String>,
     checking: bool,
     light: bool,
+    window: window::Id,
+    height: f32,
 }
 
 impl App {
@@ -41,17 +42,18 @@ impl App {
         let light = enzui_shell::settings::Store::from_environment()
             .and_then(|s| s.load().ok())
             .is_some_and(|s| s.light);
-        (
-            Self {
-                path,
-                label,
-                passphrase: SecretText::new(String::new()),
-                error: None,
-                checking: false,
-                light,
-            },
-            Task::done(Message::Opened),
-        )
+        let mut app = Self {
+            path,
+            label,
+            passphrase: SecretText::new(String::new()),
+            error: None,
+            checking: false,
+            light,
+            window: window::Id::unique(),
+            height: 0.0,
+        };
+        let open = app.open();
+        (app, open)
     }
     fn tokens(&self) -> EnzTheme {
         if self.light {
@@ -59,6 +61,15 @@ impl App {
         } else {
             EnzTheme::dark()
         }
+    }
+    fn open(&mut self) -> Task<Message> {
+        self.height = system_dialog::height(self.measured(), 260.0);
+        let (window, open) = window::open(system_dialog::window_settings(
+            "dev.enzui.DriveUnlock",
+            self.height,
+        ));
+        self.window = window;
+        open.map(|_| Message::Opened)
     }
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
@@ -86,48 +97,52 @@ impl App {
             Message::Done(Err(error)) => {
                 self.checking = false;
                 self.error = Some(error);
+                // The compositor keeps a mapped window's size, so an error
+                // longer than the label line reopens the dialog taller.
+                if !system_dialog::fits(self.measured(), self.height) {
+                    let close = window::close(self.window);
+                    return close.chain(self.open());
+                }
                 return iced::widget::operation::focus("drive-passphrase");
             }
             Message::Cancel => return iced::exit(),
+            Message::Closed(window) if window == self.window => return iced::exit(),
+            Message::Closed(_) => {}
         }
         Task::none()
     }
-    fn view(&self) -> Element<'_, Message> {
-        i18n::localizer().view(|| {
-            let palette = self.tokens().palette;
-            let mut field = enz_text_field(
-                enzui_shell::i18n::current().text("shell-passphrase"),
-                "",
-                self.passphrase.expose_secret(),
-                |text| Message::Passphrase(SecretText::new(text)),
-            )
-            .secure(true)
-            .on_submit(Message::Submit)
-            .id("drive-passphrase".into())
-            .enabled(!self.checking);
-            if let Some(error) = &self.error {
-                field = field.error(error.clone());
-            }
-            let ready = !self.checking && !self.passphrase.is_empty();
-            let content = column![
-                row![
-                    enz_icon("hard-drive").size(22.0).into_element(),
-                    enz_text(format!("Unlock {}", self.label))
-                        .size(TextSize::Title3)
-                        .weight_rung(enzui_theme::WeightRung::Semibold)
-                        .into_element(),
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center),
-                enz_text(tr(
-                    "shell-this-drive-is-encrypted-enter-its-passphrase-to-open-it"
-                ))
-                .muted_on(palette.surface)
-                .into_element(),
-                field.into_element(),
-                Space::new().height(Length::Fill),
-                row![
-                    Space::new().width(Length::Fill),
+    fn measured(&self) -> Element<'_, Message> {
+        i18n::localizer().view(|| self.body())
+    }
+    fn view(&self, _: window::Id) -> Element<'_, Message> {
+        system_dialog::surface(self.measured(), &self.tokens().palette)
+    }
+    fn body(&self) -> Element<'_, Message> {
+        let palette = self.tokens().palette;
+        let input = enz_text_field("", "", self.passphrase.expose_secret(), |text| {
+            Message::Passphrase(SecretText::new(text))
+        })
+        .secure(true)
+        .on_submit(Message::Submit)
+        .id("drive-passphrase".into())
+        .enabled(!self.checking);
+        let note = self.error.as_deref().map_or(Note::None, Note::Error);
+        let ready = !self.checking && !self.passphrase.is_empty();
+        system_dialog::body(
+            [
+                system_dialog::header(
+                    "hard-drive",
+                    tr!("shell-unlock-3", "arg0" => self.label.clone()),
+                ),
+                system_dialog::message(
+                    tr("shell-this-drive-is-encrypted-enter-its-passphrase-to-open-it"),
+                    &palette,
+                ),
+                system_dialog::field(tr("shell-passphrase"), note, input, &palette),
+            ],
+            system_dialog::actions(
+                None,
+                [
                     enz_button(enzui_shell::i18n::tr("shell-cancel"), Message::Cancel)
                         .kind(ButtonKind::Secondary)
                         .id("drive-unlock-cancel".into())
@@ -138,34 +153,27 @@ impl App {
                         } else {
                             enzui_shell::i18n::tr("shell-unlock")
                         },
-                        Message::Submit
+                        Message::Submit,
                     )
+                    .kind(ButtonKind::Accent)
                     .id("drive-unlock-submit".into())
                     .enabled(ready)
                     .into_element(),
-                ]
-                .spacing(8),
-            ]
-            .spacing(14);
-            container(content)
-                .padding(24)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(palette.surface.into()),
-                    ..Default::default()
-                })
-                .into()
-        })
+                ],
+            ),
+        )
     }
     fn subscription(&self) -> Subscription<Message> {
-        iced::keyboard::listen().filter_map(|event| match event {
-            iced::keyboard::Event::KeyPressed {
-                key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-                ..
-            } => Some(Message::Cancel),
-            _ => None,
-        })
+        Subscription::batch([
+            window::close_requests().map(Message::Closed),
+            iced::keyboard::listen().filter_map(|event| match event {
+                iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                    ..
+                } => Some(Message::Cancel),
+                _ => None,
+            }),
+        ])
     }
 }
 
@@ -187,24 +195,14 @@ fn main() -> iced::Result {
         .take(64)
         .collect();
     enzui_widgets::app_setup::run_with_services(
-        iced::application(
+        iced::daemon(
             move || App::new(path.clone(), label.clone()),
             App::update,
             App::view,
         )
-        .title(|app: &App| tr!("shell-unlock-3", "arg0" => app.label.clone()))
-        .theme(|app: &App| app.tokens().iced_theme())
-        .subscription(App::subscription)
-        .window(window::Settings {
-            size: iced::Size::new(420.0, 250.0),
-            resizable: false,
-            decorations: false,
-            platform_specific: window::settings::PlatformSpecific {
-                application_id: "dev.enzui.DriveUnlock".into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        }),
+        .title(|app: &App, _| tr!("shell-unlock-3", "arg0" => app.label.clone()))
+        .theme(|app: &App, _| app.tokens().iced_theme())
+        .subscription(App::subscription),
         enzui_widgets::app_setup::AppServices::default()
             .localizer(enzui_shell::i18n::localizer().clone()),
     )

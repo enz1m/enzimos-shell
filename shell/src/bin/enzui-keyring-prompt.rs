@@ -5,19 +5,15 @@ use enzui_shell::{
     arm_delay::ArmGate,
     i18n::{self, tr},
     keyring_prompt::{App as Asker, Command, Event, Kind},
+    system_dialog::{self, Note},
 };
 use enzui_theme::{EnzTheme, EnzThemeMode};
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     icon::enz_icon,
-    text::{TextSize, enz_text},
     text_field::enz_text_field,
 };
-use iced::{
-    Alignment, Element, Length, Subscription, Task,
-    widget::{Space, column, container, row},
-    window,
-};
+use iced::{Element, Subscription, Task, widget::Space, window};
 use std::{collections::VecDeque, sync::OnceLock};
 use tokio::sync::mpsc;
 
@@ -51,7 +47,6 @@ enum Message {
     Focused(window::Id),
     Shown(window::Id),
     Armed,
-    CapsLock(bool),
     Theme(Box<ThemeEvent>),
 }
 
@@ -166,16 +161,11 @@ impl Dialog {
             }
         }
     }
-    fn height(&self) -> f32 {
-        let fields = 1 + usize::from(self.needs_current()) + usize::from(self.needs_confirm());
-        230.0 + 70.0 * fields as f32
-    }
 }
 
 struct App {
     current: Option<Dialog>,
     waiting: VecDeque<Event>,
-    caps_lock: bool,
     themes: ThemeIntegration,
 }
 
@@ -205,7 +195,6 @@ impl App {
             Self {
                 current: None,
                 waiting: VecDeque::new(),
-                caps_lock: false,
                 themes,
             },
             boot.map(|event| Message::Theme(Box::new(event))),
@@ -229,17 +218,8 @@ impl App {
         i18n::initialize();
         self.themes.set_mode_override(Some(mode(light())));
         let mut dialog = Dialog::new(id, kind, label, login, app);
-        let settings = window::Settings {
-            size: iced::Size::new(460.0, dialog.height()),
-            resizable: false,
-            decorations: false,
-            exit_on_close_request: false,
-            platform_specific: window::settings::PlatformSpecific {
-                application_id: "dev.enzui.KeyringPrompt".into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        };
+        let height = system_dialog::height(self.measured(&dialog), 320.0);
+        let settings = system_dialog::window_settings("dev.enzui.KeyringPrompt", height);
         let (window, open) = match activation {
             Some(token) => window::open_with_activation(
                 settings,
@@ -369,7 +349,6 @@ impl App {
                     return focus;
                 }
             }
-            Message::CapsLock(on) => self.caps_lock = on,
         }
         Task::none()
     }
@@ -397,7 +376,7 @@ impl App {
                 d.mismatch().then(|| tr("shell-keyring-passwords-differ")),
             ),
         };
-        let mut input = enz_text_field(label, "", value.expose_secret(), move |text| {
+        let mut input = enz_text_field("", "", value.expose_secret(), move |text| {
             Message::Input(field, SecretText::new(text))
         })
         .secure(!d.revealed)
@@ -406,108 +385,89 @@ impl App {
         if submit {
             input = input.on_submit(Message::Submit);
         }
-        if let Some(error) = error {
-            input = input.error(error);
-        } else if self.caps_lock && id == d.first_field() {
-            input = input.description(tr("shell-caps-lock-is-on"));
-        }
-        input.into_element()
+        let note = error.map_or(Note::None, Note::Error);
+        system_dialog::field(label, note, input, &self.tokens().palette)
+    }
+    fn measured<'a>(&'a self, d: &'a Dialog) -> Element<'a, Message> {
+        i18n::localizer().view(|| self.body(d))
     }
     fn view(&self, id: window::Id) -> Element<'_, Message> {
-        i18n::localizer().view(|| {
-            let Some(d) = self.current.as_ref().filter(|d| d.window == id) else {
-                return Space::new().into();
-            };
-            let palette = self.tokens().palette.clone();
-            let icon: Element<'_, Message> = match d.app.as_ref().and_then(|a| a.icon.as_deref()) {
-                Some(path) => enzui_shell::icon_theme::source(path).into_app_element(36.0),
-                None => enz_icon("key-round").size(24.0).into_element(),
-            };
-            let mut body = column![
-                row![
-                    container(icon).center_x(40).center_y(40),
-                    enz_text(d.title())
-                        .size(TextSize::Title3)
-                        .weight_rung(enzui_theme::WeightRung::Semibold)
-                        .width(Length::Fill)
-                        .into_element(),
-                ]
-                .spacing(12)
-                .align_y(Alignment::Center),
-                enz_text(d.description())
-                    .muted_on(palette.surface)
-                    .width(Length::Fill)
-                    .into_element(),
-            ]
-            .spacing(14);
-            if d.needs_current() {
-                body = body.push(self.field(
-                    d,
-                    Field::Current,
-                    tr("shell-keyring-current-password"),
-                    &d.current,
-                    false,
-                ));
-            }
-            body = body.push(self.field(
+        let Some(d) = self.current.as_ref().filter(|d| d.window == id) else {
+            return Space::new().into();
+        };
+        system_dialog::surface(self.measured(d), &self.tokens().palette)
+    }
+    fn body<'a>(&'a self, d: &'a Dialog) -> Element<'a, Message> {
+        let palette = &self.tokens().palette;
+        // The asking application's own icon, when it has one.
+        let symbol: Element<'_, Message> = match d.app.as_ref().and_then(|a| a.icon.as_deref()) {
+            Some(path) => enzui_shell::icon_theme::source(path).into_app_element(24.0),
+            None => enz_icon("key-round").size(20.0).into_element(),
+        };
+        let mut sections = vec![
+            system_dialog::header_with(symbol, d.title(), None),
+            system_dialog::message(d.description(), palette),
+        ];
+        if d.needs_current() {
+            sections.push(self.field(
                 d,
-                Field::Password,
-                if matches!(d.kind, Kind::Unlock) {
-                    tr("shell-password")
-                } else {
-                    tr("shell-keyring-new-password")
-                },
-                &d.password,
-                !d.needs_confirm(),
+                Field::Current,
+                tr("shell-keyring-current-password"),
+                &d.current,
+                false,
             ));
-            if d.needs_confirm() {
-                body = body.push(self.field(
-                    d,
-                    Field::Confirm,
-                    tr("shell-keyring-confirm-password"),
-                    &d.confirm,
-                    true,
-                ));
-            }
-            body = body.push(Space::new().height(Length::Fill)).push(
-                row![
-                    enz_button(
-                        if d.revealed {
-                            tr("shell-hide")
-                        } else {
-                            tr("shell-show")
-                        },
-                        Message::Reveal
-                    )
-                    .kind(ButtonKind::Plain)
-                    .icon(if d.revealed { "eye-off" } else { "eye" })
-                    .aria_label(tr("shell-show-password"))
-                    .selected(d.revealed)
-                    .id("keyring-reveal".into())
-                    .into_element(),
-                    Space::new().width(Length::Fill),
+        }
+        sections.push(self.field(
+            d,
+            Field::Password,
+            if matches!(d.kind, Kind::Unlock) {
+                tr("shell-password")
+            } else {
+                tr("shell-keyring-new-password")
+            },
+            &d.password,
+            !d.needs_confirm(),
+        ));
+        if d.needs_confirm() {
+            sections.push(self.field(
+                d,
+                Field::Confirm,
+                tr("shell-keyring-confirm-password"),
+                &d.confirm,
+                true,
+            ));
+        }
+        let reveal = enz_button(
+            if d.revealed {
+                tr("shell-hide")
+            } else {
+                tr("shell-show")
+            },
+            Message::Reveal,
+        )
+        .kind(ButtonKind::Plain)
+        .icon(if d.revealed { "eye-off" } else { "eye" })
+        .aria_label(tr("shell-show-password"))
+        .selected(d.revealed)
+        .id("keyring-reveal".into())
+        .into_element();
+        system_dialog::body(
+            sections,
+            system_dialog::actions(
+                Some(reveal),
+                [
                     enz_button(tr("shell-cancel"), Message::Cancel)
                         .kind(ButtonKind::Secondary)
                         .id("keyring-cancel".into())
                         .into_element(),
                     enz_button(d.action(), Message::Submit)
+                        .kind(ButtonKind::Accent)
                         .enabled(d.ready())
                         .id("keyring-submit".into())
-                        .into_element()
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            );
-            container(body)
-                .padding(24)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(move |_| container::Style {
-                    background: Some(palette.surface.into()),
-                    ..Default::default()
-                })
-                .into()
-        })
+                        .into_element(),
+                ],
+            ),
+        )
     }
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
@@ -531,9 +491,6 @@ impl App {
 // only cancel.
 fn keyboard(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
     match (event, status) {
-        (iced::Event::Keyboard(iced::keyboard::Event::CapsLockChanged(on)), _) => {
-            Some(Message::CapsLock(*on))
-        }
         (
             iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                 key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
@@ -610,7 +567,6 @@ mod tests {
         App {
             current: None,
             waiting: VecDeque::new(),
-            caps_lock: false,
             themes: ThemeIntegration::boot_with(
                 ThemeIntegrationConfig::from_env().shared_theme_only(),
             )

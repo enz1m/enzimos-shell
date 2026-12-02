@@ -6,6 +6,7 @@ local shell_helpers = {
     ["dev.enzui.AssistantTrigger"] = true,
     ["dev.enzui.Authentication"] = true,
     ["dev.enzui.Desktop"] = true,
+    ["dev.enzui.DriveUnlock"] = true,
     ["dev.enzui.Dock"] = true,
     ["dev.enzui.FileChooser"] = true,
     ["dev.enzui.KeyringPrompt"] = true,

@@ -5853,6 +5853,7 @@ shell-updates-checking = Buscando…
 shell-update-last-checked = Última búsqueda el { $date } a las { $time }
 shell-update-never-checked = Todavía no se ha completado ninguna búsqueda
 shell-update-check-failed = No se pudo completar la búsqueda de actualizaciones. Comprueba tu conexión a Internet e inténtalo de nuevo.
+shell-update-check-busy = enzimOS está terminando otra tarea, como la configuración de este equipo. Inténtalo de nuevo en unos minutos.
 shell-dictation-ready = El dictado por voz está listo
 shell-printer-manual-add = Añadir una impresora por dirección
 shell-printer-manual-name = Nombre de la impresora

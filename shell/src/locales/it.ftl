@@ -5854,6 +5854,7 @@ shell-updates-checking = Controllo in corso…
 shell-update-last-checked = Ultimo controllo il { $date } alle { $time }
 shell-update-never-checked = Nessun controllo completato
 shell-update-check-failed = Impossibile completare la ricerca degli aggiornamenti. Controlla la connessione a Internet e riprova.
+shell-update-check-busy = enzimOS sta completando un'altra attività, come la configurazione di questo computer. Riprova tra qualche minuto.
 shell-dictation-ready = La digitazione vocale è pronta
 shell-printer-manual-add = Aggiungi una stampante tramite indirizzo
 shell-printer-manual-name = Nome della stampante

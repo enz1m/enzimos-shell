@@ -729,10 +729,49 @@ pub async fn recovery_preparing() -> bool {
 async fn recovery_job() -> Option<enzimos::RecoveryJob> {
     crate::bus::bounded(async {
         let bus = crate::bus::system().await?;
-        recovery_jobs(&bus).await.ok().flatten()
+        if let Some(job) = recovery_jobs(&bus).await.ok().flatten() {
+            return Some(job);
+        }
+        // A unit can still be running after systemd has finished its start job.
+        for (unit, job) in [
+            ("enzimos-recovery-image.service", enzimos::RecoveryJob::BuildImage),
+            (
+                "enzimos-recovery-env-publish.service",
+                enzimos::RecoveryJob::PublishEnvironment,
+            ),
+        ] {
+            if unit_state(&bus, unit).await.ok().as_deref() == Some("activating") {
+                return Some(job);
+            }
+        }
+        None
     })
     .await
     .flatten()
+}
+
+async fn unit_state(bus: &zbus::Connection, unit: &str) -> zbus::Result<String> {
+    let manager = zbus::Proxy::new(
+        bus,
+        "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+    )
+    .await?;
+    let path: zbus::zvariant::OwnedObjectPath = manager.call("GetUnit", &(unit,)).await?;
+    zbus::Proxy::new(bus, "org.freedesktop.systemd1", path, "org.freedesktop.systemd1.Unit")
+        .await?
+        .get_property("ActiveState")
+        .await
+}
+
+/// Why an update check that failed did so, when the system knows.
+fn update_check_failure(busy: bool) -> String {
+    if busy {
+        tr("shell-update-check-busy").into()
+    } else {
+        tr("shell-update-check-failed").into()
+    }
 }
 
 async fn recovery_status() -> Option<enzimos::RecoveryJob> {
@@ -860,8 +899,22 @@ impl SystemSettings {
             .map(drop);
         match refresh {
             Ok(()) => Ok(()),
-            Err(_) if recovery_preparing().await => Err(recovery_update_message()),
-            Err(_) => Err(tr("shell-update-check-failed").into()),
+            Err(_) => {
+                if let Some(job) = recovery_job().await {
+                    return Err(recovery_wait_message(job));
+                }
+                // The refresh service cannot say why it stopped; a backend
+                // that is busy with another change is the usual reason during setup.
+                let busy = match self.enzimos().await {
+                    Some(backend) => matches!(
+                        backend.query("system").await,
+                        Err(enzimos::Refusal::Code(code))
+                            if matches!(code.as_str(), "service-busy" | "job-store-busy")
+                    ),
+                    None => false,
+                };
+                Err(update_check_failure(busy))
+            }
         }
     }
 
@@ -1112,6 +1165,12 @@ fn screen_sharing() -> (
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_busy_system_is_not_blamed_on_the_connection() {
+        assert_ne!(update_check_failure(true), update_check_failure(false));
+        assert!(!update_check_failure(true).contains("internet"));
+    }
 
     #[tokio::test]
     async fn system_settings_behaviour() {

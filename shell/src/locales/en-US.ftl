@@ -5912,6 +5912,7 @@ shell-updates-checking = Checking…
 shell-update-last-checked = Last checked { $date } at { $time }
 shell-update-never-checked = No completed check yet
 shell-update-check-failed = Could not complete the update check. Check your internet connection and try again.
+shell-update-check-busy = enzimOS is finishing another task, such as setting up this computer. Try again in a few minutes.
 
 shell-dictation-ready = Voice Typing is ready
 

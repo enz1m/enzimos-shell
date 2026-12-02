@@ -5854,6 +5854,7 @@ shell-updates-checking = Kontrollerar…
 shell-update-last-checked = Senast kontrollerad { $date } kl. { $time }
 shell-update-never-checked = Ingen kontroll slutförd än
 shell-update-check-failed = Det gick inte att söka efter uppdateringar. Kontrollera internetanslutningen och försök igen.
+shell-update-check-busy = enzimOS slutför en annan uppgift, till exempel att ställa in den här datorn. Försök igen om några minuter.
 shell-dictation-ready = Röstinmatning är redo
 shell-printer-manual-add = Lägg till en skrivare med adress
 shell-printer-manual-name = Skrivarnamn

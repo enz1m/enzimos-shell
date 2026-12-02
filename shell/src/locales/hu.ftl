@@ -5854,6 +5854,7 @@ shell-updates-checking = Ellenőrzés…
 shell-update-last-checked = Utolsó ellenőrzés: { $date }, { $time }
 shell-update-never-checked = Még nem fejeződött be ellenőrzés
 shell-update-check-failed = A frissítések keresése sikertelen. Ellenőrizze az internetkapcsolatot, majd próbálja újra.
+shell-update-check-busy = Az enzimOS egy másik feladatot fejez be, például a számítógép beállítását. Próbálja újra néhány perc múlva.
 shell-dictation-ready = A hangalapú gépelés készen áll
 shell-printer-manual-add = Nyomtató hozzáadása cím alapján
 shell-printer-manual-name = Nyomtató neve

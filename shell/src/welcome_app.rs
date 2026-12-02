@@ -415,19 +415,36 @@ impl Welcome {
                     if !skip && session.installed && !session.remote {
                         local_ai::set_enabled(local_enabled).map_err(Failure::Ai)?;
                     }
-                    // Settings runs the downloads in their own unit and shows
-                    // their progress, so Welcome closes once they are queued.
-                    if !queued.is_empty() {
-                        welcome::queue_models(&welcome::settings_program(), &queued)
-                            .map_err(Failure::Queue)?;
-                    }
                     // Streaming English is Voice Typing's default engine; a
                     // failed download leaves the fallback model in charge.
-                    if !skip
+                    let streaming = if !skip
                         && local_enabled
                         && local_ai::streaming_speech_installed()
                         && local_ai::streaming_speech_enabled()
-                        && let Err(error) = local_ai::download_streaming_speech()
+                        && !local_ai::streaming_speech_ready()
+                    {
+                        local_ai::streaming_speech_missing().unwrap_or_else(|error| {
+                            eprintln!("enzui-welcome: Streaming English was not queued: {error}");
+                            Vec::new()
+                        })
+                    } else {
+                        Vec::new()
+                    };
+                    // Settings runs the downloads in their own unit and shows
+                    // their progress, so Welcome closes once they are queued.
+                    // That unit runs one job at a time, so the Voice Typing
+                    // files join the selected models' job.
+                    if !queued.is_empty() {
+                        let mut downloads = queued.clone();
+                        downloads.extend(streaming.into_iter().filter(|id| !queued.contains(id)));
+                        welcome::queue_models(&welcome::settings_program(), &downloads)
+                            .map_err(Failure::Queue)?;
+                    } else if !streaming.is_empty()
+                        && let Err(error) = welcome::queue_models_with_default(
+                            &welcome::settings_program(),
+                            &streaming,
+                            false,
+                        )
                     {
                         eprintln!("enzui-welcome: Streaming English was not queued: {error}");
                     }

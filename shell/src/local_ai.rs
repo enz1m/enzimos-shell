@@ -799,6 +799,15 @@ pub fn download_streaming_speech() -> Result<(), String> {
     if streaming_speech_ready() {
         return Ok(());
     }
+    let missing = streaming_speech_missing()?;
+    crate::welcome::queue_models_with_default(&crate::welcome::settings_program(), &missing, false)
+}
+
+/// The Voice Typing files the verified model catalog has yet to add.
+///
+/// # Errors
+/// A required offer is unavailable.
+pub fn streaming_speech_missing() -> Result<Vec<String>, String> {
     let mut catalog = read_model_catalog();
     if !STREAMING_ASSETS
         .iter()
@@ -818,12 +827,11 @@ pub fn download_streaming_speech() -> Result<(), String> {
     if ids.len() != STREAMING_ASSETS.len() {
         return Err(tr("shell-model-catalog-network").into());
     }
-    let missing: Vec<_> = ids
+    Ok(ids
         .into_iter()
         .filter(|offer| !offer.added)
         .map(|offer| offer.id.clone())
-        .collect();
-    crate::welcome::queue_models_with_default(&crate::welcome::settings_program(), &missing, false)
+        .collect())
 }
 
 /// Whether Voice Typing prefers the installed streaming speech service.

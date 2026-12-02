@@ -9,10 +9,19 @@ use std::process::{Command, ExitCode, Stdio};
 
 const UNIT: &str = "enzui-settings-model-downloads.service";
 fn verify_choices(ids: &[String]) -> Result<Vec<local_ai::ModelOffer>, String> {
-    if ids.is_empty() || ids.len() > 2 || ids.windows(2).any(|pair| pair[0] == pair[1]) {
+    check_choices(ids, local_ai::read_model_catalog())
+}
+
+/// The offers for `ids`: at most a text and a speech model, plus the Voice
+/// Typing files, so one job can fetch a selection and that engine together.
+fn check_choices(
+    ids: &[String],
+    mut catalog: Vec<local_ai::ModelOffer>,
+) -> Result<Vec<local_ai::ModelOffer>, String> {
+    let unique = ids.iter().collect::<std::collections::BTreeSet<_>>().len() == ids.len();
+    if ids.is_empty() || ids.len() > 4 || !unique {
         return Err(tr("shell-model-choose-download").into());
     }
-    let mut catalog = local_ai::read_model_catalog();
     let choices: Vec<_> = ids
         .iter()
         .filter_map(|id| {
@@ -22,10 +31,11 @@ fn verify_choices(ids: &[String]) -> Result<Vec<local_ai::ModelOffer>, String> {
                 .map(|index| catalog.swap_remove(index))
         })
         .collect();
+    let selected: Vec<_> = choices.iter().filter(|offer| !offer.streaming).collect();
     if choices.len() != ids.len()
-        || (choices.len() == 2
-            && choices[0].speech == choices[1].speech
-            && !(choices[0].streaming && choices[1].streaming))
+        || selected.len() > 2
+        || choices.len() - selected.len() > 2
+        || (selected.len() == 2 && selected[0].speech == selected[1].speech)
     {
         return Err(tr("shell-model-choose-download").into());
     }
@@ -270,4 +280,46 @@ pub(super) fn cli(args: &[OsString]) -> Option<ExitCode> {
             }
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    fn offer(id: &str, speech: bool, streaming: bool) -> super::local_ai::ModelOffer {
+        super::local_ai::ModelOffer {
+            id: id.into(),
+            title: id.into(),
+            size: String::new(),
+            description: String::new(),
+            speech,
+            streaming,
+            needs_runtime: false,
+            added: false,
+            default: false,
+            removable: false,
+        }
+    }
+
+    fn check(ids: &[&str]) -> Result<Vec<String>, String> {
+        let catalog = vec![
+            offer("lfm3", false, false),
+            offer("qwen", false, false),
+            offer("whisper-base", true, false),
+            offer("kroko-en-streaming", true, true),
+            offer("silero-vad", true, true),
+        ];
+        let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+        super::check_choices(&ids, catalog)
+            .map(|offers| offers.into_iter().map(|offer| offer.id).collect())
+    }
+
+    #[test]
+    fn one_job_fetches_a_selection_and_the_voice_typing_files() {
+        let all = ["lfm3", "whisper-base", "kroko-en-streaming", "silero-vad"];
+        assert_eq!(check(&all).unwrap(), all);
+        assert!(check(&["kroko-en-streaming", "silero-vad"]).is_ok());
+        assert!(check(&["lfm3", "qwen"]).is_err(), "two text models");
+        assert!(check(&["lfm3", "lfm3"]).is_err());
+        assert!(check(&["lfm3", "missing"]).is_err());
+        assert!(check(&[]).is_err());
+    }
 }

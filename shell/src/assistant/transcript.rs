@@ -105,19 +105,16 @@ const PIECE: usize = 1400;
 
 // Images occupy separate rows for decode caching and height estimation; tables remain markdown.
 fn segments(source: &str) -> Vec<Segment> {
-    let lines: Vec<&str> = source.split('\n').collect();
     let mut out = Vec::new();
     let mut text = String::new();
     let mut fence = false;
-    let mut index = 0;
     let flush = |text: &mut String, out: &mut Vec<Segment>| {
         if !text.trim().is_empty() {
             out.push(Segment::Text(text.trim_matches('\n').to_owned()));
         }
         text.clear();
     };
-    while index < lines.len() {
-        let line = lines[index];
+    for line in source.split('\n') {
         if line.trim_start().starts_with("```") {
             fence = !fence;
         }
@@ -125,12 +122,10 @@ fn segments(source: &str) -> Vec<Segment> {
             if let Some((alt, path)) = image(line) {
                 flush(&mut text, &mut out);
                 out.push(Segment::Image { alt, path });
-                index += 1;
                 continue;
             }
             if line.trim().is_empty() && text.len() > PIECE {
                 flush(&mut text, &mut out);
-                index += 1;
                 continue;
             }
         }
@@ -148,7 +143,6 @@ fn segments(source: &str) -> Vec<Segment> {
             text.push_str(line);
         }
         text.push('\n');
-        index += 1;
     }
     flush(&mut text, &mut out);
     out
@@ -216,15 +210,13 @@ fn estimate(row: &Row) -> f32 {
     match &row.body {
         Body::User { text, .. } => 30.0 + 19.0 * wrapped_lines(text, 40) as f32,
         Body::Markdown { text, .. } => {
-            let code = text
-                .lines()
-                .filter(|line| line.starts_with("    ") || line.starts_with("```"))
-                .count();
-            let table = text
-                .lines()
-                .filter(|line| line.trim_start().starts_with('|'))
-                .count();
-            12.0 + 19.0 * wrapped_lines(text, 54) as f32
+            let (mut lines, mut code, mut table) = (0, 0, 0);
+            for line in text.lines() {
+                lines += line.chars().count().div_ceil(54).max(1);
+                code += usize::from(line.starts_with("    ") || line.starts_with("```"));
+                table += usize::from(line.trim_start().starts_with('|'));
+            }
+            12.0 + 19.0 * lines.max(1) as f32
                 + 4.0 * text.matches("\n\n").count() as f32
                 + 6.0 * code as f32
                 + 10.0 * table as f32

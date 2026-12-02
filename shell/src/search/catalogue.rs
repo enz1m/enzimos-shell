@@ -103,21 +103,7 @@ fn desktop_entry(
         return None;
     }
     let text = std::str::from_utf8(&bytes).ok()?;
-    let mut fields = std::collections::BTreeMap::new();
-    let mut active = false;
-    for line in text.lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            active = line == "[Desktop Entry]";
-            continue;
-        }
-        if !active || line.starts_with('#') {
-            continue;
-        }
-        if let Some((key, value)) = line.split_once('=') {
-            fields.entry(key.trim()).or_insert_with(|| value.trim());
-        }
-    }
+    let fields = desktop_fields(text, "[Desktop Entry]");
     let flatpak = fields.contains_key("X-Flatpak");
     let launcher = if let EntryPurpose::Launcher(seen) = purpose {
         // A hidden entry masks later entries of its own edition.
@@ -261,21 +247,77 @@ fn desktop_actions(text: &str, listed: Option<&str>) -> Vec<super::EntryAction> 
         .collect()
 }
 
-/// An action's command line: its `Exec` value split as the Desktop Entry
-/// specification quotes it, with field codes for files and URLs removed.
-pub(crate) fn action_command(path: &Path, action: &str) -> Option<Vec<String>> {
-    let text = fs::read_to_string(path).ok()?;
-    let header = format!("[Desktop Action {action}]");
+fn desktop_fields<'a>(text: &'a str, header: &str) -> BTreeMap<&'a str, &'a str> {
+    let mut fields = BTreeMap::new();
     let mut active = false;
-    let exec = text.lines().map(str::trim).find_map(|line| {
+    for line in text.lines().map(str::trim) {
         if line.starts_with('[') {
             active = line == header;
-            return None;
+        } else if active
+            && !line.starts_with('#')
+            && let Some((key, value)) = line.split_once('=')
+        {
+            fields.entry(key.trim()).or_insert_with(|| value.trim());
         }
-        active.then(|| line.strip_prefix("Exec="))?
-    })?;
-    let words = exec_words(&unescape_value(exec))?;
-    (!words.is_empty()).then_some(words)
+    }
+    fields
+}
+
+/// Resolves an action's `Exec` into arguments without passing it through a shell.
+pub(crate) fn action_command(path: &Path, action: &str) -> Option<Vec<String>> {
+    let text = fs::read_to_string(path).ok()?;
+    let entry = desktop_fields(&text, "[Desktop Entry]");
+    let action = desktop_fields(&text, &format!("[Desktop Action {action}]"));
+    let words = exec_words(&unescape_value(action.get("Exec")?))?;
+    let name = unescape_value(crate::i18n::desktop_text(&entry, "Name").unwrap_or_default());
+    let icon = entry.get("Icon").map(|icon| unescape_value(icon));
+    let mut args = Vec::new();
+    let mut file_code = false;
+    for (index, word) in words.iter().enumerate() {
+        if index > 0 && word == "%i" {
+            if let Some(icon) = icon.as_ref().filter(|icon| !icon.is_empty()) {
+                args.extend(["--icon".to_owned(), icon.clone()]);
+            }
+            continue;
+        }
+        let mut expanded = String::new();
+        let mut removed = false;
+        let mut chars = word.chars();
+        while let Some(c) = chars.next() {
+            if c != '%' {
+                expanded.push(c);
+                continue;
+            }
+            let code = chars.next()?;
+            if code == '%' {
+                expanded.push('%');
+                continue;
+            }
+            if index == 0 {
+                return None;
+            }
+            match code {
+                'c' => expanded.push_str(&name),
+                'k' => expanded.push_str(path.to_str()?),
+                'f' | 'F' | 'u' | 'U' => {
+                    if std::mem::replace(&mut file_code, true)
+                        || (matches!(code, 'F' | 'U') && word.len() != 2)
+                    {
+                        return None;
+                    }
+                    removed = true;
+                }
+                'd' | 'D' | 'n' | 'N' | 'v' | 'm' => removed = true,
+                _ => return None,
+            }
+        }
+        if !removed || !expanded.is_empty() {
+            args.push(expanded);
+        }
+    }
+    args.first()
+        .is_some_and(|program| !program.is_empty() && !program.contains('='))
+        .then_some(args)
 }
 
 // The string-value escapes the specification applies before `Exec` quoting.
@@ -309,18 +351,10 @@ fn exec_words(exec: &str) -> Option<Vec<String>> {
     while chars.peek().is_some() {
         let mut word = String::new();
         let mut quoted = false;
-        let mut field_code = false;
         while let Some(c) = chars.next() {
             match c {
                 '"' => quoted = !quoted,
                 '\\' if quoted => word.push(chars.next()?),
-                '%' => match chars.next()? {
-                    '%' => word.push('%'),
-                    'f' | 'F' | 'u' | 'U' | 'd' | 'D' | 'n' | 'N' | 'v' | 'm' | 'i' | 'c' | 'k' => {
-                        field_code = true;
-                    }
-                    _ => return None,
-                },
                 c if c.is_whitespace() && !quoted => break,
                 c => word.push(c),
             }
@@ -328,9 +362,7 @@ fn exec_words(exec: &str) -> Option<Vec<String>> {
         if quoted {
             return None;
         }
-        if !(field_code && word.is_empty()) {
-            words.push(word);
-        }
+        words.push(word);
         while chars.peek().is_some_and(|c| c.is_whitespace()) {
             chars.next();
         }
@@ -806,6 +838,29 @@ mod tests {
         assert_eq!(action_command(&path, "missing"), None);
         assert_eq!(exec_words("app \"unterminated"), None);
     }
+    #[test]
+    fn desktop_action_expands_entry_fields_as_literal_arguments() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("browser action.desktop");
+        fs::write(
+            &path,
+            "[Desktop Entry]\nName=Browser %u\nIcon=browser-icon\nActions=window;\n\
+             [Desktop Action window]\nName=New Window\nExec=browser --title=%c %i %k %U 100%%\n",
+        )
+        .unwrap();
+        assert_eq!(
+            action_command(&path, "window").unwrap(),
+            [
+                "browser",
+                "--title=Browser %u",
+                "--icon",
+                "browser-icon",
+                path.to_str().unwrap(),
+                "100%",
+            ]
+        );
+    }
+
     #[test]
     fn catalogue_behaviour() {
         {

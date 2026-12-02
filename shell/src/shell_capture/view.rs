@@ -122,11 +122,8 @@ impl Shell {
                 let (left, top) = (area.x, area.y);
                 let (right, bottom) = (area.x + area.width, area.y + area.height);
                 let label = format!("{} × {}", area.width.round(), area.height.round());
-                let label_y = if bottom + 34.0 < frame.size.1 {
-                    bottom + 8.0
-                } else {
-                    (top - 30.0).max(8.0)
-                };
+                let label_y =
+                    size_label_y(top, bottom, frame.size.1 - self.capture_controls_height());
                 let size = iced::widget::pin(
                     container(
                         enz_text(label)
@@ -433,6 +430,18 @@ impl Shell {
                 .align_x(iced::Alignment::Center),
         )
         .on_press(action(CaptureAction::Ignore));
+        let bottom = self.capture_controls_bottom();
+        let chrome = container(controls)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Bottom)
+            .padding(iced::Padding::new(32.0).bottom(bottom));
+        Some(stack![surface, chrome].into())
+    }
+
+    /// The room kept below the hint and toolbar, clear of a bottom bar or dock.
+    fn capture_controls_bottom(&self) -> f32 {
         let mut bottom = 32.0_f32;
         if self.bar == enzui_shell::settings::BarEdge::Bottom {
             bottom = bottom.max(f32::from(self.metrics.bar_band()) + 12.0);
@@ -441,13 +450,12 @@ impl Shell {
         if self.dock_active() && dock.position == enzui_shell::dock::Position::Bottom {
             bottom = bottom.max(f32::from(dock.margin) + f32::from(dock.icon_size) + 34.0);
         }
-        let chrome = container(controls)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(iced::alignment::Horizontal::Center)
-            .align_y(iced::alignment::Vertical::Bottom)
-            .padding(iced::Padding::new(32.0).bottom(bottom));
-        Some(stack![surface, chrome].into())
+        bottom
+    }
+
+    /// How far up from the screen's bottom edge the hint and toolbar reach.
+    fn capture_controls_height(&self) -> f32 {
+        self.capture_controls_bottom() + TOOLBAR_HEIGHT + CONTROLS_SPACING + HINT_HEIGHT
     }
 
     /// The pill above the toolbar in text mode: what to do next, progress
@@ -562,5 +570,47 @@ impl Shell {
                 )
             }
         }
+    }
+}
+
+/// The toolbar's height: the shutter, its padding and border.
+const TOOLBAR_HEIGHT: f32 = 56.0 + 2.0 * 10.0 + 2.0;
+/// The gap between the hint and the toolbar.
+const CONTROLS_SPACING: f32 = 10.0;
+/// The tallest hint pill.
+const HINT_HEIGHT: f32 = 34.0;
+/// The size badge's height and its gap from the selection.
+const SIZE_LABEL_HEIGHT: f32 = 24.0;
+const SIZE_LABEL_GAP: f32 = 8.0;
+
+/// Where the size badge goes: below the selection, above it when the hint and
+/// toolbar starting at `controls_top` would cover it there, and otherwise inside
+/// the selection's lower edge.
+fn size_label_y(top: f32, bottom: f32, controls_top: f32) -> f32 {
+    let below = bottom + SIZE_LABEL_GAP;
+    let above = top - SIZE_LABEL_GAP - SIZE_LABEL_HEIGHT;
+    if below + SIZE_LABEL_HEIGHT <= controls_top {
+        below
+    } else if above >= SIZE_LABEL_GAP {
+        above
+    } else {
+        (bottom.min(controls_top) - SIZE_LABEL_GAP - SIZE_LABEL_HEIGHT).max(top + SIZE_LABEL_GAP)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_size_badge_stays_clear_of_the_hint_and_toolbar() {
+        // Room below the selection.
+        assert_eq!(size_label_y(100.0, 300.0, 600.0), 308.0);
+        // A selection ending just above the hint: the badge moves above it.
+        let y = size_label_y(200.0, 600.0, 610.0);
+        assert!(y + SIZE_LABEL_HEIGHT <= 200.0, "{y}");
+        // A selection filling the screen: the badge stays inside it, above the controls.
+        let y = size_label_y(0.0, 800.0, 680.0);
+        assert!(y >= 0.0 && y + SIZE_LABEL_HEIGHT <= 680.0, "{y}");
     }
 }

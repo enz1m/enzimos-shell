@@ -2,6 +2,9 @@ use super::*;
 use enzui_shell::i18n::{self, tr};
 use enzui_shell::tr;
 
+
+/// Vertical padding around a sidebar section label.
+const SECTION_PADDING_Y: f32 = 5.0;
 impl SettingsApp {
     pub(super) fn publish_text_size(&self) {
         i18n::select(self.settings.language);
@@ -460,13 +463,22 @@ impl SettingsApp {
                 } else {
                     tokens.text
                 });
-            let row = enz_pressable(text.into_element(), Message::Section(section.route))
+            // Centre a single line in the row; the padding alone left the
+            // spare height below the text.
+            let row_height = tokens.row_height - 2.0 * tokens.fill_inset_y;
+            let text = enzui_widgets::min_height::min_height(
+                text.into_element(),
+                (row_height - 2.0 * SECTION_PADDING_Y).max(0.0),
+            )
+            .align_y(iced::Alignment::Center);
+            let row = enz_pressable(text.into(), Message::Section(section.route))
                 .style(PressableStyle::Row)
                 .tokens(surface)
                 .padding(
-                    Padding::from([5.0, tokens.row_padding_x]).left(indent + tokens.row_padding_x),
+                    Padding::from([SECTION_PADDING_Y, tokens.row_padding_x])
+                        .left(indent + tokens.row_padding_x),
                 )
-                .min_height(tokens.row_height - 2.0 * tokens.fill_inset_y)
+                .min_height(row_height)
                 .radius(tokens.row_radius)
                 .selected(selected)
                 .enabled(enabled)

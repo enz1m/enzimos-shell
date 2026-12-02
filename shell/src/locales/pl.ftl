@@ -5832,6 +5832,7 @@ shell-disk-unlock-applying = Zmienianie odblokowywania dysku…
 shell-disk-unlock-passphrase-refused = Hasło szyfrowania dysku nie odblokowało oryginalnego gniazda hasła.
 shell-disk-unlock-tpm-key-unsupported = Moduł TPM tego komputera nie może użyć klucza podpisu rozruchu tej instalacji. Zainstaluj aktualizacje systemu, uruchom ponownie komputer i spróbuj ponownie. Dysk nadal można odblokować hasłem.
 shell-disk-unlock-tpm-locked-out = Moduł TPM jest zablokowany po zbyt wielu nieudanych próbach. Spróbuj ponownie później. Dysk nadal można odblokować hasłem.
+shell-disk-unlock-tpm-restart-required = Uruchom ponownie komputer, aby dokończyć aktualizację systemu, a następnie spróbuj ponownie. Aktualizacja zastąpiła klucz podpisu rozruchu używany do odblokowania przez TPM. Dysk nadal można odblokować hasłem.
 shell-disk-unlock-tpm-enrollment-incomplete = Moduł TPM odrzucił nowy klucz odblokowania. Dysk nadal można odblokować hasłem.
 shell-disk-unlock-tpm-removal-incomplete = Nie udało się usunąć poprzedniego klucza odblokowania TPM. Dysk nadal można odblokować hasłem.
 shell-disk-unlock-search-keywords = odblokowanie dysku szyfrowanie tpm pin hasło szyfrowania klucz odzyskiwania luks secure boot hasło uruchamiania disk unlock encryption passphrase recovery key startup password

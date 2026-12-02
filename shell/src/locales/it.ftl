@@ -5796,6 +5796,7 @@ shell-disk-unlock-applying = Modifica dello sblocco del disco…
 shell-disk-unlock-passphrase-refused = La passphrase del disco non ha sbloccato lo slot della password originale.
 shell-disk-unlock-tpm-key-unsupported = Il TPM di questo computer non può usare la chiave di firma di avvio di questa installazione. Installa gli aggiornamenti di sistema, riavvia e riprova. Il disco si sblocca ancora con la sua passphrase.
 shell-disk-unlock-tpm-locked-out = Il TPM è bloccato dopo troppi tentativi non riusciti. Riprova più tardi. Il disco si sblocca ancora con la sua passphrase.
+shell-disk-unlock-tpm-restart-required = Riavvia per completare l’aggiornamento di sistema, poi riprova. L’aggiornamento ha sostituito la chiave di firma di avvio usata dallo sblocco TPM. Il disco si sblocca ancora con la sua passphrase.
 shell-disk-unlock-tpm-enrollment-incomplete = Il TPM ha rifiutato la nuova chiave di sblocco. Il disco si sblocca ancora con la sua passphrase.
 shell-disk-unlock-tpm-removal-incomplete = Non è stato possibile rimuovere la precedente chiave di sblocco TPM. Il disco si sblocca ancora con la sua passphrase.
 shell-disk-unlock-search-keywords = sblocco disco cifratura tpm pin passphrase chiave di ripristino luks avvio protetto password di avvio disk unlock encryption recovery key secure boot startup password

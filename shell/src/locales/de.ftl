@@ -5796,6 +5796,7 @@ shell-disk-unlock-applying = Festplattenentsperrung wird geändert …
 shell-disk-unlock-passphrase-refused = Die Festplatten-Passphrase hat den ursprünglichen Passwortplatz nicht entsperrt.
 shell-disk-unlock-tpm-key-unsupported = Das TPM dieses Computers kann den Startsignaturschlüssel dieser Installation nicht verwenden. Installiere die Systemupdates, starte neu und versuche es dann erneut. Die Festplatte lässt sich weiterhin mit ihrer Passphrase entsperren.
 shell-disk-unlock-tpm-locked-out = Das TPM ist nach zu vielen Fehlversuchen gesperrt. Versuche es später erneut. Die Festplatte lässt sich weiterhin mit ihrer Passphrase entsperren.
+shell-disk-unlock-tpm-restart-required = Starte neu, um das Systemupdate abzuschließen, und versuche es dann erneut. Das Update hat den Startsignaturschlüssel ersetzt, den die TPM-Entsperrung verwendet. Die Festplatte lässt sich weiterhin mit ihrer Passphrase entsperren.
 shell-disk-unlock-tpm-enrollment-incomplete = Das TPM hat den neuen Entsperrschlüssel abgelehnt. Die Festplatte lässt sich weiterhin mit ihrer Passphrase entsperren.
 shell-disk-unlock-tpm-removal-incomplete = Der bisherige TPM-Entsperrschlüssel konnte nicht entfernt werden. Die Festplatte lässt sich weiterhin mit ihrer Passphrase entsperren.
 shell-disk-unlock-search-keywords = festplatte entsperren verschlüsselung tpm pin passphrase wiederherstellungsschlüssel luks secure boot startpasswort disk unlock encryption recovery key startup password

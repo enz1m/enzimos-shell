@@ -5796,6 +5796,7 @@ shell-disk-unlock-applying = Schijfontgrendeling wijzigen…
 shell-disk-unlock-passphrase-refused = De wachtwoordzin van de schijf heeft het oorspronkelijke wachtwoordslot niet ontgrendeld.
 shell-disk-unlock-tpm-key-unsupported = De TPM van deze computer kan de opstartondertekeningssleutel van deze installatie niet gebruiken. Installeer de systeemupdates, start opnieuw op en probeer het dan opnieuw. De schijf wordt nog steeds ontgrendeld met de wachtwoordzin.
 shell-disk-unlock-tpm-locked-out = De TPM is vergrendeld na te veel mislukte pogingen. Probeer het later opnieuw. De schijf wordt nog steeds ontgrendeld met de wachtwoordzin.
+shell-disk-unlock-tpm-restart-required = Start opnieuw op om de systeemupdate af te ronden en probeer het dan opnieuw. De update heeft de opstartondertekeningssleutel vervangen die TPM-ontgrendeling gebruikt. De schijf wordt nog steeds ontgrendeld met de wachtwoordzin.
 shell-disk-unlock-tpm-enrollment-incomplete = De TPM heeft de nieuwe ontgrendelsleutel geweigerd. De schijf wordt nog steeds ontgrendeld met de wachtwoordzin.
 shell-disk-unlock-tpm-removal-incomplete = De vorige TPM-ontgrendelsleutel kon niet worden verwijderd. De schijf wordt nog steeds ontgrendeld met de wachtwoordzin.
 shell-disk-unlock-search-keywords = schijfontgrendeling versleuteling tpm pincode wachtwoordzin herstelsleutel luks secure boot opstartwachtwoord disk unlock encryption pin passphrase recovery key startup password

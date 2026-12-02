@@ -5796,6 +5796,7 @@ shell-disk-unlock-applying = Cambiando el desbloqueo del disco…
 shell-disk-unlock-passphrase-refused = La frase de contraseña no desbloqueó la ranura original del disco.
 shell-disk-unlock-tpm-key-unsupported = El TPM de este equipo no puede usar la clave de firma de arranque de esta instalación. Instala las actualizaciones del sistema, reinicia y vuelve a intentarlo. El disco sigue desbloqueándose con su frase de contraseña.
 shell-disk-unlock-tpm-locked-out = El TPM está bloqueado tras demasiados intentos fallidos. Inténtalo más tarde. El disco sigue desbloqueándose con su frase de contraseña.
+shell-disk-unlock-tpm-restart-required = Reinicia para terminar la actualización del sistema y vuelve a intentarlo. La actualización sustituyó la clave de firma de arranque que usa el desbloqueo con TPM. El disco sigue desbloqueándose con su frase de contraseña.
 shell-disk-unlock-tpm-enrollment-incomplete = El TPM rechazó la nueva clave de desbloqueo. El disco sigue desbloqueándose con su frase de contraseña.
 shell-disk-unlock-tpm-removal-incomplete = No se pudo quitar la clave de desbloqueo TPM anterior. El disco sigue desbloqueándose con su frase de contraseña.
 shell-disk-unlock-search-keywords = desbloqueo disco cifrado tpm pin frase contraseña clave recuperación luks arranque seguro disk unlock

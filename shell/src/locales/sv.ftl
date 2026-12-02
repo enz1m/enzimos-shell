@@ -5796,6 +5796,7 @@ shell-disk-unlock-applying = Ändrar upplåsning av disk…
 shell-disk-unlock-passphrase-refused = Disklösenfrasen låste inte upp den ursprungliga lösenordsplatsen.
 shell-disk-unlock-tpm-key-unsupported = Datorns TPM kan inte använda installationens startsigneringsnyckel. Installera systemuppdateringarna, starta om och försök sedan igen. Disken låses fortfarande upp med sin lösenfras.
 shell-disk-unlock-tpm-locked-out = TPM är låst efter för många misslyckade försök. Försök igen senare. Disken låses fortfarande upp med sin lösenfras.
+shell-disk-unlock-tpm-restart-required = Starta om för att slutföra systemuppdateringen och försök sedan igen. Uppdateringen ersatte startsigneringsnyckeln som TPM-upplåsningen använder. Disken låses fortfarande upp med sin lösenfras.
 shell-disk-unlock-tpm-enrollment-incomplete = TPM nekade den nya upplåsningsnyckeln. Disken låses fortfarande upp med sin lösenfras.
 shell-disk-unlock-tpm-removal-incomplete = Den tidigare TPM-upplåsningsnyckeln kunde inte tas bort. Disken låses fortfarande upp med sin lösenfras.
 shell-disk-unlock-search-keywords = disk upplåsning kryptering tpm pin lösenfras återställningsnyckel luks säker start startlösenord unlock encryption passphrase recovery key secure boot startup password

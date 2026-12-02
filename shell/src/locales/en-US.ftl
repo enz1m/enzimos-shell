@@ -5848,6 +5848,7 @@ shell-disk-unlock-applying = Changing disk unlock…
 shell-disk-unlock-passphrase-refused = The disk passphrase did not unlock the original password slot.
 shell-disk-unlock-tpm-key-unsupported = This computer’s TPM can’t use this installation’s startup signing key. Install system updates and restart, then try again. The disk still unlocks with its passphrase.
 shell-disk-unlock-tpm-locked-out = The TPM is locked after too many failed attempts. Try again later. The disk still unlocks with its passphrase.
+shell-disk-unlock-tpm-restart-required = Restart to finish the system update, then try again. The update replaced the startup signing key that TPM unlock uses. The disk still unlocks with its passphrase.
 shell-disk-unlock-tpm-enrollment-incomplete = The TPM refused the new unlock key. The disk still unlocks with its passphrase.
 shell-disk-unlock-tpm-removal-incomplete = The previous TPM unlock key could not be removed. The disk still unlocks with its passphrase.
 shell-disk-unlock-search-keywords = disk unlock encryption tpm pin passphrase recovery key luks secure boot startup password

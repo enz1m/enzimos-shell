@@ -5796,6 +5796,7 @@ shell-disk-unlock-applying = Lemezfeloldás módosítása…
 shell-disk-unlock-passphrase-refused = A lemez jelmondata nem oldotta fel az eredeti jelszóhelyet.
 shell-disk-unlock-tpm-key-unsupported = A számítógép TPM-je nem tudja használni ennek a telepítésnek az indítási aláírókulcsát. Telepítse a rendszerfrissítéseket, indítsa újra a gépet, majd próbálja újra. A lemez továbbra is feloldható a jelmondatával.
 shell-disk-unlock-tpm-locked-out = A TPM túl sok sikertelen próbálkozás után zárolva van. Próbáld újra később. A lemez továbbra is feloldható a jelmondatával.
+shell-disk-unlock-tpm-restart-required = Indítsa újra a gépet a rendszerfrissítés befejezéséhez, majd próbálja újra. A frissítés lecserélte a TPM-feloldás által használt indítási aláírókulcsot. A lemez továbbra is feloldható a jelmondatával.
 shell-disk-unlock-tpm-enrollment-incomplete = A TPM elutasította az új feloldókulcsot. A lemez továbbra is feloldható a jelmondatával.
 shell-disk-unlock-tpm-removal-incomplete = A korábbi TPM-feloldókulcsot nem sikerült eltávolítani. A lemez továbbra is feloldható a jelmondatával.
 shell-disk-unlock-search-keywords = lemezfeloldás titkosítás tpm pin jelmondat helyreállítási kulcs luks biztonságos rendszerindítás indítási jelszó disk unlock encryption passphrase recovery key secure boot startup password

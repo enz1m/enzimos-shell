@@ -53,6 +53,7 @@ pub fn code_message(code: &str) -> &'static str {
         "disk-unlock-unavailable" => tr("shell-disk-unlock-unavailable"),
         "disk-tpm-key-unsupported" => tr("shell-disk-unlock-tpm-key-unsupported"),
         "disk-tpm-locked-out" => tr("shell-disk-unlock-tpm-locked-out"),
+        "disk-tpm-restart-required" => tr("shell-disk-unlock-tpm-restart-required"),
         "disk-tpm-enrollment-incomplete" => tr("shell-disk-unlock-tpm-enrollment-incomplete"),
         "disk-tpm-removal-incomplete" => tr("shell-disk-unlock-tpm-removal-incomplete"),
         "backup-destination-busy" => tr("shell-the-backup-drive-is-busy-try-again-shortly"),

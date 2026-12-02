@@ -5796,6 +5796,7 @@ shell-disk-unlock-applying = Modification du déverrouillage du disque…
 shell-disk-unlock-passphrase-refused = La phrase secrète du disque n’a pas déverrouillé l’emplacement de mot de passe d’origine.
 shell-disk-unlock-tpm-key-unsupported = Le TPM de cet ordinateur ne peut pas utiliser la clé de signature de démarrage de cette installation. Installez les mises à jour du système, redémarrez, puis réessayez. Le disque se déverrouille toujours avec sa phrase secrète.
 shell-disk-unlock-tpm-locked-out = Le TPM est verrouillé après trop de tentatives échouées. Réessayez plus tard. Le disque se déverrouille toujours avec sa phrase secrète.
+shell-disk-unlock-tpm-restart-required = Redémarrez pour terminer la mise à jour du système, puis réessayez. La mise à jour a remplacé la clé de signature de démarrage utilisée par le déverrouillage TPM. Le disque se déverrouille toujours avec sa phrase secrète.
 shell-disk-unlock-tpm-enrollment-incomplete = Le TPM a refusé la nouvelle clé de déverrouillage. Le disque se déverrouille toujours avec sa phrase secrète.
 shell-disk-unlock-tpm-removal-incomplete = L’ancienne clé de déverrouillage TPM n’a pas pu être supprimée. Le disque se déverrouille toujours avec sa phrase secrète.
 shell-disk-unlock-search-keywords = déverrouillage du disque chiffrement tpm code pin phrase secrète clé de récupération luks démarrage sécurisé mot de passe disk unlock encryption passphrase recovery key secure boot startup password

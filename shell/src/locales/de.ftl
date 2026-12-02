@@ -1053,7 +1053,7 @@ shell-no-answer-came-after-the-change-was-sent-so-it-may-or-may-not-have-applied
 shell-processor-threads-are-1-2-or-automatic = Prozessor-Threads sind 1, 2 oder automatisch
 shell-memory-is-between-256-and-2048-mb = Der Speicher liegt zwischen 256 und 2048 MB
 shell-unloading-waits-between-1-second-and-1-hour = Das Entladen wartet zwischen 1 Sekunde und 1 Stunde
-shell-context-is-between-4096-and-8192-tokens = Der Kontext liegt zwischen 4096 und 8192 Tokens
+shell-context-is-between-4096-and-131072-tokens = Der Kontext liegt zwischen 4096 und 131072 Tokens
 shell-choose-one-of-the-offered-values = Wählen Sie einen der angebotenen Werte
 shell-it-gave-no-reason = ohne Angabe eines Grundes
 shell-no-model-loaded-one-loads-when-something-asks = Kein Modell geladen; eines wird geladen, wenn etwas anfragt
@@ -4474,6 +4474,7 @@ shell-refused-the-change = { $arg0 } hat die Änderung abgelehnt: { $arg1 }
 shell-was-started-without-saved-preferences-so-they-cannot-be-changed-here = { $arg0 } wurde ohne gespeicherte Einstellungen gestartet, daher können sie hier nicht geändert werden.
 shell-on-2 = auf { $arg0 }
 shell-tokens = { $arg0 } Tokens
+shell-tokens-memory = { $tokens } Tokens · { $memory } GB RAM
 shell-open-the-calendar = { $arg0 }, Kalender öffnen
 shell-min-3 = { $arg0 } min
 shell-now = jetzt

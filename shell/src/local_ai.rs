@@ -263,6 +263,9 @@ pub struct Inference {
     /// Registered text models.
     pub models: Vec<String>,
     pub default_context: Option<u64>,
+    /// The default text model's trained context, cache cost per token of
+    /// context, and file size, from a service that reports them.
+    pub default_limits: Option<ContextLimits>,
     /// Registered speech-to-text models, which dictation uses.
     pub speech_models: Vec<String>,
     pub model_titles: std::collections::BTreeMap<String, String>,
@@ -295,6 +298,31 @@ impl Inference {
             .or_else(|| self.speech_models.first().map(String::as_str))
     }
 }
+
+/// What a text model allows and costs per token of context.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContextLimits {
+    pub max_context: u64,
+    pub kv_bytes_per_token: u64,
+    pub file_mib: Option<u64>,
+}
+
+impl ContextLimits {
+    /// Memory the context's cache takes, in MiB, rounded up.
+    #[must_use]
+    pub fn cache_mib(&self, tokens: u32) -> u64 {
+        (u64::from(tokens) * self.kv_bytes_per_token).div_ceil(1_048_576)
+    }
+
+    /// Whether the weights and this context's cache fit in `budget_mib`.
+    #[must_use]
+    pub fn fits(&self, tokens: u32, budget_mib: u32) -> bool {
+        self.file_mib.unwrap_or(0) + self.cache_mib(tokens) <= u64::from(budget_mib)
+    }
+}
+
+/// Context lengths Settings offers, longest last.
+pub const CONTEXT_CHOICES: [u32; 7] = [4096, 6144, 8192, 16_384, 32_768, 65_536, 131_072];
 
 /// A model available from the installed model registry tool.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -466,6 +494,18 @@ pub fn parse_inference(preferences: &Value, status: &Value, models: &Value) -> O
             .flatten()
             .find(|model| model["id"] == p["default_model"])
             .and_then(|model| model["context"].as_u64()),
+        default_limits: models["data"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|model| model["id"] == p["default_model"])
+            .and_then(|model| {
+                Some(ContextLimits {
+                    max_context: model["max_context"].as_u64()?,
+                    kv_bytes_per_token: model["kv_bytes_per_token"].as_u64()?,
+                    file_mib: model["file_mib"].as_u64(),
+                })
+            }),
         speech_models: models["data"]
             .as_array()
             .into_iter()
@@ -599,9 +639,9 @@ impl Change {
                 return Err(tr("shell-unloading-waits-between-1-second-and-1-hour"));
             }
             Self::Context(None) => json!({"context": null}),
-            Self::Context(Some(n @ 4096..=8192)) => json!({"context": n}),
+            Self::Context(Some(n @ 4096..=131_072)) => json!({"context": n}),
             Self::Context(_) => {
-                return Err(tr("shell-context-is-between-4096-and-8192-tokens"));
+                return Err(tr("shell-context-is-between-4096-and-131072-tokens"));
             }
             Self::Backend(name) if !name.is_empty() && name.len() <= 64 => json!({"backend": name}),
             Self::DefaultModel(name) if !name.is_empty() && name.len() <= 128 => {

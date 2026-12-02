@@ -1053,7 +1053,7 @@ shell-no-answer-came-after-the-change-was-sent-so-it-may-or-may-not-have-applied
 shell-processor-threads-are-1-2-or-automatic = Los hilos del procesador pueden ser 1, 2 o automático
 shell-memory-is-between-256-and-2048-mb = La memoria debe estar entre 256 y 2048 MB
 shell-unloading-waits-between-1-second-and-1-hour = La espera para descargar debe estar entre 1 segundo y 1 hora
-shell-context-is-between-4096-and-8192-tokens = El contexto debe estar entre 4096 y 8192 tokens
+shell-context-is-between-4096-and-131072-tokens = El contexto debe estar entre 4096 y 131072 tokens
 shell-choose-one-of-the-offered-values = Elige uno de los valores ofrecidos
 shell-it-gave-no-reason = no dio ningún motivo
 shell-no-model-loaded-one-loads-when-something-asks = No hay ningún modelo cargado; se carga uno cuando algo lo solicita
@@ -4474,6 +4474,7 @@ shell-refused-the-change = { $arg0 } rechazó el cambio: { $arg1 }
 shell-was-started-without-saved-preferences-so-they-cannot-be-changed-here = { $arg0 } se inició sin preferencias guardadas, por lo que no se pueden cambiar aquí.
 shell-on-2 = el { $arg0 }
 shell-tokens = { $arg0 } tokens
+shell-tokens-memory = { $tokens } tokens · { $memory } GB de RAM
 shell-open-the-calendar = { $arg0 }, abrir el calendario
 shell-min-3 = { $arg0 } min
 shell-now = ahora

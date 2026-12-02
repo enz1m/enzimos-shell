@@ -724,9 +724,22 @@ impl SettingsApp {
                     ),
                 );
             }
+            let limits = inference.default_limits;
+            // A service that does not report the model's limits accepts at
+            // most 8192 tokens.
+            let offered = local_ai::CONTEXT_CHOICES
+                .into_iter()
+                .filter(|tokens| match limits {
+                    Some(limits) => {
+                        u64::from(*tokens) <= limits.max_context
+                            && limits.fits(*tokens, p.memory_mib)
+                    }
+                    None => *tokens <= 8192,
+                })
+                .collect::<Vec<_>>();
             let context = std::iter::once(None)
                 .chain(
-                    super::presets(p.context.unwrap_or(8192), &[4096, 6144, 8192])
+                    super::presets(p.context.unwrap_or(8192), &offered)
                         .into_iter()
                         .map(Some),
                 )
@@ -739,7 +752,14 @@ impl SettingsApp {
                 context
                     .iter()
                     .map(|c| match (c, inference.default_context) {
-                        (Some(tokens), _) => tr!("shell-tokens", "arg0" => tokens.to_string()),
+                        (Some(tokens), _) => match limits {
+                            Some(limits) => tr!(
+                                "shell-tokens-memory",
+                                "tokens" => tokens.to_string(),
+                                "memory" => gigabytes(limits.cache_mib(*tokens))
+                            ),
+                            None => tr!("shell-tokens", "arg0" => tokens.to_string()),
+                        },
                         (None, Some(tokens)) if p.context.is_none() => {
                             tr!("shell-assistant-automatic-context", "tokens" => tokens.to_string())
                         }

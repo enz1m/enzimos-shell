@@ -1053,7 +1053,7 @@ shell-no-answer-came-after-the-change-was-sent-so-it-may-or-may-not-have-applied
 shell-processor-threads-are-1-2-or-automatic = Processortrådar är 1, 2 eller automatiskt
 shell-memory-is-between-256-and-2048-mb = Minnet är mellan 256 och 2048 MB
 shell-unloading-waits-between-1-second-and-1-hour = Avladdning väntar mellan 1 sekund och 1 timme
-shell-context-is-between-4096-and-8192-tokens = Kontexten är mellan 4096 och 8192 token
+shell-context-is-between-4096-and-131072-tokens = Kontexten är mellan 4096 och 131072 token
 shell-choose-one-of-the-offered-values = Välj ett av de erbjudna värdena
 shell-it-gave-no-reason = ingen anledning angavs
 shell-no-model-loaded-one-loads-when-something-asks = Ingen modell inläst; en läses in när något frågar
@@ -4474,6 +4474,7 @@ shell-refused-the-change = { $arg0 } avvisade ändringen: { $arg1 }
 shell-was-started-without-saved-preferences-so-they-cannot-be-changed-here = { $arg0 } startades utan sparade inställningar, så de kan inte ändras här.
 shell-on-2 = på { $arg0 }
 shell-tokens = { $arg0 } token
+shell-tokens-memory = { $tokens } token · { $memory } GB RAM
 shell-open-the-calendar = { $arg0 }, öppna kalendern
 shell-min-3 = { $arg0 } min
 shell-now = nu

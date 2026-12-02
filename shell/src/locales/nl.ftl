@@ -1053,7 +1053,7 @@ shell-no-answer-came-after-the-change-was-sent-so-it-may-or-may-not-have-applied
 shell-processor-threads-are-1-2-or-automatic = Processorthreads zijn 1, 2 of automatisch
 shell-memory-is-between-256-and-2048-mb = Geheugen ligt tussen 256 en 2048 MB
 shell-unloading-waits-between-1-second-and-1-hour = Wachttijd voor ontladen ligt tussen 1 seconde en 1 uur
-shell-context-is-between-4096-and-8192-tokens = Context ligt tussen 4096 en 8192 tokens
+shell-context-is-between-4096-and-131072-tokens = Context ligt tussen 4096 en 131072 tokens
 shell-choose-one-of-the-offered-values = Kies een van de aangeboden waarden
 shell-it-gave-no-reason = er is geen reden opgegeven
 shell-no-model-loaded-one-loads-when-something-asks = Geen model geladen; er wordt er een geladen zodra iets erom vraagt
@@ -4474,6 +4474,7 @@ shell-refused-the-change = { $arg0 } heeft de wijziging geweigerd: { $arg1 }
 shell-was-started-without-saved-preferences-so-they-cannot-be-changed-here = { $arg0 } is gestart zonder opgeslagen voorkeuren, dus die kunnen hier niet worden gewijzigd.
 shell-on-2 = op { $arg0 }
 shell-tokens = { $arg0 } tokens
+shell-tokens-memory = { $tokens } tokens · { $memory } GB RAM
 shell-open-the-calendar = { $arg0 }, agenda openen
 shell-min-3 = { $arg0 } min
 shell-now = nu

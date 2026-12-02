@@ -1053,7 +1053,7 @@ shell-no-answer-came-after-the-change-was-sent-so-it-may-or-may-not-have-applied
 shell-processor-threads-are-1-2-or-automatic = Les threads du processeur valent 1, 2 ou automatique
 shell-memory-is-between-256-and-2048-mb = La mémoire est comprise entre 256 et 2048 Mo
 shell-unloading-waits-between-1-second-and-1-hour = Le déchargement attend entre 1 seconde et 1 heure
-shell-context-is-between-4096-and-8192-tokens = Le contexte est compris entre 4096 et 8192 jetons
+shell-context-is-between-4096-and-131072-tokens = Le contexte est compris entre 4096 et 131072 jetons
 shell-choose-one-of-the-offered-values = Choisissez l’une des valeurs proposées
 shell-it-gave-no-reason = aucune raison donnée
 shell-no-model-loaded-one-loads-when-something-asks = Aucun modèle chargé ; un modèle se charge dès qu’une demande arrive
@@ -4474,6 +4474,7 @@ shell-refused-the-change = { $arg0 } a refusé la modification : { $arg1 }
 shell-was-started-without-saved-preferences-so-they-cannot-be-changed-here = { $arg0 } a été démarré sans préférences enregistrées ; elles ne peuvent donc pas être modifiées ici.
 shell-on-2 = sur { $arg0 }
 shell-tokens = { $arg0 } jetons
+shell-tokens-memory = { $tokens } jetons · { $memory } Go de RAM
 shell-open-the-calendar = { $arg0 }, ouvrir le calendrier
 shell-min-3 = { $arg0 } min
 shell-now = maintenant

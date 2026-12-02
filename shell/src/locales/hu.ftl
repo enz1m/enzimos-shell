@@ -1053,7 +1053,7 @@ shell-no-answer-came-after-the-change-was-sent-so-it-may-or-may-not-have-applied
 shell-processor-threads-are-1-2-or-automatic = A processzorszálak száma 1, 2 vagy automatikus
 shell-memory-is-between-256-and-2048-mb = A memória 256 és 2048 MB között lehet
 shell-unloading-waits-between-1-second-and-1-hour = A kiürítés előtti várakozás 1 másodperc és 1 óra között lehet
-shell-context-is-between-4096-and-8192-tokens = A kontextus 4096 és 8192 token között lehet
+shell-context-is-between-4096-and-131072-tokens = A kontextus 4096 és 131072 token között lehet
 shell-choose-one-of-the-offered-values = Válasszon a felkínált értékek közül
 shell-it-gave-no-reason = nem adott meg okot
 shell-no-model-loaded-one-loads-when-something-asks = Nincs betöltött modell; akkor töltődik be, amikor valami kéri
@@ -4474,6 +4474,7 @@ shell-refused-the-change = A(z) { $arg0 } elutasította a módosítást: { $arg1
 shell-was-started-without-saved-preferences-so-they-cannot-be-changed-here = A(z) { $arg0 } mentett beállítások nélkül indult, így azok itt nem módosíthatók.
 shell-on-2 = itt: { $arg0 }
 shell-tokens = { $arg0 } token
+shell-tokens-memory = { $tokens } token · { $memory } GB RAM
 shell-open-the-calendar = { $arg0 }, a naptár megnyitása
 shell-min-3 = { $arg0 } perc
 shell-now = most

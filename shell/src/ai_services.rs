@@ -726,6 +726,7 @@ mod tests {
             },
             models: models.iter().map(|m| (*m).to_owned()).collect(),
             default_context: None,
+            default_limits: None,
             speech_models: speech.iter().map(|m| (*m).to_owned()).collect(),
             model_titles: BTreeMap::from([("lfm3".to_owned(), "LFM3 2B".to_owned())]),
             speech_default: None,

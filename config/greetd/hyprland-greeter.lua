@@ -11,8 +11,11 @@ hl.config({
         -- The desktop supervises its compositor itself and ships no Hyprland dialogs.
         disable_watchdog_warning = true, disable_hyprland_guiutils_check = true, disable_xdg_env_checks = true,
         background_color = 0xff000000,
+        disable_autoreload = true,
     },
     ecosystem = { no_update_news = true, no_donation_nag = true },
+    -- Errors go to the compositor log instead of a bar across the greeter.
+    debug = { suppress_errors = true },
     -- Disable Xwayland to avoid aborting an unused X server at sign-in.
     xwayland = { enabled = false },
 })

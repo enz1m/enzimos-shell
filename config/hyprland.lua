@@ -45,10 +45,14 @@ hl.config({
         disable_hyprland_logo = true, disable_splash_rendering = true, force_default_wallpaper = 0,
         -- The desktop supervisor and portal environment own these integration checks.
         disable_watchdog_warning = true, disable_hyprland_guiutils_check = true, disable_xdg_env_checks = true,
+        -- The launcher writes this configuration once and removes it at logout; a reload
+        -- from the file watcher would only find it gone.
+        disable_autoreload = true,
     },
     ecosystem = { no_update_news = true, no_donation_nag = true },
-    -- Use the requested scale and round the logical size in Shell layout.
-    debug = { disable_scale_checks = true },
+    -- Use the requested scale and round the logical size in Shell layout. Errors go to the
+    -- compositor log instead of a bar across the screen.
+    debug = { disable_scale_checks = true, suppress_errors = true },
 })
 hl.curve("desktop-ease", { type = "bezier", points = { { 0.2, 0.8 }, { 0.2, 1.0 } } })
 hl.animation({ leaf = "global", enabled = true, speed = 3, bezier = "desktop-ease" })

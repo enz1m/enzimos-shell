@@ -48,6 +48,15 @@ call("SUPER + mouse:272");assert(#dispatched==count+2)
 point={x=400,y=200};assert(call("SUPER + mouse:273").request_release)
 point={x=400,y=18};call("SUPER + mouse:273");assert(#dispatched==count+4)
 point={x=400,y=37};call("SUPER + mouse:272");assert(#dispatched==count+4)
+-- Parked panels stay mapped but never claim the pointer: Quick Search on its special
+-- workspace and a cached Control Center.
+local search={class="dev.enzui.QuickSearch",mapped=true,at={x=0,y=40},size={x=600,y=600},workspace={name="special:enzui-search"}}
+local cached={class="dev.enzui.ControlCenter",mapped=true,visible=false,at={x=700,y=40},size={x=400,y=600},workspace={id=1,name="1"}}
+windows={panel,app,search,cached}
+point={x=300,y=300};call("SUPER + mouse:272");call("SUPER + mouse:272");assert(#dispatched==count+6)
+point={x=800,y=300};call("SUPER + mouse:272");call("SUPER + mouse:272");assert(#dispatched==count+8)
+cached.visible=true;assert(call("SUPER + mouse:272").pass_event)
+windows={panel,app};count=count+4
 panel.at={x=8,y=791};point={x=400,y=805};call("SUPER + mouse:272");assert(#dispatched==count+4)
 panel.hidden=true;call("SUPER + mouse:272");assert(#dispatched==count+5);call("SUPER + mouse:272")
 panel.hidden=false;panel.mapped=false;call("SUPER + mouse:273");assert(#dispatched==count+7);call("SUPER + mouse:273")

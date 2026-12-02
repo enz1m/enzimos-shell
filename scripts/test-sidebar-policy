@@ -21,6 +21,8 @@ function hl.window_rule(rule)
     if rule.name=="sidebar-rail-input" then
         assert(rule.match.class=="^dev[.]enzui[.]Sidebar$" and rule.match.tag=="enzui-sidebar-chrome-888")
         rail_rule=rule;rail_updates=rail_updates+1
+    elseif rule.name=="sidebar-backing-input" then
+        assert(rule.match.class=="^dev[.]enzui[.]SidebarBacking$" and rule.no_focus==true)
     elseif rule.name=="sidebar-fullscreen-backing" then
         assert(rule.no_focus and rule.opacity=="0 override 0 override")
         backing_rule=rule

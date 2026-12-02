@@ -9,7 +9,7 @@ hl.window_rule({
     opacity = "0 override 0 override", no_focus = true,
 })
 
-if enzui_panel_policy_installed ~= 18 then
+if enzui_panel_policy_installed ~= 20 then
     local function consent_window(window)
         return window and (window.class == "dev.enzui.AssistantPanel" or window.class == "dev.enzui.PortalAccess")
     end
@@ -57,7 +57,11 @@ if enzui_panel_policy_installed ~= 18 then
         for _, window in ipairs(hl.get_windows()) do
             if window.class=="dev.enzui.Dock" then
                 if enzui_dock_pointer_inside and enzui_dock_pointer_inside(window,point) then return true end
-            elseif panel(window) and not (enzui_fullscreen_chrome_hidden and enzui_fullscreen_chrome_hidden(window)) then
+            -- Parked panels stay mapped: Quick Search on its special workspace and a cached
+            -- Control Center that is not visible. Neither may claim the pointer.
+            elseif panel(window) and not (enzui_fullscreen_chrome_hidden and enzui_fullscreen_chrome_hidden(window))
+                and window.visible~=false
+                and not (window.workspace and type(window.workspace.name)=="string" and window.workspace.name:sub(1,8)=="special:") then
                 local api=hl.plugin and hl.plugin.enzui_sidebar_scene
                 local bar_state=window.class=="dev.enzui.Desktop" and api and api.bar_regions_state and api.bar_regions_state(window.pid)
                 local at, size = window.at, window.size
@@ -122,7 +126,7 @@ if enzui_panel_policy_installed ~= 18 then
     end
     bind("SUPER + mouse:272", mouse(hl.dsp.window.drag()), {mouse=true})
     bind("SUPER + mouse:273", mouse(hl.dsp.window.resize()), {mouse=true})
-    enzui_panel_policy_installed = 18
+    enzui_panel_policy_installed = 20
 end
 
 -- A system prompt closes the Shell's transient panels, so none of them covers it.

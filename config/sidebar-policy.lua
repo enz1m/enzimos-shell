@@ -971,6 +971,8 @@ end
 function enzui_sidebar_snapshot()
     sync_rail_input()
     s.heartbeat=0
+    -- The backing only paints behind the pane; pointer bindings such as Super+drag reach the app beneath.
+    hl.window_rule({name="sidebar-backing-input",match={class="^dev[.]enzui[.]SidebarBacking$"},no_focus=true})
     local g=geometry();assert(g,"Sidebar output unavailable")
     local rows={}
     for _,e in ipairs(visible_entries()) do

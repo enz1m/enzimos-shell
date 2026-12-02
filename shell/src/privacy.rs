@@ -178,14 +178,23 @@ fn app_audio(objects: &Objects) -> Vec<AppAudio> {
         let Some(level) = node_level(node) else {
             continue;
         };
-        let identity = [
-            "pipewire.access.portal.app_id",
-            "application.id",
-            "application.process.binary",
-            "application.name",
-        ]
-        .into_iter()
-        .find_map(|property| text(props, property).map(|value| format!("{property}:{value}")));
+        // A shared host binary (a script interpreter, a runtime or an audio
+        // helper) can play for several apps, so its streams also split by name.
+        let identity = ["pipewire.access.portal.app_id", "application.id"]
+            .into_iter()
+            .find_map(|property| text(props, property).map(|value| format!("{property}:{value}")))
+            .or_else(|| {
+                let binary = text(props, "application.process.binary");
+                let name = text(props, "application.name");
+                match (binary, name) {
+                    (Some(binary), Some(name)) => Some(format!(
+                        "application.process.binary:{binary}|application.name:{name}"
+                    )),
+                    (Some(binary), None) => Some(format!("application.process.binary:{binary}")),
+                    (None, Some(name)) => Some(format!("application.name:{name}")),
+                    (None, None) => None,
+                }
+            });
         let mut ids: Vec<String> = [
             "pipewire.access.portal.app_id",
             "application.id",
@@ -470,6 +479,37 @@ mod app_audio_tests {
         assert_eq!(apps.len(), 2);
         assert_eq!(apps[0].nodes, [40]);
         assert_eq!(apps[1].nodes, [41]);
+    }
+
+    #[test]
+    fn apps_sharing_a_host_binary_keep_distinct_volumes() {
+        let objects = [
+            stream(
+                40,
+                serde_json::json!({"media.class": "Stream/Output/Audio", "application.process.binary": "python3", "application.name": "Radio"}),
+                &[1.0],
+                false,
+            ),
+            stream(
+                41,
+                serde_json::json!({"media.class": "Stream/Output/Audio", "application.process.binary": "python3", "application.name": "Podcasts"}),
+                &[0.125],
+                false,
+            ),
+            stream(
+                42,
+                serde_json::json!({"media.class": "Stream/Output/Audio", "application.process.binary": "python3", "application.name": "Radio"}),
+                &[1.0],
+                false,
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let apps = app_audio(&objects);
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0].name, "Podcasts");
+        assert_eq!(apps[0].nodes, [41]);
+        assert_eq!(apps[1].nodes, [40, 42]);
     }
 
     #[test]

@@ -27,14 +27,14 @@ path = "src/bin/enzui-greeter.rs"
 test = false
 
 [dependencies]
-enzui-core = { git = "https://github.com/enz1m/enzui.git", rev = "e2ad151fcf965f91e1a72b2f33dd72ae39c37719" }
-enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "e2ad151fcf965f91e1a72b2f33dd72ae39c37719" }
+enzui-core = { git = "https://github.com/enz1m/enzui.git", rev = "97917bddc5f97b73fbaa3b62bbe70b52210f134e" }
+enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "97917bddc5f97b73fbaa3b62bbe70b52210f134e" }
 enzui-shell = { path = "../shell" }
-enzui-widgets = { git = "https://github.com/enz1m/enzui.git", rev = "e2ad151fcf965f91e1a72b2f33dd72ae39c37719" }
-iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "1aa0ebab3cfd14897df377517ad0ae5097aab5da", features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "tokio", "advanced", "image-without-codecs"], default-features = false }
-iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "1aa0ebab3cfd14897df377517ad0ae5097aab5da" }
-iced_wgpu = { git = "https://github.com/enz1m/enzim-iced.git", rev = "1aa0ebab3cfd14897df377517ad0ae5097aab5da" }
-iced_tiny_skia = { git = "https://github.com/enz1m/enzim-iced.git", rev = "1aa0ebab3cfd14897df377517ad0ae5097aab5da", features = ["image"] }
+enzui-widgets = { git = "https://github.com/enz1m/enzui.git", rev = "97917bddc5f97b73fbaa3b62bbe70b52210f134e" }
+iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "c06e66eb467d487cb1508e5642eb9b6999c917b6", features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "tokio", "advanced", "image-without-codecs"], default-features = false }
+iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "c06e66eb467d487cb1508e5642eb9b6999c917b6" }
+iced_wgpu = { git = "https://github.com/enz1m/enzim-iced.git", rev = "c06e66eb467d487cb1508e5642eb9b6999c917b6" }
+iced_tiny_skia = { git = "https://github.com/enz1m/enzim-iced.git", rev = "c06e66eb467d487cb1508e5642eb9b6999c917b6", features = ["image"] }
 tiny-skia = "0.12"
 resvg = { version = "=0.45.1", default-features = false }
 serde_json = "1"

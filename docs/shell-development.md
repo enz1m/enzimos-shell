@@ -26,10 +26,8 @@ scripts/setup-sources
 | Remote session | `enzim` | `headless-render-node` |
 
 Installed and remote-session builds produce `enz-hyprland` and `enz-hyprctl`.
-The historical `desktop-unrenamed` branch is frozen. Its title-bar changes and
-follow-ups are already on `enzim`. The `enzim` line also adds trusted Wayland
-activation, preserves closing window contents for animation, and locates
-plugin hook memory using the renamed executable.
+The `enzim` branch supplies compositor title bars, trusted Wayland activation,
+and retained closing-window content for animation.
 
 Use a fresh build root when changing compositor pins. For local builds set
 `CMAKE_BUILD_PARALLEL_LEVEL` to the number of concurrent compiler jobs the
@@ -64,7 +62,7 @@ scripts/shell-iterate build settings
 scripts/shell-iterate lint
 ```
 
-Targets are `lib`, `settings` and `shell`. `check` performs type checking without
+Targets are `lib`, `settings`, `shell` and `welcome`. `check` performs type checking without
 code generation/linking. Focused tests require a test-name filter and always use
 `--test-threads=1` because fixtures run subprocesses and private buses. Inspect
 the result count: a mistyped filter passing zero tests is not qualification.

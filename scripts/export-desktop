@@ -433,8 +433,6 @@ def main():
                  at(prefix / "share/xdg-desktop-portal/portals/enzui-remote.portal"), remote):
         track(path, "portal")
 
-    # Install on-demand Settings activation from the generated registry; leave autostart
-    # disabled.
     agent = ROOT / "config/agent"
     for source, target in ((agent / "dev.enzui.Settings.json", prefix / "share/enzui/agent-apps/dev.enzui.Settings.json"),
                            (agent / "enzui-agent-dev.enzui.Settings.service", prefix / "lib/systemd/user/enzui-agent-dev.enzui.Settings.service"),
@@ -459,14 +457,12 @@ def main():
         path.chmod(0o644)
         track(path, "welcome")
 
-    # /usr/bin/pinentry sources this hook before choosing GNOME's pinentry.
     path = at(Path("/etc/pinentry/preexec"))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text((ROOT / "config/pinentry/preexec").read_text().replace("/usr/lib/enzui/bin/", f"{prefix}/lib/enzui/bin/"))
     path.chmod(0o644)
     track(path, "session")
 
-    # Settings' own app icon (from the enzimOS icon set), named by its desktop entry.
     settings_icon = at(prefix / "share/icons/hicolor/scalable/apps/dev.enzui.Settings.svg")
     settings_icon.parent.mkdir(parents=True, exist_ok=True)
     copy(ROOT / "assets/icons/hicolor/scalable/apps/dev.enzui.Settings.svg", settings_icon, 0o644)
@@ -480,7 +476,6 @@ def main():
         path.chmod(0o644)
         track(path, "session")
 
-    # The session's own targets; see config/systemd/.
     boost = ROOT / "power-boost/packaging"
     for source, target in ((boost / "enzui-power-boost.service", prefix / "lib/systemd/system/enzui-power-boost.service"),
                            (boost / "dev.enzui.PowerBoost1.service", prefix / "share/dbus-1/system-services/dev.enzui.PowerBoost1.service"),
@@ -547,7 +542,6 @@ def main():
             record["needed"] = libs
             dependencies.update(lib for lib in libs if lib not in private_libs)
         files.append(record)
-    # Links stay relative and resolve to an exported file.
     for path, component in sorted(links.items(), key=lambda item: str(item[0])):
         target = os.readlink(path)
         resolved = (path.parent / target).resolve()

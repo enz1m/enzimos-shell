@@ -747,7 +747,6 @@ mod tests {
 
     #[tokio::test]
     async fn developer_tools_async_behaviour() {
-        // Private bus transaction uses review owner one sender and exact intent.
         {
             use iced::futures::StreamExt;
             let bus = crate::test_bus::Bus::start();
@@ -793,7 +792,6 @@ mod tests {
             assert_eq!(body.as_object().unwrap().len(), 6);
             assert_eq!(calls[1].2, json!({"schema":1,"job":"b".repeat(32)}));
         }
-        // Dropping precommit stream disconnects transaction without replaying.
         {
             use iced::futures::StreamExt;
             let bus = crate::test_bus::Bus::start();

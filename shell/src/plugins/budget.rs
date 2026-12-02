@@ -245,7 +245,6 @@ mod tests {
     use super::*;
     #[test]
     fn budget_behaviour() {
-        // Membership parsing selects the unified entry without ancestor escapes.
         {
             assert_eq!(
                 unified_path("1:name=systemd:/\n0::/user.slice/owned.service/supervisor\n")
@@ -262,7 +261,6 @@ mod tests {
                 assert!(unified_path(invalid).is_err());
             }
         }
-        // Retired groups hold admission until the directory can be removed.
         {
             let temp = tempfile::tempdir().unwrap();
             let path = temp.path().join("w-owned");
@@ -285,7 +283,6 @@ mod tests {
             assert_eq!(pool.reap(), 0);
             assert!(pool.0.retired.lock().unwrap().is_empty());
         }
-        // Process identity ignores parentheses in the comm field.
         {
             let tail = (0..25).map(|i| i.to_string()).collect::<Vec<_>>().join(" ");
             assert_eq!(

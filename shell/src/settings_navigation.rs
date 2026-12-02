@@ -185,7 +185,6 @@ impl Navigation {
         self.motion = None;
         self.held = None;
     }
-    // What the scroll spy's observation means for the selection.
     pub(super) fn observed(&mut self, route: &'static str, offset: f32) -> Option<&'static str> {
         match self.held {
             Some((held, None)) => {
@@ -274,7 +273,6 @@ impl ScrollMotion {
         )
     }
 }
-// Route, section and setting ids, and their observed top edges.
 type Anchor = (&'static str, Id, Id, Option<f32>, Option<f32>);
 struct ViewportSections {
     anchors: Vec<Anchor>,

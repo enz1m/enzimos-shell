@@ -13,8 +13,6 @@ const CELL_EXTRA: f32 = 12.0;
 pub const PREVIEW_WIDTH: f32 = 6.0 * (MIN_CELL + CELL_EXTRA) + 5.0 * GAP;
 
 pub fn row_height(font: f32) -> f32 {
-    // A control is a touch taller than a button and two lines of its text:
-    // at 52 the tiles dwarfed every other control on the desktop.
     (font * 2.0 + 18.0).max(44.0)
 }
 
@@ -254,8 +252,7 @@ impl Layout {
             layout.set_column_count(count.as_u64().unwrap_or(0).try_into().unwrap_or(0))?;
         }
         if let Some(order) = object.get("order") {
-            // Controls added since the order was saved follow it, in their
-            // default order.
+            // Controls missing from a saved order follow it in their default order.
             let order = order
                 .as_array()
                 .filter(|entries| !entries.is_empty() && entries.len() <= QuickAction::ALL.len())

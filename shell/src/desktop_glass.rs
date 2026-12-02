@@ -69,12 +69,9 @@ pub struct WindowGlass {
 }
 
 thread_local! {
-    // While a glass window draws: its material and the panes placed so far.
     static PLACED: RefCell<Option<Placed>> = const { RefCell::new(None) };
 }
 
-// The window's glass while it draws: the theme its panes' content takes,
-// their glass colour, and the panes placed so far.
 struct Placed {
     theme: iced::Theme,
     tint: Color,
@@ -685,7 +682,6 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
                 (Some(style), Some(placed)) if !placed.panes.is_empty() => {
                     let tokens = crate::reveal::glass_tokens(style, self.glass.reduced_motion);
                     if !input.glass_regions(&placed.panes, &tokens, self.glass.shadow) {
-                        // Too late for this frame's panes; the next one is solid.
                         input.clear_glass();
                     }
                 }
@@ -736,8 +732,6 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for GlassPane<'_, Mes
                     cursor,
                     viewport,
                 );
-                // On glass an outlined pane keeps the hairline rim the island
-                // pills and popovers have, so its edge holds over anything.
                 if self.outline.a > 0.0 {
                     let tint = self.fallback;
                     let lit = 0.2126 * tint.r + 0.7152 * tint.g + 0.0722 * tint.b > 0.5;

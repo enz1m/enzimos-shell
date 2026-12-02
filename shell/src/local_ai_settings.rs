@@ -25,7 +25,6 @@ pub(super) struct State {
     native_drop: Option<enzui_widgets::file_drop::FileDrop>,
     gateway: Option<Result<Gateway, Failure>>,
     reading: bool,
-    // The service a change is being sent to.
     busy: Option<Service>,
     notice: Option<(Service, String)>,
     chatgpt: Option<ChatGpt>,
@@ -33,7 +32,6 @@ pub(super) struct State {
     downloads: Vec<model_downloads::Reading>,
     hardware: enzui_shell::ai_services::Hardware,
     extensions: super::local_ai_extensions::State,
-    // The model and runtime being measured.
     benchmark: Option<(String, Arc<Notify>, iced::task::Handle)>,
     control_download: Option<(String, Option<u8>)>,
     benchmark_serial: u64,
@@ -666,7 +664,6 @@ impl SettingsApp {
                     Err(error) => state.notice = Some((Service::Gateway, error)),
                 }
                 state.reading = true;
-                // The restarted gateway answers again shortly.
                 return Task::perform(
                     async { tokio::time::sleep(std::time::Duration::from_millis(600)).await },
                     |()| ParentMessage::Noop,
@@ -968,7 +965,6 @@ impl SettingsApp {
                 if let Err(failure) = &result {
                     state.notice = Some((service, failure.message(service)));
                 }
-                // Whatever happened, what is shown next is what the service says now.
                 state.reading = true;
                 return read();
             }

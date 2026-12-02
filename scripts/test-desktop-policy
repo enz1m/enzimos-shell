@@ -88,7 +88,6 @@ loan.tags = {}; loan.floating = false; placeholder.mapped = false
 windows = {loan}
 enzui_set_tiling(false)
 assert(loan.floating and loan.at.x == 50 and loan.at.y == 80 and loan.size.x == 900 and loan.size.y == 650)
--- Per desktop: the Control Center's choice for one desktop survives a new default.
 local first, second = window('20'), window('21')
 first.workspace = { id = 1 }; second.workspace = { id = 2 }
 windows = { first, second }
@@ -103,7 +102,6 @@ assert(not rules['desktop-floating-1'].enabled and not rules['desktop-floating-s
 assert(enzui_set_desktop_modes(false, { [2] = true }) == "ok")
 assert(first.floating and first.at.x == 11 and first.size.y == 444 and not second.floating)
 assert(enzui_desktop_tiling_at(2) and not enzui_desktop_tiling_at(1) and not enzui_desktop_tiling_at(7))
--- A window moved between desktops takes the mode of the one it lands on.
 enzui_desktop_window_moved(second, { id = 2 })
 assert(enzui_set_desktop_modes(false, { [2] = false }) == "ok")
 assert(second.floating)
@@ -122,7 +120,6 @@ assert(first.floating)
 assert(not pcall(enzui_set_desktop_modes, false, { [0] = true }))
 assert(not pcall(enzui_set_desktop_modes, false, { [2] = "yes" }))
 assert(not pcall(enzui_set_desktop_modes, "false", {}))
--- The window spread hides a floating desktop's windows and brings them back.
 local front, back, elsewhere = window('0x30'), window('0x31'), window('0x32')
 front.workspace = { id = 1 }; back.workspace = { id = 1 }; elsewhere.workspace = { id = 2 }
 front.stable_id = '18000000'; back.stable_id = '18000001'; elsewhere.stable_id = '18000003'
@@ -168,7 +165,6 @@ assert(not enzui_spread_move(front.stable_id, 2, 1).ok and front.workspace.id ==
 assert(enzui_spread_move(front.stable_id, 1, 2).ok)
 assert(front.workspace.id == 2 and front.opacity == "1" and front.no_anim == "unset")
 assert(not enzui_spread_move(front.stable_id, 2, 1).ok and not enzui_desktop.spread[front.address])
--- A new window on a floating desktop opening over another steps aside.
 local screen = { x = 0, y = 0, width = 1440, height = 900, scale = 1, reserved = { top = 36, left = 0, right = 0, bottom = 0 } }
 local older, newer, third = window('0x40'), window('0x41'), window('0x42')
 for _, w in ipairs({ older, newer, third }) do

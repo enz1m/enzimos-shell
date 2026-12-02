@@ -2,8 +2,7 @@
 #include <GLES3/gl32.h>
 
 namespace EnzMaterial {
-// Restores the scissor box and test on scope exit. The renderer skips glScissor when the box it
-// wants equals the box it last set, so a box left changed clips its following draws.
+// Restore raw GL state because the renderer skips updates that match its cached scissor box.
 template <typename Gl>
 class ScissorState {
   public:

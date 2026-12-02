@@ -1,5 +1,4 @@
-//! `enzui-agent-mock`: the stand-in agent service the assistant panel talks
-//! to until the real agent harness is connected. See `enzui_shell::agent_mock`.
+//! Scripted agent-harness executable for Assistant previews.
 
 use enzui_shell::i18n;
 fn main() {

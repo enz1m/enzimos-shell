@@ -15,7 +15,6 @@ for name, path in [('hyprland', 'vendor/Hyprland'), ('aquamarine', 'vendor/aquam
     actual = subprocess.check_output(['git', '-C', str(root/path), 'rev-parse', 'HEAD'], text=True).strip()
     if actual != pins[name]['revision']:
         raise SystemExit(f'{name} differs from sources.lock.json; refusing an implicit source update')
-# The remote portal builds these recorded dependencies from source.
 portal = root / 'vendor/xdg-desktop-portal-hyprland'
 nested = subprocess.check_output(['git', '-C', str(portal), 'submodule', 'status'], text=True)
 if any(line.startswith(('+', 'U')) for line in nested.splitlines()):

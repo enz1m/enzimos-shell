@@ -1,8 +1,4 @@
-//! Shared D-Bus connections for the shell's periodic reads.
-//!
-//! A connection is a socket, an authentication exchange and a name on the
-//! bus; reads that run every few seconds reuse one instead of opening and
-//! closing their own each time.
+//! Reuses D-Bus connections so periodic reads share authentication and bus registration.
 
 use std::time::Duration;
 use tokio::sync::OnceCell;

@@ -271,7 +271,6 @@ impl SettingsApp {
             if current {
                 badges = badges.push(self.status_badge(tr("shell-in-use"), BadgeTone::Success));
             }
-            // Confirmed is the normal case; only a version still on trial says so.
             if !generation.confirmed {
                 badges = badges
                     .push(self.status_badge(tr("shell-not-confirmed-yet"), BadgeTone::Warning));
@@ -470,7 +469,6 @@ impl SettingsApp {
     }
 }
 
-// The enzimOS update row leads with the system's mark in the row's icon slot.
 fn marked_row<'a>(row: Element<'a, Parent>) -> Element<'a, Parent> {
     let tokens = crate::settings_app::settings_row_tokens();
     iced::widget::row![

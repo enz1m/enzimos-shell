@@ -21,7 +21,7 @@ const CONTENTION_PAUSE: Duration = Duration::from_secs(60);
 const CALL_BOUND: Duration = Duration::from_secs(2);
 // Daemons that rewrite the preference every few seconds; one-shot tools such as TLP are not listed.
 const LOOP_MANAGERS: [&str; 2] = ["auto-cpufreq.service", "auto-epp.service"];
-// power-profiles-daemon's current and older names; tuned-ppd serves the same interface.
+// tuned-ppd and both power-profiles-daemon bus names expose the same interface.
 const PROFILE_SERVICES: [(&str, &str, &str); 2] = [
     (
         "org.freedesktop.UPower.PowerProfiles",
@@ -358,7 +358,6 @@ async fn running(connection: &zbus::Connection, name: &str) -> bool {
 async fn profile(connection: &zbus::Connection) -> Option<String> {
     for (name, path, interface) in PROFILE_SERVICES {
         if running(connection, name).await {
-            // One retry: an unread profile is treated as unchanged.
             for _ in 0..2 {
                 if let Some(profile) =
                     property(connection, name, path, interface, "ActiveProfile").await

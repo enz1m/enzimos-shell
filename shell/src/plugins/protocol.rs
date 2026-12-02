@@ -728,7 +728,6 @@ mod tests {
 
     #[test]
     fn protocol_behaviour() {
-        // Application surface requires both grants and rejects guest commands.
         {
             let package = super::super::applications::package().unwrap();
             let manifest = package.manifest();
@@ -756,7 +755,6 @@ mod tests {
             command["request"]["command"] = json!("sh");
             assert!(decode(&command, manifest, &manifest.permissions).is_err());
         }
-        // Images cannot be paths and nested ui has a finite budget.
         {
             let manifest = manifest();
             let grants = BTreeSet::from([Permission::Bar, Permission::Panels]);
@@ -771,7 +769,6 @@ mod tests {
             v["elements"][0]["panel"]["nodes"] = json!([node]);
             assert!(decode(&v, &manifest, &grants).is_err());
         }
-        // Operations are explicit and do not accept host commands.
         {
             let manifest = manifest();
             let restore = json!({"type":"request","id":1,"request":{"operation":"clipboard.restore","blob":"0".repeat(32),"gesture":"1".repeat(32)}});

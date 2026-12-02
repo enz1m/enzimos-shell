@@ -6,8 +6,6 @@ use enzui_widgets::text::enz_text;
 use iced::widget::{column, container, row};
 use iced::{Element, Length, Task, window};
 
-// The keys and 12px around them: at 640 by 250 the rows touched the
-// panel's top and bottom edges.
 const WIDTH: f32 = 644.0;
 const HEIGHT: f32 = 268.0;
 const LETTERS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"];

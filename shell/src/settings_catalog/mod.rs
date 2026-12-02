@@ -296,8 +296,7 @@ pub fn find(route: &str) -> Option<Entry> {
     all_entries().find(|entry| entry.route == route)
 }
 
-/// AI settings left the Agents page for their own page; links saved with
-/// the earlier routes still arrive at the same setting.
+/// Preserves links saved under the former Agents routes.
 fn moved_route(route: &str) -> Option<&'static str> {
     Some(match route {
         "agents/ai-providers" | "agents/local-ai" => "ai/services",

@@ -176,12 +176,8 @@ impl Shell {
                 if self.bar_busy
                     || epoch != self.bar_applied_epoch
                     || !geometry.valid()
-                    // A serial orders the measurements of one epoch only. The
-                    // islands' observer starts counting again when the bar is
-                    // rebuilt (Islands, Frame, Islands), and comparing across
-                    // that kept the old layout's input and glass regions: a
-                    // connected bar then took clicks only where the separate
-                    // pills had been.
+                    // Compare measurement serials only within an epoch because rebuilding the bar
+                    // restarts the observer.
                     || (self.bar_geometry_epoch == epoch
                         && self
                             .bar_geometry
@@ -246,7 +242,6 @@ impl Shell {
                     Ok(geometry) => {
                         self.setup_errors.bar = None;
                         self.bar = edge;
-                        // A new style fades in with its bar, and so does the first one.
                         let restyled = !self.chrome_styled
                             || self.metrics.islands.is_some() != metrics.islands.is_some();
                         self.chrome_styled = true;
@@ -293,7 +288,6 @@ impl Shell {
                     }
                     Err(error) => {
                         self.setup_errors.bar = Some(tr!("shell-desktop-bar", "arg0" => error));
-                        // A bar that cannot be placed still shows.
                         self.chrome_styled = true;
                         self.update_frame();
                         self.release_rescale_hold()
@@ -315,7 +309,6 @@ impl Shell {
                             Some(Instant::now() + Duration::from_secs(3));
                     }
                 }
-                // A retry that ends as the last one did changes nothing shown.
                 self.quiet = self.setup_errors.shortcut == before;
                 Task::none()
             }

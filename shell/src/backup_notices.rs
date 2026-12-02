@@ -1,14 +1,7 @@
-//! Backup notifications that never nag.
+//! Reports actionable backup failures, missing drives, overdue backups, and insufficient space.
 //!
-//! The shell checks the backup status a couple of minutes after login and then
-//! every half hour. It speaks only when something needs the person:
-//! - the backup drive is missing while a backup is owed: once per episode;
-//! - a backup failed: once per failure episode;
-//! - no successful backup for a week: a reminder, at most once a week;
-//! - the space limit is smaller than one backup: once until it changes.
-//!
-//! Nothing is said for a successful backup. What was already said is kept in
-//! `~/.local/state/enzui/backup-notices.json`, so restarts never repeat it.
+//! Notification history persists across restarts. An overdue backup can trigger one reminder per
+//! week.
 use crate::i18n::tr;
 use crate::tr;
 use serde_json::{Value, json};
@@ -68,7 +61,6 @@ pub fn decide(status: &Value, said: &mut Said, now: i64) -> Option<Notice> {
     let state = run["state"].as_str().unwrap_or_default();
     let since = run["since"].as_i64();
     let last_success = run["last_success"].as_i64();
-    // The space limit is smaller than one backup.
     let over = status["budget"]["over"] == true;
     if !over {
         said.budget = false;
@@ -98,7 +90,6 @@ pub fn decide(status: &Value, said: &mut Said, now: i64) -> Option<Notice> {
         }
         _ => {}
     }
-    // A gentle weekly reminder when nothing succeeded for a week.
     let stale = last_success.is_none_or(|t| now - t >= WEEK);
     let quiet = said.reminded.is_none_or(|t| now - t >= WEEK);
     if stale && quiet && state != "ok" && !state.is_empty() {
@@ -189,9 +180,7 @@ async fn notify(notice: &Notice) -> Result<(), String> {
     Ok(())
 }
 
-/// Shows a problem the shell met while acting for the user (a capture that
-/// failed, an emoji that could not be typed, ...) as a notification from the
-/// desktop itself. Errors that only `self.notice` held were never shown.
+/// Shows a desktop notification when a user-requested Shell action fails.
 pub async fn post_shell_notice(text: String) -> Result<(), String> {
     let connection = zbus::Connection::session()
         .await

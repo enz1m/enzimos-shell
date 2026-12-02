@@ -162,7 +162,6 @@ impl SettingsApp {
                     .and_then(|d| d.iter().find(|disk| disk.path == form.disk()));
                 let removable = disk.is_some_and(|disk| disk.removable);
                 state.target = disk.map(|disk| (disk.name.clone(), disk.size));
-                // Drives that travel get the file system every computer reads.
                 state.fs = if removable {
                     "exfat".into()
                 } else {
@@ -351,7 +350,6 @@ impl SettingsApp {
         let total = disk.size.max(1);
         let mut bar = row![].spacing(3).height(Length::Fixed(28.0));
         for (index, (_, size, used, name)) in pieces.into_iter().enumerate() {
-            // Every piece stays visible, however small.
             let portion =
                 u16::try_from((size.saturating_mul(1000) / total).clamp(12, 1000)).unwrap_or(12);
             let fill = if !used {
@@ -665,14 +663,12 @@ impl SettingsApp {
                     .into()
                 };
                 let row = crate::settings_app::settings_row(name)
-                    // Room for both buttons beside the title.
                     .accessory_width(if locked || part.system {
                         enzui_theme::text_scale::ui_px(90.0)
                     } else {
                         enzui_theme::text_scale::ui_px(200.0)
                     })
                     .subtitle(subtitle)
-                    // The disk's own row says it is locked; partitions keep the drive glyph.
                     .icon("hard-drive")
                     .control(control)
                     .into_element();

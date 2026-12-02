@@ -42,8 +42,6 @@ impl Scene<'_> {
     fn line(&mut self, x: f32, y: f32, width: f32, height: f32, color: iced::Color) {
         self.rect([x, y, width.max(0.0), height], height / 2.0, color, None);
     }
-    // An app window: title bar with controls, a sidebar with a selected
-    // page, a heading and a few lines of content.
     fn window(&mut self, bounds: Rect, settings: &Settings, active: bool) {
         let p = self.palette;
         let [x, y, width, height] = bounds;
@@ -416,7 +414,6 @@ pub(super) fn desktop(
         );
         let [x, y, w, h] = rail;
         let icon = f32::from(settings.metrics.icon).min(w - 8.0).min(h / 7.0);
-        // Miniapp icons in calm, distinct colours; the open one is marked.
         let colours = [
             palette.accent,
             iced::Color::from_rgb8(0x2f, 0xa8, 0x5a),

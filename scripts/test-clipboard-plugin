@@ -105,7 +105,7 @@ class ClipboardTest(unittest.TestCase):
         self.assertEqual(len(panel['nodes']), 128)
         self.assertEqual(panel['nodes'][0]['key'], f'{139:032x}')
         self.assertEqual(panel['nodes'][-1]['key'], f'{12:032x}')
-        self.assertLessEqual(panel['height'], 448)  # eight 40 px tiles and the chrome
+        self.assertLessEqual(panel['height'], 448)
         self.assertFalse(any(n['key'] == 'pages' for n in panel['nodes']))
         for _ in range(12):
             self.actions(f'{139:032x}')

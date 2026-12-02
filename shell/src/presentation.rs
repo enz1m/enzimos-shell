@@ -119,9 +119,6 @@ fn panel_theme(
     enzui_theme::EnzTheme::from_iced(theme).map_or_else(
         || theme.clone(),
         |mut tokens| {
-            // Opening a panel takes about a fifth of a second in the standard
-            // style and about a third in the others: long enough to follow,
-            // never long enough to wait for.
             let factor = match expressive {
                 Some(enzui_theme::ExpressiveMotion::SlowSpatial) => 350.0 / 650.0,
                 Some(enzui_theme::ExpressiveMotion::DefaultSpatial) => 320.0 / 500.0,
@@ -155,7 +152,6 @@ struct Slide<'a, Message> {
     reveal: Option<crate::reveal::Reveal>,
     fit: Option<FitHeight>,
     input: Option<crate::surface_input::SurfaceInput>,
-    // The compositor's liquid glass for an island panel's body.
     glass: Option<enzui_theme::MaterialStyle>,
     expressive: Option<enzui_theme::ExpressiveMotion>,
 }
@@ -182,16 +178,13 @@ impl Operation for MeasureHeight {
 }
 impl<Message> Slide<'_, Message> {
     fn opacity(&self, state: &SlideState) -> f32 {
-        // A panel joined to the bar or frame is that surface growing out of
-        // it: fading in, it showed darker than the frame beside it until it
-        // settled. Only a floating panel fades.
+        // Keep joined panels opaque throughout motion so their fill matches the frame.
         let joined = self.reveal.is_some_and(|reveal| !reveal.is_island());
         if joined {
             1.0
         } else if self.expressive.is_some() {
             state.opacity.sampled_progress()
         } else if self.reveal.is_some() {
-            // The standard style fades in ahead of its settling.
             (state.motion.sampled_progress() * 1.6).min(1.0)
         } else {
             1.0
@@ -370,7 +363,6 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Slide<'_, 
                 if measurement.matches == 1
                     && let Some(height) = measurement.height
                 {
-                    // A fitted panel keeps its shadow room around it.
                     let margins = self
                         .reveal
                         .map_or(iced::Padding::ZERO, crate::reveal::Reveal::margins);
@@ -559,8 +551,6 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Slide<'_, 
             if current.as_ref().is_some_and(|frame| !frame.extended) {
                 return;
             }
-            // On glass the content takes the glass palette, as inside an app's
-            // own glass: its fills turn translucent and it reads as one piece.
             let on_glass = self
                 .glass
                 .filter(|_| glass)
@@ -585,7 +575,6 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Slide<'_, 
             };
             let cursor = cursor * transform.inverse();
             let paint = |renderer: &mut iced::Renderer| {
-                // A glass body is the compositor's; only the content draws here.
                 if let (Some(reveal), Some(frame), false) = (self.reveal, frame.as_ref(), glass) {
                     reveal.draw(frame, bounds.position(), renderer, outer);
                 }
@@ -621,8 +610,6 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Slide<'_, 
                         renderer.with_layer(clip, draw);
                     }
                 }
-                // A floating glass popover keeps the hairline rim its bar pill
-                // has, so its edge holds on a wallpaper as dark as the glass.
                 if let (Some(reveal), Some(frame), true) = (self.reveal, frame.as_ref(), glass)
                     && reveal.is_island()
                     && let [(body, radius)] = frame.fills.as_slice()

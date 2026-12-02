@@ -1,10 +1,6 @@
-//! An application's own style: its theme file, `<app-id>.toml` beside the
-//! shared `theme.toml`, which layers over the shared theme in that
-//! application only (see the framework's theme-file guide).
+//! Reads and writes per-app mode, accent, and corner overrides alongside the shared theme.
 //!
-//! Settings writes three things here, each of which can also be left to the
-//! shared theme: the mode, the accent and the corner style. Keys a user wrote
-//! by hand stay as they are.
+//! Settings preserves unrecognized keys.
 
 use crate::theme_presets::{Corners, corner_tokens};
 use enzui_core::app_data::AppId;
@@ -81,12 +77,10 @@ impl File {
         }
     }
 
-    /// Why Settings will not write this file, when it will not.
     pub fn unusable(&self) -> Option<&str> {
         self.unusable.as_deref()
     }
 
-    /// What the file decides now.
     pub fn style(&self) -> Style {
         let number = |path| match self.document.get(path, EnzThemeMode::Dark) {
             Some(TokenValue::Number(value)) => Some(*value),
@@ -170,8 +164,6 @@ impl File {
         save_theme_atomic(path, &self.text()).map_err(|error| error.to_string())
     }
 
-    /// The file's text. A file Settings starts says what it is: the
-    /// framework's canonical header describes the shared theme.
     fn text(&self) -> String {
         let text = self.document.to_toml();
         if !text.starts_with("# enzUI shared theme.") {

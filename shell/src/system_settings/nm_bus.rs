@@ -1,7 +1,4 @@
-//! The Network page's overview from NetworkManager over the system bus: the
-//! networking switch, the Wi-Fi radio, the devices and the saved connections
-//! that `nmcli` would list, without starting it (each `nmcli` loads every
-//! NetworkManager object).
+//! Reads network status and saved profiles over D-Bus without loading every object through nmcli.
 
 use super::parse::natural_key;
 use super::types::{ConnectionKind, Interface, InterfaceKind, LinkState, SavedConnection};

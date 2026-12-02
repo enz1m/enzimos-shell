@@ -1,7 +1,4 @@
 #!/usr/bin/env lua
--- A short lone Super tap asks for the overview; any key, button or wheel input
--- while Super is held, or a long hold, cancels it, and the desktop's state
--- chooses which overview. Over a fullscreen app a tap does nothing.
 local bindings, listeners, events, timers = {}, {}, {}, {}
 local tiling, fullscreen = false, false
 hl = {

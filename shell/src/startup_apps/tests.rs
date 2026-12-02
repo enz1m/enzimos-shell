@@ -46,7 +46,6 @@ fn starting(units: &[String], desktop: &str) -> usize {
 
 #[test]
 fn startup_apps_behaviour() {
-    // Real systemd generator obeys saved overrides and next login additions.
     {
         let generator =
             Path::new("/usr/lib/systemd/user-generators/systemd-xdg-autostart-generator");
@@ -121,8 +120,6 @@ fn startup_apps_behaviour() {
         let app = store.read().apps.remove(0);
         store.set(id, &app.review, false, false).unwrap();
         assert_eq!(starting(&generate().1, "enzUI:Hyprland"), 0);
-        // Turned off in enzUI only: another desktop the user logs in to still starts it.
-        // Sabotage: write Hidden=true instead of NotShowIn in Store::set.
         assert_eq!(starting(&generate_for("KDE").1, "KDE"), 1);
         assert!(
             !store.read().apps[0].enabled,
@@ -215,7 +212,6 @@ fn startup_apps_behaviour() {
         assert!(!matches("enzUI:Hyprland", "", "enzUI"));
         assert!(!marker.exists());
     }
-    // Invalid ids duplicate keys and symlink sources fail closed.
     {
         let dir = tempfile::tempdir().unwrap();
         let store = store(dir.path());

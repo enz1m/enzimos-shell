@@ -31,7 +31,6 @@ fn terminal(events: &[InvocationEvent]) -> Option<Result<Value, (String, String)
 
 #[test]
 fn settings_app_center_behaviour() {
-    // A change is answered with its saved value and shown at once.
     {
         let (mut app, store, _dir) = app();
         let events = call(
@@ -57,8 +56,7 @@ fn settings_app_center_behaviour() {
             json!({"key": "shell.bar_position", "value": "bottom"})
         );
         assert_eq!(store.load().unwrap().bar, BarEdge::Bottom);
-        // A windowless worker answers a read with what is on disk now: the shell
-        // moved the bar back meanwhile. Sabotage: drop the reload in `serve`.
+        // The file changes while the worker has no active file watch.
         store.update(Change::Bar(BarEdge::Top)).unwrap();
         let events = call(
             &mut app,
@@ -72,7 +70,6 @@ fn settings_app_center_behaviour() {
             "answered from a stale snapshot: {read}"
         );
     }
-    // Invalid unknown and misrouted changes write nothing.
     {
         let (mut app, _store, _dir) = app();
         for (function, arguments, expected) in [
@@ -114,7 +111,6 @@ fn settings_app_center_behaviour() {
             assert!(!app.busy, "{arguments} was written");
         }
     }
-    // An ended call withdraws its prompt and a late approval changes nothing.
     {
         let (mut app, _store, _dir) = app();
         let id = ask_for_utc(&mut app);

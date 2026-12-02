@@ -483,11 +483,7 @@ static int begin(lua_State *L, bool restore, bool repin = false) {
         }
         if (closingArmed && goal == 0 && progress == 0)
             closed = true;
-        // An open app re-arms this on every frame it is drawn; only the
-        // frame that ends the opening unblocks it and re-probes the pointer.
-        // Probing on every frame sent a pointer motion per frame, whose
-        // damage drew the next frame: the output repainted at its full rate
-        // for as long as a pinned app was open.
+        // Re-probe the pointer only when opening ends to avoid a motion-driven redraw loop.
         if (openingArmed && gate.ready() && !failed) {
             openingArmed = false;
             if (blocked) {

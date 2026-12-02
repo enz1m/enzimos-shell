@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LidAction {
-    /// D-105: lock, then suspend.
     #[default]
     LockSuspend,
     Lock,
@@ -171,8 +170,7 @@ pub struct SessionPreferences {
     pub lock_clock: LockClock,
     /// Minutes without input before the screen turns off; 0 never.
     pub blank_minutes: u16,
-    /// Minutes after blanking before the session locks; `None` never locks
-    /// automatically. D-104 keeps automatic locking on by default.
+    /// Minutes after blanking before automatic lock. `None` disables it.
     pub lock_delay_minutes: Option<u16>,
     /// Minutes idle before suspending; 0 never.
     pub suspend_battery_minutes: u16,

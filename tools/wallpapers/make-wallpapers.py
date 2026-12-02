@@ -31,9 +31,7 @@ JETBRAINS = FONTS / "JetBrainsMono-Regular.ttf"
 FULL = (3840, 2160)
 F32 = np.float32
 
-# --------------------------------------------------------------------------
-# Colour: sRGB <-> linear <-> OKLab, all vectorised on (..., 3) float32.
-# --------------------------------------------------------------------------
+# Vectorized sRGB and OKLab conversions operate on (..., 3) float32 arrays.
 
 
 def s2l(c):
@@ -94,10 +92,10 @@ def lab_lch(lab):
     return L, math.hypot(a, b), math.degrees(math.atan2(b, a)) % 360
 
 
-# Brand / theme colours ------------------------------------------------------
-ACCENT = "#0a84ff"  # theme_palette.rs DEFAULT_SEED (desktop accent blue)
+# Match the desktop accent seed.
+ACCENT = "#0a84ff"
 _, _ACC_C, HUE = lab_lch(hexlab(ACCENT))
-INK, PAPER, SHEET = "#151415", "#ede8df", "#111a24"  # website globals.css
+INK, PAPER, SHEET = "#151415", "#ede8df", "#111a24"
 DRAFT, MARK = "#8fbde8", "#f2b05e"
 
 
@@ -117,10 +115,7 @@ def tinted(mode: str):
     return planes, lch(acc_l, _ACC_C, HUE), soft
 
 
-# --------------------------------------------------------------------------
-# Canvas: height-normalised coordinates so a 3:2 render keeps the composition.
-# u in [-aspect/2, aspect/2] (0 = centre), v in [0, 1] top to bottom.
-# --------------------------------------------------------------------------
+# Normalize to canvas height so different aspect ratios preserve the composition.
 
 
 @dataclass
@@ -186,9 +181,6 @@ def line_alpha(dist, width_px, c: Canvas):
     return np.clip(width_px / 2 + 0.5 - d, 0, 1).astype(F32)
 
 
-# --------------------------------------------------------------------------
-# Finishing: film grain + TPDF dither, brand mark, text.
-# --------------------------------------------------------------------------
 
 
 def grain_field(W, H, seed, amount):
@@ -291,9 +283,6 @@ def text_mask(c: Canvas, txt, fnt, anchor_xy, anchor="mm", ss=1):
     return np.asarray(m, F32) / 255
 
 
-# --------------------------------------------------------------------------
-# Designs. Each returns (lab image, info) for a given canvas and variant.
-# --------------------------------------------------------------------------
 
 DESIGNS = []
 
@@ -305,7 +294,7 @@ def design(num, slug, name, variants):
     return wrap
 
 
-# 1 -- Deep Field: a deep-blue radial glow rising from below the frame.
+# Deep Field
 @design(1, "deep-field", "Deep Field", ["dark", "light"])
 def d_deep_field(c: Canvas, var):
     if var == "dark":
@@ -320,7 +309,6 @@ def d_deep_field(c: Canvas, var):
     paint(img, glow, 0.95 * gauss(c, 0.38, 1.30, 1.05, 0.78))
     paint(img, core, 0.70 * gauss(c, 0.46, 1.14, 0.50, 0.30))
     paint(img, lift, 0.55 * gauss(c, -0.85, -0.15, 0.70, 0.45))
-    # Gentle vignette into the corners.
     vig = smooth(0.55, 1.25, np.sqrt((c.u / 0.95) ** 2 + ((c.v - 0.55) / 0.62) ** 2))
     paint(img, top if var == "dark" else lch(0.97, 0.01, HUE), 0.35 * vig * (1 - smooth(0.35, 0.75, c.v)))
     tone = lch(0.80, 0.05, HUE) if var == "dark" else lch(0.40, 0.08, HUE)
@@ -328,7 +316,7 @@ def d_deep_field(c: Canvas, var):
     return img
 
 
-# 2 -- Veil: soft aurora-like curtains of blue, cyan and a breath of violet.
+# Veil
 @design(2, "veil", "Veil", ["dark"])
 def d_veil(c: Canvas, var):
     base_top, base_bot = lch(0.14, 0.025, HUE + 20), lch(0.18, 0.040, HUE - 10)
@@ -355,7 +343,7 @@ def d_veil(c: Canvas, var):
     return img
 
 
-# 4 -- Swatches: soft, overlapping rounded cards in Tinted tones of the presets.
+# Swatches
 @design(4, "swatches", "Swatches", ["dark", "light"])
 def d_swatches(c: Canvas, var):
     dark = var == "dark"
@@ -386,11 +374,9 @@ def d_swatches(c: Canvas, var):
         Ls, Cs = [0.36, 0.40, 0.44, 0.50, 0.42], 0.055
     else:
         Ls, Cs = [0.90, 0.88, 0.86, 0.91, 0.89], 0.040
-    # Bottom-left fan of cards, mostly off-frame.
     fan = [(-0.95, 1.02, 0.80, 0.60, -0.40), (-0.80, 1.07, 0.80, 0.60, -0.22), (-0.62, 1.12, 0.80, 0.60, -0.05)]
     for (cx, cy, w, h, rot), (hue, _), L in zip(fan, hues[:3], Ls[:3]):
         card(cx, cy, w, h, rot, 0.06, hue, L, Cs, 0.97)
-    # Top-right pair.
     card(0.98, -0.04, 0.80, 0.55, 0.30, 0.06, hues[3][0], Ls[3] - (0.06 if dark else 0.0), Cs * 0.9, 0.97)
     card(0.84, -0.11, 0.80, 0.55, 0.12, 0.06, hues[4][0], Ls[4], Cs * 0.9, 0.97)
     tone = lch(0.76, 0.04, HUE) if dark else lch(0.45, 0.05, HUE)
@@ -398,7 +384,7 @@ def d_swatches(c: Canvas, var):
     return img
 
 
-# 6 -- Drafting: the website's drafting-ink sheet; construction lines and arcs.
+# Drafting
 @design(6, "drafting", "Drafting", ["dark", "light"])
 def d_drafting(c: Canvas, var):
     dark = var == "dark"
@@ -414,7 +400,7 @@ def d_drafting(c: Canvas, var):
         img = c.fill(base)
         paint(img, lch(0.965, 0.01, 85), 0.6 * gauss(c, 0.1, 0.35, 1.1, 0.7))
         k = 1.15
-    lw = max(1.0, c.H / 2160 * 2.0)  # 2 px at 4K
+    lw = max(1.0, c.H / 2160 * 2.0)
     # Grid: minor every 1/24 H, major every 1/6 H, centred on the frame.
     for step, alpha in ((1 / 24, 0.035), (1 / 6, 0.06)):
         gx = np.abs(((c.u + 1e-6) / step + 0.5) % 1 - 0.5) * step
@@ -426,7 +412,6 @@ def d_drafting(c: Canvas, var):
     r = np.hypot(c.u - ox, c.v - oy)
     for rad, alpha in ((0.62, 0.38), (0.80, 0.22), (1.02, 0.14)):
         paint(img, ink, k * alpha * line_alpha(r - rad, lw, c))
-    # A second family from the top right, fainter.
     ox2, oy2 = c.right(-0.25), -0.30
     r2 = np.hypot(c.u - ox2, c.v - oy2)
     for rad, alpha in ((0.55, 0.22), (0.70, 0.12)):
@@ -446,7 +431,6 @@ def d_drafting(c: Canvas, var):
         along = np.abs((c.u - px) * dx / L + (c.v - py) * dy / L)
         tick = line_alpha(along, lw, c) * (np.abs(s) < 0.010)
         paint(img, ink, k * 0.5 * tick)
-    # Annotation in JetBrains Mono next to the dimension line.
     fs = max(10, int(0.0115 * c.H))
     f = font(JETBRAINS, fs)
     tx = int((ox + 0.80 * dx + 0.018) * c.H + c.W / 2)
@@ -454,12 +438,9 @@ def d_drafting(c: Canvas, var):
     m = Image.new("L", (c.W, c.H), 0)
     d = ImageDraw.Draw(m)
     d.text((tx, ty), "R 620", font=f, fill=255, anchor="ls")
-    # Sheet label in the lower-left corner, like a title block.
-    # Sheet label beside the registration mark (upper left, below the bar).
     d.text((int(c.W / 2 + (c.left(0.10) + 0.030) * c.H), int(0.115 * c.H)), "ENZIMOS  ·  SHEET 01",
            font=f, fill=255, anchor="lm")
     paint(img, ink, k * 0.42 * np.asarray(m, F32) / 255)
-    # Registration mark in --mark, small, upper left inside the frame.
     rx, ry = c.left(0.10), 0.115
     rr = np.hypot(c.u - rx, c.v - ry)
     reg = np.maximum(line_alpha(rr - 0.012, lw, c),
@@ -472,7 +453,7 @@ def d_drafting(c: Canvas, var):
     return img
 
 
-# 8 -- Glass Folds: layered translucent sheets curving up from the lower right.
+# Glass Folds
 @design(8, "glass-folds", "Glass Folds", ["dark", "light"])
 def d_glass_folds(c: Canvas, var):
     dark = var == "dark"
@@ -489,7 +470,7 @@ def d_glass_folds(c: Canvas, var):
     # Sheet i is the region below its curve; curves rise toward the right.
     specs = [(0.78, 0.30, 1.6, 0.0), (0.84, 0.30, 1.9, 0.7), (0.90, 0.28, 2.2, 1.3), (0.96, 0.24, 2.6, 2.0)]
     for (v0, lift, fr, ph), lab in zip(specs, sheets):
-        x = c.u + c.aspect / 2  # 0 at the left edge
+        x = c.u + c.aspect / 2
         crest = v0 - lift * smooth(0.2, c.aspect + 0.2, x) ** 1.4 + 0.018 * np.sin(fr * c.u + ph)
         d = c.v - crest
         # Shadow cast above-left onto what is behind, then the sheet, then a rim.
@@ -504,7 +485,7 @@ def d_glass_folds(c: Canvas, var):
     return img
 
 
-# 9 -- Graphite / Paper: monochrome sheet with a single gentle crease.
+# Graphite / Paper
 @design(9, "graphite", "Graphite & Paper", ["dark", "light"])
 def d_graphite(c: Canvas, var):
     dark = var == "dark"
@@ -516,7 +497,6 @@ def d_graphite(c: Canvas, var):
         hi = b + np.array([0.025, 0, 0], F32)
         lo = b - np.array([0.045, 0, 0], F32) + np.array([0, 0.001, 0.004], F32)
     img = c.fill(base)
-    # Light from the upper left.
     paint(img, hi, 0.75 * gauss(c, -0.8, -0.1, 1.1, 0.8))
     paint(img, lo, 0.55 * gauss(c, 0.9, 1.1, 0.9, 0.6))
     # A crease running from upper right to lower right, clear of the centre:

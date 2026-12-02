@@ -99,11 +99,8 @@ function enzui_dock_update(owner,output,rectangles,menu,side,amount,body,overlap
     local old_overlap=enzui_dock_shape and enzui_dock_shape.overlapped
     enzui_dock_shape={owner=owner,output=output,rectangles=rectangles,menu=menu,body=body,overlapped=old_overlap}
     if overlap and not enzui_dock_watch then
-        -- Window geometry has no compositor event. A drag or a resize holds a
-        -- pointer button, so the overlap is checked every 160 ms only then;
-        -- otherwise on the events that can change what covers the dock, a
-        -- moment after a key (keyboard moves), and every 2 s for an app that
-        -- resizes itself. An idle desktop no longer runs it six times a second.
+        -- Geometry has no compositor event, so poll during pointer grabs and check less often for
+        -- client-initiated resizes.
         local watch={events={}}
         enzui_dock_watch=watch
         local check=enzui_dock_check

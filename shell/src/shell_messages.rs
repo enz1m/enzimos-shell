@@ -7,9 +7,8 @@ pub(super) struct SidebarConfiguration {
     pub(super) bar: BarEdge,
     pub(super) metrics: Metrics,
     pub(super) motion: enzui_shell::motion::Policy,
-    // Part of what is configured, so changing one of them alone reaches
-    // the compositor: without them "Show miniapp sidebar", its visibility
-    // and the pin scope took effect only at the next start.
+    // Sidebar options participate in the configuration key so standalone changes reach the
+    // compositor.
     pub(super) enabled: bool,
     pub(super) behavior: enzui_shell::sidebar_preferences::Preferences,
     pub(super) pin_scope: enzui_shell::sidebar_preferences::PinScope,

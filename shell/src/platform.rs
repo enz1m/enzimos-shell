@@ -1,16 +1,7 @@
-//! What this computer offers the desktop: whether it is enzimOS, and which
-//! optional system services are installed. Settings (its sidebar, its
-//! search and launch requests) and the shell's quick search show a page or
-//! card only where its backend is present.
+//! Detects the backends that supply optional Settings pages and search results.
 //!
-//! On enzimOS (`ID=enzimos` in `os-release`, or `org.enzimos.System1`
-//! answering) every page shows as it always has. Elsewhere a page whose
-//! backend is missing is hidden, and the enzimOS-only pages are hidden.
-//! Every question asked here is bounded, so a stuck service only makes its
-//! feature count as absent.
-//!
-//! Flatpak (app permissions) and Fcitx5 (input methods) are found where
-//! they are used: their pages stay and say what is missing.
+//! enzimOS shows its system pages even before the service answers. Other distributions need the
+//! corresponding backend. Detection has bounded timeouts.
 
 use crate::system_controls::SystemControls;
 use std::collections::BTreeSet;
@@ -123,7 +114,7 @@ impl Platform {
         }
     }
 
-    /// Whether this is enzimOS, where every page shows as it always has.
+    /// Whether enzimOS system pages are available by default.
     #[must_use]
     pub fn is_enzimos(&self) -> bool {
         self.enzimos || self.system1
@@ -133,7 +124,6 @@ impl Platform {
     pub fn offers(&self, feature: Feature) -> bool {
         match feature {
             Feature::SystemService => self.system1,
-            // Hardware, even on enzimOS.
             Feature::Thunderbolt => self.thunderbolt,
             _ if self.is_enzimos() => true,
             Feature::Network => self.network_manager,
@@ -320,7 +310,6 @@ pub(crate) async fn detect_on(
     os_release: Option<&str>,
     system1: bool,
 ) -> Platform {
-    // enzimOS offers every page; nothing else needs asking there.
     let enzimos = os_release.and_then(os_release_id) == Some("enzimos");
     let thunderbolt = crate::thunderbolt::present();
     if enzimos || system1 {

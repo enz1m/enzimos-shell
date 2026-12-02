@@ -1,10 +1,7 @@
-//! VPNs added by hand (rather than imported from a profile file): the
-//! NetworkManager settings for each type, built from a few checked fields.
+//! Builds NetworkManager VPN profiles from validated fields.
 //!
-//! Passwords are never stored in the profile: NetworkManager asks for them
-//! through the desktop's secret agent when the VPN connects. Only a group or
-//! pre-shared secret, which an administrator hands out to everyone, is kept,
-//! in NetworkManager's root-only connection store.
+//! User passwords are requested at connect time. Group and pre-shared secrets are kept in
+//! NetworkManager's root-only store.
 
 use enzui_shell::i18n::tr;
 
@@ -405,7 +402,6 @@ mod tests {
         );
         assert!(built.data.contains(&("Xauth password-flags", "1".into())));
         assert_eq!(built.secrets, [("IPSec secret", "groupsecret".into())]);
-        // The secret travels inside the bus settings, in vpn.secrets.
         let settings = connection_settings(&built);
         let secrets = std::collections::HashMap::<String, String>::try_from(
             settings["vpn"]["secrets"].clone(),
@@ -416,7 +412,6 @@ mod tests {
             String::try_from(settings["vpn"]["service-type"].clone()).unwrap(),
             "org.freedesktop.NetworkManager.vpnc"
         );
-        // Separators cannot smuggle extra settings.
         for (field, bad) in [
             ("gateway", "a.com, user = x"),
             ("user", "sam, gateway=evil"),

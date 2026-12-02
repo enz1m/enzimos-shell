@@ -323,7 +323,6 @@ mod tests {
     use super::*;
     #[tokio::test]
     async fn worker_async_behaviour() {
-        // Framing retains following messages and caps incomplete frames.
         {
             let mut input = &b"{\"one\":1}\n{\"two\":2}\n"[..];
             let mut lines = Lines::new();
@@ -339,7 +338,6 @@ mod tests {
             );
             assert_eq!(lines.buffer.len(), MAX_FRAME_BYTES + 1);
         }
-        // Source bootstrap write is bounded when the runner does not read.
         {
             let (mut output, _input) = tokio::io::duplex(1);
             assert_eq!(

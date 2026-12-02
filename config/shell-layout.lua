@@ -123,9 +123,7 @@ function enzui_apply_shell_layout(output,edge,metrics)
         if scene and scene.version()==8 then
             assert(scene.anchor_panel(window.address,window.pid,monitor.x,monitor.y+y,width,metrics.bar,edge=="bottom"),"Bar anchor rejected")
         end
-        -- Sized first, then placed: a resize keeps a floating window's centre, so a bar
-        -- that grew or shrank sat half the difference off its edge until the anchor
-        -- put it back a frame later.
+        -- Position after resizing because the compositor preserves the window center.
         local resized=window.size.x~=width or window.size.y~=metrics.bar
         if resized then
             local result=hl.dispatch(hl.dsp.window.resize({window=window,x=width,y=metrics.bar}))

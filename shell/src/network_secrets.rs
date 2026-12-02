@@ -85,7 +85,6 @@ enum AgentError {
 
 type Settings = HashMap<String, HashMap<String, OwnedValue>>;
 type Pending = Arc<Mutex<BTreeMap<u64, (String, String, mpsc::UnboundedSender<Command>)>>>;
-// Verified root-owned NetworkManager bus identity.
 type Owner = Arc<Mutex<Option<String>>>;
 
 struct Agent {
@@ -130,7 +129,6 @@ fn text(settings: &Settings, setting: &str, key: &str) -> Option<String> {
     String::try_from(value.try_clone().ok()?).ok()
 }
 
-// A VPN's `data` (its plugin's settings, `a{ss}`).
 fn vpn_data(settings: &Settings) -> HashMap<String, String> {
     settings
         .get("vpn")
@@ -210,7 +208,6 @@ pub fn fields(
                 .map(|key| field(key, label(key), true))
                 .collect();
             if let Some(user) = data.get("username").filter(|u| !u.is_empty()) {
-                // Shown, so the person knows which account the password is for.
                 message.get_or_insert_with(|| tr!("shell-signing-in-as", "arg0" => user.chars().take(64).collect::<String>()));
             } else if service.ends_with(".openvpn")
                 && matches!(
@@ -397,8 +394,6 @@ async fn run_auth_dialog(
     Ok(reply("vpn", &values))
 }
 
-// The reply NetworkManager expects: VPN secrets inside `vpn.secrets`, the
-// rest as their setting's own keys.
 fn reply(setting: &str, values: &[(String, SecretText)]) -> Settings {
     let mut inner: HashMap<String, OwnedValue> = HashMap::new();
     if setting == "vpn" {
@@ -437,7 +432,6 @@ impl Agent {
             ));
         }
         if flags & ALLOW_INTERACTION == 0 {
-            // Nothing is stored here, so without asking there is nothing to give.
             return Err(AgentError::NoSecrets(
                 tr("shell-the-enzui-agent-keeps-no-secrets").into(),
             ));
@@ -530,7 +524,6 @@ impl Agent {
         }
         Ok(())
     }
-    // Secrets are never kept by this agent.
     #[allow(
         clippy::unused_async,
         reason = "This method implements an asynchronous D-Bus interface."
@@ -636,8 +629,6 @@ pub async fn run(
             }
             change = owners.next() => {
                 let Some(change) = change else { return Err(tr("shell-the-system-bus-closed").into()) };
-                // Whatever the change, the NetworkManager that asked the open
-                // questions no longer owns the name.
                 withdraw(&owner, &pending);
                 if change.args().is_ok_and(|args| args.new_owner().is_some()) {
                     // NetworkManager needs a moment to publish its agent manager.
@@ -768,9 +759,7 @@ mod tests {
 
     #[tokio::test]
     async fn network_secrets_behaviour() {
-        // Network secrets behaviour.
         {
-            // Vpn sign in programs get the data and answer in pairs.
             {
                 let data = HashMap::from([("gateway".to_owned(), "vpn.example.com".to_owned())]);
                 assert_eq!(
@@ -790,7 +779,6 @@ mod tests {
                     "a cancelled sign-in answers nothing"
                 );
             }
-            // Questions follow hints then the connection and web sign in is refused.
             {
                 let data = HashMap::from([
                     ("connection-type".to_owned(), "password-tls".to_owned()),
@@ -883,7 +871,6 @@ mod tests {
             }
         }
 
-        // Only the verified network manager may ask cancel save or delete.
         {
             let bus = Bus::start();
             let network_manager = bus.client().await;
@@ -970,7 +957,6 @@ mod tests {
                 "hunter22"
             );
         }
-        // Losing network manager withdraws every open question.
         {
             let bus = Bus::start();
             let network_manager = bus.client().await;
@@ -997,7 +983,6 @@ mod tests {
                 "org.freedesktop.NetworkManager.SecretAgent.PermissionDenied"
             );
         }
-        // Requests are bounded before they queue.
         {
             let bus = Bus::start();
             let network_manager = bus.client().await;

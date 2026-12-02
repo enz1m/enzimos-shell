@@ -331,10 +331,7 @@ impl Compositor {
         )
         .await
     }
-    /// `open` says the center is on screen and is being placed again for a
-    /// new height. It resizes itself; the scene holds its edge by the bar
-    /// meanwhile, or the compositor would keep the window's centre and
-    /// slide it over the bar.
+    /// Anchors an open Control Center to the bar while its height changes.
     pub async fn prepare_notification_center(
         &self,
         placement: PopupPlacement,
@@ -465,10 +462,7 @@ impl Compositor {
                 x + output["x"].as_f64().ok_or("Missing output origin")? as f32,
                 y + output["y"].as_f64().ok_or("Missing output origin")?,
             );
-            // Asked, not required: a scene that does not anchor this
-            // popover leaves it to resize as before rather than failing the
-            // placement. Under a top bar the top edge stays; over a bottom
-            // bar, the default, the bottom one.
+            // Older scenes can place popovers without providing resize anchors.
             let edge = if bar == crate::settings::BarEdge::Bottom {
                 ""
             } else {
@@ -659,7 +653,6 @@ impl Compositor {
         {
             return Err(tr("shell-invalid-window-address").into());
         }
-        // Without warping: the pointer stays on the key that was pressed.
         let lua = format!(
             "local old=hl.get_config(\"cursor.no_warps\");hl.config({{cursor={{no_warps=true}}}});local found=false;for _,w in ipairs(hl.get_windows()) do if w.mapped and w.address=={} and w.pid=={} then hl.dispatch(hl.dsp.focus({{window=w}}));found=true end end;hl.config({{cursor={{no_warps=old}}}});return found and \"ok\" or \"missing\"",
             serde_json::to_string(&entry.target.address)
@@ -970,7 +963,6 @@ impl Compositor {
     }
 }
 
-// A window address as a Lua string literal.
 fn spread_address(address: &str) -> Result<String, String> {
     let valid = address.len() > 2
         && address.len() <= 20

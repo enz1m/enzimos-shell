@@ -8,7 +8,7 @@ RUNROOT=${ENZUI_HYPR_RUNROOT:-$XDG_RUNTIME_DIR/enzui-desktop}
 BUILDROOT=${ENZUI_HYPR_BUILDROOT:-$ROOT/.build/desktop}
 BUILD_PREFIX=$BUILDROOT/prefix
 HYPR_BUILD=$BUILDROOT/hyprland-current-build
-# enz-hyprland; build roots from before the rename still hold Hyprland.
+# Accept prepared roots that use the legacy Hyprland executable name.
 HYPR_BIN=$HYPR_BUILD/enz-hyprland
 [[ -e $HYPR_BIN ]] || HYPR_BIN=$HYPR_BUILD/Hyprland
 HYPRCTL_BIN=$HYPR_BUILD/hyprctl/enz-hyprctl
@@ -175,8 +175,7 @@ for i in json.load(sys.stdin):
     fi
     printf 'Ready: pid=%s display=%s instance=%s\n' "$pid" "$wl_socket" "$signature"
 }
-# Whether the prepared compositor admits its shell through the launcher pidfd: older
-# builds name it in build-revisions, desktop-compositor builds list the patch in their receipt.
+# Read launcher admission support from the build revision list or the desktop stack receipt.
 launcher_pidfd_build() {
     /usr/bin/grep -q '^privileged-launcher-child-pidfd-v2 ' "$BUILDROOT/build-revisions" && return 0
     [[ -s "$BUILDROOT/desktop-compositor.json" ]] || return 1

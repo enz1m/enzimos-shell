@@ -334,7 +334,6 @@ impl SettingsApp {
                         }
                     }
                 }
-                // Also after a late or failed answer: the status says what happened.
                 return self.read_system(true);
             }
             ShareMessage::Close | ShareMessage::Host(ModalHostEvent::Dismissed(_)) => {
@@ -413,7 +412,6 @@ impl SettingsApp {
                     hostname()
                 };
                 let suggested = ShareInput::suggested(&RemoteShare::default(), &host).folder;
-                // The share already in use keeps its folder.
                 let folder = if remote.configured() && files.matches(&remote.server, &remote.share)
                 {
                     remote.folder

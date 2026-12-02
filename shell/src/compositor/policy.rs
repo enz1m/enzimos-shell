@@ -58,8 +58,7 @@ pub(crate) fn popup_layout(
     }
     let (low, high) = (margin, screen - margin - width);
     let x = (anchor.center_x() - width / 2.0).round().clamp(low, high);
-    // A panel that would stop just short of an edge docks to it, so it lines
-    // up with the edge-docked panels instead of leaving a sliver of desktop.
+    // Snap to the edge to avoid a narrow gap.
     const SNAP: f32 = 48.0;
     let x = if high - x < SNAP {
         high
@@ -116,8 +115,7 @@ pub(super) fn popup_horizontal(
     }
     let width = body + 2.0 * radius;
     let x = anchor.center_x() - width / 2.0;
-    // A panel that would stop just short of the frame joins it instead of
-    // leaving a strip of wallpaper with its own rounded frame corner.
+    // Snap to the frame to avoid exposing its curved wallpaper corner.
     const SNAP: f32 = 48.0;
     if x <= left + radius + SNAP {
         return Ok((left, body + radius, Attachment::LeftFrame));
@@ -152,8 +150,6 @@ pub(super) fn bottom_panel_anchor(
     )
 }
 
-// The window around a shadowed popover's panel at `x`, `y`, `width` by
-// `height`: grown by [`crate::reveal::margins`].
 pub(super) fn shadowed(
     x: f32,
     y: f64,
@@ -193,8 +189,6 @@ pub(super) fn attached_y(
     })
 }
 
-// The toast window height for the leading cards that fit in `available`,
-// with the shadow margin around the stack.
 pub(super) fn notification_toast_height(heights: &[f32], available: f32) -> Result<f32, String> {
     use crate::notifications::card::{SHADOW_MARGIN, STACK_GAP};
     if !(1..=5).contains(&heights.len())
@@ -293,7 +287,6 @@ pub(super) fn parse_keyboard_layout(response: &str) -> Option<String> {
         .then(|| code.chars().take(3).collect::<String>().to_uppercase())
 }
 
-// The main keyboard's layouts, the active one and its keymap name.
 pub(super) fn parse_keyboard(response: &str) -> Option<super::types::Keyboard> {
     let value: serde_json::Value = serde_json::from_str(response).ok()?;
     let keyboards = value["keyboards"].as_array()?;

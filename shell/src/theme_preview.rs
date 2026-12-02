@@ -48,9 +48,6 @@ fn outlined(
     )
 }
 
-// One app window painted from a generated palette: title bar, a sidebar with
-// a selected page, and a settings card with a switch, a slider, chips and the
-// two button kinds, so every role the style changes is on screen.
 fn window(
     p: &enzui_shell::theme_palette::Generated,
     choices: Choices,
@@ -63,7 +60,6 @@ fn window(
     let (card_radius, control_radius) = (radius[3], radius[1]);
     let window_radius = (card_radius + 2.0).min(16.0);
     let mut s = String::new();
-    // Soft drop shadow, then the window body clipped to its own corners.
     let _ = write!(
         s,
         r#"<rect x="{x}" y="{}" width="{w}" height="{h}" rx="{window_radius}" fill="{}" opacity="0.18" filter="url(#soft)"/>"#,
@@ -92,7 +88,6 @@ fn window(
         sh2 = h - 1.0 - 2.0 * window_radius,
         r = window_radius,
     );
-    // Window controls and the app title.
     for i in 0u8..3 {
         let _ = write!(
             s,
@@ -103,7 +98,6 @@ fn window(
         );
     }
     s.push_str(&bar(x + 12.0, y + 11.0, sidebar * 0.42, 6.0, p.get("text")));
-    // Sidebar pages: one selected.
     for i in 0u8..5 {
         let row_y = y + 30.0 + f32::from(i) * pitch;
         if row_y + pitch > y + h - 6.0 {
@@ -142,12 +136,10 @@ fn window(
             ink,
         ));
     }
-    // Page heading.
     let cx = x + sidebar + 14.0;
     let cw = w - sidebar - 28.0;
     s.push_str(&bar(cx, y + 30.0, cw * 0.38, 8.0, p.get("text")));
     s.push_str(&bar(cx, y + 44.0, cw * 0.62, 4.0, p.get("text_muted")));
-    // Settings card.
     let card_y = y + 56.0;
     let card_h = h - 56.0 - 14.0;
     s.push_str(&outlined(
@@ -160,7 +152,6 @@ fn window(
         p.get("border"),
     ));
     let row = |i: f32| card_y + 8.0 + i * pitch;
-    // Switch row.
     s.push_str(&bar(
         cx + 12.0,
         row(0.0) + pitch / 2.0 - 2.5,
@@ -184,7 +175,6 @@ fn window(
         row(0.0) + pitch / 2.0,
         sh / 2.0 - 2.0
     );
-    // Slider row.
     let slider_y = row(1.0) + pitch / 2.0;
     s.push_str(&bar(
         cx + 12.0,
@@ -216,7 +206,6 @@ fn window(
         css(p.get("surface_elevated")),
         css(p.get("control_border_strong"))
     );
-    // Chips: the selected one carries the accent.
     let chip_y = row(2.0) + 3.0;
     let chip_h = (pitch - 8.0).max(10.0);
     let mut chip_x = cx + 12.0;
@@ -240,7 +229,6 @@ fn window(
         ));
         chip_x += chip_w + 6.0;
     }
-    // Buttons, bottom right of the card.
     let button_h = control_height;
     let button_y = card_y + card_h - 10.0 - button_h;
     let primary_w = cw * 0.24;
@@ -302,7 +290,6 @@ pub(super) fn card(choices: Choices, mode: EnzThemeMode, other_mode: EnzThemeMod
 pub(super) const TILE_WIDTH: f32 = 132.0;
 pub(super) const TILE_HEIGHT: f32 = 84.0;
 
-// A small picture of one style in the current colour, for the style choice.
 pub(super) fn tile(scheme: Scheme, mode: EnzThemeMode, radius: f32) -> String {
     let p = shown(scheme, mode);
     let (w, h) = (TILE_WIDTH, TILE_HEIGHT);
@@ -348,16 +335,13 @@ pub(super) fn tile(scheme: Scheme, mode: EnzThemeMode, radius: f32) -> String {
         css(p.get("control_border")),
         r = (radius * 0.4).min(6.0)
     );
-    // The picture's own corners follow the corner style, like the windows it shows.
     let corner = radius.clamp(4.0, 14.0);
     format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img"><defs><clipPath id="tile"><rect width="{w}" height="{h}" rx="{corner}"/></clipPath></defs><g clip-path="url(#tile)">{body}</g></svg>"#
     )
 }
 
-/// The label colour a filled accent button uses, as the apps pick it: white
-/// or near-black, whichever reads better (white on amber or light green was
-/// below 2:1 in the preview while the apps used dark ink).
+/// Chooses light or dark button text against the accent by contrast.
 fn ink_on(fill: iced::Color) -> iced::Color {
     let linear = |c: f32| {
         if c <= 0.040_45 {

@@ -35,7 +35,6 @@ const SHOWN_ARGUMENTS: usize = 64 * 1024;
 
 #[derive(Clone, Debug)]
 enum Item {
-    // The message and the skills chosen for its turn.
     User(String, Vec<String>),
     Reply(String),
     Tool {
@@ -122,7 +121,6 @@ struct Assistant {
     changing_permissions: bool,
     desktop_control_pending: bool,
     error: Option<String>,
-    // Skills added to each turn, as listed: (name, sha256).
     chosen: Vec<(String, String)>,
 }
 
@@ -202,7 +200,7 @@ fn turn(
                     .map_err(|_| tr("shell-the-service-did-not-accept-the-turn"))?;
                 let mut reader = tokio::io::BufReader::new(&mut stream);
                 loop {
-                    // Each frame is bounded while it is read, not after.
+                    // Apply the frame limit during the read to bound memory use.
                     let mut line = Vec::new();
                     (&mut reader)
                         .take(MAX_FRAME as u64 + 1)
@@ -512,8 +510,7 @@ impl Assistant {
                         self.items.push(Item::Note(tr("shell-cancelled").into()));
                     }
                     Ok(_) => {}
-                    // A chosen skill changed or went away since it was listed:
-                    // list again, which drops that choice and says so.
+                    // Refresh the list to remove stale skill selections and surface the change.
                     Err(error) if error.ends_with("skill-changed") => {
                         self.error = None;
                         return ready();
@@ -734,7 +731,6 @@ impl Assistant {
             }
             Message::Noop => Task::none(),
         };
-        // New items appear at the bottom, so the transcript follows them.
         let follow = iced::widget::operation::snap_to(
             "assistant-transcript",
             iced::widget::scrollable::RelativeOffset::END,

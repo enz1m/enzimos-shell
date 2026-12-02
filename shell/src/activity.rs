@@ -10,7 +10,6 @@ use serde::Deserialize;
 use std::time::{Duration, Instant};
 
 pub const PROTOCOL_VERSION: u32 = 1;
-// The service's own bound on jobs.
 const MAX_JOBS: usize = 64;
 const MAX_LINE: usize = 256 * 1024;
 const MAX_BACKOFF: Duration = Duration::from_secs(30);

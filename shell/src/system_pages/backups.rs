@@ -27,12 +27,10 @@ pub(super) struct Backups {
     all_snapshots: bool,
     all_points: bool,
     restore: Option<RestoreForm>,
-    // A restore or copy running now: the point it works on.
     working: Option<String>,
     outcome: Option<Outcome>,
     retention: Option<RetentionForm>,
     cleanup_details: bool,
-    // A snapshot or retention change waiting for its approval.
     asking: bool,
     // The outcome belongs to the snapshots card, not to restoring.
     outcome_in_history: bool,
@@ -41,7 +39,6 @@ pub(super) struct Backups {
     recovery_notice: Option<String>,
     setup: setup::Setup,
     share: share::Share,
-    // When the status of a backup running elsewhere was last asked.
     running_checked: Option<std::time::Instant>,
 }
 
@@ -50,7 +47,6 @@ struct RestoreForm {
     path: String,
     folder: bool,
     error: Option<String>,
-    // The backend's single-approval plan, once planned.
     review: Option<RestorePlan>,
     id: String,
 }
@@ -395,7 +391,6 @@ impl SettingsApp {
                         let folder = state.restore.take().is_some_and(|form| form.folder);
                         state.outcome = Some(Outcome::Restored(name, folder));
                     }
-                    // The form stays, so a typo can be fixed and tried again.
                     Err(error) => state.outcome = Some(Outcome::Failed(error)),
                 }
             }
@@ -498,7 +493,6 @@ impl SettingsApp {
                 {
                     form.preset = preset;
                     if let Some(mut next) = preset.policy(policy.automatic) {
-                        // The space limit is set apart; a preset keeps it.
                         next.budget = policy.budget;
                         *policy = next;
                     }

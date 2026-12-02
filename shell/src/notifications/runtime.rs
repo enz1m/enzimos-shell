@@ -166,8 +166,7 @@ async fn persist(
     let mut latest = snapshots.borrow().clone();
     let mut timer = tokio::time::interval(Duration::from_secs(1));
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    // History expires by the minute: with nothing to save, a kept history is
-    // looked at once a minute rather than every second.
+    // Prune inactive notification history on the minute tick.
     let mut retention = tokio::time::interval(Duration::from_secs(60));
     retention.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut retry = Retry::default();

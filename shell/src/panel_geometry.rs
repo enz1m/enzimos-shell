@@ -71,8 +71,6 @@ pub(crate) fn frame(
     let p = bounded.clamp(0.0, 1.0);
     let s = spatial.clamp(0.0, 1.0);
     let bounce = (spatial - bounded).clamp(-0.3, 0.3);
-    // Each style starts close to the panel's resting size: a panel that
-    // grew from a small tile read as a toy, and a long overshoot as a wobble.
     let (scale, travel) = match motion {
         ExpressiveMotion::FastSpatial => ((0.9 + 0.1 * spatial).clamp(0.9, 1.02), bounce * 6.0),
         ExpressiveMotion::DefaultSpatial => (1.0, (1.0 - p) * 14.0 + bounce * 6.0),
@@ -122,9 +120,7 @@ pub(crate) fn frame(
     }
 }
 
-/// The standard opening of a floating panel: it settles from just under its
-/// size at its trigger, with no overshoot. The wipe it replaces showed the
-/// panel's content cut off while its corner grew.
+/// Scales a floating panel in from its trigger without overshoot.
 pub(crate) fn settle(reveal: Reveal, extent: Size, progress: f32) -> Frame {
     let Shape::Controls {
         bottom,

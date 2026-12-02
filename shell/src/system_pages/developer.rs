@@ -630,8 +630,6 @@ impl SettingsApp {
                 .id(format!("developer-remove-{index}").into())
                 .into_element()
         });
-        // Every action of a tool set sits in its row; a quiet secondary
-        // action leads the main one.
         let mut controls = row![].spacing(6).align_y(iced::Alignment::Center);
         let mut labels: Vec<&str> = Vec::new();
         match (profile.enrolled, profile.installed) {
@@ -716,7 +714,6 @@ impl SettingsApp {
                     .pin_size_px(size),
             )
         };
-        // The row keeps its actions beside the title rather than restacking.
         let slot: f32 = labels
             .iter()
             .map(|label| {
@@ -837,7 +834,6 @@ impl SettingsApp {
                 tools = tools.push(self.caption(format!("{} — {status}", tool.package)));
             }
         }
-        // A row like its neighbours; the versions follow it when shown.
         let open = self.system.developer.tools_expanded.contains(ALL_TOOLS);
         let toggle = crate::settings_app::settings_row(tr("shell-installed-package-versions"))
             .icon("package")

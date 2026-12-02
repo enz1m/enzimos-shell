@@ -230,8 +230,7 @@ impl SettingsApp {
                 Task::none()
             }
             Message::InterruptScroll(reason) => {
-                // A resize reflows the page, so a highlighted target is found
-                // again unless the reader has scrolled away from it.
+                // Re-locate the target after reflow unless the user has scrolled away.
                 let relocate = matches!(reason, navigation::Interruption::Resize)
                     && self.highlighted.is_some()
                     && (self.navigation.moving() || self.navigation.resting());
@@ -283,7 +282,6 @@ impl SettingsApp {
                 self.read_local_ai_for_search()
             }
             Message::Menu(key, open) => {
-                // The trigger opens and, pressed again, closes its menu.
                 if open && self.menu.as_ref() == Some(&key) {
                     self.menu = None;
                 } else if open {
@@ -496,7 +494,6 @@ impl SettingsApp {
                 Task::none()
             }
             Message::Page(Page::Notifications) if !self.layout_preview => Task::none(),
-            // A launch request for a page this computer cannot show.
             Message::Page(page) if self.route_refused(page.page()) => Task::none(),
             Message::Page(page) => {
                 self.file_chooser_leave();
@@ -598,8 +595,6 @@ impl SettingsApp {
                 if matches!(change, Change::Font(_)) {
                     self.font_query = None;
                 }
-                // The compositor rounds windows and every application draws
-                // its own corners from the theme: one radius for both.
                 if let Change::Compositor(
                     enzui_shell::desktop_preferences::OptionKey::Rounding,
                     radius,
@@ -745,7 +740,6 @@ impl SettingsApp {
                             self.settings = settings;
                             self.publish_text_size();
                             self.sync_wallpaper_drafts();
-                            // A route Settings was opened at waits for this read.
                             if self.reveal_pending
                                 && let Some(route) = self.highlighted
                             {
@@ -916,9 +910,7 @@ impl SettingsApp {
                         })
                     },
                 );
-                // A window the new theme turns to glass (window material) is
-                // only bound on an update after its view was rebuilt; an idle
-                // Settings window would otherwise stay see-through, unbound.
+                // Bind glass after the rebuilt view, including when an idle window changes theme.
                 let rebind = Task::perform(
                     async { tokio::time::sleep(std::time::Duration::from_millis(150)).await },
                     |()| Message::Noop,
@@ -985,8 +977,6 @@ impl SettingsApp {
                             enzui_shell::settings::Change::ThemeScheme(id),
                         )));
                     }
-                    // Windows take the corner style too; their own radius
-                    // stays adjustable on the Windows page.
                     if choices.corners != before.corners {
                         let rounding = enzui_shell::desktop_preferences::OptionKey::Rounding;
                         tasks.push(self.update(Message::Change(

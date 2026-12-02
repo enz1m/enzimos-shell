@@ -1,10 +1,6 @@
-//! Screen-sharing grants the user allowed to outlive a restart.
+//! Lists persistent screen-sharing grants without their tokens and revokes them.
 //!
-//! The screen-cast portal backend owns the file and its tokens; this module
-//! lists the grants without their tokens and revokes them. Both sides hold an
-//! exclusive `flock` on the sibling `.lock` file while they rewrite the file,
-//! and the backend reads it on every restore, so a revocation applies to the
-//! next request.
+//! Writers share the backend's exclusive lock. Revocation applies on the next restore request.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read as _, Write as _};
@@ -177,7 +173,6 @@ fn locked(path: &Path, exclusive: bool) -> Result<Option<File>, String> {
     Ok(Some(lock))
 }
 
-// The file's text, or None when there is no file.
 fn load(path: &Path) -> Result<Option<String>, String> {
     let mut file = match OpenOptions::new()
         .read(true)

@@ -13,10 +13,8 @@ const RESCALE_SETTLE_LIMIT: Duration = Duration::from_secs(3);
 /// How often the output is checked while the compositor settles it.
 const RESCALE_POLL: Duration = Duration::from_millis(50);
 
-/// A display scale change announced by Settings. The chrome is hidden before
-/// the output changes; the compositor resizes the output, then pins it as a
-/// monitor rule about 400 ms later, which moves windows on it again. The bar
-/// comes back once it has been placed for the settled output.
+/// Announced display scale change. Keep chrome hidden until monitor-rule pinning and bar
+/// placement complete.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RescaleHold {
     pub(crate) generation: u64,
@@ -54,15 +52,8 @@ impl Shell {
                         self.quiet = true;
                         self.sync_secondary_bars()
                     }
-                    // A scale or position change on the same output keeps the shell, so the
-                    // chrome stays on screen: restarting hid the whole bar for
-                    // about two seconds. The bar and sidebar are placed again
-                    // at the new logical size. A bar being placed already, or
-                    // a style change under way, places it once done (it may
-                    // have read the old scale), and so does the first
-                    // placement in the saved style.
-                    // An announced change places the bar once the compositor
-                    // has settled the output (see `rescale_checked`).
+                    // Re-place chrome on same-output geometry changes. An announced change waits
+                    // for pinning to finish.
                     OutputChange::Reflow => {
                         self.quiet = false;
                         self.bar_output_stale = true;
@@ -94,9 +85,8 @@ impl Shell {
                     Task::none()
                 }
             }
-            // The compositor applies an output change on its next frame, and
-            // with the chrome hidden nothing may be drawing: keep frames
-            // coming until Settings says the change was applied.
+            // Keep frames coming while chrome is hidden because output changes apply on a
+            // compositor frame.
             Message::RescaleFrames(generation) => {
                 if !self
                     .rescale_hold
@@ -152,7 +142,6 @@ impl Shell {
                 }
             }
             Message::DesktopChanged => {
-                // Only starts reads: what they find changes what is shown.
                 self.quiet = true;
                 self.desktop_dirty = true;
                 self.invalidate_previews();
@@ -194,8 +183,6 @@ impl Shell {
                         if self.desktops.as_ref().map(|d| &d.entries) != Some(&desktops.entries) {
                             self.invalidate_previews();
                         }
-                        // Another desktop came up under the spread: the
-                        // compositor has shown its windows again.
                         if self
                             .spread_desktop()
                             .is_some_and(|desktop| i64::from(desktops.active) != desktop)
@@ -312,8 +299,6 @@ impl Shell {
                     let edge = self.bar;
                     let metrics = self.metrics;
                     let compositor = self.compositor.clone();
-                    // Wide enough for its pictures: each takes 252 with its gap, the
-                    // trailing "new desktop" action less than half of that.
                     let (desktops, spare) = self.desktops.as_ref().map_or((2, false), |d| {
                         (
                             d.entries.len().max(1),
@@ -370,8 +355,6 @@ impl Shell {
                     self.preview_cached_revision = Some(revision);
                     match result {
                         Ok(previews) => {
-                            // An open overview of the same desktops takes the
-                            // fresh copies in place.
                             if self.overview.is_some() && self.overview_desktops == self.desktops {
                                 self.overview_previews = previews.clone();
                                 self.quiet = false;
@@ -439,8 +422,6 @@ impl Shell {
                 Task::none()
             }
             Message::Tick => {
-                // Its reads answer as their own messages; the tick itself
-                // shows only a new minute, a countdown or the calendar.
                 self.next_tick_at = Instant::now() + self.idle_tick_period();
                 let clock_text = clock(&self.desired_settings.session);
                 let sharing = if self.sharing_watch.is_some() {
@@ -454,7 +435,6 @@ impl Shell {
                     && self.confirm_deadline.is_none()
                     && !self.notification.center_open();
                 self.quiet = others_unchanged && clock_text == self.clock;
-                // A new minute alone shows only in the bar.
                 if others_unchanged && clock_text != self.clock {
                     self.redraw_only = Some(self.panel);
                 }
@@ -478,7 +458,6 @@ impl Shell {
                     Task::none()
                 };
                 let now = Instant::now();
-                // Every 30 s, on an installed login: crashes since the last look.
                 let crashes = if self.schedule.crashes.due(now)
                     && enzui_shell::desktop_session::mode()
                         == enzui_shell::desktop_session::Mode::Installed
@@ -487,7 +466,6 @@ impl Shell {
                 } else {
                     Task::none()
                 };
-                // The system's state, every ten seconds.
                 let system_due = self.schedule.system.due(now);
                 let session_apps = self.session_apps_tick(now);
                 let mirror = self.mirror_tick(system_due);
@@ -501,12 +479,8 @@ impl Shell {
                 } else {
                     Task::none()
                 };
-                // Desktops, the sidebar and the active workspace change with
-                // the compositor's events (DesktopChanged); polling them is a
-                // safety net every thirty seconds, and every tick only while a
-                // panel showing them is open. Previews are taken on those
-                // events and when the overview opens, never on a timer: each
-                // copies every window.
+                // Poll desktops as a fallback for missed events. Capture previews only for events
+                // and opens because each capture copies every window.
                 let poll = self.schedule.desktops.due(now)
                     || self.control_visible
                     || self.overview.is_some()
@@ -1158,7 +1132,6 @@ impl Shell {
                     && enzui_shell::desktop_session::mode()
                         == enzui_shell::desktop_session::Mode::Installed
                 {
-                    // The open apps as they are now, before the session ends.
                     let compositor = self.compositor.clone();
                     return Task::perform(
                         async move { compositor.remember_session_apps().await },
@@ -1214,7 +1187,6 @@ impl Shell {
             Message::Confirm(action) => {
                 self.control_connections.clear_forms();
                 self.notice = None;
-                // A power action's confirmation steps back to the power menu.
                 self.power_menu &=
                     matches!(action, Action::Restart | Action::PowerOff | Action::LogOut);
                 self.confirm = Some(action.clone());
@@ -1223,8 +1195,6 @@ impl Shell {
                 if !matches!(action, Action::Restart | Action::PowerOff | Action::LogOut) {
                     return Task::none();
                 }
-                // As on other desktops: it goes ahead in a minute unless
-                // cancelled, and never past an app that blocks it.
                 self.confirm_deadline =
                     Some((action.clone(), Instant::now() + Duration::from_secs(60)));
                 Task::perform(
@@ -1366,7 +1336,6 @@ impl Shell {
                     Task::done(next)
                 }
             }
-            // The capture interface opens once the Control Center is gone.
             Message::CaptureScreenshot => self.open_capture(),
             Message::Dictate => {
                 let next = Message::ToggleDictation;
@@ -1468,8 +1437,6 @@ impl Shell {
         Task::batch([settings, self.publish_bar_regions(), outputs])
     }
 
-    // Every 2 s tick: once a minute, with screen time on and the session
-    // unlocked, adds the minute (and the focused app) to the local history.
     fn screen_time_tick(&mut self, now: Instant) -> Task<Message> {
         if enzui_shell::desktop_session::mode() != enzui_shell::desktop_session::Mode::Installed {
             return Task::none();
@@ -1484,7 +1451,6 @@ impl Shell {
         if !self.schedule.screen_time.due(now) {
             return Task::none();
         }
-        // Time behind the lock screen is not screen time.
         let seconds = self.schedule.screen_time_seconds(now);
         if enzui_shell::session_lock::locked() {
             return Task::none();
@@ -1510,7 +1476,6 @@ impl Shell {
         if self.mirror_busy || (self.mirror_applied == Some(wanted) && !(wanted && system_due)) {
             return Task::none();
         }
-        // Nothing to undo on a desktop that never mirrored.
         if self.mirror_applied.is_none() && !wanted {
             self.mirror_applied = Some(false);
             return Task::none();
@@ -1530,7 +1495,6 @@ impl Shell {
         }
         let restore_due = now >= self.schedule.session_restore_at;
         if !self.desired_settings.restore_apps {
-            // A list turned on later starts from that moment, not from this login.
             self.session_restored |= restore_due;
             if !std::mem::replace(&mut self.session_forgotten, true)
                 && let Some(path) = enzui_shell::session_restore::path()
@@ -1589,10 +1553,8 @@ impl Shell {
         let generation = self.rescale_generation;
         let full = Duration::from_millis(u64::from(self.chrome_fade_ms()) + 40);
         let (fade, wait) = match self.frame_fade {
-            // Already fading out, for a style change or an earlier rescale.
             Some((since, true)) => (Task::none(), full.saturating_sub(since.elapsed())),
             _ if self.chrome_shown() => (self.start_frame_fade(true), full),
-            // Fading in, or hidden at startup: from wherever it is now.
             Some((_, false)) => (self.start_frame_fade(true), full),
             None => (Task::none(), Duration::ZERO),
         };

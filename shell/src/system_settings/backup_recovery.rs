@@ -415,7 +415,6 @@ mod tests {
 
     #[tokio::test]
     async fn backup_recovery_async_behaviour() {
-        // Native delivery preserves private fds and keeps stdio public.
         {
             let dir = tempfile::tempdir().unwrap();
             let helper = dir.path().join("native-fixture");
@@ -503,7 +502,6 @@ print(json.dumps({'status':'recovery-print-document-ready' if action=='print' el
                 }
             }
         }
-        // Native delivery deadline kills the helper.
         async {
             let dir = tempfile::tempdir().unwrap();
             let helper = dir.path().join("stalled-fixture");

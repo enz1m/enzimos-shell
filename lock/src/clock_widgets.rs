@@ -34,9 +34,6 @@ pub(crate) fn view(
         })
         .to_string();
     let style = prefs.material().style();
-    // Lighter than the digits, so the date reads as a caption to the glass
-    // rather than the heaviest mark on the screen. High contrast keeps a
-    // sturdier stroke.
     let font = enzui_shell::lock_fonts::font(
         prefs.font_family(),
         if etch.outline {
@@ -50,8 +47,7 @@ pub(crate) fn view(
         .spacing(6.0 - 2.0 * wake)
         .width(width);
     if prefs.show_date {
-        // Each new size reshapes and rasterizes the date again, so it moves
-        // in half-point steps rather than on every frame of the rise.
+        // Quantize font size to reuse shaped and rasterized glyphs during the rise.
         let size = date_size(width, wake, stacked);
         let short = width < size * 12.5;
         face = face.push(etched(
@@ -106,8 +102,7 @@ pub(crate) fn view(
 }
 
 pub(crate) fn date_size(clock_width: f32, wake: f32, stacked: bool) -> f32 {
-    // A fixed logical font size changes the proportions on mixed-scale
-    // displays. Match the width of the clock artwork on each surface.
+    // Scale the text with the artwork to keep their proportions consistent across outputs.
     let ratio = if stacked { 0.078 } else { 0.025 };
     let size = (clock_width * ratio).clamp(14.0, 56.0) * (1.0 - 0.12 * wake);
     (size * 2.0).round() / 2.0

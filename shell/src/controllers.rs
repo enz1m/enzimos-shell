@@ -119,7 +119,6 @@ fn is_controller(input: &Path, udev: &str) -> bool {
 }
 
 fn battery(parent: &Path) -> Option<Battery> {
-    // A controller's own battery is a power supply below its HID device.
     for entry in std::fs::read_dir("/sys/class/power_supply").ok()?.flatten() {
         let supply = entry.path();
         if read(&supply.join("scope")) != "Device" {
@@ -192,7 +191,6 @@ pub fn list() -> Vec<Controller> {
         if !is_controller(&input, &udev) {
             continue;
         }
-        // The HID (or USB interface) device groups a controller's nodes.
         let parent = controller_parent(&input);
         let id = parent.to_string_lossy().into_owned();
         if found.iter().any(|known| known.id == id) {

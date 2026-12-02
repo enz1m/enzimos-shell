@@ -49,7 +49,6 @@ enum Phase {
 #[derive(Clone, Debug)]
 pub(crate) struct Entry {
     window: SpreadWindow,
-    // Overlay-local: where the window is, and where the spread puts it.
     from: Rect,
     to: Rect,
     picture: Option<image::Handle>,
@@ -59,7 +58,6 @@ pub(crate) struct Entry {
 #[derive(Clone, Debug)]
 pub(crate) struct Loaded {
     desktop: i64,
-    // The compositor's window corner radius, which the pictures take on.
     rounding: f32,
     area: [f32; 4],
     entries: Vec<Entry>,
@@ -143,12 +141,10 @@ pub(crate) struct Spread {
     chosen: Option<usize>,
     started: Option<Instant>,
     frames: Cell<Option<MotionFrames>>,
-    // The originals are being hidden; the motion starts once they are.
     hiding: bool,
     hidden: bool,
     swipe: Cell<Option<f32>>,
     settle: Option<SwipeSettle>,
-    // How far out the windows were when closing began.
     closing_from: f32,
     duration: f32,
     // The window to focus once the overlay has closed: closing hands focus
@@ -734,9 +730,7 @@ impl Shell {
         let generation = self.spread.generation;
         match message {
             SpreadMessage::Toggle => match self.spread.phase {
-                // Floating and tiled desktops both spread (windows are only
-                // made transparent while their pictures stand in); the
-                // spread loads the windows itself.
+                // Hide tiled windows with opacity to preserve their layout during the spread.
                 Phase::Idle => self.load_spread(None),
                 Phase::Loading => {
                     self.spread = Spread {
@@ -756,8 +750,6 @@ impl Shell {
             {
                 Task::none()
             }
-            // The overview stays open: the spread ends here and reloads once
-            // the chosen desktop is up.
             SpreadMessage::Desktop(id) => {
                 let spread = self.end_spread();
                 Task::batch([spread, self.overview_select_desktop(id)])
@@ -808,9 +800,8 @@ impl Shell {
             }
             SpreadMessage::Hidden(sent, Ok(())) if sent == generation => {
                 self.spread.hidden = true;
-                // The motion starts once the originals are hidden: the
-                // compositor's work to hide them stalls the first frames,
-                // and a clock started before would jump.
+                // Start motion after hiding the original windows so the compositor's work does
+                // not skip opening frames.
                 if self.spread.swipe.get().is_none()
                     && self.spread.started.is_none()
                     && (self.spread.phase == Phase::Opening
@@ -846,8 +837,6 @@ impl Shell {
                     }
                     Phase::Closing => {
                         self.spread.started = None;
-                        // The pick is raised now, under its picture; it is
-                        // focused again once the overlay has gone.
                         let chosen = self
                             .spread
                             .chosen
@@ -1032,8 +1021,7 @@ impl Shell {
             .filter_map(|entry| entry.picture.clone())
             .map(|picture| image::allocate_in(id, picture))
             .collect();
-        // An empty batch never reports: the overview of an empty desktop has
-        // nothing to upload.
+        // Empty batches have no upload completion to await.
         if uploads.is_empty() {
             return Task::done(Message::Spread(SpreadMessage::Allocated(
                 generation,

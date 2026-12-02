@@ -1,5 +1,4 @@
-//! The encrypted backup copy on an SMB network share (NAS): status, setup,
-//! test and removal through org.enzimos.System1 (D-124).
+//! Manages the encrypted backup copy on an SMB share through org.enzimos.System1.
 
 use super::{SystemSettings, backup_setup, enzimos};
 use enzui_core::form::SecretText;

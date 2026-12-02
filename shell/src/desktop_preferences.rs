@@ -150,7 +150,7 @@ impl OptionKey {
 /// What the focused window's border is drawn in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BorderColor {
-    /// Quiet grey on floating windows; the accent on the focused tile.
+    /// Neutral floating borders and an accent border on the focused tile.
     Automatic,
     Accent,
     Neutral,
@@ -704,8 +704,7 @@ impl CompositorPreferences {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WallpaperKind {
-    /// No choice saved yet, or the former Default choice: the desktop shows
-    /// [`DEFAULT_SCENE`]. Settings never offers it, so it is only ever read.
+    /// An absent or legacy default resolves to [`DEFAULT_SCENE`].
     #[default]
     Default,
     Color,
@@ -828,10 +827,7 @@ pub fn valid_scene_id(id: &str) -> bool {
             .iter()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
 }
-/// Private copies (`wallpapers/<sha256>.png`) of the pictures enzimOS
-/// shipped before its own designs. A preference naming one of them shows
-/// [`DEFAULT_SCENE`] instead. Keep in step with `RETIRED_IMPORTS` in
-/// `scripts/run-wallpaper`.
+/// Bundled imports that resolve to [`DEFAULT_SCENE`]. Keep in sync with `scripts/run-wallpaper`.
 pub const RETIRED_IMPORTS: [&str; 6] = [
     "9ed29916d1038bb883bf9c8cf9ab91a16c740cef6eb17dfca71c4bee773b05c0",
     "4b73dce1f771f95d3e1bb1e1736031d08189e1a0fce0d096421f6c9780676aa7",
@@ -1294,8 +1290,6 @@ pub fn valid_terminal(program: &str) -> bool {
             }))
 }
 
-// What Super+Return starts: the chosen program, else the one the desktop
-// was started with.
 fn terminal(preferences: &CompositorPreferences) -> String {
     if !preferences.terminal.is_empty() {
         return preferences.terminal.clone();
@@ -1336,7 +1330,6 @@ mod tests {
 
     #[test]
     fn desktop_preferences_behaviour() {
-        // Preference writes merge with the latest document.
         {
             use crate::settings::{Change, Store};
             let directory = tempfile::tempdir().unwrap();
@@ -1367,7 +1360,6 @@ mod tests {
             assert_eq!(json["wallpaper"]["future"], 42);
             assert_eq!(json["compositor"]["future"], 17);
         }
-        // Compositor values are bounded and failed changes are atomic.
         {
             let mut p = CompositorPreferences::default();
             for key in OptionKey::ALL {
@@ -1385,7 +1377,6 @@ mod tests {
                     .is_err()
             );
         }
-        // Wallpaper rejects invalid colors and nonlocal paths.
         {
             let mut p = Wallpaper {
                 color: "red".into(),
@@ -1419,9 +1410,6 @@ mod tests {
                     .unwrap();
             assert_eq!(chosen.resolved(), chosen);
         }
-        // A picture enzimOS no longer ships, or one whose file is gone, shows
-        // the default live scene; the user's own pictures and the bundled
-        // stills stay, and a bundled still follows the light or dark theme.
         {
             let directory = tempfile::tempdir().unwrap();
             let private = directory.path().join("wallpapers");
@@ -1466,7 +1454,6 @@ mod tests {
                 picture(&lookalike)
             );
         }
-        // Sabotage: return a fixed 12 from `CompositorPreferences::rounding`.
         {
             let mut p = CompositorPreferences::default();
             let theme = enzui_theme::text_defaults::window_radius().round() as i32;

@@ -288,7 +288,6 @@ impl Shell {
             ..Default::default()
         };
     }
-    // Drops expired history entries; true when any were removed.
     pub(super) fn clipboard_expire(&mut self) -> bool {
         let mut batches: Vec<(Owner, Vec<String>)> = Vec::new();
         let expired = self.plugin.clipboard.history.expire(Instant::now());
@@ -534,7 +533,6 @@ mod tests {
     }
     #[test]
     fn plugin_clipboard_behaviour() {
-        // Stale session events and old owner removal cannot destroy new resources.
         {
             let root = tempfile::tempdir().unwrap();
             let (mut shell, _) = shell(root.path());
@@ -577,7 +575,6 @@ mod tests {
             );
             assert!(shell.plugin.clipboard.target.is_none());
         }
-        // Collection backpressure fails closed and restore requires a gesture.
         {
             let root = tempfile::tempdir().unwrap();
             let (mut shell, mut replies) = shell(root.path());

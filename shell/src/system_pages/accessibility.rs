@@ -29,7 +29,6 @@ impl SettingsApp {
             return Task::none();
         }
         if self.system.backend.demo {
-            // Sample state: nothing on this computer is started or stopped.
             let state = &mut self.system.screen_reader;
             state.state.get_or_insert(Some(false));
             state.reachable = true;
@@ -76,7 +75,6 @@ impl SettingsApp {
                 return Task::perform(
                     async move {
                         let result = compositor.toggle_screen_reader().await;
-                        // Orca takes a moment to start or stop.
                         tokio::time::sleep(Duration::from_millis(1200)).await;
                         let state = tokio::task::spawn_blocking(
                             enzui_shell::compositor::screen_reader_state,
@@ -106,7 +104,6 @@ impl SettingsApp {
             .id_prefix("control-accessibility/screen_reader")
             .subtitle_wrap(true);
         let row = match state.state {
-            // Not installed: say so instead of showing a switch that cannot work.
             Some(None) => row
                 .subtitle(tr("shell-install-orca-to-have-the-screen-read-aloud"))
                 .into_element(),
@@ -212,7 +209,6 @@ impl SettingsApp {
         );
         let seeing = seeing.push(motion).push(self.screen_reader_row());
         let bar = column![typing, menu].spacing(2);
-        // Settings that help here but live on other pages.
         let link = |route: &'static str, title: &'static str, icon: &'static str| {
             let entry =
                 enzui_shell::settings_catalog::find(route).expect("a linked setting is registered");

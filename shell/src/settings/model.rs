@@ -199,7 +199,6 @@ impl Settings {
             }
             Change::BarShadow(value) => self.bar_shadow = value.min(4),
             Change::PanelGlass(value) => {
-                // A new material shows its own look; fine-tuning starts over.
                 self.chrome.glass_tint = None;
                 self.chrome.glass_blur = None;
                 self.chrome.glass_bending = None;
@@ -642,7 +641,6 @@ pub(crate) fn icon_theme_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 128 && !id.starts_with('.') && !id.contains(['/', '\\', '\0'])
 }
 
-// Adds `zone` to the world clocks unless it is there already or the list is full.
 pub(super) fn add_world_clock(clocks: &mut Vec<String>, zone: &str) -> Result<(), String> {
     if !crate::world_clocks::valid(zone) {
         return Err(tr("shell-unknown-time-zone").into());

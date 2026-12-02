@@ -500,8 +500,6 @@ impl SettingsApp {
                 .id_prefix("memory-status")
                 .into_element(),
         );
-        // Which programs are never closed, said once in plain words; the
-        // process names are an implementation detail.
         let desktop_kept = policy.protected_names.as_ref().is_some_and(|names| {
             names
                 .iter()
@@ -954,7 +952,6 @@ impl SettingsApp {
         };
         let unknown = || "—".to_owned();
         let palette = self.tokens().palette;
-        // enzimOS identifies itself with its mark; other systems keep the device glyph.
         let badge: Element<'a, Parent> = if about
             .os
             .as_deref()
@@ -1092,7 +1089,6 @@ impl SettingsApp {
                 };
                 system = system.push(self.property_row(tr("shell-firmware"), firmware));
             }
-            // Package versions are for support and developers: folded away.
             if !enzimos.packages.is_empty() {
                 let open = self.system.about_details;
                 let mut details = column![].spacing(2);

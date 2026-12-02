@@ -11,7 +11,6 @@ use tokio::sync::watch;
 
 static STARTING: AtomicBool = AtomicBool::new(false);
 static LOCKED: AtomicBool = AtomicBool::new(false);
-// A lock client holds the lock and is supervised.
 static HELD: AtomicBool = AtomicBool::new(false);
 // A lock client crashed, possibly in its graphics driver; later ones draw in software.
 static CRASHED: AtomicBool = AtomicBool::new(false);
@@ -146,7 +145,6 @@ fn launch(program: &PathBuf, sleeping: bool) -> Result<(tokio::process::Child, L
     Ok((child, BufReader::new(stdout).lines()))
 }
 
-// Starts a lock client and reads its first line.
 async fn spawn(
     program: &PathBuf,
 ) -> Result<(tokio::process::Child, Lines, Option<String>), String> {
@@ -217,7 +215,6 @@ async fn acquire(
             locked_hint(true).await;
             supervise(program, child, lines).await;
         }
-        // It exits before locking when it cannot draw, so another locker may.
         Ok(Ok(Some(_))) => {
             settle(Err(tr("shell-the-lock-screen-could-not-start").into()));
             reap(child, lines).await;

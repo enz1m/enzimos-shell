@@ -82,7 +82,6 @@ struct Review {
     previous: Option<[u8; 32]>,
     grants: BTreeSet<Permission>,
     origin: Option<String>,
-    // Downloaded from the configured signed catalogue and verified.
     from_catalog: bool,
 }
 #[derive(Clone)]
@@ -194,7 +193,6 @@ pub(super) struct State {
     error: Option<String>,
     read_error: Option<String>,
     remove: Option<(String, [u8; 32], u64)>,
-    // The configured signed catalogue's last listing, and a check running.
     catalog: Option<Result<Vec<enzui_shell::plugins::catalog::Entry>, String>>,
     catalog_busy: bool,
 }
@@ -751,8 +749,6 @@ impl SettingsApp {
             }
         }
     }
-    // The configured signed catalogue: what it offers, and whether each
-    // plugin is installed, has an update, or can be reviewed for install.
     fn catalog_view(&self, enabled: bool) -> Element<'_, AppMessage> {
         let palette = self.tokens().palette;
         let (client, configured) = enzui_shell::plugins::catalog::available();
@@ -988,10 +984,8 @@ impl SettingsApp {
             );
         }
         body = body.push(
-            // An anchor only: the highlight boxed the label like a field.
             self.anchor_setting(
                 "plugins/installed",
-                // A label inside its card, at the size of the rows under it.
                 enz_text(tr("shell-installed-plugins"))
                     .size_px(self.text_px(13.0))
                     .weight_rung(enzui_theme::WeightRung::Semibold)
@@ -1021,7 +1015,6 @@ impl SettingsApp {
                     } else {
                         tr("shell-disabled").into()
                     };
-                    // The row every other setting uses: name, state, controls.
                     let controls = row![
                         enz_button(
                             enzui_shell::i18n::tr("shell-details"),
@@ -1188,9 +1181,6 @@ impl SettingsApp {
                         .padding([6, 10])
                         .into()
                 }
-                // The same rows as every other preference: the name on
-                // the left, its control on the right. Labels above
-                // full-width fields read as a different app.
                 SettingKind::Toggle { .. } => crate::settings_app::settings_row(label)
                     .id_prefix(control_id)
                     .switch(current.as_bool().unwrap_or(false), move |v| {

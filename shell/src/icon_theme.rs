@@ -268,7 +268,6 @@ pub fn default_theme() -> String {
     pick_default(desktop_theme(), &installed())
 }
 
-// enzimOS ships its own "enzim" theme; the others are common distribution defaults.
 const FALLBACK_THEMES: [&str; 4] = ["enzim", "Adwaita", "breeze", "Papirus"];
 
 fn pick_default(desktop: Option<String>, installed: &[Installed]) -> String {
@@ -303,12 +302,10 @@ struct Listing {
     names: HashSet<OsString>,
 }
 
-// Each lookup rechecks a folder's identity and modification time before reusing its listing,
-// so icons installed after an earlier lookup are found without a refresh.
+// Recheck directory identity and mtime so new icons appear without an explicit refresh.
 #[derive(Default)]
 struct Listings {
     lookup: u64,
-    // Path bytes hash much faster than a component-wise Path.
     folders: HashMap<OsString, Listing>,
 }
 
@@ -645,7 +642,6 @@ mod tests {
             "[Icon Theme]\nName=Hicolor\nDirectories=48x48/apps,scalable/apps\n\n[48x48/apps]\nSize=48\nType=Fixed\n\n[scalable/apps]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\n",
         )
         .expect("theme index");
-        // Settled folders, so their listings are reused while their modification times hold.
         let settled = std::time::SystemTime::now() - Duration::from_secs(3600);
         for folder in [&root, &root.join("48x48"), &apps] {
             std::fs::File::open(folder)

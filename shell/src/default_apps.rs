@@ -102,12 +102,10 @@ struct Entry {
     path: PathBuf,
     // `X-Flatpak`: the Flatpak app ID this entry starts.
     flatpak: Option<String>,
-    // The first word of `Exec`, the program it starts.
     exec: Option<String>,
     // `Exec` takes files or URLs (`%f`, `%F`, `%u`, `%U`).
     files: bool,
     development: bool,
-    // `Icon`: a theme icon name or an absolute file.
     icon: Option<String>,
 }
 
@@ -482,9 +480,7 @@ type Associations = (
     std::collections::HashMap<String, Option<String>>,
 );
 
-/// `xdg-mime query default` answers while no association source changed:
-/// each query runs a shell script of some twenty processes, and the Apps
-/// page asks for every kind each time it reads.
+/// Caches MIME defaults until an association source changes to avoid repeated subprocess lookups.
 fn query(mime: &str) -> Option<String> {
     static CACHE: std::sync::Mutex<Option<Associations>> = std::sync::Mutex::new(None);
     let stamp = association_stamp();
@@ -544,9 +540,7 @@ pub fn read(terminal: &str) -> Choices {
             .collect();
         apps.sort_by_key(|a| a.name.to_lowercase());
         let current = if kind == Kind::Terminal {
-            // The running desktop's ENZUI_TERMINAL, which the choice sets.
-            // Without either, the desktop starts the installed terminal, as
-            // start-shell-platform does; D-Bus-activated Settings lacks the variable.
+            // D-Bus-activated Settings can lack the session's terminal environment variable.
             let program = if terminal.is_empty() {
                 std::env::var("ENZUI_TERMINAL")
                     .ok()
@@ -584,7 +578,6 @@ pub fn demo() -> Choices {
         program: program.map(str::to_owned),
         icon: crate::icon_theme::lookup(icon, 32),
     };
-    // The enzimOS apps are the defaults, beside a common alternative or two.
     let browser = app("org.enzim.Browser", "Browser", "org.enzim.Browser", None);
     let firefox = app("firefox", "Firefox", "firefox", None);
     let mail = app("io.github.enzui.Mail", "Mail", "io.github.enzui.Mail", None);

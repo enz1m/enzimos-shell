@@ -1,8 +1,7 @@
 # Greeter artwork and prototype type assets
 
-`scene.png` is original abstract artwork generated with OpenAI image generation.
-It contains no UI and can be selected as a custom background. It is not the
-current embedded fallback; that image is `assets/wallpaper.png`.
+`scene.png` is an optional abstract background. The embedded fallback is
+`assets/wallpaper.png`.
 
 `type/` preserves the source metadata, numeral outlines and date face for the
 Prism, Muse and rounded typography prototypes. Source URLs, hashes and variable

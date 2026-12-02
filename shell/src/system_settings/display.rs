@@ -378,8 +378,7 @@ fn matching_saved<'a>(
         .find(|entry| entry.valid() && entry.key == key);
     exact.or_else(|| {
         let edid = output.edid_key()?;
-        // The old format stored only the EDID. Use it when it identifies one
-        // output. A serial also lets a monitor retain its layout across ports.
+        // Accept a legacy EDID-only entry when it identifies a single output.
         if displays
             .outputs
             .iter()
@@ -478,9 +477,8 @@ pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
 
 pub const SCALES: [f64; 9] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 
-/// Whether `scale` leaves a usable desktop on `mode`. The compositor accepts any listed scale
-/// and rounds the logical size, so fractional results such as 1804.8 pixels are fine; the
-/// limit matches the automatic scale policy in `config/desktop-scale.lua`.
+/// Checks for usable logical dimensions after compositor rounding, matching the automatic-scale
+/// limit.
 #[must_use]
 pub fn supports_scale(mode: Mode, scale: f64) -> bool {
     let (w, h) = (
@@ -950,7 +948,6 @@ mod tests {
             1.25
         ));
 
-        // Layouts pack edge to edge and follow rotation.
         {
             let displays = two();
             let mut layout = layout(&displays);
@@ -975,7 +972,6 @@ mod tests {
             );
             assert_eq!(sides(&layout), vec![("DP-1".to_owned(), Side::Above)]);
         }
-        // Remembered layouts restore by monitor and never turn everything off.
         {
             let displays = two();
             let mut wanted = layout(&displays);
@@ -1029,7 +1025,6 @@ mod tests {
             let json = serde_json::to_value(&remembered).unwrap();
             assert_eq!(saved_from_json(Some(&json)).unwrap(), remembered);
         }
-        // Geometry changes and output removal hide the chrome first.
         {
             let displays = two();
             let mut changed = layout(&displays);

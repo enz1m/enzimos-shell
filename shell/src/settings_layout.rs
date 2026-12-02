@@ -23,7 +23,6 @@ pub enum Action {
     ToSection(String, Section),
     Reset,
 }
-// The tray of items that are not shown in the bar.
 const HIDDEN: &str = "hidden";
 // The full-list slot for a drop at `visible` among a section's shown items.
 fn shown_slot(layout: &BarLayout, section: Section, visible: usize) -> usize {
@@ -117,7 +116,6 @@ pub fn label(id: &str) -> &str {
         _ => id,
     }
 }
-// What the bar draws for `id`, at the bar's own sizes.
 fn element<'a, Message: 'a>(
     id: &str,
     palette: &enzui_theme::Palette,
@@ -179,8 +177,6 @@ fn element<'a, Message: 'a>(
         .spacing(6)
         .align_y(iced::Alignment::Center)
         .into(),
-        // Another plugin's element goes by its plugin's name, kept to a
-        // chip's width.
         other => {
             let name = other
                 .strip_prefix("plugin:")
@@ -203,10 +199,7 @@ fn element<'a, Message: 'a>(
         }
     }
 }
-// A chip's height: smaller than the bar's own islands, so three zones and
-// the tray fit a Settings window that is not maximized.
 const CHIP: f32 = 28.0;
-// A draggable bar element.
 fn chip<'a, Message: 'a>(
     id: &str,
     palette: &enzui_theme::Palette,
@@ -311,10 +304,7 @@ pub fn view<'a, Message: Clone + 'a>(
             )
         })
         .collect();
-    // One labelled row for each zone of the bar, divided by hairlines, with
-    // its items resting where the zone sits: left, centred, right. A mock of
-    // the whole bar on one line did not fit a window narrower than the
-    // screen and gave no sign of where one zone ended.
+    // Use separate zone rows so the layout fits a non-maximized window.
     let zone = |name: &'static str,
                 icon: &'static str,
                 align: iced::alignment::Horizontal,

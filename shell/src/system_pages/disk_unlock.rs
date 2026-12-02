@@ -125,9 +125,7 @@ impl SettingsApp {
                 state.error = Some(error);
                 return self.read_disk_unlock(true);
             }
-            // A failed read is not a refused change. The first read can race
-            // the backend's activation at Settings start, and the page stays
-            // hidden until a read succeeds, so read again shortly.
+            // Retry an initial read that races backend activation before exposing the page.
             Message::Status(Ok(status)) => {
                 state.busy = false;
                 state.failed_reads = 0;

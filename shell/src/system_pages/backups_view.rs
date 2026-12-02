@@ -778,7 +778,6 @@ impl SettingsApp {
                 .into_element(),
         );
 
-        // Where backups go: the drive, and a spot for the network share.
         let mut backups = column![].spacing(2);
         let setup_offered = (safety.setup_available || self.system.backups.setup.job_present())
             && self.system.backups.setup.shown(safety.local_configured);

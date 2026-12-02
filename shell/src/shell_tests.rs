@@ -179,7 +179,6 @@ fn bar_launcher_press_and_release_closes_the_open_surface() {
 
 #[test]
 fn shell_behaviour() {
-    // Panel action dispatch is once only and new intent rejects an already queued completion.
     {
         let mut shell = controls_shell();
         shell.control_visible = true;
@@ -230,7 +229,6 @@ fn shell_behaviour() {
                 ))
         );
     }
-    // The tiling tile and its menu change this desktop or the default.
     {
         use enzui_core::menu_model::EntryId;
         use enzui_shell::settings::QuickAction;
@@ -310,7 +308,6 @@ fn shell_behaviour() {
         ));
         assert!(shell.control_menu.is_none());
     }
-    // Stale settings reads cannot replace a newer write or bar result.
     {
         let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
         let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
@@ -345,7 +342,6 @@ fn shell_behaviour() {
             &enzui_theme::FontFamily::Named("Desktop Interface".into())
         );
         assert_eq!(theme.typography.weight_regular, 300);
-        // A change reported while a read runs is read again once it ends.
         shell.settings_read_busy = true;
         let _ = shell.update(Message::SettingsChanged);
         assert!(shell.settings_reread);
@@ -355,7 +351,6 @@ fn shell_behaviour() {
         black.chrome.opacity = 80;
         let _ = shell.update(Message::SettingsLoaded(3, Ok(black)));
         assert!(!shell.settings_reread);
-        // A black shell on a light theme takes the dark palette, see-through.
         let theme = shell.base_tokens();
         assert_eq!(
             (theme.palette.surface.r, theme.palette.surface.a),
@@ -368,7 +363,6 @@ fn shell_behaviour() {
             (Some([0, 0, 0]), false, 20)
         );
     }
-    // The saved style must be in place before the startup fade-in.
     {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
@@ -405,11 +399,9 @@ fn shell_behaviour() {
         assert!(shell.chrome_shown());
         let frame = *shell.frame_appearance.borrow();
         assert_eq!((frame.hidden, frame.metrics.islands), (0, metrics.islands));
-        // A bar placed again later (the sidebar asked for it) does not hide it.
         shell.bar_ready = false;
         assert!(shell.chrome_shown());
         shell.bar_ready = true;
-        // Rescale the bar in place when the output stays the same.
         use enzui_shell::compositor::OutputChange;
         let placed = |shell: &mut Shell, width: f32| {
             let _ = shell.update(Message::BarApplied(
@@ -425,7 +417,6 @@ fn shell_behaviour() {
         };
         let _ = shell.update(Message::OutputsChecked(OutputChange::Reflow));
         assert!(shell.bar_busy && shell.chrome_shown());
-        // A second rescale while that placement runs is placed once it ends.
         let _ = shell.update(Message::OutputsChecked(OutputChange::Reflow));
         placed(&mut shell, 1805.0);
         assert_eq!(shell.bar_size, iced::Size::new(1805.0, 50.0));
@@ -441,7 +432,6 @@ fn shell_behaviour() {
         let _ = shell.update(Message::OutputsChecked(OutputChange::Reflow));
         assert!(!shell.bar_busy);
     }
-    // Settings keeps the chrome hidden until the settled bar placement lands.
     {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
@@ -488,8 +478,6 @@ fn shell_behaviour() {
         assert!(shell.frame_fade.is_some_and(|(_, out)| out));
         assert_eq!(shell.frame_appearance.borrow().hidden, 100);
         let first = generation(&shell);
-        // While the output changes, and before its pinning, the bar is not
-        // placed; it stays hidden at the old size and the new.
         let _ = shell.update(Message::OutputsChecked(OutputChange::Reflow));
         assert!(!shell.bar_busy && !shell.chrome_shown());
         let _ = shell.update(Message::Command(Command::OutputRescaled));
@@ -500,11 +488,9 @@ fn shell_behaviour() {
             false,
         ));
         assert!(!shell.bar_busy && !shell.chrome_shown());
-        // Settled: placed once more, still hidden until that placement lands.
         let _ = shell.update(Message::RescaleChecked(first, OutputChange::Reflow, true));
         assert!(shell.bar_busy && shell.rescale_hold.unwrap().placing);
         assert!(!shell.chrome_shown());
-        // A rescale while it is placed places it again before it shows.
         let _ = shell.update(Message::OutputsChecked(OutputChange::Reflow));
         placed(&mut shell, Ok(1504.0));
         assert!(shell.bar_busy && shell.rescale_hold.is_some() && !shell.chrome_shown());
@@ -512,9 +498,7 @@ fn shell_behaviour() {
         assert_eq!(shell.bar_size, iced::Size::new(1805.0, 50.0));
         shown_after_fade(&mut shell);
 
-        // Back to back, as when the countdown reverts or another scale is
-        // picked: the newer announcement owns the hold, and the older one's
-        // checks and placement do not end it.
+        // Overlap announcements to exercise ownership by the latest request.
         let _ = shell.update(Message::Command(Command::OutputRescaling));
         let older = generation(&shell);
         let _ = shell.update(Message::Command(Command::OutputRescaled));
@@ -534,8 +518,6 @@ fn shell_behaviour() {
         placed(&mut shell, Ok(1504.0));
         shown_after_fade(&mut shell);
 
-        // A change that failed, or left the scale as it was, still ends the
-        // hold, and so does a placement that fails.
         let _ = shell.update(Message::Command(Command::OutputRescaling));
         let failed = generation(&shell);
         let _ = shell.update(Message::Command(Command::OutputRescaled));
@@ -544,8 +526,6 @@ fn shell_behaviour() {
         placed(&mut shell, Err("rejected"));
         shown_after_fade(&mut shell);
 
-        // Settings never saying it finished (or the output never settling)
-        // brings the chrome back after a bound, placed for the output.
         let _ = shell.update(Message::Command(Command::OutputRescaling));
         let lost = generation(&shell);
         let _ = shell.update(Message::RescaleLimit(lost));
@@ -553,11 +533,9 @@ fn shell_behaviour() {
         shown_after_fade(&mut shell);
         placed(&mut shell, Ok(1504.0));
         assert!(shell.chrome_shown() && !shell.bar_busy);
-        // A finish without an announcement changes nothing.
         let _ = shell.update(Message::Command(Command::OutputRescaled));
         assert!(shell.rescale_hold.is_none() && shell.chrome_shown());
     }
-    // Dock input failure and close request remove the canvas.
     {
         for request in [false, true] {
             let mut shell = controls_shell();

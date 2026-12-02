@@ -12,7 +12,6 @@ x11 = ["iced/x11", "enzui-widgets/x11", "dep:x11rb"]
 # Dev-only NDJSON frame timing: ENZUI_FRAME_REPORT or the runtime default, refreshed each second.
 frame-report = ["iced/performance-observer"]
 
-# These binaries have no unit tests. The workspace lint gate checks all targets.
 [[bin]]
 name = "enzui-agent-consent"
 path = "src/bin/enzui-agent-consent.rs"

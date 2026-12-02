@@ -152,8 +152,6 @@ impl Shell {
             } else {
                 enzui_shell::glass_rows::glass_rows_input(content.into(), input, look, trailing)
             };
-            // The window keeps its size while toasts come and go; the cards
-            // hug the edge they grow from.
             use enzui_shell::notifications::preferences::Position;
             let content: Element<'_, ShellMessage> = container(content)
                 .height(Length::Fill)
@@ -163,7 +161,6 @@ impl Shell {
                     iced::alignment::Vertical::Top
                 })
                 .into();
-            // An overshooting slide travels into the inner side's extra room.
             let margin = enzui_shell::notifications::card::SHADOW_MARGIN;
             let inner = margin + self.notification.toast_overshoot;
             let start = matches!(
@@ -222,7 +219,6 @@ impl Shell {
         };
         let mut dx = travel * (1.0 - progress) * if from_left { -1.0 } else { 1.0 };
         let mut open = open;
-        // Going away: out the way it came in, while the row closes.
         if let Some(at) = self
             .notification
             .toast_leaving
@@ -236,7 +232,6 @@ impl Shell {
         let card = self.notification_card(entry, surface, true, palette);
         enzui_shell::glass_rows::shifted(card, dx, open)
     }
-    // The reply field written on the toast itself.
     fn toast_reply_row<'a>(&'a self, entry: &'a Notification) -> Element<'a, ShellMessage> {
         let text = self
             .notification
@@ -249,8 +244,6 @@ impl Shell {
             .width(Length::Fill)
             .into()
     }
-    // One rounded reply field with its send and cancel actions inside its
-    // trailing edge, the way a message composer has them.
     fn reply_field<'a>(
         &'a self,
         key: enzui_shell::notifications::model::Key,
@@ -304,7 +297,6 @@ impl Shell {
         .on_submit(message(Message::SendReply(key)))
         .into_element()
     }
-    // A floating, see-through round button under the stack.
     fn dismiss_all_toasts(&self, opacity: f32) -> Element<'_, ShellMessage> {
         let palette = self.tokens().palette;
         let size = enzui_shell::notifications::card::DISMISS_ALL_ROW
@@ -351,7 +343,6 @@ impl Shell {
             .aria_label(tr("shell-dismiss-all-notifications"))
             .id("notification-toasts-dismiss-all".into())
             .into_element();
-        // An icon alone does not say what it clears.
         let button = enzui_widgets::tooltip::enz_tooltip(
             button,
             tr("shell-dismiss-all-notifications"),
@@ -369,8 +360,6 @@ impl Shell {
             style.toast_lines() + 1
         }
     }
-    // The toast card's exact height at the configured toast width.
-    // A reply is being written on this toast, not in the centre.
     pub(super) fn toast_replying(&self, key: enzui_shell::notifications::model::Key) -> bool {
         !self.notification.blocks_toasts()
             && self
@@ -516,7 +505,6 @@ impl Shell {
                 radius: f32::from(self.metrics.radius),
                 icon: &entry.origin.icon,
                 app_icon: entry.origin.app_icon.as_deref(),
-                // In the panel a group header names the sender of two or more.
                 source: if named { &entry.origin.label } else { "" },
                 time: Some(relative_minutes(entry.received_at.elapsed().as_secs() / 60)),
                 summary: &entry.draft.summary,
@@ -613,7 +601,6 @@ impl Shell {
                 radius: f32::from(self.metrics.radius),
                 icon: "history",
                 app_icon: None,
-                // The group header names the sender.
                 source: "",
                 time: Some(relative_time(entry.received_ms)),
                 summary: &entry.summary,
@@ -656,7 +643,6 @@ impl Shell {
                 .height(Length::Fill)
                 .into();
         }
-        // Opened from the clock: its calendar alone.
         if self.notification.content == Content::Calendar {
             return container(self.clock_view())
                 .padding(center_padding(
@@ -670,8 +656,6 @@ impl Shell {
         }
         let history = self.notification.history;
         let dnd = self.desired_settings.notifications.policy.dnd;
-        // The title and the one switch people reach for share a row: Do Not
-        // Disturb on a row of its own took as much room as a notification.
         let header = row![
             enz_text(enzui_shell::i18n::tr("shell-notifications"))
                 .size_px(enzui_shell::panel_style::title_px(f32::from(
@@ -700,8 +684,6 @@ impl Shell {
             |index| message(Message::History(index == 1)),
         )
         .stretch(true)
-        // A view choice, not a switch: a soft tinted segment (a solid
-        // accent tab read as something switched on).
         .selection_indicator(enzui_widgets::view_switcher::TabSelectionStyle::TranslucentAccent)
         .aria_label(tr("shell-notification-view"))
         .tab_id_prefix("notification-view")
@@ -762,7 +744,6 @@ impl Shell {
                             .into_element(),
                     ));
                 }
-                // A lone notification names its sender itself.
                 cards.push((
                     key_id(entry.key),
                     self.notification_card(entry, card::Surface::Inset, count == 1, &palette),
@@ -817,7 +798,6 @@ impl Shell {
                 .into_element()
         };
         let mut regions = vec![("header".into(), header.into()), ("tabs".into(), tabs)];
-        // Nothing to search while history is off and holds nothing.
         if history
             && (self.desired_settings.notifications.policy.history
                 || !self.notification.history_entries().is_empty()
@@ -874,7 +854,6 @@ impl Shell {
                 .into_element(),
             ));
         }
-        // Clearing sits directly above what it clears.
         let can_clear = history
             && self
                 .notification

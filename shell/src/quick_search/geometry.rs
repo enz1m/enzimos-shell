@@ -54,10 +54,8 @@ impl Shell {
             || self.search.alias.is_some()
             || self.search.preedit.is_some()
     }
-    /// The tallest the search body grows: room for the chosen number of
-    /// result rows and two group headings, never less than the 520 the alias
-    /// and composition views use. A fixed 520 held six rows whatever the
-    /// Rows setting said.
+    /// Reserves space for the configured result rows and two group headings above the shared
+    /// minimum.
     pub(super) fn search_height_limit(&self) -> f32 {
         self.search_height_limit_with(self.search_chrome())
     }
@@ -123,9 +121,8 @@ impl Shell {
     }
     pub(super) fn search_window_extent(&self) -> iced::Size {
         let mut size = self.search_surface_size();
-        // The window keeps room for the full app list under the recommended apps whether or
-        // not it is open; the card paints and takes input only over its own height. Resizing
-        // the window as All apps opened and closed let the compositor re-centre it for a frame.
+        // Reserve room for the full list so changes in card height do not recenter the mapped
+        // window.
         let limit = if self.search.preferences.shows(Category::Apps) {
             self.search_height_limit_with(SEARCH_CHROME + RECOMMENDED_HEIGHT)
         } else {
@@ -202,10 +199,8 @@ impl Shell {
             return Task::none();
         }
         let output = output.clone();
-        // `resize_chrome` pinned the old size as both limits. Hyprland clamps a floating window
-        // to its limits on every commit and re-centres it, so the compositor's resize would
-        // move the card by half the change until `Resized` pins the new size. Admit both sizes
-        // for the duration; the larger limit goes first so the minimum never exceeds it.
+        // Admit both sizes during resize to prevent compositor clamping. Raise the maximum before
+        // the minimum.
         let old = self.search.surface_size.unwrap_or(size);
         let limits = window::set_max_size(
             id,
@@ -315,7 +310,6 @@ impl Shell {
         } else {
             Subscription::none()
         };
-        // Presses in Search's own window, to tell them from presses elsewhere.
         let presses = match self.search.window.filter(|_| self.search.showing) {
             Some(window) => iced::event::listen_with(|event, _, id| match event {
                 iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_))
@@ -326,7 +320,6 @@ impl Shell {
             .filter_map(|(window, id)| (id == window).then(|| message(Message::Pressed))),
             None => Subscription::none(),
         };
-        // Presses in the bar, where Search's trigger is.
         let bar_presses = if self.search.configured {
             iced::event::listen_with(|event, _, id| match event {
                 iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_))
@@ -366,7 +359,6 @@ impl Shell {
         };
         // Only while the height moves: a held height is still, and its
         // `HeightDue` task ends the hold.
-        // At the display's rate, redrawing only the search.
         let height_frames = if self.search.showing && self.search.height_motion.is_some() {
             iced::window::frames().map(|_| message(Message::HeightFrame))
         } else {

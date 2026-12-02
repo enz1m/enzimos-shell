@@ -284,7 +284,6 @@ impl SettingsApp {
         let route = "backups/space";
         let state = &self.system.backup_space;
         let mut rows = column![].spacing(2);
-        // The backup drive: used against the limit (or the drive's size).
         if safety.local_configured {
             rows = rows.push(self.group_heading(tr("shell-backup-drive")));
             let used = safety.repository_bytes.or(safety.repository_measured);
@@ -408,7 +407,6 @@ impl SettingsApp {
                         .into_element(),
                 );
             }
-            // Your home folder.
             if usage.home_total > 0 {
                 rows = rows.push(self.group_heading(
                     tr!("shell-home-folder-space", "arg0" => size(usage.home_total)),
@@ -510,7 +508,6 @@ impl SettingsApp {
                     }
                 }
             }
-            // What is skipped, by reason.
             let skipped_total: u64 = usage.skipped.iter().map(|(_, b)| b).sum();
             if skipped_total > 0 {
                 let parts: Vec<String> = usage

@@ -742,8 +742,7 @@ pub fn autostart_entry(id: &str, commandline: &[String]) -> Option<String> {
         .chain(args)
         .collect::<Vec<_>>()
         .join(" ");
-    // Asked for in enzUI, so it starts in enzUI; another desktop's portal
-    // writes its own entry when the app asks there.
+    // Scope this autostart entry to enzUI.
     Some(format!(
         "[Desktop Entry]\nType=Application\nName={id}\nExec={exec}\nX-Flatpak={id}\nOnlyShowIn=enzUI;\n"
     ))
@@ -1136,7 +1135,6 @@ mod tests {
 
     #[test]
     fn desktop_portal_behaviour() {
-        // Options are parsed bounded and scoped to their request kind.
         {
             let filter = |name: &str, glob: &str| (name.to_owned(), vec![(0u32, glob.to_owned())]);
             let mut options: HashMap<String, OwnedValue> = HashMap::new();
@@ -1188,7 +1186,6 @@ mod tests {
                 None
             );
         }
-        // Autostart entries quote arguments and refuse bad ids.
         {
             assert!(
                 valid_app_id("org.example.App")
@@ -1208,7 +1205,6 @@ mod tests {
             .unwrap();
             assert!(entry.contains("Exec=flatpak run --command=app org.example.App --background \"a b\\\\$c\" \"50%%\"\n"), "{entry}");
             assert!(entry.contains("X-Flatpak=org.example.App\n"));
-            // Sabotage: drop OnlyShowIn from autostart_entry.
             assert!(entry.contains("OnlyShowIn=enzUI;\n"));
             assert!(autostart_entry("org.example.App", &["app\nX-Evil=1".into()]).is_none());
             assert!(autostart_entry("bad", &["app".into()]).is_none());

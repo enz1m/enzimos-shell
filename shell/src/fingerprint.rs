@@ -1,9 +1,6 @@
-//! Fingerprints through fprintd (`net.reactivated.Fprint`), for Settings.
+//! Reads, enrolls, and deletes fingerprints through fprintd.
 //!
-//! Prints are stored by fprintd (root-only) or on the reader itself; this
-//! module only claims the reader for the signed-in user, enrolls and deletes.
-//! fprintd asks polkit, which asks for the user's own password before an
-//! enrollment (`auth_self_keep`).
+//! fprintd retains the prints and uses polkit to authorize enrollment.
 
 use enzui_shell::i18n::tr;
 use iced::futures::{SinkExt, StreamExt};

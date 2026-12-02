@@ -80,14 +80,12 @@ impl Shell {
         };
         let changed = settings != self.desired_settings;
         let layout_changed = settings.layout != self.desired_settings.layout;
-        // Desktop previews are drawn over the wallpaper.
         if settings.wallpaper != self.desired_settings.wallpaper {
             self.invalidate_previews();
         }
         let sidebar_enabled_changed =
             settings.sidebar_enabled != self.desired_settings.sidebar_enabled;
-        // A new shell colour or glass reaches windows whose own state did not
-        // change (the rail kept its old tint).
+        // Refresh chrome even when the affected window's own state is unchanged.
         let chrome_changed = settings.chrome != self.desired_settings.chrome
             || settings.panel_glass != self.desired_settings.panel_glass;
         if settings.controller_notifications != self.desired_settings.controller_notifications {
@@ -127,7 +125,6 @@ impl Shell {
         } else {
             Task::none()
         };
-        // A changed clock format shows now, not at the next minute.
         self.clock = super::shell_window_settings::clock(&self.desired_settings.session);
         self.activity_settings_changed();
         let activity = if !settings.activity_status {
@@ -178,8 +175,7 @@ impl Shell {
         } else if switching {
             self.bar_style_fade = true;
             Task::batch([
-                // The new style comes in once the old one has fully faded
-                // (sooner, the new bar showed through its last few percent).
+                // Wait for the outgoing style to disappear before revealing its replacement.
                 Task::perform(
                     tokio::time::sleep(Duration::from_millis(
                         u64::from(self.chrome_fade_ms()) + 40,
@@ -247,8 +243,6 @@ impl Shell {
         ])
     }
 
-    // Follows the night light schedule; checked on every tick, so a
-    // scheduled change happens within a few seconds of its minute.
     pub(crate) fn sync_night_light(&mut self) {
         use enzui_shell::night_light::{NightLight, local_minutes};
         if !enzui_shell::desktop_session::mode().managed() {

@@ -26,8 +26,6 @@ pub(super) async fn send_preview() -> Result<(), String> {
         )
         .await
         .map_err(|_| tr("shell-cannot-connect-to-this-desktop-s-notification-service").to_owned())?;
-        // A varied set, so every style is judged against actions, a reply, a
-        // critical message and a plain one.
         let samples: [(&str, &str, &str, &[&str], u8); 4] = [
             (tr("shell-calendar"), tr("shell-design-review-in-10-minutes"), tr("shell-room-4-with-maya-jon-and-three-others-notes-are-in-the-shared-doc"), &["snooze", tr("shell-snooze"), "open", tr("shell-open")], 1),
             (tr("shell-messages"), "Maya", tr("shell-could-you-look-at-the-toast-spacing-before-the-review-i-left-a-few-notes"), &["inline-reply", tr("shell-reply"), "read", tr("shell-mark-as-read")], 1),
@@ -133,8 +131,7 @@ impl SettingsApp {
                 .into_element(),
         ]
         .spacing(2);
-        // One control for how long history is kept; a value stored by an
-        // older version still shows under its own label.
+        // Preserve unlisted retention periods stored by older versions.
         let mut retention = vec![60, 1440, 10080, 43200];
         if !retention.contains(&policy.history_minutes) {
             retention.push(policy.history_minutes);
@@ -164,7 +161,6 @@ impl SettingsApp {
                     " MiB",
                     |value| change(Change::HistoryMiB(value as u32))
                 ),
-                // Turning history off already empties it.
                 self.action_setting(
                     "notifications/clear",
                     enzui_shell::i18n::tr("shell-clear"),
@@ -176,8 +172,6 @@ impl SettingsApp {
             .spacing(2)),
         ]
         .spacing(2);
-        // One row per app that has notified: what happens to its
-        // notifications, chosen from a menu (or forgotten).
         let mut apps = column![].spacing(2);
         for (principal, application) in &p.applications {
             let rule = policy.rule(principal);

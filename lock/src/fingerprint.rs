@@ -1,10 +1,7 @@
-//! Fingerprint unlock beside the password on the lock screen.
+//! Fingerprint unlock for a locked session.
 //!
-//! A finger never unlocks saved credentials: only the password reaches the
-//! Secret Service. While the credential keyring is locked the lock asks for
-//! the password instead, unless a password unlock in this session already
-//! left it locked. An attempt that a system sleep or a busy reader cut short
-//! is started again.
+//! The password remains required while saved credentials are locked, unless it has already failed
+//! to unlock them.
 
 use crate::auth;
 use enzui_shell::i18n::tr;
@@ -46,10 +43,6 @@ fn password_first(keyring: Keyring, password_tried: bool) -> bool {
     keyring == Keyring::Locked && !password_tried
 }
 
-/// What follows an attempt that ended without a match or a refusal.
-///
-/// `prompted` is whether any attempt in this lock reached the reader;
-/// `slept` whether the system slept or was preparing to sleep.
 fn after_unavailable(prompted: bool, slept: bool, failures: u32) -> Next {
     if slept {
         Next::Retry(Duration::ZERO)
@@ -64,8 +57,7 @@ fn after_unavailable(prompted: bool, slept: bool, failures: u32) -> Next {
     }
 }
 
-// Written when the password unlocked the lock while it was asked for the keyring:
-// a keyring still locked afterwards does not open with the login password.
+// Remember when the login password does not unlock the keyring.
 fn marker() -> Option<PathBuf> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)?;
     runtime

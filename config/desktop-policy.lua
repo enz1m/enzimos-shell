@@ -44,7 +44,7 @@ local function active_id()
 end
 
 local function sync_rules()
-    -- The single rule of the global mode, retired; a reloaded session drops it.
+    -- Remove the legacy global rule when reloading the configuration.
     hl.window_rule({ name = "desktop-floating-default", match = { class = ".*" }, enabled = false, float = true })
     local last = math.max(10, enzui_desktop.rule_last or 0)
     for id in pairs(enzui_desktop.modes) do last = math.max(last, id) end
@@ -133,7 +133,6 @@ function enzui_set_desktop_modes(default, modes, force)
     return "ok"
 end
 
--- Every desktop at once, forgetting the per-desktop modes.
 function enzui_set_tiling(enabled)
     assert(type(enabled) == "boolean")
     return enzui_set_desktop_modes(enabled, {}, true)
@@ -172,8 +171,7 @@ function enzui_spread_hide(addresses)
     for _, window in ipairs(hl.get_windows()) do
         if wanted[window.address] and regular(window) and workspace_of(window) == desktop then
             enzui_desktop.spread[window.address] = window
-            -- At once: their pictures cover them, and a fade would be
-            -- composited under the spread's own motion.
+            -- Hide windows immediately so their fade does not overlap the spread animation.
             hl.dispatch(hl.dsp.window.set_prop({ prop = "no_anim", value = "1", window = window }))
             set_opacity(window, "0")
         end
@@ -267,7 +265,6 @@ function enzui_spread_restore(focus)
         if window.stable_id == focus and regular(window) then target = window end
     end
     if target then
-        -- The pointer stays where the user clicked.
         local no_warps = hl.get_config("cursor.no_warps")
         hl.config({ cursor = { no_warps = true } })
         local ok, error = pcall(function()
@@ -295,9 +292,7 @@ if hl.on and not enzui_desktop.spread_bindings then
     }
 end
 
--- A new window on a floating desktop that would open exactly over another
--- one steps down and right until it does not, so stacked windows stay apart;
--- past the monitor's usable area the steps start again from its corner.
+-- Wrap the cascade to the work-area corner once it reaches the opposite edge.
 local CASCADE = 40
 function enzui_desktop_cascade(window)
     if not (window and regular(window) and window.floating and not window.borderless_fullscreen and window.at and window.size) then return end
@@ -309,8 +304,7 @@ function enzui_desktop_cascade(window)
             others[#others + 1] = other
         end
     end
-    -- Over another window means centred on (nearly) the same point: windows
-    -- of different sizes both opened centred share a centre, not a corner.
+    -- Compare centers so differently sized windows share the same cascade origin.
     local function taken(x, y)
         local cx, cy = x + window.size.x / 2, y + window.size.y / 2
         for _, other in ipairs(others) do

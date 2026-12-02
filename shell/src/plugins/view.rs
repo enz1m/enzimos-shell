@@ -123,8 +123,6 @@ pub fn panel<'a, Message: Clone + 'a>(
                 .map(|n| (key(n), node(n, context.clone())))
                 .collect();
             let rows = &view.nodes;
-            // With no entries, the plugin's text is the empty state, centred
-            // in the panel.
             if !rows
                 .iter()
                 .any(|n| matches!(n.kind, NodeKind::Entry { .. }))
@@ -400,8 +398,6 @@ fn node<'a, Message: Clone + 'a>(
             thumbnail,
             enabled,
         } => {
-            // In a footer an action is a compact labelled button (a full-width
-            // row would push the other footer actions out).
             if context.inline {
                 return enzui_widgets::button::enz_button(
                     label.clone(),
@@ -565,11 +561,7 @@ fn node<'a, Message: Clone + 'a>(
                     .trailing_visibility(TrailingVisibility::OnHoverOrFocus)
                     .width(Length::Fill)
                     .into_element();
-            // Each entry is its own quiet tile, a small gap apart, so entries
-            // read as separate items without lines between them.
-            // A faint wash of the ink rather than a surface colour: on light
-            // glass the alternate surface matched the panel and the tiles
-            // vanished; an ink tint separates on any backdrop.
+            // Tint glass toward ink to keep tiles distinct on light backdrops.
             let ink = context.theme.palette.text;
             let fill = iced::Color {
                 a: if context.theme.palette.is_dark() {

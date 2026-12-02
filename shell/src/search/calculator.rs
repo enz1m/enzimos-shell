@@ -283,7 +283,6 @@ mod tests {
     }
     #[test]
     fn calculator_behaviour() {
-        // Arithmetic obeys precedence and is finite.
         {
             assert_eq!(value("2+3*4"), "14");
             assert_eq!(value("3 - 2"), "1");
@@ -306,7 +305,6 @@ mod tests {
             assert!(evaluate("Text editor").is_none());
             assert!(evaluate("2026-report.txt").is_none());
         }
-        // Conversions distinguish families and binary data units.
         {
             assert_eq!(value("1 km to m"), "1000 m");
             assert_eq!(value("32 F to C"), "0 °C");
@@ -317,7 +315,6 @@ mod tests {
             assert!(evaluate("2 kg to m").unwrap().is_err());
             assert!(evaluate("-300 C to K").unwrap().is_err());
         }
-        // Bounded work rejects deep or oversized input.
         {
             assert!(
                 evaluate(&("(".repeat(20) + "1" + &")".repeat(20)))

@@ -7,7 +7,6 @@ use std::os::unix::fs::PermissionsExt;
 
 #[tokio::test]
 async fn compositor_async_behaviour() {
-    // Protocol rejection is not a successful action.
     {
         let compositor =
             Compositor::new(PathBuf::from("/usr/bin/true"), "nested-test".into()).unwrap();
@@ -19,7 +18,6 @@ async fn compositor_async_behaviour() {
             Compositor::new(PathBuf::from("/usr/bin/true"), "../other-instance".into()).is_err()
         );
     }
-    // A stuck control process is bounded.
     {
         let directory = tempfile::tempdir().unwrap();
         let executable = directory.path().join("hyprctl");
@@ -33,7 +31,6 @@ async fn compositor_async_behaviour() {
         );
         assert!(started.elapsed() < Duration::from_secs(5));
     }
-    // Requests are scoped and workspace results are read back.
     {
         let directory = tempfile::tempdir().unwrap();
         let executable = directory.path().join("hyprctl");

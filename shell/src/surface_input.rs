@@ -65,9 +65,7 @@ struct GlobalState {
     material: Option<enzui_material_manager_v1::EnzuiMaterialManagerV1>,
     /// The compositor's per-surface alpha factor, when it offers one.
     alpha: Option<WpAlphaModifierV1>,
-    /// One alpha object per surface, whichever input holds it (a surface
-    /// may have more than one, and a second object is a protocol error),
-    /// with the factor it last sent.
+    // Share one alpha object per surface because a second binding is a protocol error.
     alphas: Mutex<Vec<(WlSurface, WpAlphaModifierSurfaceV1, u32)>>,
     // Keep the globals' queue alive, but let winit alone read its connection.
     // These globals have no events after discovery. Backdrop events use direct
@@ -233,7 +231,6 @@ impl SurfaceInput {
         let Ok(mut alphas) = globals.alphas.lock() else {
             return false;
         };
-        // Objects of surfaces that are gone go with them.
         alphas.retain(|(surface, object, _)| {
             let alive = surface.is_alive();
             if !alive {
@@ -266,7 +263,6 @@ impl SurfaceInput {
         }
         object.set_multiplier(factor);
         *sent = factor;
-        // Double-buffered like the rest of the surface's state.
         self.0.surface.commit();
         globals.connection.flush().is_ok()
     }
@@ -603,9 +599,7 @@ impl SurfaceInput {
             object.set_regions(bytes.clone());
         }
         glass.sent = Some(bytes);
-        // Double-buffered: an unchanged pixel buffer may be reused (a new
-        // shell colour waited for the content's next repaint), so the
-        // regions need their own surface commit, like the input mask.
+        // Commit regions explicitly because the renderer can reuse the pixel buffer.
         self.commit() && !empty
     }
     fn apply(&self, mask: Mask) -> bool {
@@ -1071,7 +1065,6 @@ mod tests {
     use super::*;
     #[test]
     fn surface_input_behaviour() {
-        // Malformed geometry is rejected and empty shapes have no input.
         {
             assert_eq!(raster(&[], &[], Size::new(320.0, 640.0)), Some(vec![]));
             assert!(raster(&[], &[], Size::new(f32::NAN, 640.0)).is_none());
@@ -1083,7 +1076,6 @@ mod tests {
             };
             assert!(raster(&[(shape, 0.0.into())], &[], Size::new(320.0, 640.0)).is_none());
         }
-        // Partially clipped shapes keep the original curve origin.
         {
             let shape = Rectangle {
                 x: -10.0,

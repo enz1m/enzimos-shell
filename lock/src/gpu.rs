@@ -24,7 +24,6 @@ impl Gpu {
                 Some((adapter, device, queue))
             })
             .ok_or_else(|| tr("shell-no-graphics-adapter-can-draw-the-lock-screen"))?;
-        // Log uncaptured GPU errors so the lock prompt can continue accepting input.
         device.on_uncaptured_error(std::sync::Arc::new(|error: wgpu::Error| {
             eprintln!("enzui-lock: graphics error: {error}");
         }));
@@ -125,8 +124,6 @@ pub(super) fn configure(
     surface.configure(
         &gpu.device,
         &wgpu::SurfaceConfiguration {
-            // Copies let a frame be drawn into the renderer's kept canvas and
-            // copied over (see `present_damaged`).
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | (caps.usages & wgpu::TextureUsages::COPY_DST),
             format,

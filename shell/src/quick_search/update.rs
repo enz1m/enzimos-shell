@@ -1,7 +1,6 @@
 use super::geometry::BLANK_HEIGHT;
 
-/// How long the card holds its height after a key for the results other
-/// sources send (190 ms, plus the resize, lagged behind typing).
+/// Holds the card height briefly while other result providers respond.
 const HEIGHT_SETTLE: Duration = Duration::from_millis(60);
 use super::{
     model::Message,
@@ -26,7 +25,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-// Uses chosen during one opening, recorded when the card is parked.
 const PENDING_USES: usize = 16;
 // How far apart the compositor's report of a press and the press reaching
 // Search's window may be and still be one press.
@@ -314,10 +312,8 @@ impl Shell {
             }
             Message::Query(query) if self.search.showing && self.search.alias.is_none() => {
                 let from = self.search_paint_height();
-                // A resize under way turns toward the new results' height. Otherwise
-                // the card holds a moment for the results that come in from other
-                // sources, so it does not jump twice. A later key keeps that moment:
-                // restarting it held the card while someone kept typing.
+                // Keep the initial hold deadline across keystrokes so continuous typing cannot
+                // postpone resizing.
                 let resizing = self.search.height_motion.is_some();
                 let wait = if resizing || self.search.height_due.is_some() {
                     None
@@ -564,7 +560,6 @@ impl Shell {
                         self.search_message(Message::Navigate(-1))
                     }
                     Key::Named(Named::ArrowDown) if top_row => {
-                        // The list opens with its first app chosen.
                         let open = self.search_message(Message::BrowseApps(true));
                         self.search.model.selected = None;
                         Task::batch([open, self.search_message(Message::Navigate(1))])
@@ -685,8 +680,6 @@ impl Shell {
                             Task::batch([close, self.update(ShellMessage::ToggleControls)])
                         }
                     },
-                    // Apps, windows and Settings close Search as they are chosen;
-                    // a failure to open one is reported as a notice.
                     target @ (Target::App(_)
                     | Target::Window(_)
                     | Target::Settings(_)
@@ -826,8 +819,6 @@ impl Shell {
                 self.search.bar_press = Some(Instant::now());
                 Task::none()
             }
-            // A press elsewhere (the desktop, the bar, another window) closes
-            // Search; one in its own window did not reach this far apart.
             Message::OutsideCheck(epoch, at)
                 if epoch == self.search.epoch
                     && self.search.showing

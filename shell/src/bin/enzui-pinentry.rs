@@ -29,7 +29,6 @@ const PASSPHRASE: &str = "pinentry-passphrase";
 const REPEAT: &str = "pinentry-repeat";
 const MAX_SECRET: usize = 4096;
 
-// Where the dialog's result goes: the thread holding the Assuan conversation.
 static ANSWERS: OnceLock<Mutex<std::sync::mpsc::Sender<Answer>>> = OnceLock::new();
 fn answer(answer: Answer) {
     if let Some(sender) = ANSWERS.get() {
@@ -209,8 +208,7 @@ impl App {
             Message::Ask(request) => {
                 let request = *request;
                 if self.current.is_some() {
-                    // gpg-agent waits for each answer, so this cannot happen;
-                    // refuse rather than answer for the wrong dialog.
+                    // Assuan requires one pending dialog per request.
                     answer(Answer::Cancelled);
                 } else {
                     return self.open(request);
@@ -515,7 +513,6 @@ fn pinentry_line_limit() -> u64 {
     enzui_shell::pinentry::MAX_LINE as u64 + 2
 }
 
-// Without a desktop display the terminal pinentry asks instead.
 fn terminal_fallback() {
     use std::os::unix::process::CommandExt;
     if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty()) {

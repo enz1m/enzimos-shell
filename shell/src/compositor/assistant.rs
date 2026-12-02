@@ -33,9 +33,7 @@ fn bar_on_edge(bar: BarEdge, corner: AssistantCorner) -> bool {
     (bar == BarEdge::Bottom) == corner.bottom()
 }
 
-/// How far the frame tab, and the panel that grows out of it, keep from
-/// the screen's side: clear of the frame's own corner, since the tab's
-/// fillet running into the corner's made one lumpy shape of the two.
+/// Keeps frame and tab corner radii from overlapping.
 fn frame_tab_inset(metrics: Metrics) -> f32 {
     f32::from(metrics.frame) + f32::from(metrics.radius) + 24.0
 }
@@ -123,7 +121,6 @@ pub fn trigger_layout(
     };
     // Edge triggers must leave the bar band available for bar input.
     let thick = |inset: f32| inset.clamp(3.0, 10.0);
-    // On the bar's edge the bar band stays out of the window's input.
     let band = if on_bar {
         if metrics.islands.is_some() {
             f32::from(metrics.bar_band())
@@ -204,9 +201,7 @@ pub fn panel_layout(
             } else {
                 f32::from(metrics.bar)
             };
-            // It grows out of the edge where the tab sat, clear of the
-            // frame's corner as the tab is, rather than from the side frame
-            // (it opened somewhere else than the button that was hovered).
+            // Attach the panel at the same edge as its trigger.
             let inset = frame_tab_inset(metrics);
             let width = body.width.min(screen.width - 2.0 * inset - 2.0 * radius) + 2.0 * radius;
             let height = body.height.min(screen.height - edge - far - 24.0) + radius;
@@ -409,10 +404,8 @@ impl Compositor {
             window.height.round(),
         );
         let lua = format!(
-            // Register the initial rule only before mapping; reapplying it moves an already
-            // placed window.
-            // `sized` finds the window opened at this size: a replaced
-            // window can still be mapped while its successor maps.
+            // Register the initial rule before mapping. Match the new size while the retiring
+            // window is still mapped.
             "local found,sized=false,false;for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then found=true;if math.abs(w.size.x-{width})<1.5 and math.abs(w.size.y-{height})<1.5 then sized=true end;hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={},y={}}})) end end;if {mapped} and not sized then error('not mapped') end;if not found then hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,{focus}no_xdg_drags=true}}) end",
             std::process::id(),
             serde_json::to_string(class).expect("serializing a string cannot fail"),

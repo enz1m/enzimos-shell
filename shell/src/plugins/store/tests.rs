@@ -18,7 +18,6 @@ fn attached(root: &Path) -> (Store, settings::Store) {
 
 #[test]
 fn store_behaviour() {
-    // Stale remove cannot delete a same content reinstall.
     {
         let temp = tempfile::tempdir().unwrap();
         let (store, _) = attached(temp.path());
@@ -48,7 +47,6 @@ fn store_behaviour() {
             .remove(current.id(), current.digest(), current.activation())
             .unwrap();
     }
-    // Admission rejects overflow without publishing package or registry.
     {
         let temp = tempfile::tempdir().unwrap();
         let (store, settings) = attached(temp.path());
@@ -87,7 +85,6 @@ fn store_behaviour() {
             .unwrap();
         assert_eq!(store.reconcile_layout(false).unwrap().layout.len(), 57);
     }
-    // Install update and config are content bound and preserve other records.
     {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::at(temp.path().join("plugins")).unwrap();
@@ -124,7 +121,6 @@ fn store_behaviour() {
         );
         assert_eq!(store.package(&updated).unwrap().digest(), updated.digest());
     }
-    // Symlink and corrupt package inputs do not gain authority.
     {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::at(temp.path().join("plugins")).unwrap();
@@ -145,12 +141,6 @@ fn store_behaviour() {
         assert_eq!(fs::read(outside).unwrap(), b"unchanged");
         assert!(store.registry().unwrap().entries.is_empty());
     }
-    // An older bundled plugin moves to the shipped one with its grants,
-    // settings and state; a newer one, or one asking for other permissions,
-    // stays.
-    //
-    // Sabotage: return true from `older` for equal versions, or drop the
-    // permissions check in `refresh_bundled`.
     {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::at(temp.path().join("plugins")).unwrap();

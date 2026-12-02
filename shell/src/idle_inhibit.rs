@@ -380,7 +380,6 @@ mod tests {
 
     #[tokio::test]
     async fn idle_inhibit_async_behaviour() {
-        // Caller owned cookies aggregate and release across both paths.
         {
             let bus = crate::test_bus::Bus::start();
             let (task, shared) = service(&bus).await;
@@ -402,7 +401,6 @@ mod tests {
             task.abort();
             let _ = task.await;
         }
-        // Observer is passive event driven and releases its connection.
         {
             let bus = crate::test_bus::Bus::start();
             let connection = bus.client().await;
@@ -450,7 +448,6 @@ mod tests {
             .await
             .unwrap();
         }
-        // Existing provider is never replaced or queued.
         {
             let bus = crate::test_bus::Bus::start();
             let existing = bus.client().await;

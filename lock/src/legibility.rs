@@ -1,7 +1,4 @@
-//! Text drawn straight onto the backdrop: the date, the AM/PM mark and the
-//! wake hint. The clock digits are glass; this text is etched into the same
-//! surface, translucent ink with a one-pixel bevel, at the lowest opacity
-//! that still reads against the part of the picture behind it.
+//! Chooses beveled text ink and opacity for contrast against the lock backdrop.
 
 use iced::{
     Color, Element, Font, Rectangle,
@@ -105,7 +102,6 @@ fn contrast(a: f32, b: f32) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// How a run of backdrop text is inked.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Etch {
     pub fill: Color,
@@ -144,7 +140,6 @@ impl Etch {
             1.0
         } else {
             let reads = |a: f32| {
-                // Blending in linear light and in sRGB bracket the result.
                 let ink_l = luminance(ink.map(|c| (c * 255.0) as u8));
                 let in_linear = a * ink_l + (1.0 - a) * worst;
                 let ink_s = ink.map(|c| c * a);
@@ -173,7 +168,6 @@ impl Etch {
     }
 }
 
-/// `content` inked with `etch`.
 pub(crate) fn etched<'a, Message: 'a>(
     content: String,
     size: f32,
@@ -200,8 +194,7 @@ pub(crate) fn etched<'a, Message: 'a>(
     };
     let bevel = (size / 26.0).round().max(1.0);
     if etch.outline && size < 18.0 {
-        // An outline would outweigh strokes this thin; the opaque ink alone
-        // already meets the target on the side of the backdrop it was chosen for.
+        // Thin caption strokes meet the contrast target without an outline.
         line(etch.fill).into()
     } else if etch.outline {
         let o = (size / 20.0).round().max(1.0);
@@ -219,7 +212,6 @@ pub(crate) fn etched<'a, Message: 'a>(
         ]
         .into()
     } else {
-        // A full-strength bevel turns small text into an emboss.
         let soft = (size / 24.0).clamp(0.5, 1.0);
         stack![
             at(0.0, bevel, etch.bevel.scale_alpha(soft)),
@@ -273,7 +265,6 @@ mod tests {
 
     #[test]
     fn measured_extremes_cover_the_text_area_only() {
-        // Left half white, right half black.
         let (w, h) = (64_u32, 36_u32);
         let rgba = (0..w * h)
             .flat_map(|i| {

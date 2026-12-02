@@ -120,7 +120,6 @@ impl SettingsApp {
             } else {
                 Subscription::none()
             },
-            // Navigation moves at the display's rate, like the other reveals.
             if (self.navigation.moving() && self.navigation_ready() && !self.reading)
                 || (self.controls.focus_pending.is_some()
                     || (self.reveal_pending && self.reveal_ready())
@@ -327,8 +326,6 @@ impl SettingsApp {
                     }
                     let sections = self.sections(category);
                     match category.folder() {
-                        // A page with one section has nothing to expand: an expander
-                        // would only open onto a row repeating the page's own name.
                         None if sections.len() <= 1 => {
                             categories = categories.push(
                                 enz_sidebar_row(
@@ -381,7 +378,6 @@ impl SettingsApp {
                                         .enabled(!self.closing)
                                         .into_element(),
                                 );
-                                // A single section would only repeat the page's own row.
                                 if self.page == page && sections.len() > 1 {
                                     pages = pages.push(self.sidebar_sections(
                                         sections,

@@ -447,7 +447,6 @@ mod tests {
     }
     #[test]
     fn manifest_behaviour() {
-        // Bounded package keeps source identity and explicit capabilities.
         {
             let value = fixture();
             let package = parse(&value).unwrap();
@@ -471,7 +470,6 @@ mod tests {
             changed["program"] = json!("print('changed')");
             assert_ne!(package.digest, parse(&changed).unwrap().digest);
         }
-        // Unknown permissions fields and unsafe names fail closed.
         {
             for (key, value) in [
                 ("permissions", json!(["shell.bar", "host.exec"])),

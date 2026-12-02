@@ -32,7 +32,7 @@ environment variables, settings files or public JSON status.
 | Thunderbolt approval | bolt (`org.freedesktop.bolt`) | [Thunderbolt client](../shell/src/thunderbolt.rs) |
 | Disks and partitions | UDisks2 | [Disks client](../shell/src/disks.rs) |
 | Fingerprints | fprintd (`net.reactivated.Fprint`); lock screen PAM `enzui-fingerprint` | [Fingerprint client](../shell/src/fingerprint.rs) |
-| VPNs added by hand | NetworkManager (`nmcli`) | [VPN forms](../shell/src/vpn_manual.rs) |
+| VPNs added by hand | NetworkManager settings service | [VPN forms](../shell/src/vpn_manual.rs) |
 
 ## Backups and recovery
 
@@ -192,11 +192,11 @@ and [compositor admission](privileged-clients.md).
   `org.freedesktop.secrets`. The GNOME prompter is not used in enzUI.
 - **VPNs**: hand-added L2TP/IPsec, IKEv2, Cisco IPsec, PPTP and OpenConnect
   profiles are built from checked fields (no separators or quotes) and added
-  with `nmcli`; passwords are asked at connect time. The secret agent runs
+  through the NetworkManager settings service. Passwords are requested at connect time. The secret agent runs
   OpenConnect's own sign-in program (NetworkManager's auth-dialog protocol).
 
 
-## Backups and previous versions (D-123)
+## Backups and previous versions
 
 - Settings › History & Backups shows "What is backed up" (skip rebuildable
   folders, a person's exclusions, removals still waiting for the backup drive)

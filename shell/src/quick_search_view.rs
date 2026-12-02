@@ -32,12 +32,9 @@ impl Shell {
         input_palette.focus_ring = iced::Color::TRANSPARENT;
         input_palette.field_border = iced::Color::TRANSPARENT;
         input_palette.field_border_strong = iced::Color::TRANSPARENT;
-        // The field rests in the tint the results take under the pointer, so
-        // it reads as the panel's search bar instead of loose text.
         input_palette.field = over(palette.surface, palette.overlay_hover());
         let theme = self.tokens();
         let button_radius = theme.radius.step(theme.shape.button);
-        // A pill inside the panel's rounding, like the other popups' fields.
         let input_radius = (f32::from(self.metrics.radius) - 6.0).max(8.0);
         if composing && state.alias.is_none() {
             // SearchField shares a role between its preedit-unaware placeholder and icon;
@@ -142,7 +139,6 @@ impl Shell {
             .spacing(6)
             .width(Length::Fill)
             .height(Length::Fill);
-        // Settings and All apps follow the bottom edge of the card.
         let mut footer: Option<Element<'_, ShellMessage>> = None;
         if blank_apps {
             let top = &state.top_apps;
@@ -278,11 +274,9 @@ impl Shell {
                 .into(),
             );
         }
-        // The full app list opens under the recommended apps.
         if (!blank_apps || state.browse_all_apps) && capacity > 0 {
             let list = self.search_results(visible.start, visible.len, compact);
             let list: Element<'_, ShellMessage> = if state.browse_all_apps {
-                // The list scrolls by rows; the thumb shows there are more apps below.
                 let row = super::support::row_pitch(compact);
                 let start = visible.start;
                 enz_offset_scrollbar(list)
@@ -613,12 +607,7 @@ impl Shell {
                     .height(Length::Fill),
             )
             .padding({
-                // Joined to the frame, the panel's fillets take room at its
-                // sides.
                 let (left, right) = island.attachment.insets(f32::from(self.metrics.radius));
-                // The panel's rounded far corners take their room away from
-                // the bar, as the other joined panels' do (it sat over the
-                // search field, which then floated under a band of empty panel).
                 iced::Padding {
                     top: if island.bottom { join } else { 0.0 },
                     bottom: if island.bottom { 0.0 } else { join },

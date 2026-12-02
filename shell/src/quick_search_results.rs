@@ -15,9 +15,7 @@ use enzui_widgets::{
 // so a grouped list is not clipped by its own headings.
 pub(super) const GROUP_HEADING_HEIGHT: f32 = 20.0;
 
-/// The chosen result's (and chosen top app's) fill: an opaque accent tint over
-/// the mode's ground, so it shows on glass too (the translucent `accent_soft`
-/// all but vanished over light glass, below 3:1 against the panel).
+/// Uses an opaque accent tint to keep selection visible over glass.
 pub(super) fn selection_fill(palette: &enzui_theme::Palette) -> iced::Color {
     let ground = iced::Color {
         a: 1.0,
@@ -145,11 +143,8 @@ impl Shell {
                 ));
             }
             let selected = selected_index == Some(index);
-            // The chosen row, and while typing the top hit Enter opens, share
-            // one soft accent highlight (no outline).
             let emphasized = selected
                 && (state.model.explicit_selection || !state.model.query.trim().is_empty());
-            // An app needs no description to be recognised and opened.
             let is_app = matches!(item.target.as_ref(), Some(Target::App(_)));
             let title = enz_text(&item.title)
                 .size_px(if compact { 13.0 } else { 15.0 })
@@ -174,8 +169,6 @@ impl Shell {
             let height = super::support::row_pitch(compact) - 4.0;
             let cell = container(
                 row![
-                    // App images and symbolic icons share one slot, so every
-                    // row's text starts at the same edge.
                     container(match &item.image {
                         Some(path) => enzui_shell::icon_theme::source(path)
                             .into_element(if compact { 28.0 } else { 32.0 }),

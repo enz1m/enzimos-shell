@@ -37,7 +37,6 @@ pub(crate) fn indicator(shell: &Shell) -> Element<'_, Message> {
             let count = d.entries.iter().filter(|e| !e.placeholder || e.id == d.active).count();
             tr!("shell-desktops-of-active", "arg0" => format!("{:}", d.active_index() + 1), "arg1" => format!("{:}", count.max(1)))
         });
-    // The marks are compact; hovering names them ("Desktop 1 of 2").
     let trigger = enzui_shell::bar_item::trigger(
         enz_clickable(marks, Message::ToggleOverview),
         shell.metrics,
@@ -94,9 +93,7 @@ pub(crate) fn overview(shell: &Shell) -> Element<'_, Message> {
                 .iter()
                 .find(|preview| preview.desktop == desktop.id);
             let mut size = preview_size(preview.map(|preview| &preview.image));
-            // The trailing empty desktop is where a new one starts.
             let spare = desktop.windows == 0 && index + 1 == desktops.entries.len() && index > 0;
-            // Adding a desktop is a small trailing action, not a desktop.
             if spare {
                 size.width = (size.width * 0.45).max(64.0);
             }
@@ -109,9 +106,7 @@ pub(crate) fn overview(shell: &Shell) -> Element<'_, Message> {
                 )
                 .center_x(size.width)
                 .center_y(size.height)
-                // A faint wash of the ink with an ink hairline: the surface
-                // colour at low alpha became a bright slab on dark glass and
-                // vanished on light glass.
+                // Tint glass toward ink to retain contrast on light and dark backdrops.
                 .style(move |_| container::Style {
                     background: Some(iced::Color { a: 0.05, ..p.text }.into()),
                     border: iced::Border {
@@ -168,8 +163,6 @@ pub(crate) fn overview(shell: &Shell) -> Element<'_, Message> {
                     .radius(12.0)
                     .border_width(2.0)
                     .into_element();
-            // The picture and its accent ring say which desktop it is; a name
-            // under it only repeated its position.
             cards = cards.push(card);
         }
     }

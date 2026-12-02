@@ -229,7 +229,6 @@ mod tests {
             ..listed[0].clone()
         };
         let download = json!({"path": "/x", "bytes": bytes.len(), "sha256": digest, "id": "example", "version": "1.0.0"});
-        // Matching bytes still have to be a valid package.
         assert!(verify(&entry, &download, bytes).is_err());
         assert_eq!(
             verify(&entry, &download, b"tampered!!!!!").err().as_deref(),

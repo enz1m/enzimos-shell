@@ -4,7 +4,6 @@ use enzui_shell::i18n::tr;
 use enzui_shell::tr;
 use zbus::zvariant::OwnedValue;
 
-// Newer and older names of the same service.
 const SERVICES: [(&str, &str, &str); 2] = [
     (
         "org.freedesktop.UPower.PowerProfiles",
@@ -168,11 +167,6 @@ mod tests {
         }
     }
 
-    /// A power-profiles service that never answers leaves the power mode
-    /// unknown within the read bound instead of holding the control
-    /// center's refresh; one that answers is read.
-    ///
-    /// Sabotage: call `read_now` directly in `read_on`.
     #[tokio::test]
     async fn a_stuck_power_profiles_service_does_not_hold_the_reader() {
         let bus = crate::test_bus::Bus::start();

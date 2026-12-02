@@ -5,9 +5,8 @@ scripts/preview-greeter-cu
 ```
 
 This opens the production greeter view inside a GPU-backed CU desktop window.
-Nothing is installed. Alex Morgan and Sam Rivera are mock accounts; the password
-is **`preview`**. Sign-in, desktop launch, sleep, restart and shutdown are
-simulated inside the greeter preview. Host sessions are preserved.
+The mock accounts use the password `preview`. The preview simulates sign-in,
+desktop launch, sleep, restart and shutdown inside the isolated session.
 
 - **F1** animates back to idle; **F2** wakes the sign-in form.
 - **F3** shows an error; **F4** plays the success fade; **F5** resets the fixture.
@@ -65,9 +64,8 @@ Closing/reloading this review also closes its Settings app. Stop validates the
 recorded worker PID/start identity and verifies recorded processes and the
 recursive cgroup are empty. Startup failure also cleans up its owned parent.
 The CU pass-through accepts capture, input and status commands; app launches stay
-inside the service. The greeter launches directly there because CU's generic app
-launcher has a 64 MiB file limit that affects Vulkan's memory-backed driver files
-on this machine.
+inside the service. The greeter launches directly there because the generic
+launcher’s file-size limit can affect Vulkan’s memory-backed driver files.
 
 ## Design assets and extension
 
@@ -80,9 +78,5 @@ licences and deterministic generation live in `shell/assets/lock-fonts/` and
 The preview binary and its development controls require the `greeter-preview`
 Cargo feature. Both preview launchers enable it explicitly; release builds omit
 it. The nested Settings window uses sample accounts and a private theme directory.
-
-Reference reading: [Apple lock-screen customization](https://support.apple.com/en-ie/guide/iphone/iph4d0e6c351/ios)
-and [Material 3 Expressive](https://blog.google/products-and-platforms/platforms/android/material-3-expressive-android-wearos-launch/).
-No Apple/Google UI code or proprietary artwork is copied.
 
 Use [validation](validation.md) for native and installed acceptance.

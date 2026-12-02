@@ -732,8 +732,6 @@ impl Compositor {
                 .filter(|v| v.is_finite() && *v >= 0.0)
                 .ok_or_else(|| tr("shell-invalid-output-reservation"))
         };
-        // On the frame Search opens like the bar's other panels: joined to the
-        // bar under the button that opened it, or under the bar's middle.
         let screen = (width / scale).round() as f32;
         let (left, right) = (edge(0)? as f32, edge(2)? as f32);
         let anchor = anchor.unwrap_or_else(|| {
@@ -802,7 +800,6 @@ impl Compositor {
         if session::start(pid).ok() != Some(start) {
             return Ok(false);
         }
-        // Search's helpers raise and focus without moving the pointer.
         let lua = format!(
             "{}\nlocal found\nfor _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} and w.workspace and type(w.workspace.id)==\"number\" and w.workspace.id>0 then found=w break end end\nif not found then return {{ok=false}} end\npreserve_pointer(function() dispatch(hl.dsp.window.alter_zorder({{window=found,mode=\"top\"}})) dispatch(hl.dsp.focus({{window=found}})) end)\nreturn {{ok=true}}",
             concat!(
@@ -1073,8 +1070,6 @@ async fn spawn_desktop_application(mut command: tokio::process::Command) -> Resu
     }
 }
 
-// `program` as the start of a launch of `app`, in the app's own scope on
-// an installed login (see [`crate::app_scope`]).
 fn scoped(app: &str, program: &std::ffi::OsStr) -> tokio::process::Command {
     let prefix = crate::app_scope::prefix(app);
     match prefix.split_first() {
@@ -1129,7 +1124,6 @@ mod tests {
 
     #[test]
     fn compositor_behaviour() {
-        // Island search geometry reserves a clear gap without a connection.
         {
             use crate::settings::{BarEdge, Metrics};
             let metrics = Metrics {
@@ -1155,7 +1149,6 @@ mod tests {
             }
             let hidden = Compositor::search_layout(&output, metrics, BarEdge::Top, None).unwrap();
             assert_eq!(hidden.island.unwrap().attachment.join(16.0), 0.0);
-            // On the frame it is joined to the bar, here across both frame sides.
             let frame =
                 Compositor::search_layout(&output, Metrics::default(), BarEdge::Top, None).unwrap();
             let placement = frame.island.unwrap();
@@ -1172,7 +1165,6 @@ mod tests {
                 .is_err()
             );
         }
-        // Classic launcher focus exception is limited to its own shell surfaces.
         {
             for class in ["dev.enzui.Desktop", "dev.enzui.Launcher"] {
                 assert!(retained_popup_focus(
@@ -1199,7 +1191,6 @@ mod tests {
             }
             assert!(!retained_popup_focus(&json!({}), 42, "dev.enzui.Launcher"));
         }
-        // Bar focus exception requires the same shell process.
         {
             assert!(retained_search_focus(
                 &json!({"pid":42,"class":"dev.enzui.Desktop"}),

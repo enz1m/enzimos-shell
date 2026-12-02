@@ -268,29 +268,21 @@ pub(super) fn metadata() -> AppMetadata {
 pub(super) struct Agent {
     host: Option<CenterHost<AgentCall>>,
     desktop: Vec<(CenterCall, iced::task::Handle)>,
-    // Calls that arrived before the settings file was first read.
     loading: Vec<(CenterCall, AgentCall)>,
     loaded: bool,
-    // Calls that wait for a fresh date and time reading.
     clock_waiting: Vec<(CenterCall, AgentCall)>,
     clock_reading: bool,
-    // User changes, answered once every queued write is saved.
     saving: Vec<(CenterCall, &'static Entry)>,
-    // The system change being applied.
     applying: Option<(CenterCall, &'static Entry, Request)>,
-    // Applied system changes, answered from the next reading.
     reporting: Vec<(CenterCall, &'static Entry)>,
-    // The clock change waiting for an administrator, or being made.
     approving: Option<Approving>,
     approvals: u64,
-    // Committed changes whose report the broker has not stored yet.
     commits: Vec<CommitReport>,
 }
 
 struct CommitReport {
     call: CallRef,
     attempts: u8,
-    // Sent and waiting for the broker's answer; otherwise due for a retry.
     sent: bool,
 }
 
@@ -315,7 +307,6 @@ fn clock_change(request: &Request) -> Option<ClockChange> {
 }
 
 impl Agent {
-    // Connects when this installation enrolled Settings with the MCP Center.
     pub(super) fn start() -> Self {
         if cfg!(test) {
             return Self::default();
@@ -390,12 +381,10 @@ impl Agent {
         Subscription::batch([events, deadline])
     }
 
-    // Final shutdown: refuse new calls, cancel live ones, join the connector.
     pub(super) fn shutdown(&mut self) {
         for (_, task) in self.desktop.drain(..) {
             task.abort();
         }
-        // A prompt still open is withdrawn.
         if let Some(withdraw) = self
             .approving
             .as_mut()
@@ -455,7 +444,6 @@ impl Agent {
                 {
                     true
                 }
-                // A version-2 broker or no connection: nothing can take it.
                 Err(CommitReportError::Unavailable) => false,
                 Err(error) => {
                     eprintln!(
@@ -504,7 +492,6 @@ impl Agent {
         self.host.as_ref().is_some_and(|host| host.is_live(call))
     }
 
-    // Withdraws the prompt of an approval whose call ended.
     pub(super) fn ended(&mut self, ended: &[CenterEnded]) {
         self.desktop.retain(|(call, task)| {
             if ended.iter().any(|end| end.call == call.reference()) {
@@ -584,8 +571,6 @@ impl SettingsApp {
         self.serve(call, request)
     }
 
-    // The settings file was read: calls that waited for it are served, or
-    // refused when the first read failed.
     pub(super) fn agent_settings_read(&mut self, ok: bool) -> Task<Message> {
         if self.agent.loaded {
             return Task::none();
@@ -661,9 +646,8 @@ impl SettingsApp {
         if !self.agent.live(&call) {
             return Task::none();
         }
-        // A windowless worker watches no files: it answers what is on disk now,
-        // not what it read when it started (the shell may have changed dark
-        // mode since). A change of its own still being written is kept.
+        // The windowless worker has no file watch. Reload before reads unless it has an unsaved
+        // change.
         if self.window.is_none()
             && matches!(request, AgentCall::List { .. } | AgentCall::Get { .. })
             && self.agent.saving.is_empty()
@@ -748,7 +732,6 @@ impl SettingsApp {
         entry: &'static Entry,
         change: enzui_shell::settings::Change,
     ) -> Task<Message> {
-        // The same validation the controls get, before anything is queued.
         if let Err(error) = self.settings.clone().preview(change.clone()) {
             self.agent
                 .answer(call, Err(CenterFailure::new("invalid_value", error)));
@@ -913,8 +896,6 @@ impl SettingsApp {
         Task::none()
     }
 
-    // Before the system pages take a finished request: answers the agent that
-    // asked for it.
     pub(super) fn agent_applied(&mut self, result: &Result<(), String>) -> Task<Message> {
         let Some((call, entry, request)) = self.agent.applying.take() else {
             return Task::none();
@@ -945,8 +926,6 @@ impl SettingsApp {
         }
     }
 
-    // After a save: once nothing is left to write, answers every waiting
-    // change with its saved value, or with the save's failure.
     pub(super) fn agent_saved(&mut self, failure: Option<String>) {
         if failure.is_none() && self.busy {
             return;

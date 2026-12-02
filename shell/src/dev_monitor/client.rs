@@ -303,7 +303,6 @@ mod tests {
 
     #[tokio::test]
     async fn client_async_behaviour() {
-        // Private bus preserves displayed identity and does not retry refusals.
         {
             let bus = crate::test_bus::Bus::start();
             let calls = Arc::new(Mutex::new(Vec::new()));

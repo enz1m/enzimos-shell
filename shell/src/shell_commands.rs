@@ -29,7 +29,6 @@ impl Shell {
                     current.saturating_sub(STEP)
                 };
                 self.volume_draft = Some(next);
-                // Raising the volume unmutes, as on other desktops.
                 let unmute = if audio.muted && command == Command::VolumeUp {
                     if let Some(audio) = self.system.audio.as_mut() {
                         audio.muted = false;
@@ -87,7 +86,6 @@ impl Shell {
         }
     }
 
-    // Commands whose features live in their own modules.
     fn run_later_command(&mut self, command: Command) -> Task<Message> {
         match command {
             Command::MediaPlayPause
@@ -158,8 +156,6 @@ impl Shell {
             Command::ShowActivities => self.show_activities(),
             Command::DismissActivities => self.close_search(),
             Command::Keyboard => self.toggle_osk(),
-            // The supervised lock, as the Control Center's: it holds logind's
-            // lock hint and refuses a second lock client.
             Command::Lock => self.update(Message::SystemAction(Action::Lock)),
             Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => self.zoom_command(command),
             Command::PointerPress => self.search_pointer_press(),
@@ -290,7 +286,6 @@ impl Shell {
         let next = match command {
             Command::ZoomIn => (current + ZOOM_STEP).min(ZOOM_MAX),
             Command::ZoomOut => (current - ZOOM_STEP).max(ZOOM_MIN),
-            // Off when zoomed, else back to twice the size.
             _ if current > ZOOM_MIN => ZOOM_MIN,
             _ => 2 * ZOOM_MIN,
         };

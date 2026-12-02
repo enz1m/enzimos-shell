@@ -182,7 +182,6 @@ impl SettingsApp {
                 }
             }
         }
-        // The switch needs no heading of its own: the page already names it.
         let body = body
             .push(
                 self.section_card_for(

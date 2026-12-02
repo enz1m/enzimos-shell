@@ -165,7 +165,6 @@ impl Dialog {
         super::dialog_body(super::fitted(content), footer, super::PRINT_SPACING)
     }
 
-    // The print settings and the button row.
     pub(super) fn parts(
         &self,
         window: window::Id,

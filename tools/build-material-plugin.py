@@ -1,4 +1,3 @@
-# Builds the material plugin and generated protocol code under OUT.
 from pathlib import Path
 import os
 import shlex

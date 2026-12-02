@@ -227,8 +227,7 @@ async fn run_sleep() -> Result<(), String> {
         .receive_signal("PrepareForSleep")
         .await
         .map_err(|_| tr("shell-logind-is-not-available"))?;
-    // The login's own session object; the shell runs in the user manager,
-    // so it is found by XDG_SESSION_ID rather than by process.
+    // The Shell runs under the user manager, so resolve its logind session by XDG_SESSION_ID.
     let session: Option<zbus::zvariant::OwnedObjectPath> = match std::env::var("XDG_SESSION_ID") {
         Ok(id) if !id.is_empty() => manager.call("GetSession", &(id.as_str(),)).await.ok(),
         _ => None,

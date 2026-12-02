@@ -424,7 +424,6 @@ pub fn round_corners(image: &mut raster::RgbaImage, radius: f32, power: f32) {
     let span = radius.ceil() as u32;
     for y in (0..span).chain(height.saturating_sub(span).max(span)..height) {
         for x in (0..span).chain(width.saturating_sub(span).max(span)..width) {
-            // Distance into the corner, from the centre of its rounding.
             let dx = (radius - (x.min(width - 1 - x) as f32 + 0.5)).max(0.0);
             let dy = (radius - (y.min(height - 1 - y) as f32 + 0.5)).max(0.0);
             let distance = (dx.powf(power) + dy.powf(power)).powf(1.0 / power);
@@ -447,7 +446,7 @@ pub fn png(image: &raster::DynamicImage) -> Result<Vec<u8>, String> {
     )
 }
 
-/// A new file in `directory` named after the time, created only by us.
+/// Creates a new timestamped file in `directory` without replacing existing files.
 pub fn new_file(
     directory: &Path,
     stem: &str,
@@ -518,7 +517,6 @@ pub async fn grab(
         .await
         .map_err(|_| tr("shell-the-screen-could-not-be-captured"))??;
     let mut command = tokio::process::Command::new(tool);
-    // Uncompressed: it is decoded at once.
     command.args(["-t", "png", "-l", "0"]);
     if pointer {
         command.arg("-c");

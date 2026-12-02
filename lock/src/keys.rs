@@ -58,7 +58,6 @@ impl Keyboard {
             group: 0,
         })
     }
-    // Loads the keymap the compositor sent as a file descriptor.
     pub(crate) fn load(&mut self, fd: OwnedFd, size: u32) -> bool {
         // The keymap fd may be shared, so read from its start regardless of
         // its file offset.

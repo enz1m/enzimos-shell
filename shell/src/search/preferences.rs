@@ -236,7 +236,7 @@ impl Preferences {
         };
         let mut result: Self = serde_json::from_value(value.clone())
             .map_err(|_| tr("shell-invalid-quick-search-preferences"))?;
-        // Results from inside apps arrived with sources 1.
+        // The older sources schema predates app-provided results.
         if result.sources < 1
             && !result.categories.contains(&Category::InApps)
             && result.categories.len() < Category::ALL.len()

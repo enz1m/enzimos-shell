@@ -21,7 +21,6 @@ pub const REPLY_ROW: f32 = 34.0;
 /// than its cards on every side.
 pub const SHADOW_MARGIN: f32 = crate::reveal::SHADOW;
 
-// One style's spacing.
 #[derive(Clone, Copy)]
 struct Density {
     padding: f32,
@@ -135,7 +134,6 @@ fn meta_size(text: f32) -> f32 {
     (text - 1.0).max(10.0)
 }
 
-// Cards carry no icon: text starts at the card's own padding.
 fn left_padding(d: Density) -> f32 {
     d.padding
 }
@@ -303,8 +301,6 @@ pub fn view<'a, Message: Clone + 'a>(
             .width(Length::Fill)
             .into_element()
     };
-    // Without a sender line (a group header names it) the title takes the
-    // first line, beside the time and the dismiss button.
     let titled = card.source.is_empty();
     let mut title = Some(summary(&card));
     let meta: Element<'a, Message> = if titled {
@@ -324,7 +320,6 @@ pub fn view<'a, Message: Clone + 'a>(
         .align_y(Alignment::Center)
         .into()
     };
-    // When it arrived sits at the right, beside the dismiss button.
     let mut header = row![meta].spacing(6).align_y(Alignment::Center);
     if !titled {
         header = header.height(d.header);

@@ -815,8 +815,6 @@ pub fn geometry(
     let spacing = enzui_theme::SpacingScale::default();
     let thickness = (slots.target + spacing.xs()).max(chrome_thickness);
     let cross_padding = (thickness - slots.target) / 2.0;
-    // The end items stand in from the dock's ends by the same gap as from its
-    // long sides, so their highlights sit evenly inside the end caps.
     let axis_padding = cross_padding;
     let span_inset = island.map_or(inset, |style| {
         f32::from(if vertical {
@@ -1387,7 +1385,6 @@ mod tests {
             false,
         );
 
-        // The ends stand in from the items by the same gap as the sides.
         let slots = Slots::new(&preferences, metrics, false);
         assert_eq!(dock.padding[1], dock.padding[0]);
         assert_eq!(

@@ -264,9 +264,8 @@ local function place_chrome(g)
             if w.class=="dev.enzui.Sidebar" then x,y=g.surface_x,g.canvas_y or g.rail_y
             elseif w.class=="dev.enzui.SidebarPane" or w.class=="dev.enzui.SidebarBacking" then
                 x,y=g.pane_x,g.pane_y
-                -- The compositor sizes the backing: a floating window's own
-                -- resize request is not applied, and a pane resized with its
-                -- app would otherwise keep the old backing and never reopen.
+                -- Size the backing explicitly because the compositor ignores floating resize
+                -- requests.
                 if w.size.x~=g.pane_w or w.size.y~=g.pane_h then checked(hl.dsp.window.resize({window=w,x=g.pane_w,y=g.pane_h})) end
             end
             if x and (w.at.x~=x or w.at.y~=y) then checked(hl.dsp.window.move({window=w,x=x,y=y})) end
@@ -588,8 +587,6 @@ function enzui_sidebar_press()
     if s.shown then
         local e=find(s.shown)
         if e and owned(e) and inside(point,e.window.at,e.window.size) then
-            -- The grip sits in the pane's outer bottom corner: bottom right beside a
-            -- left-hand rail, bottom left beside a right-hand one (where the scene draws it).
             local grip=s.side=="right" and e.window.at.x+6 or e.window.at.x+e.window.size.x-28
             local resizing=e.window.size.y>=160 and point.x>=grip
                 and point.x<grip+22
@@ -731,9 +728,7 @@ local function native_tick()
         enzui_sidebar_toggle(next.id,next.anchor)
     end
 end
--- Poll rapidly only during sidebar motion; activity entry points wake idle polling.
--- At rest the tick is a safety net: the compositor events that change what
--- it checks (desktops, windows closing or opening, outputs) wake it at once.
+-- Poll rapidly during motion. At rest, compositor events wake the fallback poll.
 local FAST_TICK,IDLE_TICK=40,2000
 local function sidebar_busy()
     return s.drag~=nil or s.pending~=nil or s.shown~=nil or s.restoring~=nil or s.next_show~=nil
@@ -820,10 +815,8 @@ tick_once=function()
         return
     end
     if #s.entries>0 then
-        -- A shell that is gone leaves its pinned apps to be restored. The
-        -- native scene knows whether the shell process lives; without it, the
-        -- shell counts as gone when it has not read the sidebar for longer
-        -- than its slowest safety-net read (30 s).
+        -- Without native liveness tracking, use a timeout longer than the Shell's slowest
+        -- fallback read.
         local api=scene()
         local gone
         if api and (s.native_version or 0)>=2 then

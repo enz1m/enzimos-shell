@@ -99,10 +99,8 @@ impl Info {
                 true,
             ),
             Appearance => (
-                // The switch's own symbol; its state is the fill and "On"/"Off"
-                // (a sun when off read as "light mode is on").
+                // Keep the feature icon stable when toggled.
                 "moon",
-                // A switch: its detail says whether it is on, like the others.
                 if settings.light {
                     tr("shell-off")
                 } else {
@@ -384,8 +382,6 @@ impl Info {
             icon,
             title: action.label(),
             detail,
-            // A wired connection is no switch, but it is on: its tile fills
-            // like a connected Wi-Fi one.
             active: toggle == Some(true)
                 || (action == Network && !system.network.wifi_present && system.network.ethernet)
                 || (action == Phone
@@ -422,7 +418,6 @@ fn clock(minutes: u16) -> String {
     format!("{:02}:{:02}", minutes / 60 % 24, minutes % 60)
 }
 
-// Night light's state, temperature and the next change of its schedule.
 fn night_light_extra(night: crate::night_light::Preferences) -> String {
     if !night.enabled {
         return if night.scheduled {
@@ -550,7 +545,6 @@ pub fn action_tile<'a, Message: Clone + 'a>(
     font: f32,
 ) -> Element<'a, Message> {
     let p = &theme.palette;
-    // Unavailable actions read clearly quieter than the ones that work.
     let ink = if enabled {
         p.text
     } else {
@@ -731,15 +725,13 @@ pub fn view<'a, Message: Clone + 'a>(
         );
     }
     let compact = width <= height + 24.0;
-    // A 2-wide tile. The rows are 44px now, so the old 2.6 ratio no longer
-    // counted it, and long names ("Modo oscuro") lost their tighter fit.
+    // Keep long labels readable on two-cell tiles.
     let narrow = !compact && width < height * 3.0;
     let radius = height / 2.0;
     let disclosure = disclosure.filter(|_| has_disclosure(shape) && !compact);
     let p = theme.palette.clone();
     let bg = tile_background(&theme, info.active);
-    // Only the accent fill needs choosing: an off tile is the panel's own
-    // (possibly translucent glass) surface, where the theme's ink is right.
+    // An inactive tile inherits the panel surface and ink.
     let ink = if info.active {
         tile_ink(&p, bg)
     } else {
@@ -765,7 +757,6 @@ pub fn view<'a, Message: Clone + 'a>(
         && disclosure.is_none()
         && let Some(value) = value
     {
-        // Styled as the volume row: the icon, the pill and its percentage.
         let icon = enzui_widgets::enz_toolbar_icon(info.icon, primary)
             .aria_label(info.title)
             .id(format!("control-{}-primary", info.action.key()).into())
@@ -789,11 +780,9 @@ pub fn view<'a, Message: Clone + 'a>(
             column![
                 enz_text(match info.action {
                     QuickAction::Volume => enzui_shell::i18n::tr("shell-volume"),
-                    // Its mode is the detail under it.
                     QuickAction::PowerMode if narrow => enzui_shell::i18n::tr("shell-power"),
                     _ => info.title,
                 })
-                // A long name still fits a 2-wide tile.
                 .size_px(if narrow && info.title.chars().count() > 10 {
                     (font - 1.5).max(10.0)
                 } else {
@@ -838,13 +827,9 @@ pub fn view<'a, Message: Clone + 'a>(
         } else {
             radius.into()
         },
-        // Two lines of text fill most of a tile's height: little room is left
-        // above and below them.
         if compact {
             iced::Padding::from([5.0, 0.0])
         } else if narrow {
-            // The full-width tile's space before and after the icon; the
-            // title elides on the right instead.
             iced::Padding {
                 top: 5.0,
                 bottom: 5.0,
@@ -1057,9 +1042,7 @@ fn value_row<'a, Message: 'a>(
         .into()
 }
 
-/// The label colour for a tile of colour `bg`: the theme's ink unless the
-/// other (light or dark) reads better on it. A light accent (amber, mint, a
-/// glass-lightened blue) needs dark text; the theme's white ink failed there.
+/// Chooses a label color with sufficient contrast over the tile fill.
 fn tile_ink(p: &enzui_theme::Palette, bg: Color) -> Color {
     fn luminance(c: Color) -> f32 {
         let lin = |v: f32| {
@@ -1092,20 +1075,14 @@ fn tile_ink(p: &enzui_theme::Palette, bg: Color) -> Color {
 fn tile_background(theme: &EnzTheme, active: bool) -> Color {
     let p = &theme.palette;
     if active {
-        // Toward what the tile's surface shows: on glass `surface_alt` is a
-        // faint white wash, which turned the active tile pale sky-blue in
-        // islands but deep accent everywhere else.
-        // In light themes the softened accent was a second, paler blue next
-        // to the slider's fill: there the tile takes the filled accent itself.
+        // Use the full accent in light themes for a consistent fill across tiles and sliders.
         blend(
             p.filled_color(p.accent).color,
             p.solid_backdrop(p.surface_alt),
             if p.is_dark() { 0.35 } else { 0.0 },
         )
     } else if p.surface_alt.a < 1.0 && !p.is_dark() {
-        // On light glass the alternate surface is a faint white wash that
-        // nearly matched the panel (about 1.05:1), and a whiter wash still
-        // read as "nearly white on pale": a light ink wash separates.
+        // Tint light glass toward ink to separate the tile from its pale backdrop.
         Color { a: 0.07, ..p.text }
     } else {
         p.surface_alt

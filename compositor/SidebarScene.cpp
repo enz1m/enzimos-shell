@@ -39,8 +39,6 @@
 #include <unordered_set>
 
 namespace EnzMaterial {
-// Whether window `w` shows compositor glass (Material.cpp, built into the
-// same plugin).
 bool hasGlass(PHLWINDOW w);
 }
 
@@ -95,8 +93,6 @@ static UP<IPassElement> pocketPass;
 // Drawn after the top layers: windows that join the display frame, so its
 // shadow falls beneath them, not across them.
 static std::vector<UP<IPassElement>> liftedPasses;
-// Set when the detach tab follows the lifted pane; the pane would otherwise
-// cover a tab drawn with the windows.
 static bool detachTabLifted = false;
 static UP<Render::CScopeGuard> redirect;
 static bool capturingBacking = false, discardingParked = false;
@@ -216,8 +212,7 @@ static bool resizingApp() {
     return draggingApp() && drag->mode() != MBIND_MOVE;
 }
 static bool chromeHeld = false, resizeHover = false;
-// The theme accent the detach tab and resize grip take under the pointer;
-// the Shell sends it with its drag-to-maximize theme.
+// The Shell supplies this accent with its drag-to-maximize theme.
 static CHyprColor chromeAccent{0.20F, 0.52F, 0.96F, 1.F};
 static std::string chromeCursor;
 static CBox detachTab() {
@@ -226,15 +221,12 @@ static CBox detachTab() {
     const auto box = app->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
     if (box != wanted || box.w < 80 || box.h < 80)
         return {};
-    // On the pane's outer edge, away from the rail: the side it is pulled
-    // out from. It sat on the right edge for a right-hand sidebar too.
     return {right ? box.x : box.x + box.w - 16, box.y + (box.h - 72) / 2, 16, 72};
 }
 static CBox resizeGrip() {
     if (detachTab().w <= 0 || wanted.h < 160)
         return {};
     const auto box = app->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
-    // In the pane's outer bottom corner, as the policy's press test has it.
     return {right ? box.x + 6 : box.x + box.w - 28, box.y + box.h - 28, 22, 22};
 }
 static void updateChromeCursor() {
@@ -432,8 +424,6 @@ static bool panelOwned(PHLWINDOW w) {
            (name == "dev.enzui.QuickSearch" && w->m_workspace &&
             w->m_workspace->type() == Workspace::eWorkspaceType::NORMAL);
 }
-// The shell's panels that open out of the bar or the frame, and the
-// assistant's tab: part of the frame, drawn above it.
 static bool joinedPanel(PHLWINDOW w) {
     if (!ownerAlive() || !w || !w->mapped() || w->backend().pid() != ownerPid || w->m_monitor != output || remote(w))
         return false;
@@ -766,10 +756,7 @@ static bool backingReadyFor(const CBox &box) {
            found->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT) == target;
 }
 static bool backingReady() { return backingReadyFor(pane); }
-// The bar while its box and its last picture disagree, between a size change
-// and the bar's next frame: the picture is drawn at its own size from the
-// bar's edge, rather than stretched by repeating its last row of pixels into
-// a taller box, or cut short in a smaller one.
+// Anchor the retained bar buffer without stretching it while box and buffer sizes differ.
 static std::optional<CBox> barPictureBox(PHLWINDOW w) {
     if (!w || w != bar.lock() || !ownerAlive() || !w->m_monitor || w->m_monitor != output)
         return std::nullopt;
@@ -781,20 +768,16 @@ static std::optional<CBox> barPictureBox(PHLWINDOW w) {
     const auto same = [&](double width, double height) {
         return std::abs(size.x - width) < 0.5 && std::abs(size.y - height) < 0.5;
     };
-    // The size it is going to also counts: the box can be placed for the new
-    // size a frame before it takes it.
+    // The box can move before taking its target size.
     const auto anchor = std::ranges::find_if(panelAnchors, [&](const auto &a) { return a.window.lock() == w; });
-    // And the place: at the bottom the box takes its new size a frame before
-    // it is moved to its new place.
+    // The bottom bar can take its target size before moving.
     const bool placed = anchor == panelAnchors.end() ||
         (same(anchor->target.w, anchor->target.h) && std::abs(box.x - anchor->target.x) < 0.5 &&
          std::abs(box.y - anchor->target.y) < 0.5);
     const bool settled = same(box.w, box.h) && placed;
     if (settled)
         return std::nullopt;
-    // At the edge the bar belongs to, which its anchor names: its box moves as
-    // well as grows during the change at the bottom, so the box's own edge
-    // wandered for a frame. Without an anchor, the box's nearer edge.
+    // The anchor stays stable while the bottom bar moves and resizes.
     if (anchor != panelAnchors.end()) {
         const double y = anchor->bottom ? anchor->target.y + anchor->target.h - size.y : anchor->target.y;
         return CBox{anchor->target.x, y, size.x, size.y}.translate(-output->m_position);
@@ -1033,10 +1016,7 @@ static void paintPicture(const SP<Render::IFramebuffer> &image, const CBox &box,
         .tex = image->getTexture(), .box = local, .a = alpha, .damage = damage,
         .useProvidedDamage = true, .allowCustomUV = cover}, damage);
 }
-// Draws the app through a picture of it, kept for when it is detached. Glass
-// is filtered from the live backdrop, which a picture of the app alone does
-// not hold, so an app with glass is drawn live within `damage` and the
-// picture is only kept.
+// Draw glass live for access to the backdrop and retain a separate snapshot for detaching.
 static bool drawSmall(Render::CRenderPass &pass, const CRegion &damage) {
     if (!owned() || restoring || additionalWindow() || app->popupMappedTreeSize() != 0 ||
         g_pHyprRenderer->m_bRenderingSnapshot || g_pHyprRenderer->m_bBlockSurfaceFeedback ||
@@ -1061,8 +1041,6 @@ static void updateRestoreProgress(const Time::steady_tp &now) {
     const auto elapsed = std::chrono::duration<double>(now - restoreFrame->began).count();
     restoreFrame->progress = Enzui::restoreProgress(restoreFrame->from, elapsed, motionRate);
 }
-// A window's own drawing, unchanged, at the point it is added: used to draw
-// it after the top layers.
 class LiftedWindow final : public IPassElement {
     UP<Render::CRenderPass> contents;
 
@@ -1184,9 +1162,6 @@ class RailPass final : public IPassElement {
     bool needsLiveBlur() override { return false; }
     bool needsPrecomputeBlur() override { return false; }
     bool disableSimplification() override { return true; }
-    // It draws only inside the frame's damage, and every move of the rail
-    // damages the output, so a frame elsewhere (a keystroke in an app) need
-    // not repaint the whole output.
     bool requiresFullDamage() override { return false; }
     const char *passName() override { return "EnzSidebarRail"; }
     ePassElementType type() override { return EK_CUSTOM; }
@@ -1196,19 +1171,14 @@ class RailPass final : public IPassElement {
         return visible;
     }
     std::vector<UP<IPassElement>> draw() override {
-        // While the rail changes size its picture is a frame behind its box.
-        // Its last picture stays, fitted to the new box at the screen edge,
-        // rather than the rail vanishing for those frames (the desktop
-        // showed through).
+        // Keep the retained rail fitted to its box while waiting for a matching buffer.
         if (owner == ownerPid && !railSuppressed() && !railReady() && window && window == railSource() &&
             g_pHyprRenderer->m_renderData.pMonitor == output && !rail.floating) {
             const auto w = window.lock();
             const auto surface = w->backend().surface();
             if (surface && surface->m_current.texture && surface->m_current.size.x >= 1) {
                 surface->presentFeedback(Time::steadyNow(), w->m_monitor.lock(), true);
-                // The picture keeps the surface's own fade (the shell fades
-                // the rail out and in when it changes style, which resizes
-                // it): drawn opaque it flashed for those frames.
+                // Preserve the rail's opacity while resizing across its style transition.
                 const auto view = Desktop::View::CWLSurface::fromResource(surface);
                 const float alpha = view ? view->m_alphaModifier * view->m_overallOpacity : 1.F;
                 if (alpha <= 0.F)
@@ -1315,13 +1285,9 @@ class Group final : public IPassElement {
     bool needsLiveBlur() override { return false; }
     bool needsPrecomputeBlur() override { return false; }
     bool disableSimplification() override { return true; }
-    // It draws only inside the frame's damage; its moves damage the output
-    // and the app's commits its pane, so an open app need not repaint the
-    // whole output on each of them.
     bool requiresFullDamage() override { return false; }
     const char *passName() override { return "EnzSidebarScene"; }
     ePassElementType type() override { return EK_CUSTOM; }
-    // The open miniapp casts the same soft shadow as a window, around its pane.
     std::optional<CBox> boundingBox() override { return visible.copy().expand(shadowRange()); }
     static double shadowRange() {
         static auto range = CConfigValue<Config::INTEGER>("decoration:shadow:range");
@@ -1374,7 +1340,6 @@ class Group final : public IPassElement {
                 box = visible.copy().expand(range * magnification).scale(scale).round();
                 data.damage.intersect(box);
             } else {
-                // No shadow over the rail the pane grows out of.
                 box = pane.copy().translate(shift).expand(range);
                 box.w -= range;
                 if (!right)

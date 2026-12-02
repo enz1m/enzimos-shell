@@ -563,8 +563,6 @@ mod tests {
         let mono = RawFontDescription::new(
             String::try_from(values.remove("monospace-font-name").unwrap()).unwrap(),
         );
-        // The desktop's default UI family: a real installed one when present
-        // (font_settings::default_sans), else the generic sans-serif.
         let expected = match crate::font_settings::default_sans() {
             "Sans" => enzui_theme::FontRole::Ui.generic_font_family(),
             name => enzui_theme::FontFamily::Named(name.to_owned()),

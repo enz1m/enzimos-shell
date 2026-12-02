@@ -751,9 +751,6 @@ impl Shell {
                     let size = iced::ContentFit::Contain
                         .fit(iced::Size::new(*width as f32, *height as f32), card);
                     let corner = image_radius.min(size.width.min(size.height) / 2.0);
-                    // The name sits on a scrim that fades up from the
-                    // picture's bottom edge, inset as far from the sides as
-                    // from the bottom.
                     let label = container(caption().color(iced::Color::WHITE))
                         .padding(
                             iced::Padding::ZERO
@@ -909,8 +906,7 @@ mod tests {
             (bounds.width, bounds.height),
             (MIN_CARD_WIDTH + 16.0, 150.0 + 16.0)
         );
-        // A pill dock's 32 px popup radius would clip a 240 px picture's
-        // corners; the preview follows the window's 12 px corners at 1/5.
+        // A dock with large popup corners must still preserve the window's own scaled shape.
         let radius = preview_radius(&wide, bounds, 32.0, 12.0);
         assert!(
             (radius - (FRAME_INSET + 12.0 * 0.2)).abs() < 0.01,

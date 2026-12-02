@@ -24,7 +24,6 @@ struct Watcher {
 #[derive(Default)]
 pub(super) struct State {
     watchers: BTreeMap<String, Watcher>,
-    // A full channel left a watcher behind the latest snapshot.
     behind: bool,
 }
 impl State {

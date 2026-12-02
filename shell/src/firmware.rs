@@ -1,10 +1,7 @@
-//! Device firmware updates through fwupd (the Linux Vendor Firmware Service).
+//! Reads firmware releases over fwupd D-Bus.
 //!
-//! Devices and available releases are read over fwupd's D-Bus interface.
-//! Checking for new firmware and installing it run `fwupdmgr`, which
-//! downloads and verifies the signed files itself and asks polkit; nothing
-//! here contacts the internet on its own, and nothing runs in the background:
-//! the metadata is only refreshed when the user asks.
+//! Explicit checks and installs delegate downloads, signature verification, and authorization to
+//! fwupd.
 
 use enzui_shell::i18n::tr;
 use std::collections::HashMap;
@@ -225,7 +222,6 @@ pub async fn read() -> Result<Overview, String> {
         };
         item.update = releases.first().map(release);
     }
-    // Updates first, then the computer's own parts, then accessories.
     out.sort_by(|a, b| {
         (b.update.is_some(), b.internal, b.updatable, &a.name).cmp(&(
             a.update.is_some(),

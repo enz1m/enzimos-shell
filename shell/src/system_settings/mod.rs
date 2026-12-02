@@ -211,8 +211,6 @@ impl Request {
     }
     /// Audio and compositor-local displays may change without the host-system opt-in.
     pub fn audio(&self) -> bool {
-        // The broker is the account's own service, so its changes are the
-        // user's as well.
         matches!(
             self,
             Self::Display(_)
@@ -682,8 +680,7 @@ pub fn wifi_address_error() -> &'static str {
 #[derive(Clone)]
 pub struct SystemSettings {
     pub(super) controls: SystemControls,
-    /// Sample data for reviewing the pages on machines without the hardware;
-    /// never touches the host.
+    /// Uses sample data without touching the host.
     pub demo: bool,
     pub writes_allowed: bool,
     // Connected once, on first use: activation starts the backend.
@@ -729,8 +726,7 @@ impl SystemSettings {
         if self.demo {
             return crate::platform::Platform::everything();
         }
-        // Absent, it answers at once; starting, it may take until bus
-        // activation gives up. Until then every other page shows as before.
+        // Bus activation is bounded independently of ordinary Settings pages.
         let system1 = tokio::time::timeout(std::time::Duration::from_secs(30), self.has_enzimos())
             .await
             .unwrap_or(false);
@@ -972,7 +968,6 @@ impl SystemSettings {
     }
 }
 
-// The kept screen-sharing grants and the names of their apps.
 fn screen_sharing() -> (
     crate::screencast_grants::Listing,
     std::collections::BTreeMap<String, String>,
@@ -996,9 +991,7 @@ mod tests {
 
     #[tokio::test]
     async fn system_settings_behaviour() {
-        // System settings behaviour.
         {
-            // A refused refresh keeps the last good backend reading.
             {
                 let ready = Reading::Safety(Backed::Ready(Box::default()));
                 let refused = Reading::Safety(Backed::Refused("busy".into()));
@@ -1022,7 +1015,6 @@ mod tests {
                     "a missing backend is not a refusal"
                 );
             }
-            // Drafts show the requested outcome.
             {
                 let mut reading = demo::reading(Panel::Network);
                 reading.apply(&Request::WifiRadio(false));
@@ -1043,7 +1035,6 @@ mod tests {
             }
         }
 
-        // Only audio changes the host without the opt in.
         {
             let gated = SystemSettings {
                 controls: SystemControls::from_environment(),
@@ -1065,10 +1056,6 @@ mod tests {
                 assert!(gated.apply(&request).await.is_err());
             }
         }
-        // firewalld is never turned on while another firewall is active, and
-        // is turned on where none is.
-        //
-        // Sabotage: drop the other-firewall check from `Request::Firewall`.
         {
             let root = tempfile::tempdir().unwrap();
             let settings = fixture(root.path());
@@ -1090,12 +1077,6 @@ mod tests {
                 "enable --now firewalld.service\n"
             );
         }
-        // Wi-Fi profiles are changed by UUID and only Wi-Fi profiles go: a VPN
-        // that shares a network's name survives forgetting it and a failed
-        // join, and a manual address keeps the DNS servers in use.
-        //
-        // Sabotage: delete by `id` in `Request::Forget` or after a failed join,
-        // or drop the DNS carried over in `Request::Ipv4`.
         {
             let root = tempfile::tempdir().unwrap();
             let settings = fixture(root.path());
@@ -1212,7 +1193,6 @@ esac"#,
                 .await
                 .unwrap();
             let log = std::fs::read_to_string(&log).unwrap();
-            // The changes only, not the reads.
             let lines: Vec<&str> = log.lines().filter(|l| !l.starts_with("-t ")).collect();
             let log = lines.join("\n");
             assert!(lines.contains(&"connection delete uuid aaaa-wifi"), "{log}");
@@ -1242,12 +1222,6 @@ esac"#,
                 "{log}"
             );
         }
-        // An enterprise join trusts only a server certified for the domain it
-        // names, refuses a bad form before changing any profile, and replaces
-        // the network's saved profile only once the new one has connected.
-        //
-        // Sabotage: drop the server settings from `join_enterprise`, or delete
-        // the network's old profiles before `connection up`.
         {
             let root = tempfile::tempdir().unwrap();
             let settings = fixture(root.path());
@@ -1340,11 +1314,6 @@ esac"#,
             );
             assert!(old > connected, "{log}");
         }
-        // Without PipeWire's tools the sound levels and devices are read and
-        // set with PulseAudio's `pactl`.
-        //
-        // Sabotage: drop the `pactl` branch from `sound` or from `apply`, or the
-        // device list from the `pactl` branch of `sound`.
         {
             let root = tempfile::tempdir().unwrap();
             let settings = fixture(root.path());

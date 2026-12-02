@@ -175,7 +175,6 @@ pub fn free_regions(size: u64, partitions: &[(u64, u64)]) -> Vec<Free> {
 /// Build the disk list from UDisks objects.
 #[must_use]
 pub fn disks(objects: &Objects) -> Vec<Disk> {
-    // Which block devices back the running system, following encryption.
     let mut system_blocks: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut ordered: Vec<(&OwnedObjectPath, &Interfaces)> = objects.iter().collect();
     ordered.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
@@ -193,7 +192,6 @@ pub fn disks(objects: &Objects) -> Vec<Disk> {
     let mut sorted: Vec<(&OwnedObjectPath, &Interfaces)> = objects.iter().collect();
     sorted.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
     for &(path, o) in &sorted {
-        // Whole disks: a block with a drive that is not a partition.
         if !has(o, "Block")
             || has(o, "Partition")
             || flag(o, "Block", "HintIgnore")
@@ -295,7 +293,6 @@ pub fn disks(objects: &Objects) -> Vec<Disk> {
             free,
         });
     }
-    // The system disk first, then internal disks, then removable ones.
     out.sort_by(|a, b| (!a.system, a.removable, &a.name).cmp(&(!b.system, b.removable, &b.name)));
     out
 }
@@ -460,7 +457,6 @@ async fn release(path: &str) -> Result<(), String> {
             )
         })
         .collect();
-    // The block itself, its partitions, and their unlocked encrypted contents.
     let mut targets: Vec<String> = vec![path.to_owned()];
     targets.extend(
         objects

@@ -381,7 +381,6 @@ impl SettingsApp {
                 if let Some(edit) = forms.ipv4.as_mut() {
                     edit.manual = manual;
                     edit.error = None;
-                    // Starts from the address the network gave, the usual edit.
                     let details = network.as_ref().and_then(|n| {
                         n.interfaces
                             .iter()
@@ -525,8 +524,7 @@ impl SettingsApp {
                 let Some(connection) = forms.trust_prompt.take() else {
                     return Task::none();
                 };
-                // A new network starts out untrusted (D-072); keeping it so
-                // needs no change, and no administrator password.
+                // A new network starts untrusted, which requires no authorization.
                 let already = network.as_ref().and_then(|n| {
                     n.interfaces
                         .iter()
@@ -664,9 +662,7 @@ impl SettingsApp {
             }
             (Request::WifiJoin { ssid, .. }, Ok(())) => {
                 forms.join = None;
-                // D-072: trust is asked after the first successful join,
-                // never assumed; a saved network keeps its earlier answer.
-                // Without firewalld the answer would change nothing.
+                // Ask after the first successful join only when firewalld can apply the choice.
                 if !known && trust {
                     forms.trust_prompt = Some(ssid.clone());
                 }
@@ -675,7 +671,6 @@ impl SettingsApp {
             (Request::WifiJoin { ssid, .. }, Err(error))
                 if error.as_str() == enzui_shell::system_settings::wifi_address_error() =>
             {
-                // The saved profile is now available directly from the network row.
                 if forms.join.as_ref().is_some_and(|join| join.ssid == *ssid) {
                     forms.join = None;
                 }
@@ -725,7 +720,6 @@ impl SettingsApp {
             (Request::PrinterAdd(added), Ok(())) => {
                 if let Some(nearby) = forms.printers_nearby.as_mut() {
                     nearby.retain(|d| d != added);
-                    // "Nothing found" is only true of a search that found nothing.
                     if nearby.is_empty() {
                         forms.printers_nearby = None;
                     }

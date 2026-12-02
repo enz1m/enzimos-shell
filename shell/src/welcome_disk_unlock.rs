@@ -1,8 +1,7 @@
-//! Welcome's optional disk unlock step and the background enrollment it starts.
+//! Queues optional disk unlock enrollment from Welcome.
 //!
-//! Welcome only collects the passphrase. Enrollment waits for the first recovery
-//! image, which can take many minutes, so a helper process finishes it after
-//! Welcome closes and reports the outcome as a notification.
+//! The helper waits for recovery preparation independently and notifies the user when enrollment
+//! finishes.
 
 use enzui_core::form::SecretText;
 use enzui_shell::{
@@ -258,7 +257,6 @@ pub(super) fn spawn(enrollment: &Enrollment) -> Result<(), String> {
         .write_all(enrollment.secret.expose_secret().as_bytes())
         .map_err(|error| error.to_string())?;
     drop(stdin);
-    // A refused scope, such as one already running, exits at once.
     std::thread::sleep(Duration::from_millis(300));
     match child.try_wait() {
         Ok(Some(status)) if !status.success() => Err(tr("welcome-tpm-not-started").to_owned()),
@@ -402,10 +400,8 @@ enum Next {
     Stop,
 }
 
-/// Recovery publishing and updates hold the operation lock, and the backend
-/// only authorizes an active, unlocked session, which a long wait outlives.
-/// A prompt left unanswered expires; backends before `authorization-expired`
-/// report it as an unknown result, so the caller checks first that nothing changed.
+/// Retries interruptions from the operation lock or session state. Legacy backends can report an
+/// expired prompt as unknown, so confirm the unlock mode before retrying.
 fn after_refusal(error: &Refusal, session: State, retries: &mut Retries) -> Next {
     match error {
         Refusal::Code(code) if code == "service-busy" => Next::Retry,

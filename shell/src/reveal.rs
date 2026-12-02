@@ -23,8 +23,7 @@ pub enum Attachment {
 /// The room a popover's window keeps beside its panel, enough for the
 /// largest shadow level, so placement never depends on the chosen level.
 pub const SHADOW: f32 = 28.0;
-/// The largest panel shadow a floating island panel takes: the large one
-/// overran [`SHADOW`] and was cut off square round the panel.
+/// Caps floating island panel shadows to the reserved margins.
 pub const ISLAND_PANEL_SHADOW_MAX: u8 = 3;
 
 /// Returns attachment-aware shadow margins, excluding edges joined to the bar or frame.
@@ -183,8 +182,7 @@ pub const PANEL_MATERIALS: [(&str, Option<enzui_theme::MaterialStyle>); 7] = [
     ("Subtle", Some(enzui_theme::MaterialStyle::Subtle)),
 ];
 
-/// Selects chrome material: the bar's pills take the panels' material, so they
-/// keep a visible body on any wallpaper (clear glass vanished over dark ones).
+/// Selects a shared chrome material for the bar pills and panels.
 pub fn chrome_material(panel_glass: u8) -> Option<enzui_theme::MaterialStyle> {
     PANEL_MATERIALS[usize::from(panel_glass).min(PANEL_MATERIALS.len() - 1)].1
 }
@@ -203,8 +201,6 @@ impl PanelShadow {
     // Blur, opacity on a dark and on a light panel, and offset away from the bar.
     fn look(self) -> Option<(f32, f32, f32, f32)> {
         Some(match self.level {
-            // Broad and restrained: dark panels' shadows read as a dense
-            // black halo at the old opacities.
             1 => (6.0, 0.26, 0.10, 1.0),
             2 => (12.0, 0.36, 0.16, 3.0),
             3 => (18.0, 0.46, 0.22, 5.0),

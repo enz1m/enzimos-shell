@@ -24,12 +24,8 @@ use std::sync::atomic::Ordering;
 const ACTIVITY_FOCUS_RETRIES: u8 = 8;
 
 impl Shell {
-    /// The height the center wants for the tab it shows: its fixed rows and
-    /// every current card at its real height, or room for the history it
-    /// holds, between a comfortable minimum and the usual maximum. The open
-    /// center is placed again when this changes.
+    /// Computes the bounded height from fixed rows and the selected tab's cards.
     fn notification_center_height(&self) -> f32 {
-        // A line of its own for each thing that went wrong.
         let notices = [
             self.notification.error.is_some(),
             self.notification.shortcut_error.is_some(),
@@ -40,10 +36,7 @@ impl Shell {
         .count() as f32
             * 30.0;
         if self.notification.history {
-            // A history with nothing in it is only a note; a short one does
-            // not need the whole panel. Its cards run to about 92px under
-            // their sender's heading. A search does not change the height:
-            // a panel that jumps with every letter is hard to read.
+            // Size history from its unfiltered cards so typing does not move the panel.
             let senders: std::collections::BTreeMap<&str, usize> = self
                 .notification
                 .snapshot
@@ -82,7 +75,6 @@ impl Shell {
                 self.notification_card_height(entry) + 12.0 - if grouped { 20.0 } else { 0.0 }
             })
             .sum();
-        // The gap counted after every card is not there under the last one.
         (super::view::CENTER_CHROME
             + self.notification.group_headings() as f32 * 30.0
             + cards
@@ -90,10 +82,7 @@ impl Shell {
             - 12.0)
             .clamp(220.0, 720.0)
     }
-    /// Places the open center again when what it holds asks for another
-    /// height: a notification came or went, the other tab was chosen, or a
-    /// notice took a line. It used to keep the height it opened at, which
-    /// gave History the few rows one notification needs.
+    /// Repositions the open center when its preferred height changes.
     fn refit_notification_center(&mut self) -> Task<ShellMessage> {
         if self.notification.content != Content::Notifications
             || self.notification.center_opening
@@ -109,8 +98,7 @@ impl Shell {
         if (wanted - self.notification.center_requested).abs() <= 0.5 {
             return Task::none();
         }
-        // Recorded before asking, so a placement that fails is not asked
-        // for again with every message.
+        // Remember the attempted height to avoid retrying failed placement on every message.
         self.notification.center_requested = wanted;
         self.notification_prepare_center()
     }
@@ -142,7 +130,6 @@ impl Shell {
         let now = std::time::Instant::now();
         let sliding = self.notification.toast.is_some()
             && self.notification.animating(now, self.toast_timing());
-        // At the display's rate, redrawing only the toasts.
         let slide = if sliding {
             iced::window::frames().map(|_| message(Message::SlideFrame))
         } else {
@@ -164,7 +151,6 @@ impl Shell {
             enzui_shell::shortcuts::subscription().map(|event| message(Message::Shortcut(event))),
         ])
     }
-    // The clock, opening its calendar.
     pub(crate) fn notification_clock(&self) -> Element<'_, ShellMessage> {
         enzui_shell::bar_item::trigger(
             enzui_widgets::clickable::enz_clickable(
@@ -184,7 +170,6 @@ impl Shell {
         .id("clock-trigger".into())
         .into_element()
     }
-    // The bell with the unread count, opening the notifications.
     pub(crate) fn notification_bell(&self) -> Element<'_, ShellMessage> {
         let count = self.notification.unread();
         let mut content = row![
@@ -498,7 +483,6 @@ impl Shell {
         self.notification.toast_shown = self.notification.toast_display();
         !self.notification.toast_leaving.is_empty()
     }
-    // Shown toasts that are being taken away start leaving now.
     fn notification_start_leaving(&mut self, keys: &[enzui_shell::notifications::model::Key]) {
         if self.notification.toast.is_none() || self.notification.blocks_toasts() {
             return;
@@ -716,12 +700,11 @@ impl Shell {
         for (slot, height) in stack.iter_mut().zip(&heights) {
             *slot = *height;
         }
-        // Two or more toasts get a dismiss-all button under the last one.
         if count >= 2 {
             stack[count - 1] += enzui_shell::notifications::card::DISMISS_ALL_ROW;
         }
-        // An open window never shrinks: a smaller window is drawn for a frame
-        // with the old picture centred in it. Its spare room takes no input.
+        // Keep the window height to avoid recentering a stale buffer. Unused space remains
+        // input-transparent.
         if let Some(pane) = &self.notification.toast {
             let used: f32 = stack[..count].iter().sum::<f32>()
                 + enzui_shell::notifications::card::STACK_GAP * (count.saturating_sub(1)) as f32
@@ -1027,8 +1010,6 @@ impl Shell {
                     },
                 };
                 let compositor = self.compositor.clone();
-                // Only a center that is on screen and staying is held in
-                // place; one that is closing is about to go.
                 let open = self
                     .notification
                     .center

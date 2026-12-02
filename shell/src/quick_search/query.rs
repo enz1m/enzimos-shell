@@ -139,7 +139,6 @@ impl Shell {
         }
     }
 
-    // Re-resolve application icons after the icon theme changed.
     pub(crate) fn search_icons_changed(&mut self) -> Task<ShellMessage> {
         self.search.apps_ready = false;
         self.search.apps_generation = self.search.apps_generation.saturating_add(1);

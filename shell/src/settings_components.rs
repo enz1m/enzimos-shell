@@ -254,8 +254,6 @@ pub(super) fn value_menu_width<'a>(labels: impl IntoIterator<Item = &'a str>) ->
     (longest as f32 * size * 0.56 + 36.0).clamp(160.0, 300.0)
 }
 
-// What a row does, for rows whose section is shared with others and so no
-// longer explains them in its description.
 fn row_note(key: &str) -> Option<&'static str> {
     Some(match key {
         "shell/material" => tr("shell-material-description"),

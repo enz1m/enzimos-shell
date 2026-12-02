@@ -15,8 +15,7 @@ MAX_ENTRIES = 48
 MAX_SCAN = 2048
 MAX_BYTES = 32 * 1024 * 1024
 MAX_PIXELS = 16 * 1024 * 1024
-# The desktop's own stills in their designed order. A design with a light and a
-# dark file lists both; Settings shows the one for the current appearance.
+# Paired designs list both variants so Settings can choose by appearance.
 BUNDLED_ORDER = ('deep-field', 'veil', 'swatches', 'drafting', 'glass-folds', 'graphite')
 BUNDLED_TITLES = {'graphite-dark': 'Graphite', 'graphite-light': 'Paper'}
 
@@ -112,7 +111,6 @@ def gallery(request, bundled=None):
             if bundled is not None and source.parent == bundled:
                 title = bundled_title(source)
             else:
-                # Copies of the earlier pictures keep their readable names.
                 title = source.stem.removeprefix('enzui-').replace('-', ' ').replace('_', ' ')
                 if source.stem.startswith('enzui-'):
                     title = title.title()

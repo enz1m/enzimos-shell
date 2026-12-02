@@ -156,15 +156,13 @@ impl Shell {
             enzui_widgets::clickable::enz_clickable(tile, Message::Switcher(SwitcherMessage::Pick(self.switcher.revision, index)))
                 .aria_label(tr!("shell-of-3", "arg0" => label, "arg1" => format!("{:}", index + 1), "arg2" => format!("{:}", self.switcher.entries.len()))).id(format!("switcher-{index}").into()).into_element()
         }).collect();
-        // The selected window's own title, when it says more than the app's name.
         let caption = self
             .switcher
             .entries
             .get(self.switcher.selected)
             .and_then(|entry| {
                 let name = enzui_shell::search::catalogue::app_identity(&entry.class).0;
-                // The document part only: "README.md — Text Editor" named the
-                // app a second time, under a tile that already names it.
+                // The tile already identifies the app, so omit the app suffix from the caption.
                 let title = entry
                     .title
                     .split_once(" — ")
@@ -175,8 +173,6 @@ impl Shell {
             .spacing(6)
             .align_x(iced::Alignment::Center);
         if let Some(caption) = caption {
-            // Under the selected tile rather than the middle of the row, so
-            // the title reads as that window's.
             const CAPTION: f32 = 240.0;
             let count = visible.len() as f32;
             let row_width = count * TILE + (count - 1.0).max(0.0) * 8.0;

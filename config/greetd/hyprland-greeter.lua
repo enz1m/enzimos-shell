@@ -31,7 +31,6 @@ do
         if next(input) then hl.config({ input=input }) end
     end
 end
--- Super+Alt+S starts or stops the Orca screen reader, before anyone signs in.
 hl.bind("SUPER + ALT + S", hl.dsp.exec_cmd('pkill -u "$(id -u)" -x orca || exec orca --replace'), { locked = true })
 local function kiosk_scale(width, height)
     for _, scale in ipairs({ 2, 1.6, 1.5, 1.25 }) do

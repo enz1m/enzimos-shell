@@ -121,7 +121,6 @@ async fn flatpak(args: &[&str]) -> Result<String, String> {
         .map_err(|error| error.unwrap_or_else(|| tr("shell-flatpak-did-not-start").into()))
 }
 
-// Runs `program` (Flatpak); `Err(None)` when it is not installed.
 async fn flatpak_at(program: &std::path::Path, args: &[&str]) -> Result<String, Option<String>> {
     use tokio::io::AsyncReadExt;
     let failed = |key: &'static str| Some(tr(key).to_owned());
@@ -285,9 +284,7 @@ fn permission_stamp(paths: &[std::path::PathBuf]) -> Option<Stamp> {
 type Stamp = Vec<Option<(u64, u64, i64, i64)>>;
 type Stamped = (Stamp, Vec<&'static str>);
 
-/// Each app's sandbox as `flatpak info` last gave it, while its sources are
-/// unchanged: the Apps page rereads every 30 s, and a flatpak start per app
-/// (95 here) cost over a second of CPU each time.
+/// Caches each app's sandbox permissions while the Flatpak source metadata is unchanged.
 fn permission_cache() -> &'static std::sync::Mutex<HashMap<String, Stamped>> {
     static CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<String, Stamped>>> =
         std::sync::OnceLock::new();
@@ -378,7 +375,6 @@ async fn read_now(flatpak: &std::path::Path) -> Permissions {
     let location_provider = location_provider();
     let installed = match installed(flatpak).await {
         Ok(apps) => apps,
-        // Without Flatpak the page says so instead of reporting an error.
         Err(None) => {
             return Permissions {
                 apps: None,
@@ -505,15 +501,9 @@ pub async fn set(app: &str, kind: Kind, allowed: bool) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// Without Flatpak the page says Flatpak is not installed; a Flatpak
-    /// that fails is still reported as an error.
-    ///
-    /// Sabotage: map a missing program to `Some(..)` in `flatpak_at`.
     #[tokio::test]
     async fn app_permissions_behaviour() {
-        // App permissions behaviour.
         {
-            // Grants and sandbox permissions read as they are.
             {
                 assert!(
                     Kind::Location.allowed(&["EXACT".into(), "0".into()])
@@ -540,7 +530,6 @@ mod tests {
                         && !valid_app("noperiod")
                 );
             }
-            // Apps match by name or id with name prefixes first.
             {
                 let app = |id: &str, name: &str| App {
                     id: id.into(),
@@ -566,8 +555,7 @@ mod tests {
                 assert_eq!(names("mozilla"), ["Firefox"]);
                 assert!(names("nothing").is_empty());
             }
-            // Sabotage: return a stamp when no metadata was found. A layout this
-            // does not know would then be cached instead of asked of flatpak.
+            // An unfamiliar metadata location must bypass the cache.
             {
                 let root = tempfile::tempdir().unwrap();
                 let metadata = root.path().join("app/org.Test/current/active/metadata");

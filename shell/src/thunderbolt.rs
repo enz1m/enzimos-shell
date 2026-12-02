@@ -1,9 +1,7 @@
-//! Thunderbolt and USB4 devices through bolt (`org.freedesktop.bolt`).
+//! Lists and authorizes Thunderbolt and USB4 devices through bolt.
 //!
-//! On computers whose firmware asks the system to approve each Thunderbolt
-//! device (security level "user" or "secure"), a dock or external drive
-//! stays switched off until it is allowed. bolt remembers allowed devices
-//! and lets them in again when they return; polkit decides who may allow.
+//! Firmware policy can require approval before a device connects. bolt remembers approvals and
+//! uses polkit to authorize changes.
 
 use enzui_shell::i18n::tr;
 use std::collections::HashMap;
@@ -228,8 +226,6 @@ pub async fn allow(uid: &str) -> Result<(), String> {
     if !valid_uid(uid) {
         return Err(tr("shell-thunderbolt-device-was-not-allowed").into());
     }
-    // "auto" (or "iommu" where DMA protection is on): bolt lets the device in
-    // again by itself next time.
     manager_call::<OwnedObjectPath>("EnrollDevice", &(uid, "default", "")).await
 }
 

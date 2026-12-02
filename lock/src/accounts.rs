@@ -36,7 +36,6 @@ fn uid_range(login_defs: &str) -> (u32, u32) {
     )
 }
 
-// Local accounts that can log in, in uid order.
 pub(crate) fn parse_users(passwd: &str, login_defs: &str) -> Vec<User> {
     let (min, max) = uid_range(login_defs);
     let mut users: Vec<(u32, User)> = passwd
@@ -134,7 +133,6 @@ pub(crate) fn preferences(name: &str) -> (i18n::Language, Option<String>) {
         .unwrap_or_default()
 }
 
-// Reads one `[Desktop Entry]`; hidden or broken entries are skipped.
 pub(crate) fn parse_session(id: &str, text: &str) -> Option<Session> {
     let mut in_entry = false;
     let (mut name, mut exec, mut names, mut hidden, mut icon) =
@@ -190,8 +188,6 @@ pub(crate) fn parse_session(id: &str, text: &str) -> Option<Session> {
 }
 
 impl Session {
-    // Expands Desktop Entry `Exec` quoting and field codes; returns an error for unsupported
-    // entries.
     pub(crate) fn command(&self) -> Result<Vec<String>, String> {
         let path = self.path.to_string_lossy();
         let entry = crate::exec::Entry {
@@ -261,7 +257,6 @@ fn state_file() -> Option<PathBuf> {
     Some(cache.join("enzui-greeter/last"))
 }
 
-// The user and session chosen at the last successful sign-in.
 pub(crate) fn last() -> (Option<String>, Option<String>) {
     let text = state_file()
         .and_then(|p| std::fs::read_to_string(p).ok())

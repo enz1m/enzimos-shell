@@ -76,8 +76,7 @@ pub struct SystemSnapshot {
     pub game_mode: Option<crate::game_mode::Status>,
     /// Removable drives connected now; `None` without UDisks2.
     pub drives: Option<Vec<crate::drives::Mounted>>,
-    /// Whether the power mode may be changed and drives ejected from here:
-    /// an installed login, not a preview on someone's own computer.
+    /// Installed sessions may change the power mode and eject drives.
     pub system_writes: bool,
     /// What this computer offers; `None` until known.
     pub platform: Option<crate::platform::Platform>,
@@ -439,7 +438,7 @@ impl SystemControls {
             }
             self.run("bluetoothctl", &["--timeout", "1", "show"]).await
         };
-        // The bus answers in microseconds; each tool is a process.
+        // Prefer the bus to avoid spawning a process per read.
         let network = async {
             if !read_network {
                 return Network::default();
@@ -1051,11 +1050,6 @@ mod tests {
             script(temp.path(), "nmcli", "printf 'ethernet:connected\\n'");
             assert!(b.apply(&Action::Wifi(false)).await.is_err());
         }
-        // With PulseAudio and no PipeWire tools, the volume tile, keys and
-        // device picker work through `pactl`.
-        //
-        // Sabotage: drop the `pulse_only` branch from `snapshot_with`, from
-        // `apply`, or from `audio_devices`.
         {
             use crate::audio_devices::Kind;
             let temp = tempfile::tempdir().unwrap();
@@ -1121,7 +1115,6 @@ esac"#,
                 "set-sink-volume @DEFAULT_SINK@ 30%\nset-sink-mute @DEFAULT_SINK@ 1\nset-source-mute @DEFAULT_SOURCE@ 0\nset-default-sink bluez_output.phones\n"
             );
         }
-        // Command timeouts and output bounds do not block the shell.
         {
             let temp = tempfile::tempdir().unwrap();
             let b = backend(temp.path());

@@ -586,7 +586,6 @@ impl SettingsApp {
                 &tr!("ai-runtime-only", "runtime" => runtime_title(&service.runtimes[0])),
             );
         } else if service.id == ServiceId::Writing {
-            // Its models and benchmarks are under Chat and Assistant.
             subtitle.push_str(tr(
                 "shell-automatic-picks-the-qualified-one-for-this-computer",
             ));
@@ -676,7 +675,6 @@ impl SettingsApp {
         match self.assistant_provider() {
             Some(provider) if provider != "local" => rows = rows.push(self.cloud_notice_row()),
             Some(_) => {}
-            // Without the Assistant, chat runs only here.
             None => rows = rows.push(self.local_only_row()),
         }
         if let Some(row) = self.service_unavailable_row(service) {
@@ -1098,7 +1096,6 @@ impl SettingsApp {
             .into_element()
     }
 
-    /// Settings › AI.
     pub(crate) fn ai_page<'a>(&'a self, body: Rows<'a>) -> Rows<'a> {
         let services = self.ai_services();
         let mut body = body.push(self.services_card(&services));

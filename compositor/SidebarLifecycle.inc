@@ -133,7 +133,6 @@ static void init(HANDLE handle) {
             damage();
             return;
         }
-        // The tab and grip change only with their hover; damage just them.
         static bool tabHovered = false, gripHovered = false;
         const auto tab = detachTab(), grip = resizeGrip();
         const auto point = g_pInputManager->getMouseCoordsInternal();
@@ -277,8 +276,7 @@ static void init(HANDLE handle) {
             paintResizeBackdrop();
         const bool retained = target && (detached || restoreFrame.has_value()) && !liveResize;
         const bool restored = target && restoredContentReady();
-        // The frame's panels and the rail's pane are drawn above the frame,
-        // which would otherwise shade them along their join.
+        // Draw joined panels above the frame to keep its shadow off their contents.
         const bool liftedPanel = joinedPanel(w.lock()) && g_pHyprRenderer->m_renderData.pMonitor == output;
         const bool liftedPane = target && !detached && !liveResize && (!restored || retained);
         const bool lifted = liftedPanel || liftedPane;
@@ -294,7 +292,6 @@ static void init(HANDLE handle) {
                                     : std::nullopt;
         if (barPicture)
             paintBarPicture(w.lock(), *barPicture);
-        // The window's own drawing is dropped while its picture is drawn above.
         const bool hidden = parked(w.lock()) || (barFullscreenSuppressed && w == bar) || barPicture.has_value();
         if (pocketPass && g_pHyprRenderer->m_renderData.pMonitor == output && !redirect &&
             ((stage == RENDER_PRE_WINDOW && w && (w == pocketDragWindow() || target)) ||

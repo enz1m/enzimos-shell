@@ -51,7 +51,6 @@ pub(crate) enum Target {
 }
 
 impl Target {
-    // The message activating the target (Enter or Space).
     pub(crate) fn message(self) -> Message {
         match self {
             Self::Field => Message::Submit,
@@ -100,7 +99,6 @@ pub(crate) struct Ui {
     /// What the fingerprint reader asks for, while it waits beside the password.
     pub fingerprint: Option<String>,
     pub caps_lock: bool,
-    // Eased 0..1 value of the prompt being shown, and when input last came.
     focus: f32,
     pub last_input: Option<Instant>,
     pub name: String,
@@ -167,7 +165,6 @@ fn shade() -> &'static (image::Handle, image::Handle) {
     static SHADE: std::sync::OnceLock<(image::Handle, image::Handle)> = std::sync::OnceLock::new();
     SHADE.get_or_init(|| {
         const STEPS: u32 = 256;
-        // Each texel holds the ramp at its centre.
         let ramp = (0..STEPS)
             .flat_map(|row| [0, 0, 0, (((row * 2 + 1) * 255 + STEPS) / (STEPS * 2)) as u8])
             .collect::<Vec<_>>();
@@ -212,7 +209,6 @@ impl Ui {
             can_switch: false,
         }
     }
-    // The focusable targets present now, in Tab order.
     pub(crate) fn targets(&self) -> Vec<Target> {
         if self.power_menu {
             return vec![
@@ -250,8 +246,6 @@ impl Ui {
         self.target = targets[next];
         self.focus_visible = true;
     }
-    // Handles the lock's own controls; anything else is returned for the
-    // caller (sign-in, users, sessions, power).
     pub(crate) fn local(&mut self, message: Message) -> Option<Message> {
         match message {
             Message::Noop => return None,
@@ -295,8 +289,6 @@ impl Ui {
         self.last_input = Some(Instant::now());
         None
     }
-    // What a screen reader announces: the latest error, PAM message or
-    // Caps Lock warning.
     pub(crate) fn status(&self) -> String {
         let notice = self.greeter.as_ref().and_then(|g| g.notice.clone());
         match (&self.error, self.caps_lock, notice) {
@@ -306,7 +298,6 @@ impl Ui {
             _ => self.fingerprint.clone().unwrap_or_default(),
         }
     }
-    // The question the password field answers.
     pub(crate) fn question(&self) -> (String, bool) {
         match &self.greeter {
             Some(Greeter {
@@ -353,7 +344,6 @@ impl Ui {
                 .last_input
                 .is_some_and(|t| now.saturating_duration_since(t) < PROMPT_IDLE)
     }
-    // Advances eased values; returns whether another frame is needed.
     pub(crate) fn tick(&mut self, now: Instant, dt: f32) -> bool {
         let before = (self.focus, self.power_reveal, self.keyboard_reveal);
         let target = if self.prompt_wanted(now) { 1.0 } else { 0.0 };
@@ -452,8 +442,6 @@ impl Ui {
             .max(outro.min(1.0) * 1.6)
             .min(1.0);
 
-        // How much of the lock covers the desktop: it arrives over the
-        // desktop and leaves by softening first, then letting it resolve.
         let cover = (1.0 - intro).max(((outro - 0.35) / 0.65).clamp(0.0, 1.0));
         let presence = if self.xray { 1.0 - cover } else { 1.0 };
         // Sharp under soft at these opacities composites to `presence` of
@@ -478,12 +466,9 @@ impl Ui {
                 .content_fit(iced::ContentFit::Cover)
                 .opacity(soft_alpha),
         );
-        // Legibility: a light overall dim, deepening towards the prompt.
         let dim = (0.12 * content + 0.18 * focus) * presence;
         let content = content * if self.xray { presence } else { 1.0 };
-        // Stretched textures rather than a gradient quad, which costs several
-        // times as much on integrated GPUs and is redrawn on every frame of
-        // the rise.
+        // Use stretched textures to reduce compositing work during the animation.
         let (solid, ramp) = shade();
         let bottom = 0.22 * content;
         let bottom_shade = bottom;
@@ -522,9 +507,8 @@ impl Ui {
                     content
                 };
             let stacked = self.clock.stacked(size.width);
-            // The date, the clock and its AM/PM mark share one ink, chosen
-            // for the whole face so the date does not change tone apart from
-            // the digits beside it.
+            // Use the full clock face to choose the date and digit ink so their tone stays
+            // consistent.
             let face = width
                 / enzui_shell::lock_fonts::aspect(
                     self.clock.font_family(),
@@ -599,8 +583,6 @@ impl Ui {
             if reveal > 0.001 {
                 layers = layers.push(ui);
             }
-            // At rest the lock says how to wake it; the hint gives way to the
-            // prompt as it rises.
             let hint = (1.0 - reveal * 2.0).clamp(0.0, 1.0) * content;
             if self.greeter.is_none() && hint > 0.001 {
                 layers = layers.push(
@@ -853,7 +835,6 @@ impl Ui {
         prompt.into()
     }
 
-    // The greeter's session choice and power buttons along the bottom edge.
     pub(crate) fn corners<'a>(&'a self, content: f32) -> Option<Element<'a, Message>> {
         let alpha = content;
         let ring = |target: Target| self.focus_visible && self.target == target;

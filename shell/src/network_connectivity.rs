@@ -127,7 +127,6 @@ pub async fn devices(system: &zbus::Connection) -> Option<Devices> {
         ) else {
             continue;
         };
-        // NM_DEVICE_STATE_ACTIVATED, which nmcli shows as "connected".
         let connected = state == 100;
         match kind {
             // NM_DEVICE_TYPE_ETHERNET

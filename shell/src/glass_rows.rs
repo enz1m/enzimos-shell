@@ -83,7 +83,6 @@ struct GlassRows<'a, Message> {
     child: Element<'a, Message>,
     input: Option<SurfaceInput>,
     look: Option<Look>,
-    // `Some` limits input to the rows; a positive size is a trailing control.
     trailing: Option<f32>,
 }
 

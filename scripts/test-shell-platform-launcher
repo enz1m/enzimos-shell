@@ -615,7 +615,6 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(platform.desktop_failure(runtime, xdg, cache, "compositor-exited", True), "compositor-crashed")
         (Path(cache) / "hyprlandCrashReport4242.txt").unlink()
         self.assertEqual(platform.desktop_failure(runtime, xdg, cache, "compositor-exited", True), "compositor-ended-abnormally")
-        # A failed startup stops the unit, so its compositor's leftover lock is expected.
         self.assertEqual(platform.desktop_failure(runtime, xdg, cache, None, False), "startup-failed")
         (xdg / "hypr/sig_1_2/hyprland.lock").unlink()
         self.assertEqual(platform.desktop_failure(runtime, xdg, cache, "shell-keeps-exiting", True), "shell-keeps-exiting")

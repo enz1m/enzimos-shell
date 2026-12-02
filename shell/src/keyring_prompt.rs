@@ -1,11 +1,7 @@
 //! Native password prompts for the oo7 Secret Service daemon.
 //!
-//! oo7 asks `dev.enzui.SecretPrompter1.Begin` for every graphical prompt in an
-//! enzUI session: unlocking a keyring, creating one, and changing a keyring's
-//! password. The answers go back to the daemon's request object over the
-//! `org.kde.secretprompter.request` interface, one password per file
-//! descriptor. The older `org.kde.secretprompter` methods stay available for a
-//! daemon that predates `Begin`.
+//! `dev.enzui.SecretPrompter1.Begin` delivers each password through a separate file descriptor.
+//! The legacy KDE interface remains available.
 
 use enzui_security::secret::SecretText;
 use iced::futures::StreamExt;

@@ -44,7 +44,6 @@ fn busctl(args: &[&str], patience: Duration) -> Option<String> {
     }
 }
 
-// Whether the dispatcher is installed (running or activatable).
 #[must_use]
 pub(crate) fn available() -> bool {
     busctl(
@@ -71,14 +70,12 @@ pub(crate) fn available() -> bool {
     .any(|names| names.contains(&format!("\"{SERVICE}\"")))
 }
 
-// Opens a greeter on another VT; only for a locked session.
 pub(crate) fn open_greeter() -> Result<(), String> {
     busctl(&["call", SERVICE, PATH, SERVICE, "OpenGreeter"], DISPATCH)
         .map(drop)
         .ok_or_else(|| tr("shell-another-user-cannot-sign-in-right-now").into())
 }
 
-// Brings back the existing session `id`, which stays locked.
 pub(crate) fn activate_existing(id: &str) -> Result<(), String> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err(tr("shell-unknown-session").into());
@@ -91,7 +88,6 @@ pub(crate) fn activate_existing(id: &str) -> Result<(), String> {
     .ok_or_else(|| tr("shell-that-session-could-not-be-shown").into())
 }
 
-// `user`'s locked local graphical session on seat0, if it has one.
 #[must_use]
 pub(crate) fn existing_session(user: &str) -> Option<String> {
     // `--json=short`: `--output` selects journal output, not table JSON.

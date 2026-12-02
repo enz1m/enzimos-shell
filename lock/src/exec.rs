@@ -142,7 +142,6 @@ fn expand(word: &str, entry: &Entry<'_>) -> Result<Vec<String>, String> {
     Ok(vec![out])
 }
 
-// The argument vector an `Exec` value describes.
 pub(crate) fn argv(exec: &str, entry: &Entry<'_>) -> Result<Vec<String>, String> {
     let mut args = Vec::new();
     for word in split(&unescape_value(exec))? {
@@ -194,7 +193,6 @@ mod tests {
 
     #[test]
     fn exec_behaviour() {
-        // Quoting keeps spaces and escapes.
         {
             assert_eq!(
                 parse(r#""/opt/My Session/bin/start" --title "A \"quoted\" name" --cost "\$5""#)
@@ -219,7 +217,6 @@ mod tests {
                 vec!["enzui-session", "--wayland"]
             );
         }
-        // Field codes expand or vanish.
         {
             assert_eq!(
                 parse("env A=1 run %U 100%%").unwrap(),
@@ -252,7 +249,6 @@ mod tests {
             );
             assert_eq!(parse(r#"start "100%%""#).unwrap(), vec!["start", "100%"]);
         }
-        // Malformed commands are refused with a reason.
         {
             for bad in [
                 r#"start "unterminated"#,
@@ -274,7 +270,6 @@ mod tests {
                 "its command uses the unknown field code %z"
             );
         }
-        // Greetd gets shell safe words.
         {
             let args = parse(r#""/opt/My Session/start" --name "it's" plain --x=1"#).unwrap();
             assert_eq!(

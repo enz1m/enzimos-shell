@@ -194,7 +194,7 @@ and a request without its grant fails.
 
 ## Testing and debugging
 
-- `scripts/test-plugin-worker` checks that the sandbox works on this machine.
+- `scripts/test-plugin-worker` checks worker isolation and lifecycle.
 - A plugin that faults shows **Stopped:** and the reason under its name in
   Settings › Shell › Plugins. Turn it off and on to restart it.
 - The examples cover the main patterns: `cpu` (a timer and a panel),

@@ -1,22 +1,16 @@
-//! The shell chrome's own colour and see-through: the frame, the bar and its
-//! islands, the rail and the panels that open from them. A theme's colour
-//! need not be the chrome's: a green theme can sit in a pitch black frame
-//! that meets the monitor's bezel.
+//! Appearance settings for Shell chrome, independent of the application theme.
 
 use crate::i18n::tr;
 use serde_json::Value;
 
-/// Solid chrome's opacity, in percent. Below half, text on panels over busy
-/// windows stopped being readable.
+/// Bounds solid opacity to keep panel text legible over busy windows.
 pub const OPACITY: (u8, u8) = (50, 100);
-/// Glass tint, in percent: below 10 the islands all but vanished over dark
-/// wallpaper; the frosted glass itself starts at 82–94.
+/// Bounds glass tint to keep islands visible over dark wallpaper.
 pub const GLASS_TINT: (u8, u8) = (10, 95);
 /// Glass blur, in logical pixels, up to what the compositor's material
 /// takes (the frosted glass starts at 20).
 pub const GLASS_BLUR: (u8, u8) = (0, 24);
-/// How strongly the glass's rim bends the backdrop, in percent of a full
-/// lens: more smeared the islands' own labels.
+/// Bounds rim bending to preserve label legibility.
 pub const GLASS_BENDING: (u8, u8) = (0, 100);
 /// Bending until the person sets their own: a full lens rim.
 pub const GLASS_BENDING_DEFAULT: u8 = 100;

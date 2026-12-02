@@ -971,9 +971,7 @@ impl Shell {
         );
     }
 
-    /// Uploads the dock's raster icons to its window before the first reveal.
-    /// Raster images decode in the background, so a dock shown at once would
-    /// present its plate a frame before its icons.
+    /// Uploads raster icons before reveal because image decoding runs asynchronously.
     pub(crate) fn dock_load_icons(&self, id: window::Id) -> Task<Message> {
         let uploads: Vec<_> = self
             .dock
@@ -1945,9 +1943,6 @@ impl Shell {
         };
         let cross = (target - frame_inset).max(1.0);
         let slot_padding = edge_padding(edge, target - cross);
-        // The radius that keeps a highlight concentric with the plate: the
-        // plate's radius less the gap between them, which the dock keeps the
-        // same along its sides and at its ends.
         let concentric = self
             .dock
             .geometry
@@ -1964,10 +1959,7 @@ impl Shell {
         } else {
             dock::scaled_radius(p.highlight_radius, cross)
         };
-        // The first and last highlights follow the plate's end caps on their
-        // outer corners whatever the highlight rounding, so they never reach
-        // closer to the plate's edge there than along its sides. A framed dock
-        // is square where it meets the frame.
+        // Match the end-cap inset on outer corners. Frame joins stay square.
         let framed = self.dock.geometry.as_ref().is_some_and(|g| g.framed);
         let end_corners = |first: bool, last: bool| -> Option<iced::border::Radius> {
             let outer = concentric.filter(|outer| *outer > radius + 0.5)?;

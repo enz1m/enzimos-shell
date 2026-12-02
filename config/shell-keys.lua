@@ -62,18 +62,14 @@ hl.bind("SUPER + D", command("overview"))
 hl.bind("SUPER + ALT + K", command("keyboard"))
 hl.bind("SUPER + code:60", command("emoji-picker"))
 hl.bind("SUPER + SHIFT + code:25", command("writing-tools"))
--- Dictation: hold to talk, or tap for hands-free; the daemon tells them apart.
 hl.bind("SUPER + H", hl.dsp.exec_cmd("enzimos-dictation press"))
 hl.bind("SUPER + H", hl.dsp.exec_cmd("enzimos-dictation release"), { release = true })
 hl.bind("SUPER + W", command("window-spread"))
--- Super pressed and released within TAP_MS with no other key, button or wheel
--- between opens the overview; Super+key shortcuts, Super+drag and a held Super
--- do not. A press runs no bind, so the Super key still reaches apps.
+-- Run no binding on press so applications still receive Super.
 local TAP_MS = 600
 enzui_super_tap = enzui_super_tap or { pointer = 0 }
 local tap = enzui_super_tap
--- A reload drops every event subscription, so each load listens again. Key event
--- times are not reliable on every backend, so a timer marks a long hold.
+-- Reloads drop subscriptions, and key event timestamps vary by backend.
 if hl.on then
     hl.on("input.keyboard.key", function(code, _, state)
         if state == 1 then

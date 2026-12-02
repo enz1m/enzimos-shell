@@ -137,7 +137,6 @@ async fn serve(
 
 #[tokio::test]
 async fn providers_async_behaviour() {
-    // An enzui provider answers bounded and opens what was chosen.
     {
         let calls = Calls::default();
         let declaration = parse(ENZUI, Protocol::Enzui).unwrap();
@@ -174,7 +173,6 @@ async fn providers_async_behaviour() {
             ]
         );
     }
-    // A gnome provider is asked for ids then their details.
     {
         let calls = Calls::default();
         let declaration = parse(GNOME, Protocol::Gnome).unwrap();
@@ -207,7 +205,6 @@ async fn providers_async_behaviour() {
             ]
         );
     }
-    // A slow provider misses the deadline instead of holding search.
     {
         let declaration = parse(ENZUI, Protocol::Enzui).unwrap();
         let bus = Bus::start();

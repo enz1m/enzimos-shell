@@ -58,7 +58,6 @@ impl Service {
 }
 #[tokio::test]
 async fn backup_setup_async_behaviour() {
-    // Real bus metadata excludes secret and inputs are sealed.
     {
         let bus = crate::test_bus::Bus::start();
         let calls = Arc::new(Mutex::new(Vec::new()));
@@ -91,7 +90,6 @@ async fn backup_setup_async_behaviour() {
         assert!(!format!("{records:?}").contains("synthetic"));
         assert_eq!(records[1].1["plan_sha256"], "a".repeat(64));
     }
-    // Replaced service never receives the existing job mutation.
     {
         let bus = crate::test_bus::Bus::start();
         let old_calls = Arc::new(Mutex::new(Vec::new()));

@@ -107,8 +107,7 @@ impl Snapshot {
         } else {
             tr!("shell-locked-by", "arg0" => self.name.clone())
         });
-        // Screen readers speak a change of the focused control's
-        // description, not of an unfocused label, so the message is both.
+        // Screen readers announce description changes on the focused control.
         let described = |node: &mut Node| {
             if !self.status.is_empty() {
                 node.set_description(self.status.clone());
@@ -124,8 +123,7 @@ impl Snapshot {
             described(&mut field);
         }
         field.add_action(Action::Focus);
-        // The message is announced through the focused control's description;
-        // a live region as well would make screen readers say it twice.
+        // A live region would duplicate the focused control's announcement.
         let mut status = Node::new(Role::Label);
         status.set_value(self.status.clone());
         let mut children = vec![CLOCK, NAME, FIELD, STATUS];
@@ -162,7 +160,6 @@ impl Snapshot {
 struct Activation(Arc<AtomicBool>);
 impl ActivationHandler for Activation {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
-        // Built on the lock's own thread at its next frame.
         self.0.store(true, Ordering::Release);
         None
     }
@@ -202,7 +199,6 @@ impl Access {
             Actions(sender),
             Deactivation(std::sync::Arc::clone(&requested)),
         );
-        // The lock surface holds the keyboard for as long as it exists.
         adapter.update_window_focus_state(true);
         Self {
             adapter,
@@ -212,7 +208,6 @@ impl Access {
         }
     }
 
-    // Sends the tree when it changed, or when a screen reader asked for it.
     pub(crate) fn update(&mut self, ui: &Ui) {
         let snapshot = Snapshot::of(ui);
         let asked = self.requested.swap(false, Ordering::AcqRel);
@@ -221,8 +216,8 @@ impl Access {
         }
         let tree = snapshot.tree();
         if asked {
-            // The window had focus before any screen reader listened; toggling
-            // it announces the lock as the active window.
+            // Toggle focus to announce the lock to a screen reader that subscribed after it
+            // appeared.
             self.adapter.update_window_focus_state(false);
         }
         self.adapter.update_if_active(|| tree);

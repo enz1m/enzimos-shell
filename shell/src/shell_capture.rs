@@ -65,7 +65,6 @@ enum Drag {
     Move(f32, f32),
 }
 
-// The edges of the area under the pointer: left, right, top, bottom.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Edges(bool, bool, bool, bool);
 
@@ -75,7 +74,6 @@ impl Edges {
     }
 }
 
-// Which edges of `area` a press at `point` takes hold of; near a corner two.
 fn edges(area: Rect, point: Point) -> Edges {
     let near = |a: f32, b: f32| (a - b).abs() <= GRIP;
     let across = point.y >= area.y - GRIP && point.y <= area.y + area.height + GRIP;
@@ -105,7 +103,6 @@ impl std::fmt::Debug for Frame {
     }
 }
 
-// A window that can be chosen, in the output's logical pixels.
 #[derive(Clone, Debug)]
 pub(crate) struct Target {
     id: String,
@@ -170,7 +167,6 @@ impl CaptureScreen {
             .position(|target| target.rect.contains((point.x, point.y)))
     }
 
-    // The pointer's shape: what pressing here would do.
     fn interaction(&self) -> iced::mouse::Interaction {
         use iced::mouse::Interaction;
         match self.kind {
@@ -205,8 +201,6 @@ impl CaptureScreen {
     }
 }
 
-// A window's own picture, its corners transparent as they are rounded on
-// screen.
 async fn window_picture(
     controls: &enzui_shell::system_controls::SystemControls,
     compositor: &enzui_shell::compositor::Compositor,
@@ -243,7 +237,6 @@ fn handle(image: raster::DynamicImage) -> Handle {
     Handle::from_rgba(rgba.width(), rgba.height(), rgba.into_raw())
 }
 
-// The windows on `output`'s visible desktop, the most recently used first.
 fn targets(output: &serde_json::Value, clients: &[serde_json::Value]) -> Vec<Target> {
     let number = |value: &serde_json::Value| value.as_f64().unwrap_or(0.0) as f32;
     let workspace = output["activeWorkspace"]["id"].as_i64();
@@ -628,7 +621,6 @@ impl Shell {
                 let size = screen.frame.size;
                 let clamp = |point: Point| (point.x.clamp(0.0, size.0), point.y.clamp(0.0, size.1));
                 match (screen.kind, screen.drag) {
-                    // The window under the pointer is the one chosen.
                     (Kind::Window, _) => {
                         if let Some(index) = screen.window_at(point) {
                             screen.selected = Some(index);
@@ -690,7 +682,6 @@ impl Shell {
                 Task::none()
             }
             CaptureAction::Released => {
-                // A click without a drag keeps the area there was.
                 if let Some(Drag::New(from, before)) = screen.drag.take()
                     && (from.x - screen.cursor.x).abs() < 4.0
                     && (from.y - screen.cursor.y).abs() < 4.0

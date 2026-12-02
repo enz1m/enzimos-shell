@@ -666,7 +666,8 @@ mod tests {
     }
     #[test]
     fn transport_behaviour() {
-        // Incomplete timeout and oversize reads never publish partial content.
+        // Publish only complete selections received before the deadline and within the size
+        // limit.
         {
             let (mut state, mut events) = state();
             let (read, write) = pipe_with(PipeFlags::CLOEXEC).unwrap();
@@ -696,7 +697,7 @@ mod tests {
             assert!(matches!(events.try_recv(), Ok(Event::Rejected { .. })));
             assert!(events.try_recv().is_err());
         }
-        // Invalid utf8 reports only a bounded diagnostic and empty selection is quiet.
+        // Keep invalid UTF-8 diagnostics bounded and empty selections silent.
         {
             for bytes in [vec![255], Vec::new()] {
                 let invalid = !bytes.is_empty();
@@ -727,7 +728,7 @@ mod tests {
                 assert!(state.incoming.is_none());
             }
         }
-        // Eof publishes complete content and backpressure is terminal.
+        // Treat backpressure as a terminal write failure.
         {
             let (mut state, mut events) = state();
             let (read, write) = pipe_with(PipeFlags::CLOEXEC).unwrap();

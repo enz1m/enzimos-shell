@@ -1,12 +1,6 @@
-//! Battery time remaining from recent average power, rather than UPower's
-//! `TimeToEmpty`, which divides the energy left by the firmware's
-//! instantaneous rate and so swings by hours between refreshes.
+//! Estimates battery time remaining from UPower rate history shared across desktop surfaces.
 //!
-//! The estimate is a pure function of UPower's rate history for the battery
-//! (one record per 30 s refresh, kept by upowerd across restarts) and the
-//! current reading, so the bar, the Control Center and Settings compute the
-//! same value without sharing state. [`Shown`] adds the rounding and
-//! hysteresis that keep the displayed number from flickering.
+//! History survives daemon restarts. Shown values use hysteresis at rounding boundaries.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -42,8 +36,7 @@ const SETTLE: u64 = 3 * 60;
 /// when the session starts, fading out over [`PRIOR_FADE`].
 const PRIOR_WEIGHT: f64 = 5.0 * 60.0;
 const PRIOR_FADE: f64 = 15.0 * 60.0;
-/// Estimates longer than this are not believable and are hidden, as UPower
-/// and Windows do.
+/// Hide estimates beyond this limit.
 const LONGEST: f64 = 20.0 * 3600.0;
 /// A rate above this is a firmware glitch.
 const MAX_RATE: f64 = 300.0;
@@ -170,7 +163,6 @@ fn finish(seconds: Option<f64>, charging: bool) -> Estimate {
     }
 }
 
-// The index of the first record of the current charging or discharging run.
 fn session_start(records: &[Record], state: u32) -> usize {
     records
         .iter()
@@ -178,7 +170,6 @@ fn session_start(records: &[Record], state: u32) -> usize {
         .map_or(0, |i| i + 1)
 }
 
-// When the confidence period began: the session start, or the last resume.
 fn settle_start(session: &[Record]) -> u64 {
     let mut from = session.first().map_or(u64::MAX, |r| r.time);
     for pair in session.windows(2) {
@@ -189,10 +180,7 @@ fn settle_start(session: &[Record]) -> u64 {
     from
 }
 
-// A time-weighted, exponentially decaying average of plausible rates in the
-// window. Each rate is first replaced by the median of it and the four
-// before it, so a burst of one or two refreshes (a page load, a wake-up)
-// leaves the average alone while a sustained change passes a minute later.
+// Filter short outliers with a five-sample median before computing the time-weighted average.
 fn average(session: &[Record], now: u64, tau: f64) -> Option<f64> {
     let plausible: Vec<(usize, &Record)> = session
         .iter()
@@ -238,8 +226,6 @@ fn median(values: impl Iterator<Item = f64>) -> f64 {
     }
 }
 
-// The plain mean of the most recent earlier discharge in the records, as
-// the expectation for a new one.
 fn previous_discharge(records: &[Record]) -> Option<f64> {
     let end = records.iter().rposition(|r| r.state == DISCHARGING)?;
     let start = records[..end]
@@ -258,16 +244,13 @@ fn previous_discharge(records: &[Record]) -> Option<f64> {
     (!plausible.is_empty()).then(|| median(plausible.into_iter()))
 }
 
-// Time to full with a constant-current phase up to [`TAPER_START`] at the
-// averaged power, then a constant-voltage phase whose power decays
-// exponentially to the charger's termination level (about C/20).
+// Model steady power up to the taper, then exponential decay to the charger's cutoff.
 fn until_full(reading: &Reading, power: f64, session: &[Record]) -> Option<f64> {
     let full = reading.energy_full;
     let cutoff = (full / 20.0).max(0.5);
     let level = (reading.energy / full).clamp(0.0, 1.0);
     let tapering = level >= TAPER_START || tapering(session, reading.now);
     if power <= cutoff * 1.05 {
-        // Within the last few percent: the remaining energy at the cutoff.
         return Some(((full - reading.energy).max(0.0) / cutoff * 3600.0).min(30.0 * 60.0));
     }
     let tail = |energy: f64, from: f64| energy / (from - cutoff) * (from / cutoff).ln() * 3600.0;
@@ -279,8 +262,6 @@ fn until_full(reading: &Reading, power: f64, session: &[Record]) -> Option<f64> 
     }
 }
 
-// Whether charging power has fallen by more than a tenth over the last ten
-// minutes, the start of constant-voltage charging.
 fn tapering(session: &[Record], now: u64) -> bool {
     let mean = |from: u64, to: u64| {
         let values: Vec<f64> = session
@@ -296,8 +277,6 @@ fn tapering(session: &[Record], now: u64) -> bool {
     }
 }
 
-// The percentage slope over the session, for firmware without power or
-// energy readings.
 fn from_charge(reading: &Reading, charge: &[Record]) -> Estimate {
     let charging = reading.state == CHARGING;
     let mut records: Vec<Record> = charge
@@ -418,9 +397,8 @@ static CACHE: Mutex<Cache> = Mutex::new(Cache {
     shown: Shown { estimate: None },
 });
 
-/// The estimate to show for `reading`, from UPower's history. Reads nothing
-/// more while the battery is neither charging nor discharging, and at most
-/// one history per refresh of upowerd otherwise.
+/// Reuses each history read until UPower's next refresh and skips reads outside charging and
+/// discharging.
 pub(crate) async fn read(system: &zbus::Connection, reading: Reading) -> Estimate {
     let estimate = if matches!(reading.state, CHARGING | DISCHARGING) {
         raw(system, reading).await
@@ -521,8 +499,6 @@ async fn history(system: &zbus::Connection, charge: bool) -> (Vec<Record>, Vec<R
         }
     };
     let rate = get("rate").await;
-    // The percentage slope is needed only when the firmware reports no
-    // energy, or no power.
     let charge = if charge || rate.iter().all(|r| r.value <= 0.0) {
         get("charge").await
     } else {

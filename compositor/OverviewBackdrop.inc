@@ -48,17 +48,8 @@ static void paintOverviewBackdrop(eRenderStage stage) {
         Fullscreen::controller()->hasFullscreen(output->m_activeWorkspace)) return;
     if (stage != RENDER_POST_WINDOWS && !(stage == RENDER_PRE_WINDOW &&
         g_pHyprRenderer->m_renderData.currentWindow == state.window)) return;
-    // A uniform scrim over the desktop: windows stay where they are,
-    // recognisably dimmed, under the desktops strip; the bar and the strip
-    // are layers above it. (Veiling windows with the wallpaper left half-faded
-    // "ghost" windows; stopping at the reserved band left an undimmed strip
-    // behind the islands bar.) No client geometry, workspace, focus or saved
-    // opacity is changed.
-    // The frame's own chrome (bar, rail and edges: the reserved area) stays
-    // as it is; with islands the band behind the bar is wallpaper and dims
-    // with the rest (stopping there left an undimmed strip).
-    // That band can be any edge's: extending only upward left a bottom bar's
-    // band undimmed.
+    // The scrim covers the wallpaper behind an Islands bar and leaves the Frame's reserved chrome
+    // visible.
     auto box = barRegions.enabled ? output->logicalBox() : output->logicalBoxMinusReserved();
     box.translate(-output->logicalBox().pos());
     box.scale(output->m_scale);

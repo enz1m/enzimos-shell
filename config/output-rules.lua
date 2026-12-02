@@ -56,8 +56,8 @@ function enzui_install_output_pinning()
     enzui_pin_outputs()
 end
 
--- Whether every output is pinned as it is now, with no pinning due: the shell
--- places its bar after a scale change only then, since pinning moves windows.
+-- Pinning can move windows, so the Shell waits for all output rules before placing its bar after
+-- a scale change.
 function enzui_outputs_settled()
     if enzui_output_pin_pending then return false end
     if not enzui_output_pin_binding then return true end

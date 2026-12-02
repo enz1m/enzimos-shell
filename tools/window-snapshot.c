@@ -178,7 +178,6 @@ static bool write_picture(const struct snapshot *s, const char *path, bool raw) 
             }
         }
     }
-    // At the window's own size each picture pixel is one window pixel.
     for (uint32_t y = 0; y < height && width == s->width && height == s->height; ++y) {
         uint32_t source_y = (s->flags & 1) ? s->height - 1 - y : y;
         const uint8_t *row = (const uint8_t *)s->pixels + (size_t)source_y * s->stride;

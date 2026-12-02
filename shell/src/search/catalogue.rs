@@ -221,9 +221,7 @@ pub fn scan_cancellable(
     crate::icon_theme::refresh();
     let mut result = Vec::new();
     let mut native = Vec::new();
-    // Desktop ids of the catalog apps installed natively.
     let mut twins = BTreeSet::new();
-    // Catalog apps whose prepared binary is missing: (result index, desktop id).
     let mut absent = Vec::new();
     for app in crate::catalog::APPS
         .iter()
@@ -333,9 +331,7 @@ pub fn scan_cancellable(
             result.push(item);
         }
     }
-    // App rows show only a name, so a Flatpak installed beside the same app
-    // from the system says so in its name: two rows reading "Firefox" cannot
-    // be told apart.
+    // Label the Flatpak copy so it is distinct from the native entry in name-only results.
     for index in flatpaks {
         if let Some(name) = result[index].id.strip_prefix("app:flatpak/") {
             let old_id = format!("app:desktop/{name}");
@@ -352,8 +348,6 @@ pub fn scan_cancellable(
     }
     without_absent_twins(result, &absent, &seen)
 }
-// A catalog app that is installed as an ordinary desktop app is listed once,
-// as that app, rather than also as "Not installed in this desktop".
 fn without_absent_twins(
     mut result: Vec<Item>,
     absent: &[(usize, String)],
@@ -662,7 +656,6 @@ mod tests {
     use super::*;
     #[test]
     fn catalogue_behaviour() {
-        // Hidden user entries mask system entries and actions are not commands.
         {
             let root = tempfile::tempdir().unwrap();
             let user = root.path().join("user");
@@ -719,12 +712,7 @@ mod tests {
                 Some(Target::App(AppTarget::Desktop { .. }))
             ));
         }
-        // A catalog app installed natively and as a Flatpak shows as the
-        // catalog app plus one Flatpak row labelled as such, whichever folder
-        // comes first; never two identical rows.
-        //
-        // Sabotage: drop the `twin` key change (the second entry is then
-        // skipped in one order), or keep the Flatpak entry's own comment.
+        // Exercise both discovery orders so neither duplicate name masks the other entry.
         {
             let root = tempfile::tempdir().unwrap();
             let bin = root.path().join(".build/apps/bin");
@@ -788,7 +776,6 @@ mod tests {
                 );
             }
         }
-        // A catalog app installed only as a desktop entry is listed once.
         {
             let root = tempfile::tempdir().unwrap();
             let apps = root.path().join("apps");
@@ -802,11 +789,9 @@ mod tests {
             let text: Vec<_> = items.iter().filter(|item| item.title == "Text").collect();
             assert_eq!(text.len(), 1);
             assert_ne!(text[0].subtitle, tr("shell-not-installed-in-this-desktop"));
-            // Catalog apps with neither a binary nor an entry still say so.
             assert!(items.iter().any(|item| item.id == "app:files-app"
                 && item.subtitle == tr("shell-not-installed-in-this-desktop")));
         }
-        // File identity rejects replacement and spoofing controls are not displayed.
         {
             let root = tempfile::tempdir().unwrap();
             let path = root.path().join("file");

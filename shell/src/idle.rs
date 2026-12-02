@@ -141,7 +141,6 @@ struct Output {
     output: wl_output::WlOutput,
     control: Option<ZwlrOutputPowerV1>,
     requested_off: bool,
-    // The control has not reported the output's mode yet.
     fresh: bool,
 }
 struct State {
@@ -178,7 +177,6 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                     "ext_idle_notifier_v1" if state.notifier.is_none() => {
                         state.notifier = Some((name, registry.bind(name, version.min(2), qh, ())));
                     }
-                    // Only a blanking worker controls output power.
                     "zwlr_output_power_manager_v1"
                         if state.power.is_none() && state.config.blank.is_some() =>
                     {
@@ -297,8 +295,7 @@ impl Dispatch<ZwlrOutputPowerV1, u32> for State {
         _: &Connection,
         qh: &QueueHandle<Self>,
     ) {
-        // An output already off was blanked by a worker that ended without
-        // restoring it, such as a shell that crashed; input brings it back.
+        // Adopt outputs still blanked after an earlier worker exited without restoring them.
         if let zwlr_output_power_v1::Event::Mode { mode } = event
             && let Some(output) = state
                 .outputs
@@ -745,7 +742,6 @@ mod tests {
 
     #[tokio::test]
     async fn idle_behaviour() {
-        // Idle behaviour.
         {
             // Only a verified return restarts the worker even when still locked.
             {

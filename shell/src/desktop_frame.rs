@@ -21,12 +21,9 @@ pub fn fade_eased(curve: u8, t: f32) -> f32 {
         _ => (t * PI / 2.0).sin(),
     }
 }
-/// How much later than the shell's decision the frame and the rail start
-/// their compositor fades, so they fade as one with the bar: going out the
-/// bar's first faded frame came with no lag worth one (measured).
+/// Delay for fading out with the bar.
 pub const FADE_LAG: std::time::Duration = std::time::Duration::ZERO;
-/// The same coming in: the bar's window was just reshaped for the new
-/// style, and its first faded frame comes a redraw later still.
+/// Fade-in delay accounts for the redraw after the bar changes shape.
 pub const FADE_IN_LAG: std::time::Duration = std::time::Duration::from_millis(16);
 /// The lag for a fade toward `to` (1 shown, 0 gone).
 pub fn fade_lag(to: f32) -> std::time::Duration {
@@ -40,18 +37,12 @@ pub struct Appearance {
     pub surface: Option<[u8; 3]>,
     pub bottom: bool,
     pub sidebar: Option<SidebarEdge>,
-    /// The side the rail paints, shown or hidden: a hidden rail still paints
-    /// a frame-wide strip of the edge, so the frame leaves that side's band
-    /// and corners to it (painted by both, the edge read doubled and faded
-    /// out late).
+    /// The rail paints its side of the frame even when retracted, so the frame omits that side.
     pub rail: Option<SidebarEdge>,
     pub expanded: bool,
     pub metrics: Metrics,
-    /// In islands mode, the bar's floating shapes that cast a shadow:
-    /// x, distance from the bar's screen edge, width and height, in
-    /// [`SHAPE_UNITS`] of a logical pixel (the islands sit at fractional
-    /// positions; whole pixels left a sliver of unshadowed wallpaper beside
-    /// them).
+    /// Island shadow rectangles in [`SHAPE_UNITS`] per logical pixel, measured from the bar's
+    /// screen edge.
     pub shapes: [[u16; 4]; 8],
     pub shape_count: u8,
     /// The optional soft shadow of the bar, islands and frame: 0 (none) to 4.
@@ -147,7 +138,6 @@ impl Appearance {
         let bad = || std::io::Error::from(std::io::ErrorKind::InvalidData);
         let text = std::str::from_utf8(command).map_err(|_| bad())?;
         let (text, shape_text) = text.split_once(" shapes ").unwrap_or((text, ""));
-        // A ` key N` token, N within `max`, taken out of the command.
         let take = |text: &str, key: &str, max: u8| -> Result<(String, u8), std::io::Error> {
             match text.split_once(key) {
                 Some((head, tail)) => {
@@ -324,7 +314,6 @@ impl Appearance {
         )
     }
 }
-// The bar shadow's strength and reach for its level.
 fn shadow_look(a: Appearance) -> (f32, f32) {
     bar_shadow_look(a.bar_shadow, a.light)
 }
@@ -341,10 +330,7 @@ pub fn bar_shadow_look(level: u8, light: bool) -> (f32, f32) {
     (if light { lit } else { dark }, reach)
 }
 
-/// The islands' shadow at `level` as (opacity next to an island, reach in
-/// logical pixels): lighter and wider than the frame's, as a floating
-/// shape's. There is no large level here: the frame's large shadow round a
-/// small island read as a dark smudge, so islands keep to medium.
+/// Returns island shadow opacity and reach in logical pixels, capped at the medium level.
 pub const ISLAND_SHADOW_MAX: u8 = 3;
 pub fn island_shadow_look(level: u8, light: bool) -> (f32, f32) {
     let (dark, lit, reach) = match level.min(ISLAND_SHADOW_MAX) {
@@ -371,16 +357,11 @@ pub fn bar_glass_shadow(level: u8, light: bool, bottom: bool) -> Option<(f32, f3
     ))
 }
 
-// The opacity of the islands' shadow at `x` and `near` (the distance from
-// the bar's screen edge): soft around each shape, cast away from the edge,
-// never over a shape itself.
 fn island_shadow(x: f32, near: f32, a: Appearance, scale: f32) -> u32 {
     let (strength, reach) = island_shadow_look(a.bar_shadow, a.light);
     let radius = (f32::from(a.metrics.bar) / 2.0).min(f32::from(a.metrics.radius));
     let mut shade: f32 = 0.0;
-    // How much of this pixel lies outside every shape: the shadow fades
-    // across an island's antialiased edge instead of stopping a pixel short
-    // of it (a light ring showed round each island).
+    // Apply shadow coverage through the antialiased edge to avoid a bright ring.
     let mut outside: f32 = 1.0;
     for [sx, sy, sw, sh] in &a.shapes[..usize::from(a.shape_count)] {
         let (x0, y0) = (f32::from(*sx) / SHAPE_UNITS, f32::from(*sy) / SHAPE_UNITS);
@@ -400,7 +381,6 @@ fn island_shadow(x: f32, near: f32, a: Appearance, scale: f32) -> u32 {
         if outside <= 0.0 {
             return 0;
         }
-        // Cast away from the edge.
         let d = distance(near - 1.0).max(0.0);
         if d < reach {
             let fall = 1.0 - d / reach;
@@ -445,7 +425,6 @@ impl Piece {
         }
         let mut pixels = vec![0; length as usize];
         if appearance.metrics.islands.is_some() {
-            // Only the floating islands' shadows, beside the bar's edge.
             let bar_strip = matches!(
                 (self, appearance.bottom),
                 (Self::Top, false) | (Self::Bottom, true)
@@ -499,11 +478,8 @@ impl Piece {
                     0
                 }
             };
-            // The frame's own see-through (its shadow keeps its strength).
             let a = a * u32::from(100 - appearance.transparency.min(50)) / 100;
             let channel = |c: u8| (u32::from(c) * a + 127) / 255;
-            // Under the frame's inner edge the windows get a soft shadow, so
-            // the frame reads above them.
             let shade = if a < 255 && appearance.bar_shadow > 0 {
                 self.shadow(
                     x + step_x * 0.5,
@@ -523,9 +499,6 @@ impl Piece {
         }
         Ok(pixels)
     }
-    // The shadow's opacity (0–255) at a point of this strip outside the
-    // frame: a soft falloff from the inner rounded edge into the window
-    // area, slightly longer below the bar.
     fn shadow(self, x: f32, y: f32, width: f32, height: f32, a: Appearance) -> u32 {
         let (strength, reach) = shadow_look(a);
         let t = f32::from(a.metrics.frame);
@@ -543,7 +516,6 @@ impl Piece {
             t
         };
         const FAR: f32 = 1.0e5;
-        // The window area as a rounded box in this strip's coordinates.
         let (x0, x1, y0, y1) = match self {
             Self::Top => (l, width - right, top, FAR),
             Self::Bottom => (l, width - right, -FAR, height - bottom),
@@ -566,7 +538,6 @@ impl Piece {
             let (qx, qy) = ((x - cx).abs() - hx + r, (y - cy).abs() - hy + r);
             qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
         };
-        // Only the window area is shaded (not what the shell's bar covers).
         if outside(y) > 0.0 {
             return 0;
         }
@@ -623,8 +594,7 @@ impl Piece {
             } else {
                 t
             };
-            // The rail paints its own band, in the frame's colour, with its
-            // icons above: painted here too, the frame covered their edge.
+            // Leave the rail's painted band clear of the frame.
             let railed = match self {
                 Self::Left => a.rail == Some(SidebarEdge::Left),
                 _ => a.rail == Some(SidebarEdge::Right),
@@ -638,8 +608,7 @@ impl Piece {
             } else {
                 width - x
             };
-            // The top and bottom strips own the rows they span: painted by
-            // both, a see-through frame showed doubled corners.
+            // Give the top and bottom strips exclusive ownership of their corner rows.
             let band = HORIZONTAL_BAND as f32;
             return y >= top.max(band)
                 && y < height - bottom.max(band)
@@ -656,7 +625,6 @@ impl Piece {
         if near < base {
             return !bar;
         }
-        // Beside a rail the rail paints the side's band below the bar.
         let left_rail = a.rail == Some(SidebarEdge::Left);
         let right_rail = a.rail == Some(SidebarEdge::Right);
         if (x >= l - t && x < l && !left_rail)
@@ -667,7 +635,6 @@ impl Piece {
         if near >= base + r || (bar && a.expanded) {
             return false;
         }
-        // The rail rounds its own corners into the desktop.
         let cx = if x >= l && x < l + r && !left_rail {
             l + r
         } else if x >= width - right - r && x < width - right && !right_rail {

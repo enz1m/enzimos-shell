@@ -560,7 +560,6 @@ mod tests {
     }
     #[test]
     fn model_behaviour() {
-        // Replacements and close requests are bound to sender and revision.
         {
             let now = Instant::now();
             let mut model = Model::new(1, Policy::default()).unwrap();
@@ -606,7 +605,6 @@ mod tests {
                     .is_err()
             );
         }
-        // Dnd priority and block rules are not based on claimed names.
         {
             let now = Instant::now();
             let policy = Policy {
@@ -652,7 +650,6 @@ mod tests {
             model.set_policy(changed, 6).unwrap();
             assert!(model.post(origin(2), draft(), now, 6, true).unwrap().toast);
         }
-        // History is opt in transient aware bounded and generation cleared.
         {
             let now = Instant::now();
             let mut model = Model::new(1, Policy::default()).unwrap();

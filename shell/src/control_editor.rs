@@ -24,8 +24,7 @@ pub(super) struct State {
     system: SystemSnapshot,
     reading: bool,
     loaded: bool,
-    // Which controls this system has changes rarely: it is read on entering
-    // the page and then every 10 s, not on every 1 s tick.
+    // Refresh device availability less often than live values.
     read_at: Option<std::time::Instant>,
     selected: Option<QuickAction>,
     details: Option<QuickAction>,
@@ -138,7 +137,6 @@ impl SettingsApp {
             }
             Message::Grid(Edit::Commit { expected, value }) => (expected, value, None),
             Message::Columns(count, expected) => {
-                // The slider reports every move; only a new count is a change.
                 if count == expected.column_count() {
                     return Task::none();
                 }
@@ -374,8 +372,6 @@ impl SettingsApp {
                     .into_element(),
                 )
                 .into_element();
-        // The editable layout is drawn as the Control Center panel itself,
-        // inside the same preview frame the other pictures use.
         let panel = container(
             container(Element::from(grid))
                 .width(enzui_shell::control_layout::grid_width_for(font, columns)),

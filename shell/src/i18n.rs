@@ -64,7 +64,6 @@ pub(crate) const TRANSLATIONS: [(&str, &str, &str); 10] = [
     ),
 ];
 
-// The installer offers the same languages, in the same order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Language {
     #[default]
@@ -119,7 +118,6 @@ impl Language {
         Self::ALL.into_iter().find(|language| language.key() == key)
     }
 
-    // Each language is named in itself, as in the installer.
     pub fn label(self) -> &'static str {
         match self {
             Self::Automatic => tr("language-automatic"),
@@ -518,7 +516,6 @@ pub fn label(value: &str) -> &str {
     if let Some(key) = keys.get(value) {
         return tr(key);
     }
-    // Text already in the current language is shown as given.
     value
 }
 

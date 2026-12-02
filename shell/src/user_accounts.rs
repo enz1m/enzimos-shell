@@ -468,7 +468,6 @@ mod tests {
     }
     #[test]
     fn user_accounts_behaviour() {
-        // Password validation and action formatting do not expose credentials.
         {
             assert!(valid_password("test-only-initial-password"));
             for value in ["short", "        ", "password\n", "password\0"] {
@@ -479,7 +478,6 @@ mod tests {
                 Action::Password(1001, SecretText::new("test-only-private-password".into()));
             assert!(!format!("{action:?}").contains("private"));
         }
-        // Pending first login cannot be put in an unrecoverable empty password lock.
         {
             let mut pending = account(1001, false);
             pending.password_mode = 1;
@@ -492,7 +490,6 @@ mod tests {
             assert!(data.validate_action(&Action::Locked(1001, true)).is_err());
             assert!(data.validate_action(&Action::Remove(1001)).is_ok());
         }
-        // Protects current session and last administrator.
         {
             let mut a = Accounts {
                 users: vec![account(1000, true), account(1001, false)],
@@ -524,7 +521,6 @@ mod tests {
                     .is_err()
             );
         }
-        // Refuses reserved and malformed names.
         {
             for name in [
                 "",

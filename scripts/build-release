@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Builds installed binaries under budget; --bin-dir stages without replacing running milestones.
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 out=$root/.build/release/bin
@@ -17,7 +16,6 @@ binaries=(enzui-shell enzui-settings enzui-welcome enzui-shell-command enzui-idl
 cargo_targets=()
 for name in "${binaries[@]}"; do cargo_targets+=(--bin "$name"); done
 "$root/scripts/setup-sources"
-# What is compiled, taken before the build: see scripts/build-receipt.
 source=$(python3 - "$root" <<'PY'
 import hashlib, json, subprocess, sys
 root = sys.argv[1]

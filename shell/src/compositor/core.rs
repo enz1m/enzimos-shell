@@ -92,8 +92,7 @@ impl Compositor {
     }
 
     pub(crate) async fn request(&self, arguments: &[&str]) -> Result<String, String> {
-        // A live compositor answers on its socket directly: no hyprctl
-        // process per request (the shell's idle polls made several a second).
+        // Use the socket directly to avoid spawning a process on each idle poll.
         if let Some(socket) = self.request_socket() {
             return tokio::time::timeout(
                 Duration::from_millis(1500),
@@ -248,8 +247,7 @@ impl Compositor {
         }
         let quote =
             |path: &std::path::Path| format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"));
-        // The Assistant is the user's own client of their agent harness, not
-        // a sandboxed app: it needs the private harness socket and config.
+        // The Assistant needs access to the user's private harness socket and configuration.
         let command = if id == "enzui-assistant" {
             let store = crate::settings::Store::from_environment()
                 .ok_or_else(|| tr("shell-settings-store-is-unavailable"))?;
@@ -384,7 +382,6 @@ impl Compositor {
             .filter_map(|monitor| monitor.get("name")?.as_str().map(str::to_owned))
             .collect();
         let launches = tokio::task::spawn_blocking(move || {
-            // The window class each entry's windows carry, and its file.
             let entries: std::collections::HashMap<String, (String, std::path::PathBuf)> =
                 crate::default_apps::by_window_class()
                     .into_values()
@@ -628,11 +625,7 @@ impl Compositor {
     pub async fn prepare_control_center_frame(&self) -> Result<(), String> {
         self.cache_control_center(r#""prepare""#).await
     }
-    /// The first preparation of a Control Center that was just opened. Its
-    /// surface can be ready on the shell's side a moment before the
-    /// compositor has mapped the window, and the policy refuses a window it
-    /// cannot find yet: asked once, that start-up race was logged as a
-    /// rejected request.
+    /// Prepares Control Center, retrying while the compositor has yet to map its surface.
     pub async fn prepare_new_control_center_frame(&self) -> Result<(), String> {
         let mut result = self.prepare_control_center_frame().await;
         for _ in 0..20 {
@@ -1061,7 +1054,6 @@ pub(crate) fn record_reflow(output: &serde_json::Value) {
     }
 }
 
-// The output the desktop frame was prepared for.
 pub(crate) static PRIMARY: std::sync::Mutex<Option<OutputKey>> = std::sync::Mutex::new(None);
 
 /// Leaves the planned-restart marker for the installed supervisor and ends
@@ -1187,8 +1179,6 @@ pub fn announce_capture(executable: &std::path::Path) -> Result<(), String> {
     let _ = stream.take(4096).read_to_string(&mut reply);
     match reply.trim() {
         "ok" | "unknown request" => Ok(()),
-        // The compositor's own reason ("not the registered shell", "peer
-        // exited", ...) makes a refused capture diagnosable.
         other => Err(format!(
             "{} ({})",
             tr("shell-the-compositor-did-not-allow-this-capture"),
@@ -1211,7 +1201,6 @@ pub fn screen_reader_state() -> Option<bool> {
         return None;
     }
     let uid = rustix::process::getuid().as_raw();
-    // Only for showing the switch's state: Super+Alt+S stops it by name too.
     let running = std::fs::read_dir("/proc").ok()?.flatten().any(|entry| {
         use std::os::unix::fs::MetadataExt;
         entry.metadata().is_ok_and(|meta| meta.uid() == uid)
@@ -1253,8 +1242,7 @@ mod center_tests {
     }
 }
 
-// The sidebar's detach tab and resize grip take the accent under the pointer.
-// Scene plugins without the call keep their own colour.
+// Scene plugins without this call retain their own accent.
 fn sidebar_chrome_accent(accent: [u8; 3]) -> String {
     format!(
         "local scene=hl.plugin and hl.plugin.enzui_sidebar_scene if scene and type(scene.chrome_accent)==\"function\" then scene.chrome_accent({}, {}, {}) end",

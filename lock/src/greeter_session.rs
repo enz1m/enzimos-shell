@@ -280,10 +280,7 @@ mod tests {
     use super::*;
     use std::io::Read as _;
 
-    /// A greetd reply makes the wake socket readable, after the reply can be
-    /// received, so the loop that wakes finds it.
-    ///
-    /// Sabotage: drop the write to `ring`. The poll then times out.
+    // The reply must be queued before waking the event loop.
     #[test]
     fn a_greetd_reply_wakes_the_loop() {
         let (replies_tx, replies) = mpsc::channel();

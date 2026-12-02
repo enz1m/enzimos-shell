@@ -172,7 +172,6 @@ impl Shell {
                 }
                 let close = self.close_emoji_picker();
                 let typed = text.clone();
-                // Focus returns to the previous window once the picker is gone.
                 let type_it = Task::perform(
                     async move {
                         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
@@ -252,8 +251,6 @@ impl Shell {
             }
             grid = grid.push(cells);
         }
-        // A caption only when it says something: recents lead the list, or
-        // nothing matched.
         let heading = if self.emoji.query.trim().is_empty() && !self.emoji.recent.is_empty() {
             Some(tr("shell-recent-and-all-emoji"))
         } else if matches.is_empty() {
@@ -266,8 +263,6 @@ impl Shell {
         } else {
             tr("shell-choosing-an-emoji-copies-it-to-the-clipboard")
         };
-        // Laid out as the other popups: a title, then a pill search field
-        // like the notification history's.
         let mut content = column![
             enz_text(tr("shell-emoji"))
                 .size_px(enzui_shell::panel_style::title_px(f32::from(
@@ -295,7 +290,6 @@ impl Shell {
         }
         let content = content.push(
             column![
-                // Room for the scrollbar beside the last column.
                 scrollable(container(grid).padding(iced::Padding {
                     right: 14.0,
                     ..Default::default()

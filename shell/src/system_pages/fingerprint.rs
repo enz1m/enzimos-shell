@@ -349,7 +349,6 @@ impl SettingsApp {
                         choices,
                     )
                     .into_element();
-                // The finger choice and Start share one row.
                 rows = rows.push(
                     row![
                         iced::widget::container(add).width(Length::Fill),

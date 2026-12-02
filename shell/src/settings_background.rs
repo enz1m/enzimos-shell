@@ -19,7 +19,6 @@ use iced::{Subscription, Task};
 use std::sync::Arc;
 use std::time::Instant;
 
-// The exported executable the generated unit and D-Bus service run.
 #[cfg_attr(
     not(test),
     allow(
@@ -49,7 +48,6 @@ pub(super) fn unit_sandbox() -> UnitSandbox {
     }
 }
 
-// Append the OS search-activation source absent from the framework enum.
 #[cfg_attr(
     not(test),
     allow(
@@ -136,7 +134,6 @@ pub(super) fn background_declaration() -> BackgroundDeclaration {
     })
 }
 
-// What a launch asks for, forwarded to a running instance as an `Open` URI.
 pub(super) fn launch_intent(page: Option<&str>, plugin: Option<&str>) -> ApplicationIntent {
     match page.filter(|route| settings_catalog::valid_route(route)) {
         Some(route) => {
@@ -200,7 +197,6 @@ pub(super) enum Target {
     Page(Page),
 }
 
-// A forwarded `Open` URI: a catalog entry or a whole page, and a plugin to select.
 pub(super) fn opened(uri: &str) -> Option<(Target, Option<String>)> {
     let rest = uri.strip_prefix(URI_SCHEME)?;
     let (route, query) = rest.split_once('?').unwrap_or((rest, ""));
@@ -217,8 +213,6 @@ pub(super) fn opened(uri: &str) -> Option<(Target, Option<String>)> {
     Some((target, plugin.filter(|id| plugin_id(id)).map(str::to_owned)))
 }
 
-// Settings' pages for the desktop's Search (dev.enzui.SearchProvider1): the
-// same catalogue the Settings search field uses, never bringing up UI.
 fn search_provider() -> SearchProvider {
     SearchProvider::blocking(|query| {
         let platform = enzui_shell::platform::latest();
@@ -342,8 +336,7 @@ impl SettingsApp {
         Task::batch(tasks)
     }
 
-    // The window opens over state a windowless worker built: run the work it
-    // deferred, read what only the window shows, and open the requested page.
+    // A windowless worker defers work that only a visible window needs.
     pub(super) fn present(&mut self) -> Task<Message> {
         let (intent, deferred) = self.process.begin_presenting();
         let open = intent.map_or_else(Task::none, |intent| self.open_intent(intent));
@@ -351,7 +344,6 @@ impl SettingsApp {
     }
 }
 
-// SettingsApp as the windowless runtime drives it.
 struct Background(SettingsApp);
 
 impl std::fmt::Debug for Background {
@@ -415,7 +407,6 @@ pub(super) fn run_background() -> Result<Option<SettingsApp>, String> {
             |error| tr!("shell-task-host-did-not-start", "arg0" => format!("{:}", error)),
         )?);
     let mut app = SettingsApp::model(store);
-    // Search answers list only the pages this computer can show.
     let boot = Task::batch([app.read(), app.detect_platform()]);
     app.process = AgentProcess::windowless(Some(service), Arc::clone(&tasks));
     app.serve_desktop();
@@ -430,7 +421,6 @@ pub(super) fn run_background() -> Result<Option<SettingsApp>, String> {
     }
 }
 
-// Prints the package catalog for `--export-agent-manifest`.
 pub(super) fn export_manifest() -> std::process::ExitCode {
     enzui_agent_app::print_manifest(
         &settings_app_center::registry(),
@@ -444,7 +434,6 @@ mod tests {
 
     #[test]
     fn settings_background_behaviour() {
-        // Launches round trip as open intents.
         {
             assert_eq!(launch_intent(None, None), ApplicationIntent::Activate);
             assert_eq!(

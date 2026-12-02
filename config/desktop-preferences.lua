@@ -1,6 +1,4 @@
--- Window border colours: the chosen tone at the chosen opacities. Automatic keeps a quiet
--- grey edge on floating windows and gives the focused tile the accent, where focus is the
--- main thing to see.
+-- Automatic uses a neutral floating border and an accent border for the focused tile.
 function enzui_window_border_colors()
     local p=enzui_window_borders or {color=0,custom=0x0a84ff,active=80,inactive=20}
     local function alpha(percent) return string.format("%02x",math.floor(percent*255/100+0.5)) end
@@ -17,7 +15,6 @@ local function tiled_border_rule(tiled,inactive)
         pcall(hl.window_rule,{name="enzui-tiled-focus",match={float=false},border_color=tiled.." "..inactive})
     end
 end
--- Applies the border colours alone, when the accent changes.
 function enzui_apply_window_borders()
     local active,inactive,tiled=enzui_window_border_colors()
     hl.config({general={col={active_border=active,inactive_border=inactive}}})

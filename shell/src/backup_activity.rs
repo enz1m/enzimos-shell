@@ -112,9 +112,8 @@ async fn follow() {
         job: None,
     };
     loop {
-        // System1 exits when idle; asking it while no backup unit runs would
-        // keep it alive for the whole session. The last read after a tracked
-        // run ends still goes to System1 for that run's outcome.
+        // Check for a backup unit before querying System1 to let the service exit while idle.
+        // Query once more to collect the tracked run's outcome.
         if tracker.job.is_none() && backup_unit_active().await == Some(false) {
             tokio::time::sleep(IDLE).await;
             continue;

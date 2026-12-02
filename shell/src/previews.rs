@@ -163,10 +163,7 @@ fn read_window_picture(path: &Path) -> Result<RgbaImage, String> {
     RgbaImage::from_raw(width, height, bytes).ok_or_else(invalid)
 }
 
-/// Asks the snapshot helper for a picture fitting `WxH` pixels: it averages
-/// the window down as it copies it, so a full-size picture is neither
-/// encoded nor decoded. A helper without it writes the window's size, which
-/// is then scaled here.
+/// Requests a bounded snapshot. Legacy helpers return the original size, which is scaled locally.
 const SNAPSHOT_FIT: &str = "ENZUI_SNAPSHOT_FIT";
 
 fn snapshot_helper(root: &Path) -> PathBuf {
@@ -226,9 +223,7 @@ pub async fn capture_window(
     }
     let image = tokio::task::spawn_blocking(move || {
         let image = read_window_picture(&path)?;
-        // A window that is not being drawn (tucked into the sidebar) comes
-        // back as an empty picture; callers show their placeholder instead
-        // of a blank card.
+        // Hidden windows can return an empty snapshot, which callers display as a placeholder.
         if image.pixels().all(|pixel| pixel.0[3] == 0) {
             return Err(tr("shell-the-window-could-not-be-captured").to_owned());
         }
@@ -483,7 +478,6 @@ pub async fn capture(
         }
         attempts += 1;
         let path = temporary.path().join(format!("window-{index}.png"));
-        // The window's size in the thumbnail.
         let w = (window.size[0] / width * f64::from(thumb_width))
             .round()
             .clamp(1.0, 2048.0) as u32;

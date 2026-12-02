@@ -313,16 +313,13 @@ impl Origin {
                     })
             });
             let principal = if portal {
-                // The portal names the app it identified; each app is its own source.
                 executable_principal(Path::new(&format!("portal:{}", safe_label(&claimed))))
             } else {
                 executable_principal(&executable)
             };
-            // The desktop's own messages (battery, drives) come from this
-            // process, which the pid identifies, not a claimed name.
+            // Match internal notices by verified PID, independent of the claimed name.
             let own = pid == std::process::id();
-            // Any other installed app is named by the desktop entry whose
-            // program is the verified executable, never by what it claims.
+            // Match installed apps to the desktop entry for their verified executable.
             let installed = (known.is_none() && !own && !portal)
                 .then(|| crate::search::catalogue::app_for_executable(&executable))
                 .flatten();
@@ -445,7 +442,6 @@ mod tests {
 
     #[test]
     fn origin_behaviour() {
-        // Executable identity does not use the claimed application name.
         {
             let first = executable_principal(&PathBuf::from("/fixture/one"));
             assert_eq!(first, executable_principal(&PathBuf::from("/fixture/one")));
@@ -497,7 +493,6 @@ mod tests {
                 desktop
             ));
         }
-        // Updating a running binary does not escape its path based policy.
         {
             assert_eq!(
                 policy_path("/fixture/app (deleted)".into(), 0),
@@ -508,7 +503,6 @@ mod tests {
                 PathBuf::from("/fixture/app (deleted)")
             );
         }
-        // A reused pid or changed executable is not the same sender.
         {
             let first = Origin {
                 sender: ":1.1".into(),

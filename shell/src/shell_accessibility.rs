@@ -13,7 +13,6 @@ use iced::widget::column;
 use iced::{Element, Task};
 use std::time::Duration;
 
-// The pointer size the menu's "Larger pointer" switches to.
 const LARGE_POINTER: i32 = 48;
 const POINTER: i32 = 24;
 
@@ -22,7 +21,6 @@ pub(crate) fn screen_reader() -> Option<bool> {
 }
 
 impl Shell {
-    // The bar item the Control Center opens from.
     pub(crate) fn control_trigger(&self) -> &'static str {
         if self.accessibility_menu {
             "accessibility-item"
@@ -65,8 +63,6 @@ impl Shell {
         )
     }
 
-    // Asks every enzUI app to keep still, as Settings › Accessibility does,
-    // and turns window animations off or back on.
     pub(crate) fn set_reduced_motion(&mut self, reduced: bool) -> Task<Message> {
         let mut store =
             enzui_shell::theme_store::Store::read(&enzui_core::theme_file::ThemePaths::from_env());

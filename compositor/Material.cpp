@@ -1,4 +1,4 @@
-// Compositor-side liquid glass for enzui-material-v1, using the pinned framework shaders.
+// Composites enzui-material-v1 regions with the framework shaders.
 #include "src/plugins/PluginAPI.hpp"
 #include "src/Compositor.hpp"
 #include "src/desktop/view/window/Window.hpp"
@@ -37,8 +37,7 @@ extern "C" {
 }
 
 namespace EnzMaterial {
-// The compositor's globals, resolved from the executable: a hidden plugin
-// copy of an inline global would be null.
+// Resolve compositor globals from the executable because inline plugin copies can be null.
 static UP<CCompositor>* compositorSlot = nullptr;
 static UP<Render::IHyprRenderer>* rendererSlot = nullptr;
 static CCompositor& compositor() { return **compositorSlot; }
@@ -89,8 +88,7 @@ struct Material {
     std::vector<Region> current;
     Shadow pendingShadow, currentShadow;
     std::vector<Cutout> pendingCutouts, currentCutouts;
-    // The surface's own damage since the last frame, global logical: what the
-    // window drew changes what is on screen but never its glass's backdrop.
+    // Surface-local repaints leave the backdrop unchanged.
     CRegion ownDamage;
     bool pendingMeasureOnly = false, currentMeasureOnly = false;
     // The luminance last sent for each region; negative before the first.
@@ -98,9 +96,7 @@ struct Material {
     bool dirty = false;
     ReadbackPolicy::Stamp stamp;
     bool readbackDisabled = false;
-    // Whether the backdrop may have changed since the regions were last
-    // measured, and where the window was then: a reading depends only on the
-    // backdrop, so the window's own repaints never ask for another.
+    // The backdrop can change when the window moves, even without damage from other clients.
     bool unmeasured = true;
     Vector2D measuredAt{-1e9, -1e9};
     // Whether the client ever waited for a reading (asked to measure only):
@@ -227,16 +223,8 @@ static CBox glassRasterBox(const CBox& box) {
     return {x, y, std::ceil(box.x + box.w + AA) - x, std::ceil(box.y + box.h + AA) - y};
 }
 
-// The glass a surface shows, in surface-local logical pixels: its regions
-// less what its cutouts cover. A cutout covers its rounded rectangle less the
-// corners outside its radius, a pixel short of every edge.
-// The glass the cutouts leave visible, in framebuffer texels: a surface-local
-// logical point p lands at (at + p * stretch) * scale. Glass reaches outward
-// to every texel it touches; a cutout hides only the texels its opaque cross
-// (the rect without its rounded corners) covers whole, so a pane edge between
-// texels, or its corner arcs, keep the glass beneath them. A pane edge on a
-// texel boundary hides everything under it, so the window repainting it never
-// touches the glass beside it.
+// Glass rounds outward to touched texels. Cutouts hide only texels fully covered by their opaque
+// cross.
 static CRegion visibleGlass(const std::vector<Region>& regions, const std::vector<Cutout>& cutouts, Vector2D at, Vector2D stretch, double scale) {
     auto texels = [&](double x, double y, double w, double h, bool outward) {
         const double x0 = (at.x + x * stretch.x) * scale, x1 = (at.x + (x + w) * stretch.x) * scale;
@@ -266,7 +254,7 @@ static CRegion visibleGlass(const std::vector<Region>& regions, const std::vecto
 
 static float samplePadding(const Region& r);
 
-// Damage includes old and new filter/shadow extents; unplaced surfaces damage every output.
+// Damage includes old and new filter and shadow extents. Unplaced surfaces damage every output.
 static void damageSurface(Material* m, const std::vector<Region>& before, const Shadow& beforeShadow) {
     std::optional<CBox> bounds;
     float reach = 0;
@@ -342,8 +330,7 @@ static void managerGetSurfaceMaterial(wl_client* client, wl_resource* manager, u
     material->stamp.lifetime = nextMaterialLifetime++;
     material->committedSize = surface->m_current.size;
     Material* raw = material.get();
-    // The damage a commit brings, read from the pending state before the
-    // compositor takes it (reading the current state would consume it).
+    // Pending damage is available before the compositor applies the commit.
     material->precommit = surface->m_events.precommit.listen([raw] {
         const auto surface = raw->surface.lock();
         const auto view = surface ? Desktop::View::CWLSurface::fromResource(surface) : nullptr;
@@ -459,9 +446,7 @@ void main() {
     vec2 p = gl_FragCoord.xy;
     float outside = sdf(p);
     float d = max(sdf(p - vec2(0.0, shadow.y)), 0.0);
-    // The profile of the shell's solid panels' shadow (iced's quad shadow):
-    // half strength at the edge, gone by the blur. A Gaussian at full
-    // strength made glass panels' shadows read larger than solid ones.
+    // Match the solid-panel shadow: half strength at the edge, fading to zero across the blur.
     float blur = max(shadow.x, 0.5);
     float a = shadow.z * (1.0 - smoothstep(-blur, blur, d)) * smoothstep(-0.75, 0.75, outside);
     frag = vec4(0.0, 0.0, 0.0, a);
@@ -523,17 +508,13 @@ static GLuint linkFramework(const EnzMaterialShaders::Program& source) {
 struct Target {
     GLuint texture = 0, framebuffer = 0;
     int w = 0, h = 0;
-    // Grows to the largest copy seen and stays there: the regions of one frame
-    // differ in shape, and sizing to each in turn would allocate every frame.
-    // Sizes are whole multiples of 4, so a texture at a half or a quarter of
-    // this one's size covers exactly the same area.
+    // Keep the largest allocation across regions and align to four texels for exact downsampling.
     void ensure(int width, int height) {
         if (texture && width <= w && height <= h)
             return;
         const int grownW = (std::max({width, w, 1}) + 3) / 4 * 4, grownH = (std::max({height, h, 1}) + 3) / 4 * 4;
         allocate(grownW, grownH);
     }
-    // Exactly `width` by `height`: a reduced copy of another target.
     void ensureExact(int width, int height) {
         if (texture && width == w && height == h)
             return;
@@ -624,19 +605,12 @@ static GL gl;
 
 #include "AppearanceTransition.hpp"
 
-// The glass a window's frame showed, as composited: glass whose backdrop has
-// not changed is copied back from here when the window repaints over it,
-// instead of filtered again. Filtering reads the backdrop a filter's reach
-// around the glass, and outside what the compositor repaints that is last
-// frame's finished image, the window included; glass is filtered only where
-// its backdrop changed, and that reach is repainted first (see preChecks).
+// Reuse the cached composite where the backdrop is unchanged. Repaint the full filter reach
+// before refiltering to exclude the prior frame's window.
 struct GlassCache {
     Target target;
-    // Framebuffer texels of the cache's top-left; what it holds, in
-    // framebuffer texels; what must be filtered again this frame.
     int x = 0, y = 0;
     CRegion valid, refresh;
-    // What the cache was composited for.
     Vector2D at{-1e9, -1e9};
     double scale = 0;
     uint64_t revision = ~0ULL;
@@ -654,7 +628,6 @@ static void retireCache(const void* material) {
     caches.erase(it);
 }
 
-// Forgets a cache that no longer matches where and what the glass is.
 static GlassCache& cacheFor(const void* material, Vector2D at, double scale, uint64_t revision, const void* monitor) {
     auto& cache = caches[material];
     if (cache.at != at || cache.scale != scale || cache.revision != revision || cache.monitor != monitor) {
@@ -688,16 +661,11 @@ static void filterPass(const Target& from, const Target& to, int w, int h, float
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
-// How much a filter of `sigma` texels shrinks the copy it runs on: a wide
-// blur loses nothing on a halved or quartered copy, and costs a quarter or a
-// sixteenth of the texels and a half or a quarter of the taps.
+// Wide filters use fewer taps and texels on a half- or quarter-size copy.
 static int filterReduction(float sigma) { return sigma >= 8.F ? 4 : sigma >= 4.F ? 2 : 1; }
 
-// The `cw` by `ch` copied into `gl.source`, filtered by `sigma`: into `full`
-// at full resolution, or into `small` at a reduced one. A reduced result is
-// exactly `gl.source`'s size divided down, so the material shader, which
-// addresses every texture by the source's normalized coordinates, reads both
-// alike. Reset `reduced` when writing `gl.source`.
+// Full and reduced textures share normalized source coordinates. Invalidate the reduced copy
+// after a source write.
 static GLuint filterCopy(Target& full, Target& small, int cw, int ch, float sigma, int& reduced) {
     const int reduction = filterReduction(sigma);
     if (reduction == 1) {
@@ -731,10 +699,7 @@ static GLuint filterCopy(Target& full, Target& small, int cw, int ch, float sigm
     return small.texture;
 }
 
-// Groups `need`'s rectangles so each group is copied and filtered once,
-// together with `pad` around it: two groups merge only when copying them
-// as one costs no more than apart. A frame's strips stay apart, each with
-// its own copy, rather than one copy of the whole window.
+// Merge groups only if the combined padded copy costs no more than separate copies.
 struct Cluster {
     CBox box;
     CRegion part;
@@ -972,18 +937,13 @@ static void dropReadbacks() {
 class GlassPass final : public IPassElement {
     std::vector<Region> regions;
     Shadow shadow;
-    // The surface's top-left on its monitor, logical; and the surface-to-box scale.
     Vector2D origin;
     Vector2D stretch;
     float alpha;
-    // The material whose regions this measures, if its client reads them;
-    // and whether it only measures.
     wl_resource* materialResource;
     ReadbackPolicy::Stamp materialStamp;
     bool measureOnly;
-    // The cutouts over the glass, surface-local logical.
     std::vector<Cutout> cutouts;
-    // The material whose glass this composites, for its cache.
     Material* owner;
 
   public:
@@ -1069,7 +1029,6 @@ class GlassPass final : public IPassElement {
         glDisable(GL_SCISSOR_TEST);
         glDisable(GL_STENCIL_TEST);
         glBindVertexArray(gl.vao);
-        // The visible glass in framebuffer texels, a texel wider for rounding.
         const CRegion shown = visibleGlass(regions, cutouts, at, stretch, scale);
         std::vector<uint32_t> probed;
         const Readback identity{.resource = materialResource, .stamp = materialStamp};
@@ -1078,8 +1037,7 @@ class GlassPass final : public IPassElement {
         for (auto& retired : retiredCaches)
             retired.release();
         retiredCaches.clear();
-        // The cache covers the regions' box; a fading window composites
-        // aside and is not kept.
+        // Fading windows are composited separately and bypass the cache.
         GlassCache* cache = nullptr;
         if (owner && alpha >= 0.999F && !measureOnly && !regions.empty()) {
             cache = &cacheFor(owner, at, scale, owner->stamp.revision, monitor.get());
@@ -1109,8 +1067,6 @@ class GlassPass final : public IPassElement {
                 glBlitFramebuffer(b.x1, b.y1, b.x2, b.y2, b.x1 + dx, b.y1 + dy, b.x2 + dx, b.y2 + dy, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         };
 
-        // The copy a group's filters read: the group and their reach around
-        // it, within the region's reach and the framebuffer.
         auto copyRect = [&](const Cluster& group, const CBox& box, float pad) {
             return std::array<int, 4>{
                 std::clamp(int(std::floor(std::max(group.box.x, box.x) - pad)), 0, fbw),
@@ -1119,13 +1075,8 @@ class GlassPass final : public IPassElement {
                 std::clamp(int(std::ceil(std::min(group.box.y + group.box.height, box.y + box.height) + pad)), 0, fbh),
             };
         };
-        // Every region is planned before anything is drawn: what it
-        // composites (`need`), what of that comes back from the cache
-        // (`restore`), and the groups filtered for the rest. A measure-only
-        // region keeps its whole copy: the probe reads all of it. Otherwise
-        // only the visible glass this frame repaints is composited, and the
-        // copies and filters cover just that and the reach of the filters
-        // around it.
+        // Plan all regions before drawing so probes can copy the full region while visible glass
+        // follows damage.
         struct Plan {
             CRegion need, restore;
             std::vector<Cluster> groups;
@@ -1143,21 +1094,17 @@ class GlassPass final : public IPassElement {
             auto& plan = plans[index];
             plan.need = measureOnly ? CRegion{box} : shown.copy().intersect(glassRasterBox(box));
             plan.need.intersect(damage);
-            // Glass whose backdrop has not changed is copied back as it was
-            // composited; only the rest is filtered.
             if (cache && !measureOnly && !plan.need.empty()) {
                 plan.restore = plan.need.copy().intersect(cache->valid).subtract(cache->refresh);
                 plan.need.subtract(plan.restore);
                 restores |= !plan.restore.empty();
             }
-            // The probe reads the region only where this frame repaints it.
             const bool probe = probing && !CRegion{box}.intersect(damage).empty();
             if (plan.need.empty() && !probe)
                 continue;
             plan.groups = measureOnly ? std::vector<Cluster>{{box, plan.need}} : clusters(plan.need, pad);
-            // A probe reads the whole region, so it gets a copy of its own
-            // that is never composited: past this frame's damage that copy
-            // holds last frame's image, the window included.
+            // A full-region probe can read prior-frame content outside damage, so its copy is
+            // excluded from composition.
             if (probe && !measureOnly)
                 plan.groups.insert(plan.groups.begin(), Cluster{box, CRegion{}});
             for (const auto& group : plan.groups) {
@@ -1168,12 +1115,8 @@ class GlassPass final : public IPassElement {
                 }
             }
         }
-        // Filters read the backdrop as it was before this pass drew any
-        // glass. A copy taken after another group's glass, cached glass or a
-        // shadow landed beside it would filter that in, and since groups
-        // follow the damage, the same glass would look different from one
-        // frame to the next. One copy that nothing was drawn before reads
-        // the framebuffer itself.
+        // Copy the backdrop before drawing glass or shadows so filter inputs are independent of
+        // group order.
         const bool snapshot = copies > 1 || (copies == 1 && (restores || regions.size() > 1));
         int readX = 0, readY = 0;
         if (snapshot) {
@@ -1203,7 +1146,6 @@ class GlassPass final : public IPassElement {
             const bool shadowDamaged = shadowed && !damage.copy().intersect(CBox{x - reach, y - reach, w + 2 * reach, h + 2 * reach}).empty();
             if (groups.empty() && !shadowDamaged)
                 continue;
-            // Only the shadow around the glass is repainted.
             if (groups.empty()) {
                 glBindFramebuffer(GL_FRAMEBUFFER, fb->getFBID());
                 glViewport(0, 0, fbw, fbh);
@@ -1281,8 +1223,6 @@ class GlassPass final : public IPassElement {
                     glUseProgram(gl.material);
                     eachDamaged(group.part, [] { glDrawArrays(GL_TRIANGLES, 0, 6); });
                 } else {
-                    // Composited aside over the copied rectangle, then laid
-                    // over the frame at the window's opacity.
                     gl.faded.ensure(cw, ch);
                     glBindFramebuffer(GL_FRAMEBUFFER, gl.faded.framebuffer);
                     glViewport(0, 0, cw, ch);
@@ -1309,13 +1249,10 @@ class GlassPass final : public IPassElement {
                     glViewport(0, 0, fbw, fbh);
                 }
             }
-            // What was filtered is kept, before the shadow lands beside it.
             if (cache && !whole && !need.empty()) {
                 blitRects(need, fb->getFBID(), cache->target.framebuffer, -cache->x, -cache->y);
                 cache->valid.add(need);
             }
-            // The shadow lands after every copy, so the glass never samples
-            // it; it lies outside the glass, so it never covers it either.
             if (shadowDamaged && !measureOnly) {
                 glBindFramebuffer(GL_FRAMEBUFFER, fb->getFBID());
                 glViewport(0, 0, fbw, fbh);
@@ -1378,9 +1315,7 @@ class GlassPass final : public IPassElement {
     }
 };
 
-// Where window `w`'s surface is drawn on `monitor`: its top-left, monitor
-// logical, as the renderer places it this frame (animated offsets included),
-// and the surface-to-box scale.
+// Positions are monitor-local logical coordinates and include animated offsets.
 static std::pair<Vector2D, Vector2D> glassPlacement(PHLWINDOW w, PHLMONITOR monitor) {
     const auto workspace = w->m_workspace;
     auto pos = w->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) + w->presentation().floatingOffset();
@@ -1425,9 +1360,7 @@ static void addForWindow(PHLWINDOW w) {
     const auto geometry = w->backend().geometry().box;
     if (origin != m->measuredAt)
         m->unmeasured = true;
-    // Hyprland crops the surface to the window's box, so the glass is cropped
-    // there too: while a resize outruns the client, its regions describe the
-    // last size it drew, and would otherwise show past the window, square.
+    // Clip stale client regions to the window box during interactive resize.
     const auto size = w->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
     const float shownX = geometry.x, shownY = geometry.y;
     const float shownW = stretch.x > 0 ? size.x / stretch.x : 0.F, shownH = stretch.y > 0 ? size.y / stretch.y : 0.F;
@@ -1487,11 +1420,8 @@ void init(HANDLE handle) {
         if (!global)
             throw std::runtime_error("enzui-material: cannot create the global");
     }
-    // A change in the backdrop within a filter's reach of visible glass
-    // repaints that glass whole, so it is never recomposited from a partly
-    // stale backdrop. What the window drew itself is never its backdrop: its
-    // own damage alone repaints only what it touches, and glass under its
-    // opaque content (its cutouts) is neither filtered nor painted.
+    // Backdrop damage within filter reach invalidates the region. The window's own damage only
+    // requires repainting its overlap.
     pollTimer = wl_event_loop_add_timer(compositor().m_wlEventLoop, pollReadbacks, nullptr);
     checksListener = Event::bus()->m_events.render.preChecks.listen([](PHLMONITOR monitor) {
         if (!monitor)
@@ -1515,7 +1445,6 @@ void init(HANDLE handle) {
             const CRegion glass = visibleGlass(m->current, m->currentCutouts, at, stretch, scale);
             if (glass.empty())
                 continue;
-            // To the output's buffer texels.
             CRegion foreign = pending.copy();
             if (!own.empty())
                 foreign.subtract(own.copy().translate(-monitor->m_position).scale(scale).expand(1));
@@ -1525,10 +1454,7 @@ void init(HANDLE handle) {
                 if (!foreign.copy().intersect(box.copy().expand(reach)).empty())
                     m->unmeasured = true;
             }
-            // The glass filtered again this frame: within a filter's reach of
-            // a change behind it, or repainted without a kept composite. Its
-            // reach is repainted too, so the filters read this frame's
-            // backdrop there, not last frame's image with the window on it.
+            // Repaint the filter reach so sampling excludes the previous frame's composite.
             auto& cache = cacheFor(m.get(), at, scale, m->stamp.revision, monitor.get());
             CRegion refresh = foreign.copy().expand(reach).add(pending.copy().subtract(cache.valid)).intersect(glass);
             cache.valid.subtract(refresh);

@@ -16,8 +16,7 @@ local function desktop_scale(monitor)
     return 1
 end
 
--- Displays the Shell remembers start from their saved monitor rule, which the
--- launcher writes, and keep it (`enzui_saved_display_outputs`).
+-- Honor launcher-provided monitor rules for remembered outputs.
 local function remembered(monitor)
     local saved = enzui_saved_display_outputs or {}
     return saved[monitor.name] or saved["desc:" .. (monitor.description or "")]

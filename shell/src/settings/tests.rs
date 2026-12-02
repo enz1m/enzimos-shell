@@ -4,7 +4,6 @@ use super::*;
 
 #[test]
 fn settings_behaviour() {
-    // Invalid preferences are not silently overwritten.
     {
         let temp = tempfile::tempdir().unwrap();
         let store = Store {
@@ -24,7 +23,6 @@ fn settings_behaviour() {
         std::fs::write(&store.path, " ".repeat(16385)).unwrap();
         assert!(store.load().is_err());
     }
-    // Layout preferences migrate and preserve unrelated settings.
     {
         use crate::bar_layout::{BarLayout, Section};
         let temp = tempfile::tempdir().unwrap();
@@ -137,7 +135,6 @@ fn settings_behaviour() {
         let compositor = store.load().unwrap().compositor;
         assert!(compositor.shortcuts.is_empty() && compositor.custom_shortcuts.is_empty());
     }
-    // Concurrent history save and clear leave no old record.
     {
         use crate::notifications::preferences::Change as NotificationChange;
         let temp = tempfile::tempdir().unwrap();
@@ -161,7 +158,6 @@ fn settings_behaviour() {
             assert!(!temp.path().join("settings.json.notifications").exists());
         }
     }
-    // Concurrent disjoint changes do not clobber each other.
     {
         let temp = tempfile::tempdir().unwrap();
         let store = Store {

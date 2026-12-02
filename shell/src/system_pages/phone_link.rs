@@ -405,8 +405,6 @@ impl SettingsApp {
             .notice
             .as_ref()
             .map(|notice| self.info_row("info", tr("shell-phone-link"), notice.clone()));
-        // Without a running service there is nothing to pair or share yet:
-        // one row says what is missing, instead of one per section.
         let missing = match &state.snapshot {
             None if state.reading => Some(self.loading_row()),
             None => Some(self.info_row(
@@ -602,8 +600,6 @@ impl SettingsApp {
                 .title(tr("shell-phone-devices"))
                 .into_element(),
         );
-        // Each paired phone in its own card: its status, actions and what
-        // it may do.
         for device in &snapshot.devices {
             body = body.push(
                 self.section_card(self.phone_device_rows(device, busy))
@@ -914,7 +910,6 @@ impl SettingsApp {
     }
 }
 
-// Room for two buttons, or a field and its button, beside a row's label.
 const WIDE_CONTROL: f32 = 280.0;
 
 #[cfg(test)]

@@ -13,8 +13,6 @@ use iced::widget::{column, row};
 use iced::{Element, Length, Task};
 use std::sync::Arc;
 
-// The clock popover's calendar, the chosen day's events from the Calendar
-// app and the world clocks, at the top of the notification center.
 #[derive(Debug)]
 pub(crate) struct ClockPanel {
     controller: MonthController,
@@ -64,7 +62,6 @@ impl Default for ClockPanel {
 const CALENDAR: &str = "io.github.enzui.Calendar";
 
 impl Shell {
-    // Back to today, with fresh events and world times; on every opening.
     pub(crate) fn clock_refresh(&mut self) -> Task<Message> {
         let today = today();
         self.clock_panel.selected = today;
@@ -215,15 +212,10 @@ impl Shell {
         )
     }
 
-    /// The calendar popup's body height for what it shows: the month, the
-    /// day's events (or a note, with an "Open Calendar" button when events
-    /// could not be read) and any world clocks. A fixed 440 left a large gap
-    /// under a one-line note.
+    /// Sizes the calendar popup to its month, events or fallback note, and world clocks.
     pub(crate) fn clock_panel_height(&self) -> f32 {
-        // Room for a note and its "Open Calendar" button is kept from the
-        // start, so the usual answers (none, one or two events, a note) never
-        // resize the open popup: a resized popup is re-centred by the
-        // compositor and slid up over the clock.
+        // Reserve room for common results because resizing recenters the popup against its
+        // anchor.
         let events = match &self.clock_panel.events {
             Some(Ok(list)) => 22.0 * list.len().clamp(1, 6).saturating_sub(1) as f32,
             _ => 0.0,
@@ -234,9 +226,7 @@ impl Shell {
         } else {
             28.0 + 24.0 * self.clock_panel.clocks.len() as f32
         };
-        // The month grid keeps its size; the heading, note and button under
-        // it (about 96px of the base height) and the rows grow with the text
-        // size, or at the larger sizes the note ran into its button.
+        // Scale the controls beneath the fixed month grid so the fallback note still fits.
         let scale = (f32::from(self.metrics.text) / 13.0).max(1.0);
         (328.0 + 96.0 * (scale - 1.0) + (events + clocks) * scale).min(640.0)
     }
@@ -252,7 +242,6 @@ impl Shell {
         .fill_width(true)
         .round_days(true)
         .cell_size(30.0)
-        // Days of the neighbouring months recede: they only fill the grid.
         .tokens_resolved(|theme| {
             let palette = enzui_widgets::theme_lookup::palette(theme);
             let mut tokens = enzui_widgets::calendar::CalendarTokens::from_palette(&palette);
@@ -328,7 +317,6 @@ impl Shell {
             Some(Err(Failure::Denied)) => {
                 events.push(note(tr("shell-calendar-access-is-off-for-the-clock")))
             }
-            // Whatever kept the events away, Calendar itself still opens.
             // The note may wrap; the action keeps its full name on its own line.
             Some(Err(failure)) => events.push(
                 column![

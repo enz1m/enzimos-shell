@@ -380,7 +380,6 @@ fn ssh_setup(value: &Value) -> Option<SshSetup> {
 }
 
 pub fn parse_ssh(value: &Value) -> Ssh {
-    // The approved setup comes inside the OS's record of its last change.
     let record = &value["configuration"];
     let configuration = if record["configuration"].is_object() {
         &record["configuration"]
@@ -941,7 +940,6 @@ mod sharing_grant_tests {
     use super::*;
     #[test]
     fn remote_access_behaviour() {
-        // Viewer observation distinguishes zero from unknown and inconsistent.
         {
             assert!(
                 listener_reply(json!({"schema":1,"listening":false,"configuration":null})).is_ok()
@@ -970,7 +968,6 @@ mod sharing_grant_tests {
                 assert_eq!(parse_sharing(&json!({"viewers":invalid})).viewers, None);
             }
         }
-        // Unattended access is read from its own field and toggled by its own methods.
         {
             let configuration = json!({"listen_address":"192.168.1.37","port":5900,"allowed_networks":["192.168.1.0/24"],"view_only":true});
             let on = parse_sharing(
@@ -1013,7 +1010,6 @@ mod sharing_grant_tests {
             };
             assert_eq!(stop(true), stop(false) + 1);
         }
-        // Sharing warning is bound to the account unit and capture permission.
         {
             let grant = "uid=1000\ncgroup=/system.slice/enzimos-desktop-sharing@1000.service\nkinds=capture\n";
             assert_eq!(

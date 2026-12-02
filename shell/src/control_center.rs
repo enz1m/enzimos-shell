@@ -32,8 +32,6 @@ pub(crate) fn status_button(shell: &Shell) -> Element<'_, Message> {
     let s = &shell.system;
     let size = f32::from(shell.metrics.icon);
     let mut icons = row![].spacing(12).align_y(iced::Alignment::Center);
-    // Capture in progress: a coloured dot each, first in the bar's corner
-    // (the Control Center lists who is capturing).
     let palette = shell.window_tokens(shell.control_center).palette;
     let mut dots = row![].spacing(4).align_y(iced::Alignment::Center);
     for (active, color) in [
@@ -172,7 +170,6 @@ fn primary(shell: &Shell, action: QuickAction) -> Message {
                 !shell.desired_settings.night_light.enabled,
             )),
         ),
-        // Several layouts: the next one.
         QuickAction::Keyboard if keyboard(shell).is_some_and(|k| k.layouts.len() > 1) => {
             Message::SwitchLayout(None)
         }
@@ -205,7 +202,6 @@ fn primary(shell: &Shell, action: QuickAction) -> Message {
             None => Message::RegionInterior,
         },
         QuickAction::Keyboard => Message::SettingsPage("keyboard"),
-        // The first mounted drive opens; an unmounted one is mounted.
         QuickAction::Drives => match shell.system.drives.as_deref().and_then(|drives| {
             drives
                 .iter()
@@ -442,7 +438,6 @@ fn details(shell: &Shell, action: QuickAction) -> Element<'_, Message> {
         Vec::new(),
     )
 }
-// Who is capturing, at the bottom of the Control Center.
 fn privacy_list(shell: &Shell) -> Option<Element<'_, Message>> {
     let p = shell.window_tokens(shell.control_center).palette;
     let font = f32::from(shell.metrics.text);
@@ -486,8 +481,6 @@ fn privacy_list(shell: &Shell) -> Option<Element<'_, Message>> {
     shell.privacy.any().then(|| list.into())
 }
 
-// Every tile's details share one layout: their content, scrolling if it
-// must, and their actions together at the bottom right.
 fn detail_panel<'a>(
     shell: &Shell,
     content: iced::widget::Column<'a, Message>,
@@ -513,8 +506,6 @@ fn detail_panel<'a>(
         .into()
 }
 
-// A choice in a details list: icon, label (and a quieter line), and a check
-// on the one in effect. The whole row is the button.
 #[allow(
     clippy::too_many_arguments,
     reason = "The view composes independent state and actions supplied by its caller."
@@ -867,11 +858,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
     let radius = f32::from(shell.metrics.radius);
     let (left_inset, right_inset) = shell.control_attachment.insets(radius);
     let lock_ready = shell.system.available(QuickAction::Lock) && !shell.system_action_busy;
-    // The accessibility menu has no lock or power buttons of its own.
     let header_actions = !shell.accessibility_menu;
-    // Settings, lock and power are small tonal buttons in a row under the
-    // controls: as large round buttons on a row of their own above them they
-    // outweighed the controls the panel is opened for.
     let header_glyph = f32::from(shell.metrics.icon);
     let header_control = header_glyph + 14.0;
     let header_fill = shell
@@ -932,7 +919,6 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                 .into_element(),
         )
     };
-    // Settings, lock and power are one group of system actions at the end.
     let main_view = !shell.accessibility_menu && !shell.power_menu;
     let leading = if main_view && !header_actions {
         row![settings_button()]
@@ -942,8 +928,6 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
     let mut header = row![leading, iced::widget::space().width(Length::Fill)]
         .spacing(8)
         .align_y(iced::Alignment::Center);
-    // The power view is those actions itself: Lock is its first tile, and a
-    // lit power button beside the title only repeated the back arrow.
     if header_actions && !shell.power_menu {
         if main_view {
             header = header.push(settings_button());
@@ -968,8 +952,6 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                     .into_element(),
             ));
     }
-    // The controls come first; their own view keeps the system actions for
-    // its last row. The power and accessibility views lead with a title.
     let mut body = column![].spacing(12);
     let mut actions_row = None;
     if main_view && shell.confirm.is_none() {
@@ -1006,7 +988,6 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
         body = body
             .push(enz_text(title).size_px(font + 5.0).into_element())
             .push(enz_text(detail).size_px(font).into_element());
-        // Apps that hold the action off, by name and their own reason.
         let locks = shell.confirm_inhibitors.as_deref().unwrap_or_default();
         for lock in locks {
             let who = if lock.who.is_empty() {
@@ -1176,7 +1157,6 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
         if let Some(list) = privacy_list(shell) {
             body = body.push(list);
         }
-        // The battery reads at the start of the actions row.
         let battery: Element<'_, Message> = match &shell.system.battery {
             Some(battery) => row![
                 enz_icon(battery.icon())

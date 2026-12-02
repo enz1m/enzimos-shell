@@ -37,8 +37,6 @@ pub(crate) enum OsdMessage {
 }
 
 impl Shell {
-    // Shows `level` at `percent` (muted draws the muted icon) and restarts
-    // the hide timer.
     pub(crate) fn show_osd(&mut self, level: Level, percent: u8, muted: bool) -> Task<Message> {
         self.osd.shown = Some((level, percent, muted));
         self.osd.serial = self.osd.serial.wrapping_add(1);
@@ -139,7 +137,6 @@ impl Shell {
                 .into_element()
             )
             .width(iced::Length::Fill),
-            // The value hugs the bar's end; no dead space on the right.
             container(
                 enz_text(value.clone())
                     .size_px(enzui_theme::text_scale::effective().apply_px(13.0))

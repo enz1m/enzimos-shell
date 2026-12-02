@@ -22,7 +22,6 @@ enum Purpose {
     Model,
     ModelFolder,
     Phone,
-    // A folder Search looks in, or leaves out when true.
     SearchFolder(bool),
 }
 impl Purpose {

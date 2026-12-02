@@ -126,9 +126,7 @@ impl Shell {
         let Some(trigger) = &self.assistant.trigger else {
             return space().into();
         };
-        // A new tab window draws only once it is in its corner: it showed at
-        // full strength by the screen's edge for a few frames (a style change
-        // rebuilds it), and while the shell changes style it stays hidden.
+        // Keep the tab hidden until positioned and during style changes.
         if !trigger.placed || !self.chrome_shown() {
             return space().into();
         }
@@ -160,7 +158,6 @@ impl Shell {
             ..enzui_widgets::pressable::PressableTokens::from_palette(&palette)
         };
         let button: Element<'_, ShellMessage> = if layout.joined {
-            // Frame: a tab growing out of the frame, one surface with it.
             let tab = enz_pressable(
                 container(icon)
                     .center_x(Length::Fill)
@@ -214,7 +211,6 @@ impl Shell {
                 None,
             )
         } else {
-            // Islands: a floating round button that slides in from the edge.
             let shadow = self.panel_shadow();
             let lit = self.light;
             let size = layout.button.width;
@@ -234,8 +230,7 @@ impl Shell {
             .min_height_center()
             .into_element();
             let surface = self.glass_tint(id, palette.surface);
-            // Shown, the button is glass when Settings asks for glass panels
-            // and the compositor paints it; its own body then steps aside.
+            // The compositor's glass supplies the body when the glass panel style is enabled.
             let glass = match (self.surface_inputs.get(&id), self.chrome_glass()) {
                 (Some(input), Some(style)) if shown => {
                     let bounds = iced::Rectangle {
@@ -293,8 +288,7 @@ impl Shell {
                     },
                     ..Default::default()
                 });
-            // It grows into place where it floats: a slide would start at its
-            // window's edge, inside the screen, and show a cut.
+            // Scale the button in place so the window edge does not clip the reveal.
             let shown_body = motion(
                 motion(body, shown, MotionEffect::Scale),
                 shown,

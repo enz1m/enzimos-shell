@@ -73,9 +73,8 @@ read-only current previews, not a lossless arrival stream or historical archive:
   feed. The demo clears its view and ignores late snapshots while paused.
 
 A successful request registers subscription intent, not proof that the backend
-is available. Ordinary changes are sampled every 500 ms, equal projections are
-coalesced, and a full channel retries the latest state rather than accumulating
-updates. Explicit repeat subscribe refreshes the current snapshot. There is no
+is available. Changes publish as they arrive. Equal projections are coalesced, and a full
+channel retries the latest snapshot without accumulating updates. Explicit repeat subscribe refreshes the current snapshot. There is no
 guaranteed delivery latency. Unsubscribe does not erase data already delivered
 or revoke the grant; disable/remove the plugin or revoke its read grant to end
 an untrusted worker's authority.
@@ -135,8 +134,7 @@ size. Input is canceled/re-keyed during reflow and withheld until matching size
 confirmation. A failed reflow reports an error and keeps the existing bounded
 surface open, without claiming the requested geometry was applied.
 
-These are extensions to experimental protocol1, not backward-compatible messages
-for earlier hosts. Clipboard 1.3 requires entry-list support and supplies X/check
+Compact entry lists require a host that supports these protocol 1 extensions. Clipboard 1.3 requires entry-list support and supplies X/check
 icons for paused/collecting state. The panel switch changes runtime collection,
 not the persisted startup default. Existing installed packages are not silently
 upgraded, restarted or granted new permissions; install an

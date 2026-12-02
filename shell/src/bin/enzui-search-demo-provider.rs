@@ -141,7 +141,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()
         .await?;
     log("started".into());
-    // Serves until it is stopped; D-Bus activation starts it when asked.
     std::future::pending::<()>().await;
     Ok(())
 }

@@ -74,8 +74,7 @@ impl Shell {
                                 ),
                             ..
                         }),
-                        // Also when the search field moved its cursor: in the
-                        // emoji picker the arrows choose.
+                        // Arrow keys select emoji even when the field also moves its text cursor.
                         _,
                     ) => Some(Message::EmojiKey(id, key)),
                     (
@@ -184,7 +183,6 @@ impl Shell {
         self.window_icon_tokens(None)
     }
 
-    // The toolbar icons' tokens in window `id`, in its glass's ink when on glass.
     pub(crate) fn window_icon_tokens(
         &self,
         id: Option<window::Id>,
@@ -263,8 +261,6 @@ impl Shell {
             .map_or(self.light, enzui_shell::chrome_style::is_light)
     }
 
-    // The theme enzUI applications resolve: the shared theme file over the stock
-    // palette of their mode, with the chosen fonts.
     pub(crate) fn app_theme(&self) -> EnzTheme {
         use enzui_core::theme_file::ModePreference;
         let light = match self.theme_document.mode_preference() {
@@ -299,13 +295,10 @@ impl Shell {
         let chrome = self.resolve_chrome_color();
         let light = chrome.map_or(self.light, enzui_shell::chrome_style::is_light);
         let mut theme = self.theme_tokens_in(light, chrome);
-        // Solid chrome's see-through; glass takes its tint instead.
         theme.palette.surface.a = f32::from(self.desired_settings.chrome.opacity) / 100.0;
         theme_cache::Base { chrome, theme }
     }
 
-    // The shell's theme in `light` or dark mode, its surface `chrome` when
-    // one was chosen.
     fn theme_tokens_in(&self, light: bool, chrome: Option<Color>) -> EnzTheme {
         let mut theme = if light {
             EnzTheme::light()
@@ -320,8 +313,6 @@ impl Shell {
                 enzui_theme::EnzThemeMode::Dark
             },
         );
-        // In light mode an ink that is not pitch black (unless the theme file
-        // sets its own).
         let mode = if light {
             enzui_theme::EnzThemeMode::Light
         } else {
@@ -348,9 +339,7 @@ impl Shell {
                     let [r, g, b] = desktop_frame::color(light);
                     theme.palette.surface = Color::from_rgb8(r, g, b);
                 }
-                // A light scheme's tint is its page colour: the bar and panels take
-                // it like the frame does (they stayed pure white beside tinted
-                // windows and a tinted frame).
+                // Use the light scheme's page tint for both frame and panels.
                 Some([r, g, b]) if light => {
                     theme.palette.surface = Color::from_rgb8(r, g, b);
                 }
@@ -390,7 +379,6 @@ impl Shell {
             }
         }
         let theme = theme.iced_theme();
-        // A window on glass draws its content in the glass's ink.
         match self
             .glass_style(id)
             .filter(|_| self.glass_surface(id).is_some())
@@ -605,13 +593,10 @@ impl Shell {
         }
     }
 
-    // The material of the chrome's glass: the bar's islands, the rail, the
-    // assistant button, the level display.
     pub(crate) fn chrome_glass(&self) -> Option<enzui_theme::MaterialStyle> {
         enzui_shell::reveal::chrome_material(self.desired_settings.panel_glass)
     }
 
-    // The material of window `id`'s glass, where islands use it.
     pub(crate) fn glass_style(&self, id: window::Id) -> Option<enzui_theme::MaterialStyle> {
         if Some(id) == self.dock.window {
             return self.dock_material();
@@ -628,7 +613,6 @@ impl Shell {
         .filter(|_| self.metrics.islands.is_some())
     }
 
-    // The surface of window `id`, while the compositor paints glass on it.
     fn glass_surface(&self, id: window::Id) -> Option<&enzui_shell::surface_input::SurfaceInput> {
         let input = if id == self.panel {
             self.bar_glass.as_ref()
@@ -640,23 +624,16 @@ impl Shell {
         input.filter(|input| input.has_glass())
     }
 
-    // The ink of window `id`'s glass: `1.0` light to `0.0` dark, or `None`
-    // for the theme's own.
     pub(crate) fn window_ink(&self, id: window::Id) -> Option<f32> {
         let style = self.glass_style(id)?;
         self.glass_surface(id)?;
-        // Glass in a colour the person chose is tinted that colour and reads
-        // in the chrome's own palette (built for that colour), whatever lies
-        // behind it: an ink here re-tinted the bar from the ink and left
-        // black islands white.
+        // An explicit chrome color disables adaptive tint and uses its matching palette.
         if self.chrome_color().is_some() {
             return None;
         }
         enzui_shell::glass_ink::ink(style, self.glass_inks.get(&id))
     }
 
-    // The tokens content in window `id` draws with: on glass, the glass
-    // palette in the glass's ink, as the window's theme has it.
     pub(crate) fn window_tokens(&self, id: Option<window::Id>) -> EnzTheme {
         let tokens = self.tokens();
         match (
@@ -671,7 +648,6 @@ impl Shell {
         }
     }
 
-    // The colour window `id`'s glass carries: its ink's, or `fallback`.
     pub(crate) fn glass_tint(&self, id: window::Id, fallback: Color) -> Color {
         if let Some(color) = self
             .chrome_color()
@@ -731,8 +707,6 @@ impl Shell {
         Task::batch(tasks)
     }
 
-    // A transient overlay window (level display, window switcher) as one
-    // glass panel of `radius` in islands mode, or a solid one.
     pub(crate) fn transient_glass<'a>(
         &self,
         id: window::Id,
@@ -838,7 +812,6 @@ impl Shell {
         }
     }
 
-    // The popovers' shadow as Settings chose it.
     pub(crate) fn panel_shadow(&self) -> enzui_shell::reveal::PanelShadow {
         enzui_shell::reveal::PanelShadow {
             room: true,
@@ -846,7 +819,6 @@ impl Shell {
         }
     }
 
-    // The window around a shadowed popover's panel.
     pub(crate) fn popover_window(
         &self,
         geometry: &enzui_shell::compositor::ControlGeometry,
@@ -862,7 +834,6 @@ impl Shell {
         enzui_shell::bar_item::trigger(
             enz_clickable(
                 row![
-                    // The system's own mark opens its apps.
                     enzui_shell::brand::mark(f32::from(self.metrics.icon) + 2.0).into_element(),
                     enz_text(tr("shell-apps"))
                         .size_px(f32::from(self.metrics.text))
@@ -880,7 +851,6 @@ impl Shell {
         .into_element()
     }
 
-    // "● 1:05" while recording; pressing it stops.
     fn recording_indicator(&self) -> Option<Element<'_, Message>> {
         let recording = self.recording.as_ref()?;
         let elapsed = enzui_shell::recording::elapsed_text(recording.started.elapsed());
@@ -967,11 +937,9 @@ impl Shell {
             .flat_map(|section| self.desired_settings.layout.items(*section))
             .filter(|item| item.enabled())
             .flat_map(|item| {
-                // The accessibility menu's button is its own island before the Control Center's.
                 let menu = (item.id() == "builtin.controls"
                     && self.desired_settings.accessibility_menu)
                     .then(|| "builtin.accessibility".to_owned());
-                // And so is the on-screen keyboard's.
                 let keyboard = (item.id() == "builtin.controls"
                     && self.desired_settings.osk_button)
                     .then(|| "builtin.osk".to_owned());
@@ -987,7 +955,6 @@ impl Shell {
             .collect()
     }
 
-    // One bar element's own view, or `None` when it shows nothing.
     fn bar_item(&self, id: &str, primary: bool) -> Option<Element<'_, Message>> {
         if self
             .dock
@@ -1101,8 +1068,6 @@ impl Shell {
                 let menu = (i.id() == "builtin.controls"
                     && self.desired_settings.accessibility_menu)
                     .then(|| ("builtin.accessibility", self.accessibility_item()));
-                // Its own item, like the accessibility menu: inside the
-                // controls' pill it sat a wide, uneven gap from their icons.
                 let keyboard = (i.id() == "builtin.controls" && self.desired_settings.osk_button)
                     .then(|| ("builtin.osk", self.osk_item()));
                 menu.into_iter()
@@ -1117,7 +1082,6 @@ impl Shell {
                     .height(f32::from(self.metrics.bar))
                     .align_y(iced::Alignment::Center);
                 match self.metrics.islands {
-                    // A glass island's body is the compositor's.
                     Some(style) if !style.joined_bar && (!primary || !self.bar_glass_on) => {
                         let surface = self.tokens().palette.surface;
                         let radius = self.metrics.island_radius();
@@ -1132,8 +1096,7 @@ impl Shell {
                             })
                             .into()
                     }
-                    // Glass: a hairline rim keeps the island's shape on any
-                    // wallpaper (a dark island over a dark one vanished).
+                    // Keep the rim visible when wallpaper and island have similar tones.
                     Some(style) if !style.joined_bar => {
                         let radius = self.metrics.island_radius();
                         let rim = if self.light {
@@ -1265,8 +1228,6 @@ impl Shell {
             width: (bar_bounds.width - 2.0 * bar_bounds.x).max(0.0),
             ..bar_bounds
         };
-        // The connected bar on glass: the compositor paints its body, and a
-        // hairline rim keeps its shape on any wallpaper, as for the islands.
         let joined_glass = self.bar_glass_on && islands.is_some_and(|style| style.joined_bar);
         let rim = if self.light {
             Color::from_rgba(0.0, 0.0, 0.0, 0.08)
@@ -1329,7 +1290,6 @@ impl Shell {
         );
         iced::widget::mouse_area(enzui_widgets::motion::motion(
             bar,
-            // With the frame and the rail, as the shell changes style.
             self.chrome_shown(),
             enzui_widgets::motion::MotionEffect::Fade,
         ))
@@ -1370,7 +1330,6 @@ impl Shell {
                 let installed = catalog::executable(&self.root, app.id).is_file();
                 let enabled = installed && !self.launching;
                 Box::new(move || {
-                    // The app's own icon from the theme; a glyph on its colour otherwise.
                     let icon: Element<'_, Message> = match app.themed_icon(64) {
                         Some(path) => {
                             container(enzui_shell::icon_theme::source(&path).into_element(64.0))

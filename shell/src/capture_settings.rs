@@ -43,8 +43,7 @@ impl SettingsApp {
             }));
         }
         if shown("capture/png_compression", ImageFormat::Png) {
-            // Named trade-offs instead of a bare 0-9 level; a level stored
-            // by an older version still shows as its own choice.
+            // Keep legacy numeric levels selectable alongside the named presets.
             let mut levels = vec![1u8, 6, 9];
             if !levels.contains(&capture.png_compression) {
                 levels.push(capture.png_compression);

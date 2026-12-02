@@ -37,8 +37,7 @@ static std::optional<TilePlan> tilePlan(PHLWINDOW source, const Vector2D& point)
 }
 static int tilingMode(lua_State* L) {
     if (lua_gettop(L) != 2 || !motionOwner(L) || !lua_isboolean(L, 2)) return result(L, false);
-    // The sidebar policy restates the mode on every tick; only a change is
-    // painted, so an idle desktop is not composited twice a second.
+    // The policy republishes its mode on idle ticks, so redraw only when it changes.
     const bool tiling = lua_toboolean(L, 2);
     if (tiling != nativeTiling) {
         nativeTiling = tiling;

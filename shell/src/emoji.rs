@@ -61,10 +61,7 @@ pub fn load() -> Vec<Emoji> {
     .unwrap_or_default()
 }
 
-/// The first emoji list in the XDG data directories: the account's own,
-/// then the system's (`/usr/local/share:/usr/share` when unset). Not only
-/// `/usr/share`: some systems install it elsewhere and name that directory
-/// in `XDG_DATA_DIRS`.
+/// Finds the first installed emoji list in XDG data-directory order.
 fn data_path(
     data_home: Option<std::ffi::OsString>,
     home: Option<std::ffi::OsString>,

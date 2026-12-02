@@ -25,9 +25,7 @@ impl Shell {
         } else {
             frame.plain.clone()
         };
-        // The plain image: inside the framework image's clipped placeholder
-        // frame the frozen desktop did not draw (the selector showed a flat
-        // fill), while this draws it on the first frame after the upload.
+        // Draw the raw image so the first frame after upload includes the frozen desktop.
         let background: Element<'_, Message> =
             enzui_widgets::semantics_container::SemanticsContainer::leaf(
                 iced::widget::image(picture)
@@ -93,12 +91,9 @@ impl Shell {
                 ]
                 .into()
             }
-            // The whole screen: nothing to mark.
             Some(_) => Space::new().width(Length::Fill).height(Length::Fill).into(),
             None => shade().into(),
         };
-        // Corner handles and a size readout for an area: the selection is
-        // adjusted by dragging, and its size is what a capture is judged by.
         let marks: Element<'_, Message> = match screen.selection() {
             Some(area) if screen.kind == Kind::Area => {
                 let area = area.clamped(frame.size.0, frame.size.1);
@@ -125,7 +120,6 @@ impl Shell {
                 let (left, top) = (area.x, area.y);
                 let (right, bottom) = (area.x + area.width, area.y + area.height);
                 let label = format!("{} × {}", area.width.round(), area.height.round());
-                // Below the selection, or above it when it reaches the bottom.
                 let label_y = if bottom + 34.0 < frame.size.1 {
                     bottom + 8.0
                 } else {
@@ -140,8 +134,6 @@ impl Shell {
                             .into_element(),
                     )
                     .padding([3, 8])
-                    // The selection's own accent: a dark pill vanished on the
-                    // dimmed dark desktop.
                     .style(move |_| container::Style {
                         background: Some(accent.into()),
                         border: iced::Border {
@@ -216,7 +208,6 @@ impl Shell {
             move |index| action(CaptureAction::Record(index == 1)),
         )
         .aria_label(tr("shell-screenshot-or-recording"))
-        // A soft tinted selection: the shutter stays the only solid accent.
         .selection_indicator(enzui_widgets::view_switcher::TabSelectionStyle::TranslucentAccent)
         .into_element();
         let kinds = enz_view_switcher(
@@ -240,7 +231,6 @@ impl Shell {
             },
         )
         .aria_label(tr("shell-what-to-capture"))
-        // A soft tinted selection: the shutter stays the only solid accent.
         .selection_indicator(enzui_widgets::view_switcher::TabSelectionStyle::TranslucentAccent)
         .into_element();
         // wf-recorder always records the pointer, so there is no choice to offer.
@@ -260,8 +250,7 @@ impl Shell {
         let record = screen.record;
         // Hovering and pressing tint the button itself rather than a square
         // behind it; the clickable reports its own state to the disc.
-        // A white disc in its ink-coloured ring in both modes: the ink-coloured
-        // disc was a dark "stop" button in light mode.
+        // Keep the shutter white in both themes to distinguish it from Stop.
         let base = if record { palette.danger } else { Color::WHITE };
         let tokens = enzui_widgets::clickable::ClickableTokens {
             hover_overlay: Color::TRANSPARENT,
@@ -309,7 +298,6 @@ impl Shell {
             action(CaptureAction::Take),
         )
         .tokens(tokens)
-        // The keyboard focus ring follows the round button.
         .radius(28.0)
         .aria_label(if record {
             tr("shell-start-recording")
@@ -349,8 +337,6 @@ impl Shell {
                 .align_x(iced::Alignment::Center),
         )
         .on_press(action(CaptureAction::Ignore));
-        // The toolbar clears what sits on the bottom edge, the bar or a dock,
-        // rather than lying half across it.
         let mut bottom = 32.0_f32;
         if self.bar == enzui_shell::settings::BarEdge::Bottom {
             bottom = bottom.max(f32::from(self.metrics.bar_band()) + 12.0);

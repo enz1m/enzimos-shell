@@ -128,8 +128,7 @@ fn save_at(path: &Path, home: &Path, value: &Value) -> Result<(), String> {
     if text.len() as u64 > MAX_CONFIG {
         return Err(tr("shell-the-configuration-is-too-large").into());
     }
-    // The service refuses skill folders that do not exist; one in the home
-    // folder is created, private.
+    // The service requires skill directories to exist before saving the configuration.
     for folder in value["skill_directories"]
         .as_array()
         .into_iter()
@@ -879,7 +878,6 @@ mod tests {
 
     #[test]
     fn agent_harness_behaviour() {
-        // Edits keep unknown keys and never expose secrets.
         {
             let mut config = starter();
             config["future"] = json!({"kept": true});
@@ -918,7 +916,6 @@ mod tests {
             apply(&mut config, &Edit::RemoveServer("docs".into())).unwrap();
             assert!(summary(&config).servers.is_empty());
         }
-        // Configuration preparation preserves the original on failure.
         {
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("config/harness.json");
@@ -942,7 +939,6 @@ mod tests {
             save_at(&path, directory.path(), &config).unwrap();
             assert!(directory.path().join("skills/nested").is_dir());
         }
-        // Added servers follow the harness rules and keep secrets out of debug.
         {
             let mut config = starter();
             let web = |url: &str| Server::Web {
@@ -1056,7 +1052,6 @@ mod tests {
                 "harness limit of 8"
             );
         }
-        // Turn skills are bounded and listed rows validated.
         {
             let sha = "a".repeat(64);
             let chosen: Vec<_> = (0..10)

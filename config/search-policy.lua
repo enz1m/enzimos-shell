@@ -83,9 +83,7 @@ local function placement(m,width,height,island,owner)
             local state=scene and type(scene.bar_regions_state)=="function" and scene.bar_regions_state(owner)
             assert(state and state.enabled and not state.pending,"Island Search input service is not ready")
         end
-        -- The scene keeps the card's edge at the bar while it resizes, at
-        -- either edge: placed by plain moves, a tall card under a top bar was
-        -- held by its bottom edge for a frame and jumped over the bar.
+        -- Anchor the card at either bar edge during resizing.
         assert(scene and type(scene.anchor_panel)=="function","Island Search anchor service is unavailable")
         return m.x+x-ml,m.y+y-mt,scene
     end
@@ -163,10 +161,7 @@ function enzui_search_resize(owner,output,width,height,epoch,island)
             dispatch(hl.dsp.window.move({window=w,x=x,y=y}))
             return
         end
-        -- The compositor resizes a floating window about its centre, which moved the card by
-        -- half the change until the scene's anchor caught up a frame later. In the same call,
-        -- put it where the anchor holds it until the new buffer lands: at the bar's edge, with
-        -- the shown picture (the old height while growing) touching it.
+        -- Move and resize in the same call to keep the retained buffer against the bar.
         local at_x,shown=w.at.x,math.min(w.size.y,height)
         assert(scene.anchor_panel(w.address,owner,x,y,width,height,island.bottom),"Island Search anchor rejected")
         dispatch(hl.dsp.window.resize({window=w,x=width,y=height}))
@@ -174,8 +169,7 @@ function enzui_search_resize(owner,output,width,height,epoch,island)
     end)
     return {ok=true}
 end
--- The overview keeps Search open across a desktop switch: the card moves to the
--- new desktop and keeps the keyboard. Its return target was on the old desktop.
+-- The overview carries Search's keyboard focus across desktop switches.
 function enzui_search_follow(owner,epoch)
     assert(enzui_search_epoch and enzui_search_epoch.owner==owner and enzui_search_epoch.value==epoch,"Stale search follow")
     local w=search_surface(owner)
@@ -249,9 +243,7 @@ function enzui_search_focus_window(address,pid,stable_id,sidebar)
     end
     assert(w.workspace and type(w.workspace.id)=="number","Window is not on a desktop")
     preserve_pointer(function()
-        -- Floating apps keep their above-fullscreen grant after losing focus.
-        -- Returning to the maximized app must lower those grants as well as
-        -- changing focus; pinned shell surfaces and its own dialogs stay above.
+        -- A floating app retains its above-fullscreen grant after focus leaves it.
         if w.fullscreen and w.fullscreen>0 then
             local windows=hl.get_windows()
             for i=#windows,1,-1 do

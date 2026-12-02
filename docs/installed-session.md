@@ -237,7 +237,7 @@ set. Compilation, installation and receipt generation share that set; developmen
 probes are built separately. The enzUI apps are not part of this export: each is
 built from its own repository and installed by its own OS package into
 `/usr/lib/enzui/apps/`, which `installed.json` names for the shell's catalog.
-The export only sets the desktop's default handlers for folders and text.
+The export sets desktop defaults for folders, text, images and video.
 
 `scripts/export-desktop` writes an empty DESTDIR from prepared components. Exported
 paths must not point into the checkout. ELF library paths are relocatable, and

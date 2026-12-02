@@ -44,7 +44,6 @@ static std::string command(const std::string &argument) {
     return pendingCapture() ? "pending" : "ready";
   if (argument == "ready") {
     for (auto &[id, o] : outputs) {
-      // A capture taken after the theme write would show the new appearance.
       o.capture = false;
       if (o.active)
         o.ready = Clock::now();

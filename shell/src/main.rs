@@ -95,9 +95,7 @@ struct Shell {
     media: shell_media::Media,
     switcher: shell_switcher::Switcher,
     spread: window_spread::Spread,
-    // The overview Super opens: Search and the spread, shown together.
     activities: bool,
-    // A desktop chosen in the overview is coming up; the overview follows it.
     activities_following: bool,
     activities_swipe: Option<activities::Swipe>,
     emoji: shell_emoji::EmojiPicker,
@@ -110,7 +108,6 @@ struct Shell {
     privacy: enzui_shell::privacy::Usage,
     remote_sharing: Option<enzui_shell::remote_access::SharingGrant>,
     recording: Option<enzui_shell::recording::Recording>,
-    // A recording starting on a worker; `true` once stopping was asked.
     recording_start: Option<bool>,
     night_light: Option<enzui_shell::night_light::NightLight>,
     night_light_target: u16,
@@ -177,7 +174,6 @@ struct Shell {
     confirm_inhibitors: Option<Vec<enzui_shell::inhibitors::Inhibitor>>,
     power_menu: bool,
     accessibility_menu: bool,
-    // Orca state is unknown when it is not installed.
     screen_reader: Option<bool>,
     switch_user: bool,
     crashes_seen: Option<std::collections::HashSet<String>>,
@@ -210,7 +206,6 @@ struct Shell {
     panel_action_serial: u64,
     /// A compositor event arrived while the snapshot was being read.
     snapshot_dirty: bool,
-    /// The only window the message just handled changed, when it was one.
     redraw_only: Option<window::Id>,
     /// NetworkManager's signals deliver the network's devices.
     network_watched: bool,
@@ -238,10 +233,8 @@ struct Shell {
     settings_queue: VecDeque<SettingChange>,
     bar: BarEdge,
     bar_ready: bool,
-    /// The saved style (frame or islands) has been applied once. A shell that
-    /// starts, as at login or after a display change, knows its style only
-    /// once its settings are read; until then the chrome stays hidden rather
-    /// than showing the default style for a moment.
+    /// The restored style has been applied. Until then, keep chrome hidden to avoid flashing the
+    /// default style.
     chrome_styled: bool,
     bar_size: iced::Size,
     bar_busy: bool,
@@ -253,8 +246,7 @@ struct Shell {
     /// bar is placed for the settled output.
     rescale_hold: Option<shell_chrome::RescaleHold>,
     rescale_generation: u64,
-    /// The frame fading out (`true`) or in since an instant, while the
-    /// shell changes style.
+    /// Start time and direction of the frame fade during a style change.
     frame_fade: Option<(std::time::Instant, bool)>,
     /// When the sidebar's state was last read.
     sidebar_read_at: Option<std::time::Instant>,
@@ -345,7 +337,6 @@ impl Shell {
             eprintln!("enzui-shell: first-run theme: {error}");
         }
         let light = false;
-        // The frame starts hidden: its style is not known before the settings are read.
         let (frame_appearance, appearance) =
             tokio::sync::watch::channel(desktop_frame::Appearance {
                 hidden: 100,
@@ -596,7 +587,6 @@ impl Shell {
             overview_frame_at: None,
             preview_cancel: None,
         };
-        // Without a settings file the default style is the one to show.
         shell.chrome_styled = shell.settings_store.is_none();
         let task = Task::batch([
             frame,
@@ -612,7 +602,6 @@ impl Shell {
         (shell, task)
     }
 
-    // Every update: a problem recorded in `notice` is shown as a notification.
     fn update_and_report(&mut self, message: Message) -> Task<Message> {
         let task = self.update(message);
         match self.notice.take() {
@@ -631,7 +620,6 @@ impl Shell {
         if let Message::OverviewSwipe(enzui_shell::commands::OverviewSwipe::Update(progress)) =
             message
         {
-            // The spread samples the latest position on its own redraws.
             self.update_activities_swipe(progress);
             return window::invalidate(window::Invalidation::none());
         }
@@ -1251,7 +1239,6 @@ fn main() -> iced::Result {
     {
         enzui_shell::polkit_agent::supervise(secrets);
     }
-    // Location stays refused for every app until the agent allows it.
     if !enzui_shell::desktop_session::mode().nested()
         && let Some(location) = std::env::var_os("ENZUI_SHELL_BIN_DIR")
             .map(PathBuf::from)

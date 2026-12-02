@@ -397,7 +397,6 @@ mod tests {
     use super::*;
     #[test]
     fn enzui_remote_placeholder_behaviour() {
-        // Rejects unbounded or missing geometry.
         {
             assert_eq!(dimension(&json!({"w":1024}), "w").unwrap(), 1024.0);
             for bad in [
@@ -409,7 +408,6 @@ mod tests {
                 assert!(dimension(&bad, "w").is_err());
             }
         }
-        // Rejects snapshot bombs before decode.
         {
             assert!(decode_snapshot(vec![]).is_err());
             let mut data = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();

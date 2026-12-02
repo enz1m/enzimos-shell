@@ -194,7 +194,6 @@ impl Prompt {
         super::dialog_body(content, footer, super::PROMPT_SPACING)
     }
 
-    // The request's content and its button row.
     pub(super) fn parts(
         &self,
         window: window::Id,

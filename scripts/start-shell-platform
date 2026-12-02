@@ -377,7 +377,6 @@ def bind_activation_environment(config, identity):
         values.update({"XDG_CURRENT_DESKTOP": "enzUI:Hyprland", "XDG_DATA_DIRS": preview_data_dirs(config["portal_data"])})
     if config.get("installed"):
         values.update({"XDG_CURRENT_DESKTOP": "enzUI:Hyprland", "XDG_SESSION_DESKTOP": "enzUI"})
-        # Publish the desktop environment for D-Bus-activated Settings.
         values.update({"ENZUI_DESKTOP_SESSION": "installed", "ENZUI_PLUGIN_ISOLATION": "delegated", "ENZUI_ALLOW_SYSTEM_POWER": "1",
                        "ENZUI_HYPR_RUNROOT": str(runtime), "ENZUI_SHELL_SETTINGS": config["settings"],
                        "ENZUI_SHELL_BIN_DIR": config["shell_bin_dir"]})
@@ -518,7 +517,6 @@ class ShellStartupExit(RuntimeError):
 
 
 def wait_for_desktop_frame(config, identity, binaries, output, shell, ticks):
-    # A first installed login can spend longer probing a graphics adapter.
     startup_deadline = time.monotonic() + (30 if config.get("installed") else 10)
     same_exe, clients = False, []
     while time.monotonic() < startup_deadline:
@@ -562,7 +560,6 @@ def desktop_output(config):
 
 
 def primary_output(config, identity):
-    # Match Compositor::desktop_output when launching the frame and bar.
     def eligible(monitor):
         name = monitor.get("name", "")
         return (isinstance(name, str) and not name.startswith("ENZREMOTE-")
@@ -725,8 +722,7 @@ def saved_displays_lua(settings):
         return b""
     lua = "\n" + "\n".join(rows) + f"\nenzui_saved_display_outputs = {{ {', '.join(outputs)} }}\n"
     if connected_rows:
-        # Connector and EDID must both match before a saved mode is applied.
-        # The Shell restores the exact layout and reconciles overlaps afterward.
+        # Require both connector and EDID before applying a saved mode.
         lua += ('hl.on("hyprland.start", function()\n  for _, monitor in ipairs(hl.get_monitors()) do\n'
                 + "\n".join(connected_rows) + "\n  end\nend)\n")
     return lua.encode()
@@ -952,7 +948,6 @@ def portal_registration(runtime, binaries):
     return data
 
 def preview_data_dirs(portal_data):
-    # Keep preview portals first and include exported Flatpak app/icon directories.
     dirs = [str(portal_data), "/usr/local/share", "/usr/share"]
     dirs += [d for d in ("/var/lib/flatpak/exports/share",) if Path(d).is_dir()]
     return ":".join(dirs)
@@ -977,7 +972,6 @@ SESSION_ENVIRONMENT = ("HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "LANG
                        "XDG_CONFIG_DIRS", "XDG_DATA_DIRS", "TZ", "MAIL", "ENZUI_TERMINAL",
                        "XMODIFIERS", "QT_IM_MODULE", "SDL_IM_MODULE", "GTK_IM_MODULE")
 INPUT_METHOD_ENVIRONMENT = ("XMODIFIERS", "QT_IM_MODULE", "SDL_IM_MODULE", "GTK_IM_MODULE")
-# The enzimOS unit, and the transient one Settings starts fcitx5 in elsewhere.
 INPUT_METHOD_UNITS = ("enzimos-input-method.service", "enzui-input-method.service")
 
 
@@ -1026,7 +1020,6 @@ def enroll(config_home, kind, identity, name, folder):
 
 
 def enroll_components(config_home):
-    # Calendar reads use the enrolled desktop agent and its broker permission.
     enroll(config_home, "app", "io.github.enzui.Calendar", "Calendar", "apps")
     enroll(config_home, "app", "io.github.enzui.Files", "Files", "apps")
     enroll(config_home, "agent", "dev.enzui.Desktop", "Desktop clock", "agents")
@@ -1169,7 +1162,6 @@ def installed(args):
     publish(path, config)
     digest = hashlib.sha256(read_private(path)).hexdigest()
     clean = {key: os.environ[key] for key in SESSION_ENVIRONMENT if key in os.environ}
-    # Preserve enzUI:Hyprland for consistent portal and app desktop identification.
     clean.update({"XDG_RUNTIME_DIR": str(xdg), "XDG_SESSION_TYPE": "wayland", "DBUS_SESSION_BUS_ADDRESS": address,
                   "XDG_CURRENT_DESKTOP": "enzUI:Hyprland", "XDG_SESSION_DESKTOP": "enzUI",
                   "ENZUI_DESKTOP_SESSION": "installed", "ENZUI_PLUGIN_ISOLATION": "delegated", "ENZUI_ALLOW_SYSTEM_POWER": "1",
@@ -1179,7 +1171,6 @@ def installed(args):
                   **privileged_clients(binaries)})
     if (build / "prefix/lib").is_dir():
         clean["LD_LIBRARY_PATH"] = str(build / "prefix/lib")
-    # Keep enzUI state separate from other Hyprland sessions.
     clean.update(compositor_state_homes())
     if not clean.get("ENZUI_TERMINAL") and installed_terminal():
         clean["ENZUI_TERMINAL"] = installed_terminal()
@@ -1313,7 +1304,6 @@ def retain_failure_diagnostics(runtime, xdg, cache_home, parent, failure, now=No
     if instance:
         sources["compositor-internal.log"] = (instance / "hyprland.log", FAILURE_INTERNAL_LOG_BYTES, False)
     if pid and cache_home and Path(cache_home).is_absolute():
-        # The report's backtrace precedes its log tail.
         sources["crash-report.txt"] = (Path(cache_home) / f"hyprlandCrashReport{pid}.txt", FAILURE_EXCERPT_BYTES, True)
     files = {}
     manifest = {"schema": 1, "failure": failure, "compositor_pid": pid, "ended": stamp, "files": files}

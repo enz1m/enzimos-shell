@@ -378,7 +378,6 @@ mod first_run_tests {
                 expected
             ))
         );
-        // A second start, or a user who already chose, is left alone.
         assert!(!seed_first_run(&settings, &paths).unwrap());
 
         let kept = tempfile::tempdir().unwrap();

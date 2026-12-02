@@ -20,11 +20,7 @@ class DetachTabPass final : public IPassElement {
         auto rect = [&](CBox bounds, CHyprColor color, int radius) {
             elements.push_back(makeUnique<CRectPassElement>(CRectPassElement::SRectData{.box=bounds.copy().scale(output->m_scale).round(), .color=color, .round=int(std::round(radius * output->m_scale))}));
         };
-        // At rest the handle is a slim grabber, a light bar on a soft dark
-        // edge so it reads over light and dark panes alike; the full tab
-        // appears, in the accent, only under the pointer. A grey slab with
-        // three dashes sat heavily on the pane's own content.
-        // On a pale accent the grabber turns dark to keep its contrast.
+        // The hover tab uses a dark grabber on pale accents to preserve contrast.
         const bool paleAccent = 0.2126F * chromeAccent.r + 0.7152F * chromeAccent.g + 0.0722F * chromeAccent.b > 0.6F;
         if (hovered)
             rect(local, CHyprColor{chromeAccent.r, chromeAccent.g, chromeAccent.b, 0.94F}, 8);
@@ -36,8 +32,6 @@ class DetachTabPass final : public IPassElement {
         if (grip.w > 0) {
             const auto localGrip = grip.copy().translate(-output->m_position);
             const auto accent = resizeHover ? chromeAccent : CHyprColor{0.62F, 0.64F, 0.69F, 0.70F};
-            // Two arms of one length meeting in the corner the grip sits
-            // in: the pane's outer bottom corner.
             rect({localGrip.x + (right ? 4 : 6), localGrip.y + 16, 12, 3}, accent, 1);
             rect({localGrip.x + (right ? 4 : 15), localGrip.y + 7, 3, 12}, accent, 1);
         }

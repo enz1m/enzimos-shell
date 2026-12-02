@@ -160,7 +160,7 @@ impl SystemSettings {
         for (index, interface) in detailed {
             interfaces[index] = interface;
         }
-        // The installed backend owns trust (D-072); its answer wins.
+        // Prefer the installed backend's network trust decision.
         for interface in &mut interfaces {
             if let (Some(profile), Some(row)) = (
                 interface.profile.as_mut(),
@@ -176,9 +176,7 @@ impl SystemSettings {
             .take(16)
             .map(|(index, vpn)| (index, vpn.uuid.clone()))
             .collect();
-        // One `nmcli` for every VPN: each start loads all of NetworkManager's
-        // objects, which for a dozen VPNs read one by one cost more than the
-        // rest of the page.
+        // Batch VPN reads because each nmcli process reloads all NetworkManager objects.
         if !vpns.is_empty() {
             let mut args = vec![
                 "-t",
@@ -370,7 +368,6 @@ impl SystemSettings {
     pub(super) async fn connectivity(&self) -> crate::network_connectivity::Connectivity {
         use crate::network_connectivity::{Connectivity, State, busctl_value, valid_uri};
         let run = &self.controls;
-        // One bus read instead of an nmcli and three busctl processes.
         if run.uses_bus()
             && let Some(system) = crate::bus::system().await
             && let Some(connectivity) = crate::network_connectivity::current(&system).await
@@ -516,8 +513,6 @@ impl SystemSettings {
 
     pub(super) async fn power(&self) -> Power {
         let run = &self.controls;
-        // UPower's averaged estimate, as the bar and the Control Center show
-        // it; its own `upower -i` time divides by the instantaneous rate.
         let battery = match crate::battery_warnings::reading().await {
             Some((b, _)) => Some(BatteryState {
                 percent: b.percent,
@@ -577,7 +572,7 @@ impl SystemSettings {
                     || Backed::Refused(enzimos::Refusal::Invalid.message()),
                     Backed::Ready,
                 ),
-                // An enzimOS backend from before this preference.
+                // Older backends omit this preference.
                 Err(enzimos::Refusal::Code(code)) if code == "operation-unavailable" => {
                     Backed::Missing
                 }
@@ -661,7 +656,6 @@ impl SystemSettings {
             legacy
         );
         let added = self.printers().await.printers;
-        // TLS first, so a printer offering both is added over ipps.
         let mut found: Vec<Discovered> = parse::discovered(&format!("{secure}\n{plain}"));
         for (name, uri, id) in parse::legacy_devices(&legacy) {
             // A USB printer that also prints driverless over IPP (ipp-usb)
@@ -725,8 +719,7 @@ impl SystemSettings {
         let user = std::env::var("USER")
             .or_else(|_| std::env::var("LOGNAME"))
             .unwrap_or_default();
-        // `-u` alone: lpstat lists once per listing option, so `-o` beside
-        // it would repeat every job.
+        // Use only the user filter because lpstat lists jobs once per listing option.
         let job_args = ["-W", "not-completed", "-l", "-u", user.as_str()];
         let (status, default, jobs, admin) = tokio::join!(
             run.run("lpstat", &["-l", "-p"]),

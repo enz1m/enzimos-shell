@@ -66,7 +66,6 @@ impl Shell {
         )
     }
 
-    // Compositor-drawn title bars take the theme enzUI applications draw theirs with.
     pub(crate) fn titlebar_theme(&mut self) -> Task<Message> {
         let theme = enzui_shell::titlebar_theme::TitleBarTheme::new(
             &self.app_theme(),
@@ -101,7 +100,6 @@ impl Shell {
 
     pub(crate) fn close_launcher(&mut self) -> Task<Message> {
         if self.launcher.is_some() && self.launcher_geometry.is_some() && self.launcher_started {
-            // The island popup slides out first; LauncherHidden closes the window.
             self.launcher_visible = false;
             return Task::none();
         }
@@ -367,7 +365,6 @@ impl Shell {
         // NetworkManager's signals keep the network current; an action reads
         // it at once, for the control that changed it.
         let network = !self.network_watched || action.is_some();
-        // PipeWire's changes keep the levels current the same way.
         let audio = !self.audio_watched || action.is_some();
         Task::perform(
             async move {

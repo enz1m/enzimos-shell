@@ -18,15 +18,12 @@ pub struct Recording {
     mix: Option<Mix>,
 }
 
-// The PulseAudio name of the sink desktop sound and the microphone are
-// mixed into while recording both.
 const MIX: &str = "enzui-recording-mix";
 
 // How long one `pactl` call may take: a stuck sound server must not hold
 // the recording's start or end.
 const PACTL: Duration = Duration::from_secs(2);
 
-// `tool` with `args`, its trimmed output if it succeeds within `PACTL`.
 fn pactl(tool: &Path, args: &[&str]) -> Option<String> {
     use std::io::Read;
     let mut child = std::process::Command::new(tool)
@@ -104,7 +101,6 @@ impl Mix {
             .tool("pactl")
             .ok_or_else(|| tr("shell-recording-desktop-sound-and-the-microphone-needs-pactl"))?;
         let run = |args: &[&str]| pactl(&tool, args);
-        // Stale modules of this sink, from a recording that never finished.
         for line in run(&["list", "short", "modules"])
             .unwrap_or_default()
             .lines()
@@ -269,7 +265,6 @@ pub fn start(
     }
 }
 
-// `wf-recorder`'s arguments up to the file name (`-f` comes last).
 fn arguments(target: &Target, preferences: &crate::capture::Preferences) -> Vec<String> {
     use crate::capture::{Audio, Codec, Container};
     let mut args: Vec<String> = vec!["-y".into()];
@@ -284,7 +279,6 @@ fn arguments(target: &Target, preferences: &crate::capture::Preferences) -> Vec<
         "-p".into(),
         format!("crf={}", codec.crf(preferences.quality)),
     ]);
-    // Fast settings: the encoder runs alongside the desktop.
     let speed: &[&str] = match codec {
         Codec::H264 | Codec::Hevc => &["preset=veryfast"],
         Codec::Vp9 => &["b=0", "deadline=realtime", "cpu-used=8", "row-mt=1"],
@@ -360,7 +354,6 @@ fn finish(mut child: std::process::Child, file: File, path: PathBuf, patience: D
         let _ = rustix::process::kill_process(pid, rustix::process::Signal::INT);
     }
     let deadline = Instant::now() + patience;
-    // `None`: the encoder did not finish in time and was killed.
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
@@ -434,11 +427,6 @@ mod tests {
 
     #[test]
     fn recording_behaviour() {
-        // A sound server that never answers fails the mix within the `pactl`
-        // bound instead of holding the recording's start, and an answering
-        // one is read.
-        //
-        // Sabotage: wait for `pactl` without the deadline.
         {
             use std::os::unix::fs::PermissionsExt;
             let tools = tempfile::tempdir().unwrap();
@@ -458,7 +446,6 @@ mod tests {
             assert!(Mix::create(&controls).is_err());
             assert!(started.elapsed() < PACTL * 3);
         }
-        // Only an encoder that finishes cleanly saves the recording.
         {
             let directory = tempfile::tempdir().unwrap();
             let path = |name: &str| directory.path().join(name);

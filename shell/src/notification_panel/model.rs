@@ -47,7 +47,6 @@ pub(crate) struct State {
     pub(super) center_serial: u64,
     pub(super) toast_serial: u64,
     pub(super) center_opening: bool,
-    // The body height the open center was last placed at.
     pub(super) center_requested: f32,
     pub(super) toast_opening: bool,
     // While a screen capture is being framed toasts stay away, so the frozen
@@ -61,7 +60,6 @@ pub(crate) struct State {
     pub(super) toast_leaving: BTreeMap<(u64, u32), std::time::Instant>,
     pub(super) toast_requested: usize,
     pub(super) toast_overshoot: f32,
-    // Card heights the open toast window was sized for.
     pub(super) toast_heights: Vec<f32>,
     // Track reveal timing by notification epoch and ID so replacement does not replay arrival.
     pub(super) revealed: std::collections::BTreeMap<(u64, u32), (std::time::Instant, bool)>,

@@ -652,7 +652,6 @@ mod tests {
     }
     #[test]
     fn search_behaviour() {
-        // Loose matches need initials or a short run.
         {
             let titles = [
                 "Firefox",
@@ -730,7 +729,6 @@ mod tests {
             assert_eq!(found[0].id, "display");
             assert_eq!(found[1].id, "section/datetime/language");
         }
-        // Bounded projection matches full order across categories and queries.
         {
             let mut preferences = Preferences {
                 categories: Category::ALL.to_vec(),
@@ -801,7 +799,6 @@ mod tests {
                 }
             }
         }
-        // Activation rejects stale query and replaced action.
         {
             let mut m = Model::default();
             m.replace(vec![item("app:a", "Text")]);
@@ -812,7 +809,6 @@ mod tests {
             assert!(m.activate(&ticket).is_err());
             assert!(m.activate(&m.ticket(m.selected_item().unwrap())).is_ok());
         }
-        // Urls do not accept commands credentials or controls.
         {
             for url in [
                 "file:///tmp/a",

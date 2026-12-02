@@ -8,7 +8,6 @@ use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value as Variant};
 
 const MOUNT: &str = "org.enzimos.Mount1";
 const MOUNT_PATH: &str = "/org/enzimos/Mount1";
-// The schema enzimos-mount stores location passwords under.
 const PASSWORD_SCHEMA: &str = "org.enzimos.Mount.Password";
 
 /// A saved SMB location from Files.

@@ -146,7 +146,6 @@ impl SettingsApp {
                 choices,
             )
         };
-        // The chosen app's own icon leads the row; the type's glyph stands in.
         let palette = self.tokens().palette;
         let icon: Element<'a, Parent> = match current.and_then(|at| candidates[at].icon.as_deref())
         {

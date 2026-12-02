@@ -139,7 +139,6 @@ fn pixels(
     let (fw, fh) = (width as f32, height as f32);
     let (step_x, step_y) = (fw / w as f32, fh / h as f32);
     let step = step_x.max(step_y);
-    // Rounded-rectangle signed distance: negative inside, positive outside.
     let distance = |x: f32, y: f32| {
         let dx = (radius - x).max(x - (fw - radius)).max(0.0);
         let dy = (radius - y).max(y - (fh - radius)).max(0.0);
@@ -166,7 +165,6 @@ fn pixels(
     };
     let body_pixel = encode(1.0, 0.0);
     let border_pixel = encode(1.0, 1.0);
-    // Rows that contain no corner curve are spans: border, body, border.
     let straight_rows = (radius.ceil() / step_y).ceil() as u32;
     let inset_x = (border / step_x).ceil() as u32;
     let inset_y = (border / step_y).ceil() as u32;
@@ -304,8 +302,6 @@ pub fn frame_pixels(
         opacity,
         body_alpha,
     )?;
-    // Rows are contiguous in both buffers, so each visible row is copied as one
-    // slice rather than a pixel at a time.
     for row in 0..tile_h {
         let dy = row + top;
         if dy < 0 || dy >= i64::from(h) {

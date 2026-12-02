@@ -479,7 +479,6 @@ pub(super) fn upower_battery(text: &str) -> Option<BatteryState> {
             _ => tr("shell-battery"),
         }
         .into(),
-        // Its time divides by the instantaneous rate; see battery_estimate.
         remaining: None,
     })
 }

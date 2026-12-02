@@ -16,8 +16,6 @@ hl.env("ENZUI_LOCK_XRAY", "1")
 hl.config({
     general = {
         gaps_in = 6, gaps_out = 12, float_gaps = 12, border_size = 2, resize_on_border = true,
-        -- The focused window's frame and shadow are a step stronger than the
-        -- others', so the active window (and the focused tile) can be found.
         col = { active_border = "rgba(92969da8)", inactive_border = "rgba(55585d30)" },
     },
     decoration = {
@@ -27,7 +25,6 @@ hl.config({
         -- Applications that leave their frame to the compositor get a title bar; the Shell
         -- gives it the enzUI theme.
         titlebar = { enabled = true },
-        -- Quick Search and the modal dialogs darken the rest of the screen slightly.
         dim_around = 0.22,
     },
     animations = { enabled = true },
@@ -110,7 +107,6 @@ hl.window_rule({
     float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,
 })
--- Dialogs an app opens through a portal draw their own title bar, like apps.
 hl.window_rule({
     name = "desktop-portal-print", match = { class = "^dev[.]enzui[.]PortalPrint$" },
     float = true, center = true,
@@ -125,7 +121,6 @@ hl.window_rule({
     decorate = false, dim_around = true,
 })
 hl.window_rule({
-    -- The dialog sizes itself: taller when it shows a call's arguments.
     name = "desktop-agent-consent", match = { class = "^dev[.]enzui[.]AgentConsent$" },
     float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,
@@ -138,7 +133,6 @@ end, { non_consuming = true, ignore_mods = true })
 local open_terminal = hl.dsp.exec_cmd('exec "${ENZUI_TERMINAL:-foot}"')
 hl.bind(mod .. " + Return", open_terminal)
 hl.bind(mod .. " + T", open_terminal)
--- Super+Alt+S starts or stops the Orca screen reader, also while locked.
 hl.bind(mod .. " + ALT + S", hl.dsp.exec_cmd('pkill -u "$(id -u)" -x orca || exec orca --replace'), { locked = true })
 for i = 1, 9 do
     hl.bind(mod .. " + code:" .. (i + 9), hl.dsp.focus({ workspace = i }))

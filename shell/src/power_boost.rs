@@ -1,9 +1,6 @@
 //! Asks `dev.enzui.PowerBoost1` to raise CPU performance while desktop motion starts.
 //!
-//! [`request`] never blocks the caller. A worker thread sends at most one
-//! request per [`RESEND`] and stops asking for a while when the helper
-//! declines, so hosts without the helper or with a performance profile cost
-//! one bus call.
+//! Requests are asynchronous and rate-limited. Refusals delay subsequent requests.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};

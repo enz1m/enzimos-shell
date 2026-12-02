@@ -195,7 +195,6 @@ impl SystemSettings {
             Request::WifiRadio(on) => run.apply(&Action::Wifi(*on)).await,
             Request::Vpn(uuid, on) => {
                 self.known_vpn(uuid).await?;
-                // Waits for the tunnel (and any password prompt) to finish.
                 self.tool(
                     "nmcli",
                     &[
@@ -386,10 +385,8 @@ impl SystemSettings {
                     "ipv4.gateway",
                     gateway,
                 ];
-                // A manual address gets no DNS servers from the network. The
-                // ones in use now are kept as the profile's own, where the DNS
-                // row shows them, unless the profile already names its own:
-                // otherwise name lookups stop and nothing says why.
+                // Manual addressing skips DHCP DNS. Keep the current servers unless the profile
+                // already specifies them.
                 let network = self.network().await;
                 let current_dns = manual
                     .as_ref()
@@ -421,9 +418,7 @@ impl SystemSettings {
                     .await
             }
             Request::Forget(name) => {
-                // A Wi-Fi network, named by its network name or its profile's
-                // name. Only Wi-Fi profiles go, each by UUID: `delete id` took
-                // every profile of that name, a VPN called "Office" included.
+                // Delete by Wi-Fi profile UUID because a VPN can share the same name.
                 let network = self.network().await;
                 let profiles: Vec<String> = network
                     .wifi
@@ -649,7 +644,6 @@ impl SystemSettings {
                     10,
                 )
                 .await?;
-                // Applies the new servers without dropping the connection.
                 let device = self
                     .network()
                     .await
@@ -722,8 +716,7 @@ impl SystemSettings {
                     Err(Failure::Rejected(line)) => return Err(explain("nmcli", &line)),
                     Err(Failure::Other(message)) => return Err(message),
                 };
-                // NetworkManager starts an imported WireGuard tunnel at once and
-                // at every boot; it starts only when the user turns it on.
+                // Disable NetworkManager autoconnect so imported tunnels start only on request.
                 if kind == Kind::WireGuard {
                     let manual = tr("shell-vpn-imported-autostart-on");
                     let uuid = imported_uuid(&output).ok_or(manual)?;
@@ -748,7 +741,6 @@ impl SystemSettings {
                 Ok(())
             }
             Request::Firewall(on) => {
-                // Two firewalls fight over the same rules.
                 if *on
                     && let crate::platform::Firewall::Other(other) =
                         crate::platform::firewall(&self.controls).await
@@ -980,8 +972,6 @@ impl SystemSettings {
         )
         .await
         .map_err(|_| tr("shell-networkmanager-could-not-be-reached"))?;
-        // Adding a system connection may need an administrator: the desktop's
-        // own polkit agent asks, as it did for nmcli.
         let call = proxy.call_with_flags::<_, _, zbus::zvariant::OwnedObjectPath>(
             "AddConnection",
             zbus::proxy::MethodFlags::AllowInteractiveAuth.into(),
@@ -1253,8 +1243,8 @@ impl SystemSettings {
         )
         .await
         .ok_or_else(|| tr("shell-wi-fi-is-not-connected"))?;
-        // ActiveConnection reports a generic device disconnect on Wi-Fi.
-        // Subscribe to the device first so we also see fast terminal failures.
+        // Subscribe before activation to catch fast terminal failures that ActiveConnection
+        // reports only as disconnects.
         let mut changes = device_proxy.receive_signal("StateChanged").await
             .map_err(|_| tr("shell-wi-fi-is-not-connected"))?;
         let settings = (
@@ -1344,7 +1334,7 @@ impl SystemSettings {
         match vpns.as_slice() {
             [vpn] => Ok(("uuid", vpn.uuid.clone())),
             [] => Err(tr("shell-that-connection-is-no-longer-active").into()),
-            // Several VPNs of that name: changing one by name is a guess.
+            // A shared name cannot identify one VPN profile unambiguously.
             _ => Err(tr("shell-several-connections-share-that-name").into()),
         }
     }

@@ -71,9 +71,7 @@ struct Frame {
     strips: Vec<Strip>,
     appearance: Appearance,
     alpha_manager: Option<WpAlphaModifierV1>,
-    // While the shell changes style the frame fades as a whole: the strips
-    // are painted once and the compositor scales their alpha, every strip by
-    // the same factor in the same frame.
+    // Fade all strips together with compositor opacity and reuse their buffers.
     shown: f32,
     sent: Option<f32>,
     fade: Option<Fade>,
@@ -154,8 +152,6 @@ impl Frame {
                 self.fade = None;
             }
         }
-        // Without the compositor's alpha factor the frame shows or hides at
-        // once.
         let blank = self.alpha_manager.is_none() && self.shown < 0.5;
         for strip in &mut self.strips {
             if !strip.dirty || strip.waiting() || strip.width == 0 || strip.height == 0 {
@@ -191,10 +187,8 @@ impl Frame {
             strip.dirty = false;
             strip.pending = Some(std::time::Instant::now());
         }
-        // One step of the fade: every strip takes the same factor in one go.
-        // Paced by the loop's timer, not by frames: the compositor sends none
-        // for a surface it does not draw, and the frame stood still at full
-        // strength while the bar faded on an otherwise idle desktop.
+        // Pace the fade by timer because the compositor can withhold callbacks from hidden
+        // strips.
         if self.alpha_manager.is_some() && self.sent != Some(self.shown) {
             for strip in &mut self.strips {
                 let Some(alpha) = &strip.alpha else { continue };
@@ -222,9 +216,7 @@ impl Frame {
                         self.shown = target;
                     } else {
                         self.fade = Some(Fade {
-                            // The bar's first faded frame comes a redraw after
-                            // the shell decides: measured, the frame led it by
-                            // about this much.
+                            // Offset the fade to account for the bar's initial redraw.
                             start: std::time::Instant::now()
                                 + enzui_shell::desktop_frame::fade_lag(target),
                             from: self.fade.map_or(self.shown, Fade::value),
@@ -387,7 +379,6 @@ impl ProvidesRegistryState for Frame {
     }
     registry_handlers![OutputState];
 }
-// The compositor's alpha factor for `shown`, 0 to 1.
 fn factor(shown: f32) -> u32 {
     (f64::from(shown.clamp(0.0, 1.0)) * f64::from(u32::MAX)).round() as u32
 }
@@ -494,19 +485,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let start = std::time::Instant::now();
     while !frame.exit {
-        // Once the output is found, the helper sleeps until the shell or the
-        // compositor has something for it.
         let timeout = if frame.output.is_none() {
             Some(std::time::Duration::from_secs(1))
         } else if frame.fade.is_some() {
-            // A fade steps at about the display's pace.
             Some(std::time::Duration::from_millis(8))
         } else if frame
             .strips
             .iter()
             .any(|strip| strip.dirty && strip.pending.is_some())
         {
-            // A picture waiting on a frame that may not come.
             Some(std::time::Duration::from_millis(30))
         } else {
             None

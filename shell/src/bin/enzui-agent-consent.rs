@@ -90,7 +90,6 @@ impl App {
             return Task::none();
         };
         let (window, open) = window::open(window::Settings {
-            // Taller when the call has arguments to show.
             size: iced::Size::new(
                 480.0,
                 if request.arguments.is_some() {
@@ -131,13 +130,11 @@ impl App {
                         list.iter().map(|p| &p.request_id).collect::<Vec<_>>()
                     )
                 });
-                // Only requests the broker still lists need remembering.
                 self.answered
                     .retain(|id| list.iter().any(|p| p.request_id == *id));
                 list.retain(|p| !self.answered.contains(&p.request_id));
                 list.sort_by_key(|p| p.created_unix_ms);
                 self.queue = list;
-                // Answered elsewhere, cancelled by the agent or timed out.
                 let gone = self.current.as_ref().is_some_and(|d| {
                     !d.deciding
                         && !self
@@ -208,8 +205,6 @@ impl App {
                 else {
                     return Task::none();
                 };
-                // A request the broker no longer knows cannot be answered;
-                // it is dropped like an answered one.
                 let gone = result.as_ref().is_err_and(|e| e == agent_center::GONE);
                 match result {
                     _ if gone => {
@@ -300,7 +295,6 @@ impl App {
         ]
         .spacing(8);
         let mut content = column![header, function].spacing(14);
-        // What exactly is being allowed: the call's own arguments.
         if let Some(arguments) = &request.arguments {
             let fill = palette.surface_alt;
             content = content.push(

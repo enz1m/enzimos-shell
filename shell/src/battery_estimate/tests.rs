@@ -1,8 +1,7 @@
 use super::*;
 use std::fmt::Write as _;
 
-/// UPower's own history from the Surface Laptop on 2026-11-30: a morning
-/// discharge, a tapering charge to full, and an evening discharge.
+// The UPower fixture contains two discharges and one tapering charge.
 const SURFACE_HISTORY: &str = include_str!("surface-history.csv");
 
 struct Row {
@@ -44,8 +43,6 @@ fn reading(now: u64, state: u32, energy: f64, rate: f64) -> Reading {
     }
 }
 
-// Replays `rows` as the Shell sees them, returning (time, raw UPower
-// seconds, shown estimate) at every record.
 fn replay(rows: &[Row]) -> Vec<(u64, f64, Estimate)> {
     let history: Vec<Record> = rows
         .iter()
@@ -72,9 +69,7 @@ fn replay(rows: &[Row]) -> Vec<(u64, f64, Estimate)> {
         .collect()
 }
 
-// How far the implied empty time (now + remaining) moves between
-// consecutive refreshes, in minutes: under steady use a good estimate names
-// the same moment at every reading.
+// A steady estimate predicts the same empty timestamp between refreshes.
 fn jitter(points: &[(u64, f64)]) -> f64 {
     let moves: Vec<f64> = points
         .windows(2)
@@ -87,7 +82,6 @@ fn jitter(points: &[(u64, f64)]) -> f64 {
 #[test]
 fn surface_discharge_is_steadier_than_upower() {
     let rows = rows(SURFACE_HISTORY);
-    // The evening discharge: from unplugging until the end of the record.
     let start = rows.iter().rposition(|r| r.state != DISCHARGING).unwrap() + 1;
     let replayed = replay(&rows[start..]);
     let shown: Vec<(u64, f64)> = replayed
@@ -108,8 +102,7 @@ fn surface_discharge_is_steadier_than_upower() {
         shown_jitter * 8.0 < raw_jitter,
         "shown {shown_jitter:.1} min, raw {raw_jitter:.1} min"
     );
-    // The number on screen moves by more than two steps at once only while
-    // it follows the start of the trace's 15 minutes of CPU load.
+    // Allow larger steps only when the trace introduces sustained load.
     let big_jumps = shown
         .windows(2)
         .filter(|w| (w[0].1 - w[1].1).abs() > 10.0 * 60.0)
@@ -122,7 +115,7 @@ fn surface_load_is_followed() {
     let rows = rows(SURFACE_HISTORY);
     let start = rows.iter().rposition(|r| r.state != DISCHARGING).unwrap() + 1;
     let replayed = replay(&rows[start..]);
-    // Two CPU-bound processes from 21:09 raised the draw from 3.7 W to 14 W.
+    // The trace includes a sustained increase in CPU load.
     let load = rows[start..].iter().position(|r| r.rate > 12.0).unwrap();
     let (time, _, shown) = replayed[load + 20];
     let row = &rows[start + load + 20];
@@ -169,7 +162,6 @@ fn surface_charge_to_full_is_closer_than_upower() {
 fn calculates_after_unplugging() {
     let mut history = vec![record(0, 20.0, CHARGING)];
     history.extend((1..=20).map(|i| record(i * 30, 6.0, DISCHARGING)));
-    // Without an earlier discharge, three minutes pass first.
     let at = |s: u64| {
         estimate(
             &reading(s, DISCHARGING, 30.0, 6.0),
@@ -193,7 +185,6 @@ fn earlier_discharge_shortens_calculating() {
     let Estimate::Empty(seconds) = estimate(&now, &history, &[]) else {
         panic!()
     };
-    // Between the session's ~7.4 W and the earlier 5 W, nearer the earlier.
     let power = 35.0 / (f64::from(seconds) / 3600.0);
     assert!((5.0..7.0).contains(&power), "{power}");
 }
@@ -218,7 +209,7 @@ fn a_burst_barely_moves_the_estimate() {
     let Estimate::Empty(seconds) = estimate(&now, &history, &[]) else {
         panic!()
     };
-    // UPower would say 30 min; four hours is right for the steady 4 W.
+    // An instantaneous spike would underestimate time left at the sustained rate.
     assert!(seconds > 4 * 3600 + 20 * 60, "{seconds}");
 }
 
@@ -248,7 +239,6 @@ fn percentage_slope_without_power() {
         energy_full: 0.0,
         rate: 0.0,
     };
-    // 5 % in 10 min: 75 % lasts 150 min.
     assert_eq!(estimate(&now, &rate, &charge), Estimate::Empty(150 * 60));
 }
 
@@ -268,7 +258,6 @@ fn charging_tapers_above_eighty_percent() {
     let Estimate::Full(seconds) = low else {
         panic!()
     };
-    // 12 Wh at 30 W is 24 min; the last 8 Wh take longer than 16 min.
     assert!((50 * 60..90 * 60).contains(&seconds), "{seconds}");
 }
 
@@ -293,10 +282,8 @@ fn rounding_steps_with_duration() {
 fn hysteresis_holds_near_a_boundary() {
     let mut shown = Shown::default();
     assert_eq!(shown.update(Estimate::Empty(8100)), Estimate::Empty(8100));
-    // 2 h 17 min and 2 h 12 min stay at 2 h 15 min.
     assert_eq!(shown.update(Estimate::Empty(8220)), Estimate::Empty(8100));
     assert_eq!(shown.update(Estimate::Empty(7920)), Estimate::Empty(8100));
-    // 2 h 10 min is past three quarters of a step.
     assert_eq!(shown.update(Estimate::Empty(7800)), Estimate::Empty(7800));
     assert_eq!(shown.update(Estimate::Calculating), Estimate::Calculating);
     assert_eq!(shown.update(Estimate::Full(1830)), Estimate::Full(1860));
@@ -326,8 +313,7 @@ fn describes_each_state() {
     });
 }
 
-/// Writes the replayed traces for the report's chart:
-/// `BATTERY_TRACE_OUT=dir cargo test … battery_estimate -- --ignored`.
+// Set BATTERY_TRACE_OUT to export replay traces when running this ignored test.
 #[test]
 #[ignore = "writes report data"]
 fn write_report_traces() {
@@ -362,7 +348,6 @@ fn write_report_traces() {
         }
         std::fs::write(dir.join(format!("{name}-replay.csv")), out).unwrap();
     }
-    // The cost of one estimate over six hours of 30 s records.
     let rows = rows(SURFACE_HISTORY);
     let last = rows.iter().rposition(|r| r.state == DISCHARGING).unwrap();
     let history: Vec<Record> = rows[..=last]

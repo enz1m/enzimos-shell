@@ -50,11 +50,9 @@ assert(monitor.reserved.left==86 and monitor.reserved.bottom==50)
 assert(live(2000) and not live(160));timer=live(2000);assert(not enzui_dock_shape.overlapped)
 app.at={x=10,y=310};handlers["window.open"].callback();assert(enzui_dock_shape.overlapped and dispatched[#dispatched].kind=="event")
 app.at={x=100,y=100};handlers["workspace.active"].callback();assert(not enzui_dock_shape.overlapped)
--- A held button (a drag) checks every 160 ms until it is released.
 handlers["enzui.pointer_button"].callback(272,1);local fast=live(160);assert(fast)
 app.at={x=10,y=310};fast.callback();assert(enzui_dock_shape.overlapped)
 app.at={x=100,y=100};handlers["enzui.pointer_button"].callback(272,0);assert(not fast.enabled and not live(160) and not enzui_dock_shape.overlapped)
--- A key's release checks once a moment later (keyboard moves).
 app.at={x=10,y=310};handlers["input.keyboard.key"].callback(30,0,0);local soon=live(250);assert(soon and soon.type=="oneshot");soon.enabled=false;soon.callback()
 assert(enzui_dock_shape.overlapped and dispatched[#dispatched].kind=="event")
 local count=#dispatched;timer.callback();assert(#dispatched==count)

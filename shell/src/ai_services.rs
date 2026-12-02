@@ -1,11 +1,5 @@
-//! What Settings shows about each on-device AI service.
-//!
-//! Settings reads the AI service through one of two control APIs. The
-//! inference service's HTTP preferences API ([`from_http`]) knows text and
-//! speech models and has one runtime choice shared by every model. The
-//! `org.enzimos.AI1.Control` interface ([`from_control`]) replaces it once
-//! installed. The page is built from [`Service`] rows, so it does not depend
-//! on which API answered.
+//! Builds Settings rows from the D-Bus AI control interface or shared HTTP text and speech
+//! preferences.
 
 use crate::local_ai::{Inference, ModelOffer, download::Reading};
 use std::path::Path;
@@ -934,7 +928,6 @@ mod tests {
                 memory_mib: None,
             }],
         };
-        // 8 GB: 60% of the memory, which leaves more than 3 GB.
         assert_eq!(default_memory_mib(7_800), 2400);
         assert_eq!(safe_memory_max(&laptop), 4608);
         assert_eq!(safe_gpu_max(&laptop), None);
@@ -954,7 +947,6 @@ mod tests {
         };
         assert_eq!(default_memory_mib(15_921), 2400 + 7 * 256);
         assert_eq!(safe_memory_max(&sixteen), 9552 / 256 * 256);
-        // Unknown memory still offers the default.
         assert_eq!(safe_memory_max(&Hardware::default()), 2400);
     }
 
@@ -964,7 +956,6 @@ mod tests {
             memory_mib: Some(32_000),
             gpus: Vec::new(),
         };
-        // The HTTP service accepts at most 2 GB, whatever is safe.
         let range = memory_range(&desktop, 1900, HTTP_MIN_MEMORY_MIB, HTTP_MAX_MEMORY_MIB);
         assert_eq!(range.max, 2048);
         assert!(range.safe > range.max);
@@ -972,12 +963,11 @@ mod tests {
             range.choices(1900),
             [256, 512, 768, 1024, 1280, 1536, 1792, 1900, 2048]
         );
-        // The control interface accepts up to the safe maximum.
         let range = memory_range(&desktop, 2400, MIN_MEMORY_MIB, 19_200);
         assert_eq!(range.max, 19_200 / 256 * 256);
         assert_eq!(range.choices(2400).first(), Some(&1024));
         assert!(range.choices(2400).contains(&2400));
-        // 2,304 MiB would also read "2.3 GB" beside the 2,400 MiB default.
+        // Both values round to the same visible label.
         let labels: Vec<_> = range
             .choices(2400)
             .iter()
@@ -987,7 +977,6 @@ mod tests {
         let mut unique = labels.clone();
         unique.dedup();
         assert_eq!(unique, labels);
-        // A value someone set above today's range stays selectable.
         let range = memory_range(&desktop, 2048, 256, 1024);
         assert_eq!(range.max, 2048);
     }
@@ -1025,7 +1014,6 @@ mod tests {
         assert_eq!(chat.runtime, "vulkan");
         assert_eq!(chat.models[0].title, "LFM3 2B");
         assert_eq!(chat.models[0].size.as_deref(), Some("1.5 GB"));
-        // Writing Tools runs on the chat service.
         assert_eq!(
             service(&all, ServiceId::Writing).model.as_deref(),
             Some("lfm3")

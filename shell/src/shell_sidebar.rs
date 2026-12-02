@@ -89,10 +89,8 @@ impl Shell {
             Ok(state) => state,
             Err(error) => {
                 eprintln!("enzui-shell sidebar: {error}");
-                // A placement turned down while a pane is still closing is
-                // asked for again; telling the user each time posted a raw
-                // compositor error whenever the bar moved with a pane open.
-                // A refused action is still reported.
+                // Retry placement after the closing pane settles. Explicitly refused actions are
+                // still reported.
                 if placement.is_none() {
                     self.notice = Some(error);
                 }
@@ -177,7 +175,6 @@ impl Shell {
                 .is_some_and(|old| format!("{old:?}") == format!("{state:?}"));
         self.sidebar = Some(state);
         self.sidebar_read_at = Some(std::time::Instant::now());
-        // The frame treats a showing rail as its own band.
         self.update_frame();
         if let Some(action) = self.sidebar_queue.pop_front() {
             tasks.push(self.refresh_sidebar(Some(action)));
@@ -220,8 +217,6 @@ impl Shell {
             fade_curve: self.chrome_fade_curve(),
             bottom: self.bar == BarEdge::Bottom,
             metrics: self.metrics,
-            // A rail that shows is part of the frame: the frame's edge and
-            // its shadow begin past it, not across its icons.
             sidebar: self
                 .sidebar
                 .as_ref()
@@ -242,8 +237,6 @@ impl Shell {
             ..Default::default()
         };
         appearance.bar_shadow = self.desired_settings.bar_shadow;
-        // The islands' shadows: the connected bar as one shape, or each island.
-        // Glass islands cast their own with the glass.
         if let Some(style) = self
             .metrics
             .islands
@@ -283,8 +276,6 @@ impl Shell {
         appearance
     }
 
-    // Whether the frame is faded out while the shell changes style: 0 or
-    // 100. The frame helper fades between them at the display's pace.
     fn frame_hidden(&self) -> u8 {
         if self.chrome_shown() { 0 } else { 100 }
     }
@@ -300,7 +291,6 @@ impl Shell {
         }
     }
 
-    // The bar's fade curve, for the frame's (`Appearance::fade_curve`).
     fn chrome_fade_curve(&self) -> u8 {
         match self.tokens().motion.easing_or(None) {
             enzui_theme::MotionEasing::Linear => 1,
@@ -315,21 +305,15 @@ impl Shell {
     /// the new style is in place, the sidebar included, so nothing arrives
     /// ahead of the rest.
     pub(crate) fn chrome_shown(&self) -> bool {
-        // Coming back, the bar waits for the tick that starts the frame's
-        // and the rail's fades too: deciding on its own, it led them by up
-        // to a tick.
+        // Start the bar, frame and rail fades on the same tick.
         self.chrome_styled
             && !self.bar_style_fade
             && self.frame_fade.is_none()
             && self.rescale_hold.is_none()
     }
 
-    // The new style is on screen: applied, and the sidebar has taken it
-    // (bounded, should it never answer).
     fn new_style_ready(&self, since: std::time::Instant) -> bool {
-        // The rail's new picture comes with the first snapshot read after
-        // the sidebar took the style (released at the configuration, the
-        // islands' pill came in a beat after the bar).
+        // Wait for the sidebar snapshot that carries the new style before revealing the rail.
         since.elapsed() >= RAIL_SETTLE
             && (self.sidebar_configured.is_some()
                 && self.sidebar_read_at.is_some_and(|at| at > since)
@@ -362,9 +346,7 @@ impl Shell {
         }
     }
 
-    // The rail fades in the compositor, like the frame, on the bar's curve
-    // and time (an in-window fade reached the screen a frame or two late:
-    // the rail repaints through the scene). Returns the task stepping it.
+    // Fade in the compositor so the scene and bar stay synchronized.
     fn start_rail_fade(&mut self, to: f32) -> Task<Message> {
         let from = self.rail_alpha_value();
         self.rail_fade = Some((
@@ -394,7 +376,6 @@ impl Shell {
             if std::time::Instant::now().saturating_duration_since(start) >= length {
                 self.rail_fade = None;
                 self.rail_alpha = to;
-                // The last step lands exactly on the end, not a step short.
                 value = to;
             }
         }
@@ -403,8 +384,6 @@ impl Shell {
         Task::batch([acquire, next])
     }
 
-    // Sets the rail's alpha on its surface, asking for that surface first
-    // when the rail window has none yet.
     fn apply_rail_alpha(&mut self, value: f32) -> Task<Message> {
         let Some(id) = self.sidebar_rail else {
             return Task::none();
@@ -449,9 +428,7 @@ impl Shell {
         Task::none()
     }
 
-    /// Whether the rail may draw: while the style changes, only once its
-    /// compositor fade has a hold of its surface (a rail window the change
-    /// rebuilt showed at full strength for a frame before that).
+    /// Suppresses rail drawing during style changes until the compositor can apply its fade.
     pub(crate) fn rail_paintable(&self) -> bool {
         self.frame_fade.is_none()
             || self

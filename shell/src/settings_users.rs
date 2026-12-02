@@ -670,7 +670,6 @@ impl SettingsApp {
         ]
         .spacing(8)
         .align_y(Alignment::Center);
-        // Only offered when there is a picture to drop.
         if account.icon.is_some() {
             actions = actions.push(
                 enz_button(
@@ -685,7 +684,6 @@ impl SettingsApp {
             );
         }
         actions = actions.push(iced::widget::Space::new().width(Length::Fill));
-        // Save appears once the name is actually changed.
         let changed = drafting
             && u.name
                 .as_deref()
@@ -964,7 +962,6 @@ impl SettingsApp {
             self.system_writes_allowed() && !u.busy && !self.wallpaper.busy && !self.closing;
         let admin = data.administrator && u.unlocked;
         let own_account = data.users.iter().find(|a| a.uid == data.current);
-        // Your own profile first: your name and picture.
         if let Some(account) = own_account {
             body = body.push(
                 self.user_section(
@@ -1004,7 +1001,6 @@ impl SettingsApp {
                 .into_element(),
             );
         }
-        // Everyone on this computer, and adding someone.
         let mut people = column![].spacing(2);
         for account in &data.users {
             let own = account.uid == data.current;
@@ -1023,7 +1019,6 @@ impl SettingsApp {
                     "user-round"
                 })
                 .id_prefix(format!("user-account-{}", account.uid));
-            // Your own account is edited in Your profile above.
             let row = if own {
                 row
             } else {
@@ -1130,7 +1125,6 @@ impl SettingsApp {
                 .into_element(),
             );
         }
-        // Someone else's account, opened from the list.
         if let Some(account) = data
             .users
             .iter()
@@ -1251,9 +1245,7 @@ mod tests {
 
     #[test]
     fn settings_users_behaviour() {
-        // A fresh Users page opens on your own account, wherever it sorts.
-        //
-        // Sabotage: select `data.users.first()` again; Sam (uid 999) is shown.
+        // The current account deliberately sorts after another user.
         {
             let mut data = sample();
             data.users.insert(
@@ -1273,7 +1265,6 @@ mod tests {
             data.current = 4242;
             assert_eq!(initial_selection(&data), Some(999));
         }
-        // Secure drafts are redacted and cleared when leaving users.
         {
             let temp = tempfile::tempdir().unwrap();
             let (mut app, _) = SettingsApp::new(
@@ -1305,7 +1296,6 @@ mod tests {
             assert!(app.users.new.is_none());
             assert!(app.users.password.is_none());
         }
-        // Closing waits for account mutations and a failed change preserves drafts.
         {
             let temp = tempfile::tempdir().unwrap();
             let (mut app, _) = SettingsApp::new(

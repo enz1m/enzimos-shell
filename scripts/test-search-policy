@@ -183,10 +183,7 @@ end
 local island={x=12,bar_end=42,side_gap=12,far_gap=10,bottom=false}
 assert(enzui_search_present(42,monitor.name,620,90,27,island).ok)
 assert(search.at.x==12 and search.at.y==42 and active==search)
--- Under a top bar the anchor keeps the card's top at the bar while it
--- resizes (by its bottom edge a tall card jumped over the bar for a frame).
--- Neither the resize's re-centring nor any later frame may move that edge,
--- whether the card grows or shrinks.
+-- A top-bar anchor must survive compositor recentering on growth and shrink.
 for _,frame in ipairs({false,true}) do
     island.frame=frame;island.bottom=false
     for _,height in ipairs({90,600,90,684,598}) do
@@ -204,8 +201,7 @@ for _,frame in ipairs({false,true}) do
         assert(enzui_search_resize(42,monitor.name,620,height,27,island).ok)
         assert(actions[before+1].name=="anchor" and actions[before+2].name=="resize")
         assert(actions[before+1].bottom==858 and actions[before+1].at_bottom==true)
-        -- Until the new buffer lands the old picture is shown, so its bottom
-        -- stays on the bar's edge: the old height while growing.
+        -- Keep the retained buffer against the bar while waiting for the new height.
         assert(search.at.x==12 and search.at.y+shown==858 and search.size.y==height)
     end
 end

@@ -104,7 +104,7 @@ pub fn request_id() -> String {
         .and_then(|mut f| f.read_exact(&mut bytes))
         .is_ok();
     if !filled {
-        // Unique enough to tell jobs apart; the backend binds them to us anyway.
+        // The backend also binds each job ID to its caller.
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -422,8 +422,7 @@ impl Backend {
                 return Err(Refusal::StillRunning);
             }
             tokio::time::sleep(wait).await;
-            // A status call that fails leaves the outcome unknown.
-            // A status call that hangs is treated like a withheld one.
+            // Treat a timed-out status as unknown.
             let status = tokio::time::timeout(
                 Duration::from_secs(60),
                 self.call("Operation", Some(step("status", None))),
@@ -1063,7 +1062,6 @@ mod update_failure_tests {
         let message = update_failure_message("boot-generations-full");
         assert!(message.contains("Nothing was changed"), "{message}");
         assert!(!message.contains("boot-generations-full"), "{message}");
-        // Other reasons keep the backend's words.
         assert!(update_failure_message("disk full").contains("disk full"));
     }
 }

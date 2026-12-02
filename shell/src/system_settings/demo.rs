@@ -423,7 +423,6 @@ fn demo_apps() -> Apps {
     Apps {
         defaults: crate::default_apps::demo(),
         startup: crate::startup_apps::demo(),
-        // A location provider, so the preview shows the Location choice.
         permissions: crate::app_permissions::Permissions {
             apps: Some(vec![
                 flatpak(

@@ -29,7 +29,6 @@ pub fn socket_path() -> Option<PathBuf> {
     Some(runtime.join("enzui-agent-mock/service.sock"))
 }
 
-// One step of a scripted reply.
 #[derive(Clone, Debug)]
 enum Step {
     Think(&'static str),
@@ -475,7 +474,6 @@ async fn turn(
     'steps: while index < steps.len() {
         let step = steps[index].clone();
         index += 1;
-        // Waits, giving up early for a cancel or a steering message.
         macro_rules! pause {
             ($millis:expr) => {{
                 let wait = tokio::time::sleep(Duration::from_millis($millis));
@@ -835,8 +833,7 @@ fn write_chart(path: &Path) -> Result<(), ()> {
     let (width, height) = (640u32, 300u32);
     let values = [0.42f32, 0.55, 0.48, 0.92, 0.61, 0.18, 0.5];
     let mut image = raster::RgbaImage::new(width, height);
-    // Transparent, with mid-grey guides and flat bars: it sits on the panel in
-    // light and dark themes alike (a baked dark plate stayed dark in light mode).
+    // Use a transparent background so the chart follows the panel appearance.
     for (x, y, pixel) in image.enumerate_pixels_mut() {
         let mut color = [0, 0, 0, 0];
         if (y + 1) % (height / 4) == 0 {

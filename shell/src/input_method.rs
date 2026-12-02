@@ -19,8 +19,7 @@ fn os_unit() -> bool {
         .any(|dir| Path::new(dir).join(UNIT).is_file())
 }
 
-// What runs the input method: the OS unit, or the `fcitx5` program. Read
-// once per process, since pages ask on every frame.
+// Cache service discovery because Settings can request it every frame.
 fn service() -> Option<&'static Service> {
     static SERVICE: OnceLock<Option<Service>> = OnceLock::new();
     SERVICE
@@ -47,8 +46,6 @@ pub fn available() -> bool {
     service().is_some()
 }
 
-// The `systemctl`/`systemd-run` command that turns the input method on or
-// off; `running` is whether the transient unit is active now.
 fn command(service: &Service, on: bool, running: bool) -> Option<Vec<OsString>> {
     let words = |words: &[&str]| words.iter().map(OsString::from).collect::<Vec<_>>();
     match (service, on, running) {
@@ -162,12 +159,6 @@ async fn run(command: &[OsString]) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// Without the enzimOS unit an installed `fcitx5` runs in this
-    /// desktop's transient unit, started once and stopped only when it runs;
-    /// with the unit, the unit is used as before.
-    ///
-    /// Sabotage: start the enzimOS unit whatever the service, or start the
-    /// transient unit again while it runs.
     #[test]
     fn fcitx5_runs_in_a_transient_unit_without_the_enzimos_unit() {
         let program = Service::Program("/usr/bin/fcitx5".into());

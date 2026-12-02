@@ -24,8 +24,7 @@ LANGUAGES = ("auto", "en-US", "en-GB", "de", "es", "fr", "it", "hu", "nl", "pl",
 DEFAULT_SCENE = "still"
 BUNDLED = ROOT / "assets/wallpapers"
 BUNDLED_NAME = re.compile(r"enzimos-[a-z0-9-]+\.webp")
-# Private copies of the pictures enzimOS shipped before its own designs; as
-# `RETIRED_IMPORTS` in shell/src/desktop_preferences.rs, they show the default scene.
+# Legacy bundled imports resolve to the default scene.
 RETIRED_IMPORTS = frozenset((
     "9ed29916d1038bb883bf9c8cf9ab91a16c740cef6eb17dfca71c4bee773b05c0",
     "4b73dce1f771f95d3e1bb1e1736031d08189e1a0fce0d096421f6c9780676aa7",
@@ -186,8 +185,8 @@ def live_request(path, line):
 
 
 def motion(value, config):
-    # A phone's desktop mode: every monitor frame costs the phone a nested readback, so Auto keeps the
-    # scene's own rate there (Balanced) even on mains power; Smooth still asks for the display's rate.
+    # Auto keeps the scene's rate in phone desktop mode because each monitor frame requires a
+    # nested readback.
     if value["motion"] == "auto" and config.get("phone_desktop") is True:
         return "balanced"
     return value["motion"]

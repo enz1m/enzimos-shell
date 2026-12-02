@@ -11,14 +11,11 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Instant;
 
-// Background work in the bar: the latest snapshot, the compositor's
-// windows, and each app's icon.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Activity {
     snapshot: Option<Snapshot>,
     windows: Windows,
     icons: HashMap<String, Option<PathBuf>>,
-    // The (pid, token) pairs the windows were read for.
     read_for: Vec<(u32, Option<String>)>,
     reading: bool,
     generation: u64,
@@ -138,7 +135,6 @@ impl Shell {
                     .map(|job| (job.peer_pid, job.work.window_token.clone()))
                     .collect();
                 self.activity.snapshot = Some(*snapshot);
-                // New publishers or tokens: learn which windows they own.
                 if !owners.is_empty()
                     && (!self.activity.windows_current
                         || owners
@@ -197,7 +193,6 @@ impl Shell {
         )
     }
 
-    // Forgets everything when the presentation is switched off.
     pub(crate) fn activity_settings_changed(&mut self) {
         if !self.activity_enabled() {
             self.activity.snapshot = None;

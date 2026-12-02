@@ -198,7 +198,7 @@ impl Target {
         if !build.is_absolute() {
             return Err(failure("build"));
         }
-        // enz-hyprland; build roots from before the rename hold Hyprland.
+        // Accept prepared roots that use the legacy Hyprland executable name.
         let expected = fs::metadata(build.join("hyprland-current-build/enz-hyprland"))
             .or_else(|_| fs::metadata(build.join("hyprland-current-build/Hyprland")))
             .map_err(failure)?;
@@ -327,7 +327,7 @@ mod tests {
                 .is_err()
             );
         }
-        // Private metadata rejects links public files and oversize.
+        // Reject symlinks, public files, and oversized metadata.
         {
             let root = tempfile::tempdir().unwrap();
             let path = root.path().join("metadata");

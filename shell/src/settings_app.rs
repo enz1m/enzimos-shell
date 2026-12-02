@@ -384,7 +384,6 @@ impl SettingsApp {
         }
         let read = self.refresh_settings_read();
         let theme_boot = if self.themes.is_none() {
-            // Settings has a style of its own too (Appearance › App styles).
             let (themes, boot) = match enzui_core::app_data::AppId::new("dev.enzui.Settings") {
                 Ok(app) => enzui_core::theme_file::integration::ThemeIntegration::boot_for(app),
                 Err(_) => enzui_core::theme_file::integration::ThemeIntegration::boot(),
@@ -429,7 +428,6 @@ impl SettingsApp {
             move |result| Message::Loaded(generation, result),
         )
     }
-    /// Reads the settings, plugins, wallpaper and desktop status files.
     pub(super) fn read_files(&mut self) -> Task<Message> {
         self.reading = true;
         self.files_read_at = std::time::Instant::now();

@@ -406,8 +406,7 @@ pub(crate) fn apply_changes(
 
 fn apply_scheme(document: &mut ThemeDocument, scheme: Scheme, mode: EnzThemeMode) -> usize {
     if scheme.is_builtin() {
-        // Clearing restores the built-in value instead of pinning a copy of
-        // it, so a later framework retune still reaches the user.
+        // Clear the override so later defaults remain available.
         return crate::theme_palette::PATHS
             .iter()
             .filter(|p| document.clear(p, mode))
@@ -450,8 +449,7 @@ fn apply_density(document: &mut ThemeDocument, density: Density) -> usize {
     let (control, _, hit) = density.sizing();
     // `sizing.row_height` is read-only in the framework: only ever cleared.
     let cleared = usize::from(document.clear(SIZING[1], EnzThemeMode::Dark));
-    // Control height alone left every list, toolbar and keypad where it was;
-    // the spacing ladder is what apps pad and space their rows with.
+    // Scale spacing too because app rows do not follow the control-height token.
     let factor = density.spacing_factor();
     cleared
         + set_or_clear(

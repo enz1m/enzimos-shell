@@ -255,7 +255,6 @@ fn request(body: Value) -> Result<Value, String> {
     request_with(body, Duration::from_secs(5))
 }
 
-// The answer timeout begins after sending the request.
 fn request_with(body: Value, answer: Duration) -> Result<Value, String> {
     let socket = socket_path().ok_or_else(|| failure("runtime"))?;
     let (id, secret) = read_credential(&credential_path().ok_or_else(|| failure("state"))?)?;
@@ -477,8 +476,7 @@ pub fn activity(limit: u16) -> Result<Vec<Activity>, String> {
         .collect())
 }
 
-/// One row per call: the newest event of each request (the list is newest
-/// first). Events without a request ID are older records and stay as they are.
+/// Keeps the newest event per request and preserves events without a request ID.
 #[must_use]
 pub fn latest_per_request(events: &[Activity]) -> Vec<&Activity> {
     let mut seen = std::collections::HashSet::new();

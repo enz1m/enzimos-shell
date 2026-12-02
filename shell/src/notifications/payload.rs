@@ -318,7 +318,6 @@ mod tests {
     }
     #[test]
     fn payload_behaviour() {
-        // Malformed or duplicate actions and excessive payloads are rejected.
         {
             let mut input = args();
             input.5 = vec!["one".into()];
@@ -334,9 +333,6 @@ mod tests {
             assert!(Draft::parse(input).is_err());
             assert!(Draft::parse(args()).is_ok());
         }
-        // The `value` hint is a progress or level bar, kept within 0 to 100.
-        //
-        // Sabotage: drop the `clamp` in `Draft::parse`.
         {
             let value = |hint: Value<'static>| {
                 let mut input = args();
@@ -350,7 +346,6 @@ mod tests {
             assert_eq!(value(Value::from(7_u32)), Some(7));
             assert_eq!(Draft::parse(args()).unwrap().value, None);
         }
-        // Image stride channels and dimensions are bounded.
         {
             let image = |w: i32, h: i32, stride: i32, channels: i32, bytes: Vec<u8>| {
                 OwnedValue::try_from(Value::from((

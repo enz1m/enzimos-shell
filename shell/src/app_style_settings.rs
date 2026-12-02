@@ -129,8 +129,6 @@ impl SettingsApp {
                 .enabled(live && current.accent.is_some())
                 .into_element(),
         );
-        // The colour row keeps the card's icon and text columns; the swatches
-        // start under its title.
         let tokens = crate::settings_app::settings_row_tokens();
         let accent = column![
             crate::settings_app::settings_row(tr("shell-color"))
@@ -184,7 +182,6 @@ impl SettingsApp {
                 }
             }
             Action::Change(change) => {
-                // The file may have been edited since it was read.
                 self.app_style.file = File::read(&paths, self.app_style.app.id);
                 if self.app_style.file.apply(change) {
                     if let Err(error) = self.app_style.file.save() {

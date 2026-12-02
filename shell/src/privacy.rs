@@ -178,7 +178,6 @@ pub fn usage(objects: &Objects) -> Usage {
         })
         .map(|(id, o)| (*id, o))
         .collect();
-    // Who reads from each source, through the graph's links.
     let mut readers: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
     for link in objects.values().filter(|o| {
         o.get("type").and_then(serde_json::Value::as_str) == Some("PipeWire:Interface:Link")
@@ -264,7 +263,6 @@ fn stream() -> impl iced::futures::Stream<Item = Usage> {
                     }
                 }
                 drop(observer);
-                // PipeWire went away: nothing is capturing through it.
                 if last != Usage::default() && output.send(Usage::default()).await.is_err() {
                     return;
                 }
@@ -330,7 +328,6 @@ fn observe(
     ))
 }
 
-// Stores `usage` if it differs; whether it did.
 fn publish(sender: &tokio::sync::watch::Sender<Usage>, usage: Usage) -> bool {
     sender.send_if_modified(|current| {
         let changed = *current != usage;

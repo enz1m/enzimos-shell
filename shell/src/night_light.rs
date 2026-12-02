@@ -179,7 +179,6 @@ pub fn matrix(kelvin: f64) -> [f64; 3] {
 #[derive(Default)]
 struct State {
     outputs: Vec<(u32, wl_output::WlOutput)>,
-    // Global name and version.
     manager: Option<(u32, u32)>,
     blocked: bool,
     changed: bool,

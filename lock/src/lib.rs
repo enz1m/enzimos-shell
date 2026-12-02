@@ -429,11 +429,7 @@ enum Pass {
     Draw,
 }
 
-// What one pass of the loop does with a surface. A change seen while the
-// surface waits is kept until it can draw: the pass that saw it has already
-// consumed the loop's redraw request, and the frame callback that ends the
-// wait carries no change of its own, so the new state would otherwise show
-// only on the next input.
+// Retain consumed redraw requests while waiting for a frame callback.
 fn frame_pass(stale: &mut bool, waiting: bool, changed: bool, current: bool) -> Pass {
     if waiting {
         *stale |= changed;
@@ -759,7 +755,6 @@ pub fn run(mode: Mode) -> Result<(), String> {
         }
     };
 
-    // Settings: appearance of the prompt and which wallpaper to show.
     let settings_store = enzui_shell::settings::Store::from_environment();
     let settings = settings_store
         .as_ref()
@@ -778,7 +773,6 @@ pub fn run(mode: Mode) -> Result<(), String> {
     let mut access = access::Access::new();
     ui.xray = xray;
     let greeter = (mode == Mode::Greeter).then(|| start_greeter(&mut ui));
-    // The session is locked by now, so offering another sign-in is safe.
     ui.can_switch = greeter.is_none() && switch::available();
     let mut launching = false;
     // Until then the loop keeps polling for answers that arrive without a
@@ -875,12 +869,10 @@ pub fn run(mode: Mode) -> Result<(), String> {
     let mut revealed = sleeping;
     let mut reported = false;
     let mut last = Instant::now();
-    // Surfaces configured after the first wait are prepared like new outputs.
     let mut initial = 0;
     let mut primary = None;
     let mut live_size = None;
     let mut live = None;
-    // Controls handled after a frame was drawn show on the next one.
     let mut redraw = false;
     loop {
         // Outputs that arrive while locked get their own lock surface; until
@@ -1172,16 +1164,12 @@ pub fn run(mode: Mode) -> Result<(), String> {
             if state.outputs[surface.output].removed {
                 continue;
             }
-            // Frames follow the compositor's refresh: the next one waits for
-            // the callback asked for with the last, so an animation presents
-            // once per refresh instead of on a timer that beats against it.
-            // A compositor holds the callbacks of a surface it does not show
-            // (an output that is off), which then draws at a slow fallback.
+            // Pace animations with frame callbacks and fall back to a slow tick when outputs are
+            // hidden.
             let waiting = surface.software_pending >= 2
                 || surface
                     .frame_pending
                     .is_some_and(|t| now.saturating_duration_since(t) < FRAME_FALLBACK);
-            // Idle frames only refresh the clock, which shows whole minutes.
             let is_primary = primary == Some(index);
             let minute = clock_minute();
             let current = surface.events.is_empty()
@@ -1220,9 +1208,8 @@ pub fn run(mode: Mode) -> Result<(), String> {
                             surface: Some(target),
                             renderer: iced::Renderer::Primary({
                                 let mut renderer = WgpuRenderer::new(engine, renderer_settings());
-                                // Frames are kept in a canvas: glass copies
-                                // its backdrop from it rather than from a
-                                // full-screen scene drawn and blitted back.
+                                // Sample glass from the retained canvas to avoid redrawing the full
+                                // backdrop.
                                 renderer.track_frame_damage(true);
                                 renderer
                             }),
@@ -1456,7 +1443,6 @@ pub fn run(mode: Mode) -> Result<(), String> {
         if ui.outro_done(Instant::now())
             && let Some((requests, ..)) = &greeter
         {
-            // The prompt has faded; greetd now hands control to the authenticated session.
             if !launching {
                 launching = true;
                 launch(&mut ui, requests);
@@ -1478,7 +1464,6 @@ pub fn run(mode: Mode) -> Result<(), String> {
             .into());
         }
         access.update(&ui);
-        // A live wallpaper's frames wake the loop themselves.
         let frame = if redraw || state.held.is_some() {
             Duration::from_millis(8)
         } else if animating
@@ -1487,7 +1472,6 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 .iter()
                 .any(|s| s.gpu.is_some() && s.drawn.is_none())
         {
-            // A frame callback wakes the loop for the next frame.
             if state.surfaces.iter().any(|s| s.frame_pending.is_some()) {
                 FRAME_FALLBACK
             } else {
@@ -1661,18 +1645,12 @@ mod frame_tests {
         ));
     }
 
-    /// A change seen while the surface waits for its frame callback is drawn
-    /// once the callback arrives, with nothing else changing. A GL surface
-    /// returns from its present before the callback comes, so the pass after
-    /// a click waits; the clicked state then showed only on the next input.
-    ///
-    /// Sabotage: drop `*stale |= changed`, or `*stale` from the draw check.
+    // A consumed redraw request must survive until the compositor releases the surface.
     #[test]
     fn a_change_seen_while_waiting_is_drawn_after_the_wait() {
         let mut stale = false;
         assert_eq!(frame_pass(&mut stale, true, true, true), Pass::Wait);
         assert_eq!(frame_pass(&mut stale, false, false, true), Pass::Draw);
-        // Once drawn (the loop clears `stale`), an unchanged surface rests.
         stale = false;
         assert_eq!(frame_pass(&mut stale, false, false, true), Pass::Skip);
         assert_eq!(frame_pass(&mut stale, true, false, true), Pass::Wait);

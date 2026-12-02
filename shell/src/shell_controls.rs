@@ -80,7 +80,6 @@ impl Shell {
     }
 
     fn apply_bar_glass(&mut self) -> Task<Message> {
-        // Islands are glass one by one; the connected bar is one glass shape.
         let style = self
             .chrome_glass()
             .filter(|_| self.metrics.islands.is_some());
@@ -114,8 +113,7 @@ impl Shell {
         let Some((_, _geometry)) = &self.bar_geometry else {
             return Task::none();
         };
-        // The bar's draw wrapper sends material state immediately before its buffer commit.
-        // Sending it here races the redraw, leaving the old tint until another bar commit.
+        // Publish material with the buffer commit so tint and frame change together.
         self.bar_glass_on = style.is_some() && input.glass_supported();
         Task::none()
     }
@@ -266,8 +264,6 @@ impl Shell {
         }
     }
 
-    // The width the Control Center body is laid out at: the panel less its
-    // attachment insets and scroll inset, as the compositor sizes it.
     pub(crate) fn control_body_width(&self) -> f32 {
         let radius = f32::from(self.metrics.radius);
         let (left, right) = self.control_attachment.insets(radius);

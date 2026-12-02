@@ -127,8 +127,7 @@ pub(crate) struct State {
     pub(crate) preview_failed: Option<String>,
     // Warm decoded textures on the GPU before fading away from the previous picture.
     pub(crate) preview_warming: Option<(u64, String)>,
-    // Alternate crossfade slots; settling synchronizes the inactive slot without reversing the
-    // fade.
+    // Synchronize the inactive slot after settling to keep the crossfade direction.
     pub(crate) preview_slot: bool,
     pub(crate) cancel: Option<tokio::sync::watch::Sender<bool>>,
     pub(crate) status: Option<String>,
@@ -276,8 +275,7 @@ impl State {
     }
 
     pub(crate) fn displayed(&self, preference: &WallpaperPreference) -> PreviewVisual {
-        // A picture not decoded yet (the imported copy of a chosen one, say)
-        // keeps the last decoded picture on screen rather than a blank.
+        // Retain the last decoded preview while its replacement loads.
         let undecoded = || {
             self.preview_handles.last().map_or_else(
                 || PreviewVisual::Color(self.hsva.to_color()),
@@ -479,7 +477,6 @@ pub(crate) enum Message {
     Status(Option<(serde_json::Value, Option<String>)>),
     LivePreviewLoaded(LivePreviewKey, LivePreviewResult),
     PreviewLoaded(u64, String, Result<iced::widget::image::Handle, String>),
-    // The decoded preview has been drawn unseen for a moment: fade to it.
     PreviewWarm(u64, String),
 }
 

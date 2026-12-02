@@ -59,8 +59,7 @@ impl SettingsApp {
         let preview = responsive(move |size| -> Element<'_, AppMessage> {
             let width = size.width.min(520.0);
             let height = width * 9.0 / 16.0;
-            // The current picture has no ground of its own: one still
-            // reaching the GPU shows the previous one, never a grey frame.
+            // Keep the last preview visible until the replacement texture reaches the GPU.
             let current = preview_element(
                 incoming.clone(),
                 incoming_handle.clone(),
@@ -225,8 +224,6 @@ impl SettingsApp {
         } else {
             body = body.push(self.mark_setting("wallpaper/still", self.still_gallery()));
         }
-        // Fit describes how an image is mapped onto the output; a solid colour
-        // has no such choice, so the row is absent rather than inert.
         if kind != WallpaperKind::Color && kind != WallpaperKind::Live {
             body = body.push(
                 self.choice_setting(
@@ -628,9 +625,7 @@ impl SettingsApp {
     }
 }
 
-/// Bundled scenes whose own titles clash with the page's wording: the
-/// default scene is called "Still" by enzwall, the name the page now gives
-/// to pictures.
+/// Display titles for scenes whose names overlap wallpaper categories.
 fn default_scene_name(id: &str) -> Option<&'static str> {
     (id == DEFAULT_SCENE).then_some("Lumen")
 }

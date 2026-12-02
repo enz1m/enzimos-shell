@@ -82,7 +82,6 @@ pub(crate) fn rows(
         .filter(|_| !built_in)
         .take(providers::SHOWN)
         .map(|found| {
-            // A themed icon the result names, else the app's own.
             let image = found
                 .icon
                 .as_deref()

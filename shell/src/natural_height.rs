@@ -1,7 +1,4 @@
-//! Lays its content out at a height of its own, whatever room it is given,
-//! and fills that room. Inside a clipping card that is growing or shrinking,
-//! the content keeps its final layout and the card reveals it; laid out in
-//! the card's passing height, rows past the room were squeezed flat.
+//! Keeps content layout stable at its final height while an enclosing card animates its clip.
 
 use iced::advanced::layout;
 use iced::advanced::mouse;

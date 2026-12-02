@@ -42,14 +42,11 @@ impl SettingsApp {
         let entry = settings_catalog::find("appearance/theme").expect("Registered color scheme");
         self.mark_setting(
             entry.route,
-            // A switch has to name what being on means, so the row is "Dark
-            // mode" rather than the section's own "Color scheme" caption.
             crate::settings_app::settings_row(tr("shell-dark-mode"))
                 .icon(settings_catalog::icon(entry.route).unwrap_or(""))
                 .id_prefix("control-appearance/theme")
-                // The switch shows the mode the desktop is drawn in, the
-                // same source the preview uses; a fresh profile's shell file
-                // can disagree with the theme store until the first change.
+                // Read the mode from the same theme store as the preview, which can differ from a
+                // fresh Shell profile.
                 .switch(
                     self.theme_mode() == enzui_theme::EnzThemeMode::Dark,
                     |dark| Message::Change(Change::Light(!dark)),
@@ -228,9 +225,7 @@ impl SettingsApp {
         )
         .into()
     }
-    // The shell's colour, opacity, material and glass. Every row is built
-    // (search finds each), and shown only where it applies: the material
-    // only for islands, glass only on glass, opacity only on solid chrome.
+    // Build every row for search, including rows hidden by the current style.
     fn chrome_settings(&self, islands: bool) -> Element<'_, Message> {
         use enzui_shell::chrome_style::{
             Change as ChromeChange, ChromeColor, GLASS_BENDING, GLASS_BENDING_DEFAULT, GLASS_BLUR,
@@ -299,7 +294,6 @@ impl SettingsApp {
             ],
         );
         let glass = islands && self.settings.panel_glass != 0;
-        // The material's own values stand until the person moves a slider.
         let own = enzui_shell::reveal::chrome_material(self.settings.panel_glass).map(|material| {
             enzui_shell::surface_input::shell_material(material, self.settings.light)
         });
@@ -371,8 +365,6 @@ impl SettingsApp {
     }
     fn shell_page<'a>(&'a self, body: Column<'a, Message>, enabled: bool) -> Column<'a, Message> {
         let islands = self.settings.shell_style == ShellStyle::Islands;
-        // Islands have no large shadows: round a small island it read as a
-        // dark smudge, and round a panel it was cut off square.
         let (bar_shadow_max, panel_shadow_max) = if islands {
             (
                 enzui_shell::desktop_frame::ISLAND_SHADOW_MAX,
@@ -571,7 +563,6 @@ impl SettingsApp {
             .expect("the settings catalog contains each built-in setting")
             .route
     }
-    // One row on its own, so a page can build it inside `dependent`.
     pub(super) fn compositor_row(&self, key: OptionKey) -> Element<'_, Message> {
         let entry = settings_catalog::find(Self::compositor_route(key))
             .expect("the settings catalog contains each built-in setting");
@@ -755,7 +746,6 @@ impl SettingsApp {
             take("windows/border_color"),
         ]
         .push({
-            // The picker's row only while the custom colour is chosen.
             let custom = take("windows/border_custom");
             (enzui_shell::desktop_preferences::BorderColor::from_value(
                 self.settings.compositor.border_color.into(),

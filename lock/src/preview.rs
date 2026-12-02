@@ -634,8 +634,6 @@ fn fixture() -> ui::Ui {
         power: true,
         existing: None,
     });
-    // The lock screen is the same view without the greeter's user and
-    // session choice.
     if std::env::var("ENZUI_GREETER_PREVIEW_MODE").as_deref() == Ok("lock") {
         ui.greeter = None;
     }
@@ -672,7 +670,6 @@ pub fn run() -> iced::Result {
 }
 
 async fn tokio_backdrop(wallpaper: enzui_shell::desktop_preferences::Wallpaper) -> ui::Images {
-    // Preview rendering uses the same bounded loader off the event loop.
     let (sender, receiver) = iced::futures::channel::oneshot::channel();
     std::thread::spawn(move || {
         let b = background::load(&wallpaper, 1366, 768);

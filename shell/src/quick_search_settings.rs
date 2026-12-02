@@ -18,10 +18,7 @@ use iced::{
 #[derive(Default)]
 pub(super) struct State {
     checking: bool,
-    // Apps that add search results: (desktop ID, name, made for this
-    // desktop), read once.
     providers: std::cell::OnceCell<Vec<(String, String, bool)>>,
-    // The dialog listing them, when there are too many for the page.
     providers_open: bool,
 }
 
@@ -42,7 +39,6 @@ fn provider_apps() -> Vec<(String, String, bool)> {
             ))
         })
         .collect();
-    // Apps made for this desktop first, then GNOME ones, each by name.
     apps.sort_by(|a, b| {
         b.2.cmp(&a.2)
             .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
@@ -51,7 +47,6 @@ fn provider_apps() -> Vec<(String, String, bool)> {
 }
 #[derive(Clone, Debug)]
 pub(super) enum Message {
-    // Choose a folder to search (false) or to leave out (true).
     Choose(bool),
     Add(bool, String),
     Checked(bool, String, Result<(), String>),
@@ -474,7 +469,6 @@ impl SettingsApp {
                     self.switch_setting("quick-search/recent", p.recent, |v| change(
                         Change::Recent(v)
                     )),
-                    // Turning it off already clears the counts.
                     self.dependent(p.recent, || self.action_setting(
                         "quick-search/clear-usage",
                         enzui_shell::i18n::tr("shell-clear"),

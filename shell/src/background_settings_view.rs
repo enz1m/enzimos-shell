@@ -14,7 +14,6 @@ impl SettingsApp {
             .enabled(!state.reading && !state.committing && !state.review.is_open())
             .id("background-refresh".into())
             .into_element();
-        // One status row carries Refresh: what is known, or why nothing is.
         let (title, detail) = match &state.snapshot {
             Some(Ok(_)) => (
                 tr("shell-background-activity"),
@@ -23,8 +22,7 @@ impl SettingsApp {
             Some(Err(error)) => (tr("shell-background-apps-unavailable"), error.clone()),
             None => (tr("shell-reading-background-apps"), String::new()),
         };
-        // The slot fits the whole label: a shrink-sized button in a
-        // wrapping row is otherwise elided ("Refre…").
+        // Reserve a full label width because the wrapping row can elide shrink-sized buttons.
         let button = ButtonSize::Sm.tokens();
         let label = enzui_widgets::text_measure::enz_text_measure_width(
             tr("shell-refresh"),
@@ -154,7 +152,6 @@ impl SettingsApp {
                     let row = crate::settings_app::settings_row(app.app_id.clone())
                         .subtitle(detail)
                         .icon("package");
-                    // An exited instance has nothing left to stop.
                     let row = if app.instance_running == Some(false) {
                         row
                     } else {

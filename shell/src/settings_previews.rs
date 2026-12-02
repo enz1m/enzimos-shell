@@ -129,8 +129,6 @@ impl SettingsApp {
     pub(super) fn typography_preview(&self) -> Element<'static, Message> {
         let metrics = self.settings.effective_metrics();
         let ramp = self.tokens().typography;
-        // The sample resolves each rung from the scaled ramp, so it shows the
-        // heading/body/caption relationship the choice actually produces.
         let content = column![
             row![
                 enz_icon("layout-grid")
@@ -335,12 +333,9 @@ impl SettingsApp {
                 .align_y(iced::Alignment::Center),
             );
         }
-        // As with the shell style: the cards mark the selection themselves.
         self.anchor_setting("windows/tiling", container(column).padding([6, 10]))
     }
 
-    // One live example in the chosen style, drawn by the same card the
-    // desktop uses.
     pub(super) fn notification_style_preview(&self) -> Element<'_, Message> {
         let p = &self.settings.notifications;
         let settings = &self.settings;

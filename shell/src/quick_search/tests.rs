@@ -29,7 +29,6 @@ impl iced::advanced::widget::Operation for Places {
         if id == Some(&"quick-search-visible-card".into()) {
             self.found.push(("card", bounds));
         }
-        // A listed app's row: as wide as the list, a row tall.
         if (36.0..=48.0).contains(&bounds.height) && bounds.width > 400.0 {
             self.found.push(("row", bounds));
         }
@@ -157,7 +156,6 @@ fn all_apps_keep_their_place_in_the_frame() {
         let _ = shell.search_message(Message::BrowseApps(expand));
         let _ = shell.search_sync_layout();
         let size = shell.search.surface_size.unwrap();
-        // The window keeps its size: a resize let the compositor re-centre it for a frame.
         assert_eq!(size, window);
         let mut settled = None;
         let mut height = shell.search_paint_height();
@@ -187,7 +185,6 @@ fn all_apps_keep_their_place_in_the_frame() {
         assert_eq!(shell.search.browse_all_apps, expand);
         assert!(shell.search.height_motion.is_none());
         assert_eq!(height, shell.search_surface_size().height);
-        // Settled open, the last listed app shows whole inside the card.
         if expand {
             let (_, footer, _, last) = settled.unwrap();
             let (footer, last) = (footer.unwrap(), last.unwrap());
@@ -242,7 +239,6 @@ fn choosing_an_app_closes_search_before_its_use_reorders_the_apps() {
     let chosen = shell.search.top_apps[3].clone();
     let saves = shell.settings_generation;
     let _ = shell.search_message(Message::Activate(shell.search.model.ticket(&chosen)));
-    // Search closes on the press, and the closing card keeps its order.
     assert!(!shell.search.showing);
     assert_eq!(ids(&shell), order);
     assert_eq!(
@@ -252,7 +248,6 @@ fn choosing_an_app_closes_search_before_its_use_reorders_the_apps() {
     let epoch = shell.search.epoch;
     let _ = shell.search_message(Message::Hidden(id, epoch));
     assert_eq!(shell.settings_generation, saves);
-    // Parked off screen, the use is recorded.
     let _ = shell.search_message(Message::Parked(epoch, Ok(())));
     assert_ne!(shell.settings_generation, saves);
     assert!(shell.search.pending_uses.is_empty());

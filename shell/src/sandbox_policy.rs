@@ -342,7 +342,6 @@ fn bare(item: &str) -> &str {
     item.strip_prefix('!').unwrap_or(item)
 }
 
-// Whether `layer` mentions `value` in `category`, and as what.
 fn mention(layer: &Value, category: Category, value: &str) -> Option<bool> {
     let lookup = |group: &str, key: &str| {
         layer
@@ -598,7 +597,6 @@ pub fn parse(result: &Value, app_id: &str, scope: &str) -> Result<Snapshot, Stri
     })
 }
 
-// Which installation holds `app_id`: `user` or `system`.
 async fn scope(app_id: &str) -> String {
     let user = tokio::process::Command::new("flatpak")
         .args(["info", "--user", "--show-commit", "--", app_id])
@@ -891,7 +889,6 @@ mod tests {
             );
         });
 
-        // Oversized worker output terminates without waiting for worker exit.
         {
             use std::os::unix::fs::PermissionsExt;
             let directory = tempfile::tempdir().unwrap();
@@ -902,7 +899,6 @@ mod tests {
                 tokio::time::timeout(Duration::from_secs(3), call_worker(worker, json!({}))).await;
             assert!(result.unwrap().unwrap_err().contains("too much"));
         }
-        // Dropping worker call retires its owned child process group.
         async {
             use std::os::unix::fs::PermissionsExt;
             let directory = tempfile::tempdir().unwrap();

@@ -50,8 +50,7 @@ mod parent;
 #[path = "enzui-portal/prompt.rs"]
 mod prompt;
 
-// An event from the portal, handed over once (its reply channel is not
-// clonable).
+// Some events carry one-shot reply channels.
 #[derive(Clone, Debug)]
 struct Incoming(Arc<Mutex<Option<Event>>>);
 
@@ -161,16 +160,13 @@ struct Dialog {
     name: String,
     filter: Option<usize>,
     notice: Option<String>,
-    // Save: the files that already exist and would be replaced.
     replacing: Vec<PathBuf>,
     replace_state: enzui_core::confirm::ConfirmState,
     query: String,
-    // The location being typed in the path bar.
     editing: Option<String>,
     new_folder: Option<String>,
     menu: Option<FileMenu>,
     renaming: Option<(PathBuf, String)>,
-    // Showing recently used files instead of a folder.
     recent: bool,
     grid: bool,
     standard: Vec<Place>,
@@ -209,9 +205,7 @@ struct App {
     prints: HashMap<window::Id, portal_print::Dialog>,
     print_parent_protocol: Option<portal_print::ParentProtocol>,
     prompts: HashMap<window::Id, prompt::Prompt>,
-    // Created on the first dialog that fits its content.
     measurer: std::cell::OnceCell<Option<Measurer>>,
-    // Requests the portal closed before their window was shown.
     closed: std::collections::HashSet<u64>,
     themes: ThemeIntegration,
     last_folder: Option<PathBuf>,
@@ -1369,7 +1363,6 @@ impl App {
                         let (window, open) = window::open(window::Settings {
                             size: iced::Size::new(460.0, height),
                             resizable: false,
-                            // A permission prompt, drawn like the Shell's own system prompts.
                             decorations: false,
                             exit_on_close_request: false,
                             platform_specific: window::settings::PlatformSpecific {
@@ -1570,7 +1563,6 @@ impl App {
                     choice.checked = checked;
                 }
             }
-            // Cancelling the replace question returns to the chooser.
             Message::Cancel(window)
                 if self
                     .dialogs
@@ -1749,7 +1741,6 @@ impl App {
                 match dialog.choice() {
                     Err(notice) => dialog.notice = Some(notice),
                     Ok(paths) => {
-                        // Typing a folder's name and pressing Save opens it.
                         if dialog.request.kind == Kind::Save && paths[0].is_dir() {
                             let folder = paths[0].clone();
                             dialog.name.clear();
@@ -1899,7 +1890,6 @@ impl App {
                         .map_or_else(Task::none, |operation| operate(window, operation));
                         match event {
                             BreadcrumbEditEvent::Begin => {
-                                // The folder, ready for a name typed after it.
                                 let folder = dialog.folder.display().to_string();
                                 dialog.editing = Some(if dialog.recent {
                                     "~/".into()
@@ -1974,7 +1964,6 @@ impl App {
             .into()
     }
 
-    // The request and its answer buttons.
     fn consent_parts<'a>(
         &'a self,
         window: window::Id,
@@ -2085,7 +2074,6 @@ impl App {
             .into()
         };
         let mut sidebar = column![].spacing(2);
-        // Recent files only make sense when a file is being opened.
         if dialog.request.kind == Kind::Open && !dialog.picks_folders() {
             sidebar = sidebar.push(self.place_row(
                 tr("shell-recent").into(),
@@ -2155,7 +2143,6 @@ impl App {
             .into()
     }
 
-    // The title bar's tools: the enclosing folder, the path and view toggles.
     fn toolbar<'a>(&self, window: window::Id, dialog: &'a Dialog) -> Element<'a, Message> {
         let palette = self.tokens().palette.clone();
         let home = home();
@@ -2428,8 +2415,6 @@ impl App {
         })
     }
 
-    // The chooser's page: search, listing and the decision row. Its title
-    // bar carries the path and view controls.
     fn chooser_content<'a>(&'a self, window: window::Id, dialog: &'a Dialog, compact: bool) -> Element<'a, Message> {
         let palette = self.tokens().palette.clone();
         let request = &dialog.request;
@@ -2442,10 +2427,7 @@ impl App {
             .to_owned()
         });
 
-        // Metadata columns give way first, then the preview, so names stay
-        // readable in a chooser on a small or scaled display.
-        // The preview pane appears only for a selected entry, so the list
-        // spans the whole width otherwise, as in Files.
+        // Preserve name width by dropping metadata and then the preview as space narrows.
         let files = iced::widget::responsive(move |size| -> Element<'_, Message> {
             let preview = (!dialog.grid && size.width >= 720.0)
                 .then(|| self.preview(dialog))
@@ -2528,8 +2510,6 @@ impl App {
         }
         main = main.push(container(files).height(Length::Fill));
 
-        // One footer row: what to save as and which files to show on the
-        // left, the decision on the right.
         let mut fields = row![].spacing(12).align_y(Alignment::Center);
         let mut footer = row![].spacing(12).align_y(Alignment::Center);
         if request.kind == Kind::Save {
@@ -2565,7 +2545,6 @@ impl App {
             .push(enz_button(tr("shell-cancel"), Message::Cancel(window)).kind(ButtonKind::Secondary).id("chooser-cancel".into()).into_element())
             .push(enz_button(accept, Message::Accept(window)).id("chooser-accept".into())
                 .enabled(dialog.gate.armed() && dialog.can_accept()).into_element());
-        // Why Save is unavailable here; an open request simply waits for a pick.
         let problem = (request.kind != Kind::Open && !dialog.name.trim().is_empty() || request.kind == Kind::SaveFiles)
             .then(|| dialog.choice().err())
             .flatten();
@@ -2743,7 +2722,6 @@ fn chrome_settings(application_id: &str, layout: ShellLayout) -> window::Setting
 // Dialog heights follow their content up to this cap; longer content scrolls.
 const MAX_DIALOG_HEIGHT: f32 = 560.0;
 const MIN_DIALOG_HEIGHT: f32 = 120.0;
-// Body padding under a title bar: text lines up with the title above it.
 const BODY_PADDING: iced::Padding = iced::Padding {
     top: 4.0,
     right: 12.0,
@@ -2752,11 +2730,9 @@ const BODY_PADDING: iced::Padding = iced::Padding {
 };
 const PROMPT_SPACING: f32 = 14.0;
 const PRINT_SPACING: f32 = 18.0;
-// A permission prompt has no title bar.
 const CONSENT_PADDING: f32 = 20.0;
 const CONSENT_SPACING: f32 = 20.0;
 
-// A dialog body below a title bar: the content, then its buttons.
 fn dialog_body<'a>(
     content: Element<'a, Message>,
     footer: Element<'a, Message>,
@@ -2769,14 +2745,11 @@ fn dialog_body<'a>(
         .into()
 }
 
-// Content that scrolls once the window reaches its height cap.
 fn fitted<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     scrollable(content).height(Length::Fill).into()
 }
 
-// Lays dialog parts out off screen, so a dialog window can open at the height
-// its content needs. A client cannot resize its window once the compositor
-// has configured it, and only the Shell may ask the compositor to.
+// Measure before mapping because only the Shell can request a resize after compositor configure.
 struct Measurer(iced::Renderer);
 
 impl Measurer {
@@ -2803,8 +2776,6 @@ impl Measurer {
             .height
     }
 
-    // The window height that shows `content` and `footer` in full, within
-    // the height limits. `chrome` is the title bar above the body.
     fn dialog_height(
         &self,
         content: Element<'_, Message>,
@@ -2832,7 +2803,6 @@ fn dialog_chrome<'a>(
     icon: Option<&'static str>,
     body: impl Fn() -> Element<'a, Message> + 'a,
 ) -> Element<'a, Message> {
-    // Flush with the window edges, as in Calculator: no gap around the pane.
     enz_app_shell(body)
         .layout(ShellLayout::TitlebarContent)
         .tokens(ShellTokens::default().gap(0.0))

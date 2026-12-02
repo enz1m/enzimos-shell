@@ -818,7 +818,6 @@ fn window_buttons_label(buttons: enzui_theme::WindowButtons) -> &'static str {
     })
 }
 
-// Content that belongs to a row title starts in the card's text column.
 fn under_row_title() -> iced::Padding {
     let tokens = crate::settings_app::settings_row_tokens();
     iced::Padding::ZERO

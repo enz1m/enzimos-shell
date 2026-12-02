@@ -1,2 +1,2 @@
-// A harmless audit/preload library for rejection tests.
+// Preload fixture for admission checks.
 unsigned int la_version(unsigned int version) { return version; }

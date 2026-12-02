@@ -1,17 +1,8 @@
-//! Location services: the user's choice and the GeoClue agent that enforces it.
+//! Applies the account's GeoClue location policy.
 //!
-//! GeoClue (configured by enzimOS to accept only this agent) refuses every
-//! app while no agent is registered for the user. The agent registers only
-//! once GeoClue is running because something asked, so it never starts
-//! GeoClue itself, and with Location off it stays unregistered: nothing is
-//! looked up and nothing is sent anywhere.
-//!
-//! - **Approximate** caps every app at city level, which GeoClue answers from
-//!   the computer's internet address alone.
-//! - **Precise** allows the nearby Wi-Fi networks to be used as well.
-//!
-//! Flatpak apps go through the location portal, which asks the user per app;
-//! sandboxed apps that call GeoClue directly are refused.
+//! Approximate caps accuracy at city level. Precise permits nearby Wi-Fi networks. The agent
+//! leaves GeoClue inactive until a client requests location. Sandboxed apps use the per-app
+//! consent portal.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -119,8 +110,6 @@ pub async fn set(mode: Mode) -> Result<(), String> {
     }
     save(mode).map_err(|_| enzui_shell::i18n::tr("shell-location-could-not-be-saved").to_owned())
 }
-
-// ----- the agent -----
 
 struct Agent {
     mode: Arc<Mutex<Mode>>,

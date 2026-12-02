@@ -65,7 +65,6 @@ impl Shell {
         self.media_message(MediaMessage::Control(control))
     }
 
-    // The control center's now-playing card, while a player exists.
     pub(crate) fn media_card(&self) -> Option<Element<'_, Message>> {
         let player = self.active_player()?;
         let palette = self.tokens().palette;

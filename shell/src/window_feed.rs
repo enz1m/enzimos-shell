@@ -222,7 +222,6 @@ async fn snapshot(
             .as_deref()
             .and_then(start_ticks)
     };
-    // Services are resolved first (async), then the pure grouping runs.
     let mut services = Vec::new();
     for window in clients.iter().take(1024) {
         if let Some((unit, _)) = window["pid"]
@@ -307,7 +306,6 @@ async fn serve(compositor: crate::compositor::Compositor) -> Result<(), String> 
         if let Some(generation) = changed {
             let _ = Feed::changed(interface.signal_emitter(), generation).await;
         }
-        // The next change, then a short settle so a burst is one update.
         use iced::futures::StreamExt;
         if events.next().await.is_none() {
             return Err(tr("shell-compositor-events-ended").into());

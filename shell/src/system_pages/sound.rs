@@ -149,12 +149,10 @@ impl SettingsApp {
         })
         .step(1.0)
         .show_value(false)
-        // The row names it, like every other setting.
         .aria_label(tr("shell-volume"))
         .id(format!("control-{route}").into())
         .enabled(live)
         .into_element();
-        // One line on the shared row: level, its value, and mute at the end.
         self.mark_setting(
             route,
             crate::settings_app::settings_row(entry.title())

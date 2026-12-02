@@ -186,7 +186,6 @@ impl Print {
         id: u64,
         parent_window: &str,
         title: &str,
-        // The caller's previous settings and page setup.
         (settings, page_setup): (&Dict, &Dict),
         options: &Dict,
         cancel: &Notify,
@@ -369,7 +368,6 @@ impl Print {
                 .take(200)
                 .collect();
             let document: OwnedFd = fd.into();
-            // After handing the job to CUPS, report the scheduler's actual outcome.
             tokio::select! {
                 biased;
                 () = cancel.notified() => return cancelled(),

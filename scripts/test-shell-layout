@@ -52,8 +52,7 @@ enzui_apply_shell_layout("TEST","top")
 assert(anchor.y==0 and anchor.h==36 and not anchor.bottom)
 enzui_apply_shell_layout("TEST","bottom")
 assert(anchor.y==864 and anchor.h==36 and anchor.bottom)
--- The compositor reports float scales and rounds the logical size; the bar anchor must
--- match that size exactly (1.6 used to give 1409.99998 and 1.25 gives 1804.8).
+-- Fractional modes must match the compositor's rounded logical size.
 local function f32(value) return (string.unpack("f",string.pack("f",value))) end
 monitor.width,monitor.height=2256,1504
 for _,case in ipairs({{1.25,1805,1203},{1.5,1504,1003},{1.6,1410,940},{1.75,1289,859},{2,1128,752}}) do

@@ -106,8 +106,7 @@ struct Placement {
 pub(crate) struct Trigger {
     pub window: window::Id,
     pub layout: TriggerLayout,
-    /// Moved to its corner since it mapped: until then it draws nothing (a
-    /// new tab showed by the screen's edge for a few frames).
+    /// The button stays transparent until the compositor positions it.
     pub placed: bool,
 }
 
@@ -573,7 +572,6 @@ impl Shell {
                 }
                 match result {
                     Err(_) => {
-                        // The desktop may not be ready yet: try again shortly.
                         self.assistant.placement = None;
                         self.assistant.retry = Some(Instant::now() + Duration::from_secs(2));
                         Task::none()
@@ -586,8 +584,7 @@ impl Shell {
                                 trigger.layout = layout;
                                 return Task::none();
                             }
-                            // A fixed-size window cannot take a new size: it is
-                            // replaced by one that has it.
+                            // Recreate the window because its initial geometry is fixed.
                             let old = trigger.window;
                             self.assistant.trigger = None;
                             replace = self.finish_panel_close(old);
@@ -698,7 +695,6 @@ impl Shell {
                     && !self.assistant.approval_busy
                 {
                     self.assistant.loaded = true;
-                    // The panel opens on the most recent chat.
                     if let Some(latest) = self.assistant.sessions.first() {
                         self.assistant.approval_busy = true;
                         let (id, title) = (latest.id.clone(), latest.title.clone());
@@ -1225,7 +1221,6 @@ impl Shell {
         self.assistant.choosing_approval = false;
         self.assistant.model_picker.close();
         if self.assistant.running.is_some() {
-            // Mid-turn: the message steers the running turn.
             let Some(session) = self.assistant.session.clone() else {
                 return Task::none();
             };
@@ -1442,7 +1437,6 @@ impl Shell {
         if self.assistant.owns_trigger(id) {
             if matches!(event, window::Event::Closed) {
                 self.assistant.trigger = None;
-                // Placed again on the next update.
                 self.assistant.placement = None;
             }
             return Task::none();
@@ -1498,7 +1492,6 @@ impl Shell {
             self.desired_settings.assistant_corner,
         );
         let trigger = self.assistant.owns_trigger(id);
-        // Once now and once more after the first frames have settled.
         let delays = if trigger {
             vec![Duration::ZERO, Duration::from_millis(400)]
         } else {
@@ -1509,8 +1502,7 @@ impl Shell {
             perform(async move {
                 tokio::time::sleep(delay).await;
                 if trigger {
-                    // The window may report mapped a little before the
-                    // compositor lists it: try again for a few frames.
+                    // The compositor's window list can lag the map event.
                     let mut result = Err(String::new());
                     for _ in 0..20 {
                         result = compositor

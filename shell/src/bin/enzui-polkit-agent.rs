@@ -208,8 +208,7 @@ impl App {
                     return self.update(Message::Cancel);
                 }
             }
-            // A click elsewhere unfocuses the field; the compositor gives the
-            // dialog its focus back, and the typing should go on landing here.
+            // Restore field focus when the compositor returns focus to the dialog.
             Message::Focused(window) => {
                 if let Some(dialog) = self.current.as_mut().filter(|d| d.window == window) {
                     let focus = iced::widget::operation::focus(PASSWORD);
@@ -411,8 +410,6 @@ fn agent() -> impl iced::futures::Stream<Item = Event> {
             result = serve => {
                 if let Err(error) = result {
                     eprintln!("enzui-polkit-agent: {error}");
-                    // Without registration there is nothing to do; exit so the
-                    // shell's supervisor can try again later.
                     std::process::exit(1);
                 }
             }

@@ -1,4 +1,4 @@
-# Tests may panic, expect and print: that is how they report.
+# Test diagnostics use assertions and standard output.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-print-in-tests = true

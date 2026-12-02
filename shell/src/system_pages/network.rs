@@ -421,7 +421,6 @@ impl SettingsApp {
             .padding(iced::Padding::from([8, 12]).left(56.0))
             .into()
     }
-    // The fields that let an enterprise join recognise the real sign-in server.
     fn join_server<'a>(&self, join: &'a super::forms::Join, joining: bool) -> Element<'a, Parent> {
         let checked = !join.unchecked && !joining;
         let mut fields = column![
@@ -500,7 +499,6 @@ impl SettingsApp {
             .align_y(Alignment::Center)
             .into()
         } else {
-            // The subtitle already says whether a network is secured.
             let mut trailing = row![].spacing(6).align_y(Alignment::Center);
             let message = if point.saved || !point.secure {
                 Self::request(Request::WifiJoin {
@@ -537,8 +535,6 @@ impl SettingsApp {
                         .into_element(),
                 );
             } else {
-                // Keeps every Connect button in one column with the saved
-                // networks' Forget control.
                 trailing = trailing.push(iced::widget::Space::new().width(28.0));
             }
             trailing.into()
@@ -817,7 +813,6 @@ impl SettingsApp {
                         // the profile; the password prompt cannot supply it.
                         let sign_in = details.sign_in.as_ref().map(|current| {
                             let uuid = vpn.uuid.clone();
-                            // The field shows only what is being typed; the stored name is the caption.
                             let editing: Option<&str> = self.system.forms.vpn_username.as_ref().filter(|(id, _)| *id == uuid).map(|(_, name)| name.as_str());
                             let changed = editing.is_some_and(|name| Some(name.trim()) != current.as_deref() && enzui_shell::system_settings::valid_vpn_username(name));
                             let field_uuid = uuid.clone();

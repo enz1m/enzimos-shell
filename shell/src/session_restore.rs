@@ -269,7 +269,6 @@ mod tests {
 
     #[test]
     fn session_restore_behaviour() {
-        // One window per app with a desktop entry is remembered with its place.
         {
             let by_class = std::collections::HashMap::from([
                 (
@@ -344,7 +343,6 @@ mod tests {
                 "lists saved before places were remembered still load"
             );
         }
-        // Launching quotes the entry and places it silently.
         {
             let saved = |workspace, place| Saved {
                 id: "a.b.desktop".into(),

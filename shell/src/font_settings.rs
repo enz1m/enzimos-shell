@@ -325,8 +325,8 @@ pub fn migrate_legacy(
         Ok(authority) => authority,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(authority_error) => {
-            // Linked or otherwise read-only themes can supply legacy choices,
-            // but only the retained authority may remove their old tokens.
+            // Read legacy values from linked themes, but remove their keys only with retained
+            // write authority.
             let load =
                 enzui_core::theme_file::ThemeLoadOp::new(&paths.clone().without_app(), 0).execute();
             if load.path.as_ref() != Some(&path) {

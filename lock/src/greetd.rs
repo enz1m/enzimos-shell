@@ -256,7 +256,6 @@ impl Backend {
     }
 }
 
-// Runs the conversation until `requests` closes.
 pub(crate) fn run(requests: mpsc::Receiver<Request>, events: mpsc::Sender<Event>) {
     let backend = match Client::connect() {
         Ok(client) => Backend::Greetd(client),
@@ -395,7 +394,6 @@ fn conversation_worker(
             }
         };
         let mut reply = reply;
-        // Follows the conversation to the next thing the user must answer.
         loop {
             if epoch != epoch_now() {
                 backend.invalidate();
@@ -460,7 +458,6 @@ mod tests {
 
     #[test]
     fn greetd_behaviour() {
-        // Selection and failed attempt do not start pam.
         {
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("greetd.sock");
@@ -611,7 +608,6 @@ mod tests {
             drop(tx);
             worker.join().unwrap();
         }
-        // Blank begin waits for the first login password prompt.
         {
             let (client, mut server) = UnixStream::pair().unwrap();
             server
@@ -672,7 +668,6 @@ mod tests {
             assert_eq!(server.read(&mut [0]).unwrap(), 0);
             worker.join().unwrap();
         }
-        // Replies and the preview conversation.
         {
             assert_eq!(
                 parse(

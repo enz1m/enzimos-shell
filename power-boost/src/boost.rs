@@ -1,10 +1,7 @@
-//! When to raise the energy-performance preference, and how to put it back.
+//! Temporarily raises CPU energy-performance preferences.
 //!
-//! A boost writes `performance` to every policy that is not already there and
-//! records the replaced values in a marker file first. Ending a boost, or
-//! recovering one after a crash, restores a policy only while it still holds
-//! the boost's value and power-profiles-daemon's profile is unchanged, so a
-//! value another manager wrote meanwhile stays.
+//! A crash marker records the original preferences before writes. Restoration preserves changes
+//! made by another power manager during the boost.
 
 use crate::cpu::{self, PERFORMANCE, POWER, Policy};
 use std::path::{Path, PathBuf};
@@ -197,9 +194,8 @@ impl Booster {
 }
 
 fn restore(previous: &[(Policy, String)], started: Option<&str>, now: Option<&str>) -> Ending {
-    // An unreadable or stopped profile service leaves the values as the last
-    // test: a stopped daemon no longer rewrites them, and keeping `performance`
-    // would last until something else wrote the preference.
+    // Restore on an unreadable profile to avoid leaving performance enabled after the manager
+    // stops.
     let changed = match (started, now) {
         (Some(started), Some(now)) => started != now,
         (None, Some(_)) => true,
@@ -210,7 +206,7 @@ fn restore(previous: &[(Policy, String)], started: Option<&str>, now: Option<&st
     }
     let mut ending = Ending::Restored;
     for (policy, value) in previous {
-        // A performance governor pins the preference; a manager chose it during the boost.
+        // A performance governor pins the preference.
         let still_ours = policy.governor().as_deref() != Some(PERFORMANCE)
             && policy
                 .preference()
@@ -404,7 +400,7 @@ mod tests {
         ]);
         let locked = fixture.root().join("policy1/energy_performance_preference");
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o444)).unwrap();
-        // Root ignores file modes, so the sabotage cannot fail a write there.
+        // File permissions cannot force a write failure when the test runs as root.
         if std::fs::OpenOptions::new()
             .write(true)
             .open(&locked)

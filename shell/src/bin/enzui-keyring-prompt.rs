@@ -100,7 +100,6 @@ impl Dialog {
     fn needs_confirm(&self) -> bool {
         !matches!(self.kind, Kind::Unlock)
     }
-    // The field that takes the first keystroke.
     fn first_field(&self) -> &'static str {
         if self.needs_current() {
             CURRENT
@@ -360,8 +359,7 @@ impl App {
                 }
             }
             Message::Armed => {}
-            // A click elsewhere unfocuses the field; the compositor gives the
-            // dialog its focus back, and the typing should go on landing here.
+            // Restore field focus when the compositor returns focus to the dialog.
             Message::Focused(window) => {
                 if let Some(d) = self.current.as_mut().filter(|d| d.window == window) {
                     let focus = iced::widget::operation::focus(d.first_field());
@@ -547,9 +545,6 @@ fn keyboard(event: &iced::Event, status: iced::event::Status) -> Option<Message>
     }
 }
 
-// Moves the dialog over the asking app's window when the compositor can find
-// one on the current workspace. Otherwise the dialog stays centred on the
-// output, as the window rule places it.
 async fn center_over(app_id: Option<String>) {
     let Some(app_id) = app_id else {
         return;

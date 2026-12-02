@@ -1,8 +1,6 @@
-//! The desktop overview combines Search, desktop previews and the current windows.
+//! Couples Search with the window spread and desktop strip in the overview.
 //!
-//! It composes the existing surfaces: Search's card (centred under the bar,
-//! keeping the keyboard) over the window spread, whose overlay also draws the
-//! desktops strip. Closing either closes both.
+//! Closing Search or the spread dismisses the entire overview.
 
 use super::{Message, Shell};
 use crate::quick_search::Message as SearchMessage;
@@ -215,7 +213,6 @@ impl Shell {
         Task::batch([self.close_search(), self.close_spread(None)])
     }
 
-    /// Search is closing: so is the rest of the overview.
     pub(crate) fn overview_search_closing(&mut self) -> Task<Message> {
         self.activities_swipe = None;
         if std::mem::take(&mut self.activities) {
@@ -225,7 +222,6 @@ impl Shell {
         }
     }
 
-    /// The spread is closing, a window chosen or not: so is Search.
     pub(crate) fn overview_spread_closing(&mut self) -> Task<Message> {
         self.activities_swipe = None;
         if std::mem::take(&mut self.activities) {
@@ -235,7 +231,6 @@ impl Shell {
         }
     }
 
-    /// A desktop was chosen in the strip: it comes up with Search's card on it.
     pub(crate) fn overview_select_desktop(&mut self, id: u32) -> Task<Message> {
         if !self.activities {
             return Task::none();
@@ -255,7 +250,6 @@ impl Shell {
         )
     }
 
-    /// The desktop chosen in the strip is up: the overview spreads its windows.
     pub(crate) fn overview_desktop_shown(&mut self) -> Task<Message> {
         if !std::mem::take(&mut self.activities_following) || !self.activities {
             return Task::none();
@@ -265,7 +259,6 @@ impl Shell {
         self.spread_message(SpreadMessage::Overview(band))
     }
 
-    /// The spread could not open; Search stays as it would on its own.
     pub(crate) fn overview_spread_failed(&mut self) {
         self.activities = false;
         if let Some(swipe) = &mut self.activities_swipe {

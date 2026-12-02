@@ -14,7 +14,6 @@ use super::{Screenshots, models::Choice};
 
 const MAX_FRAME: usize = 1 << 20;
 
-// ENZUI_AGENT_MOCK=1 runs the scripted development agent instead of the harness.
 fn mock() -> bool {
     std::env::var_os("ENZUI_AGENT_MOCK").is_some()
 }
@@ -193,7 +192,6 @@ async fn line(reader: &mut (impl tokio::io::AsyncBufRead + Unpin)) -> Result<Val
         .map_err(|_| tr("shell-the-assistant-service-sent-an-unknown-frame").into())
 }
 
-/// One request and its reply.
 pub(super) async fn request(method: &'static str, fields: Value) -> Result<Value, String> {
     let mut stream = connect().await?;
     stream
@@ -232,7 +230,6 @@ pub(crate) enum TurnEvent {
     Finished(Result<String, String>),
 }
 
-// The turn's event stream; its connection lives as long as the stream.
 pub(super) fn turn(
     method: &'static str,
     payload: Value,
@@ -328,7 +325,6 @@ pub(super) fn turn(
     )
 }
 
-/// The service's state, as the subscription that runs it reports.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Service {
     /// Answering; the composer names the model.
@@ -429,7 +425,6 @@ pub(super) fn service() -> iced::Subscription<Service> {
                                 .await;
                         }
                         None => {
-                            // An external service: look again later.
                             tokio::time::sleep(std::time::Duration::from_secs(if ready {
                                 30
                             } else {

@@ -14,8 +14,6 @@ pub struct Metrics {
 impl Default for Metrics {
     fn default() -> Self {
         Self {
-            // Wide enough to read as a frame around the desktop; at 3 it was
-            // a hairline.
             frame: 8,
             radius: 22,
             bar: 36,
@@ -170,9 +168,7 @@ impl Metrics {
             (self.icon + 16).min(self.rail - 4)
         }
     }
-    /// A pinned app's slot in the miniapp rail: as wide as the rail allows, so
-    /// its icon follows the rail's width (on the frame it stayed at the icon
-    /// size, small in a wide rail). `enzui_sidebar` lays panes out by it too.
+    /// Sizes pinned app slots to the rail width, matching the compositor's pane layout.
     pub fn rail_slot(self) -> u16 {
         self.rail - 4
     }

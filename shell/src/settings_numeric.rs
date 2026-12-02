@@ -38,9 +38,7 @@ impl Spec {
             .len()
             .max(self.max.to_string().len())
             .max(2);
-        // The number and its unit sit together: a wide field left the unit
-        // stranded at its far edge. The floor holds three digits and "px",
-        // so the sliders of neighbouring rows start and end together.
+        // Keep units beside the digits and reserve a common width to align slider tracks.
         (30.0 + digits as f32 * 7.5 + self.unit.trim().chars().count() as f32 * 6.5).max(66.0)
     }
     pub(super) fn current(&self, settings: &Settings) -> i32 {
@@ -218,7 +216,6 @@ pub(super) struct State {
     pub epoch: u64,
     blocked: bool,
     press_settings: Option<Settings>,
-    // The setting a held drag has already applied, and the value it wrote.
     live: Option<(String, i32)>,
     live_armed: bool,
     mouse: bool,
@@ -457,7 +454,6 @@ impl SettingsApp {
             .step(1.0)
             .step_marks(false)
             .show_value(false)
-            // The row names it, like every other preferences row.
             .aria_label(title)
             .typography(self.tokens().typography)
             .id(format!("numeric-slider-{}-{}", spec.key, spec.value).into())
@@ -472,8 +468,6 @@ impl SettingsApp {
         } else {
             iced::widget::space().into()
         };
-        // The same row every other setting uses, so name, icon and height
-        // match; the slider and the exact value are its control.
         let trailing: Element<'a, Parent> = if spec.has_slider() {
             // The value keeps its own width inside one slot, so a wider
             // field (four digits) does not push its slider out of line.
@@ -653,7 +647,6 @@ impl SettingsApp {
                     async { tokio::time::sleep(std::time::Duration::from_millis(80)).await },
                     move |()| Parent::Numeric(Message::Settle(ticket)),
                 );
-                // A held drag shows its effect as it moves, a few times a second.
                 if self.numeric.held() && !self.numeric.live_armed {
                     self.numeric.live_armed = true;
                     let epoch = self.numeric.epoch;
@@ -752,7 +745,6 @@ impl SettingsApp {
                         return Task::none();
                     }
                     Pointer::Escape => {
-                        // Escape gives up the drag, and what it had applied so far.
                         let revert = self.numeric.pending.as_ref().and_then(|pending| {
                             self.numeric
                                 .live

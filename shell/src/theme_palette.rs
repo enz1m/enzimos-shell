@@ -187,7 +187,6 @@ pub const PATHS: [&str; 27] = [
     "palette.accent_soft",
     "palette.focus_ring",
     "palette.shadow",
-    // Text-entry fields: white in light mode, the elevated step in dark.
     "palette.field",
 ];
 
@@ -418,10 +417,8 @@ pub fn generate(scheme: Scheme, mode: EnzThemeMode) -> Generated {
             hue,
         );
     }
-    // A dark field sits one step above the elevated plane, so it stays
-    // distinct on cards as well as on sidebars, and its edge is a soft line
-    // of the same hue. Contrast keeps its strong edge. Light fields are white,
-    // as the framework's own palettes draw them.
+    // Keep dark fields above the elevated plane so they remain distinct on both cards and
+    // sidebars.
     let field = if dark {
         let (l, c, _) = lch(colors[3]);
         let field = from_lch(l + 0.042, c * 1.08, hue);
@@ -579,7 +576,6 @@ mod tests {
 
     #[test]
     fn dark_fields_stand_apart_from_cards_with_a_soft_edge() {
-        // Every preset accent in every style, plus the default and a grey seed.
         for style in Style::ALL {
             let presets = PRESETS.iter().map(|&(_, hex)| Seed::Color(rgb(hex)));
             for seed in presets.chain([Seed::Default, Seed::Color(rgb(0x80_80_80))]) {

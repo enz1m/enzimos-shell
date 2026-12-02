@@ -407,7 +407,6 @@ mod tests {
 
     #[test]
     fn chooser_places_behaviour() {
-        // Recent files are decoded deduplicated and newest first.
         {
             let xbel = r#"<xbel>
             <bookmark href="file:///home/a/old.txt" added="x" modified="2026-09-01T10:00:00Z" visited="2026-09-01T10:00:00Z"><info/></bookmark>
@@ -425,7 +424,6 @@ mod tests {
             );
             assert!(recent_from("<bookmark href=\"file:///bad%zz\">").is_empty());
         }
-        // New folder names are checked before creating.
         {
             let folder = tempfile::tempdir().unwrap();
             std::fs::create_dir(folder.path().join("taken")).unwrap();

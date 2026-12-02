@@ -41,8 +41,7 @@ local function geometry_key(monitor)
         reserved.top or 0, reserved.bottom or 0, reserved.left or 0, reserved.right or 0)
 end
 
--- Estimate until a settled maximize provides exact geometry; immediate dispatch readback is
--- stale.
+-- Readback is stale until maximize settles.
 local function estimated_rect(monitor)
     local reserved = monitor.reserved
     if type(reserved) ~= "table" then return nil end
@@ -178,7 +177,6 @@ local function sample()
         hide_preview()
         return
     end
-    -- The pointer, not the window top, determines whether the band is armed.
     local moved = pointer_travel(state.press_pointer)
     local inside = in_band(window) and moved and moved > RESTORE_THRESHOLD
     state.armed = inside
@@ -244,8 +242,6 @@ local function release()
         if not (window and window.mapped) then return end
         if not eligible(window) then return end
         hl.dispatch(hl.dsp.window.fullscreen({ window = window, mode = "maximized", action = "set" }))
-        -- Read settled geometry for the next preview rather than trusting dispatch-time
-        -- dimensions.
         hl.timer(function() learn(window) end, { timeout = 150, type = "oneshot" })
     end, { timeout = 50, type = "oneshot" })
 end
@@ -300,11 +296,9 @@ function enzui_drag_maximize_theme(accent, radius)
     assert(type(radius) == "number" and radius >= 0 and radius <= 512, "Invalid preview radius")
     enzui_drag_maximize_accent = accent
     enzui_drag_maximize_radius = math.floor(radius)
-    -- Window borders follow the accent where the border preferences use it.
     if enzui_apply_window_borders then
         enzui_apply_window_borders()
     elseif hl.window_rule then
-        -- Before the first preferences are applied: the focused tile takes the accent.
         pcall(hl.window_rule, { name = "enzui-tiled-focus", match = { float = false },
             border_color = "rgba(" .. accent .. "cc) rgba(55585d33)" })
     end

@@ -79,8 +79,7 @@ class Clipboard:
         header = [action('clear', 'Clear history', 'trash-2', bool(self.entries))]
         height = max(180, 128 + max(1, min(8, len(ordered))) * 40 +
                      (64 if self.error else 0))
-        # The bar keeps a stable name: copied text never shows on the bar, where
-        # anyone looking at (or sharing) the screen would see it.
+        # Keep copied content out of the bar so it stays private during screen sharing.
         label = 'Clipboard'
         self.send({'type': 'snapshot', 'revision': self.revision, 'elements': [{
             'id': 'history', 'icon': 'clipboard', 'label': label,

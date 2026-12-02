@@ -31,8 +31,7 @@ impl<'a, Message: Clone + 'a> From<SectionCard<'a, Message>> for Element<'a, Mes
     }
 }
 
-// These compact heading sizes are pins, and an EnzCard size pin wins over its
-// own text-scale following, so the pinned sizes carry the desktop scale here.
+// A pinned card heading bypasses inherited text scaling, so apply the desktop scale explicitly.
 fn section_rhythm(scale: f32) -> CardRhythm {
     CardRhythm {
         gap: Some(12.0),
@@ -63,8 +62,6 @@ pub(super) fn section_for_scaled<'a, Message: Clone + 'a>(
     }
 }
 
-// A titled section whose content brings its own cards, so a long list can be
-// split into sub-headed groups under one heading.
 pub(super) fn grouped_section_for_scaled<'a, Message: Clone + 'a>(
     scale: f32,
     route: &str,
@@ -79,7 +76,6 @@ pub(super) fn grouped_section_for_scaled<'a, Message: Clone + 'a>(
     }
 }
 
-// The card one group of a grouped section sits in, matching a section's own.
 pub(super) fn group_card<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {

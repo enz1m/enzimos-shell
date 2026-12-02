@@ -253,7 +253,6 @@ impl SettingsApp {
                 if kind == WallpaperKind::Image && preference.image.is_some() {
                     apply = Some(WallpaperChange::Kind(kind));
                 }
-                // A `default` preference already shows a live scene.
                 if kind == WallpaperKind::Live
                     && preference.kind != WallpaperKind::Default
                     && preference.scene.is_some()
@@ -292,8 +291,7 @@ impl SettingsApp {
                     .iter()
                     .find(|entry| entry.id == id)
                 {
-                    // The desktop's own stills are read in place, so a still
-                    // with a light and a dark file can follow the appearance.
+                    // Read bundled stills in place so paired variants can follow appearance.
                     if entry.included {
                         self.wallpaper.gallery_choice = None;
                         self.wallpaper.view_kind = Some(WallpaperKind::Image);

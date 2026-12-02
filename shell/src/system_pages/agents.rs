@@ -76,7 +76,6 @@ impl SettingsApp {
             }
         };
 
-        // Remembered decisions: what an agent may or may not do without asking.
         let route = "agents/permissions";
         let mut rows = column![].spacing(2);
         if let Some(row) = unavailable(route, &agents) {
@@ -133,7 +132,6 @@ impl SettingsApp {
                     .into_element(),
             );
 
-        // Enrolled identities: the agents and apps allowed to connect.
         let route = "agents/identities";
         let mut rows = column![].spacing(2);
         if let Some(row) = unavailable(route, &agents) {
@@ -192,7 +190,6 @@ impl SettingsApp {
                 .into_element(),
         );
 
-        // What agents did: names and outcomes only, never arguments or results.
         let route = "agents/activity";
         let mut rows = column![].spacing(2);
         if let Some(row) = unavailable(route, &agents) {

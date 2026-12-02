@@ -3,9 +3,7 @@ use std::{path::Path, time::Duration};
 
 #[tokio::test]
 async fn wallpaper_settings_behaviour() {
-    // Wallpaper settings behaviour.
     {
-        // Gallery rejects duplicate ids and foreign cache paths.
         {
             let cache = Path::new("/owned/thumbs");
             let entry = serde_json::json!({"id":"a".repeat(64),"digest":"b".repeat(64),"source":"/owned/image.jpg","thumbnail":format!("/owned/thumbs/{}.png","b".repeat(64)),"title":"Image"});
@@ -21,7 +19,6 @@ async fn wallpaper_settings_behaviour() {
             bad["thumbnail"] = "/elsewhere/a.png".into();
             assert!(parse_gallery(&packet(vec![bad]), cache).is_err());
         }
-        // Live scene lists are bounded and previews stay inside their scene.
         {
             let scenes = Path::new("/opt/enzui/enzwall/scenes");
             let good = br#"[{"id":"aurora","name":"Aurora","description":"x","animated":true,"parallax":true,"preview":"/opt/enzui/enzwall/scenes/aurora/preview.png"},{"id":"still","name":"Still","preview":null}]"#;
@@ -113,7 +110,6 @@ fn included_pictures_come_first_and_are_not_repeated_from_the_users_folder() {
             ("/home/me/Pictures/Wallpapers/mine.png", false),
         ]
     );
-    // Skipped files are reported for the user's folder only.
     assert_eq!(merged.skipped, 2);
 }
 

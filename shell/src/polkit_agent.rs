@@ -223,7 +223,6 @@ struct Asked {
     early: Option<(Option<(String, bool)>, SecretText)>,
 }
 
-// One PAM conversation through polkit's helper.
 async fn converse(
     user: &str,
     cookie: &str,
@@ -456,7 +455,6 @@ fn identities_now(raw: &[(String, HashMap<String, OwnedValue>)]) -> Vec<Identity
     )
 }
 
-// The logind session this process belongs to, which the agent serves.
 async fn session_id(system: &zbus::Connection) -> Result<String, String> {
     if let Ok(id) = std::env::var("XDG_SESSION_ID")
         && !id.is_empty()
@@ -534,7 +532,6 @@ pub async fn run(
             zbus::Error::MethodError(_, Some(message), _) => message,
             _ => tr("shell-polkit-refused-the-agent").into(),
         })?;
-    // Commands from the dialog go to the conversation they belong to.
     while let Some(command) = commands.recv().await {
         let id = match &command {
             Command::Answer { id, .. } | Command::Identity { id, .. } | Command::Cancel { id } => {

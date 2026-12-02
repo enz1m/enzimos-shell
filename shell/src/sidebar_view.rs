@@ -186,8 +186,7 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
             } else if state.entries.is_empty() && dropping {
                 p.accent_soft
             } else {
-                // The theme's surface, like the bar's islands: the adaptive
-                // ink turned the rail light over a dark wallpaper in dark mode.
+                // Keep the rail on the desktop palette across wallpaper changes.
                 shell.tokens().palette.surface
             },
             policy: shell.tokens().motion,
@@ -195,8 +194,7 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
                 .sidebar_rail
                 .and_then(|id| shell.surface_inputs.get(&id))
                 .cloned(),
-            // The compositor's glass cannot fade with the content: it leaves
-            // with the rail instead of staying behind it.
+            // Remove glass when the rail fades because it does not follow the content opacity.
             glass: shell.chrome_glass().filter(|_| shown).map(|style| {
                 enzui_shell::reveal::glass_tokens(style, shell.tokens().motion.reduced_motion)
             }),
@@ -281,8 +279,6 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
             reveal,
         )
     };
-    // While the shell changes style the rail fades in the compositor, with
-    // the frame (`Shell::rail_alpha_tick`).
     rail
 }
 
@@ -342,8 +338,7 @@ pub(crate) fn pane<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
     .into()
 }
 
-// A rail button showing the application's own icon, in the toolbar icon's
-// geometry and states (the toolbar icon takes only bundled names).
+// The toolbar widget expects bundled icon names, so this button supplies its own image.
 fn app_icon_button<'a>(
     path: &std::path::Path,
     press: Message,

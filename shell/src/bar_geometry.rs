@@ -186,10 +186,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Observer<'
             Event::Window(iced::window::Event::RedrawRequested(_))
         ) && self.keys.len() <= 64
         {
-            // Island bounds are surface-local, and the bar may sit inset in its
-            // surface: clip to where it actually is, and report its extent from
-            // the surface origin. Clipping to its size at the origin cut the
-            // last island (glass and input) short by the inset.
+            // Include the bar inset when measuring surface-local glass and input regions.
             let bounds = layout.bounds();
             let mut collect = Collect::new(&self.keys, bounds);
             self.child.as_widget_mut().operate(

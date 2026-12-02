@@ -54,39 +54,27 @@ pub(super) struct State {
     all_vpns: bool,
     pub(super) layout_query: Option<String>,
     display_selected: Option<String>,
-    // The layout to restore, and when, until the user keeps a change.
     display_confirm: Option<display::DisplayConfirm>,
     forms: forms::Forms,
-    // The request the backend is running now, for progress labels.
     current: Option<Request>,
     failure: Option<(Request, String)>,
     // A change finished while a reading was in flight; that reading may
     // predate it, so read once more.
     reread: bool,
-    // What this computer offers (which pages show); `None` until known.
     pub(super) platform: Option<enzui_shell::platform::Platform>,
-    // When the platform was last detected, and whether a detection runs.
     platform_at: Option<Instant>,
     platform_busy: bool,
     jobs: HashMap<LongJob, JobState>,
     deferred_job: Option<(LongJob, Option<String>)>,
-    // Night light times being typed: (turns on, turns off).
     night_drafts: (Option<String>, Option<String>),
     night_text: (String, String),
     night_error: Option<String>,
-    // A risky critical battery action waiting for the user's acknowledgement.
     battery_risk: Option<String>,
     memory_risk: bool,
-    // A display tile being dragged in the arrangement preview: which, and
-    // the pointer where the drag began and is now (preview pixels).
     display_drag: Option<(String, Option<iced::Point>, iced::Point)>,
-    // Where the pointer is over the preview.
     display_pointer: Option<iced::Point>,
-    // The supervised account being edited, if any.
     parental: Option<ParentalEdit>,
-    // Game controllers present, while their page is open.
     controllers: Option<Vec<enzui_shell::controllers::Controller>>,
-    // The controller being tested, and what the test has seen.
     controller_test: Option<controllers::Test>,
     controller_seat: enzui_shell::session_activity::State,
     controller_notice: Option<&'static str>,
@@ -107,7 +95,6 @@ pub(super) struct State {
     phone: phone_link::Phone,
     screen_reader: accessibility::ScreenReader,
     microphone: sound::Microphone,
-    // About's package list is open.
     about_details: bool,
     home_storage: Option<Result<Vec<(String, u64)>, String>>,
     reading_storage: bool,
@@ -115,7 +102,6 @@ pub(super) struct State {
 
 pub(super) struct ParentalEdit {
     account: enzui_shell::parental::Account,
-    // Each shown app and the filter entry that names it.
     apps: Vec<(enzui_shell::default_apps::Launchable, String)>,
     // `None` while reading (which may ask for an administrator).
     controls: Option<Result<enzui_shell::parental::Controls, String>>,
@@ -269,7 +255,6 @@ pub(super) enum Message {
     ParentalApp(String, bool),
     ParentalInstalling(bool),
     ParentalSave,
-    // The account whose controls were saved, and the outcome.
     ParentalSaved(u32, Result<(), String>),
     ParentalClose,
 }
@@ -317,10 +302,8 @@ fn read_limit(panel: Panel) -> Duration {
 fn refresh(panel: Panel) -> Option<Duration> {
     match panel {
         Panel::Sound => Some(Duration::from_secs(2)),
-        // NetworkManager's changes reread the page at once (the connectivity
-        // subscription); this only refreshes the Wi-Fi list it caches. Each
-        // read starts several `nmcli` processes, each loading every
-        // NetworkManager object.
+        // Connectivity signals refresh the page. Use the timer for scan results because nmcli
+        // reloads NetworkManager objects.
         Panel::Network => Some(Duration::from_secs(15)),
         // Listing recovery points temporarily mounts the repository under its operation lock.
         Panel::Safety => Some(Duration::from_secs(60)),
@@ -372,8 +355,7 @@ impl SettingsApp {
             Parent::System(Message::Platform(Box::new(platform)))
         })
     }
-    /// Whether a feature's page or card shows; until the platform is known
-    /// it does, as it always has.
+    /// Shows the page until platform detection establishes that its backend is unavailable.
     pub(super) fn offers(&self, feature: enzui_shell::platform::Feature) -> bool {
         self.system
             .platform
@@ -486,7 +468,6 @@ impl SettingsApp {
             return self.thunderbolt_read(force);
         }
         if self.page == Category::Backups {
-            // Like the page's own read: nothing new while a backup job runs.
             let running = self.system.jobs.values().any(JobState::is_active);
             let space = if running {
                 Task::none()
@@ -506,7 +487,6 @@ impl SettingsApp {
         if self.page == Category::PrivacySecurity {
             return self.read_disk_unlock(force);
         }
-        // Device firmware shows on Updates beside the system's own updates.
         let firmware = if self.page == Category::Updates {
             self.firmware_read(force)
         } else {
@@ -678,7 +658,6 @@ impl SettingsApp {
             Message::JobDone(job, result) => {
                 let approval_refused = result.is_err()
                     && self.system.jobs.get(&job) == Some(&JobState::AwaitingApproval);
-                // A cleaned-up interruption replaces the install's uncertain outcome.
                 if job == LongJob::RecoverUpdate
                     && result.is_ok()
                     && matches!(
@@ -748,7 +727,6 @@ impl SettingsApp {
             }
             Message::ReadTimedOut(panel) => {
                 self.system.in_flight = None;
-                // Read again at the page's next refresh, not at once.
                 self.system.read_at.insert(panel, Instant::now());
                 if let Some((job, review)) = self.system.deferred_job.take() {
                     return self.start_system_job(job, review);
@@ -888,7 +866,6 @@ impl SettingsApp {
                     .map(|edit| edit.controls.as_mut())
                 {
                     let filter = &mut controls.filter;
-                    // An allow list names what may start; a block list what may not.
                     let listed = allowed == filter.allowlist;
                     filter.entries.retain(|entry| *entry != key);
                     if listed {
@@ -1012,7 +989,6 @@ impl SettingsApp {
                 ))
             }
             Message::Controllers(list) => {
-                // A tested controller that went away ends its test.
                 if let Some(test) = &self.system.controller_test
                     && !list.iter().any(|c| c.id == test.id && c.node == test.node)
                 {
@@ -1183,9 +1159,7 @@ impl SettingsApp {
             }
         }
     }
-    /// The backend reports an interrupted update only while no system change
-    /// runs, so an install this page still shows as running has ended: show
-    /// that instead of waiting for a status the job will never send.
+    /// Resolves stale install progress when the idle backend reports an interrupted update.
     fn settle_interrupted_update(&mut self, reading: &Reading) {
         let Reading::Updates(enzui_shell::system_settings::Backed::Ready(state)) = reading else {
             return;
@@ -1199,7 +1173,6 @@ impl SettingsApp {
                 JobState::Done(Err(tr("shell-update-stopped-before-finishing").into())),
             );
         }
-        // A later interruption offers the cleanup again.
         if matches!(
             self.system.jobs.get(&LongJob::RecoverUpdate),
             Some(JobState::Done(Ok(_)))
@@ -1274,7 +1247,6 @@ impl SettingsApp {
     }
     pub(super) fn store_system_reading(&mut self, reading: Reading) {
         let panel = reading.panel();
-        // Unmarked as read, so the next refresh asks again.
         if self
             .system
             .readings
@@ -1441,7 +1413,6 @@ impl SettingsApp {
         body: iced::widget::Column<'a, Parent>,
     ) -> iced::widget::Column<'a, Parent> {
         let mut body = body;
-        // These pages read their own sample data in demo mode.
         if matches!(
             self.page,
             Category::Thunderbolt | Category::Disks | Category::Developer

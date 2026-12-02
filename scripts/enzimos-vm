@@ -29,7 +29,7 @@ MEMORY = "2700M"
 OVMF_CODE = "/usr/share/edk2/x64/OVMF_CODE.4m.fd"
 OVMF_VARS = "/usr/share/edk2/x64/OVMF_VARS.4m.fd"
 SCREEN = (1280, 800)
-# Public lab values, as in the enzimOS fixtures; not a real account.
+# Disposable fixture credentials.
 USER, PASSWORD = "admin", "ENZIMOS-PUBLIC-TEST-ADMIN"
 ANSWERS = f"""ENZIMOS_DISK=/dev/disk/by-id/virtio-enzimos-target
 ENZIMOS_ERASE_CONFIRM=yes

@@ -18,8 +18,6 @@ pub(crate) struct Inputs<'a> {
     pub text_scale: f32,
 }
 
-// The inputs a plugin's theme claim and the animation rate add on top of
-// the base theme.
 #[derive(Clone, Copy)]
 pub(crate) struct Overlay<'a> {
     pub plugin: Option<(bool, &'a Colors)>,
@@ -116,8 +114,6 @@ struct Entry {
     tokens: Option<(OverlayKey, EnzTheme)>,
 }
 
-// The shell's last resolved theme, rebuilt only when one of its inputs
-// differs from those it was built from.
 #[derive(Default)]
 pub(crate) struct ThemeCache(RefCell<Option<Entry>>);
 

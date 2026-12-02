@@ -248,7 +248,6 @@ impl SettingsApp {
                 .on_move(|point| Parent::System(Message::DisplayDragMove(point)))
                 .on_press(Parent::System(Message::DisplayDragStart))
                 .on_release(Parent::System(Message::DisplayDragEnd(true)))
-                // Leaving the preview drops the display where it left.
                 .on_exit(Parent::System(Message::DisplayDragEnd(true))),
         );
         let hint = if enabled.len() > 1 {
@@ -256,7 +255,6 @@ impl SettingsApp {
                 "shell-drag-a-display-to-move-it-next-to-another-it-snaps-edge-to-edge",
             ))
         } else {
-            // One connected display is already the one being changed.
             (displays.outputs.len() > 1).then(|| tr("shell-select-a-display-to-change-it"))
         };
         let mut arrangement = column![container(layers).center_x(Length::Fill).padding([12, 12])];
@@ -544,8 +542,6 @@ impl SettingsApp {
             choices,
         )
     }
-    // Mounted in the window's notification band so it stays in view while
-    // the page scrolls.
     pub(crate) fn display_confirm_notice(
         &self,
     ) -> Option<enzui_widgets::notice_stack::EnzNotice<Parent>> {
@@ -723,8 +719,7 @@ impl SettingsApp {
         let drafts = &self.system.night_drafts;
         let from_text = drafts.0.as_deref().unwrap_or(&self.system.night_text.0);
         let to_text = drafts.1.as_deref().unwrap_or(&self.system.night_text.1);
-        // Built inside `dependent` (below), so they are inert while night
-        // light is off or always on; built ahead of it they stayed live.
+        // Build time controls inside the dependency group so disabled modes leave them inert.
         let times = || {
             self.mark_setting(
                 "display/night_light_times",

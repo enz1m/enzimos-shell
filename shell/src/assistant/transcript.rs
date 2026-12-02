@@ -87,7 +87,6 @@ pub(crate) struct Row {
     pub open: bool,
 }
 
-// One piece of an assistant reply.
 #[derive(Clone, Debug, PartialEq)]
 enum Segment {
     Text(String),
@@ -135,8 +134,7 @@ fn segments(source: &str) -> Vec<Segment> {
                 continue;
             }
         }
-        // Headings step down three levels onto the absolute ladder (see the
-        // view's `heading_scale(1.0)`): 17, 15 and 13 px in a compact panel.
+        // Use the panel's absolute heading scale for row height estimates.
         let heading = line.len() - line.trim_start_matches('#').len();
         if !fence
             && (1..=6).contains(&heading)
@@ -273,7 +271,6 @@ pub(crate) struct Transcript {
     geometry: OnceCell<VariableHeightModel>,
     next: u64,
     live: Option<Live>,
-    // The whole reply text of the current turn, for its Copy button.
     said: String,
     images: HashMap<String, Option<(iced::widget::image::Handle, u32, u32)>>,
 }
@@ -489,7 +486,6 @@ impl Transcript {
             thinking: None,
         });
     }
-    // What the turn is doing now, for the status line.
     pub(crate) fn activity(&self) -> &'static str {
         let Some(live) = &self.live else { return "" };
         if live.thinking.is_some() {
@@ -541,7 +537,6 @@ impl Transcript {
             live.message = message;
         }
     }
-    // Applies one protocol event.
     pub(crate) fn apply(&mut self, event: &Value) {
         let text = |key: &str| event[key].as_str().unwrap_or("").to_owned();
         match event["type"].as_str().unwrap_or("") {
@@ -752,7 +747,6 @@ impl Transcript {
             .map(|row| &mut row.body)
             .find(|body| matches!(body, Body::Tool { call: id, .. } if id == call))
     }
-    // Ends the turn: settles the reply, stops live rows, adds its meta line.
     pub(crate) fn finish(&mut self, meta: Option<String>) {
         if self.live.is_none() {
             return;
@@ -860,7 +854,6 @@ impl Transcript {
         }
     }
 
-    // The last user message, for Retry.
     pub(crate) fn last_prompt(&self) -> Option<String> {
         self.rows.iter().rev().find_map(|row| match &row.body {
             Body::User {
@@ -881,7 +874,6 @@ fn compact(tokens: u64) -> String {
     }
 }
 
-// Tool arguments as the panel shows them.
 pub(super) fn pretty(arguments: &Value) -> String {
     match arguments {
         Value::Null => String::new(),

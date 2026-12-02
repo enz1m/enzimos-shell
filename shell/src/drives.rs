@@ -127,7 +127,6 @@ pub enum Event {
 
 #[derive(Clone, Debug)]
 enum Pending {
-    // `backing` is the encrypted volume a cleartext one was unlocked from.
     Mounted {
         path: String,
         mount: PathBuf,
@@ -155,7 +154,6 @@ impl Pending {
     }
 }
 
-// What the unlock dialog reports on its one line of output.
 struct Unlocked {
     backing: String,
     cleartext: String,
@@ -196,8 +194,7 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
     )
     .await
     .map_err(|_| tr("shell-udisks2-is-not-available"))?;
-    // UDisks2 is started on demand: a call starts it, so its signals reach
-    // this subscription. What is already attached is left alone.
+    // Trigger UDisks activation so it begins emitting hotplug signals.
     let _: HashMap<OwnedObjectPath, Interfaces> = manager
         .call("GetManagedObjects", &())
         .await
@@ -231,7 +228,6 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
         .await
         .map_err(|_| tr("shell-udisks2-is-not-available"))?;
     let mut pending: HashMap<u32, Pending> = HashMap::new();
-    // Hotplugged block objects not handled yet, and those that were.
     let mut waiting: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut handled: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut unlocking = std::collections::HashSet::new();
@@ -262,7 +258,6 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
                 }
                 waiting.remove(path.as_str());
                 handled.remove(path.as_str());
-                // Unplugged: its notification has nothing left to act on.
                 let gone: Vec<u32> = pending.iter().filter(|(_, item)| item.concerns(path.as_str())).map(|(id, _)| *id).collect();
                 for id in gone {
                     pending.remove(&id);
@@ -356,8 +351,6 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
     }
 }
 
-// Acts on a hotplugged volume if it calls for something now; whether it
-// was handled (a later change cannot make it call for more).
 async fn arrive(
     system: &zbus::Connection,
     session: &zbus::Connection,
@@ -475,7 +468,6 @@ async fn read_object(system: &zbus::Connection, path: &str) -> Interfaces {
     interfaces
 }
 
-// Whether this login is the active, unlocked session on its seat.
 async fn session_in_use(system: &zbus::Connection) -> bool {
     if crate::session_lock::locking() {
         return false;
@@ -679,7 +671,6 @@ pub struct Mounted {
     pub label: String,
     /// `None`: connected but not mounted.
     pub mount: Option<PathBuf>,
-    // The encrypted volume an unlocked drive came from.
     backing: Option<String>,
 }
 
@@ -713,7 +704,6 @@ pub async fn mounted() -> Option<Vec<Mounted>> {
                     // Mount points are NUL-terminated.
                     point.retain(|byte| *byte != 0);
                     let mount = PathBuf::from(std::ffi::OsString::from_vec(point));
-                    // Mounted somewhere the desktop does not open: not a removable drive's.
                     if !openable(&mount) {
                         return None;
                     }
@@ -772,8 +762,6 @@ fn udisks_error(error: &zbus::Error) -> String {
     }
 }
 
-// Posts a notification; a `lasting` one keeps its actions in the
-// notification center after its banner hides, the rest are transient.
 async fn notify(
     session: &zbus::Connection,
     summary: &str,
@@ -839,8 +827,6 @@ pub fn block_object(path: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-// Starts the passphrase dialog for an encrypted volume, by its UDisks2
-// object path. It prints `<cleartext object> <mount point>` once unlocked.
 fn unlock_dialog(
     path: &str,
     label: String,

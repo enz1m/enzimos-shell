@@ -793,7 +793,7 @@ impl SettingsApp {
                     .control(
                         enz_button(
                             tr("writing-shortcut-edit"),
-                            ParentMessage::Section("keyboard/shortcut-writing-tools")
+                            ParentMessage::Reveal("keyboard/shortcut-writing-tools")
                         )
                         .kind(ButtonKind::Secondary)
                         .enabled(self.controls_live())
@@ -844,7 +844,7 @@ impl SettingsApp {
                     .control(
                         enz_button(
                             tr("shell-shortcuts"),
-                            ParentMessage::Section("keyboard/shortcut-reference"),
+                            ParentMessage::Reveal("keyboard/shortcut-dictation"),
                         )
                         .id("dictation-shortcuts".into())
                         .kind(ButtonKind::Secondary)
@@ -1108,5 +1108,29 @@ impl SettingsApp {
             });
         }
         body.push(self.cloud_card())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_navigation_button_names_a_reachable_setting() {
+        let source = include_str!("ai_page.rs");
+        let mut checked = 0;
+        for (marker, sections) in [("ParentMessage::Reveal(\"", false), ("ParentMessage::Section(\"", true)] {
+            for part in source.split(marker).skip(1) {
+                let route = &part[..part.find('"').expect("a quoted route")];
+                let known = if sections {
+                    enzui_shell::settings_catalog::SECTIONS
+                        .iter()
+                        .any(|section| section.route == route)
+                } else {
+                    enzui_shell::settings_catalog::find(route).is_some()
+                };
+                assert!(known, "{route} does not open a setting");
+                checked += 1;
+            }
+        }
+        assert!(checked >= 2);
     }
 }

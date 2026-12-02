@@ -24,10 +24,13 @@ struct Watcher {
 #[derive(Default)]
 pub(super) struct State {
     watchers: BTreeMap<String, Watcher>,
+    // A full channel left a watcher behind the latest snapshot.
+    behind: bool,
 }
 impl State {
     pub(super) fn clear(&mut self) {
         self.watchers.clear();
+        self.behind = false;
     }
     pub(super) fn revoke(&mut self, owner: &Owner) {
         if self
@@ -89,6 +92,7 @@ impl State {
         self.prune();
         let mut failed = Vec::new();
         let mut error = None;
+        self.behind = false;
         for watcher in self.watchers.values_mut() {
             let data = match watcher.feed.frame(snapshot) {
                 Ok(data) => data,
@@ -110,6 +114,7 @@ impl State {
             {
                 watcher.sent = Some(data);
             } else {
+                self.behind = true;
                 error = Some(BUSY.into());
             }
         }
@@ -121,7 +126,8 @@ impl State {
 }
 impl Shell {
     pub(super) fn plugin_notification_subscription(&self) -> Subscription<ShellMessage> {
-        if self.plugin.notifications.watchers.is_empty() {
+        // Snapshots publish as they arrive; the timer only retries a full channel.
+        if self.plugin.notifications.watchers.is_empty() || !self.plugin.notifications.behind {
             return Subscription::none();
         }
         iced::time::every(Duration::from_millis(500))
@@ -171,5 +177,31 @@ impl Shell {
                 Task::none()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_channel_keeps_the_retry_armed_until_delivery() {
+        let mut state = State::default();
+        let owner = Owner {
+            id: "fixture.notifications".into(),
+            activation: 1,
+            run: 1,
+        };
+        state
+            .subscribe(owner, Arc::new(Authority::new(true)), true)
+            .unwrap();
+        let (channel, mut receiver) = tokio::sync::mpsc::channel(1);
+        channel.try_send(Command::Refresh).ok().unwrap();
+        assert_eq!(state.publish(None, &channel), Err(BUSY.into()));
+        assert!(state.behind);
+        receiver.try_recv().unwrap();
+        state.publish(None, &channel).unwrap();
+        assert!(!state.behind);
+        assert!(matches!(receiver.try_recv(), Ok(Command::Provider { .. })));
     }
 }

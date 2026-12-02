@@ -851,6 +851,7 @@ impl Shell {
                     }
                     let keys: Vec<_> = snapshot.active.iter().map(|entry| entry.key).collect();
                     self.notification.snapshot = Some(snapshot);
+                    let _ = self.plugin_notifications_publish();
                     let actionable: Vec<_> = keys
                         .iter()
                         .copied()
@@ -907,6 +908,7 @@ impl Shell {
                     self.notification.channel = None;
                     self.notification.epoch = None;
                     self.notification.snapshot = None;
+                    let _ = self.plugin_notifications_publish();
                     self.notification.arrivals = Arrivals::default();
                     self.notification.pending.clear();
                     self.notification.actions.cancel();
@@ -1175,6 +1177,7 @@ impl Shell {
                 self.notification.run = self.notification.run.wrapping_add(1);
                 self.notification.channel = None;
                 self.notification.snapshot = None;
+                let _ = self.plugin_notifications_publish();
                 self.notification.arrivals = Arrivals::default();
                 self.notification.epoch = None;
                 self.notification.pending.clear();

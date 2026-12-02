@@ -69,14 +69,6 @@ pub const APPS: &[App] = &[
         color: [105, 104, 133],
     },
     App {
-        id: "enzui-assistant",
-        name: "Assistant",
-        description: "Agent sessions with your approval",
-        icon: "bot",
-        theme_icon: Some("dev.enzui.Assistant"),
-        color: [74, 120, 196],
-    },
-    App {
         id: "task-manager-app",
         name: "System Monitor",
         description: "Processes and resources",
@@ -87,13 +79,7 @@ pub const APPS: &[App] = &[
 ];
 
 fn shell_binary(id: &str) -> bool {
-    matches!(id, "enzui-settings" | "enzui-assistant")
-}
-
-/// Whether `app` belongs on this system: the Assistant only with an agent harness.
-#[must_use]
-pub fn offered(app: &App) -> bool {
-    app.id != "enzui-assistant" || crate::agent_harness::installed()
+    id == "enzui-settings"
 }
 
 pub fn executable(root: &std::path::Path, id: &str) -> std::path::PathBuf {

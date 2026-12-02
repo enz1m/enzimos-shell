@@ -913,6 +913,9 @@ impl Shell {
             Message::Shortcut(enzui_shell::shortcuts::Event::OpenSearch) => {
                 self.search_message(crate::quick_search::Message::Toggle)
             }
+            Message::Shortcut(enzui_shell::shortcuts::Event::OpenAssistant) => {
+                self.open_assistant()
+            }
             Message::Shortcut(enzui_shell::shortcuts::Event::Unavailable(error)) => {
                 self.notification.shortcut_error = Some(error);
                 Task::none()

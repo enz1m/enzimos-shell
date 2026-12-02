@@ -86,6 +86,9 @@ fn desktop_entry(
     id: &str,
     purpose: EntryPurpose<'_>,
 ) -> Option<(Item, Option<PathBuf>, bool)> {
+    if id == crate::default_apps::RETIRED_ASSISTANT_DESKTOP_ID {
+        return None;
+    }
     let identity = FileIdentity::capture(path).ok()?;
     if identity.size > 65536 {
         return None;
@@ -223,10 +226,7 @@ pub fn scan_cancellable(
     let mut native = Vec::new();
     let mut twins = BTreeSet::new();
     let mut absent = Vec::new();
-    for app in crate::catalog::APPS
-        .iter()
-        .filter(|app| crate::catalog::offered(app))
-    {
+    for app in crate::catalog::APPS {
         if cancel.load(std::sync::atomic::Ordering::Acquire) {
             return result;
         }

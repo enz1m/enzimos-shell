@@ -549,8 +549,7 @@ fn model(group: &Group, p: &dock::Preferences, snapshot: &Snapshot) -> MenuModel
     if let Some(app) = group.app.as_ref() {
         let label = if group.windows.is_empty() {
             tr("shell-open")
-        } else if matches!(app, AppTarget::Prepared(id) if id != "enzui-settings" && id != "enzui-assistant")
-        {
+        } else if matches!(app, AppTarget::Prepared(id) if id != "enzui-settings") {
             tr("shell-new-window")
         } else {
             tr("shell-launch-application")

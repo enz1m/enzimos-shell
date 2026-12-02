@@ -247,33 +247,11 @@ impl Compositor {
         }
         let quote =
             |path: &std::path::Path| format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"));
-        // The Assistant needs access to the user's private harness socket and configuration.
-        let command = if id == "enzui-assistant" {
-            let store = crate::settings::Store::from_environment()
-                .ok_or_else(|| tr("shell-settings-store-is-unavailable"))?;
-            if crate::desktop_session::mode() != crate::desktop_session::Mode::Installed {
-                let locale = crate::app_scope::shell_locale_prefix();
-                format!(
-                    "{locale}env ENZUI_SHELL_SETTINGS={} {}",
-                    quote(store.path()),
-                    quote(&crate::catalog::executable(root, id))
-                )
-            } else {
-                let scope = crate::app_scope::shell_prefix("dev.enzui.Assistant");
-                format!(
-                    "{scope}env ENZUI_SHELL_SETTINGS={} {} {id}",
-                    quote(store.path()),
-                    quote(&root.join("scripts/launch-desktop-app")),
-                )
-            }
-        } else {
-            let scope =
-                crate::app_scope::shell_prefix(crate::catalog::desktop_id(id).unwrap_or(id));
-            format!(
-                "{scope}{} {id}",
-                quote(&root.join("scripts/launch-desktop-app"))
-            )
-        };
+        let scope = crate::app_scope::shell_prefix(crate::catalog::desktop_id(id).unwrap_or(id));
+        let command = format!(
+            "{scope}{} {id}",
+            quote(&root.join("scripts/launch-desktop-app"))
+        );
         let lua = format!(
             "return hl.dispatch(hl.dsp.exec_cmd({}))",
             serde_json::to_string(&command).map_err(|error| error.to_string())?

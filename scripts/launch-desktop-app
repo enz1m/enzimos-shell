@@ -10,22 +10,12 @@ shift
 runtime=${ENZUI_HYPR_RUNROOT:-$XDG_RUNTIME_DIR/enzui-desktop}
 [[ -s "$runtime/instance" && "$(<"$runtime/instance")" == "$HYPRLAND_INSTANCE_SIGNATURE" ]] || { echo 'Wrong desktop instance' >&2; exit 2; }
 [[ -s "$runtime/wayland-display" && "$(<"$runtime/wayland-display")" == "$WAYLAND_DISPLAY" ]] || { echo 'Wrong desktop display' >&2; exit 2; }
+if [[ $app == enzui-assistant ]]; then
+  exec "${ENZUI_SHELL_BIN_DIR:-/usr/lib/enzui/bin}/enzui-shell-command" assistant-open
+fi
 proxy_launch=()
 if [[ ${ENZUI_DESKTOP_SESSION:-} == installed && -x ${ENZUI_SHELL_BIN_DIR:-/usr/lib/enzui/bin}/enzui-shell-command ]]; then
   proxy_launch=("${ENZUI_SHELL_BIN_DIR:-/usr/lib/enzui/bin}/enzui-shell-command" proxy-run --)
-fi
-if [[ $app == enzui-assistant ]]; then
-  if [[ -f "$ROOT/installed.json" ]]; then
-    bin=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["bin"]; assert p.startswith("/"); print(p)' "$ROOT/installed.json")
-  else
-    bin=${ENZUI_SHELL_BIN_DIR:-$ROOT/target/debug}
-  fi
-  [[ -x "$bin/$app" ]] || { echo "$app is not installed in $bin" >&2; exit 1; }
-  [[ ${XDG_STATE_HOME:-} == /* ]] || unset XDG_STATE_HOME
-  state=${XDG_STATE_HOME:-${HOME:?}/.local/state}/enzui/apps
-  install -d -m 700 "$state"
-  unset DISPLAY ENZUI_TEST_FRAME
-  exec "${proxy_launch[@]}" "$bin/$app" "$@" >> "$state/$app.log" 2>&1
 fi
 apps=$ROOT/.build/apps/bin
 if [[ -f "$ROOT/installed.json" ]]; then apps=$(python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["apps"]; assert a.startswith("/"); print(a)' "$ROOT/installed.json"); fi

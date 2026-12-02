@@ -105,7 +105,6 @@ async fn serve(compositor: Compositor, root: PathBuf) -> Result<()> {
     let listener = UnixListener::bind(&path).map_err(|e| e.to_string())?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
     let shell = executable("enzui-shell").map_err(|e| e.to_string())?;
-    let assistant = executable("enzui-assistant").map_err(|e| e.to_string())?;
     let settings = executable("enzui-settings").map_err(|e| e.to_string())?;
     let harness = harness_executable().map_err(|e| e.to_string())?;
     let root = Rc::new(root);
@@ -119,7 +118,7 @@ async fn serve(compositor: Compositor, root: PathBuf) -> Result<()> {
             let _ = stream.try_write(b"{\"ok\":false}\n");
             continue;
         };
-        let assistant_peer = Peer::new(&stream, &[&shell, &assistant]);
+        let assistant_peer = Peer::new(&stream, &[&shell]);
         let settings_peer = Peer::new(&stream, &[&settings]).ok();
         let device_peer = settings_peer
             .map(|peer| (peer, "settings_tool"))

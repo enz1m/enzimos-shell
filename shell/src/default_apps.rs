@@ -5,6 +5,8 @@ use enzui_shell::i18n::tr;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+pub const RETIRED_ASSISTANT_DESKTOP_ID: &str = "dev.enzui.Assistant.desktop";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
     Web,
@@ -115,6 +117,9 @@ fn entry(id: &str, text: &str) -> Option<Entry> {
 }
 
 fn entry_with_visibility(id: &str, text: &str, include_no_display: bool) -> Option<Entry> {
+    if id == RETIRED_ASSISTANT_DESKTOP_ID {
+        return None;
+    }
     let mut group = false;
     let (mut name, mut exec, mut types, mut categories, mut wm_class, mut flatpak) =
         (None, None, Vec::new(), String::new(), None, None);
@@ -509,7 +514,7 @@ fn query_now(mime: &str) -> Option<String> {
         .output()
         .ok()?;
     let id = String::from_utf8(out.stdout).ok()?.trim().to_owned();
-    (!id.is_empty()).then_some(id)
+    (!id.is_empty() && id != RETIRED_ASSISTANT_DESKTOP_ID).then_some(id)
 }
 
 const INSTALLED_TERMINAL: &str = "/usr/lib/enzui/apps/terminal-emulator";
@@ -703,6 +708,62 @@ fn own_list() -> Option<std::path::PathBuf> {
     Some(config_home.join("enzui-mimeapps.list"))
 }
 
+/// Retires the Assistant association from the list managed by Settings.
+pub fn retire_assistant_default() -> std::io::Result<()> {
+    own_list().map_or(Ok(()), |path| retire_assistant_from(&path))
+}
+
+fn retire_assistant_from(path: &std::path::Path) -> std::io::Result<()> {
+    use enzui_core::atomic_state::{StateLock, save_atomic_raw};
+    use std::{fs, io::ErrorKind};
+
+    match fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() => return Ok(()),
+        Ok(_) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    }
+    let _lock = StateLock::try_acquire(path)?.ok_or(ErrorKind::WouldBlock)?;
+    let current = fs::read_to_string(path)?;
+    let mut updated = String::with_capacity(current.len());
+    let mut associations = false;
+    for line in current.split_inclusive('\n') {
+        let text = line.trim_end_matches(['\r', '\n']);
+        if text.trim_start().starts_with('[') {
+            associations = matches!(
+                text.trim(),
+                "[Default Applications]" | "[Added Associations]" | "[Removed Associations]"
+            );
+        }
+        if associations
+            && !text.trim_start().starts_with('#')
+            && let Some((key, entries)) = text.split_once('=')
+            && entries.split(';').any(retired_association)
+        {
+            let remaining: Vec<_> = entries
+                .split(';')
+                .filter(|id| !retired_association(id))
+                .collect();
+            if remaining.iter().any(|id| !id.trim().is_empty()) {
+                updated.push_str(key);
+                updated.push('=');
+                updated.push_str(&remaining.join(";"));
+                updated.push_str(line.strip_prefix(text).unwrap_or_default());
+            }
+        } else {
+            updated.push_str(line);
+        }
+    }
+    if updated != current {
+        save_atomic_raw(path, updated.as_bytes())?;
+    }
+    Ok(())
+}
+
+fn retired_association(id: &str) -> bool {
+    id.trim() == RETIRED_ASSISTANT_DESKTOP_ID
+}
+
 fn write_defaults(types: &[&str], id: &str) -> std::io::Result<()> {
     let path = own_list().ok_or_else(|| std::io::Error::other("no configuration folder"))?;
     update_defaults(&path, types, id)
@@ -774,6 +835,33 @@ pub fn set(kind: Kind, id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retired_assistant_associations_are_removed_without_losing_other_defaults() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("enzui-mimeapps.list");
+        let existing = concat!(
+            "[Default Applications]\r\n",
+            "text/plain=dev.enzui.Assistant.desktop;io.github.enzui.Text.desktop;\r\n",
+            "text/markdown=dev.enzui.Assistant.desktop\r\n",
+            "[Added Associations]\n",
+            "text/plain=io.github.enzui.Text.desktop;dev.enzui.Assistant.desktop;\n",
+            "[Custom]\n",
+            "text/plain=dev.enzui.Assistant.desktop",
+        );
+        let expected = concat!(
+            "[Default Applications]\r\n",
+            "text/plain=io.github.enzui.Text.desktop;\r\n",
+            "[Added Associations]\n",
+            "text/plain=io.github.enzui.Text.desktop;\n",
+            "[Custom]\n",
+            "text/plain=dev.enzui.Assistant.desktop",
+        );
+        std::fs::write(&path, existing).unwrap();
+        retire_assistant_from(&path).unwrap();
+        retire_assistant_from(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+    }
 
     #[test]
     fn update_preserves_unreadable_defaults_and_serializes_writers() {

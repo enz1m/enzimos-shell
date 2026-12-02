@@ -1219,6 +1219,11 @@ fn main() -> iced::Result {
             eprintln!("enzui-shell: missing desktop installation root");
             std::process::exit(2);
         });
+    if enzui_shell::desktop_session::mode() == enzui_shell::desktop_session::Mode::Installed
+        && let Err(error) = enzui_shell::default_apps::retire_assistant_default()
+    {
+        eprintln!("enzui-shell: could not retire the Assistant default: {error}");
+    }
     // Nested previews leave the host session's polkit agent in control.
     if !enzui_shell::desktop_session::mode().nested()
         && let Some(agent) = std::env::var_os("ENZUI_SHELL_BIN_DIR")

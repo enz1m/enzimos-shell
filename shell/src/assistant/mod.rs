@@ -1355,6 +1355,9 @@ impl Shell {
     }
 
     pub(crate) fn open_assistant(&mut self) -> Task<ShellMessage> {
+        if !self.desired_settings.assistant_enabled || !self.chrome_shown() {
+            return Task::none();
+        }
         self.assistant.shown = false;
         if let Some(pane) = self.assistant.panel.as_mut() {
             pane.visible = true;

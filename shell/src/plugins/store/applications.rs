@@ -3,7 +3,7 @@ use super::super::{
     manifest::{Manifest, Permission},
 };
 use super::{
-    records::{MAX_INSTALLED, Record, Store},
+    records::{MAX_INSTALLED, Record, Registry, Store},
     support::*,
 };
 use enzui_shell::i18n::tr;
@@ -204,9 +204,9 @@ impl Store {
         if config["style"] == "desktop" && config["radius"] == 12 {
             config["radius"] = crate::dock::Preferences::default().radius.into();
         }
-        config[crate::dock::FOLLOW_DOCK_HIGHLIGHT] =
-            (config["highlight_radius"] == crate::dock::Preferences::default().highlight_radius)
-                .into();
+        config[crate::dock::FOLLOW_DOCK_HIGHLIGHT] = (config["highlight_radius"]
+            == crate::dock::Preferences::default().highlight_radius)
+            .into();
         package.manifest().validate_config(&config)?;
         registry.serial = registry
             .serial
@@ -217,20 +217,46 @@ impl Store {
         record.config_revision = registry.serial;
         record.config = config;
         record.fault = None;
-        let encoded = encode(&registry);
-        parse(&encoded)?;
-        let data = serde_json::to_vec(&encoded).map_err(error)?;
-        if data.len() > super::records::MAX_STATE_BYTES {
-            return Err(tr("shell-plugin-state-exceeds-its-size-limit").into());
-        }
         let path = self.package_path(applications::DOCK_PLUGIN, package.digest());
         private_directory(
             path.parent()
                 .ok_or_else(|| tr("shell-package-destination-has-no-parent"))?,
         )?;
         self.persist(&path, package.bytes())?;
-        self.persist(&self.root.join("state.json"), &data)?;
+        self.persist_application_registry(&registry)?;
         Ok(true)
+    }
+
+    pub(super) fn retire_assistant_pins_locked(&self) -> Result<bool, String> {
+        let mut registry = self.registry()?;
+        let Some(record) = registry.entries.iter_mut().find(|r| r.is_bundled_dock()) else {
+            return Ok(false);
+        };
+        let Some(pins) = record.config["pins"].as_array_mut() else {
+            return Ok(false);
+        };
+        let before = pins.len();
+        pins.retain(|pin| !pin.as_str().is_some_and(crate::dock::retired_assistant_pin));
+        if pins.len() == before {
+            return Ok(false);
+        }
+        registry.serial = registry
+            .serial
+            .checked_add(1)
+            .ok_or_else(|| tr("shell-plugin-state-revision-exhausted"))?;
+        record.config_revision = registry.serial;
+        self.persist_application_registry(&registry)?;
+        Ok(true)
+    }
+
+    fn persist_application_registry(&self, registry: &Registry) -> Result<(), String> {
+        let encoded = encode(registry);
+        parse(&encoded)?;
+        let data = serde_json::to_vec(&encoded).map_err(error)?;
+        if data.len() > super::records::MAX_STATE_BYTES {
+            return Err(tr("shell-plugin-state-exceeds-its-size-limit").into());
+        }
+        self.persist(&self.root.join("state.json"), &data)
     }
 
     // Broker edits bind to the active installation, so a revoked or replaced

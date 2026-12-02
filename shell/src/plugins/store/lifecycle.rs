@@ -21,7 +21,8 @@ impl Store {
             let clipboard = self.initialize_clipboard_locked()?;
             let dock = self.initialize_applications_locked()?;
             let dock_upgraded = self.upgrade_applications_locked()?;
-            Ok(clipboard || dock || dock_upgraded)
+            let dock_migrated = self.retire_assistant_pins_locked()?;
+            Ok(clipboard || dock || dock_upgraded || dock_migrated)
         })
     }
     fn initialize_clipboard_locked(&self) -> Result<bool, String> {

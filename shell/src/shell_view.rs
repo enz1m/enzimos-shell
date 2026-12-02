@@ -1315,7 +1315,7 @@ impl Shell {
         .align_y(iced::Alignment::Center);
         let filtered: Vec<_> = APPS
             .iter()
-            .filter(|app| catalog::offered(app) && catalog::matches(app, &self.query))
+            .filter(|app| catalog::matches(app, &self.query))
             .collect();
         let mut search = enz_search_field(&self.query, Message::Search)
             .placeholder(tr("shell-search-apps"))

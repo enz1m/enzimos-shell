@@ -78,8 +78,36 @@ pub fn open_notifications(receiver: Receiver) -> Result<(), String> {
 pub fn open_search(receiver: Receiver) -> Result<(), String> {
     open(receiver, Signal::USR2)
 }
-fn open(receiver: Receiver, signal: Signal) -> Result<(), String> {
-    let target = scoped_target()?;
+/// Opens Assistant in the explicitly selected managed desktop.
+pub fn open_assistant() -> Result<(), String> {
+    let target = session::Target::from_environment()
+        .map_err(|_| tr("shell-shortcut-requires-a-managed-desktop"))?;
+    drop(
+        target
+            .connect_observer()
+            .map_err(|_| tr("shell-shortcut-desktop-identity-changed"))?,
+    );
+    let (unit, config) = shortcut_scope(&target)?;
+    let (pid, start) = receiver_receipt(&target)?;
+    session::membership(pid, &unit)
+        .map_err(|_| tr("shell-shell-receiver-is-outside-the-managed-supervisor"))?;
+    let executable = config["shell_bin_dir"]
+        .as_str()
+        .map(std::path::Path::new)
+        .filter(|directory| directory.is_absolute())
+        .and_then(|directory| fs::metadata(directory.join("enzui-shell")).ok())
+        .ok_or_else(|| tr("shell-shell-receiver-is-unavailable"))?;
+    let receiver = Receiver::capture(pid)?;
+    if (receiver.start, receiver.device, receiver.inode)
+        != (start, executable.dev(), executable.ino())
+    {
+        return Err(tr("shell-shell-receiver-identity-changed").into());
+    }
+    // The managed Shell has no controlling terminal and SIGWINCH is ignored until subscribed.
+    receiver.signal(Signal::WINCH)
+}
+
+fn shortcut_scope(target: &session::Target) -> Result<(String, serde_json::Value), String> {
     let config: serde_json::Value = serde_json::from_slice(
         &session::private_bytes(&target.runtime().join("launch.json"), 32768)
             .map_err(|_| tr("shell-shortcut-scope-is-unavailable"))?,
@@ -87,18 +115,33 @@ fn open(receiver: Receiver, signal: Signal) -> Result<(), String> {
     .map_err(|_| tr("shell-shortcut-scope-is-invalid"))?;
     let unit = config["unit"]
         .as_str()
-        .ok_or_else(|| tr("shell-shortcut-scope-is-invalid"))?;
-    session::membership(std::process::id(), unit)
-        .map_err(|_| tr("shell-shortcut-caller-scope-changed"))?;
-    session::membership(receiver.pid, unit)
-        .map_err(|_| tr("shell-shell-receiver-is-outside-the-managed-supervisor"))?;
+        .ok_or_else(|| tr("shell-shortcut-scope-is-invalid"))?
+        .to_owned();
+    Ok((unit, config))
+}
+
+fn receiver_receipt(target: &session::Target) -> Result<(u32, u64), String> {
+    let missing = |_| tr("shell-shell-receiver-receipt-is-unavailable");
+    let invalid = |_| tr("shell-shell-receiver-receipt-changed");
     let pid = session::private_text(&target.runtime().join("shell.pid"), 32)
-        .map_err(|_| tr("shell-shell-receiver-receipt-is-unavailable"))?;
+        .map_err(missing)?
+        .parse()
+        .map_err(invalid)?;
     let start = session::private_text(&target.runtime().join("shell.pid.start"), 32)
-        .map_err(|_| tr("shell-shell-receiver-receipt-is-unavailable"))?;
-    if pid.parse::<u32>().ok() != Some(receiver.pid)
-        || start.parse::<u64>().ok() != Some(receiver.start)
-    {
+        .map_err(missing)?
+        .parse()
+        .map_err(invalid)?;
+    Ok((pid, start))
+}
+
+fn open(receiver: Receiver, signal: Signal) -> Result<(), String> {
+    let target = scoped_target()?;
+    let (unit, _) = shortcut_scope(&target)?;
+    session::membership(std::process::id(), &unit)
+        .map_err(|_| tr("shell-shortcut-caller-scope-changed"))?;
+    session::membership(receiver.pid, &unit)
+        .map_err(|_| tr("shell-shell-receiver-is-outside-the-managed-supervisor"))?;
+    if receiver_receipt(&target)? != (receiver.pid, receiver.start) {
         return Err(tr("shell-shell-receiver-receipt-changed").into());
     }
     receiver.signal(signal)
@@ -108,6 +151,7 @@ pub enum Event {
     ReceiverInstalled(Receiver),
     OpenNotifications,
     OpenSearch,
+    OpenAssistant,
     Unavailable(String),
 }
 pub fn subscription() -> iced::Subscription<Event> {
@@ -130,6 +174,9 @@ fn events() -> impl Stream<Item = Event> {
             let mut search =
                 tokio::signal::unix::signal(tokio::signal::unix::SignalKind::user_defined2())
                     .map_err(|_| tr("shell-search-shortcut-receiver-is-unavailable"))?;
+            let mut assistant =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::window_change())
+                    .map_err(|_| tr("shell-shortcut-receiver-is-unavailable"))?;
             output
                 .send(Event::ReceiverInstalled(identity))
                 .await
@@ -138,6 +185,7 @@ fn events() -> impl Stream<Item = Event> {
                 let event = tokio::select! {
                     event = signal.recv() => event.map(|()| Event::OpenNotifications),
                     event = search.recv() => event.map(|()| Event::OpenSearch),
+                    event = assistant.recv() => event.map(|()| Event::OpenAssistant),
                 };
                 let Some(event) = event else {
                     break;

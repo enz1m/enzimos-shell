@@ -23,11 +23,6 @@ path = "src/bin/enzui-agent-mock.rs"
 test = false
 
 [[bin]]
-name = "enzui-assistant"
-path = "src/bin/enzui-assistant.rs"
-test = false
-
-[[bin]]
 name = "enzui-clipboard-probe"
 path = "src/bin/enzui-clipboard-probe.rs"
 test = false

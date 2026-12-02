@@ -1,6 +1,6 @@
 //! Sends a command to the selected desktop session.
 use enzui_shell::i18n::{self, tr};
-use enzui_shell::shortcuts::{Receiver, open_notifications, open_search};
+use enzui_shell::shortcuts::{Receiver, open_assistant, open_notifications, open_search};
 
 fn main() {
     let mut raw = std::env::args_os().skip(1);
@@ -31,6 +31,8 @@ fn main() {
         .is_some_and(|operation| operation == "search")
     {
         Receiver::parse(&arguments[1..]).and_then(open_search)
+    } else if arguments == ["assistant-open"] {
+        open_assistant()
     } else {
         Err(
             tr("shell-expected-a-scoped-notifications-search-operation-and-receiver-identity")

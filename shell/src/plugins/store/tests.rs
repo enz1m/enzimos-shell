@@ -269,14 +269,32 @@ fn dock_upgrade_keeps_an_enabled_installation_and_its_previous_preferences() {
             json!("right"),
         )
         .unwrap();
+    let configured = store
+        .configure(
+            configured.id(),
+            configured.digest(),
+            "pins",
+            json!([
+                "app:files-app",
+                "app:enzui-assistant",
+                "app:desktop/dev.enzui.Assistant.desktop",
+                "app:enzui-settings"
+            ]),
+        )
+        .unwrap();
     store.initialize_defaults().unwrap();
     let upgraded = store.bundled_dock().unwrap().unwrap();
     assert!(upgraded.enabled());
     assert_ne!(upgraded.digest(), configured.digest());
     assert_eq!(upgraded.config()["position"], "right");
     assert_eq!(upgraded.config()["radius"], 32);
+    assert_eq!(
+        upgraded.config()["pins"],
+        json!(["app:files-app", "app:enzui-settings"])
+    );
+    assert!(!store.initialize_defaults().unwrap());
     for (key, value) in configured.config().as_object().unwrap() {
-        if !matches!(key.as_str(), "radius" | "downloads") {
+        if !matches!(key.as_str(), "radius" | "downloads" | "pins") {
             assert_eq!(upgraded.config()[key], *value);
         }
     }

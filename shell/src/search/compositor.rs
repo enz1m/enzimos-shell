@@ -875,7 +875,7 @@ impl Compositor {
                 if !crate::parental::program_allowed(&crate::catalog::executable(root, &id)) {
                     return Err(tr("shell-this-app-is-not-allowed-on-this-account").into());
                 }
-                if (focus_existing || matches!(id.as_str(), "enzui-settings" | "enzui-assistant"))
+                if (focus_existing || id == "enzui-settings")
                     && self
                         .focus_catalogue_app(root, &AppTarget::Prepared(id.clone()))
                         .await?
@@ -884,9 +884,6 @@ impl Compositor {
                 }
                 if id == "enzui-settings" {
                     return self.launch_settings_page(root, "appearance").await;
-                }
-                if id == "enzui-assistant" {
-                    return self.launch_app(root, &id).await;
                 }
                 let launcher = root.join("scripts/launch-desktop-app");
                 command = scoped(

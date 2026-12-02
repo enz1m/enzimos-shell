@@ -200,11 +200,12 @@ impl Preferences {
         effective
     }
     pub fn from_json(value: Option<&serde_json::Value>) -> Result<Self, String> {
-        let result: Self = match value {
+        let mut result: Self = match value {
             None => Self::default(),
             Some(value) => serde_json::from_value(value.clone())
                 .map_err(|_| tr("shell-invalid-dock-preferences"))?,
         };
+        result.pins.retain(|id| !retired_assistant_pin(id));
         result.validate()?;
         Ok(result)
     }
@@ -309,6 +310,12 @@ impl Preferences {
         Ok(())
     }
 }
+pub(crate) fn retired_assistant_pin(id: &str) -> bool {
+    matches!(id, "app:enzui-assistant" | "app:dev.enzui.Assistant")
+        || id.strip_prefix("app:desktop/")
+            == Some(crate::default_apps::RETIRED_ASSISTANT_DESKTOP_ID)
+}
+
 pub fn valid_app_id(id: &str) -> bool {
     if let Some(name) = id
         .strip_prefix("app:desktop/")
@@ -409,7 +416,6 @@ impl App {
                     crate::catalog::desktop_id(id)
                         .unwrap_or(match id.as_str() {
                             "enzui-settings" => "dev.enzui.Settings",
-                            "enzui-assistant" => "dev.enzui.Assistant",
                             _ => id,
                         })
                         .into(),

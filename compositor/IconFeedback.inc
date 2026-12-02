@@ -82,8 +82,22 @@ class IconFeedbackPass final : public IPassElement {
         rect({x,y+3,40,40},CHyprColor{0.F,0.F,0.F,a*0.18F},15);
         rect({x,y,40,40},outside?accent:ink,15);
         rect({x+1,y+1,38,38},bg,14);
-        rect({x+9,y+9,22,22},ink,5);
-        rect({x+11,y+15,18,14},bg,2);
+        // Show the dragged app's own icon, cut from the rail where it was pressed.
+        const auto railWindow = f.source.lock();
+        const auto railSurface = railWindow ? railWindow->backend().surface() : nullptr;
+        if (railSurface && railSurface->m_current.texture && railSurface->m_current.size.y >= 1) {
+            const double side = std::clamp(rail.box.w - 8, 16.0, 30.0);
+            const Vector2D center{x + 20, y + 20};
+            const auto offset = center - f.origin;
+            const CBox picture{rail.box.pos() + offset, Vector2D{rail.box.w, railSurface->m_current.size.y}};
+            const CBox clip{center.x - side / 2, center.y - side / 2, side, side};
+            elements.push_back(makeUnique<CTexPassElement>(CTexPassElement::SRenderData{
+                .tex = railSurface->m_current.texture, .box = picture.copy().scale(output->m_scale).round(), .a = a,
+                .clipBox = clip.copy().scale(output->m_scale).round()}));
+        } else {
+            rect({x+9,y+9,22,22},ink,5);
+            rect({x+11,y+15,18,14},bg,2);
+        }
         rect({x+23,y+25,14,14},accent,7);
         rect({x+26,y+31,8,2},CHyprColor{1.F,1.F,1.F,a},1);
         return elements;

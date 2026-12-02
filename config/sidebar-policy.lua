@@ -334,11 +334,14 @@ local function restore(e,detached,recovery_output)
     end
     if detached or e.icon_drop or moved or e.original.output_w~=width or e.original.output_h~=height then
         local metrics=s.metrics or enzui_resolve_metrics()
-        local top=s.bar=="top" and enzui_bar_band(metrics) or metrics.frame
-        local bottom=s.bar=="bottom" and enzui_bar_band(metrics) or metrics.frame
-        size={x=math.max(1,math.min(size.x,width-2*metrics.frame)),
+        -- Islands have no frame; windows keep the islands' gaps from the screen edges.
+        local side=metrics.islands and metrics.islands.side_gap or metrics.frame
+        local far=metrics.islands and metrics.islands.edge_gap or metrics.frame
+        local top=s.bar=="top" and enzui_bar_band(metrics) or far
+        local bottom=s.bar=="bottom" and enzui_bar_band(metrics) or far
+        size={x=math.max(1,math.min(size.x,width-2*side)),
             y=math.max(1,math.min(size.y,height-top-bottom))}
-        at={x=math.max(m.x+metrics.frame,math.min(at.x,m.x+width-size.x-metrics.frame)),
+        at={x=math.max(m.x+side,math.min(at.x,m.x+width-size.x-side)),
             y=math.max(m.y+top,math.min(at.y,m.y+height-bottom-size.y))}
     end
     local api=not recovery_output and scene()

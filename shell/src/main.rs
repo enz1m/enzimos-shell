@@ -812,6 +812,10 @@ impl Shell {
             Message::EmojiKey(id, key) if self.emoji.owns(id) => self.emoji_key(&key),
             Message::EmojiKey(id, key) if self.capture.owns(id) => self.capture_key(id, &key),
             Message::EmojiKey(..) => Task::none(),
+            Message::CaptureShortcut(id, key) if self.capture.owns(id) => {
+                self.capture_shortcut(id, key)
+            }
+            Message::CaptureShortcut(..) => Task::none(),
             Message::BackupCheck => {
                 Task::perform(enzui_shell::backup_notices::check(), Message::BackupChecked)
             }

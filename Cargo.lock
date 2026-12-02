@@ -1027,6 +1027,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "enzui-ai"
+version = "0.1.0-alpha.1"
+source = "git+https://github.com/enz1m/enzui.git?rev=f4a8c79bae4ea31600ca7568be0f72a2a3619a44#f4a8c79bae4ea31600ca7568be0f72a2a3619a44"
+dependencies = [
+ "futures-util",
+ "rustix 1.1.4",
+ "serde",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
 name = "enzui-center-protocol"
 version = "0.3.0-alpha.1"
 source = "git+https://github.com/enz1m/enzui.git?rev=f4a8c79bae4ea31600ca7568be0f72a2a3619a44#f4a8c79bae4ea31600ca7568be0f72a2a3619a44"
@@ -1187,6 +1199,7 @@ dependencies = [
  "enzui-activity",
  "enzui-agent",
  "enzui-agent-app",
+ "enzui-ai",
  "enzui-clipboard",
  "enzui-core",
  "enzui-icons",

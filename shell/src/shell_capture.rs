@@ -6,8 +6,10 @@ use enzui_shell::notifications::{capture::CaptureNotice, server::Command};
 use iced::widget::image::Handle;
 use iced::{Point, Task, window};
 
+mod text;
 mod view;
 use std::{collections::HashMap, time::Duration};
+use text::{Problem, Reading, Selection};
 
 // A press this close to an edge (or corner) of the selected area resizes it.
 const GRIP: f32 = 12.0;
@@ -35,6 +37,9 @@ struct CaptureScreen {
     cursor: Point,
     windows: Vec<Target>,
     selected: Option<usize>,
+    reading: Reading,
+    reads: u64,
+    pressed_area: Option<Rect>,
 }
 
 #[derive(Clone, Debug)]
@@ -56,6 +61,8 @@ pub(crate) enum Kind {
     Area,
     Screen,
     Window,
+    /// Recognize and copy the text in an area.
+    Text,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -63,6 +70,8 @@ enum Drag {
     New(Point, Option<Rect>),
     Resize(Rect, Edges),
     Move(f32, f32),
+    /// Selecting recognized words from this anchor word.
+    Select,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -135,6 +144,9 @@ pub(crate) enum CaptureAction {
     Close,
     Settings,
     Ignore,
+    Recognized(u64, Result<text::Page, Problem>),
+    CopyText { all: bool },
+    GetTextModel,
 }
 
 impl Capture {
@@ -147,7 +159,7 @@ impl CaptureScreen {
     fn selection(&self) -> Option<Rect> {
         let frame = &self.frame;
         match self.kind {
-            Kind::Area => self.area,
+            Kind::Area | Kind::Text => self.area,
             Kind::Screen => Some(Rect {
                 x: 0.0,
                 y: 0.0,
@@ -173,8 +185,21 @@ impl CaptureScreen {
             Kind::Screen => return Interaction::Idle,
             Kind::Window => return Interaction::Pointer,
             Kind::Area => {}
+            Kind::Text => {
+                if let Reading::Ready(_) = self.reading
+                    && (matches!(self.drag, Some(Drag::Select))
+                        || (self.drag.is_none()
+                            && self.area.is_some_and(|area| {
+                                area.contains((self.cursor.x, self.cursor.y))
+                                    && !edges(area, self.cursor).any()
+                            })))
+                {
+                    return Interaction::Text;
+                }
+            }
         }
         let held = match self.drag {
+            Some(Drag::Select) => return Interaction::Text,
             Some(Drag::Move(..)) => return Interaction::Grabbing,
             Some(Drag::New(..)) => return Interaction::Crosshair,
             Some(Drag::Resize(_, held)) => held,
@@ -399,7 +424,10 @@ impl Shell {
         };
         let size = screen.frame.size;
         match screen.kind {
-            Kind::Area => {
+            Kind::Area | Kind::Text => {
+                if screen.kind == Kind::Text {
+                    screen.reading = Reading::Idle;
+                }
                 if let Some(area) = screen.area.as_mut() {
                     let moved = Rect {
                         x: area.x + dx,
@@ -561,7 +589,7 @@ impl Shell {
                         id,
                         CaptureScreen {
                             frame,
-                            record: self.capture.record,
+                            record: self.capture.record && self.capture.kind != Kind::Text,
                             kind: self.capture.kind,
                             pointer,
                             area: Some(area),
@@ -569,13 +597,22 @@ impl Shell {
                             cursor: Point::ORIGIN,
                             windows,
                             selected,
+                            reading: Reading::Idle,
+                            reads: 0,
+                            pressed_area: None,
                         },
                     );
                     open.push(task.map(Message::Opened));
                 }
                 if let Some((_, id)) = focus {
                     self.capture.active = Some(id);
-                    Task::batch(open).chain(window::gain_focus(id))
+                    // Text mode reads the remembered area right away.
+                    let read = if self.capture.kind == Kind::Text {
+                        self.start_reading(id)
+                    } else {
+                        Task::none()
+                    };
+                    Task::batch(open).chain(window::gain_focus(id)).chain(read)
                 } else {
                     self.notice = error;
                     self.close_capture()
@@ -606,10 +643,20 @@ impl Shell {
         match action {
             CaptureAction::Record(record) => {
                 screen.record = record;
+                if record && screen.kind == Kind::Text {
+                    screen.kind = Kind::Area;
+                }
                 Task::none()
             }
             CaptureAction::Kind(kind) => {
+                let entering = kind == Kind::Text && screen.kind != Kind::Text;
                 screen.kind = kind;
+                if kind == Kind::Text {
+                    screen.record = false;
+                }
+                if entering && screen.area.is_some() {
+                    return self.start_reading(id);
+                }
                 Task::none()
             }
             CaptureAction::Pointer(on) => {
@@ -618,6 +665,15 @@ impl Shell {
             }
             CaptureAction::Moved(point) => {
                 screen.cursor = point;
+                if screen.kind == Kind::Text
+                    && matches!(
+                        screen.drag,
+                        Some(Drag::New(..) | Drag::Resize(..) | Drag::Move(..))
+                    )
+                    && matches!(screen.reading, Reading::Ready(_) | Reading::Problem(_))
+                {
+                    screen.reading = Reading::Idle;
+                }
                 let size = screen.frame.size;
                 let clamp = |point: Point| (point.x.clamp(0.0, size.0), point.y.clamp(0.0, size.1));
                 match (screen.kind, screen.drag) {
@@ -626,10 +682,19 @@ impl Shell {
                             screen.selected = Some(index);
                         }
                     }
-                    (Kind::Area, Some(Drag::New(from, _))) => {
+                    (Kind::Text, Some(Drag::Select)) => {
+                        if let Reading::Ready(selection) = &mut screen.reading {
+                            selection.focus = text::word_at(&selection.page, point);
+                            selection.copied = false;
+                        }
+                    }
+                    (Kind::Area | Kind::Text, Some(Drag::New(from, _))) => {
                         screen.area = Some(Rect::spanning(clamp(from), clamp(point)));
                     }
-                    (Kind::Area, Some(Drag::Resize(from, Edges(left, right, top, bottom)))) => {
+                    (
+                        Kind::Area | Kind::Text,
+                        Some(Drag::Resize(from, Edges(left, right, top, bottom))),
+                    ) => {
                         let (x0, x1) = (
                             if left { point.x } else { from.x },
                             if right { point.x } else { from.x + from.width },
@@ -647,7 +712,7 @@ impl Shell {
                             clamp(Point::new(x1, y1)),
                         ));
                     }
-                    (Kind::Area, Some(Drag::Move(dx, dy))) => {
+                    (Kind::Area | Kind::Text, Some(Drag::Move(dx, dy))) => {
                         if let Some(area) = screen.area.as_mut() {
                             area.x = (point.x - dx).clamp(0.0, (size.0 - area.width).max(0.0));
                             area.y = (point.y - dy).clamp(0.0, (size.1 - area.height).max(0.0));
@@ -665,7 +730,22 @@ impl Shell {
                             screen.selected = Some(index);
                         }
                     }
-                    Kind::Area => {
+                    Kind::Text
+                        if matches!(screen.reading, Reading::Ready(_))
+                            && screen.area.is_some_and(|area| {
+                                area.contains((point.x, point.y)) && !edges(area, point).any()
+                            }) =>
+                    {
+                        if let Reading::Ready(selection) = &mut screen.reading {
+                            let word = text::word_at(&selection.page, point);
+                            selection.anchor = word;
+                            selection.focus = word;
+                            selection.copied = false;
+                        }
+                        screen.drag = Some(Drag::Select);
+                    }
+                    Kind::Area | Kind::Text => {
+                        screen.pressed_area = screen.area;
                         screen.drag = Some(match screen.area {
                             Some(area) => match edges(area, point) {
                                 held if held.any() => Drag::Resize(area, held),
@@ -682,14 +762,40 @@ impl Shell {
                 Task::none()
             }
             CaptureAction::Released => {
-                if let Some(Drag::New(from, before)) = screen.drag.take()
+                let drag = screen.drag.take();
+                if let Some(Drag::New(from, before)) = drag
                     && (from.x - screen.cursor.x).abs() < 4.0
                     && (from.y - screen.cursor.y).abs() < 4.0
                     && before.is_some()
                 {
                     screen.area = before;
                 }
+                // Text mode reads a new or changed area as soon as it is let go.
+                if screen.kind == Kind::Text
+                    && !matches!(drag, None | Some(Drag::Select))
+                    && (screen.area != screen.pressed_area
+                        || !matches!(screen.reading, Reading::Ready(_) | Reading::Working(_)))
+                {
+                    return self.start_reading(id);
+                }
                 Task::none()
+            }
+            CaptureAction::Recognized(serial, result) => {
+                if screen.reading == Reading::Working(serial) {
+                    screen.reading = match result {
+                        Ok(page) => Reading::Ready(Selection {
+                            page,
+                            ..Selection::default()
+                        }),
+                        Err(problem) => Reading::Problem(problem),
+                    };
+                }
+                Task::none()
+            }
+            CaptureAction::CopyText { all } => self.copy_text(id, all),
+            CaptureAction::GetTextModel => {
+                let close = self.close_capture();
+                close.chain(Task::done(Message::SettingsPage("section/ai/ocr")))
             }
             CaptureAction::Take => self.take_capture(id),
             CaptureAction::Close => self.close_capture(),
@@ -705,6 +811,13 @@ impl Shell {
         let Some(screen) = self.capture.screens.get(&id) else {
             return Task::none();
         };
+        if screen.kind == Kind::Text {
+            return match screen.reading {
+                Reading::Ready(_) => self.copy_text(id, false),
+                Reading::Working(_) => Task::none(),
+                _ => self.start_reading(id),
+            };
+        }
         let Some(selection) = screen.selection() else {
             self.notice = Some(tr("shell-choose-a-window-first").into());
             return Task::none();
@@ -778,6 +891,91 @@ impl Shell {
             |result| Message::Capture(CaptureMessage::Saved(result)),
         );
         close.chain(shot)
+    }
+}
+
+impl Shell {
+    /// Recognizes the text in the screen's area.
+    fn start_reading(&mut self, id: window::Id) -> Task<Message> {
+        let Some(screen) = self.capture.screens.get_mut(&id) else {
+            return Task::none();
+        };
+        let (width, height) = screen.frame.size;
+        let Some(area) = screen.area.map(|area| area.clamped(width, height)) else {
+            return Task::none();
+        };
+        screen.reads += 1;
+        let serial = screen.reads;
+        screen.reading = Reading::Working(serial);
+        let image = screen.frame.plain.clone();
+        Task::perform(
+            async move {
+                let crop = tokio::task::spawn_blocking(move || {
+                    pixels(&image).map(|picture| {
+                        enzui_shell::capture::crop(&picture, area, width).into_rgba8()
+                    })
+                })
+                .await
+                .ok()
+                .flatten()
+                .ok_or(Problem::Failed)?;
+                let (w, h) = crop.dimensions();
+                let result = text::recognize(w, h, crop.into_raw()).await?;
+                Ok(text::page(&result, area))
+            },
+            move |result| {
+                Message::Capture(CaptureMessage::On(
+                    id,
+                    CaptureAction::Recognized(serial, result),
+                ))
+            },
+        )
+    }
+
+    /// Copies the selected words, or all of them.
+    fn copy_text(&mut self, id: window::Id, all: bool) -> Task<Message> {
+        let Some(screen) = self.capture.screens.get_mut(&id) else {
+            return Task::none();
+        };
+        let Reading::Ready(selection) = &mut screen.reading else {
+            return Task::none();
+        };
+        let copied = if all {
+            text::joined(&selection.page.words)
+        } else {
+            selection.text()
+        };
+        if copied.is_empty() {
+            return Task::none();
+        }
+        selection.copied = true;
+        // Written while the overlay still has focus, so the compositor
+        // accepts it as this desktop's selection.
+        let write = iced::clipboard::write(copied)
+            .map(move |_| Message::Capture(CaptureMessage::On(id, CaptureAction::Ignore)));
+        if all {
+            return write.chain(self.close_capture());
+        }
+        write
+    }
+
+    /// Ctrl+A selects every recognized word; Ctrl+C copies the selection.
+    pub(crate) fn capture_shortcut(&mut self, id: window::Id, key: char) -> Task<Message> {
+        let Some(screen) = self.capture.screens.get_mut(&id) else {
+            return Task::none();
+        };
+        let Reading::Ready(selection) = &mut screen.reading else {
+            return Task::none();
+        };
+        match key {
+            'a' => {
+                selection.select_all();
+                selection.copied = false;
+                Task::none()
+            }
+            'c' => self.copy_text(id, false),
+            _ => Task::none(),
+        }
     }
 }
 

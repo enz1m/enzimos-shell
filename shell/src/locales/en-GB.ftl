@@ -244,3 +244,19 @@ shell-update-package-remaining = { $arg0 ->
     [one] One additional package change
    *[other] { $arg0 } additional package changes
     }
+shell-capture-text = Text
+shell-capture-recognize-text = Recognise text
+shell-capture-copy-all = Copy all
+shell-capture-text-choose = Drag over the text you want to copy · Esc closes
+shell-capture-text-reading = Recognising text…
+shell-capture-text-none = No text found here. Drag to choose another area.
+shell-capture-text-copied = Copied to the clipboard · Esc closes
+shell-capture-text-select = Drag across words to select them · Ctrl+C copies · Esc closes
+shell-capture-text-busy = The AI service is busy. Press Enter to try again.
+shell-capture-text-failed = The text could not be recognised. Press Enter to try again.
+shell-capture-text-missing-title = Text recognition isn't installed yet
+shell-capture-text-missing-size = Download the English text recognition model ({ $arg0 } MB) in Settings. It runs on this device.
+shell-capture-text-missing = Download the English text recognition model in Settings. It runs on this device.
+shell-capture-text-off-title = On-device AI is off
+shell-capture-text-off = Turn on on-device AI in Settings to copy text from the screen.
+shell-capture-text-open-settings = Open Settings

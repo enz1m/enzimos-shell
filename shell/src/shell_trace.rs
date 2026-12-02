@@ -29,6 +29,7 @@ impl Message {
             Self::Clock(..) => "Clock",
             Self::ToggleOsk => "ToggleOsk",
             Self::EmojiKey(..) => "EmojiKey",
+            Self::CaptureShortcut(..) => "CaptureShortcut",
             Self::BatteryWarned(..) => "BatteryWarned",
             Self::ThermalWarningFailed(..) => "ThermalWarningFailed",
             Self::BackupCheck => "BackupCheck",

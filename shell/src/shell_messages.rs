@@ -47,6 +47,8 @@ pub(super) enum Message {
     Clock(shell_clock::ClockMessage),
     ToggleOsk,
     EmojiKey(window::Id, iced::keyboard::Key),
+    /// Ctrl plus a letter in a capture overlay.
+    CaptureShortcut(window::Id, char),
     BatteryWarned(Result<(), String>),
     ThermalWarningFailed(String),
     BackupCheck,

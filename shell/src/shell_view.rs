@@ -84,6 +84,21 @@ impl Shell {
                         }),
                         iced::event::Status::Ignored,
                     ) => Some(Message::EmojiKey(id, key)),
+                    (
+                        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                            key: iced::keyboard::Key::Character(c),
+                            modifiers,
+                            ..
+                        }),
+                        iced::event::Status::Ignored,
+                    ) if modifiers.control()
+                        && !modifiers.alt()
+                        && matches!(c.as_str(), "a" | "c" | "A" | "C") =>
+                    {
+                        c.chars()
+                            .next()
+                            .map(|c| Message::CaptureShortcut(id, c.to_ascii_lowercase()))
+                    }
                     _ => None,
                 },
             ),

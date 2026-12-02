@@ -166,14 +166,29 @@ impl Shell {
                 let mut layer = iced::widget::Stack::new()
                     .width(Length::Fill)
                     .height(Length::Fill);
+                let area = screen
+                    .selection()
+                    .map(|area| area.clamped(frame.size.0, frame.size.1));
                 for (index, word) in selection.page.words.iter().enumerate() {
                     let selected = selection.selected(index);
                     let pad = 2.0;
+                    let padded = enzui_shell::capture::Rect {
+                        x: word.rect.x - pad,
+                        y: word.rect.y - pad,
+                        width: word.rect.width + pad * 2.0,
+                        height: word.rect.height + pad * 2.0,
+                    };
+                    // A word the selection edge cuts is highlighted up to the edge.
+                    let Some(rect) =
+                        area.map_or(Some(padded), |area| super::text::overlap(padded, area))
+                    else {
+                        continue;
+                    };
                     layer = layer.push(
                         iced::widget::pin(
                             container(Space::new())
-                                .width(Length::Fixed(word.rect.width + pad * 2.0))
-                                .height(Length::Fixed(word.rect.height + pad * 2.0))
+                                .width(Length::Fixed(rect.width))
+                                .height(Length::Fixed(rect.height))
                                 .style(move |_| container::Style {
                                     background: Some(
                                         Color {
@@ -190,8 +205,8 @@ impl Shell {
                                     ..Default::default()
                                 }),
                         )
-                        .x(word.rect.x - pad)
-                        .y(word.rect.y - pad),
+                        .x(rect.x)
+                        .y(rect.y),
                     );
                 }
                 layer.into()
@@ -248,39 +263,51 @@ impl Shell {
                     .with_icon("camera"),
                 SwitcherPage::new("record", enzui_shell::i18n::tr("shell-record"))
                     .with_icon("video"),
-            ],
-            usize::from(screen.record),
-            move |index| action(CaptureAction::Record(index == 1)),
-        )
-        .aria_label(tr("shell-screenshot-or-recording"))
-        .selection_indicator(enzui_widgets::view_switcher::TabSelectionStyle::TranslucentAccent)
-        .into_element();
-        let kinds = enz_view_switcher(
-            vec![
-                SwitcherPage::new("area", enzui_shell::i18n::tr("shell-area"))
-                    .with_icon("square-dashed"),
-                SwitcherPage::new("screen", enzui_shell::i18n::tr("shell-screen"))
-                    .with_icon("monitor"),
-                SwitcherPage::new("window", enzui_shell::i18n::tr("shell-window"))
-                    .with_icon("app-window"),
                 SwitcherPage::new("text", enzui_shell::i18n::tr("shell-capture-text"))
                     .with_icon("scan-text"),
             ],
-            match screen.kind {
-                Kind::Area => 0,
-                Kind::Screen => 1,
-                Kind::Window => 2,
-                Kind::Text => 3,
+            if screen.kind == Kind::Text {
+                2
+            } else {
+                usize::from(screen.record)
             },
-            move |index| {
-                action(CaptureAction::Kind(
-                    [Kind::Area, Kind::Screen, Kind::Window, Kind::Text][index.min(3)],
-                ))
+            move |index| match index {
+                0 => action(CaptureAction::Record(false)),
+                1 => action(CaptureAction::Record(true)),
+                _ => action(CaptureAction::Kind(Kind::Text)),
             },
         )
-        .aria_label(tr("shell-what-to-capture"))
+        .aria_label(tr("shell-screenshot-recording-or-text"))
         .selection_indicator(enzui_widgets::view_switcher::TabSelectionStyle::TranslucentAccent)
         .into_element();
+        // Text always reads a dragged area, so it has no area, screen or window choice.
+        let kinds: Element<'_, Message> = if screen.kind == Kind::Text {
+            Space::new().into()
+        } else {
+            enz_view_switcher(
+                vec![
+                    SwitcherPage::new("area", enzui_shell::i18n::tr("shell-area"))
+                        .with_icon("square-dashed"),
+                    SwitcherPage::new("screen", enzui_shell::i18n::tr("shell-screen"))
+                        .with_icon("monitor"),
+                    SwitcherPage::new("window", enzui_shell::i18n::tr("shell-window"))
+                        .with_icon("app-window"),
+                ],
+                match screen.kind {
+                    Kind::Area | Kind::Text => 0,
+                    Kind::Screen => 1,
+                    Kind::Window => 2,
+                },
+                move |index| {
+                    action(CaptureAction::Kind(
+                        [Kind::Area, Kind::Screen, Kind::Window][index.min(2)],
+                    ))
+                },
+            )
+            .aria_label(tr("shell-what-to-capture"))
+            .selection_indicator(enzui_widgets::view_switcher::TabSelectionStyle::TranslucentAccent)
+            .into_element()
+        };
         // wf-recorder always records the pointer, so there is no choice to offer.
         let pointer: Element<'_, Message> = if screen.record || screen.kind == Kind::Text {
             Space::new().into()
@@ -349,28 +376,31 @@ impl Shell {
         .radius(28.0)
         .aria_label(if record {
             tr("shell-start-recording")
-        } else if screen.kind == Kind::Text {
-            tr("shell-capture-recognize-text")
         } else {
             tr("shell-take-screenshot")
         })
         .id("capture-take".into())
         .into_element();
-        let shutter = match &screen.reading {
-            Reading::Ready(selection)
-                if screen.kind == Kind::Text && !selection.page.words.is_empty() =>
-            {
-                let copy = enz_button(
-                    tr("shell-capture-copy-all"),
-                    action(CaptureAction::CopyText { all: true }),
-                )
-                .kind(ButtonKind::Accent)
-                .icon("copy")
-                .into_element();
-                // Keep the shutter's height so the toolbar does not move.
-                container(copy).center_y(Length::Fixed(56.0)).into()
-            }
-            _ => shutter,
+        // Text mode reads an area as soon as it is let go, so its action is
+        // Copy all, shown from the start and enabled once there are words;
+        // the toolbar keeps its width when recognition finishes.
+        let shutter = if screen.kind == Kind::Text {
+            let ready = matches!(
+                &screen.reading,
+                Reading::Ready(selection) if !selection.page.words.is_empty()
+            );
+            let copy = enz_button(
+                tr("shell-capture-copy-all"),
+                action(CaptureAction::CopyText { all: true }),
+            )
+            .kind(ButtonKind::Accent)
+            .icon("copy")
+            .enabled(ready)
+            .into_element();
+            // Keep the shutter's height so the toolbar does not move.
+            container(copy).center_y(Length::Fixed(56.0)).into()
+        } else {
+            shutter
         };
         let settings = enz_toolbar_icon("settings", action(CaptureAction::Settings))
             .aria_label(tr("shell-screenshot-and-recording-settings"))

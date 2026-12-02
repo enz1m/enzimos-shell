@@ -245,7 +245,6 @@ shell-update-package-remaining = { $arg0 ->
    *[other] { $arg0 } additional package changes
     }
 shell-capture-text = Text
-shell-capture-recognize-text = Recognise text
 shell-capture-copy-all = Copy all
 shell-capture-text-choose = Drag over the text you want to copy · Esc closes
 shell-capture-text-reading = Recognising text…

@@ -654,7 +654,8 @@ impl Shell {
         match action {
             CaptureAction::Record(record) => {
                 screen.record = record;
-                if record && screen.kind == Kind::Text {
+                // Text is a mode of its own; Screenshot and Record leave it.
+                if screen.kind == Kind::Text {
                     screen.set_kind(Kind::Area);
                 }
                 Task::none()
@@ -914,12 +915,13 @@ impl Shell {
         screen.reads += 1;
         let serial = screen.reads;
         screen.reading = Reading::Working(serial);
+        let read = text::reading_area(area, width, height);
         let image = screen.frame.plain.clone();
         Task::perform(
             async move {
                 let crop = tokio::task::spawn_blocking(move || {
                     pixels(&image).map(|picture| {
-                        enzui_shell::capture::crop(&picture, area, width).into_rgba8()
+                        enzui_shell::capture::crop(&picture, read, width).into_rgba8()
                     })
                 })
                 .await
@@ -928,7 +930,7 @@ impl Shell {
                 .ok_or(Problem::Failed)?;
                 let (w, h) = crop.dimensions();
                 let result = text::recognize(w, h, crop.into_raw()).await?;
-                Ok(text::page(&result, area))
+                Ok(text::page(&result, read, area))
             },
             move |result| {
                 Message::Capture(CaptureMessage::On(
@@ -1106,12 +1108,17 @@ mod tests {
 
     #[test]
     fn capture_ocr_discards_results_when_switching_to_screenshot_or_recording() {
-        for action in [CaptureAction::Kind(Kind::Screen), CaptureAction::Record(true)] {
+        for action in [
+            CaptureAction::Kind(Kind::Screen),
+            CaptureAction::Record(true),
+            CaptureAction::Record(false),
+        ] {
             let (mut shell, id) = text_capture();
             let _ = shell.capture_action(id, CaptureAction::Recognized(1, Ok(page())));
             let _ = shell.capture_action(id, action);
             let _ = shell.capture_shortcut(id, 'c');
             assert_eq!(shell.capture.screens[&id].reading, Reading::Idle);
+            assert_ne!(shell.capture.screens[&id].kind, Kind::Text);
         }
     }
 }

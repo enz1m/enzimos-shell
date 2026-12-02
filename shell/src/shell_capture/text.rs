@@ -119,34 +119,117 @@ pub(crate) fn word_at(page: &Page, point: Point) -> Option<usize> {
         .map(|(index, _)| index)
 }
 
-/// Converts the service's result, whose boxes are in pixels of the
-/// `area` crop, to overlay coordinates.
-pub(crate) fn page(result: &enzui_ai::OcrPage, area: Rect) -> Page {
-    let scale_x = area.width / result.width.max(1) as f32;
-    let scale_y = area.height / result.height.max(1) as f32;
+/// How far past the selection recognition looks, so a word cut by its edge
+/// is read whole and kept or dropped by how much of it the selection holds.
+const READING_MARGIN: f32 = 32.0;
+
+/// The area recognition reads for `area`: the selection with a margin, kept
+/// inside the `width`×`height` screen.
+pub(crate) fn reading_area(area: Rect, width: f32, height: f32) -> Rect {
+    let x = (area.x - READING_MARGIN).max(0.0);
+    let y = (area.y - READING_MARGIN).max(0.0);
+    let right = (area.x + area.width + READING_MARGIN).min(width);
+    let bottom = (area.y + area.height + READING_MARGIN).min(height);
+    Rect {
+        x,
+        y,
+        width: (right - x).max(1.0),
+        height: (bottom - y).max(1.0),
+    }
+}
+
+/// The part of `a` inside `b`.
+pub(crate) fn overlap(a: Rect, b: Rect) -> Option<Rect> {
+    let x = a.x.max(b.x);
+    let y = a.y.max(b.y);
+    let right = (a.x + a.width).min(b.x + b.width);
+    let bottom = (a.y + a.height).min(b.y + b.height);
+    (right > x && bottom > y).then_some(Rect {
+        x,
+        y,
+        width: right - x,
+        height: bottom - y,
+    })
+}
+
+/// Whether more than half of `rect` lies inside `area`.
+fn mostly_inside(rect: Rect, area: Rect) -> bool {
+    let size = rect.width * rect.height;
+    overlap(rect, area).is_some_and(|inside| inside.width * inside.height * 2.0 > size)
+}
+
+/// Whether a lone glyph on a line of its own is more likely an icon (a
+/// chevron, arrow, check mark or close cross) than a word: a symbol, a
+/// lowercase letter other than "a" or "i", a letter read with little
+/// confidence, or one much shorter than the page's text lines. Digits are
+/// always kept.
+fn icon_like(text: &str, confidence: f64, height: i32, typical: i32) -> bool {
+    let mut chars = text.trim().chars();
+    let (Some(glyph), None) = (chars.next(), chars.next()) else {
+        return false;
+    };
+    if glyph.is_numeric() {
+        return false;
+    }
+    if !glyph.is_alphabetic() {
+        return true;
+    }
+    let word = matches!(glyph, 'a' | 'i') || glyph.is_uppercase();
+    !word || confidence < 0.8 || height * 10 < typical * 7
+}
+
+/// The median height of the lines with more than one character.
+fn typical_height(result: &enzui_ai::OcrPage) -> i32 {
+    let mut heights: Vec<i32> = result
+        .lines
+        .iter()
+        .filter(|line| line.text.trim().chars().nth(1).is_some())
+        .map(|line| line.rect.height)
+        .collect();
+    heights.sort_unstable();
+    heights.get(heights.len() / 2).copied().unwrap_or(0)
+}
+
+/// Converts the service's result, whose boxes are in pixels of the `read`
+/// crop, to overlay coordinates, keeping the words mostly inside `area`.
+pub(crate) fn page(result: &enzui_ai::OcrPage, read: Rect, area: Rect) -> Page {
+    let scale_x = read.width / result.width.max(1) as f32;
+    let scale_y = read.height / result.height.max(1) as f32;
     let rect = |r: &enzui_ai::Rect| Rect {
-        x: area.x + r.x as f32 * scale_x,
-        y: area.y + r.y as f32 * scale_y,
+        x: read.x + r.x as f32 * scale_x,
+        y: read.y + r.y as f32 * scale_y,
         width: r.width as f32 * scale_x,
         height: r.height as f32 * scale_y,
     };
+    let typical = typical_height(result);
     let mut words = Vec::new();
     for (index, line) in result.lines.iter().enumerate() {
+        let lone = match line.words.as_slice() {
+            [] => Some((&line.text, line.confidence, line.rect.height)),
+            [word] => Some((&word.text, word.confidence, word.rect.height)),
+            _ => None,
+        };
+        if lone
+            .is_some_and(|(text, confidence, height)| icon_like(text, confidence, height, typical))
+        {
+            continue;
+        }
+        let mut push = |text: &str, r: &enzui_ai::Rect| {
+            let rect = rect(r);
+            if mostly_inside(rect, area) {
+                words.push(Word {
+                    text: text.to_owned(),
+                    rect,
+                    line: index,
+                    block: line.block,
+                });
+            }
+        };
         if line.words.is_empty() {
-            words.push(Word {
-                text: line.text.clone(),
-                rect: rect(&line.rect),
-                line: index,
-                block: line.block,
-            });
+            push(&line.text, &line.rect);
         }
         for word in &line.words {
-            words.push(Word {
-                text: word.text.clone(),
-                rect: rect(&word.rect),
-                line: index,
-                block: line.block,
-            });
+            push(&word.text, &word.rect);
         }
     }
     Page { words }
@@ -281,7 +364,7 @@ mod tests {
             width: 100.0,
             height: 50.0,
         };
-        let page = page(&result, area);
+        let page = page(&result, area, area);
         assert_eq!(
             page.words[0].rect,
             Rect {
@@ -289,6 +372,136 @@ mod tests {
                 y: 55.0,
                 width: 20.0,
                 height: 10.0
+            }
+        );
+    }
+
+    fn ocr_line(words: &[(&str, i32, f64)], y: i32) -> enzui_ai::OcrLine {
+        sized_line(words, y, 16)
+    }
+
+    fn sized_line(words: &[(&str, i32, f64)], y: i32, height: i32) -> enzui_ai::OcrLine {
+        enzui_ai::OcrLine {
+            text: words.iter().map(|w| w.0).collect::<Vec<_>>().join(" "),
+            rect: enzui_ai::Rect {
+                x: 0,
+                y,
+                width: 400,
+                height,
+            },
+            confidence: 0.95,
+            block: 0,
+            words: words
+                .iter()
+                .map(|&(text, x, confidence)| enzui_ai::OcrWord {
+                    text: text.into(),
+                    rect: enzui_ai::Rect {
+                        x,
+                        y,
+                        width: 40,
+                        height,
+                    },
+                    confidence,
+                })
+                .collect(),
+        }
+    }
+
+    fn result(lines: Vec<enzui_ai::OcrLine>) -> enzui_ai::OcrPage {
+        enzui_ai::OcrPage {
+            text: String::new(),
+            width: 400,
+            height: 200,
+            lines,
+            language: "en".into(),
+            model: "m".into(),
+        }
+    }
+
+    fn texts(page: &Page) -> Vec<&str> {
+        page.words.iter().map(|word| word.text.as_str()).collect()
+    }
+
+    #[test]
+    fn words_cut_by_the_selection_edge_follow_their_larger_part() {
+        let read = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 400.0,
+            height: 200.0,
+        };
+        // The selection ends 30 px into "Speech" and 10 px into "edge".
+        let area = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 110.0,
+            height: 200.0,
+        };
+        let page = page(
+            &result(vec![
+                ocr_line(&[("Voice", 0, 0.9), ("Speech", 80, 0.9)], 0),
+                ocr_line(&[("cut", 40, 0.9), ("edge", 100, 0.9)], 40),
+            ]),
+            read,
+            area,
+        );
+        assert_eq!(texts(&page), ["Voice", "Speech", "cut"]);
+        assert_eq!(
+            Selection {
+                page,
+                ..Default::default()
+            }
+            .text(),
+            "Voice Speech\ncut"
+        );
+    }
+
+    #[test]
+    fn lone_icon_glyphs_are_not_words() {
+        let area = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 400.0,
+            height: 200.0,
+        };
+        let page = page(
+            &result(vec![
+                ocr_line(&[(">", 300, 0.97)], 0),
+                ocr_line(&[("v", 300, 0.9)], 20),
+                ocr_line(&[("x", 300, 0.6)], 40),
+                // A down chevron read as a capital, shorter than the text.
+                sized_line(&[("V", 300, 0.92)], 50, 9),
+                ocr_line(&[("C", 300, 0.62)], 60),
+                ocr_line(&[("7", 300, 0.6)], 70),
+                ocr_line(&[("a", 300, 0.9)], 80),
+                ocr_line(&[("B", 300, 0.9)], 100),
+                ocr_line(&[("13.7", 0, 0.9), ("×", 50, 0.54), ("s", 100, 0.6)], 120),
+                ocr_line(&[("Text", 0, 0.9), ("recognition", 50, 0.9)], 140),
+            ]),
+            area,
+            area,
+        );
+        assert_eq!(
+            texts(&page),
+            ["7", "a", "B", "13.7", "×", "s", "Text", "recognition"]
+        );
+    }
+
+    #[test]
+    fn the_reading_area_reaches_past_the_selection_within_the_screen() {
+        let area = Rect {
+            x: 10.0,
+            y: 100.0,
+            width: 200.0,
+            height: 50.0,
+        };
+        assert_eq!(
+            reading_area(area, 220.0, 400.0),
+            Rect {
+                x: 0.0,
+                y: 68.0,
+                width: 220.0,
+                height: 114.0
             }
         );
     }

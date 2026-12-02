@@ -59,7 +59,7 @@ identity belongs to the descriptor and the host's validated Flatpak origin.
 
 Plugin IDs are lowercase ASCII letters/digits with `.`, `_`, or `-`, start with a
 letter/digit, and have at most 64 bytes. Element/setting IDs have the same syntax
-and a 32-byte limit. There are at most eight elements and sixteen settings.
+and a 32-byte limit. There are at most eight elements and twenty-four settings.
 Elements declare `id`, `section` (`start`, `middle`, `end`), and nullable `before`.
 Settings are typed `toggle`, bounded `integer`, finite `choice` values (with an
 optional `labels` object naming every choice), or `applications` favourites (at

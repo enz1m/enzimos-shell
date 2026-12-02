@@ -2112,6 +2112,7 @@ impl Shell {
                 iced::Size::new(width, cross)
             };
             let active = group.windows.iter().any(|w| w.active);
+            let active_background = p.active_background;
             let running = !group.windows.is_empty();
             let desktop_id = enzui_shell::launcher_badges::group_id(group);
             let badge = desktop_id
@@ -2324,8 +2325,8 @@ impl Shell {
             .radius(radius)
             .surface_colors_resolved({
                 move |_| SurfaceColors {
-                    background: active.then_some(selected),
-                    hover_background: Some(if active {
+                    background: (active && active_background).then_some(selected),
+                    hover_background: Some(if active && active_background {
                         selected
                     } else {
                         iced::Color::TRANSPARENT

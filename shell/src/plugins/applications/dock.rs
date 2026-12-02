@@ -42,6 +42,9 @@ pub struct Preferences {
     pub visibility: Visibility,
     pub material: Material,
     pub indicator: Indicator,
+    /// Fills the active application's icon slot; off leaves only the
+    /// accent-coloured window indicator.
+    pub active_background: bool,
     pub icon_size: u16,
     pub follow_desktop_icon_size: bool,
     pub spacing: u16,
@@ -66,6 +69,7 @@ impl Default for Preferences {
             visibility: Visibility::Never,
             material: Material::default(),
             indicator: Indicator::default(),
+            active_background: false,
             icon_size: 24,
             follow_desktop_icon_size: false,
             spacing: 4,

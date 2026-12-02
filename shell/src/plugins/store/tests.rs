@@ -302,6 +302,40 @@ fn dock_upgrade_keeps_an_enabled_installation_and_its_previous_preferences() {
 }
 
 #[test]
+fn dock_upgrade_from_1_4_keeps_follow_settings_and_hides_the_active_background() {
+    let temp = tempfile::tempdir().unwrap();
+    let (store, _) = attached(temp.path());
+    let previous = Package::parse(include_bytes!(
+        "../../../../tests/fixtures/app-dock-1.4.0.json"
+    ))
+    .unwrap();
+    let mut installed = store
+        .install(
+            &previous,
+            None,
+            previous.manifest().permissions.clone(),
+            true,
+        )
+        .unwrap();
+    for (key, value) in [
+        ("follow_desktop_icon_size", json!(true)),
+        ("follow_dock_highlight", json!(false)),
+        ("highlight_radius", json!(6)),
+    ] {
+        installed = store
+            .configure(installed.id(), installed.digest(), key, value)
+            .unwrap();
+    }
+    store.initialize_defaults().unwrap();
+    let upgraded = store.bundled_dock().unwrap().unwrap();
+    assert_ne!(upgraded.digest(), installed.digest());
+    assert_eq!(upgraded.config()["active_background"], false);
+    assert_eq!(upgraded.config()["follow_desktop_icon_size"], true);
+    assert_eq!(upgraded.config()["follow_dock_highlight"], false);
+    assert_eq!(upgraded.config()["highlight_radius"], 6);
+}
+
+#[test]
 fn dock_seed_imports_an_explicit_legacy_selection() {
     let temp = tempfile::tempdir().unwrap();
     let (store, settings) = attached(temp.path());

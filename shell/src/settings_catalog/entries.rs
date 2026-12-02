@@ -1040,6 +1040,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Shell,
+        "dock/active_background",
+        "shell-dock-active-background",
+        "shell-dock",
+        "shell-dock-search-active-background"
+    ),
+    entry!(
+        Shell,
         "dock/show_running",
         "shell-dock-show-running",
         "shell-dock",

@@ -160,13 +160,15 @@ impl Store {
             "8175fc78dea540023ed37f4551f71833e4f772fdd0c6da15b969d767e0613b8e";
         const BUNDLED_V1_3: &str =
             "b4c04699d769a00df69301f6bb3d682e03dabdcb65f73c9df5746b9fb99e0f4f";
+        const BUNDLED_V1_4: &str =
+            "4a8943ee94b01a8f55e8d264f4cf900e756c860ba24d4ee26da777b55456d359";
 
         let mut registry = self.registry()?;
         let Some(record) = registry.entries.iter_mut().find(|record| {
             record.id == applications::DOCK_PLUGIN
                 && matches!(
                     fingerprint(record.digest).as_str(),
-                    BUNDLED_V1 | BUNDLED_V1_1 | BUNDLED_V1_2 | BUNDLED_V1_3
+                    BUNDLED_V1 | BUNDLED_V1_1 | BUNDLED_V1_2 | BUNDLED_V1_3 | BUNDLED_V1_4
                 )
         }) else {
             return Ok(false);
@@ -186,7 +188,9 @@ impl Store {
             }
         }
         let previous = fingerprint(record.digest);
-        if previous != BUNDLED_V1_3 {
+        // Version 1.4 already stores both follow settings as the person left them.
+        let current = previous == BUNDLED_V1_4;
+        if !current && previous != BUNDLED_V1_3 {
             config[crate::dock::FOLLOW_DESKTOP_ICON_SIZE] = false.into();
         }
         let legacy = previous == BUNDLED_V1;
@@ -204,9 +208,11 @@ impl Store {
         if config["style"] == "desktop" && config["radius"] == 12 {
             config["radius"] = crate::dock::Preferences::default().radius.into();
         }
-        config[crate::dock::FOLLOW_DOCK_HIGHLIGHT] = (config["highlight_radius"]
-            == crate::dock::Preferences::default().highlight_radius)
-            .into();
+        if !current {
+            config[crate::dock::FOLLOW_DOCK_HIGHLIGHT] = (config["highlight_radius"]
+                == crate::dock::Preferences::default().highlight_radius)
+                .into();
+        }
         package.manifest().validate_config(&config)?;
         registry.serial = registry
             .serial

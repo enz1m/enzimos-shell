@@ -100,3 +100,19 @@ pub fn edit(manifest: &Manifest, config: &Value, change: &Change) -> Result<Valu
     manifest.validate_config(&result)?;
     Ok(result)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_active_application_has_no_background_unless_asked() {
+        let package = super::package().unwrap();
+        let manifest = package.manifest();
+        let defaults = manifest.defaults();
+        assert_eq!(defaults["active_background"], false);
+        let preferences = super::preferences(manifest, &defaults).unwrap();
+        assert!(!preferences.active_background);
+        let mut config = defaults.clone();
+        config["active_background"] = true.into();
+        assert!(super::preferences(manifest, &config).unwrap().active_background);
+    }
+}

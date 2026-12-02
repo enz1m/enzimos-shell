@@ -463,6 +463,14 @@ mod tests {
                 opened(&uris[0]),
                 Some((Target::Section("dock/enabled"), None))
             );
+            let ocr = enzui_shell::ai_services::ServiceId::Ocr.row_route();
+            let ApplicationIntent::Open(uris) = launch_intent(Some(ocr), None) else {
+                panic!("the text recognition setting opens")
+            };
+            assert_eq!(
+                opened(&uris[0]),
+                Some((Target::Entry("ai/service-ocr"), None))
+            );
             assert_eq!(opened("enzui-settings:section/dock/style"), None);
             let ApplicationIntent::Open(uris) =
                 launch_intent(Some("plugins/installed"), Some("clipboard"))

@@ -800,7 +800,9 @@ impl Shell {
             CaptureAction::CopyText { all } => self.copy_text(id, all),
             CaptureAction::GetTextModel => {
                 let close = self.close_capture();
-                close.chain(Task::done(Message::SettingsPage("section/ai/ocr")))
+                close.chain(Task::done(Message::SettingsPage(
+                    enzui_shell::ai_services::ServiceId::Ocr.row_route(),
+                )))
             }
             CaptureAction::Take => self.take_capture(id),
             CaptureAction::Close => self.close_capture(),

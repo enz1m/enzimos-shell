@@ -9,13 +9,16 @@ use enzui_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::widget::{Space, column};
 
-/// "Version 2" for the second installed version; its raw name otherwise.
 fn generation_title(generation: &enzui_shell::system_settings::enzimos::Generation) -> String {
-    if generation.ordinal > 0 {
-        tr!("shell-version-number", "arg0" => generation.ordinal.to_string())
-    } else {
-        generation.name.clone()
+    if generation.kernels.is_empty() {
+        return generation.name.clone();
     }
+    let kernel = generation
+        .kernels
+        .iter()
+        .find(|kernel| *kernel == "linux")
+        .unwrap_or(&generation.kernels[0]);
+    format!("enzimOS {} {kernel}", generation.name)
 }
 
 /// What a version's boot state means to the person choosing between them.
@@ -267,9 +270,16 @@ impl SettingsApp {
                 badges = badges
                     .push(self.status_badge(tr("shell-not-confirmed-yet"), BadgeTone::Warning));
             }
+            let detail = generation_detail(&generation.state, current);
+            let detail = if generation.ordinal > 0 {
+                let version = tr!("shell-version-number", "arg0" => generation.ordinal.to_string());
+                format!("{version} · {detail}")
+            } else {
+                detail
+            };
             rows = rows.push(
                 crate::settings_app::settings_row(generation_title(&generation))
-                    .subtitle(generation_detail(&generation.state, current))
+                    .subtitle(detail)
                     .icon("package")
                     .control(badges)
                     .into_element(),
@@ -503,4 +513,24 @@ fn marked_row<'a>(row: Element<'a, Parent>) -> Element<'a, Parent> {
     ]
     .align_y(iced::Alignment::Center)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use enzui_shell::system_settings::enzimos::Generation;
+
+    #[test]
+    fn restore_point_uses_the_retained_boot_menu_title() {
+        let generation = Generation {
+            name: "old-api-0123456789abcdef0123456789abcdef".into(),
+            ordinal: 1,
+            kernels: vec!["linux-lts".into(), "linux".into()],
+            ..Generation::default()
+        };
+        assert_eq!(
+            generation_title(&generation),
+            "enzimOS old-api-0123456789abcdef0123456789abcdef linux"
+        );
+    }
 }

@@ -3298,6 +3298,7 @@ shell-another-account-set-up-remote-sign-in = Another account set up remote sign
 shell-only-that-account-can-change-it-while-it-is-set-up = Only that account can change it while it is set up.
 shell-turned-on-but-not-listening-now-change-reviews-it-again = Turned on, but not listening now. Change… reviews it again.
 shell-off-nothing-on-this-computer-accepts-ssh-connections = Off. Nothing on this computer accepts SSH connections.
+shell-ssh-system-server-runs-outside-settings = On outside Settings. The system SSH server is running and accepts connections; Settings does not manage it.
 shell-turn-off-2 = Turn off…
 shell-ssh-and-sftp = SSH and SFTP
 shell-this-computer-s-key = This computer's key

@@ -62,6 +62,9 @@ pub struct Ssh {
     pub other_account: bool,
     /// Why an approved setup is not running (the OS's failure detail).
     pub failure: Option<String>,
+    /// An SSH server this page does not manage, such as the system's own
+    /// sshd, is running or accepting connections.
+    pub system_server: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -416,7 +419,51 @@ pub fn parse_ssh(value: &Value) -> Ssh {
             .collect(),
         host_key: value["host_public_key"].as_str().and_then(key_fingerprint),
         other_account: value["owned_by_another_account"].as_bool().unwrap_or(false),
+        system_server: false,
     }
+}
+
+/// The system's own SSH units, which run outside Remote access.
+const SYSTEM_SSH_UNITS: [&str; 4] = ["sshd.service", "sshd.socket", "ssh.service", "ssh.socket"];
+
+/// Whether a `/proc/net/tcp` or `tcp6` table has a listening socket on `port`.
+fn tcp_listens_on(table: &str, port: u16) -> bool {
+    table.lines().skip(1).any(|line| {
+        let mut fields = line.split_whitespace();
+        let local = fields.nth(1);
+        let state = fields.nth(1);
+        state == Some("0A")
+            && local
+                .and_then(|local| local.rsplit_once(':'))
+                .and_then(|(_, hex)| u16::from_str_radix(hex, 16).ok())
+                == Some(port)
+    })
+}
+
+/// Whether an SSH server other than the managed one runs: a system SSH unit is
+/// active, or something accepts connections on the standard SSH port.
+async fn system_ssh_server(managed_listening: bool) -> bool {
+    tokio::task::spawn_blocking(move || {
+        let units = std::process::Command::new("systemctl")
+            .args(["show", "--property=ActiveState"])
+            .args(SYSTEM_SSH_UNITS)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .is_ok_and(|output| {
+                String::from_utf8_lossy(&output.stdout)
+                    .lines()
+                    .any(|line| line == "ActiveState=active")
+            });
+        // The managed server may use the standard port itself.
+        units
+            || (!managed_listening
+                && ["/proc/net/tcp", "/proc/net/tcp6"].iter().any(|path| {
+                    std::fs::read_to_string(path).is_ok_and(|table| tcp_listens_on(&table, 22))
+                }))
+    })
+    .await
+    .unwrap_or(false)
 }
 
 pub fn parse_sharing(value: &Value) -> Sharing {
@@ -617,10 +664,13 @@ pub async fn read() -> Option<Overview> {
             });
         }
     };
-    let ssh = call("Query", None, quick)
+    let mut ssh = call("Query", None, quick)
         .await
         .and_then(listener_reply)
         .map(|value| parse_ssh(&value));
+    if let Ok(ssh) = &mut ssh {
+        ssh.system_server = system_ssh_server(ssh.listening).await;
+    }
     let sharing = if capabilities.desktop_sharing {
         call("QueryDesktop", None, quick)
             .await
@@ -938,6 +988,31 @@ fn parse_sharing_grant(body: &str, uid: u32) -> Option<SharingGrant> {
 #[cfg(test)]
 mod sharing_grant_tests {
     use super::*;
+
+    #[test]
+    fn a_listener_on_the_ssh_port_is_found_in_either_table() {
+        let header = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n";
+        let listening = format!(
+            "{header}   0: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1234 1\n"
+        );
+        assert!(tcp_listens_on(&listening, 22));
+        let connected = format!(
+            "{header}   0: 0100007F:0016 0100007F:9C40 01 00000000:00000000 00:00000000 00000000     0        0 1235 1\n"
+        );
+        assert!(
+            !tcp_listens_on(&connected, 22),
+            "an established connection is not a listener"
+        );
+        let other = format!(
+            "{header}   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1236 1\n"
+        );
+        assert!(!tcp_listens_on(&other, 22));
+        let six = format!(
+            "{header}   0: 00000000000000000000000000000000:0016 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1237 1\n"
+        );
+        assert!(tcp_listens_on(&six, 22));
+    }
+
     #[test]
     fn remote_access_behaviour() {
         {

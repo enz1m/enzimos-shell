@@ -449,6 +449,9 @@ impl SettingsApp {
                         None => tr("shell-turned-on-but-not-listening-now-change-reviews-it-again")
                             .into(),
                     },
+                    _ if ssh.system_server => {
+                        tr("shell-ssh-system-server-runs-outside-settings").into()
+                    }
                     _ => tr("shell-off-nothing-on-this-computer-accepts-ssh-connections").into(),
                 };
                 let mut controls = row![].spacing(8);

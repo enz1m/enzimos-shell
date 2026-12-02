@@ -3285,6 +3285,7 @@ shell-another-account-set-up-remote-sign-in = Otra cuenta configuró el inicio d
 shell-only-that-account-can-change-it-while-it-is-set-up = Solo esa cuenta puede cambiarlo mientras esté configurado.
 shell-turned-on-but-not-listening-now-change-reviews-it-again = Activado, pero ahora no está escuchando. Cambiar… vuelve a revisarlo.
 shell-off-nothing-on-this-computer-accepts-ssh-connections = Desactivado. Nada en este equipo acepta conexiones SSH.
+shell-ssh-system-server-runs-outside-settings = Activado fuera de Ajustes. El servidor SSH del sistema está en marcha y acepta conexiones; Ajustes no lo gestiona.
 shell-turn-off-2 = Desactivar…
 shell-ssh-and-sftp = SSH y SFTP
 shell-this-computer-s-key = Clave de este equipo

@@ -3285,6 +3285,7 @@ shell-another-account-set-up-remote-sign-in = Egy másik fiók állította be a 
 shell-only-that-account-can-change-it-while-it-is-set-up = Amíg be van állítva, csak az a fiók módosíthatja.
 shell-turned-on-but-not-listening-now-change-reviews-it-again = Bekapcsolva, de most nem figyel. A Módosítás… újra áttekinti.
 shell-off-nothing-on-this-computer-accepts-ssh-connections = Ki. Ezen a számítógépen semmi sem fogad SSH-kapcsolatot.
+shell-ssh-system-server-runs-outside-settings = Be, a Beállításokon kívül. A rendszer SSH-kiszolgálója fut és fogad kapcsolatokat; a Beállítások nem kezeli.
 shell-turn-off-2 = Kikapcsolás…
 shell-ssh-and-sftp = SSH és SFTP
 shell-this-computer-s-key = A számítógép kulcsa

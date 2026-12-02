@@ -149,6 +149,7 @@ fn demo_overview() -> Overview {
             host_key: None,
             other_account: false,
             failure: None,
+            system_server: false,
         }),
         sharing: Ok(demo_sharing()),
         addresses: vec![remote::Address {

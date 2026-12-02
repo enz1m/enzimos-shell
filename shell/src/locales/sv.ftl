@@ -3285,6 +3285,7 @@ shell-another-account-set-up-remote-sign-in = Ett annat konto har konfigurerat f
 shell-only-that-account-can-change-it-while-it-is-set-up = Bara det kontot kan ändra den medan den är konfigurerad.
 shell-turned-on-but-not-listening-now-change-reviews-it-again = Aktiverad, men lyssnar inte nu. Ändra… granskar den igen.
 shell-off-nothing-on-this-computer-accepts-ssh-connections = Av. Ingenting på den här datorn tar emot SSH-anslutningar.
+shell-ssh-system-server-runs-outside-settings = På utanför Inställningar. Systemets SSH-server körs och tar emot anslutningar; Inställningar hanterar den inte.
 shell-turn-off-2 = Stäng av…
 shell-ssh-and-sftp = SSH och SFTP
 shell-this-computer-s-key = Datorns nyckel

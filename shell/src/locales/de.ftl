@@ -3285,6 +3285,7 @@ shell-another-account-set-up-remote-sign-in = Ein anderes Konto hat die Fernanme
 shell-only-that-account-can-change-it-while-it-is-set-up = Nur dieses Konto kann sie ändern, solange sie eingerichtet ist.
 shell-turned-on-but-not-listening-now-change-reviews-it-again = Eingeschaltet, lauscht aber gerade nicht. „Ändern …“ prüft sie erneut.
 shell-off-nothing-on-this-computer-accepts-ssh-connections = Aus. Nichts auf diesem Computer nimmt SSH-Verbindungen an.
+shell-ssh-system-server-runs-outside-settings = An, außerhalb der Einstellungen. Der SSH-Server des Systems läuft und nimmt Verbindungen an; die Einstellungen verwalten ihn nicht.
 shell-turn-off-2 = Ausschalten …
 shell-ssh-and-sftp = SSH und SFTP
 shell-this-computer-s-key = Schlüssel dieses Computers

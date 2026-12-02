@@ -3285,6 +3285,7 @@ shell-another-account-set-up-remote-sign-in = Een ander account heeft extern aan
 shell-only-that-account-can-change-it-while-it-is-set-up = Alleen dat account kan het wijzigen zolang het is ingesteld.
 shell-turned-on-but-not-listening-now-change-reviews-it-again = Ingeschakeld, maar luistert nu niet. Wijzigen… controleert het opnieuw.
 shell-off-nothing-on-this-computer-accepts-ssh-connections = Uit. Niets op deze computer accepteert SSH-verbindingen.
+shell-ssh-system-server-runs-outside-settings = Aan buiten Instellingen. De SSH-server van het systeem draait en accepteert verbindingen; Instellingen beheert deze niet.
 shell-turn-off-2 = Uitschakelen…
 shell-ssh-and-sftp = SSH en SFTP
 shell-this-computer-s-key = Sleutel van deze computer

@@ -7,7 +7,9 @@ use std::{
 };
 use zbus::zvariant::{OwnedValue, Value};
 
-use enzui_core::theme_file::{ThemePaths, registry::TokenValue};
+use enzui_core::theme_file::{
+    MAX_THEME_FILE_BYTES, PORTAL_KEY, PORTAL_NAMESPACE, ThemePaths, registry::TokenValue,
+};
 use enzui_theme::{EnzThemeMode, WindowButtons};
 
 const APPEARANCE: &str = "org.freedesktop.appearance";
@@ -41,6 +43,7 @@ pub(super) struct Preferences {
     icon_theme: String,
     buttons: WindowButtons,
     screen_keyboard: bool,
+    shared_theme: Option<Arc<str>>,
 }
 
 impl Preferences {
@@ -84,6 +87,10 @@ impl Preferences {
             Some(TokenValue::Enum(name)) => WindowButtons::from_name(name).unwrap_or_default(),
             _ => WindowButtons::Desktop,
         };
+        let shared_theme = theme.writable().then(|| theme.document().to_portal_toml());
+        let shared_theme = shared_theme
+            .filter(|text| text.len() as u64 <= MAX_THEME_FILE_BYTES)
+            .map(Arc::from);
         Self {
             light: settings.light,
             text_scale: f64::from(settings.effective_metrics().text_scale()),
@@ -107,6 +114,7 @@ impl Preferences {
                 .unwrap_or_else(crate::icon_theme::default_theme),
             buttons,
             screen_keyboard: settings.osk_button,
+            shared_theme,
         }
     }
 
@@ -282,7 +290,7 @@ impl Preferences {
                 ],
             ),
         ];
-        groups
+        let mut values: BTreeMap<_, _> = groups
             .into_iter()
             .map(|(namespace, entries)| {
                 (
@@ -293,7 +301,14 @@ impl Preferences {
                         .collect(),
                 )
             })
-            .collect()
+            .collect();
+        if let Some(theme) = &self.shared_theme {
+            values.insert(
+                PORTAL_NAMESPACE.into(),
+                BTreeMap::from([(PORTAL_KEY.into(), str_value(theme))]),
+            );
+        }
+        values
     }
 }
 
@@ -478,18 +493,20 @@ pub(super) async fn follow(
             .await
             .refresh(lockdown.signal_emitter())
             .await;
-        let Ok(preferences) = tokio::task::spawn_blocking(Preferences::load).await else {
+        let Ok(mut preferences) = tokio::task::spawn_blocking(Preferences::load).await else {
             continue;
         };
         let previous = {
             let interface = appearance.get().await;
-            std::mem::replace(
-                &mut *interface
-                    .preferences
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner),
-                preferences.clone(),
-            )
+            let mut active = interface
+                .preferences
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // An unreadable edit keeps the last theme, as it does in native apps.
+            if preferences.shared_theme.is_none() {
+                preferences.shared_theme.clone_from(&active.shared_theme);
+            }
+            std::mem::replace(&mut *active, preferences.clone())
         };
         if previous.light != preferences.light {
             let _ = events.send(super::Event::Appearance {
@@ -533,9 +550,30 @@ mod tests {
             },
             ..Default::default()
         };
+        let directory = tempfile::tempdir().unwrap();
+        let paths = ThemePaths::new(
+            Some(directory.path()),
+            Vec::<std::path::PathBuf>::new(),
+            None::<std::path::PathBuf>,
+        );
+        let file = paths.user_path().unwrap();
+        enzui_core::theme_file::save_theme_atomic(
+            &file,
+            "version = 1\nmode = 'light'\n# local metadata\n[light.palette]\naccent = '#aabbcc'\n",
+        )
+        .unwrap();
+        let theme = crate::theme_store::Store::read(&paths);
         let portal = Appearance {
-            preferences: Mutex::new(Preferences::from_settings(&settings, &Default::default())),
+            preferences: Mutex::new(Preferences::from_settings(&settings, &theme)),
         };
+        let exported =
+            String::try_from(portal.read(PORTAL_NAMESPACE, PORTAL_KEY).await.unwrap()).unwrap();
+        assert!(!exported.contains("local metadata"));
+        let decoded = enzui_core::theme_file::ThemeDocument::parse(&exported).unwrap();
+        assert_eq!(
+            decoded.get("palette.accent", EnzThemeMode::Light),
+            theme.document().get("palette.accent", EnzThemeMode::Light)
+        );
         assert_eq!(
             u32::try_from(portal.read(APPEARANCE, "color-scheme").await.unwrap()).unwrap(),
             2

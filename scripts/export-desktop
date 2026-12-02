@@ -53,8 +53,11 @@ sys.path.insert(0, str(ROOT / 'tools'))
 EXECUTABLES = ["enzui-shell", "enzui-settings", "enzui-welcome", "enzui-shell-command", "enzui-desktop-frame", "enzui-maximize-preview", "enzui-idle-inhibit",
                "enzui-wallpaper", "enzui-polkit-agent", "enzui-location-agent", "enzui-keyring-prompt", "enzui-pinentry", "enzui-drive-unlock", "enzui-agent-consent", "enzui-share-picker", "enzui-network-secrets", "enzui-portal", "enzui-lock", "enzui-greeter", "enzui-dev-tools", "enzui-power-boost", "enzwall",
                "enzui-plugin-worker", "enzui-password-hash", "window-snapshot", "xdg-desktop-portal-enzui-remote"]
+# greetd hands its session the virtual terminal as standard output. Text left
+# there shows whenever the terminal returns to text mode between compositors.
+CLEAR_TERMINAL = "if [ -t 1 ]; then printf '\\033[H\\033[2J\\033[3J'; fi\n"
 DESKTOP_SCRIPTS = ["start-shell-platform", "run-wallpaper", "launch-desktop-app", "wallpaper-gallery", "import-wallpaper"]
-RUNTIME_TOOLS = ["python3", "bwrap", "dbus-update-activation-environment", "systemd-run", "systemctl", "loginctl", "gio",
+RUNTIME_TOOLS = ["python3", "bwrap", "dbus-update-activation-environment", "systemd-run", "systemd-cat", "systemctl", "loginctl", "gio",
                  "greetd", "xkbcomp"]
 OPTIONAL_TOOLS = {"grim": "screenshots", "wpctl": "volume and audio devices", "nmcli": "network settings",
                   "gsettings": "network proxy schema", "dconf": "network proxy preferences",
@@ -344,6 +347,7 @@ def main():
     session = at(prefix / "bin/enzui-session")
     session.parent.mkdir(parents=True, exist_ok=True)
     session.write_text(f"#!/bin/sh\n# The enzUI desktop for a login; started by greetd from wayland-sessions/enzui.desktop.\n"
+                       f"{CLEAR_TERMINAL}"
                        "state=\"${XDG_STATE_HOME:-$HOME/.local/state}/enzui\"\n"
                        "mkdir -p -m 700 \"$state\" && exec >>\"$state/session.log\" 2>&1\n"
                        f"exec /usr/bin/python3 {prefix}/share/enzui/scripts/start-shell-platform --installed \"$@\"\n")
@@ -355,6 +359,7 @@ def main():
     track(entry, "session")
     greeter = lib / "enzui-greeter-session"
     greeter.write_text("#!/bin/sh\n# greetd's greeter: the pinned compositor running only enzui-greeter.\n"
+                       f"{CLEAR_TERMINAL}"
                        f"export ENZUI_DESKTOP_ROOT={prefix}/share/enzui\n"
                        "export ENZUI_SHELL_SETTINGS=\"${ENZUI_SHELL_SETTINGS:-/etc/enzui/greeter.json}\"\n"
                        "export XDG_SESSION_TYPE=wayland\n"
@@ -377,7 +382,8 @@ def main():
                        "busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true >/dev/null 2>&1 || true\n"
                        f"export PATH={prefix}/lib/enzui/bin:{prefix}/lib/enzui/compositor/hyprland-current-build/hyprctl:$PATH\n"
                        f"export LD_LIBRARY_PATH={prefix}/lib/enzui/compositor/prefix/lib\n"
-                       f"exec {prefix}/lib/enzui/compositor/hyprland-current-build/{compositor_name} --config {prefix}/share/enzui/greeter/hyprland.lua\n")
+                       "# The compositor logs to the journal, not to the console behind the greeter.\n"
+                       f"exec systemd-cat --identifier=enzui-greeter {prefix}/lib/enzui/compositor/hyprland-current-build/{compositor_name} --config {prefix}/share/enzui/greeter/hyprland.lua\n")
     os.chmod(greeter, 0o755)
     track(greeter, "greeter")
     greetd = (ROOT / "config/greetd/config.toml").read_text().replace("/usr/lib/enzui/enzui-greeter-session", str(prefix / "lib/enzui/enzui-greeter-session"))

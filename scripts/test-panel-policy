@@ -9,7 +9,13 @@ local windows = {panel,app}
 hl = {dsp={window={}}}
 function hl.config() error("Panel policy must preserve compositor preferences") end
 function hl.window_rule(value) rules[value.name]=value end
-function hl.on(event,callback) panel_events[event]=callback end
+function hl.on(event,callback)
+    local previous=panel_events[event]
+    panel_events[event]=function(...)
+        if previous then previous(...) end
+        callback(...)
+    end
+end
 function hl.get_active_window() return active end
 function hl.get_cursor_pos() return point end
 function hl.get_windows() return windows end
@@ -56,6 +62,11 @@ windows={panel,app,search,cached}
 point={x=300,y=300};call("SUPER + mouse:272");call("SUPER + mouse:272");assert(#dispatched==count+6)
 point={x=800,y=300};call("SUPER + mouse:272");call("SUPER + mouse:272");assert(#dispatched==count+8)
 cached.visible=true;assert(call("SUPER + mouse:272").pass_event)
+cached.visible=false
+local portal={class="dev.enzui.PortalAccess",mapped=true,visible=true,pinned=true,at={x=700,y=100},size={x=400,y=400},workspace={id=1,name="1"}}
+windows={panel,app,search,cached,portal}
+assert(call("SUPER + mouse:272").pass_event and call("SUPER + mouse:273").pass_event)
+assert(#dispatched==count+8)
 windows={panel,app};count=count+4
 panel.at={x=8,y=791};point={x=400,y=805};call("SUPER + mouse:272");assert(#dispatched==count+4)
 panel.hidden=true;call("SUPER + mouse:272");assert(#dispatched==count+5);call("SUPER + mouse:272")

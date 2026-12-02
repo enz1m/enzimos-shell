@@ -25,6 +25,12 @@ impl Entry {
             |action| crate::i18n::label(action.name),
         )
     }
+    fn title_at(self, index: usize) -> &'static str {
+        self.shortcut.map_or_else(
+            || crate::i18n::tr_at(index, self.title_key),
+            |action| crate::i18n::label_at(index, action.name),
+        )
+    }
     pub fn section(self) -> &'static str {
         tr(self.section_key)
     }
@@ -41,17 +47,6 @@ impl Entry {
             crate::i18n::english(self.section_key),
             crate::i18n::english(self.keywords_key)
         )
-    }
-    fn matches(self, words: &[&str]) -> bool {
-        let text = enzui_core::palette::normalize(&format!(
-            "{} {} {} {} {}",
-            self.english_search_text(),
-            self.title(),
-            self.category().title(),
-            self.section(),
-            self.keywords()
-        ));
-        words.iter().all(|word| text.contains(word))
     }
     pub fn keywords(self) -> &'static str {
         tr(self.keywords_key)
@@ -170,7 +165,9 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "shell/sidebar" => "arrow-left-right",
         "shell/sidebar_pin_scope" => "pin",
         "appearance/islands_sidebar_behavior" => "eye",
-        "shell/assistant_enabled" | "agents/assistant" | "agents/assistant-close-on-blur" => "ai.assistant",
+        "shell/assistant_enabled" | "agents/assistant" | "agents/assistant-close-on-blur" => {
+            "ai.assistant"
+        }
         "shell/assistant_corner" => "corner-down-right",
         "windows/gaps_inner" => "columns-2",
         "windows/gaps_outer" => "square-dashed",
@@ -330,15 +327,18 @@ pub fn search(query: &str) -> Vec<Entry> {
         return Vec::new();
     }
     let words: Vec<_> = query.split_whitespace().collect();
-    let mut found: Vec<_> = all_entries()
-        .filter(|entry| entry.matches(&words))
+    let index = search::search_index();
+    let mut found: Vec<_> = index
+        .entries
+        .iter()
+        .filter(|indexed| words.iter().all(|word| indexed.search_text.contains(word)))
         .collect();
-    found.sort_by_key(|entry| {
+    found.sort_by_key(|indexed| {
         (
-            !enzui_core::palette::normalize(entry.title()).starts_with(&query),
-            entry.shortcut.is_some(),
-            entry.title(),
+            !indexed.title_norm.starts_with(&query),
+            indexed.entry.shortcut.is_some(),
+            indexed.title,
         )
     });
-    found
+    found.into_iter().map(|indexed| indexed.entry).collect()
 }

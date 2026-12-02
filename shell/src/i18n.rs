@@ -366,9 +366,11 @@ pub fn translated_labels(key: &str) -> impl Iterator<Item = (&'static str, &'sta
 }
 
 pub fn tr(key: &'static str) -> &'static str {
-    texts(current_label_index())
-        .get(key)
-        .map_or(key, String::as_str)
+    tr_at(current_label_index(), key)
+}
+
+pub(crate) fn tr_at(index: usize, key: &'static str) -> &'static str {
+    texts(index).get(key).map_or(key, String::as_str)
 }
 
 pub fn message(key: &str, arguments: &Arguments<'_>) -> String {
@@ -506,6 +508,17 @@ fn format_clock_date(date: chrono::NaiveDate, short: bool) -> String {
 }
 
 pub fn label(value: &str) -> &str {
+    if let Some(key) = label_key(value) {
+        return tr(key);
+    }
+    value
+}
+
+pub(crate) fn label_at(index: usize, value: &str) -> &str {
+    label_key(value).map_or(value, |key| tr_at(index, key))
+}
+
+fn label_key(value: &str) -> Option<&'static str> {
     static KEYS: OnceLock<BTreeMap<&'static str, &'static str>> = OnceLock::new();
     let keys = KEYS.get_or_init(|| {
         texts(0)
@@ -513,10 +526,7 @@ pub fn label(value: &str) -> &str {
             .map(|(key, text)| (text.as_str(), *key))
             .collect()
     });
-    if let Some(key) = keys.get(value) {
-        return tr(key);
-    }
-    value
+    keys.get(value).copied()
 }
 
 pub fn desktop_text<'a>(fields: &BTreeMap<&str, &'a str>, key: &str) -> Option<&'a str> {

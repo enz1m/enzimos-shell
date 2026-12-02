@@ -851,6 +851,36 @@ impl Compositor {
         self.execute_target(root, target, true).await
     }
 
+    /// Runs one of an app's desktop-entry actions, such as opening a new window.
+    pub async fn launch_desktop_action(&self, app: AppTarget, action: &str) -> Result<(), String> {
+        drop(session::Target::from_environment()?.connect()?);
+        let AppTarget::Desktop { path, identity } = app else {
+            return Err(tr("shell-application-is-no-longer-installed").into());
+        };
+        identity.verify(&path)?;
+        if !crate::parental::entry_allowed(&path) {
+            return Err(tr("shell-this-app-is-not-allowed-on-this-account").into());
+        }
+        if let Some(name) = super::catalogue::dbus_activatable(&path)
+            && activate_action(&name, action).await.is_ok()
+        {
+            return Ok(());
+        }
+        let words = super::catalogue::action_command(&path, action)
+            .ok_or_else(|| tr("shell-application-could-not-be-started"))?;
+        let app = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or_default()
+            .to_owned();
+        let (program, args) = words
+            .split_first()
+            .ok_or_else(|| tr("shell-application-could-not-be-started"))?;
+        let mut command = scoped(&app, std::ffi::OsStr::new(program));
+        command.args(args);
+        spawn_desktop_application(command).await
+    }
+
     /// Requests a fresh launch, preserving activation for single-instance Shell apps.
     pub async fn launch_dock_app(&self, root: &Path, app: AppTarget) -> Result<(), String> {
         self.execute_target(root, Target::App(app), false).await
@@ -1086,6 +1116,29 @@ pub(crate) async fn activate_application(name: &str) -> Result<(), String> {
         .await
         .map_err(|_| tr("shell-this-desktop-s-session-bus-is-unavailable"))?;
     activate_application_on(&connection, name, None).await
+}
+
+async fn activate_action(name: &str, action: &str) -> Result<(), String> {
+    let connection = zbus::Connection::session()
+        .await
+        .map_err(|_| tr("shell-this-desktop-s-session-bus-is-unavailable"))?;
+    let path = format!("/{}", name.replace('.', "/").replace('-', "_"));
+    let parameters: Vec<zbus::zvariant::Value<'_>> = Vec::new();
+    let platform = std::collections::HashMap::<&str, zbus::zvariant::Value<'_>>::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(15),
+        connection.call_method(
+            Some(name),
+            path.as_str(),
+            Some("org.freedesktop.Application"),
+            "ActivateAction",
+            &(action, parameters, platform),
+        ),
+    )
+    .await
+    .map_err(|_| tr("shell-application-did-not-respond-it-may-still-be-starting"))?
+    .map(drop)
+    .map_err(|_| tr("shell-application-could-not-be-started").into())
 }
 
 pub(crate) async fn activate_application_on(

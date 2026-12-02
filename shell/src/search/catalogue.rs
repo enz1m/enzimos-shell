@@ -197,6 +197,7 @@ fn desktop_entry(
     )
     .with_image(image);
     item.theme_icon = fields.get("Icon").map(|icon| (*icon).to_owned());
+    item.actions = desktop_actions(text, fields.get("Actions").copied());
     if fields.get("DBusActivatable") == Some(&"true")
         || fields
             .get("Exec")
@@ -209,6 +210,134 @@ fn desktop_entry(
     }
     Some((item, program, flatpak))
 }
+/// The actions an entry lists in `Actions`, each with a name in its own section.
+fn desktop_actions(text: &str, listed: Option<&str>) -> Vec<super::EntryAction> {
+    let Some(listed) = listed else {
+        return Vec::new();
+    };
+    let mut sections: std::collections::BTreeMap<&str, std::collections::BTreeMap<&str, &str>> =
+        std::collections::BTreeMap::new();
+    let mut current = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            current = line
+                .strip_prefix("[Desktop Action ")
+                .and_then(|rest| rest.strip_suffix(']'));
+            continue;
+        }
+        let Some(section) = current else { continue };
+        if line.starts_with('#') {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once('=') {
+            sections
+                .entry(section)
+                .or_default()
+                .entry(key.trim())
+                .or_insert_with(|| value.trim());
+        }
+    }
+    listed
+        .split(';')
+        .map(str::trim)
+        .filter(|id| {
+            !id.is_empty()
+                && id.len() <= 64
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+        })
+        .filter_map(|id| {
+            let fields = sections.get(id)?;
+            let name = display_text(crate::i18n::desktop_text(fields, "Name")?, 64);
+            (!name.is_empty()).then(|| super::EntryAction {
+                id: id.to_owned(),
+                name,
+                icon: fields.get("Icon").map(|icon| (*icon).to_owned()),
+            })
+        })
+        .take(8)
+        .collect()
+}
+
+/// An action's command line: its `Exec` value split as the Desktop Entry
+/// specification quotes it, with field codes for files and URLs removed.
+pub(crate) fn action_command(path: &Path, action: &str) -> Option<Vec<String>> {
+    let text = fs::read_to_string(path).ok()?;
+    let header = format!("[Desktop Action {action}]");
+    let mut active = false;
+    let exec = text.lines().map(str::trim).find_map(|line| {
+        if line.starts_with('[') {
+            active = line == header;
+            return None;
+        }
+        active.then(|| line.strip_prefix("Exec="))?
+    })?;
+    let words = exec_words(&unescape_value(exec))?;
+    (!words.is_empty()).then_some(words)
+}
+
+// The string-value escapes the specification applies before `Exec` quoting.
+fn unescape_value(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('s') => out.push(' '),
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some('\\') => out.push('\\'),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+fn exec_words(exec: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut chars = exec.trim().chars().peekable();
+    while chars.peek().is_some() {
+        let mut word = String::new();
+        let mut quoted = false;
+        let mut field_code = false;
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => quoted = !quoted,
+                '\\' if quoted => word.push(chars.next()?),
+                '%' => match chars.next()? {
+                    '%' => word.push('%'),
+                    'f' | 'F' | 'u' | 'U' | 'd' | 'D' | 'n' | 'N' | 'v' | 'm' | 'i' | 'c' | 'k' => {
+                        field_code = true;
+                    }
+                    _ => return None,
+                },
+                c if c.is_whitespace() && !quoted => break,
+                c => word.push(c),
+            }
+        }
+        if quoted {
+            return None;
+        }
+        if !(field_code && word.is_empty()) {
+            words.push(word);
+        }
+        while chars.peek().is_some_and(|c| c.is_whitespace()) {
+            chars.next();
+        }
+    }
+    Some(words)
+}
+
 pub fn scan(root: &Path, directories: &[PathBuf]) -> Vec<Item> {
     scan_cancellable(
         root,
@@ -654,6 +783,29 @@ pub(crate) fn application_ids(path: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_actions_follow_the_listed_order_and_exec_quoting() {
+        let text = "[Desktop Entry]\nName=Browser\nActions=new-private-window;new-window;missing;\n\n[Desktop Action new-window]\nName=New Window\nExec=flatpak run org.example.Browser --new-window %U\n\n[Desktop Action new-private-window]\nName=New Private Window\nExec=\"/opt/my app/browser\" --private \"a \\\"b\\\"\" 100%%\n";
+        let actions = desktop_actions(text, Some("new-private-window;new-window;missing;"));
+        assert_eq!(
+            actions.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["new-private-window", "new-window"]
+        );
+        assert_eq!(actions[1].name, "New Window");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("browser.desktop");
+        fs::write(&path, text).unwrap();
+        assert_eq!(
+            action_command(&path, "new-window").unwrap(),
+            ["flatpak", "run", "org.example.Browser", "--new-window"]
+        );
+        assert_eq!(
+            action_command(&path, "new-private-window").unwrap(),
+            ["/opt/my app/browser", "--private", "a \"b\"", "100%"]
+        );
+        assert_eq!(action_command(&path, "missing"), None);
+        assert_eq!(exec_words("app \"unterminated"), None);
+    }
     #[test]
     fn catalogue_behaviour() {
         {

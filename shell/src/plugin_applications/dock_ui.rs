@@ -518,6 +518,17 @@ fn window_row(window: &dock::Window, snapshot: &Snapshot) -> MenuEntryModel {
     }
 }
 
+/// A desktop-entry action's menu row; its command is `action:<id>`.
+pub(crate) fn action_row(action: &enzui_shell::search::EntryAction) -> MenuEntryModel {
+    let row = MenuEntryModel::command(format!("action:{}", action.id), &action.name);
+    match action.id.as_str() {
+        "new-window" => row.icon("app-window"),
+        "new-private-window" | "new-incognito-window" => row.icon("eye-off"),
+        "new-tab" => row.icon("plus"),
+        _ => row,
+    }
+}
+
 fn model(group: &Group, p: &dock::Preferences, snapshot: &Snapshot) -> MenuModel {
     if let Some(builtin) = &group.builtin {
         let mut rows = vec![MenuEntryModel::command("open", &group.title)];
@@ -553,14 +564,21 @@ fn model(group: &Group, p: &dock::Preferences, snapshot: &Snapshot) -> MenuModel
         rows.push(MenuEntryModel::separator("windows"));
     }
     if let Some(app) = group.app.as_ref() {
-        let label = if group.windows.is_empty() {
-            tr("shell-open")
-        } else if matches!(app, AppTarget::Prepared(id) if id != "enzui-settings") {
-            tr("shell-new-window")
-        } else {
-            tr("shell-launch-application")
-        };
-        rows.push(MenuEntryModel::command("new", label).icon("plus"));
+        // An entry's own new-window action replaces the generic launch.
+        let own_new_window = group.actions.iter().any(|action| action.id == "new-window");
+        if group.windows.is_empty() || !own_new_window {
+            let label = if group.windows.is_empty() {
+                tr("shell-open")
+            } else if matches!(app, AppTarget::Prepared(id) if id != "enzui-settings") {
+                tr("shell-new-window")
+            } else {
+                tr("shell-launch-application")
+            };
+            rows.push(MenuEntryModel::command("new", label).icon("plus"));
+        }
+        for action in &group.actions {
+            rows.push(action_row(action));
+        }
     }
     if group
         .windows
@@ -1798,6 +1816,33 @@ impl Shell {
             move |result| message(Event::Done(serial, result)),
         )
     }
+    /// Runs an app's desktop-entry action; from the dock only while its plugin holds authority.
+    fn dock_launch_action(
+        &mut self,
+        app: AppTarget,
+        action: String,
+        from_dock: bool,
+    ) -> Task<Message> {
+        let authority = self
+            .dock_owner()
+            .filter(|_| self.dock_active())
+            .map(|c| std::sync::Arc::clone(&c.authority));
+        if from_dock && authority.is_none() {
+            return Task::none();
+        }
+        self.dock.action_serial = self.dock.action_serial.wrapping_add(1);
+        let serial = self.dock.action_serial;
+        let compositor = self.compositor.clone();
+        Task::perform(
+            async move {
+                if from_dock && authority.is_some_and(|authority| !authority.is_active()) {
+                    return Err(tr("shell-plugin-authority-changed").into());
+                }
+                compositor.launch_desktop_action(app, &action).await
+            },
+            move |result| message(Event::Done(serial, result)),
+        )
+    }
     pub(crate) fn dock_windows(
         &mut self,
         windows: Vec<WindowTarget>,
@@ -1854,6 +1899,15 @@ impl Shell {
             )),
             "settings" => self.dock_plugin_settings(),
             "new" => self.dock_launch(group.app, !group.windows.is_empty()),
+            action if action.starts_with("action:") => {
+                let id = action.trim_start_matches("action:");
+                match group.app {
+                    Some(app) if group.actions.iter().any(|known| known.id == id) => {
+                        self.dock_launch_action(app, id.to_owned(), true)
+                    }
+                    _ => Task::none(),
+                }
+            }
             "close" => self.dock_windows(
                 group.windows.iter().map(|w| w.target.clone()).collect(),
                 "close",
@@ -2786,7 +2840,7 @@ impl Shell {
         action: Element<'a, Message>,
     ) -> Element<'a, Message> {
         if !matches!(item.target, Some(Target::App(_)))
-            || (!self.dock_active() && !self.dock_can_offer_opt_in())
+            || (!self.dock_active() && !self.dock_can_offer_opt_in() && item.actions.is_empty())
         {
             return action;
         }
@@ -2857,7 +2911,8 @@ impl Shell {
                 return Task::none();
             }
             let active = self.dock_active();
-            if !active && !self.dock_can_offer_opt_in() {
+            let dock = active || self.dock_can_offer_opt_in();
+            if !dock && item.actions.is_empty() {
                 return Task::none();
             }
             let pin_id =
@@ -2875,22 +2930,32 @@ impl Shell {
                         pins.len() < 32 || contains(item.dock_pin_id(contains))
                     })
             };
-            self.dock.search_model = MenuModel::new(vec![
-                MenuEntryModel::command("open", tr("shell-open")),
-                MenuEntryModel::command(
-                    if active { "pin" } else { "enable-and-pin" },
-                    if pinned {
-                        tr("shell-remove-from-dock")
-                    } else if active {
-                        tr("shell-keep-in-dock")
-                    } else {
-                        tr("shell-enable-dock-and-pin")
-                    },
-                )
-                .icon(if pinned { "pin-off" } else { "pin" })
-                .enabled(can_pin),
-                MenuEntryModel::command("settings", tr("shell-dock-settings")),
-            ]);
+            let mut rows = vec![MenuEntryModel::command("open", tr("shell-open"))];
+            rows.extend(item.actions.iter().map(action_row));
+            if dock {
+                if !item.actions.is_empty() {
+                    rows.push(MenuEntryModel::separator("dock"));
+                }
+                rows.push(
+                    MenuEntryModel::command(
+                        if active { "pin" } else { "enable-and-pin" },
+                        if pinned {
+                            tr("shell-remove-from-dock")
+                        } else if active {
+                            tr("shell-keep-in-dock")
+                        } else {
+                            tr("shell-enable-dock-and-pin")
+                        },
+                    )
+                    .icon(if pinned { "pin-off" } else { "pin" })
+                    .enabled(can_pin),
+                );
+                rows.push(MenuEntryModel::command(
+                    "settings",
+                    tr("shell-dock-settings"),
+                ));
+            }
+            self.dock.search_model = MenuModel::new(rows);
             let restore = if self.search.app_tiles_visible() {
                 iced::advanced::widget::Id::from(format!("quick-app-{}", item.id))
             } else {
@@ -2930,6 +2995,16 @@ impl Shell {
             Some("open") => {
                 let ticket = self.search.model.ticket(&item);
                 self.search_message(crate::quick_search::Message::Activate(ticket))
+            }
+            Some(id) if id.starts_with("action:") => {
+                let id = id.trim_start_matches("action:");
+                match &item.target {
+                    Some(Target::App(app)) if item.actions.iter().any(|known| known.id == id) => {
+                        let task = self.dock_launch_action(app.clone(), id.to_owned(), false);
+                        Task::batch([task, self.close_search()])
+                    }
+                    _ => Task::none(),
+                }
             }
             Some("settings") if self.dock_active() => self.dock_plugin_settings(),
             Some("settings") => Task::done(Message::SettingsPage("section/dock/enabled")),

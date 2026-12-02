@@ -577,6 +577,8 @@ pub struct Group {
     pub pinned: bool,
     pub builtin: Option<Builtin>,
     pub windows: Vec<Window>,
+    /// The app's desktop-entry actions, offered in its menu.
+    pub actions: Vec<crate::search::EntryAction>,
 }
 fn stable_window_order(left: &Window, right: &Window) -> std::cmp::Ordering {
     left.target
@@ -691,6 +693,7 @@ pub fn groups(
             pinned: preferences.pins.contains(&id),
             builtin: None,
             windows: own,
+            actions: app.map(|app| app.item.actions.clone()).unwrap_or_default(),
         });
     }
     let builtins = preferences
@@ -731,6 +734,7 @@ pub fn groups(
             pinned: matches!(builtin, Builtin::Folder(_)),
             builtin: Some(builtin),
             windows: Vec::new(),
+            actions: Vec::new(),
         });
     }
     result

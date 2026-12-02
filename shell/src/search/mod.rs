@@ -71,6 +71,13 @@ pub enum Target {
         query: String,
     },
 }
+/// An action an app's desktop entry offers, such as opening a new window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryAction {
+    pub id: String,
+    pub name: String,
+    pub icon: Option<String>,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
     pub id: String,
@@ -88,6 +95,8 @@ pub struct Item {
     pub target: Option<Target>,
     /// The app a result comes from, heading its group.
     pub source: Option<Arc<str>>,
+    /// The desktop entry's actions, in the entry's order.
+    pub actions: Vec<EntryAction>,
     normalized: Arc<String>,
     normalized_title: Arc<String>,
     settings_rank: Option<SearchRank>,
@@ -120,6 +129,7 @@ impl Item {
             legacy_dock_pin: None,
             target,
             source: None,
+            actions: Vec::new(),
         }
     }
     pub fn dock_pin_id(&self, contains: impl Fn(&str) -> bool) -> &str {

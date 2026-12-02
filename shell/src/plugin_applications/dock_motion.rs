@@ -175,6 +175,7 @@ mod tests {
             pinned: false,
             builtin: None,
             windows: Vec::new(),
+            actions: Vec::new(),
         };
         let apps = [running("a"), running("b"), running("c")];
         let start = Instant::now();

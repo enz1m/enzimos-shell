@@ -246,8 +246,11 @@ fn estimate(row: &Row) -> f32 {
                 30.0
             }
         }
-        Body::Approval { arguments, reason, .. } => {
-            108.0 + 15.0 * arguments.lines().count().min(6) as f32
+        Body::Approval {
+            arguments, reason, ..
+        } => {
+            108.0
+                + 15.0 * arguments.lines().count().min(6) as f32
                 + if reason.is_empty() { 0.0 } else { 34.0 }
         }
         Body::Note { .. } => 40.0,
@@ -258,6 +261,7 @@ fn estimate(row: &Row) -> f32 {
 #[derive(Clone, Debug)]
 struct Live {
     reply: String,
+    streamed_message: bool,
     // The reply's rows begin here; earlier rows of the turn are settled.
     start: usize,
     message: u64,
@@ -481,6 +485,7 @@ impl Transcript {
         self.next += 1;
         self.live = Some(Live {
             reply: String::new(),
+            streamed_message: false,
             start: self.rows.len(),
             message: self.next,
             thinking: None,
@@ -588,8 +593,10 @@ impl Transcript {
                 let Some(live) = self.live.as_mut() else {
                     return;
                 };
+                let delta = event["text"].as_str().unwrap_or_default();
+                live.streamed_message |= !delta.is_empty();
                 let mut reply = std::mem::take(&mut live.reply);
-                reply.push_str(event["text"].as_str().unwrap_or_default());
+                reply.push_str(delta);
                 let (start, message) = (live.start, live.message);
                 self.reply(start, message, &reply, true);
                 if let Some(live) = self.live.as_mut() {
@@ -598,7 +605,7 @@ impl Transcript {
             }
             "message.completed" => {
                 if let Some(live) = self.live.as_mut()
-                    && live.reply.is_empty()
+                    && !std::mem::take(&mut live.streamed_message)
                 {
                     live.reply = text("content");
                 }
@@ -908,6 +915,29 @@ impl KeyedProvider<Row> for Transcript {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn completion_does_not_repeat_content_already_settled_before_reasoning() {
+        let reply = "I can’t answer this question.";
+        let mut transcript = Transcript::default();
+        transcript.begin("Try this", vec![]);
+        transcript.apply(&json!({"type": "message.delta", "text": reply}));
+        transcript.apply(&json!({"type": "reasoning.delta", "text": "Other reasoning"}));
+        transcript.apply(&json!({"type": "reasoning.completed"}));
+        transcript.apply(&json!({"type": "message.completed", "content": reply}));
+        transcript.apply(&json!({"type": "message.completed", "content": "A later answer."}));
+        transcript.finish(None);
+
+        let replies: Vec<_> = transcript
+            .rows
+            .iter()
+            .filter_map(|row| match &row.body {
+                Body::Markdown { text, .. } => Some(text.as_ref()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(replies, [reply, "A later answer."]);
+    }
 
     #[test]
     fn failed_completion_keeps_partial_reply_and_recovery_message() {

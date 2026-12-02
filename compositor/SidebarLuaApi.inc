@@ -40,28 +40,36 @@ static int inputAt(lua_State* L) {
     }
     const auto& name = w->backend().metadata().appID;
     if (name == "dev.enzui.Desktop" && barFullscreenSuppressed) return result(L, false);
+
     if (name != "dev.enzui.Desktop" && name != "dev.enzui.ControlCenter" && name != "dev.enzui.PluginPanel" &&
-        name != "dev.enzui.NotificationCenter" && name != "dev.enzui.WorkspaceOverview" && name != "dev.enzui.QuickSearch" && name != "dev.enzui.Launcher") {
+        name != "dev.enzui.NotificationCenter" && name != "dev.enzui.WorkspaceOverview" && name != "dev.enzui.QuickSearch" && name != "dev.enzui.Launcher" &&
+        name != "dev.enzui.AssistantTrigger" && name != "dev.enzui.Sidebar") {
         lua_pushnil(L); return 1;
     }
     const Vector2D point{lua_tonumber(L, 3), lua_tonumber(L, 4)};
     if (!std::isfinite(point.x) || !std::isfinite(point.y)) { lua_pushnil(L); return 1; }
+    if (name == "dev.enzui.Sidebar")
+        return result(L, railPoint(point));
     const auto surface = w->backend().surface();
+    if (name == "dev.enzui.AssistantTrigger" && (!surface || surface->m_current.inputIsInfinite))
+        return result(L, false);
     if (!barRegions.enabled && (name == "dev.enzui.Desktop" || !surface || surface->m_current.inputIsInfinite)) {
         lua_pushnil(L); return 1;
     }
     return result(L, surface && w->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL).containsPoint(point) &&
         surface->at(point - w->position(Desktop::View::IGeometric::GEOMETRIC_GOAL), true).first != nullptr);
 }
-static void primeIslandInput(PHLWINDOW w) {
-    if (!w || !barRegions.enabled || !ownerAlive() || w->m_monitor != output ||
-        w->backend().pid() != ownerPid)
+static void primeShellInput(PHLWINDOW w) {
+    if (!w || w->backend().isX11())
         return;
     const auto& name = w->backend().metadata().appID;
-    if (name != "dev.enzui.ControlCenter" && name != "dev.enzui.PluginPanel" && name != "dev.enzui.NotificationCenter" &&
-        name != "dev.enzui.WorkspaceOverview" && name != "dev.enzui.QuickSearch" && name != "dev.enzui.Launcher")
+    const bool alwaysShaped = name == "dev.enzui.AssistantTrigger" || name == "dev.enzui.Dock";
+    if (!alwaysShaped && (!ownerAlive() || w->backend().pid() != ownerPid ||
+        !barRegions.enabled || w->m_monitor != output ||
+        (name != "dev.enzui.ControlCenter" && name != "dev.enzui.PluginPanel" && name != "dev.enzui.NotificationCenter" &&
+         name != "dev.enzui.WorkspaceOverview" && name != "dev.enzui.QuickSearch" && name != "dev.enzui.Launcher")))
         return;
-    if (const auto surface = w->backend().surface()) {
+    if (const auto surface = w->backend().surface(); surface && surface->m_current.inputIsInfinite) {
         surface->m_current.input.clear();
         surface->m_current.inputIsInfinite = false;
     }

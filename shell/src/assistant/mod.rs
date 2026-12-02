@@ -52,6 +52,7 @@ pub(crate) enum Message {
     Shortcuts(bool),
     TriggerPlaced(u64, Result<(String, TriggerLayout), String>),
     Hover(bool),
+    Corner(enzui_shell::commands::EdgeContact),
     HideDue(u64),
     Toggle,
     PanelPrepared(u64, Result<ControlGeometry, String>),
@@ -150,6 +151,7 @@ pub(crate) struct State {
     /// The button shows (pointer at the corner or over it).
     pub shown: bool,
     hover: bool,
+    corner_hover: bool,
     hide_serial: u64,
     pub panel: Option<Pane>,
     panel_serial: u64,
@@ -377,6 +379,17 @@ impl Shell {
         ])
     }
 
+    pub(crate) fn assistant_reflow(&mut self) {
+        self.assistant.placement = None;
+    }
+
+    pub(crate) fn assistant_input_failed(&mut self, id: window::Id) -> Task<ShellMessage> {
+        self.assistant.trigger = None;
+        self.assistant.placement = None;
+        self.assistant.retry = Some(Instant::now() + Duration::from_secs(2));
+        self.finish_panel_close(id)
+    }
+
     pub(crate) fn assistant_sync(&mut self) -> Task<ShellMessage> {
         let placement = Placement {
             enabled: self.desired_settings.assistant_enabled,
@@ -392,15 +405,20 @@ impl Shell {
         self.assistant.retry = None;
         self.assistant.placement = Some(placement);
         self.assistant.placement_serial += 1;
+        self.assistant.shown = false;
+        self.assistant.corner_hover = false;
+        self.assistant.hover = false;
         if !placement.enabled {
             let trigger = self
                 .assistant
                 .trigger
                 .take()
                 .map(|trigger| self.finish_panel_close(trigger.window));
+            let compositor = self.compositor.clone();
             return Task::batch([
                 trigger.unwrap_or_else(Task::none),
                 self.force_close_assistant(),
+                Task::future(async move { compositor.clear_assistant_edge().await }).discard(),
             ]);
         }
         let serial = self.assistant.placement_serial;
@@ -425,6 +443,25 @@ impl Shell {
                 )
             }),
         ])
+    }
+
+    fn assistant_reveal(&mut self, touch: bool) -> Task<ShellMessage> {
+        if self.assistant.panel.is_some() || self.assistant.panel_opening {
+            return Task::none();
+        }
+        if self.assistant.corner_hover || self.assistant.hover || touch {
+            self.assistant.shown = true;
+        }
+        self.assistant.hide_serial += 1;
+        if !self.assistant.shown || self.assistant.corner_hover || self.assistant.hover {
+            return Task::none();
+        }
+        let serial = self.assistant.hide_serial;
+        let delay = if touch { 1600 } else { 650 };
+        perform(async move {
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+            Message::HideDue(serial)
+        })
     }
 
     pub(crate) fn assistant_message(&mut self, msg: Message) -> Task<ShellMessage> {
@@ -582,7 +619,9 @@ impl Shell {
                         if let Some(trigger) = self.assistant.trigger.as_mut() {
                             if trigger.layout.window.size() == size {
                                 trigger.layout = layout;
-                                return Task::none();
+                                trigger.placed = false;
+                                let id = trigger.window;
+                                return self.assistant_mapped(id);
                             }
                             // Recreate the window because its initial geometry is fixed.
                             let old = trigger.window;
@@ -605,20 +644,25 @@ impl Shell {
             }
             Message::Hover(on) => {
                 self.assistant.hover = on;
-                if on {
-                    self.assistant.shown = self.assistant.panel.is_none();
-                    Task::none()
-                } else {
-                    self.assistant.hide_serial += 1;
-                    let serial = self.assistant.hide_serial;
-                    perform(async move {
-                        tokio::time::sleep(Duration::from_millis(650)).await;
-                        Message::HideDue(serial)
-                    })
+                self.assistant_reveal(false)
+            }
+            Message::Corner(contact) => {
+                use enzui_shell::commands::EdgeContact;
+                if !self.desired_settings.assistant_enabled {
+                    return Task::none();
                 }
+                match contact {
+                    EdgeContact::Enter => self.assistant.corner_hover = true,
+                    EdgeContact::Leave => self.assistant.corner_hover = false,
+                    EdgeContact::Tap => {}
+                }
+                self.assistant_reveal(contact == EdgeContact::Tap)
             }
             Message::HideDue(serial) => {
-                if serial == self.assistant.hide_serial && !self.assistant.hover {
+                if serial == self.assistant.hide_serial
+                    && !self.assistant.hover
+                    && !self.assistant.corner_hover
+                {
                     self.assistant.shown = false;
                 }
                 Task::none()
@@ -1359,6 +1403,7 @@ impl Shell {
             return Task::none();
         }
         self.assistant.shown = false;
+        self.assistant.hover = false;
         if let Some(pane) = self.assistant.panel.as_mut() {
             pane.visible = true;
             return Task::batch([

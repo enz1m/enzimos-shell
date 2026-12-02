@@ -20,10 +20,6 @@ pub struct TriggerLayout {
     pub window: Rectangle,
     /// The button (islands) or the tab's reveal box (frame).
     pub button: Rectangle,
-    /// Hover strips along the screen edges that reveal the button.
-    pub strips: Vec<Rectangle>,
-    /// The visible button's input bounds, combined with the reveal strips.
-    pub shown: Rectangle,
     pub corner: AssistantCorner,
     /// The tab grows out of the frame (or the bar) instead of floating.
     pub joined: bool,
@@ -47,7 +43,7 @@ pub fn trigger_layout(
     corner: AssistantCorner,
 ) -> TriggerLayout {
     let on_bar = bar_on_edge(bar, corner);
-    let (mut button, width, height, edge, side) = match metrics.islands {
+    let (mut button, width, height, band) = match metrics.islands {
         None => {
             let frame = f32::from(metrics.frame);
             let radius = f32::from(metrics.radius);
@@ -74,8 +70,7 @@ pub fn trigger_layout(
                 Rectangle::new(iced::Point::new(x, y), tab),
                 width,
                 height,
-                edge,
-                frame,
+                if on_bar { edge } else { 0.0 },
             )
         }
         Some(style) => {
@@ -104,8 +99,7 @@ pub fn trigger_layout(
                 ),
                 width,
                 height,
-                edge,
-                side,
+                if on_bar { edge } else { 0.0 },
             )
         }
     };
@@ -119,59 +113,14 @@ pub fn trigger_layout(
     } else {
         0.0
     };
-    // Edge triggers must leave the bar band available for bar input.
-    let thick = |inset: f32| inset.clamp(3.0, 10.0);
-    let band = if on_bar {
-        if metrics.islands.is_some() {
-            f32::from(metrics.bar_band())
-        } else {
-            f32::from(metrics.bar)
-        }
-    } else {
-        0.0
-    };
-    let open = if corner.bottom() {
-        Rectangle::new(iced::Point::ORIGIN, Size::new(width, height - band))
-    } else {
-        Rectangle::new(iced::Point::new(0.0, band), Size::new(width, height - band))
-    };
-    let mut strips = vec![Rectangle::new(
-        iced::Point::new(
-            if corner.right() {
-                width - thick(side)
-            } else {
-                0.0
-            },
-            open.y,
-        ),
-        Size::new(thick(side), open.height),
-    )];
-    if !on_bar {
-        strips.push(Rectangle::new(
-            iced::Point::new(
-                0.0,
-                if corner.bottom() {
-                    height - thick(edge)
-                } else {
-                    0.0
-                },
-            ),
-            Size::new(width, thick(edge)),
-        ));
-    }
     let offset = if corner.bottom() { 0.0 } else { band };
     button.y -= offset;
-    for strip in &mut strips {
-        strip.y -= offset;
-    }
     TriggerLayout {
         window: Rectangle::new(
             iced::Point::new(x, y + offset),
             Size::new(width, height - band),
         ),
         button,
-        strips,
-        shown: button,
         corner,
         joined: metrics.islands.is_none(),
     }
@@ -280,6 +229,15 @@ fn screen(output: &serde_json::Value) -> Result<(f32, f32, f64, f64), String> {
 }
 
 impl Compositor {
+    pub async fn clear_assistant_edge(&self) {
+        let _ = self
+            .request(&[
+                "eval",
+                "if enzui_edge_assistant then enzui_edge_assistant(nil) end",
+            ])
+            .await;
+    }
+
     /// Places the corner trigger: pinned, never focused on opening.
     pub async fn prepare_assistant_trigger(
         &self,
@@ -330,6 +288,19 @@ impl Compositor {
             mapped,
         )
         .await?;
+        if mapped {
+            let lua = format!(
+                "{}\n{}\nenzui_edge_assistant({}, {}, {}); return \"ok\"",
+                include_str!("../../../config/output-size.lua"),
+                include_str!("../../../config/edge-reveal.lua"),
+                serde_json::to_string(&name).expect("serializing a string cannot fail"),
+                corner.right(),
+                corner.bottom(),
+            );
+            if self.request(&["eval", &lua]).await?.trim() != "ok" {
+                return Err(tr("shell-assistant-placement-was-rejected").into());
+            }
+        }
         Ok((name, layout))
     }
 
@@ -404,9 +375,8 @@ impl Compositor {
             window.height.round(),
         );
         let lua = format!(
-            // Register the initial rule before mapping. Match the new size while the retiring
-            // window is still mapped.
-            "local found,sized=false,false;for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then found=true;if math.abs(w.size.x-{width})<1.5 and math.abs(w.size.y-{height})<1.5 then sized=true end;hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={},y={}}})) end end;if {mapped} and not sized then error('not mapped') end;if not found then hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,{focus}no_xdg_drags=true}}) end",
+            // A replacement trigger must stay above app windows after its first map.
+            "local found,sized=false,false;for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then found=true;if math.abs(w.size.x-{width})<1.5 and math.abs(w.size.y-{height})<1.5 then sized=true end;if {mapped} and not w.pinned then local result=hl.dispatch(hl.dsp.window.pin({{window=w,action=\"on\"}}));assert(result and result.ok) end;hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={},y={}}})) end end;if {mapped} and not sized then error('not mapped') end;if not found then hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,{focus}no_xdg_drags=true}}) end",
             std::process::id(),
             serde_json::to_string(class).expect("serializing a string cannot fail"),
             f64::from(x) + origin_x,

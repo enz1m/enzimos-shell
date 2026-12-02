@@ -99,6 +99,20 @@ enzui_sidebar.reveal=true;point={x=18,y=200};call("SUPER + mouse:272")
 assert(observed[1]==start and observed[2]==start+2)
 local before=#dispatched;assert(call("SUPER + mouse:272").pass_event);assert(#dispatched==before)
 enzui_sidebar.reveal=false;call("SUPER + mouse:272");call("SUPER + mouse:272");assert(#dispatched==before+2)
+local trigger = {class="dev.enzui.AssistantTrigger",mapped=true,address="0x1",pid=10,at={x=353,y=150},size={x=180,y=160}}
+local shows_button = false
+hl.plugin = {enzui_sidebar_scene={input_at=function(address, pid, x, y)
+    return address=="0x1" and pid==10 and shows_button and x>=410 and y>=210
+end}}
+windows = {app, trigger}
+point={x=420,y=220}
+assert(call("SUPER + mouse:272").request_release)
+call("SUPER + mouse:272")
+shows_button = true
+assert(call("SUPER + mouse:272").pass_event)
+point={x=380,y=220}
+assert(call("SUPER + mouse:273").request_release)
+call("SUPER + mouse:273")
 print("Panel policy: client drags, focused shortcuts, pointer targeting, release-over-panel, sidebar hooks and hidden-rail passthrough passed.")
 
 local primary, external = {name="WAYLAND-1"}, {name="EXTERNAL"}

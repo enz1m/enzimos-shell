@@ -155,6 +155,8 @@ impl Shell {
             self.dock.window = None;
             self.dock.menu = None;
             window::close(id).chain(self.dock_save(enzui_shell::dock::Change::Enabled(false)))
+        } else if self.assistant.owns_trigger(id) {
+            self.assistant_input_failed(id)
         } else if !self.island_panel(id) {
             Task::none()
         } else if Some(id) == self.control_center {

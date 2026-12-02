@@ -9,7 +9,7 @@ hl.window_rule({
     opacity = "0 override 0 override", no_focus = true,
 })
 
-if enzui_panel_policy_installed ~= 21 then
+if enzui_panel_policy_installed ~= 22 then
     local function consent_window(window)
         return window and (window.class == "dev.enzui.AssistantPanel" or window.class == "dev.enzui.PortalAccess")
     end
@@ -64,11 +64,20 @@ if enzui_panel_policy_installed ~= 21 then
                 and window.visible~=false
                 and not (window.workspace and type(window.workspace.name)=="string" and window.workspace.name:sub(1,8)=="special:") then
                 local api=hl.plugin and hl.plugin.enzui_sidebar_scene
-                local bar_state=window.class=="dev.enzui.Desktop" and api and api.bar_regions_state and api.bar_regions_state(window.pid)
-                local at, size = window.at, window.size
-                if not (bar_state and bar_state.suppressed) and point.x >= at.x - 2 and point.y >= at.y - 2
-                    and point.x < at.x + size.x + 2 and point.y < at.y + size.y + 2 then
-                    return true
+                local class = window.class
+                local shaped = class == "dev.enzui.AssistantTrigger" or class == "dev.enzui.Sidebar"
+                local hit
+                if shaped and api and api.input_at then
+                    hit = api.input_at(window.address, window.pid, point.x, point.y)
+                end
+                if hit then return true end
+                if hit == nil and class ~= "dev.enzui.AssistantTrigger" then
+                    local bar_state = class == "dev.enzui.Desktop" and api and api.bar_regions_state and api.bar_regions_state(window.pid)
+                    local at, size = window.at, window.size
+                    if not (bar_state and bar_state.suppressed) and point.x >= at.x - 2 and point.y >= at.y - 2
+                        and point.x < at.x + size.x + 2 and point.y < at.y + size.y + 2 then
+                        return true
+                    end
                 end
             end
         end
@@ -127,7 +136,7 @@ if enzui_panel_policy_installed ~= 21 then
     end
     bind("SUPER + mouse:272", mouse(hl.dsp.window.drag()), {mouse=true})
     bind("SUPER + mouse:273", mouse(hl.dsp.window.resize()), {mouse=true})
-    enzui_panel_policy_installed = 21
+    enzui_panel_policy_installed = 22
 end
 
 -- A system prompt closes the Shell's transient panels, so none of them covers it.

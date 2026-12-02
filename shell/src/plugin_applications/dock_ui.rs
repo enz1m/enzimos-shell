@@ -100,7 +100,8 @@ pub(crate) enum Event {
     Loaded(u64, Result<Snapshot, String>),
     Prepared(u64, Result<(), String>),
     IconsReady(window::Id),
-    Hover(bool, bool),
+    Hover(bool),
+    Edge(enzui_shell::commands::EdgeContact),
     /// A native drag entered (`true`) or left one of the dock's drop
     /// targets, named by the second field.
     DragHover(String, bool),
@@ -129,7 +130,7 @@ pub(crate) enum Event {
     Search(Box<enzui_shell::search::Item>, ContextMenuEvent),
     SearchSaved(Result<(), String>),
 }
-fn message(event: Event) -> Message {
+pub(crate) fn message(event: Event) -> Message {
     Message::Dock(event)
 }
 pub(crate) struct Entry {
@@ -771,6 +772,10 @@ impl Shell {
         };
         Task::batch([sidebar, reload])
     }
+    pub(crate) fn dock_republish(&mut self) {
+        self.dock.sent_policy = None;
+    }
+
     pub(crate) fn dock_publish(&mut self) -> Task<Message> {
         let Some(geometry) = self.dock.geometry.as_ref() else {
             return Task::none();
@@ -1357,15 +1362,23 @@ impl Shell {
                 }
                 Task::none()
             }
-            Event::Hover(hovered, body) => {
+            Event::Hover(hovered) => {
                 if self.dock.touch_cursor || (self.dock.fullscreen && self.dock.menu.is_none()) {
                     return Task::none();
                 }
-                if body {
-                    self.dock.hover_body = hovered;
-                } else {
-                    self.dock.hover_sensor = hovered;
+                self.dock.hover_body = hovered;
+                self.dock_pointer_hover()
+            }
+            Event::Edge(contact) => {
+                use enzui_shell::commands::EdgeContact;
+                if !self.dock_active() || self.dock.fullscreen {
+                    return Task::none();
                 }
+                if contact == EdgeContact::Tap {
+                    self.dock.hidden = false;
+                    return self.dock_hide_after(Duration::from_millis(1600));
+                }
+                self.dock.hover_sensor = contact == EdgeContact::Enter;
                 self.dock_pointer_hover()
             }
             Event::DragHover(target, hovered) => {
@@ -2615,12 +2628,10 @@ impl Shell {
         let mask = if self.dock.menu.is_some() {
             enzui_shell::desktop_glass::InputMask::Full
         } else {
-            let mut regions: Vec<_> =
-                dock::input_regions(g, p, true, self.dock.fullscreen || empty)
-                    .into_iter()
-                    .chain(preview)
-                    .map(|(bounds, radius)| (bounds, radius.into()))
-                    .collect();
+            let mut regions: Vec<_> = preview
+                .into_iter()
+                .map(|(bounds, radius)| (bounds, radius.into()))
+                .collect();
             if p.position != Position::Bar && !empty && !self.dock.hidden && progress > 0.0 {
                 let input_radius = if p.style == Style::Minimal {
                     0.0.into()
@@ -2637,7 +2648,7 @@ impl Shell {
         let mut layers: Vec<Element<'_, Message>> =
             vec![space().width(Length::Fill).height(Length::Fill).into()];
         if p.position != Position::Bar {
-            let (mut join, mut body_layer, mut sensor_layer) = (None, None, None);
+            let (mut join, mut body_layer) = (None, None);
             if progress > 0.0 {
                 if g.framed {
                     use enzui_shell::reveal::{FrameJoin, JoinEdge};
@@ -2733,41 +2744,19 @@ impl Shell {
                     .into(),
                 );
                 let body = mouse_area(body)
-                    .on_enter(message(Event::Hover(true, true)))
-                    .on_exit(message(Event::Hover(false, true)));
+                    .on_enter(message(Event::Hover(true)))
+                    .on_exit(message(Event::Hover(false)));
                 body_layer = Some(
                     container(iced::widget::float(body).translate(move |_, _| offset))
                         .padding(iced::Padding::ZERO.top(g.body.y).left(g.body.x))
                         .into(),
                 );
             }
-            if !empty
-                && !self.dock.fullscreen
-                && matches!(
-                    p.visibility,
-                    dock::Visibility::Always | dock::Visibility::Overlap
-                )
-            {
-                let sensor = container(space())
-                    .width(g.sensor.width)
-                    .height(g.sensor.height);
-                // A file dragged to the edge reveals the dock as the pointer does.
-                let sensor = enz_file_drop_target_with_receipt(
-                    mouse_area(sensor)
-                        .on_enter(message(Event::Hover(true, false)))
-                        .on_exit(message(Event::Hover(false, false))),
-                    |drop| message(Event::DropFolders(drop)),
-                )
-                .copy_only(true)
-                .highlight(false)
-                .on_hover(|hovered| message(Event::DragHover("edge".into(), hovered)));
-                sensor_layer = Some(
-                    container(sensor)
-                        .padding(iced::Padding::ZERO.top(g.sensor.y).left(g.sensor.x))
-                        .into(),
-                );
-            }
-            layers.extend(dock_layer_slots([join, body_layer, sensor_layer]));
+            layers.extend(
+                [join, body_layer]
+                    .into_iter()
+                    .map(|layer| layer.unwrap_or_else(|| space().into())),
+            );
         }
         if let Some((_, radius)) = preview
             && let Some(preview) = self.dock_preview_view(radius, preview_glass.is_some())
@@ -3012,36 +3001,5 @@ impl Shell {
             self.dock.search_item = None;
         }
         update.finish(action)
-    }
-}
-
-/// Each optional dock layer keeps its stack index whether or not it is shown.
-/// A drop target whose index shifts gets a fresh state, so the hover it
-/// reported would never be withdrawn and the dock would stay revealed.
-fn dock_layer_slots<'a>(
-    layers: [Option<Element<'a, Message>>; 3],
-) -> impl Iterator<Item = Element<'a, Message>> {
-    layers
-        .into_iter()
-        .map(|layer| layer.unwrap_or_else(|| space().into()))
-}
-
-#[cfg(test)]
-mod layer_slot_tests {
-    use super::*;
-
-    #[test]
-    fn the_edge_sensor_keeps_its_stack_index_when_the_dock_reveals() {
-        let sensor = || Some(space().width(7).into());
-        let index = |layers: [Option<Element<'static, Message>>; 3]| {
-            dock_layer_slots(layers)
-                .position(|layer| layer.as_widget().size().width == Length::Fixed(7.0))
-        };
-        let hidden = index([None, None, sensor()]);
-        let revealed = index([None, Some(space().into()), sensor()]);
-        let joined = index([Some(space().into()), Some(space().into()), sensor()]);
-        assert_eq!(hidden, Some(2));
-        assert_eq!(revealed, hidden);
-        assert_eq!(joined, hidden);
     }
 }

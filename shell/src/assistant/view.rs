@@ -126,23 +126,17 @@ impl Shell {
         let Some(trigger) = &self.assistant.trigger else {
             return space().into();
         };
-        // Keep the tab hidden until positioned and during style changes.
+        let input = self.surface_inputs.get(&id);
         if !trigger.placed || !self.chrome_shown() {
+            if let Some(input) = input {
+                let _commit = input.commit_together();
+                input.empty();
+                input.clear_glass();
+            }
             return space().into();
         }
         let layout = &trigger.layout;
         let shown = self.assistant.shown && self.assistant.panel.is_none();
-        if let Some(input) = self.surface_inputs.get(&id) {
-            if shown {
-                let mut regions = layout.strips.clone();
-                regions.push(layout.shown);
-                input.rectangles(&regions);
-            } else if self.assistant.panel.is_some() {
-                input.rectangles(&[]);
-            } else {
-                input.rectangles(&layout.strips);
-            }
-        }
         let tokens = self.tokens();
         let palette = tokens.palette.clone();
         let on_glass = self.chrome_glass().is_some();
@@ -171,13 +165,14 @@ impl Shell {
             .aria_label(tr("shell-open-the-assistant"))
             .width(Length::Fixed(enzui_shell::compositor::FRAME_TAB.width))
             .into_element();
-            let reveal = enzui_shell::reveal::Reveal::popup(
+            let mut reveal = enzui_shell::reveal::Reveal::popup(
                 layout.corner.bottom(),
                 enzui_shell::reveal::Attachment::Bar,
                 f32::from(self.metrics.radius),
                 palette.surface,
                 enzui_shell::reveal::PanelShadow::NONE,
             );
+            reveal.shape_input = true;
             // The tab's body sits between its fillets; the reveal keeps a
             // radius of room on the side away from the join.
             let radius = f32::from(self.metrics.radius);
@@ -206,11 +201,23 @@ impl Shell {
                 None,
                 reveal,
                 None,
-                None,
+                input.cloned(),
                 None,
                 None,
             )
         } else {
+            let _commit = input.map(enzui_shell::surface_input::SurfaceInput::commit_together);
+            if let Some(input) = input {
+                if shown {
+                    input.rounded_rectangles(&[layout.button], layout.button.width / 2.0);
+                } else {
+                    input.empty();
+                    input.clear_glass();
+                }
+            }
+            if !shown {
+                return space().into();
+            }
             let shadow = self.panel_shadow();
             let lit = self.light;
             let size = layout.button.width;
@@ -288,13 +295,7 @@ impl Shell {
                     },
                     ..Default::default()
                 });
-            // Scale the button in place so the window edge does not clip the reveal.
-            let shown_body = motion(
-                motion(body, shown, MotionEffect::Scale),
-                shown,
-                MotionEffect::Fade,
-            );
-            let placed = container(shown_body).padding(Padding {
+            let placed = container(body).padding(Padding {
                 left: layout.button.x,
                 top: layout.button.y,
                 ..Padding::ZERO

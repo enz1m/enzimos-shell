@@ -55,6 +55,7 @@ impl Shell {
                     // Re-place chrome on same-output geometry changes. An announced change waits
                     // for pinning to finish.
                     OutputChange::Reflow => {
+                        self.assistant_reflow();
                         self.quiet = false;
                         self.bar_output_stale = true;
                         if self.rescale_hold.is_none_or(|hold| hold.placing) {
@@ -705,7 +706,14 @@ impl Shell {
             }
             Message::CompositorConfigReloaded => {
                 self.titlebar_theme = None;
-                self.titlebar_theme()
+                self.dock_republish();
+                let trigger = self
+                    .assistant
+                    .trigger
+                    .as_ref()
+                    .map(|trigger| trigger.window);
+                let assistant = trigger.map_or_else(Task::none, |id| self.assistant_mapped(id));
+                Task::batch([self.titlebar_theme(), assistant])
             }
             Message::TitleBarThemeApplied(result) => {
                 if let Err(error) = result {
@@ -1603,6 +1611,9 @@ impl Shell {
         else {
             return Task::none();
         };
+        if change == OutputChange::Reflow {
+            self.assistant_reflow();
+        }
         if change == OutputChange::Moved {
             enzui_shell::compositor::restart_for_new_output();
         }

@@ -13,6 +13,12 @@ impl Shell {
         self.compositor.commands().map(|event| match event {
             Event::Command(command) => Message::Command(command),
             Event::OverviewSwipe(swipe) => Message::OverviewSwipe(swipe),
+            Event::AssistantEdge(contact) => {
+                crate::assistant::message(crate::assistant::Message::Corner(contact))
+            }
+            Event::DockEdge(contact) => {
+                crate::dock_ui::message(crate::dock_ui::Event::Edge(contact))
+            }
         })
     }
 

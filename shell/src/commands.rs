@@ -152,6 +152,13 @@ pub enum OverviewSwipe {
     Cancel,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EdgeContact {
+    Enter,
+    Leave,
+    Tap,
+}
+
 /// Input from the compositor's event socket.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
@@ -159,6 +166,8 @@ pub enum Event {
     Command(Command),
     /// A sample from the overview swipe.
     OverviewSwipe(OverviewSwipe),
+    AssistantEdge(EdgeContact),
+    DockEdge(EdgeContact),
 }
 
 impl Event {
@@ -167,6 +176,22 @@ impl Event {
             return Some(Self::Command(command));
         }
         let text = std::str::from_utf8(line).ok()?.trim_end();
+        if let Some((edge, contact)) = text
+            .strip_prefix("custom>>enzui-edge:")
+            .and_then(|sample| sample.split_once(':'))
+        {
+            let contact = match contact {
+                "enter" => EdgeContact::Enter,
+                "leave" => EdgeContact::Leave,
+                "tap" => EdgeContact::Tap,
+                _ => return None,
+            };
+            return match edge {
+                "assistant" => Some(Self::AssistantEdge(contact)),
+                "dock" => Some(Self::DockEdge(contact)),
+                _ => None,
+            };
+        }
         let swipe = match text {
             "configreloaded>>" | "custom>>enzui-overview-swipe:cancel" => OverviewSwipe::Cancel,
             "custom>>enzui-overview-swipe:begin:up" => OverviewSwipe::Begin { opening: true },

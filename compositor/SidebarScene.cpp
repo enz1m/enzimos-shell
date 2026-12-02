@@ -334,7 +334,8 @@ static bool railInputReady() {
                                  !source->backend().surface()->m_current.input.empty());
 }
 static bool railPoint(const Vector2D &point) {
-    if (!rail.configured || !output || railSuppressed())
+    // The retracted Frame rail still paints part of the frame.
+    if (!rail.configured || !output || rail.goal == 0 || railSuppressed())
         return false;
     auto box = rail.box.copy();
     if (rail.floating) {
@@ -434,8 +435,13 @@ static bool joinedPanel(PHLWINDOW w) {
 }
 static bool pendingPanelPoint(const Vector2D &point) {
     return std::ranges::any_of(panelAnchors, [&](const auto &anchor) {
-        return anchor.pending && panelOwned(anchor.window.lock()) &&
-               (anchor.guard.containsPoint(point) || anchor.target.containsPoint(point));
+        const auto w = anchor.window.lock();
+        if (!anchor.pending || !panelOwned(w) || w->isHidden() ||
+            (!anchor.guard.containsPoint(point) && !anchor.target.containsPoint(point)))
+            return false;
+        // Cached popovers keep their anchors while their surfaces are empty.
+        const auto surface = w->backend().surface();
+        return surface && (surface->m_current.inputIsInfinite || !surface->m_current.input.empty());
     });
 }
 static void updatePanelAnchors() {
@@ -699,9 +705,9 @@ static void prune() {
             ++i;
     }
 }
-static void primeIslandInput(PHLWINDOW w);
+static void primeShellInput(PHLWINDOW w);
 static void watch(PHLWINDOW w) {
-    primeIslandInput(w);
+    primeShellInput(w);
     prune();
     if (!w || w->backend().isX11() || qualifications.size() >= 64)
         return;

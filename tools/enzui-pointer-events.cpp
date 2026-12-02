@@ -1,12 +1,22 @@
 #include "src/plugins/PluginAPI.hpp"
 #include "src/managers/input/InputManager.hpp"
+#include "src/managers/ProtocolManager.hpp"
+#include "src/protocols/core/DataDevice.hpp"
+#include "src/desktop/state/FocusState.hpp"
+#include "src/devices/ITouch.hpp"
+#include "src/output/Monitor.hpp"
+#include "src/state/MonitorState.hpp"
 #include <dlfcn.h>
 #include <lua.hpp>
 #include <stdexcept>
 
 static HANDLE owner = nullptr;
 static SP<Event::CEventBus::CCustomEvent> pointerEvent;
+static SP<Event::CEventBus::CCustomEvent> edgePositionEvent;
 static CHyprSignalListener pointerListener;
+static CHyprSignalListener motionListener;
+static CHyprSignalListener touchListener;
+static CHyprSignalListener touchDragListener;
 static CHyprSignalListener workspaceListener;
 static CHyprSignalListener reloadListener;
 static bool ready = false;
@@ -30,12 +40,16 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     owner = handle;
     using CustomEvent = Event::CEventBus::CCustomEvent;
     pointerEvent = makeShared<CustomEvent>("enzui.pointer_button", std::vector<CustomEvent::eType>{CustomEvent::TYPE_INT, CustomEvent::TYPE_INT});
-    if (!HyprlandAPI::addEvent(owner, pointerEvent) || !HyprlandAPI::addLuaFunction(owner, "enzui_pointer_events", "version", version))
+    edgePositionEvent = makeShared<CustomEvent>("enzui.edge_position",
+        std::vector<CustomEvent::eType>{CustomEvent::TYPE_DOUBLE, CustomEvent::TYPE_DOUBLE, CustomEvent::TYPE_BOOL});
+    if (!HyprlandAPI::addEvent(owner, pointerEvent) || !HyprlandAPI::addEvent(owner, edgePositionEvent) ||
+        !HyprlandAPI::addLuaFunction(owner, "enzui_pointer_events", "version", version))
         throw std::runtime_error("Cannot register enzUI pointer event observer");
     HyprlandAPI::addLuaFunction(owner, "enzui_pointer_events", "counters", counters);
     reloadListener = Event::bus()->m_events.config.reloaded.listen([] {
         // Lua listeners are recreated on reload while plugin-owned events survive.
         Event::bus()->m_events.pluginEventAdded.emit(pointerEvent);
+        Event::bus()->m_events.pluginEventAdded.emit(edgePositionEvent);
         ready = true;
     });
     pointerListener = Event::bus()->m_events.input.mouse.button.listen([](const IPointer::SButtonEvent& event, const Event::SCallbackInfo&) {
@@ -46,22 +60,49 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         }
     });
     const auto input = static_cast<decltype(g_pInputManager)*>(dlsym(RTLD_DEFAULT, "g_pInputManager"));
+    motionListener = Event::bus()->m_events.input.mouse.move.listen([input](const Vector2D& position, const Event::SCallbackInfo& info) {
+        // Touch focus runs pointer hit testing at the contact without moving the cursor.
+        if (!info.cancelled && input && *input && position == (*input)->getMouseCoordsInternal().floor())
+            (void)edgePositionEvent->emit({position.x, position.y, false});
+    });
+    touchListener = Event::bus()->m_events.input.touch.down.listen([](const ITouch::SDownEvent& event, const Event::SCallbackInfo& info) {
+        if (info.cancelled)
+            return;
+        auto monitor = State::monitorState()->query().name(event.device->m_boundOutput).run();
+        if (!monitor)
+            monitor = Desktop::focusState()->monitor();
+        if (monitor) {
+            const auto position = monitor->m_position + event.pos * monitor->m_size;
+            (void)edgePositionEvent->emit({position.x, position.y, true});
+        }
+    });
+    touchDragListener = Event::bus()->m_events.input.touch.motion.listen([input](const ITouch::SMotionEvent&, const Event::SCallbackInfo& info) {
+        if (!info.cancelled && input && *input && PROTO::data && PROTO::data->dndActive()) {
+            const auto position = (*input)->m_touchData.lastTouchPos;
+            (void)edgePositionEvent->emit({position.x, position.y, true});
+        }
+    });
     workspaceListener = Event::bus()->m_events.workspace.active.listen([input](PHLWORKSPACE) {
         // A desktop switch can leave keyboard focus assigned to a window on the old workspace.
         if (input && *input)
             (*input)->recheckIdleInhibitorStatus();
     });
-    return {"enzui-pointer-events", "Passive pointer-button events for the enzUI shell", "enzUI", "1"};
+    return {"enzui-pointer-events", "Passive pointer and edge events for the enzUI shell", "enzUI", "1"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
     pointerListener.reset();
+    motionListener.reset();
+    touchListener.reset();
+    touchDragListener.reset();
     workspaceListener.reset();
     reloadListener.reset();
     ready = false;
     HyprlandAPI::removeEvent(owner, "enzui.pointer_button");
+    HyprlandAPI::removeEvent(owner, "enzui.edge_position");
     HyprlandAPI::removeLuaFunction(owner, "enzui_pointer_events", "version");
     HyprlandAPI::removeLuaFunction(owner, "enzui_pointer_events", "counters");
     pointerEvent.reset();
+    edgePositionEvent.reset();
     owner = nullptr;
 }

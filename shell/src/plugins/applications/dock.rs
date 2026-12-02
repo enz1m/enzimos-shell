@@ -990,32 +990,20 @@ pub fn fullscreen(geometry: &Geometry, windows: &[Window]) -> bool {
     })
 }
 
-pub fn input_regions(
+fn input_regions(
     geometry: &Geometry,
     preferences: &Preferences,
     hidden: bool,
-    fullscreen: bool,
 ) -> Vec<(Rectangle, f32)> {
-    let mut regions = Vec::new();
-    if preferences.enabled && preferences.position != Position::Bar {
-        if !fullscreen
-            && matches!(
-                preferences.visibility,
-                Visibility::Always | Visibility::Overlap
-            )
-        {
-            regions.push((geometry.sensor, 0.0));
-        }
-        if !hidden {
-            let radius = if preferences.style == Style::Minimal || geometry.framed {
-                0.0
-            } else {
-                geometry.radius
-            };
-            regions.push((geometry.body, radius));
-        }
+    if hidden || !preferences.enabled || preferences.position == Position::Bar {
+        return Vec::new();
     }
-    regions
+    let radius = if preferences.style == Style::Minimal || geometry.framed {
+        0.0
+    } else {
+        geometry.radius
+    };
+    vec![(geometry.body, radius)]
 }
 
 pub fn obscured(p: &Preferences, geometry: &Geometry, windows: &[Window]) -> bool {
@@ -1275,7 +1263,7 @@ impl crate::compositor::Compositor {
         menu: bool,
         preview: Option<Rectangle>,
     ) -> Result<(), String> {
-        let values: Vec<[f32; 4]> = input_regions(geometry, preferences, hidden, fullscreen)
+        let values: Vec<[f32; 4]> = input_regions(geometry, preferences, hidden)
             .into_iter()
             .map(|(bounds, _)| bounds)
             .chain(preview)
@@ -1297,12 +1285,27 @@ impl crate::compositor::Compositor {
         } else {
             0.0
         };
+        let sensor = if preferences.enabled
+            && preferences.position != Position::Bar
+            && !fullscreen
+            && matches!(
+                preferences.visibility,
+                Visibility::Always | Visibility::Overlap
+            ) {
+            let r = geometry.sensor;
+            format!("{{{},{},{},{}}}", r.x, r.y, r.width, r.height)
+        } else {
+            "nil".into()
+        };
+        let output =
+            serde_json::to_string(&geometry.output).expect("serializing a string cannot fail");
         let lua = format!(
-            "{}\n{}\nreturn enzui_dock_update({}, {}, {}, {}, {}, {}, {}, {})",
+            "{}\n{}\n{}\n{}\nenzui_edge_dock({output}, {sensor})\nreturn enzui_dock_update({}, {output}, {}, {}, {}, {}, {}, {})",
             include_str!("../../../../config/shell-reservations.lua"),
             include_str!("../../../../config/dock-policy.lua"),
+            include_str!("../../../../config/output-size.lua"),
+            include_str!("../../../../config/edge-reveal.lua"),
             std::process::id(),
-            serde_json::to_string(&geometry.output).expect("serializing a string cannot fail"),
             format_args!(
                 "{{{}}}",
                 values
@@ -1409,7 +1412,7 @@ mod tests {
         assert_eq!(dock.body.y + dock.body.height, screen.height - 10.0);
         assert_eq!(dock.radius, dock.body.height / 2.0);
         assert_eq!(
-            input_regions(&dock, &preferences, false, false),
+            input_regions(&dock, &preferences, false),
             vec![(dock.body, dock.radius)]
         );
         for (setting, expected) in [(0, 0.0), (16, dock.body.height / 4.0)] {
@@ -1429,9 +1432,44 @@ mod tests {
             assert_eq!(resized.body, dock.body);
             assert_eq!(resized.radius, expected);
             assert_eq!(
-                input_regions(&resized, &custom, false, false),
+                input_regions(&resized, &custom, false),
                 vec![(dock.body, expected)]
             );
+        }
+    }
+
+    #[test]
+    fn hidden_dock_publishes_no_input_area_for_any_style_or_edge() {
+        use crate::settings::{BarEdge, Metrics};
+        let screen = Size::new(1024.0, 640.0);
+        for &position in Position::ALL {
+            for &style in Style::ALL {
+                for &visibility in Visibility::ALL {
+                    let preferences = Preferences {
+                        enabled: true,
+                        position,
+                        style,
+                        visibility,
+                        ..Preferences::default()
+                    };
+                    let geometry = geometry(
+                        &preferences,
+                        200.0,
+                        screen,
+                        BarEdge::Top,
+                        Metrics::default(),
+                        (8, 8),
+                        false,
+                    );
+                    assert!(input_regions(&geometry, &preferences, true).is_empty());
+                    if position != Position::Bar {
+                        assert_eq!(
+                            input_regions(&geometry, &preferences, false)[0].0,
+                            geometry.body
+                        );
+                    }
+                }
+            }
         }
     }
 

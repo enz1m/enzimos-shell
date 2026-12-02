@@ -36,6 +36,28 @@ pub(super) fn runtime_title(runtime: &str) -> String {
         .map_or_else(|| runtime.to_owned(), |key| tr(key).to_owned())
 }
 
+/// The Graphics card choices, Automatic first: offered only when a runtime
+/// can pick between cards. Every GPU runtime lists the same card under its
+/// own device name, so the runtime is named when more than one lists cards.
+fn gpu_choices(gpus: &[local_ai::Gpu]) -> Vec<(Option<String>, String)> {
+    let listed = |runtime: &str| gpus.iter().filter(|gpu| gpu.runtime == runtime).count();
+    if !gpus.iter().any(|gpu| listed(&gpu.runtime) > 1) {
+        return Vec::new();
+    }
+    let several = gpus.iter().any(|gpu| gpu.runtime != gpus[0].runtime);
+    std::iter::once((None, tr("ai-gpu-automatic").to_owned()))
+        .chain(gpus.iter().map(|gpu| {
+            let name = tr!("ai-gpu-choice", "name" => gpu.name.clone(), "memory" => gigabytes(gpu.memory_mib));
+            let name = if several {
+                format!("{name} · {}", runtime_title(&gpu.runtime))
+            } else {
+                name
+            };
+            (Some(gpu.id.clone()), name)
+        }))
+        .collect()
+}
+
 impl State {
     /// The runtime a benchmark started now runs on.
     pub(super) fn benchmark_runtime(&self) -> String {
@@ -584,17 +606,10 @@ impl SettingsApp {
 
     /// The graphics card GPU runtimes use, offered when there is more than one.
     fn gpu_row<'a>(&self, inference: &local_ai::Inference) -> Option<Element<'a, ParentMessage>> {
-        if inference.gpus.len() < 2 {
+        let (choices, names): (Vec<_>, Vec<_>) = gpu_choices(&inference.gpus).into_iter().unzip();
+        if choices.is_empty() {
             return None;
         }
-        let choices = std::iter::once(None)
-            .chain(inference.gpus.iter().map(|gpu| Some(gpu.id.clone())))
-            .collect::<Vec<_>>();
-        let names = std::iter::once(tr("ai-gpu-automatic").to_owned())
-            .chain(inference.gpus.iter().map(|gpu| {
-                tr!("ai-gpu-choice", "name" => gpu.name.clone(), "memory" => gigabytes(gpu.memory_mib))
-            }))
-            .collect();
         let selected = choices
             .iter()
             .position(|choice| *choice == inference.preferences.gpu_device);
@@ -1197,6 +1212,45 @@ impl SettingsApp {
 
 #[cfg(test)]
 mod tests {
+    fn gpu(runtime: &str, id: &str, name: &str) -> enzui_shell::local_ai::Gpu {
+        enzui_shell::local_ai::Gpu {
+            runtime: runtime.into(),
+            id: id.into(),
+            name: name.into(),
+            memory_mib: 8192,
+        }
+    }
+
+    #[test]
+    fn graphics_card_choice_needs_a_runtime_with_several_cards() {
+        let card = "NVIDIA GeForce RTX 3060";
+        let one_card_two_runtimes = [gpu("vulkan", "Vulkan0", card), gpu("cuda", "CUDA0", card)];
+        assert!(super::gpu_choices(&one_card_two_runtimes).is_empty());
+        let two_cards = [
+            gpu("vulkan", "Vulkan0", "Intel(R) Graphics"),
+            gpu("vulkan", "Vulkan1", card),
+        ];
+        let choices = super::gpu_choices(&two_cards);
+        assert_eq!(
+            choices
+                .iter()
+                .map(|(id, _)| id.as_deref())
+                .collect::<Vec<_>>(),
+            [None, Some("Vulkan0"), Some("Vulkan1")]
+        );
+        let mut mixed = two_cards.to_vec();
+        mixed.push(gpu("cuda", "CUDA0", card));
+        let names: Vec<_> = super::gpu_choices(&mixed)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        assert_eq!(names.len(), 4);
+        assert_ne!(
+            names[2], names[3],
+            "the same card under two runtimes is told apart"
+        );
+    }
+
     #[test]
     fn every_navigation_button_names_a_reachable_setting() {
         let source = include_str!("ai_page.rs");

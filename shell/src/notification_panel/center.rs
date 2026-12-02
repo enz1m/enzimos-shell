@@ -740,7 +740,6 @@ impl Shell {
             count,
             overshoot,
         };
-        self.notification.toast_placement = Some(placement);
         let compositor = self.compositor.clone();
         Task::perform(
             async move { compositor.prepare_notification_toasts(placement).await },
@@ -1101,34 +1100,20 @@ impl Shell {
                         } else {
                             TaskKind::Opened
                         };
-                        let settle = self.notification.toast_placement.map_or_else(
-                            Task::none,
-                            |placement| {
-                                let compositor = self.compositor.clone();
-                                Task::perform(
-                                    async move {
-                                        tokio::time::sleep(std::time::Duration::from_millis(120))
-                                            .await;
-                                        compositor.settle_notification_toasts(placement).await
-                                    },
-                                    |result| {
-                                        if let Err(error) = result {
-                                            eprintln!("enzui-shell: toasts: {error}");
-                                        }
-                                        ShellMessage::RegionInterior
-                                    },
-                                )
-                            },
-                        );
                         let task = if let Some(pane) = self.notification.toast.as_mut() {
                             pane.geometry = geometry;
-                            resize_chrome(pane.window, size).chain(settle)
+                            window::resize(pane.window, size)
                         } else {
-                            let (id, open) = window::open(window_settings(
-                                "dev.enzui.NotificationToasts",
-                                size.width,
-                                size.height,
-                            ));
+                            // Without client size limits, a commit made before the client takes
+                            // a new size cannot make the compositor clamp and re-centre the stack.
+                            let (id, open) = window::open(window::Settings {
+                                resizable: true,
+                                ..window_settings(
+                                    "dev.enzui.NotificationToasts",
+                                    size.width,
+                                    size.height,
+                                )
+                            });
                             self.notification.toast = Some(Pane {
                                 window: id,
                                 geometry,

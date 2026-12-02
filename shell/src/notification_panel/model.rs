@@ -63,8 +63,6 @@ pub(crate) struct State {
     // Shadow room the toast window keeps on its screen-edge side.
     pub(super) toast_edge_margin: f32,
     pub(super) toast_pending_edge_margin: f32,
-    // The placement last requested, re-applied once a resized window has its new size.
-    pub(super) toast_placement: Option<enzui_shell::compositor::ToastPlacement>,
     pub(super) toast_heights: Vec<f32>,
     // Track reveal timing by notification epoch and ID so replacement does not replay arrival.
     pub(super) revealed: std::collections::BTreeMap<(u64, u32), (std::time::Instant, bool)>,

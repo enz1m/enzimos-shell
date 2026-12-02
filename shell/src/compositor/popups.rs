@@ -524,25 +524,6 @@ impl Compositor {
         &self,
         placement: ToastPlacement,
     ) -> Result<ControlGeometry, String> {
-        self.place_notification_toasts(placement, false).await
-    }
-
-    /// Moves the toast window back to its placement once the client has taken its new size:
-    /// a commit made under the previous size limits re-centres the window.
-    pub async fn settle_notification_toasts(
-        &self,
-        placement: ToastPlacement,
-    ) -> Result<(), String> {
-        self.place_notification_toasts(placement, true)
-            .await
-            .map(drop)
-    }
-
-    async fn place_notification_toasts(
-        &self,
-        placement: ToastPlacement,
-        settle: bool,
-    ) -> Result<ControlGeometry, String> {
         use crate::{notifications::preferences::Position, settings::BarEdge};
         let ToastPlacement {
             bar,
@@ -610,24 +591,18 @@ impl Compositor {
         };
         let absolute_x = x + output["x"].as_f64().ok_or("Missing output origin")? as f32;
         let absolute_y = y + output["y"].as_f64().ok_or("Missing output origin")? as f32;
-        // Pinned, so a later client resize cannot re-centre the stack.
-        let size = serde_json::json!(format!("{width} {height}"));
-        let lua = if settle {
-            format!(
-                "for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class==\"dev.enzui.NotificationToasts\" and w.size.x=={width} and w.size.y=={height} and (w.at.x~={absolute_x} or w.at.y~={absolute_y}) then hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end",
-                std::process::id(),
-            )
-        } else {
-            format!(
-                "{}\nhl.window_rule({{name=\"desktop-notification-toasts\",match={{class=\"^dev[.]enzui[.]NotificationToasts$\"}},float=true,pin=true,monitor={},move={},size={},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_initial_focus=true,no_xdg_drags=true}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class==\"dev.enzui.NotificationToasts\" then enzui_move_popup_to_output(w,{monitor});if w.size.x~={width} or w.size.y~={height} then hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) end if w.at.x~={absolute_x} or w.at.y~={absolute_y} then hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end end",
-                include_str!("../../../config/control-center.lua"),
-                serde_json::to_string(name).expect("serializing a string cannot fail"),
-                serde_json::json!(format!("{x} {y}")),
-                serde_json::json!(format!("{width} {height}")),
-                std::process::id(),
-                monitor = serde_json::json!(name),
-            )
-        };
+        // The rule places a newly mapped window. Registering it again re-applies it to the
+        // mapped window, which moves it by a pixel, so a shown stack is resized and moved
+        // directly. The rule has no size limits: re-applied later, they would clamp a stack
+        // resized since it opened.
+        let lua = format!(
+            "{}\nlocal placed=false for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class==\"dev.enzui.NotificationToasts\" then placed=true enzui_move_popup_to_output(w,{monitor});if w.size.x~={width} or w.size.y~={height} then hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) end if w.at.x~={absolute_x} or w.at.y~={absolute_y} then hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end end if not placed then hl.window_rule({{name=\"desktop-notification-toasts\",match={{class=\"^dev[.]enzui[.]NotificationToasts$\"}},float=true,pin=true,monitor={monitor},move={},size={},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_initial_focus=true,no_xdg_drags=true}}) end",
+            include_str!("../../../config/control-center.lua"),
+            std::process::id(),
+            serde_json::json!(format!("{x} {y}")),
+            serde_json::json!(format!("{width} {height}")),
+            monitor = serde_json::json!(name),
+        );
         if self.request(&["eval", &lua]).await?.trim() != "ok" {
             return Err(tr("shell-notification-toast-placement-was-rejected").into());
         }

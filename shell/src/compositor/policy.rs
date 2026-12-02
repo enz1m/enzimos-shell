@@ -211,7 +211,10 @@ pub(super) fn notification_toast_height(heights: &[f32], available: f32) -> Resu
     if fitted == 0 {
         return Err(tr("shell-output-cannot-fit-a-complete-notification-toast").into());
     }
-    Ok(height)
+    // The compositor resizes a floating window about its centre, so an odd change in height
+    // leaves it on a half pixel and rounds it a pixel taller. An even height keeps every change
+    // whole; the spare pixel is shadow room on the side away from the anchored edge.
+    Ok((height / 2.0).ceil() * 2.0)
 }
 
 /// How many leading cards a toast window of `height` holds.

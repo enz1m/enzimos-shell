@@ -1,7 +1,7 @@
 {
   "hyprland": {
     "url": "https://github.com/enz1m/enzim-hyprland.git",
-    "revision": "c3c96ccba05a6874ed59973ba77d200324c7a583",
+    "revision": "11440696bd3bbc7617cc1d729e0291e0c5a20f55",
     "destination": "vendor/Hyprland",
     "variants": {
       "scoped-eis": "173de69ebc7dc3fd3743257482bc416d0e2d8caf",

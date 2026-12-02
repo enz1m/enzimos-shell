@@ -2585,6 +2585,7 @@ impl Shell {
         let mut layers: Vec<Element<'_, Message>> =
             vec![space().width(Length::Fill).height(Length::Fill).into()];
         if p.position != Position::Bar {
+            let (mut join, mut body_layer, mut sensor_layer) = (None, None, None);
             if progress > 0.0 {
                 if g.framed {
                     use enzui_shell::reveal::{FrameJoin, JoinEdge};
@@ -2597,7 +2598,7 @@ impl Shell {
                         ),
                     );
                     if let Some(bounds) = visible.intersection(&outside_frame) {
-                        layers.push(Element::new(JoinedDock(FrameJoin {
+                        join = Some(Element::new(JoinedDock(FrameJoin {
                             edge: match p.position {
                                 Position::Left => JoinEdge::Left,
                                 Position::Right => JoinEdge::Right,
@@ -2682,7 +2683,7 @@ impl Shell {
                 let body = mouse_area(body)
                     .on_enter(message(Event::Hover(true, true)))
                     .on_exit(message(Event::Hover(false, true)));
-                layers.push(
+                body_layer = Some(
                     container(iced::widget::float(body).translate(move |_, _| offset))
                         .padding(iced::Padding::ZERO.top(g.body.y).left(g.body.x))
                         .into(),
@@ -2708,12 +2709,13 @@ impl Shell {
                 .copy_only(true)
                 .highlight(false)
                 .on_hover(|hovered| message(Event::DragHover("edge".into(), hovered)));
-                layers.push(
+                sensor_layer = Some(
                     container(sensor)
                         .padding(iced::Padding::ZERO.top(g.sensor.y).left(g.sensor.x))
                         .into(),
                 );
             }
+            layers.extend(dock_layer_slots([join, body_layer, sensor_layer]));
         }
         if let Some((_, radius)) = preview
             && let Some(preview) = self.dock_preview_view(radius, preview_glass.is_some())
@@ -2937,5 +2939,36 @@ impl Shell {
             self.dock.search_item = None;
         }
         update.finish(action)
+    }
+}
+
+/// Each optional dock layer keeps its stack index whether or not it is shown.
+/// A drop target whose index shifts gets a fresh state, so the hover it
+/// reported would never be withdrawn and the dock would stay revealed.
+fn dock_layer_slots<'a>(
+    layers: [Option<Element<'a, Message>>; 3],
+) -> impl Iterator<Item = Element<'a, Message>> {
+    layers
+        .into_iter()
+        .map(|layer| layer.unwrap_or_else(|| space().into()))
+}
+
+#[cfg(test)]
+mod layer_slot_tests {
+    use super::*;
+
+    #[test]
+    fn the_edge_sensor_keeps_its_stack_index_when_the_dock_reveals() {
+        let sensor = || Some(space().width(7).into());
+        let index = |layers: [Option<Element<'static, Message>>; 3]| {
+            dock_layer_slots(layers)
+                .position(|layer| layer.as_widget().size().width == Length::Fixed(7.0))
+        };
+        let hidden = index([None, None, sensor()]);
+        let revealed = index([None, Some(space().into()), sensor()]);
+        let joined = index([Some(space().into()), Some(space().into()), sensor()]);
+        assert_eq!(hidden, Some(2));
+        assert_eq!(revealed, hidden);
+        assert_eq!(joined, hidden);
     }
 }

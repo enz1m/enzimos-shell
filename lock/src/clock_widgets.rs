@@ -1,3 +1,4 @@
+use crate::legibility::{Etch, etched};
 use crate::ui::Message;
 use enzui_core::semantics::{Role, Semantics};
 use enzui_shell::i18n;
@@ -8,7 +9,7 @@ use enzui_widgets::{
 };
 use iced::{
     Alignment, Color, Element, Size,
-    widget::{column, image, text},
+    widget::{column, image},
 };
 use std::sync::Arc;
 
@@ -19,8 +20,10 @@ pub(crate) fn view(
     wake: f32,
     alpha: f32,
     stacked: bool,
-    light: bool,
+    etch: Etch,
 ) -> Element<'static, Message> {
+    // Dark ink means a light backdrop; the plain digits follow the date.
+    let light = etch.fill.r < 0.5;
     let now = chrono::Local::now();
     let time = now
         .format(match (clock_24h, stacked) {
@@ -30,17 +33,17 @@ pub(crate) fn view(
             (false, false) => "%I:%M",
         })
         .to_string();
-    let ink = |opacity| {
-        if light {
-            Color::from_rgba(0.025, 0.035, 0.05, opacity * alpha)
-        } else {
-            Color::from_rgba(0.97, 0.95, 0.98, opacity * alpha)
-        }
-    };
     let style = prefs.material().style();
+    // Lighter than the digits, so the date reads as a caption to the glass
+    // rather than the heaviest mark on the screen. High contrast keeps a
+    // sturdier stroke.
     let font = enzui_shell::lock_fonts::font(
         prefs.font_family(),
-        prefs.weight.saturating_sub(100).max(400),
+        if etch.outline {
+            prefs.weight.saturating_sub(100).clamp(400, 600)
+        } else {
+            prefs.weight.saturating_sub(200).clamp(300, 500)
+        },
     );
     let mut face = column![]
         .align_x(Alignment::Center)
@@ -51,13 +54,13 @@ pub(crate) fn view(
         // in half-point steps rather than on every frame of the rise.
         let size = date_size(width, wake, stacked);
         let short = width < size * 12.5;
-        face = face.push(
-            text(i18n::clock_date(now.date_naive(), short))
-                .size(size)
-                .line_height(1.1)
-                .font(font)
-                .color(ink(0.94)),
-        );
+        face = face.push(etched(
+            i18n::clock_date(now.date_naive(), short),
+            size,
+            1.1,
+            font,
+            etch,
+        ));
     }
     if prefs.show_time {
         let graphic = graphic_font(&time, prefs.font_family(), prefs.weight);
@@ -86,22 +89,23 @@ pub(crate) fn view(
             Semantics::new(Role::Label).label(spoken),
         ));
         if !clock_24h {
-            face = face.push(
-                text(i18n::current().text(if chrono::Timelike::hour(&now) < 12 {
+            face = face.push(etched(
+                i18n::current().text(if chrono::Timelike::hour(&now) < 12 {
                     "enzui-time-am"
                 } else {
                     "enzui-time-pm"
-                }))
-                .size(12)
-                .font(font)
-                .color(ink(0.7)),
-            );
+                }),
+                13.0,
+                1.2,
+                font,
+                etch,
+            ));
         }
     }
     face.into()
 }
 
-fn date_size(clock_width: f32, wake: f32, stacked: bool) -> f32 {
+pub(crate) fn date_size(clock_width: f32, wake: f32, stacked: bool) -> f32 {
     // A fixed logical font size changes the proportions on mixed-scale
     // displays. Match the width of the clock artwork on each surface.
     let ratio = if stacked { 0.078 } else { 0.025 };

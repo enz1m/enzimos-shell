@@ -70,6 +70,7 @@ impl Preview {
                 has_clock: false,
                 has_date: false,
                 light: backdrop.light,
+                tone: backdrop.tone,
             },
             fallback_images: None,
             backdrop_epoch: 0,
@@ -203,6 +204,7 @@ impl Preview {
                         has_clock: false,
                         has_date: false,
                         light: rgb[0] > 128,
+                        tone: crate::legibility::Tone::uniform(rgb),
                     }
                 })
             });
@@ -370,6 +372,7 @@ impl Preview {
                         let (theme, reduced) = crate::appearance::theme();
                         self.theme = theme;
                         self.ui.reduced_motion = reduced || !settings.compositor.animations;
+                        self.ui.high_contrast = crate::appearance::high_contrast(&settings);
                         let policy = (
                             settings.session.lock_clock.hide_wallpaper_clock,
                             settings.session.lock_clock.hide_wallpaper_date,
@@ -574,7 +577,9 @@ fn test_backdrop() -> ui::Images {
         resvg::tiny_skia::Transform::identity(),
         &mut pixels.as_mut(),
     );
-    let handle = iced::widget::image::Handle::from_rgba(1100, 700, pixels.take());
+    let rgba = pixels.take();
+    let tone = crate::legibility::Tone::measure(1100, 700, &rgba);
+    let handle = iced::widget::image::Handle::from_rgba(1100, 700, rgba);
     ui::Images {
         desktop: None,
         wallpaper: handle.clone(),
@@ -582,6 +587,7 @@ fn test_backdrop() -> ui::Images {
         has_clock: false,
         has_date: false,
         light: false,
+        tone,
     }
 }
 
@@ -596,6 +602,7 @@ fn fixture() -> ui::Ui {
         .and_then(|s| s.load().ok())
         .unwrap_or_default();
     let mut ui = ui::Ui::new(tr("shell-alex-morgan").into(), settings.session.clock_24h);
+    ui.high_contrast = crate::appearance::high_contrast(&settings);
     ui.clock = settings.session.lock_clock;
     ui.greeter = Some(ui::Greeter {
         users: vec![
@@ -676,6 +683,7 @@ async fn tokio_backdrop(wallpaper: enzui_shell::desktop_preferences::Wallpaper) 
             has_clock: b.has_clock,
             has_date: false,
             light: b.light,
+            tone: b.tone,
         });
     });
     receiver.await.expect("preview backdrop worker")

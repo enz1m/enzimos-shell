@@ -36,6 +36,7 @@ pub(crate) struct Backdrop {
     /// Live scenes draw their own clock, so the lock screen does not add one.
     pub has_clock: bool,
     pub light: bool,
+    pub tone: std::sync::Arc<crate::legibility::Tone>,
 }
 
 fn hex(color: &str) -> [u8; 3] {
@@ -139,6 +140,11 @@ pub(crate) fn load(wallpaper: &Wallpaper, width: u32, height: u32) -> Backdrop {
             flatten(&mut image, hex(&wallpaper.color));
             Backdrop {
                 light: luma(&image) > 0.65,
+                tone: crate::legibility::Tone::measure(
+                    image.width(),
+                    image.height(),
+                    image.as_raw(),
+                ),
                 soft: soften(&image),
                 sharp: Picture::from(image),
                 has_clock,
@@ -150,6 +156,7 @@ pub(crate) fn load(wallpaper: &Wallpaper, width: u32, height: u32) -> Backdrop {
                 sharp: Picture::solid(width, height, color),
                 soft: Picture::solid(8, 8, color),
                 has_clock: false,
+                tone: crate::legibility::Tone::uniform(color),
                 light: (0.299 * f32::from(color[0])
                     + 0.587 * f32::from(color[1])
                     + 0.114 * f32::from(color[2]))

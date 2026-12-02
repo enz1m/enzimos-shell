@@ -20,6 +20,7 @@ mod gpu;
 mod greetd;
 mod greeter_session;
 mod keys;
+mod legibility;
 mod live_background;
 #[cfg(feature = "greeter-preview")]
 mod preview;
@@ -773,6 +774,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
     ui.clock = settings.session.lock_clock.clone();
     let (theme, reduced) = appearance::theme();
     ui.reduced_motion = reduced || !settings.compositor.animations;
+    ui.high_contrast = appearance::high_contrast(&settings);
     let mut access = access::Access::new();
     ui.xray = xray;
     let greeter = (mode == Mode::Greeter).then(|| start_greeter(&mut ui));
@@ -829,6 +831,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
             has_clock: !sleeping,
             has_date: !sleeping,
             light: false,
+            tone: legibility::Tone::uniform([0, 0, 0]),
         });
     }
     let reveal_from = Instant::now();
@@ -899,6 +902,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 has_clock: true,
                 has_date: true,
                 light: false,
+                tone: legibility::Tone::uniform([0, 0, 0]),
             });
             let (sender, wallpaper) = (late_backdrops.0.clone(), late_backdrops.1.clone());
             std::thread::spawn(move || {
@@ -984,6 +988,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     has_clock: backdrop.has_clock,
                     has_date: false,
                     light: backdrop.light,
+                    tone: backdrop.tone,
                     wallpaper: handle(backdrop.sharp),
                     soft: handle(backdrop.soft),
                 };
@@ -1719,7 +1724,10 @@ mod touch_tests {
         let release = Event::FingerLifted { id, position };
         for finish in [
             Event::FingerLost { id, position },
-            Event::FingerLifted { id, position: iced::Point::new(100.0, 40.0) },
+            Event::FingerLifted {
+                id,
+                position: iced::Point::new(100.0, 40.0),
+            },
         ] {
             update_surface_input(
                 &mut interface,

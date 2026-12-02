@@ -223,11 +223,13 @@ pub(super) fn frosted<'a>(
     tokens.bevel_width = 4.0 * alpha;
     tokens.highlight = 0.22 * alpha;
     tokens.brightness = 0.0;
-    tokens.contrast_protection = 0.55 * alpha;
+    // White labels on light wallpapers need the bright backdrop rolled off
+    // and a deeper tint to stay legible.
+    tokens.contrast_protection = alpha;
     tokens.tint_opacity = if material == LockMaterial::Glass {
-        0.07 * alpha
+        0.22 * alpha
     } else {
-        0.12 * alpha
+        0.24 * alpha
     };
     enzui_widgets::glass::enz_glass(content)
         .style(MaterialStyle::Frosted)
@@ -332,10 +334,9 @@ pub(super) fn icon_chip<'a>(
     focused: bool,
     trailing: bool,
 ) -> Element<'a, Message> {
-    let label =
-        text(label.to_owned())
-            .size(13)
-            .color(Color::from_rgba(1.0, 1.0, 1.0, 0.92 * alpha));
+    let label = text(label.to_owned())
+        .size(13)
+        .color(Color::from_rgba(1.0, 1.0, 1.0, alpha));
     let content = if trailing {
         row![label, icon(name, 14.0, alpha)]
     } else {

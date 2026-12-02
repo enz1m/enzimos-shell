@@ -256,6 +256,7 @@ impl Live {
         let (width, height, flags) = (frame.width, frame.height, frame.flags);
         let soft = background::soften(&sharp);
         let luma = background::luma(&sharp);
+        let tone = crate::legibility::Tone::measure(width, height, sharp.as_raw());
         let light = match self.light {
             None => luma > 0.65,
             Some(true) => luma > 0.55,
@@ -273,6 +274,7 @@ impl Live {
             has_clock: flags & 1 != 0,
             has_date: flags & 2 != 0,
             light,
+            tone,
         };
         self.shown = Some((frame, images.clone()));
         Some(images)

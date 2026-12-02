@@ -5,7 +5,7 @@ use controls::*;
 use enzui_shell::i18n::{self, tr};
 use enzui_shell::session_preferences::{LockLayout, LockMaterial};
 use iced::{
-    Alignment, Border, Color, Element, Length, Shadow, Vector,
+    Alignment, Border, Color, Element, Length, Rectangle, Shadow, Vector,
     widget::{Space, button, column, container, image, row, stack, text},
 };
 use std::time::{Duration, Instant};
@@ -106,6 +106,8 @@ pub(crate) struct Ui {
     pub name: String,
     pub clock_24h: bool,
     pub reduced_motion: bool,
+    /// The desktop's high-contrast palette is on: backdrop text is solid.
+    pub high_contrast: bool,
     pub greeter: Option<Greeter>,
     /// The desktop stays live under the lock, which fades itself instead.
     pub xray: bool,
@@ -156,6 +158,8 @@ pub(crate) struct Images {
     pub has_clock: bool,
     pub has_date: bool,
     pub light: bool,
+    /// Where the backdrop is light or dark, for the text drawn onto it.
+    pub tone: std::sync::Arc<crate::legibility::Tone>,
 }
 
 /// Black for the dim: opaque, and as an alpha ramp from top to bottom.
@@ -192,6 +196,7 @@ impl Ui {
             name,
             clock_24h,
             reduced_motion: false,
+            high_contrast: false,
             greeter: None,
             xray: false,
             target: Target::Field,
@@ -481,6 +486,7 @@ impl Ui {
         // the rise.
         let (solid, ramp) = shade();
         let bottom = 0.22 * content;
+        let bottom_shade = bottom;
         if dim > 0.001 {
             layers = layers.push(
                 image(solid.clone())
@@ -515,14 +521,40 @@ impl Ui {
                 } else {
                     content
                 };
+            let stacked = self.clock.stacked(size.width);
+            // The date, the clock and its AM/PM mark share one ink, chosen
+            // for the whole face so the date does not change tone apart from
+            // the digits beside it.
+            let face = width
+                / enzui_shell::lock_fonts::aspect(
+                    self.clock.font_family(),
+                    self.clock.weight,
+                    stacked,
+                )
+                + crate::clock_widgets::date_size(width, focus, stacked) * 1.2
+                + 24.0;
+            let etch = crate::legibility::Etch::over(
+                &images.tone,
+                Rectangle::new(
+                    iced::Point::new(left / size.width, top / size.height),
+                    iced::Size::new(width / size.width, face / size.height),
+                ),
+                dim + bottom * ((top + face * 0.5) / size.height).min(1.0),
+                self.high_contrast,
+                1.0,
+            );
             let clock = crate::clock_widgets::view(
                 &clock_prefs,
                 self.clock_24h,
                 width,
                 focus,
                 alpha,
-                self.clock.stacked(size.width),
-                images.light,
+                stacked,
+                crate::legibility::Etch {
+                    fill: etch.fill.scale_alpha(alpha),
+                    bevel: etch.bevel.scale_alpha(alpha),
+                    ..etch
+                },
             );
             layers = layers.push(
                 container(clock)
@@ -574,11 +606,26 @@ impl Ui {
                 layers = layers.push(
                     column![
                         Space::new().height(Length::Fill),
-                        container(
-                            text(tr("shell-lock-press-any-key"))
-                                .size(14)
-                                .color(Color::from_rgba(1.0, 1.0, 1.0, 0.8 * hint)),
-                        )
+                        container({
+                            let y = 1.0 - (bottom + 8.0 + 22.0) / size.height.max(1.0);
+                            let etch = crate::legibility::Etch::over(
+                                &images.tone,
+                                Rectangle::new(
+                                    iced::Point::new(0.34, y),
+                                    iced::Size::new(0.32, 22.0 / size.height.max(1.0)),
+                                ),
+                                dim + bottom_shade * y,
+                                self.high_contrast,
+                                hint,
+                            );
+                            crate::legibility::etched(
+                                tr("shell-lock-press-any-key").to_owned(),
+                                14.0,
+                                1.3,
+                                iced::Font::default(),
+                                etch,
+                            )
+                        })
                         .center_x(Length::Fill),
                         Space::new().height(bottom + 8.0),
                     ]

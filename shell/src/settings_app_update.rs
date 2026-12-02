@@ -380,6 +380,12 @@ impl SettingsApp {
                     self.reveal_pending = false;
                     if let Some(route) = self.highlighted {
                         self.reveal_route(route)
+                    } else if let Some(y) = self.restore_offset.take() {
+                        iced::widget::operation::scroll_to(
+                            "settings-scroll",
+                            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
+                            iced::widget::operation::Animation::Instant,
+                        )
                     } else {
                         iced::widget::operation::snap_to(
                             "settings-scroll",
@@ -783,6 +789,17 @@ impl SettingsApp {
             ]),
             Message::Connectivity => self.network_changed(),
             Message::Close | Message::Window(WindowCommand::Close) => {
+                if self.filter.trim().is_empty()
+                    && let Some(route) = self
+                        .navigation
+                        .selected
+                        .or_else(|| self.sections(self.page).first().map(|s| s.route))
+                {
+                    super::navigation::save_last_view(
+                        route,
+                        self.navigation.scroll.get().y,
+                    );
+                }
                 let displays = self.revert_display_on_close();
                 self.file_chooser_leave();
                 self.startup.close();

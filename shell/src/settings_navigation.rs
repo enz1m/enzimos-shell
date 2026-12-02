@@ -554,3 +554,69 @@ impl Operation for FocusAt {
         Outcome::Chain(enzui_core::focus::reveal_focused_all())
     }
 }
+
+fn last_view_path() -> Option<std::path::PathBuf> {
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".local/state"))
+        })?;
+    Some(state.join("enzui/settings-last-view"))
+}
+
+/// Parses the section route and page scroll offset saved when Settings last closed.
+pub(super) fn parse_last_view(text: &str) -> Option<(&'static str, f32)> {
+    let mut lines = text.lines();
+    let route = lines.next()?;
+    let offset = lines.next()?.parse::<f32>().ok()?;
+    let section = SECTIONS.iter().find(|section| section.route == route)?;
+    (offset.is_finite() && offset >= 0.0).then_some((section.route, offset))
+}
+
+pub(super) fn read_last_view() -> Option<(&'static str, f32)> {
+    if cfg!(test) {
+        return None;
+    }
+    let text = std::fs::read_to_string(last_view_path()?).ok()?;
+    parse_last_view(&text)
+}
+
+pub(super) fn save_last_view(route: &str, offset: f32) {
+    let Some(path) = last_view_path() else {
+        return;
+    };
+    let Some(folder) = path.parent() else {
+        return;
+    };
+    let offset = if offset.is_finite() {
+        offset.max(0.0)
+    } else {
+        0.0
+    };
+    let staged = path.with_extension("tmp");
+    let saved = std::fs::create_dir_all(folder)
+        .and_then(|()| std::fs::write(&staged, format!("{route}\n{offset}\n")))
+        .and_then(|()| std::fs::rename(&staged, &path));
+    if let Err(error) = saved {
+        eprintln!("enzui-settings: could not remember the open page: {error}");
+    }
+}
+
+#[cfg(test)]
+mod last_view_tests {
+    use super::parse_last_view;
+
+    #[test]
+    fn a_saved_view_restores_only_known_sections_and_offsets() {
+        let route = enzui_shell::settings_catalog::SECTIONS[0].route;
+        assert_eq!(
+            parse_last_view(&format!("{route}\n420.5\n")),
+            Some((route, 420.5))
+        );
+        assert_eq!(parse_last_view("no-such/section\n10\n"), None);
+        assert_eq!(parse_last_view(&format!("{route}\n-3\n")), None);
+        assert_eq!(parse_last_view(&format!("{route}\nNaN\n")), None);
+        assert_eq!(parse_last_view(route), None);
+    }
+}

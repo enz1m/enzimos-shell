@@ -664,13 +664,15 @@ impl Shell {
                 .weight_rung(enzui_theme::WeightRung::Semibold)
                 .into_element(),
             iced::widget::space().width(Length::Fill),
-            enz_toggle(
-                dnd,
+            enzui_widgets::tooltip::enz_tooltip(
+                enz_toggle(dnd, "", |value| message(Message::Dnd(value)))
+                    .aria_label(enzui_shell::i18n::current().text("shell-do-not-disturb"))
+                    .thumb_icon("bell-off")
+                    .id("notification-dnd".into())
+                    .into_element(),
                 enzui_shell::i18n::current().text("shell-do-not-disturb"),
-                |value| message(Message::Dnd(value)),
-            )
-            .id("notification-dnd".into())
-            .into_element(),
+                iced::widget::tooltip::Position::Bottom,
+            ),
         ]
         .spacing(12)
         .height(HEADER)

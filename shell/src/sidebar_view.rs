@@ -261,7 +261,7 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
             p.surface
         },
     };
-    let rail = if state.native_rail() {
+    if state.native_rail() {
         enzui_shell::presentation::attached_source(
             content.into(),
             state.visible(),
@@ -278,8 +278,7 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
             None,
             reveal,
         )
-    };
-    rail
+    }
 }
 
 pub(crate) fn pane<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Message> {

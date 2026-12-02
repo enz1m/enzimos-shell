@@ -111,7 +111,7 @@ mod tests {
         assert_eq!(defaults["active_background"], false);
         let preferences = super::preferences(manifest, &defaults).unwrap();
         assert!(!preferences.active_background);
-        let mut config = defaults.clone();
+        let mut config = defaults;
         config["active_background"] = true.into();
         assert!(super::preferences(manifest, &config).unwrap().active_background);
     }

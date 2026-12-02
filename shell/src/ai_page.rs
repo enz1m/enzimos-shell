@@ -1198,7 +1198,7 @@ mod tests {
         let mut checked = 0;
         for (marker, sections) in [("ParentMessage::Reveal(\"", false), ("ParentMessage::Section(\"", true)] {
             for part in source.split(marker).skip(1) {
-                let route = &part[..part.find('"').expect("a quoted route")];
+                let (route, _) = part.split_once('"').expect("a quoted route");
                 let known = if sections {
                     enzui_shell::settings_catalog::SECTIONS
                         .iter()

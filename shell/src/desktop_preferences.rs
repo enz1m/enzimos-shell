@@ -1426,7 +1426,7 @@ mod tests {
             for path in [&retired, &own] {
                 std::fs::write(path, b"png").unwrap();
             }
-            for gone in [retired.clone(), private.join("missing.png")] {
+            for gone in [retired, private.join("missing.png")] {
                 let shown = picture(&gone).resolved().themed(true);
                 assert_eq!(shown.kind, WallpaperKind::Live);
                 assert_eq!(shown.scene.as_deref(), Some(DEFAULT_SCENE));

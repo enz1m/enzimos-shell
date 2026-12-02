@@ -158,24 +158,17 @@ fn mostly_inside(rect: Rect, area: Rect) -> bool {
     overlap(rect, area).is_some_and(|inside| inside.width * inside.height * 2.0 > size)
 }
 
-/// Whether a lone glyph on a line of its own is more likely an icon (a
-/// chevron, arrow, check mark or close cross) than a word: a symbol, a
-/// lowercase letter other than "a" or "i", a letter read with little
-/// confidence, or one much shorter than the page's text lines. Digits are
-/// always kept.
+/// Filters isolated symbols and letter shapes commonly mistaken for icons.
 fn icon_like(text: &str, confidence: f64, height: i32, typical: i32) -> bool {
     let mut chars = text.trim().chars();
     let (Some(glyph), None) = (chars.next(), chars.next()) else {
         return false;
     };
-    if glyph.is_numeric() {
-        return false;
+    match glyph {
+        'v' | 'x' => true,
+        'C' | 'V' | 'X' => confidence < 0.8 || i64::from(height) * 10 < i64::from(typical) * 7,
+        _ => !glyph.is_alphabetic() && !glyph.is_numeric(),
     }
-    if !glyph.is_alphabetic() {
-        return true;
-    }
-    let word = matches!(glyph, 'a' | 'i') || glyph.is_uppercase();
-    !word || confidence < 0.8 || height * 10 < typical * 7
 }
 
 /// The median height of the lines with more than one character.
@@ -475,6 +468,9 @@ mod tests {
                 ocr_line(&[("7", 300, 0.6)], 70),
                 ocr_line(&[("a", 300, 0.9)], 80),
                 ocr_line(&[("B", 300, 0.9)], 100),
+                sized_line(&[("y", 300, 0.99)], 102, 10),
+                ocr_line(&[("à", 300, 0.99)], 104),
+                ocr_line(&[("в", 300, 0.99)], 106),
                 ocr_line(&[("13.7", 0, 0.9), ("×", 50, 0.54), ("s", 100, 0.6)], 120),
                 ocr_line(&[("Text", 0, 0.9), ("recognition", 50, 0.9)], 140),
             ]),
@@ -483,7 +479,19 @@ mod tests {
         );
         assert_eq!(
             texts(&page),
-            ["7", "a", "B", "13.7", "×", "s", "Text", "recognition"]
+            [
+                "7",
+                "a",
+                "B",
+                "y",
+                "à",
+                "в",
+                "13.7",
+                "×",
+                "s",
+                "Text",
+                "recognition"
+            ]
         );
     }
 

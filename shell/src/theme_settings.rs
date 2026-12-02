@@ -17,6 +17,32 @@ use iced::{
     Alignment, Element, Length,
     widget::{column, container, row, svg},
 };
+use std::collections::VecDeque;
+use std::sync::Mutex;
+
+type PreviewCache<K> = Mutex<VecDeque<(K, svg::Handle)>>;
+
+// Theme previews are rebuilt on every view, so recently drawn ones are reused
+// instead of regenerating and rehashing their SVG documents.
+fn cached_preview<K: PartialEq>(
+    cache: &PreviewCache<K>,
+    capacity: usize,
+    key: K,
+    art: impl FnOnce() -> String,
+) -> svg::Handle {
+    let mut cache = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, handle)) = cache.iter().find(|(held, _)| *held == key) {
+        return handle.clone();
+    }
+    let handle = svg::Handle::from_memory(art().into_bytes());
+    if cache.len() == capacity {
+        cache.pop_front();
+    }
+    cache.push_back((key, handle.clone()));
+    handle
+}
 
 /// What the theme editor asks the application to do.
 #[derive(Clone, Debug, PartialEq)]
@@ -98,31 +124,33 @@ impl SettingsApp {
             EnzThemeMode::Dark => EnzThemeMode::Light,
             _ => EnzThemeMode::Dark,
         };
-        let art = super::theme_preview::card(choices, mode, other);
-        container(
-            svg(svg::Handle::from_memory(art.into_bytes()))
-                .width(Length::Fill)
-                .height(260.0),
-        )
-        .width(Length::Fill)
-        .into()
+        static CARDS: PreviewCache<(Choices, EnzThemeMode, EnzThemeMode)> =
+            Mutex::new(VecDeque::new());
+        let handle = cached_preview(&CARDS, 8, (choices, mode, other), || {
+            super::theme_preview::card(choices, mode, other)
+        });
+        container(svg(handle).width(Length::Fill).height(260.0))
+            .width(Length::Fill)
+            .into()
     }
 
     fn style_setting(&self, choices: Choices) -> Element<'_, Message> {
         use super::theme_preview::{TILE_HEIGHT, tile};
+        static TILES: PreviewCache<(Scheme, EnzThemeMode, u32)> = Mutex::new(VecDeque::new());
         let mode = self.theme_mode();
         let tiles = Style::ALL.into_iter().map(|style| {
             let scheme = Scheme {
                 style,
                 ..choices.scheme
             };
-            let art = tile(scheme, mode, choices.corners.rungs()[3]);
+            let radius = choices.corners.rungs()[3];
+            let handle = cached_preview(&TILES, 24, (scheme, mode, radius.to_bits()), || {
+                tile(scheme, mode, radius)
+            });
             let selected = choices.scheme.style == style;
             enz_pressable(
                 column![
-                    svg(svg::Handle::from_memory(art.into_bytes()))
-                        .width(Length::Fill)
-                        .height(TILE_HEIGHT * 0.9),
+                    svg(handle).width(Length::Fill).height(TILE_HEIGHT * 0.9),
                     enz_text(style.label())
                         .weight_rung(enzui_theme::WeightRung::Semibold)
                         .into_element(),

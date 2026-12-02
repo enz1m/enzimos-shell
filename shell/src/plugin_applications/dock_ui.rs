@@ -101,6 +101,9 @@ pub(crate) enum Event {
     Prepared(u64, Result<(), String>),
     IconsReady(window::Id),
     Hover(bool, bool),
+    /// A native drag entered (`true`) or left one of the dock's drop
+    /// targets, named by the second field.
+    DragHover(String, bool),
     TouchContact(iced::touch::Finger, bool),
     RestorePointerHover(iced::Point),
     Hide(u64),
@@ -185,6 +188,8 @@ pub(crate) struct State {
     pub hovered: bool,
     pub hover_body: bool,
     pub hover_sensor: bool,
+    /// Drop targets a native drag is over; a drag sends no pointer events.
+    drag_targets: HashSet<String>,
     touches: HashSet<iced::touch::Finger>,
     touch_cursor: bool,
     pub hide_serial: u64,
@@ -257,6 +262,7 @@ impl Default for State {
             hovered: false,
             hover_body: false,
             hover_sensor: false,
+            drag_targets: HashSet::new(),
             touches: HashSet::new(),
             touch_cursor: false,
             hide_serial: 0,
@@ -606,6 +612,7 @@ impl Shell {
         }
         enz_file_drop_target_with_receipt(content, |drop| message(Event::DropFolders(drop)))
             .copy_only(true)
+            .on_hover(|hovered| message(Event::DragHover("body".into(), hovered)))
             .into()
     }
 
@@ -723,6 +730,7 @@ impl Shell {
         if !self.dock.preferences.enabled {
             self.dock.strip = Default::default();
             self.dock.touch_cursor = false;
+            self.dock.drag_targets.clear();
             self.dock.entries.clear();
             self.dock.pinned = 0;
             self.dock.apps = Arc::default();
@@ -1153,7 +1161,8 @@ impl Shell {
         })
     }
     fn dock_pointer_hover(&mut self) -> Task<Message> {
-        self.dock.hovered = self.dock.hover_body || self.dock.hover_sensor;
+        self.dock.hovered =
+            self.dock.hover_body || self.dock.hover_sensor || !self.dock.drag_targets.is_empty();
         if self.dock.hovered {
             self.dock.hide_pending = false;
             self.dock.hide_serial = self.dock.hide_serial.wrapping_add(1);
@@ -1338,6 +1347,17 @@ impl Shell {
                     self.dock.hover_body = hovered;
                 } else {
                     self.dock.hover_sensor = hovered;
+                }
+                self.dock_pointer_hover()
+            }
+            Event::DragHover(target, hovered) => {
+                if hovered {
+                    let _ = self.dock.drag_targets.insert(target);
+                } else {
+                    let _ = self.dock.drag_targets.remove(&target);
+                }
+                if self.dock.fullscreen && self.dock.menu.is_none() {
+                    return Task::none();
                 }
                 self.dock_pointer_hover()
             }
@@ -2390,10 +2410,12 @@ impl Shell {
             })
             .into();
             let button = if group.file_target.is_some() {
+                let hover = group.id.clone();
                 enz_file_drop_target_with_receipt(button, move |drop| {
                     message(Event::DropOnApp(id.clone(), drop))
                 })
                 .copy_only(true)
+                .on_hover(move |hovered| message(Event::DragHover(hover.clone(), hovered)))
                 .key(&group.id)
                 .into()
             } else {
@@ -2676,14 +2698,20 @@ impl Shell {
                 let sensor = container(space())
                     .width(g.sensor.width)
                     .height(g.sensor.height);
+                // A file dragged to the edge reveals the dock as the pointer does.
+                let sensor = enz_file_drop_target_with_receipt(
+                    mouse_area(sensor)
+                        .on_enter(message(Event::Hover(true, false)))
+                        .on_exit(message(Event::Hover(false, false))),
+                    |drop| message(Event::DropFolders(drop)),
+                )
+                .copy_only(true)
+                .highlight(false)
+                .on_hover(|hovered| message(Event::DragHover("edge".into(), hovered)));
                 layers.push(
-                    container(
-                        mouse_area(sensor)
-                            .on_enter(message(Event::Hover(true, false)))
-                            .on_exit(message(Event::Hover(false, false))),
-                    )
-                    .padding(iced::Padding::ZERO.top(g.sensor.y).left(g.sensor.x))
-                    .into(),
+                    container(sensor)
+                        .padding(iced::Padding::ZERO.top(g.sensor.y).left(g.sensor.x))
+                        .into(),
                 );
             }
         }

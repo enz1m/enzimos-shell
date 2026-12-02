@@ -164,7 +164,8 @@ struct Quiet {
     sent: Option<(Option<usize>, bool, Instant)>,
 }
 impl Quiet {
-    // Unchanged notices still go out every RESEND so a busy channel is retried.
+    // Unchanged notices for a connected phone still go out every RESEND so a
+    // busy channel is retried. Repeating that no phone is connected changes nothing.
     fn should_send(&mut self, notice: &Notice, now: Instant) -> bool {
         let handle = notice
             .handle
@@ -172,7 +173,9 @@ impl Quiet {
             .map(|handle| Arc::as_ptr(&handle.authority) as usize);
         if notice.text.is_none()
             && self.sent.is_some_and(|(sent, collecting, at)| {
-                sent == handle && collecting == notice.collecting && now - at < RESEND
+                sent == handle
+                    && collecting == notice.collecting
+                    && (handle.is_none() || now - at < RESEND)
             })
         {
             return false;

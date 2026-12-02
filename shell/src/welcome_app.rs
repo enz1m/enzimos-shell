@@ -105,8 +105,8 @@ pub(crate) enum Message {
     Reveal,
     AddProvider,
     ProviderAdded(Result<String, String>),
-    CatalogRead(Vec<ModelOffer>),
-    CatalogRefreshed(Vec<ModelOffer>),
+    CatalogRead(Vec<ModelOffer>, ModelDefaults),
+    CatalogRefreshed(Vec<ModelOffer>, ModelDefaults),
     TextModel(Option<String>),
     SpeechModel(Option<String>),
     Finished(Result<(), Failure>),
@@ -142,6 +142,80 @@ impl From<PluginRecord> for DockSetting {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ModelDefaults {
+    text: Option<String>,
+    speech: Option<String>,
+}
+
+impl ModelDefaults {
+    fn read() -> Self {
+        if let Ok(profile) = local_ai::read_inference() {
+            let speech = profile
+                .voice_model()
+                .filter(|id| welcome::model_id(id))
+                .map(str::to_owned);
+            let text = profile.preferences.default_model;
+            return Self {
+                text: welcome::model_id(&text).then_some(text),
+                speech,
+            };
+        }
+        let output = std::process::Command::new(welcome::MODELS_TOOL)
+            .arg("list")
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output();
+        output
+            .ok()
+            .filter(|output| output.status.success())
+            .map_or_else(Self::default, |output| {
+                Self::from_registry(&String::from_utf8_lossy(&output.stdout))
+            })
+    }
+
+    fn from_registry(list: &str) -> Self {
+        let mut defaults = Self::default();
+        for line in list.lines() {
+            let mut fields = line.splitn(3, '\t');
+            let (Some(id), Some(kind), Some(path)) = (fields.next(), fields.next(), fields.next())
+            else {
+                continue;
+            };
+            if !welcome::model_id(id) || !path.ends_with(" (default)") {
+                continue;
+            }
+            match kind {
+                "llm" => defaults.text = Some(id.into()),
+                "speech" => defaults.speech = Some(id.into()),
+                _ => {}
+            }
+        }
+        defaults
+    }
+
+    fn initial_selection(&self, offers: &[ModelOffer], reopened: bool) -> Self {
+        let suggested_text = || {
+            if reopened {
+                return None;
+            }
+            offers
+                .iter()
+                .find(|offer| offer.kind == ModelKind::Text && offer.default)
+                .or_else(|| {
+                    offers
+                        .iter()
+                        .find(|offer| offer.id == welcome::DEFAULT_TEXT_MODEL)
+                })
+                .map(|offer| offer.id.clone())
+        };
+        Self {
+            text: self.text.clone().or_else(suggested_text),
+            speech: self.speech.clone(),
+        }
+    }
+}
+
 pub(crate) struct Welcome {
     themes: ThemeIntegration,
     wizard: Wizard,
@@ -166,6 +240,9 @@ pub(crate) struct Welcome {
     added: Vec<String>,
     catalog: Option<Vec<ModelOffer>>,
     catalog_loading: bool,
+    reopened: bool,
+    model_defaults: ModelDefaults,
+    model_choices_initialized: bool,
     text_model: Option<String>,
     speech_model: Option<String>,
     finishing: bool,
@@ -184,6 +261,7 @@ impl Welcome {
         let (themes, boot) = ThemeIntegration::boot_for(
             enzui_core::app_data::AppId::new(welcome::APP_ID).expect("a valid app id"),
         );
+        let reopened = welcome::record_path().is_some_and(|path| welcome::completed(&path));
         let app = Self {
             themes,
             wizard: Wizard::new(STEPS),
@@ -200,8 +278,7 @@ impl Welcome {
             changing_scale: false,
             scale: None,
             now: Instant::now(),
-            ai: welcome::record_path().is_some_and(|path| welcome::completed(&path))
-                && local_ai::enabled(),
+            ai: reopened && local_ai::enabled(),
             provider: 0,
             key: Secret::default(),
             reveal: false,
@@ -209,6 +286,9 @@ impl Welcome {
             added: Vec::new(),
             catalog: None,
             catalog_loading: false,
+            reopened,
+            model_defaults: ModelDefaults::default(),
+            model_choices_initialized: false,
             text_model: None,
             speech_model: None,
             finishing: false,
@@ -253,8 +333,11 @@ impl Welcome {
                 disk_unlock,
                 read_displays(),
                 Task::perform(
-                    blocking(welcome::read_catalog, Vec::new()),
-                    Message::CatalogRead,
+                    blocking(
+                        || (welcome::read_catalog(), ModelDefaults::read()),
+                        (Vec::new(), ModelDefaults::default()),
+                    ),
+                    |(offers, defaults)| Message::CatalogRead(offers, defaults),
                 ),
             ]),
         )
@@ -360,11 +443,14 @@ impl Welcome {
         if !self.ai {
             return Vec::new();
         }
-        self.text_model
-            .iter()
-            .chain(self.speech_model.iter())
-            .cloned()
-            .collect()
+        [
+            (&self.text_model, &self.model_defaults.text),
+            (&self.speech_model, &self.model_defaults.speech),
+        ]
+        .into_iter()
+        .filter(|(selected, default)| selected != default)
+        .filter_map(|(selected, _)| selected.clone())
+        .collect()
     }
 
     fn finish_pending(&mut self) -> Task<Message> {
@@ -695,11 +781,11 @@ impl Welcome {
                         blocking(
                             || {
                                 let _ = local_ai::refresh_model_catalog();
-                                welcome::read_catalog()
+                                (welcome::read_catalog(), ModelDefaults::read())
                             },
-                            Vec::new(),
+                            (Vec::new(), ModelDefaults::default()),
                         ),
-                        Message::CatalogRefreshed,
+                        |(offers, defaults)| Message::CatalogRefreshed(offers, defaults),
                     );
                 }
                 Task::none()
@@ -750,30 +836,29 @@ impl Welcome {
                 }
                 Task::none()
             }
-            Message::CatalogRefreshed(offers) => {
+            Message::CatalogRefreshed(offers, defaults) => {
                 self.catalog_loading = false;
-                self.update(Message::CatalogRead(offers))
+                self.update(Message::CatalogRead(offers, defaults))
             }
-            Message::CatalogRead(offers) => {
-                if self.text_model.is_none() {
-                    self.text_model = offers
-                        .iter()
-                        .find(|offer| offer.kind == ModelKind::Text && offer.default)
-                        .or_else(|| {
-                            offers
-                                .iter()
-                                .find(|offer| offer.id == welcome::DEFAULT_TEXT_MODEL)
-                        })
-                        .map(|offer| offer.id.clone());
+            Message::CatalogRead(offers, defaults) => {
+                if !self.model_choices_initialized {
+                    let chosen = defaults.initial_selection(&offers, self.reopened);
+                    self.model_choices_initialized =
+                        !offers.is_empty() || chosen.text.is_some() || chosen.speech.is_some();
+                    self.text_model = chosen.text;
+                    self.speech_model = chosen.speech;
+                    self.model_defaults = defaults;
                 }
                 self.catalog = Some(offers);
                 Task::none()
             }
             Message::TextModel(id) => {
+                self.model_choices_initialized = true;
                 self.text_model = id;
                 Task::none()
             }
             Message::SpeechModel(id) => {
+                self.model_choices_initialized = true;
                 self.speech_model = id;
                 Task::none()
             }
@@ -940,7 +1025,9 @@ impl Welcome {
             APPEARANCE => ("welcome-appearance-title", "welcome-appearance-subtitle"),
             WINDOWS => ("welcome-windows-title", "welcome-windows-subtitle"),
             AI => ("welcome-ai-title", "welcome-ai-subtitle"),
-            DISK_UNLOCK if self.disk_unlock.is_some() => ("welcome-tpm-title", "welcome-tpm-subtitle"),
+            DISK_UNLOCK if self.disk_unlock.is_some() => {
+                ("welcome-tpm-title", "welcome-tpm-subtitle")
+            }
             _ => ("welcome-shortcuts-title", "welcome-shortcuts-subtitle"),
         };
         row![
@@ -1757,6 +1844,37 @@ pub(crate) fn main() -> std::process::ExitCode {
 mod tests {
     use super::*;
     use iced::futures::StreamExt;
+
+    #[tokio::test]
+    async fn reopening_welcome_keeps_profile_models_even_after_a_catalog_refresh() {
+        let temp = tempfile::tempdir().unwrap();
+        let settings = Store::at(temp.path().join("settings.json")).unwrap();
+        let (mut welcome, _) = Welcome::new(settings);
+        welcome.ai = true;
+        welcome.reopened = true;
+
+        let default_text = "minicpm5-1b";
+        let default_speech = "whisper-base";
+        let offers = vec![ModelOffer {
+            id: welcome::DEFAULT_TEXT_MODEL.into(),
+            title: "LFM3".into(),
+            size: "1 GB".into(),
+            kind: ModelKind::Text,
+            added: false,
+            default: true,
+        }];
+        let defaults = ModelDefaults::from_registry(
+            "minicpm5-1b\tllm\t/models/chat.gguf (default)\nwhisper-base\tspeech\t/models/speech.bin (default)",
+        );
+        let _ = welcome.update(Message::CatalogRead(offers.clone(), defaults));
+        assert_eq!(welcome.text_model.as_deref(), Some(default_text));
+        assert_eq!(welcome.speech_model.as_deref(), Some(default_speech));
+        assert!(welcome.selected_models().is_empty());
+
+        let _ = welcome.update(Message::SpeechModel(Some("moonshine-base".into())));
+        let _ = welcome.update(Message::CatalogRefreshed(offers, ModelDefaults::default()));
+        assert_eq!(welcome.selected_models(), ["moonshine-base"]);
+    }
 
     #[tokio::test]
     async fn welcome_dock_switch_persists_both_choices() {

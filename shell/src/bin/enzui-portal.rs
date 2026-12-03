@@ -40,7 +40,7 @@ use enzui_widgets::{
 use iced::widget::{Space, column, container, row, scrollable};
 use iced::{Alignment, Element, Length, Subscription, Task, window};
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot};
@@ -202,6 +202,10 @@ impl Consent {
 struct App {
     dialogs: HashMap<window::Id, Dialog>,
     consents: HashMap<window::Id, Consent>,
+    /// Access requests waiting for the prompt on screen. Each prompt holds the
+    /// pointer and keyboard while it is shown, so a second one stacked above
+    /// it could not be answered.
+    waiting_access: VecDeque<(AccessRequest, oneshot::Sender<AccessAnswer>)>,
     prints: HashMap<window::Id, portal_print::Dialog>,
     print_parent_protocol: Option<portal_print::ParentProtocol>,
     prompts: HashMap<window::Id, prompt::Prompt>,
@@ -960,6 +964,7 @@ impl App {
             Self {
                 dialogs: HashMap::new(),
                 consents: HashMap::new(),
+                waiting_access: VecDeque::new(),
                 prints: HashMap::new(),
                 print_parent_protocol: None,
                 prompts: HashMap::new(),
@@ -1015,10 +1020,61 @@ impl App {
             dialog.answer(outcome);
         }
         // Dropping an unanswered consent reply signals dismissal without an explicit decision.
-        self.consents.remove(&window);
+        let next = if self.consents.remove(&window).is_some() && self.consents.is_empty() {
+            self.show_waiting_access()
+        } else {
+            Task::none()
+        };
         self.prints.remove(&window);
         self.prompts.remove(&window);
-        window::close(window)
+        Task::batch([window::close(window), next])
+    }
+
+    /// Shows the oldest waiting access request that is still wanted.
+    fn show_waiting_access(&mut self) -> Task<Message> {
+        while let Some((request, reply)) = self.waiting_access.pop_front() {
+            if !self.closed.remove(&request.id) {
+                return self.show_access(request, reply);
+            }
+        }
+        Task::none()
+    }
+
+    fn show_access(
+        &mut self,
+        request: AccessRequest,
+        reply: oneshot::Sender<AccessAnswer>,
+    ) -> Task<Message> {
+        let parent = request.parent.clone();
+        let modal = request.modal;
+        let consent = Consent {
+            request,
+            parent: None,
+            reply: Some(reply),
+            gate: ArmGate::default(),
+        };
+        let height = self.measurer().map_or(280.0, |measurer| {
+            let (content, footer) = self.consent_parts(window::Id::unique(), &consent);
+            let padding = iced::Padding::new(CONSENT_PADDING);
+            measurer.dialog_height(content, footer, 460.0, padding, CONSENT_SPACING, 0.0)
+        });
+        let (window, open) = window::open(window::Settings {
+            size: iced::Size::new(460.0, height),
+            resizable: false,
+            decorations: false,
+            exit_on_close_request: false,
+            platform_specific: window::settings::PlatformSpecific {
+                application_id: "dev.enzui.PortalAccess".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        self.consents.insert(window, consent);
+        open.then(move |window| {
+            parent::connect(window, parent.clone(), modal)
+                .map(move |lease| Message::ConsentParent(window, lease))
+                .chain(Task::done(Message::Shown(window)))
+        })
     }
     fn finish_prompt(&mut self, window: window::Id, answer: PortalDialogAnswer) -> Task<Message> {
         if let Some(prompt) = self.prompts.remove(&window) {
@@ -1347,36 +1403,11 @@ impl App {
                             drop(reply);
                             return Task::none();
                         }
-                        let parent = request.parent.clone();
-                        let modal = request.modal;
-                        let consent = Consent {
-                            request,
-                            parent: None,
-                            reply: Some(reply),
-                            gate: ArmGate::default(),
-                        };
-                        let height = self.measurer().map_or(280.0, |measurer| {
-                            let (content, footer) = self.consent_parts(window::Id::unique(), &consent);
-                            let padding = iced::Padding::new(CONSENT_PADDING);
-                            measurer.dialog_height(content, footer, 460.0, padding, CONSENT_SPACING, 0.0)
-                        });
-                        let (window, open) = window::open(window::Settings {
-                            size: iced::Size::new(460.0, height),
-                            resizable: false,
-                            decorations: false,
-                            exit_on_close_request: false,
-                            platform_specific: window::settings::PlatformSpecific {
-                                application_id: "dev.enzui.PortalAccess".into(),
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        });
-                        self.consents.insert(window, consent);
-                        return open.then(move |window| {
-                            parent::connect(window, parent.clone(), modal)
-                                .map(move |lease| Message::ConsentParent(window, lease))
-                                .chain(Task::done(Message::Shown(window)))
-                        });
+                        if !self.consents.is_empty() {
+                            self.waiting_access.push_back((request, reply));
+                            return Task::none();
+                        }
+                        return self.show_access(request, reply);
                     }
                     Some(Event::Print(request, reply)) => {
                         if self.closed.remove(&request.id) {
@@ -1466,6 +1497,10 @@ impl App {
                             });
                         match window {
                             Some(window) => return self.finish(window, Outcome::Cancelled),
+                            // Dropping a waiting reply dismisses it without a decision.
+                            None if self.waiting_access.iter().any(|(r, _)| r.id == id) => {
+                                self.waiting_access.retain(|(r, _)| r.id != id);
+                            }
                             // The request may still be on its way to this window.
                             None if self.closed.len() < 256 => {
                                 self.closed.insert(id);

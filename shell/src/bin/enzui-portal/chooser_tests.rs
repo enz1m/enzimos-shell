@@ -31,6 +31,7 @@ fn chooser(
     let mut app = App {
         dialogs: HashMap::new(),
         consents: HashMap::new(),
+        waiting_access: VecDeque::new(),
         prints: HashMap::new(),
         print_parent_protocol: None,
         prompts: HashMap::new(),
@@ -471,4 +472,60 @@ fn dialogs_open_at_the_height_their_text_needs() {
     assert!(short >= MIN_DIALOG_HEIGHT);
     assert!(long > short, "{long} should exceed {short}");
     assert_eq!(height(200), MAX_DIALOG_HEIGHT);
+}
+
+fn access(app: &mut App, id: u64) -> oneshot::Receiver<AccessAnswer> {
+    let (reply, answer) = oneshot::channel();
+    let request = AccessRequest {
+        id,
+        app_id: "org.example.App".into(),
+        parent: String::new(),
+        modal: false,
+        title: format!("Request {id}"),
+        subtitle: String::new(),
+        body: String::new(),
+        grant_label: "Allow".into(),
+        deny_label: "Deny".into(),
+        choices: Vec::new(),
+    };
+    let event = Event::Access(request, reply);
+    let _ = app.update(Message::Portal(Incoming(Arc::new(Mutex::new(Some(event))))));
+    answer
+}
+
+fn shown_access(app: &App) -> (window::Id, u64) {
+    assert_eq!(app.consents.len(), 1, "one access prompt at a time");
+    let (window, consent) = app.consents.iter().next().unwrap();
+    (*window, consent.request.id)
+}
+
+#[test]
+fn access_prompts_wait_for_the_one_on_screen() {
+    let folder = tempfile::tempdir().unwrap();
+    let (mut app, _, _) = chooser(Kind::Open, false, folder.path());
+    let mut first = access(&mut app, 10);
+    let mut second = access(&mut app, 11);
+    let mut third = access(&mut app, 12);
+    let (window, id) = shown_access(&app);
+    assert_eq!(id, 10);
+    assert_eq!(app.waiting_access.len(), 2);
+
+    // A waiting request the caller withdraws is dismissed without showing.
+    let _ = app.update(Message::Portal(Incoming(Arc::new(Mutex::new(Some(
+        Event::Close(11),
+    ))))));
+    assert!(second.try_recv().is_err());
+    assert!(app.closed.is_empty());
+
+    arm(&mut app, window);
+    let _ = app.update(Message::Grant(window, true));
+    assert!(first.try_recv().unwrap().granted);
+    let (window, id) = shown_access(&app);
+    assert_eq!(id, 12);
+    assert!(app.waiting_access.is_empty());
+
+    arm(&mut app, window);
+    let _ = app.update(Message::Grant(window, false));
+    assert!(!third.try_recv().unwrap().granted);
+    assert!(app.consents.is_empty());
 }

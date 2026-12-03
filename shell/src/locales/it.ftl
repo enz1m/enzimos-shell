@@ -6216,7 +6216,7 @@ shell-live-restored-to = Ripristinato alla versione del { $date }
 shell-live-restored-title = Stai usando la versione del { $date }
 shell-live-restored-detail = Mantienila per renderla il sistema normale. Se riavvii senza mantenerla, si avvia il sistema precedente.
 shell-live-preview-title = Stai provando un punto di ripristino
-shell-live-preview-detail = Riavvia per tornare al sistema attuale. Le modifiche fatte ora non vengono mantenute.
+shell-live-preview-detail = Le modifiche al sistema sono temporanee. I file personali sono condivisi con il sistema attuale e le modifiche a essi vengono mantenute.
 shell-live-keeps = { $count ->
     [one] Mantiene il punto di ripristino più recente
    *[other] Mantiene i { $count } punti di ripristino più recenti
@@ -6225,3 +6225,11 @@ shell-live-space-free = { $size } liberi nella partizione di avvio
 shell-live-space-unknown = I punti di ripristino meno recenti vengono rimossi automaticamente quando serve spazio.
 shell-live-recovery-title = Ripristino del sistema
 shell-live-recovery-detail = Disponibile dal menu di avvio se il sistema non si avvia.
+shell-live-preview-title-dated = Stai provando la versione del { $date }
+shell-live-return-current = Torna alla versione attuale
+shell-live-prune-action = Rimuovi i punti di ripristino precedenti…
+shell-live-prune-confirm = Rimuovi i punti di ripristino precedenti
+shell-live-prune-question = Rimuovere i punti di ripristino precedenti?
+shell-live-prune-consequence = I punti di ripristino precedenti vengono rimossi mantenendo il più recente, così gli aggiornamenti possono continuare.
+shell-live-pruned = I punti di ripristino precedenti sono stati rimossi.
+shell-live-prune-none = Non è stato possibile rimuovere alcun punto di ripristino precedente.

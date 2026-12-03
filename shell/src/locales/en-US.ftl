@@ -6265,7 +6265,7 @@ shell-live-restored-to = Restored to the version from { $date }
 shell-live-restored-title = You're using the version from { $date }
 shell-live-restored-detail = Keep it to make it the normal system. If you restart without keeping it, your previous system starts instead.
 shell-live-preview-title = You're trying a restore point
-shell-live-preview-detail = Restart to return to your current system. Changes you make now aren't kept.
+shell-live-preview-detail = System changes are temporary. Personal files are shared with your current system and any changes to them are kept.
 shell-live-keeps = { $count ->
     [one] Keeps the most recent restore point
    *[other] Keeps the { $count } most recent restore points
@@ -6274,3 +6274,11 @@ shell-live-space-free = { $size } free on the startup partition
 shell-live-space-unknown = Older restore points are removed automatically when space is needed.
 shell-live-recovery-title = System Recovery
 shell-live-recovery-detail = Available from the startup menu if your system doesn't start.
+shell-live-preview-title-dated = You're trying the version from { $date }
+shell-live-return-current = Return to current version
+shell-live-prune-action = Remove older restore points…
+shell-live-prune-confirm = Remove older restore points
+shell-live-prune-question = Remove older restore points?
+shell-live-prune-consequence = Older restore points are removed while keeping the most recent one, so updates can continue.
+shell-live-pruned = Older restore points were removed.
+shell-live-prune-none = No older restore points could be removed.

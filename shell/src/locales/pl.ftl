@@ -6257,7 +6257,7 @@ shell-live-restored-to = Przywrócono wersję z { $date }
 shell-live-restored-title = Używasz wersji z { $date }
 shell-live-restored-detail = Zachowaj ją, aby stała się zwykłym systemem. Jeśli uruchomisz ponownie bez zachowania, uruchomi się poprzedni system.
 shell-live-preview-title = Wypróbowujesz punkt przywracania
-shell-live-preview-detail = Uruchom ponownie, aby wrócić do bieżącego systemu. Zmiany wprowadzone teraz nie zostaną zachowane.
+shell-live-preview-detail = Zmiany systemowe są tymczasowe. Pliki osobiste są współdzielone z bieżącym systemem, a zmiany w nich są zachowywane.
 shell-live-keeps = { $count ->
     [one] Zachowuje najnowszy punkt przywracania
    *[other] Zachowuje najnowsze punkty przywracania ({ $count })
@@ -6266,3 +6266,11 @@ shell-live-space-free = { $size } wolnego miejsca na partycji rozruchowej
 shell-live-space-unknown = Starsze punkty przywracania są usuwane automatycznie, gdy potrzeba miejsca.
 shell-live-recovery-title = Odzyskiwanie systemu
 shell-live-recovery-detail = Dostępne w menu startowym, jeśli system się nie uruchamia.
+shell-live-preview-title-dated = Testujesz wersję z dnia { $date }
+shell-live-return-current = Wróć do bieżącej wersji
+shell-live-prune-action = Usuń starsze punkty przywracania…
+shell-live-prune-confirm = Usuń starsze punkty przywracania
+shell-live-prune-question = Usunąć starsze punkty przywracania?
+shell-live-prune-consequence = Starsze punkty przywracania zostaną usunięte przy zachowaniu najnowszego, aby aktualizacje mogły być kontynuowane.
+shell-live-pruned = Usunięto starsze punkty przywracania.
+shell-live-prune-none = Nie udało się usunąć żadnego starszego punktu przywracania.

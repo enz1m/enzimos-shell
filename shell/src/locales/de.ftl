@@ -6216,7 +6216,7 @@ shell-live-restored-to = Auf die Version vom { $date } zurückgesetzt
 shell-live-restored-title = Sie verwenden die Version vom { $date }
 shell-live-restored-detail = Behalten Sie sie, um sie zum normalen System zu machen. Wenn Sie neu starten, ohne sie zu behalten, startet Ihr vorheriges System.
 shell-live-preview-title = Sie probieren einen Wiederherstellungspunkt aus
-shell-live-preview-detail = Starten Sie neu, um zu Ihrem aktuellen System zurückzukehren. Änderungen, die Sie jetzt machen, werden nicht behalten.
+shell-live-preview-detail = Systemänderungen sind vorübergehend. Persönliche Dateien werden mit Ihrem aktuellen System geteilt und Änderungen daran bleiben erhalten.
 shell-live-keeps = { $count ->
     [one] Behält den neuesten Wiederherstellungspunkt
    *[other] Behält die { $count } neuesten Wiederherstellungspunkte
@@ -6225,3 +6225,11 @@ shell-live-space-free = { $size } frei auf der Startpartition
 shell-live-space-unknown = Ältere Wiederherstellungspunkte werden automatisch entfernt, wenn Platz benötigt wird.
 shell-live-recovery-title = Systemwiederherstellung
 shell-live-recovery-detail = Im Startmenü verfügbar, falls Ihr System nicht startet.
+shell-live-preview-title-dated = Sie testen die Version vom { $date }
+shell-live-return-current = Zur aktuellen Version zurückkehren
+shell-live-prune-action = Ältere Wiederherstellungspunkte entfernen…
+shell-live-prune-confirm = Ältere Wiederherstellungspunkte entfernen
+shell-live-prune-question = Ältere Wiederherstellungspunkte entfernen?
+shell-live-prune-consequence = Ältere Wiederherstellungspunkte werden entfernt, während der neueste erhalten bleibt, damit Updates fortgesetzt werden können.
+shell-live-pruned = Ältere Wiederherstellungspunkte wurden entfernt.
+shell-live-prune-none = Es konnten keine älteren Wiederherstellungspunkte entfernt werden.

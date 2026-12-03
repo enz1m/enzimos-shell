@@ -118,6 +118,27 @@ impl SettingsApp {
             } else {
                 Subscription::none()
             },
+            if self.page == Page::Updates && !self.closing {
+                Subscription::batch([
+                    enzui_shell::session_activity::subscription().map(|activity| {
+                        Message::System(system_pages::Message::Live(
+                            system_pages::LiveMessage::Session(activity),
+                        ))
+                    }),
+                    iced::event::listen_with_interest(
+                        iced::event::Interest::WINDOW,
+                        |event, _, _| {
+                            matches!(event, iced::Event::Window(window::Event::Focused)).then_some(
+                                Message::System(system_pages::Message::Live(
+                                    system_pages::LiveMessage::Refresh,
+                                )),
+                            )
+                        },
+                    ),
+                ])
+            } else {
+                Subscription::none()
+            },
             if self.page == Page::Appearance && self.wallpaper.preview_started.is_some() {
                 window::frames().map(|_| Message::WallpaperFrame)
             } else {

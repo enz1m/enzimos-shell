@@ -6216,7 +6216,7 @@ shell-live-restored-to = Hersteld naar de versie van { $date }
 shell-live-restored-title = Je gebruikt de versie van { $date }
 shell-live-restored-detail = Behoud hem om er het normale systeem van te maken. Als je herstart zonder hem te behouden, start je vorige systeem.
 shell-live-preview-title = Je probeert een herstelpunt uit
-shell-live-preview-detail = Herstart om terug te gaan naar je huidige systeem. Wijzigingen die je nu maakt, blijven niet bewaard.
+shell-live-preview-detail = Systeemwijzigingen zijn tijdelijk. Persoonlijke bestanden worden gedeeld met je huidige systeem en wijzigingen daarin blijven bewaard.
 shell-live-keeps = { $count ->
     [one] Bewaart het meest recente herstelpunt
    *[other] Bewaart de { $count } meest recente herstelpunten
@@ -6225,3 +6225,11 @@ shell-live-space-free = { $size } vrij op de opstartpartitie
 shell-live-space-unknown = Oudere herstelpunten worden automatisch verwijderd als er ruimte nodig is.
 shell-live-recovery-title = Systeemherstel
 shell-live-recovery-detail = Beschikbaar in het opstartmenu als je systeem niet start.
+shell-live-preview-title-dated = U probeert de versie van { $date }
+shell-live-return-current = Terug naar huidige versie
+shell-live-prune-action = Oudere herstelpunten verwijderen…
+shell-live-prune-confirm = Oudere herstelpunten verwijderen
+shell-live-prune-question = Oudere herstelpunten verwijderen?
+shell-live-prune-consequence = Oudere herstelpunten worden verwijderd terwijl het nieuwste behouden blijft, zodat updates kunnen doorgaan.
+shell-live-pruned = Oudere herstelpunten zijn verwijderd.
+shell-live-prune-none = Er konden geen oudere herstelpunten worden verwijderd.

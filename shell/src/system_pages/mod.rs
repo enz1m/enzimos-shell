@@ -16,6 +16,7 @@ mod firmware;
 mod forms;
 mod input;
 mod live_updates;
+pub(in crate::settings_app) use live_updates::LiveMessage;
 mod network;
 mod network_sharing;
 pub(super) mod phone_link;

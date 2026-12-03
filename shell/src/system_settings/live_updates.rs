@@ -18,6 +18,7 @@ const TRY: u32 = 38;
 const KEEP: u32 = 39;
 const CONFIRM: u32 = 40;
 const REPAIR: u32 = 41;
+const PRUNE: u32 = 42;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Provider {
@@ -114,6 +115,7 @@ pub enum Review {
     Available {
         count: u64,
         removals: u64,
+        download_bytes: Option<u64>,
         packages: Vec<Package>,
         removed: Vec<Package>,
         review_sha256: String,
@@ -206,6 +208,7 @@ pub struct Overview {
     pub last_applied: Option<i64>,
     pub points: Vec<Point>,
     pub keep: u64,
+    pub removable_points: u64,
     pub boot_free: Option<u64>,
     pub preview: bool,
     pub restored: Option<Restored>,
@@ -245,6 +248,7 @@ fn review(value: &Value) -> Review {
             (Some(count), Some(removals), Some(review_sha256)) => Review::Available {
                 count,
                 removals,
+                download_bytes: value["download_bytes"].as_u64(),
                 packages: packages(&value["packages"]),
                 removed: packages(&value["removals"]),
                 review_sha256,
@@ -334,6 +338,7 @@ impl Overview {
             last_applied: value["last_applied_seconds"].as_i64(),
             points,
             keep: value["keep"].as_u64().unwrap_or(3),
+            removable_points: value["removable_points"].as_u64().unwrap_or(0),
             boot_free: value["boot_free_bytes"].as_u64(),
             preview: value["preview"] == true,
             restored: value["restored"].is_object().then(|| Restored {
@@ -372,6 +377,7 @@ impl Overview {
             last_applied: value["last_applied_seconds"].as_i64(),
             points: Vec::new(),
             keep: 0,
+            removable_points: 0,
             boot_free: None,
             preview: false,
             restored: None,
@@ -616,6 +622,14 @@ impl SystemSettings {
         Ok(result["interrupted"] == false)
     }
 
+    /// Remove older unpinned restore points while keeping at least the newest one.
+    pub async fn live_prune(&self) -> Result<u64, String> {
+        let result = self
+            .live_run(PRUNE, "live-restore-prune", None, |_| {})
+            .await?;
+        Ok(result["removed"].as_u64().unwrap_or(0))
+    }
+
     /// End the desktop session so updated desktop components start.
     pub async fn sign_out(&self) -> Result<(), String> {
         self.live_allowed()?;
@@ -662,8 +676,8 @@ mod tests {
 
     fn managed() -> Value {
         json!({"schema":1,"mode":"managed","preview":false,"stage":null,
-            "status":{"interrupted":false},"keep":3,"boot_free_bytes":400_000_000u64,
-            "review":{"status":"available","count":11,"removal_count":1,"checked_seconds":1_764_700_000,
+            "status":{"interrupted":false},"keep":3,"removable_points":2,"boot_free_bytes":400_000_000u64,
+            "review":{"status":"available","count":11,"removal_count":1,"download_bytes":12_345_678u64,"checked_seconds":1_764_700_000,
                 "review_sha256":"a".repeat(64),"packages":[{"name":"linux","version":"6.18.66-1"}],
                 "removals":[{"name":"old","version":"1-1"}],
                 "predicted":{"action":"restart","reason":"kernel"}},
@@ -682,9 +696,11 @@ mod tests {
             Review::Available {
                 count: 11,
                 removals: 1,
+                download_bytes: Some(12_345_678),
                 ..
             }
         ));
+        assert_eq!(view.removable_points, 2);
         assert_eq!(
             view.activation,
             Some(Activation::Restart(vec![Reason::Kernel, Reason::Firmware]))

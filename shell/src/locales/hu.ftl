@@ -6216,7 +6216,7 @@ shell-live-restored-to = Visszaállítva a { $date } verzióra
 shell-live-restored-title = A { $date } verziót használja
 shell-live-restored-detail = Tartsa meg, hogy ez legyen a szokásos rendszer. Ha megtartás nélkül indítja újra, az előző rendszer indul el.
 shell-live-preview-title = Egy visszaállítási pontot próbál ki
-shell-live-preview-detail = Indítsa újra a jelenlegi rendszerhez való visszatéréshez. A most végzett módosítások nem maradnak meg.
+shell-live-preview-detail = A rendszermódosítások ideiglenesek. A személyes fájlok közösek a jelenlegi rendszerrel, és a rajtuk végzett módosítások megmaradnak.
 shell-live-keeps = { $count ->
     [one] A legutóbbi visszaállítási pontot tartja meg
    *[other] A { $count } legutóbbi visszaállítási pontot tartja meg
@@ -6225,3 +6225,11 @@ shell-live-space-free = { $size } szabad az indítópartíción
 shell-live-space-unknown = A régebbi visszaállítási pontok automatikusan törlődnek, ha hely kell.
 shell-live-recovery-title = Rendszer-helyreállítás
 shell-live-recovery-detail = Az indítómenüből érhető el, ha a rendszer nem indul.
+shell-live-preview-title-dated = A(z) { $date } dátumú verziót próbálja ki
+shell-live-return-current = Visszatérés a jelenlegi verzióhoz
+shell-live-prune-action = Régebbi visszaállítási pontok eltávolítása…
+shell-live-prune-confirm = Régebbi visszaállítási pontok eltávolítása
+shell-live-prune-question = Eltávolítja a régebbi visszaállítási pontokat?
+shell-live-prune-consequence = A régebbi visszaállítási pontok eltávolításra kerülnek, a legújabb megmarad, így a frissítések folytatódhatnak.
+shell-live-pruned = A régebbi visszaállítási pontok eltávolítva.
+shell-live-prune-none = Nem sikerült régebbi visszaállítási pontot eltávolítani.

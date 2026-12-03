@@ -6216,7 +6216,7 @@ shell-live-restored-to = Restauré à la version du { $date }
 shell-live-restored-title = Vous utilisez la version du { $date }
 shell-live-restored-detail = Gardez-la pour en faire le système normal. Si vous redémarrez sans la garder, votre système précédent démarre.
 shell-live-preview-title = Vous essayez un point de restauration
-shell-live-preview-detail = Redémarrez pour revenir à votre système actuel. Les modifications faites maintenant ne sont pas conservées.
+shell-live-preview-detail = Les modifications du système sont temporaires. Vos fichiers personnels sont partagés avec le système actuel et leurs modifications sont conservées.
 shell-live-keeps = { $count ->
     [one] Conserve le point de restauration le plus récent
    *[other] Conserve les { $count } points de restauration les plus récents
@@ -6225,3 +6225,11 @@ shell-live-space-free = { $size } libres sur la partition de démarrage
 shell-live-space-unknown = Les anciens points de restauration sont supprimés automatiquement quand de l’espace est nécessaire.
 shell-live-recovery-title = Récupération du système
 shell-live-recovery-detail = Disponible dans le menu de démarrage si votre système ne démarre pas.
+shell-live-preview-title-dated = Vous essayez la version du { $date }
+shell-live-return-current = Revenir à la version actuelle
+shell-live-prune-action = Supprimer les anciens points de restauration…
+shell-live-prune-confirm = Supprimer les anciens points de restauration
+shell-live-prune-question = Supprimer les anciens points de restauration ?
+shell-live-prune-consequence = Les anciens points de restauration sont supprimés tout en conservant le plus récent, afin que les mises à jour puissent continuer.
+shell-live-pruned = Les anciens points de restauration ont été supprimés.
+shell-live-prune-none = Aucun ancien point de restauration n'a pu être supprimé.

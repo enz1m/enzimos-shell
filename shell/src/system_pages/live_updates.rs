@@ -576,8 +576,9 @@ impl SettingsApp {
                         Parent::System(Message::Reboot),
                         writes,
                     )
-                } else if message == tr("shell-live-failed-retention")
-                    && overview.removable_points > 0
+                } else if overview.removable_points > 0
+                    && (message == tr("shell-live-failed-retention")
+                        || message == tr("shell-live-failed-boot-space"))
                 {
                     primary(
                         tr("shell-live-prune-action"),
@@ -603,8 +604,9 @@ impl SettingsApp {
                         Parent::System(Message::Reboot),
                         writes,
                     )
-                } else if message == tr("shell-live-failed-retention")
-                    && overview.removable_points > 0
+                } else if overview.removable_points > 0
+                    && (message == tr("shell-live-failed-retention")
+                        || message == tr("shell-live-failed-boot-space"))
                 {
                     primary(
                         tr("shell-live-prune-action"),

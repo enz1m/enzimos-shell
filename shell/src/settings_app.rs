@@ -255,7 +255,7 @@ struct SettingsApp {
     highlighted: Option<&'static str>,
     reveal_pending: bool,
     // The page offset to restore once the reopened page has its content.
-    restore_offset: Option<f32>,
+    restore_view: Option<(&'static str, f32)>,
     window: Option<window::Id>,
     pending_activation: Vec<enzui_core::activation::ActivationContext>,
     viewport_height: f32,
@@ -285,7 +285,6 @@ impl SettingsApp {
         (app, task)
     }
     pub(super) fn model(store: Store) -> Self {
-        let plugins = plugins_settings::State::new(&store);
         let layout_preview = enzui_shell::desktop_session::mode().managed();
         let requested = std::env::var("ENZUI_SETTINGS_PAGE").ok();
         // Without a requested page, reopen where Settings was last closed.
@@ -293,6 +292,16 @@ impl SettingsApp {
             .is_none()
             .then(navigation::read_last_view)
             .flatten();
+        Self::model_with_initial_view(store, layout_preview, requested, restored)
+    }
+
+    fn model_with_initial_view(
+        store: Store,
+        layout_preview: bool,
+        requested: Option<String>,
+        restored: Option<(&'static str, f32)>,
+    ) -> Self {
+        let plugins = plugins_settings::State::new(&store);
         let requested = requested.or_else(|| restored.map(|(route, _)| route.to_owned()));
         let section = requested
             .as_deref()
@@ -350,7 +359,7 @@ impl SettingsApp {
             menu: None,
             highlighted: target.map(|entry| entry.route),
             reveal_pending: target.is_some() || restored.is_some(),
-            restore_offset: None,
+            restore_view: restored,
             window: None,
             pending_activation: Vec::new(),
             chrome: enzui_widgets::app_shell::ShellWindowState::deferred(),
@@ -379,16 +388,12 @@ impl SettingsApp {
             app.backup_share_request(id);
         }
         app.navigation.expanded = Some(page);
-        if let Some((route, offset)) = restored.filter(|(route, _)| {
-            app.sections(page)
-                .iter()
-                .any(|section| section.route == *route)
-        }) {
-            app.navigation.selected = Some(route);
-            app.restore_offset = Some(offset);
-        } else if let Some(route) = section.filter(|route| {
-            enzui_shell::settings_catalog::find(route).is_some_and(|entry| entry.category() == page)
-        }) {
+        if restored.is_none()
+            && let Some(route) = section.filter(|route| {
+                enzui_shell::settings_catalog::find(route)
+                    .is_some_and(|entry| entry.category() == page)
+            })
+        {
             app.navigation.request_search_section(route);
         } else {
             app.navigation.selected = app.sections(page).first().map(|section| section.route);

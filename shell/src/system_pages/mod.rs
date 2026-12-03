@@ -318,11 +318,9 @@ fn refresh(panel: Panel) -> Option<Duration> {
 impl SettingsApp {
     pub(super) fn reveal_ready(&self) -> bool {
         self.highlighted.is_none_or(|route| self.route_ready(route))
-            && (self.restore_offset.is_none()
-                || self
-                    .navigation
-                    .selected
-                    .is_none_or(|route| self.route_ready(route)))
+            && self
+                .restore_view
+                .is_none_or(|(route, _)| self.route_ready(route))
     }
 
     pub(super) fn route_ready(&self, route: &str) -> bool {

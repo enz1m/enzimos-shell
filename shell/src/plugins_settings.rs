@@ -1398,6 +1398,30 @@ mod tests {
         app.plugins.data = Some(read(store).unwrap());
         (root, app, package)
     }
+
+    #[test]
+    fn saved_dock_view_waits_for_plugin_data() {
+        let directory = tempfile::tempdir().unwrap();
+        let settings =
+            enzui_shell::settings::Store::at(directory.path().join("settings.json")).unwrap();
+        let mut app = SettingsApp::model_with_initial_view(
+            settings,
+            true,
+            None,
+            Some(("dock/enabled", 500.0)),
+        );
+        assert!(app.reveal_pending);
+        assert!(!app.reveal_ready());
+
+        let store = app.plugins.store.as_ref().unwrap();
+        store.initialize_defaults().unwrap();
+        app.plugins.data = Some(read(store).unwrap());
+
+        assert!(app.reveal_ready());
+        assert_eq!(app.take_restored_scroll(), Some(500.0));
+        assert_eq!(app.navigation.selected, Some("dock/enabled"));
+    }
+
     #[test]
     fn dock_settings_search_opens_section_and_reveals_individual_controls() {
         use enzui_shell::{i18n, settings_catalog};

@@ -89,6 +89,7 @@ impl SettingsApp {
         self.filter.clear();
         self.highlighted = None;
         self.reveal_pending = false;
+        self.restore_view = None;
         if self.page != section.category {
             self.navigation.reset_scroll();
         }
@@ -150,6 +151,20 @@ impl SettingsApp {
         self.navigation
             .pending
             .is_none_or(|route| self.route_ready(route))
+    }
+
+    pub(super) fn take_restored_scroll(&mut self) -> Option<f32> {
+        // Some sections are only visible after their data loads.
+        let (route, offset) = self.restore_view.take()?;
+        if !self
+            .sections(self.page)
+            .iter()
+            .any(|section| section.route == route)
+        {
+            return None;
+        }
+        self.navigation.selected = Some(route);
+        Some(offset)
     }
 }
 #[derive(Default)]

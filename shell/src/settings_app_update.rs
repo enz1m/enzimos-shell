@@ -237,6 +237,7 @@ impl SettingsApp {
                 self.navigation.interrupt_scroll(reason);
                 if matches!(reason, navigation::Interruption::User) {
                     self.reveal_pending = false;
+                    self.restore_view = None;
                 } else if relocate {
                     self.reveal_pending = true;
                 }
@@ -278,6 +279,7 @@ impl SettingsApp {
                 self.expanded_search_groups.clear();
                 self.highlighted = None;
                 self.reveal_pending = true;
+                self.restore_view = None;
                 self.menu = None;
                 self.read_local_ai_for_search()
             }
@@ -319,6 +321,7 @@ impl SettingsApp {
                     self.highlighted = (!section).then_some(entry.route);
                     self.show_route_section(entry.route);
                     self.reveal_pending = !section;
+                    self.restore_view = None;
                     if section {
                         self.navigation.request_search_section(entry.route);
                     }
@@ -380,7 +383,7 @@ impl SettingsApp {
                     self.reveal_pending = false;
                     if let Some(route) = self.highlighted {
                         self.reveal_route(route)
-                    } else if let Some(y) = self.restore_offset.take() {
+                    } else if let Some(y) = self.take_restored_scroll() {
                         iced::widget::operation::scroll_to(
                             "settings-scroll",
                             iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
@@ -544,6 +547,7 @@ impl SettingsApp {
                 self.menu = None;
                 self.highlighted = None;
                 self.reveal_pending = false;
+                self.restore_view = None;
                 self.controls.focus_pending = None;
                 Task::batch([
                     self.read_controls(),

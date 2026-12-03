@@ -6202,11 +6202,11 @@ shell-live-try-action = Eén keer starten
 shell-live-try-selected = De opgeslagen versie start bij de volgende herstart.
 shell-live-try-manual = Kies bij het herstarten deze datum onder Herstelpunten in het opstartmenu.
 shell-live-keep-title = Deze versie behouden
-shell-live-keep-detail = Terug naar de versie van { $date }. Systeembestanden en instellingen gaan terug naar die datum. Je persoonlijke bestanden blijven zoals ze zijn.
+shell-live-keep-detail = Terug naar de versie van { $date }. Systeembestanden en instellingen gaan terug naar die datum. Je persoonlijke bestanden blijven zoals ze zijn. Flatpak-apps blijven behouden.
 shell-live-keep-action = Deze versie behouden
 shell-live-keep-action-ellipsis = Deze versie behouden…
 shell-live-keep-question = Terug naar de versie van { $date }?
-shell-live-keep-consequence = De computer start deze versie na de volgende herstart. Behoud hem daar om er het normale systeem van te maken. Updates die sindsdien zijn geïnstalleerd, worden ongedaan gemaakt.
+shell-live-keep-consequence = De computer start deze versie na de volgende herstart. Behoud hem daar om er het normale systeem van te maken. Updates die sindsdien zijn geïnstalleerd, worden ongedaan gemaakt. Flatpak-apps blijven behouden.
 shell-live-keep-selected = De opgeslagen versie start bij de volgende herstart. Behoud hem daar om het teruggaan af te ronden.
 shell-live-keep-manual = Kies bij het herstarten de herstelde versie in het opstartmenu en behoud hem daarna hier.
 shell-live-kept = Deze versie is nu het normale systeem.
@@ -6216,7 +6216,7 @@ shell-live-restored-to = Hersteld naar de versie van { $date }
 shell-live-restored-title = Je gebruikt de versie van { $date }
 shell-live-restored-detail = Behoud hem om er het normale systeem van te maken. Als je herstart zonder hem te behouden, start je vorige systeem.
 shell-live-preview-title = Je probeert een herstelpunt uit
-shell-live-preview-detail = Systeemwijzigingen zijn tijdelijk. Persoonlijke bestanden worden gedeeld met je huidige systeem en wijzigingen daarin blijven bewaard.
+shell-live-preview-detail = Systeemwijzigingen zijn tijdelijk. Persoonlijke bestanden worden gedeeld met je huidige systeem en wijzigingen daarin blijven bewaard. Systeembrede Flatpak-apps zijn alleen-lezen beschikbaar.
 shell-live-keeps = { $count ->
     [one] Bewaart het meest recente herstelpunt
    *[other] Bewaart de { $count } meest recente herstelpunten

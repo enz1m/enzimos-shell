@@ -6202,11 +6202,11 @@ shell-live-try-action = Einmal starten
 shell-live-try-selected = Die gesicherte Version startet beim nächsten Neustart.
 shell-live-try-manual = Wählen Sie beim Neustart dieses Datum unter Wiederherstellungspunkte im Startmenü.
 shell-live-keep-title = Diese Version behalten
-shell-live-keep-detail = Zur Version vom { $date } zurückkehren. Systemdateien und Einstellungen kehren zu diesem Datum zurück. Ihre persönlichen Dateien bleiben unverändert.
+shell-live-keep-detail = Zur Version vom { $date } zurückkehren. Systemdateien und Einstellungen kehren zu diesem Datum zurück. Ihre persönlichen Dateien bleiben unverändert. Flatpak-Apps bleiben erhalten.
 shell-live-keep-action = Diese Version behalten
 shell-live-keep-action-ellipsis = Diese Version behalten …
 shell-live-keep-question = Zur Version vom { $date } zurückkehren?
-shell-live-keep-consequence = Der Computer startet diese Version nach dem nächsten Neustart. Behalten Sie sie dort, um sie zum normalen System zu machen. Seitdem installierte Aktualisierungen werden rückgängig gemacht.
+shell-live-keep-consequence = Der Computer startet diese Version nach dem nächsten Neustart. Behalten Sie sie dort, um sie zum normalen System zu machen. Seitdem installierte Aktualisierungen werden rückgängig gemacht. Flatpak-Apps bleiben erhalten.
 shell-live-keep-selected = Die gesicherte Version startet beim nächsten Neustart. Behalten Sie sie dort, um die Rückkehr abzuschließen.
 shell-live-keep-manual = Wählen Sie beim Neustart die wiederhergestellte Version im Startmenü und behalten Sie sie dann hier.
 shell-live-kept = Diese Version ist jetzt das normale System.
@@ -6216,7 +6216,7 @@ shell-live-restored-to = Auf die Version vom { $date } zurückgesetzt
 shell-live-restored-title = Sie verwenden die Version vom { $date }
 shell-live-restored-detail = Behalten Sie sie, um sie zum normalen System zu machen. Wenn Sie neu starten, ohne sie zu behalten, startet Ihr vorheriges System.
 shell-live-preview-title = Sie probieren einen Wiederherstellungspunkt aus
-shell-live-preview-detail = Systemänderungen sind vorübergehend. Persönliche Dateien werden mit Ihrem aktuellen System geteilt und Änderungen daran bleiben erhalten.
+shell-live-preview-detail = Systemänderungen sind vorübergehend. Persönliche Dateien werden mit Ihrem aktuellen System geteilt und Änderungen daran bleiben erhalten. Systemweit installierte Flatpak-Apps sind schreibgeschützt verfügbar.
 shell-live-keeps = { $count ->
     [one] Behält den neuesten Wiederherstellungspunkt
    *[other] Behält die { $count } neuesten Wiederherstellungspunkte

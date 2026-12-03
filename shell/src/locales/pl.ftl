@@ -6243,11 +6243,11 @@ shell-live-try-action = Uruchom raz
 shell-live-try-selected = Zapisana wersja uruchomi się przy następnym ponownym uruchomieniu.
 shell-live-try-manual = Podczas ponownego uruchamiania wybierz tę datę w sekcji Punkty przywracania w menu startowym.
 shell-live-keep-title = Zachowaj tę wersję
-shell-live-keep-detail = Wróć do wersji z { $date }. Pliki i ustawienia systemu wrócą do tej daty. Twoje pliki osobiste pozostaną bez zmian.
+shell-live-keep-detail = Wróć do wersji z { $date }. Pliki i ustawienia systemu wrócą do tej daty. Twoje pliki osobiste pozostaną bez zmian. Aplikacje Flatpak zostają zachowane.
 shell-live-keep-action = Zachowaj tę wersję
 shell-live-keep-action-ellipsis = Zachowaj tę wersję…
 shell-live-keep-question = Wrócić do wersji z { $date }?
-shell-live-keep-consequence = Komputer uruchomi tę wersję po następnym ponownym uruchomieniu. Zachowaj ją tam, aby stała się zwykłym systemem. Aktualizacje zainstalowane od tego czasu zostaną cofnięte.
+shell-live-keep-consequence = Komputer uruchomi tę wersję po następnym ponownym uruchomieniu. Zachowaj ją tam, aby stała się zwykłym systemem. Aktualizacje zainstalowane od tego czasu zostaną cofnięte. Aplikacje Flatpak zostają zachowane.
 shell-live-keep-selected = Zapisana wersja uruchomi się przy następnym ponownym uruchomieniu. Zachowaj ją tam, aby dokończyć powrót.
 shell-live-keep-manual = Podczas ponownego uruchamiania wybierz przywróconą wersję w menu startowym, a potem zachowaj ją tutaj.
 shell-live-kept = Ta wersja jest teraz zwykłym systemem.
@@ -6257,7 +6257,7 @@ shell-live-restored-to = Przywrócono wersję z { $date }
 shell-live-restored-title = Używasz wersji z { $date }
 shell-live-restored-detail = Zachowaj ją, aby stała się zwykłym systemem. Jeśli uruchomisz ponownie bez zachowania, uruchomi się poprzedni system.
 shell-live-preview-title = Wypróbowujesz punkt przywracania
-shell-live-preview-detail = Zmiany systemowe są tymczasowe. Pliki osobiste są współdzielone z bieżącym systemem, a zmiany w nich są zachowywane.
+shell-live-preview-detail = Zmiany systemowe są tymczasowe. Pliki osobiste są współdzielone z bieżącym systemem, a zmiany w nich są zachowywane. Systemowe aplikacje Flatpak są dostępne tylko do odczytu.
 shell-live-keeps = { $count ->
     [one] Zachowuje najnowszy punkt przywracania
    *[other] Zachowuje najnowsze punkty przywracania ({ $count })

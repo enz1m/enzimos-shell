@@ -6201,11 +6201,11 @@ shell-live-try-action = Iniciar una vez
 shell-live-try-selected = La versión guardada se iniciará la próxima vez que reinicies.
 shell-live-try-manual = Cuando el equipo se reinicie, elige esta fecha en Puntos de restauración del menú de inicio.
 shell-live-keep-title = Conservar esta versión
-shell-live-keep-detail = Volver a la versión del { $date }. Los archivos y ajustes del sistema vuelven a esa fecha. Tus archivos personales se quedan como están.
+shell-live-keep-detail = Volver a la versión del { $date }. Los archivos y ajustes del sistema vuelven a esa fecha. Tus archivos personales se quedan como están. Las aplicaciones Flatpak se conservan.
 shell-live-keep-action = Conservar esta versión
 shell-live-keep-action-ellipsis = Conservar esta versión…
 shell-live-keep-question = ¿Volver a la versión del { $date }?
-shell-live-keep-consequence = El equipo iniciará esta versión tras el próximo reinicio. Consérvala allí para que sea el sistema normal. Se deshacen las actualizaciones instaladas desde entonces.
+shell-live-keep-consequence = El equipo iniciará esta versión tras el próximo reinicio. Consérvala allí para que sea el sistema normal. Se deshacen las actualizaciones instaladas desde entonces. Las aplicaciones Flatpak se conservan.
 shell-live-keep-selected = La versión guardada se iniciará la próxima vez que reinicies. Consérvala allí para terminar de volver.
 shell-live-keep-manual = Cuando el equipo se reinicie, elige la versión restaurada en el menú de inicio y luego consérvala aquí.
 shell-live-kept = Esta versión es ahora el sistema normal.
@@ -6215,7 +6215,7 @@ shell-live-restored-to = Restaurado a la versión del { $date }
 shell-live-restored-title = Estás usando la versión del { $date }
 shell-live-restored-detail = Consérvala para que sea el sistema normal. Si reinicias sin conservarla, se inicia tu sistema anterior.
 shell-live-preview-title = Estás probando un punto de restauración
-shell-live-preview-detail = Los cambios del sistema son temporales. Tus archivos personales se comparten con el sistema actual y los cambios en ellos se conservan.
+shell-live-preview-detail = Los cambios del sistema son temporales. Tus archivos personales se comparten con el sistema actual y los cambios en ellos se conservan. Las aplicaciones Flatpak del sistema están disponibles en modo de solo lectura.
 shell-live-keeps = { $count ->
     [one] Conserva el punto de restauración más reciente
    *[other] Conserva los { $count } puntos de restauración más recientes

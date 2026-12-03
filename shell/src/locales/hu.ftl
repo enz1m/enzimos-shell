@@ -6202,11 +6202,11 @@ shell-live-try-action = Egyszeri indítás
 shell-live-try-selected = A mentett verzió a következő újraindításkor indul el.
 shell-live-try-manual = Újraindításkor válassza ezt a dátumot az indítómenü Visszaállítási pontok részében.
 shell-live-keep-title = A verzió megtartása
-shell-live-keep-detail = Visszatérés a { $date } verzióhoz. A rendszerfájlok és beállítások erre a dátumra térnek vissza. A személyes fájlok változatlanok maradnak.
+shell-live-keep-detail = Visszatérés a { $date } verzióhoz. A rendszerfájlok és beállítások erre a dátumra térnek vissza. A személyes fájlok változatlanok maradnak. A Flatpak-alkalmazások megmaradnak.
 shell-live-keep-action = A verzió megtartása
 shell-live-keep-action-ellipsis = A verzió megtartása…
 shell-live-keep-question = Visszatér a { $date } verzióhoz?
-shell-live-keep-consequence = A számítógép a következő újraindítás után ezt a verziót indítja. Tartsa meg ott, hogy ez legyen a szokásos rendszer. Az azóta telepített frissítések visszavonódnak.
+shell-live-keep-consequence = A számítógép a következő újraindítás után ezt a verziót indítja. Tartsa meg ott, hogy ez legyen a szokásos rendszer. Az azóta telepített frissítések visszavonódnak. A Flatpak-alkalmazások megmaradnak.
 shell-live-keep-selected = A mentett verzió a következő újraindításkor indul el. Tartsa meg ott a visszatérés befejezéséhez.
 shell-live-keep-manual = Újraindításkor válassza a visszaállított verziót az indítómenüben, majd tartsa meg itt.
 shell-live-kept = Mostantól ez a verzió a szokásos rendszer.
@@ -6216,7 +6216,7 @@ shell-live-restored-to = Visszaállítva a { $date } verzióra
 shell-live-restored-title = A { $date } verziót használja
 shell-live-restored-detail = Tartsa meg, hogy ez legyen a szokásos rendszer. Ha megtartás nélkül indítja újra, az előző rendszer indul el.
 shell-live-preview-title = Egy visszaállítási pontot próbál ki
-shell-live-preview-detail = A rendszermódosítások ideiglenesek. A személyes fájlok közösek a jelenlegi rendszerrel, és a rajtuk végzett módosítások megmaradnak.
+shell-live-preview-detail = A rendszermódosítások ideiglenesek. A személyes fájlok közösek a jelenlegi rendszerrel, és a rajtuk végzett módosítások megmaradnak. A rendszerszintű Flatpak-alkalmazások csak olvasható módban érhetők el.
 shell-live-keeps = { $count ->
     [one] A legutóbbi visszaállítási pontot tartja meg
    *[other] A { $count } legutóbbi visszaállítási pontot tartja meg

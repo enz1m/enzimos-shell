@@ -6202,11 +6202,11 @@ shell-live-try-action = Starta en gång
 shell-live-try-selected = Den sparade versionen startar nästa gång du startar om.
 shell-live-try-manual = Välj det här datumet under Återställningspunkter i startmenyn när datorn startar om.
 shell-live-keep-title = Behåll den här versionen
-shell-live-keep-detail = Gå tillbaka till versionen från { $date }. Systemfiler och inställningar återgår till det datumet. Dina personliga filer förblir som de är.
+shell-live-keep-detail = Gå tillbaka till versionen från { $date }. Systemfiler och inställningar återgår till det datumet. Dina personliga filer förblir som de är. Flatpak-appar behålls.
 shell-live-keep-action = Behåll den här versionen
 shell-live-keep-action-ellipsis = Behåll den här versionen…
 shell-live-keep-question = Gå tillbaka till versionen från { $date }?
-shell-live-keep-consequence = Datorn startar den här versionen efter nästa omstart. Behåll den där för att göra den till det vanliga systemet. Uppdateringar som installerats sedan dess ångras.
+shell-live-keep-consequence = Datorn startar den här versionen efter nästa omstart. Behåll den där för att göra den till det vanliga systemet. Uppdateringar som installerats sedan dess ångras. Flatpak-appar behålls.
 shell-live-keep-selected = Den sparade versionen startar nästa gång du startar om. Behåll den där för att slutföra återgången.
 shell-live-keep-manual = Välj den återställda versionen i startmenyn när datorn startar om och behåll den sedan här.
 shell-live-kept = Den här versionen är nu det vanliga systemet.
@@ -6216,7 +6216,7 @@ shell-live-restored-to = Återställt till versionen från { $date }
 shell-live-restored-title = Du använder versionen från { $date }
 shell-live-restored-detail = Behåll den för att göra den till det vanliga systemet. Om du startar om utan att behålla den startar ditt tidigare system.
 shell-live-preview-title = Du provar en återställningspunkt
-shell-live-preview-detail = Systemändringar är tillfälliga. Personliga filer delas med ditt nuvarande system och ändringar i dem sparas.
+shell-live-preview-detail = Systemändringar är tillfälliga. Personliga filer delas med ditt nuvarande system och ändringar i dem sparas. Systemets Flatpak-appar är tillgängliga i skrivskyddat läge.
 shell-live-keeps = { $count ->
     [one] Behåller den senaste återställningspunkten
    *[other] Behåller de { $count } senaste återställningspunkterna

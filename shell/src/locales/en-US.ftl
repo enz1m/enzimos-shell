@@ -6251,11 +6251,11 @@ shell-live-try-action = Start once
 shell-live-try-selected = The saved version starts the next time you restart.
 shell-live-try-manual = When the computer restarts, choose this date under Restore points in the startup menu.
 shell-live-keep-title = Keep this version
-shell-live-keep-detail = Go back to the version from { $date }. System files and settings return to that date. Your personal files stay as they are.
+shell-live-keep-detail = Go back to the version from { $date }. The system packages and settings return to that date. Flatpak apps and personal files are kept.
 shell-live-keep-action = Keep this version
 shell-live-keep-action-ellipsis = Keep this version…
 shell-live-keep-question = Go back to the version from { $date }?
-shell-live-keep-consequence = The computer starts this version after the next restart. Keep it there to make it the normal system. Updates installed since then are undone.
+shell-live-keep-consequence = The computer starts this version after the next restart. Keep it there to make it the normal system. System package updates since then are undone. Flatpak apps and personal files are kept.
 shell-live-keep-selected = The saved version starts the next time you restart. Keep it there to finish going back.
 shell-live-keep-manual = When the computer restarts, choose the restored version in the startup menu, then keep it here.
 shell-live-kept = This version is now the normal system.
@@ -6265,7 +6265,7 @@ shell-live-restored-to = Restored to the version from { $date }
 shell-live-restored-title = You're using the version from { $date }
 shell-live-restored-detail = Keep it to make it the normal system. If you restart without keeping it, your previous system starts instead.
 shell-live-preview-title = You're trying a restore point
-shell-live-preview-detail = System changes are temporary. Personal files are shared with your current system and any changes to them are kept.
+shell-live-preview-detail = System changes are temporary. System Flatpak apps are available read-only. Personal files are shared with your current system and changes to them are kept.
 shell-live-keeps = { $count ->
     [one] Keeps the most recent restore point
    *[other] Keeps the { $count } most recent restore points

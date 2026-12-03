@@ -6202,11 +6202,11 @@ shell-live-try-action = Avvia una volta
 shell-live-try-selected = La versione salvata si avvierà al prossimo riavvio.
 shell-live-try-manual = Al riavvio, scegli questa data in Punti di ripristino nel menu di avvio.
 shell-live-keep-title = Mantieni questa versione
-shell-live-keep-detail = Torna alla versione del { $date }. File e impostazioni di sistema tornano a quella data. I tuoi file personali restano come sono.
+shell-live-keep-detail = Torna alla versione del { $date }. File e impostazioni di sistema tornano a quella data. I tuoi file personali restano come sono. Le app Flatpak vengono mantenute.
 shell-live-keep-action = Mantieni questa versione
 shell-live-keep-action-ellipsis = Mantieni questa versione…
 shell-live-keep-question = Tornare alla versione del { $date }?
-shell-live-keep-consequence = Il computer avvierà questa versione dopo il prossimo riavvio. Mantienila lì per renderla il sistema normale. Gli aggiornamenti installati da allora vengono annullati.
+shell-live-keep-consequence = Il computer avvierà questa versione dopo il prossimo riavvio. Mantienila lì per renderla il sistema normale. Gli aggiornamenti installati da allora vengono annullati. Le app Flatpak vengono mantenute.
 shell-live-keep-selected = La versione salvata si avvierà al prossimo riavvio. Mantienila lì per completare il ritorno.
 shell-live-keep-manual = Al riavvio, scegli la versione ripristinata nel menu di avvio, poi mantienila qui.
 shell-live-kept = Questa versione è ora il sistema normale.
@@ -6216,7 +6216,7 @@ shell-live-restored-to = Ripristinato alla versione del { $date }
 shell-live-restored-title = Stai usando la versione del { $date }
 shell-live-restored-detail = Mantienila per renderla il sistema normale. Se riavvii senza mantenerla, si avvia il sistema precedente.
 shell-live-preview-title = Stai provando un punto di ripristino
-shell-live-preview-detail = Le modifiche al sistema sono temporanee. I file personali sono condivisi con il sistema attuale e le modifiche a essi vengono mantenute.
+shell-live-preview-detail = Le modifiche al sistema sono temporanee. I file personali sono condivisi con il sistema attuale e le modifiche a essi vengono mantenute. Le app Flatpak di sistema sono disponibili in sola lettura.
 shell-live-keeps = { $count ->
     [one] Mantiene il punto di ripristino più recente
    *[other] Mantiene i { $count } punti di ripristino più recenti

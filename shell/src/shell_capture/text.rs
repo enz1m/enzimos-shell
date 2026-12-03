@@ -158,17 +158,37 @@ fn mostly_inside(rect: Rect, area: Rect) -> bool {
     overlap(rect, area).is_some_and(|inside| inside.width * inside.height * 2.0 > size)
 }
 
+/// Below this confidence a short run of symbols is more likely an icon (a
+/// speaker's sound waves read as "))") than punctuation in rendered text.
+const SYMBOL_RUN_CONFIDENCE: f64 = 0.9;
+
 /// Filters isolated symbols and letter shapes commonly mistaken for icons.
 fn icon_like(text: &str, confidence: f64, height: i32, typical: i32) -> bool {
-    let mut chars = text.trim().chars();
+    let text = text.trim();
+    let mut chars = text.chars();
     let (Some(glyph), None) = (chars.next(), chars.next()) else {
-        return false;
+        return confidence < SYMBOL_RUN_CONFIDENCE
+            && (2..=3).contains(&text.chars().count())
+            && text.chars().all(|c| !c.is_alphanumeric());
     };
     match glyph {
         'v' | 'x' => true,
         'C' | 'V' | 'X' => confidence < 0.8 || i64::from(height) * 10 < i64::from(typical) * 7,
         _ => !glyph.is_alphabetic() && !glyph.is_numeric(),
     }
+}
+
+/// A run of one repeated bracket at the edge of a line, such as "))" read from
+/// a sound icon beside a label; real text keeps it when it is read confidently.
+fn edge_icon(text: &str, confidence: f64) -> bool {
+    let mut chars = text.trim().chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    confidence < SYMBOL_RUN_CONFIDENCE
+        && matches!(first, '(' | ')' | '[' | ']' | '{' | '}')
+        && text.trim().chars().count() >= 2
+        && chars.all(|c| c == first)
 }
 
 /// The median height of the lines with more than one character.
@@ -221,7 +241,11 @@ pub(crate) fn page(result: &enzui_ai::OcrPage, read: Rect, area: Rect) -> Page {
         if line.words.is_empty() {
             push(&line.text, &line.rect);
         }
-        for word in &line.words {
+        let last = line.words.len().saturating_sub(1);
+        for (at, word) in line.words.iter().enumerate() {
+            if (at == 0 || at == last) && edge_icon(&word.text, word.confidence) {
+                continue;
+            }
             push(&word.text, &word.rect);
         }
     }
@@ -473,6 +497,17 @@ mod tests {
                 ocr_line(&[("в", 300, 0.99)], 106),
                 ocr_line(&[("13.7", 0, 0.9), ("×", 50, 0.54), ("s", 100, 0.6)], 120),
                 ocr_line(&[("Text", 0, 0.9), ("recognition", 50, 0.9)], 140),
+                // A speaker icon beside its label, and on a line of its own.
+                ocr_line(
+                    &[("))", 0, 0.78), ("English", 30, 0.95), ("voice", 90, 0.95)],
+                    160,
+                ),
+                ocr_line(&[("))", 300, 0.71)], 170),
+                ocr_line(&[("...", 300, 0.83)], 175),
+                // Punctuation read confidently stays text.
+                ocr_line(&[("f(g(x", 0, 0.95), ("))", 60, 0.95)], 180),
+                ocr_line(&[("))", 300, 0.96)], 185),
+                ocr_line(&[("(see", 0, 0.8), ("below)", 60, 0.8)], 190),
             ]),
             area,
             area,
@@ -490,7 +525,14 @@ mod tests {
                 "×",
                 "s",
                 "Text",
-                "recognition"
+                "recognition",
+                "English",
+                "voice",
+                "f(g(x",
+                "))",
+                "))",
+                "(see",
+                "below)"
             ]
         );
     }

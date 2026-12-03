@@ -25,6 +25,12 @@ fn availability_text(availability: &Availability) -> String {
         Availability::Downloading(None) => tr("ai-status-downloading").to_owned(),
         Availability::NotInstalled => tr("ai-status-no-model").to_owned(),
         Availability::Unsupported => tr("ai-status-unsupported").to_owned(),
+        // The AI service refuses an updated Settings until it restarts.
+        Availability::NeedsUpdate
+            if enzui_shell::system_settings::live_updates::executable_replaced() =>
+        {
+            tr("shell-settings-restart").to_owned()
+        }
         Availability::NeedsUpdate => tr("ai-status-needs-update").to_owned(),
         Availability::Off => tr("shell-off").to_owned(),
     }
@@ -697,6 +703,19 @@ impl SettingsApp {
         &self,
         service: &AiService,
     ) -> Option<Element<'a, ParentMessage>> {
+        // An updated Settings is refused by the AI service until it restarts.
+        if service.availability == Availability::NeedsUpdate
+            && enzui_shell::system_settings::live_updates::executable_replaced()
+        {
+            return Some(
+                settings_row(tr("shell-settings-updated-title"))
+                    .subtitle(tr("ai-restart-settings-detail"))
+                    .subtitle_wrap(true)
+                    .icon("refresh-cw")
+                    .action(tr("shell-settings-restart"), send(Message::RestartSettings))
+                    .into_element(),
+            );
+        }
         let (title, detail, icon) = match service.availability {
             Availability::NeedsUpdate => (
                 "ai-needs-update-title",
@@ -1303,7 +1322,10 @@ mod tests {
     fn every_navigation_button_names_a_reachable_setting() {
         let source = include_str!("ai_page.rs");
         let mut checked = 0;
-        for (marker, sections) in [("ParentMessage::Reveal(\"", false), ("ParentMessage::Section(\"", true)] {
+        for (marker, sections) in [
+            ("ParentMessage::Reveal(\"", false),
+            ("ParentMessage::Section(\"", true),
+        ] {
             for part in source.split(marker).skip(1) {
                 let (route, _) = part.split_once('"').expect("a quoted route");
                 let known = if sections {

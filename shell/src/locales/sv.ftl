@@ -6242,3 +6242,7 @@ shell-live-switched = Uppdateringarna är klara.
 shell-live-switch-not-yet = Uppdateringarna är inte klara än. Kontrollera orsaken som visas och försök igen.
 shell-live-unavailable = Uppdateringar är inte tillgängliga
 shell-live-unavailable-detail = Det här systemet har ingen uppdateringstjänst som Inställningar kan använda.
+shell-settings-updated-title = Inställningar har uppdaterats
+shell-settings-restart-detail = Starta om Inställningar för att använda den uppdaterade versionen.
+shell-settings-restart = Starta om Inställningar
+ai-restart-settings-detail = Starta om Inställningar för att hantera AI på enheten med den uppdaterade versionen.

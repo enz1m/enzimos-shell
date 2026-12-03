@@ -85,6 +85,8 @@ pub(super) enum Message {
     ControlDone(Result<(), String>),
     /// Make an always-allowed app ask again.
     RevokeApp(String),
+    /// Start the updated Settings in place of this one.
+    RestartSettings,
     ControlProgress(u8),
     Applied(Service, Result<String, Failure>),
     /// `enzimos-inference-models add`'s answer for a chosen file.
@@ -777,9 +779,7 @@ impl SettingsApp {
                             }
                         }
                         .await;
-                        if result
-                            .as_ref()
-                            .is_err_and(control::unsupported)
+                        if result.as_ref().is_err_and(control::unsupported)
                             && let Some((revision, persistent)) = fallback
                         {
                             let fallback = match change {
@@ -811,6 +811,10 @@ impl SettingsApp {
                 if let Some((_, progress)) = &mut state.control_download {
                     *progress = Some(percent);
                 }
+            }
+            Message::RestartSettings => {
+                let error = enzui_shell::system_settings::live_updates::restart_self();
+                eprintln!("enzui-settings: restart into the updated version failed: {error}");
             }
             Message::RevokeApp(app_id) => {
                 if !live {
@@ -1231,7 +1235,8 @@ impl SettingsApp {
 
     /// One measured result as its table cells: first result, speed, memory.
     fn benchmark_cells(result: &local_ai::Benchmark) -> [String; 3] {
-        let seconds = |ms: f64| tr!("ai-benchmark-seconds", "value" => format!("{:.2}", ms / 1000.0));
+        let seconds =
+            |ms: f64| tr!("ai-benchmark-seconds", "value" => format!("{:.2}", ms / 1000.0));
         let memory = |mib: f64| tr!("ai-benchmark-megabytes", "value" => format!("{mib:.0}"));
         match result {
             local_ai::Benchmark::Text {
@@ -1335,7 +1340,10 @@ impl SettingsApp {
                 enz_text(text).single_line_elided().into_element()
             };
             let note = |text: String| -> Element<'a, ParentMessage> {
-                enz_text(text).tone(TextTone::Muted).wrap(true).into_element()
+                enz_text(text)
+                    .tone(TextTone::Muted)
+                    .wrap(true)
+                    .into_element()
             };
             let middle = match (running, result) {
                 (true, _) => note(tr("shell-ai-benchmark-running").to_owned()),
@@ -1347,7 +1355,11 @@ impl SettingsApp {
                 (false, None) => note(tr("ai-benchmark-not-run").to_owned()),
             };
             let (label, action, enabled) = if running {
-                (tr("shell-cancel"), Message::CancelBenchmark, self.controls_live())
+                (
+                    tr("shell-cancel"),
+                    Message::CancelBenchmark,
+                    self.controls_live(),
+                )
             } else {
                 (
                     tr(if result.is_some() {
@@ -1591,7 +1603,10 @@ mod benchmark_tests {
         ] {
             let shown = super::benchmark_failure(raw);
             assert_ne!(shown, raw);
-            assert!(!shown.contains("explicit") && !shown.contains("pipe"), "{shown}");
+            assert!(
+                !shown.contains("explicit") && !shown.contains("pipe"),
+                "{shown}"
+            );
         }
     }
 }

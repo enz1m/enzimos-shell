@@ -53,6 +53,8 @@ pub(in crate::settings_app) enum LiveMessage {
     PruneConfirmed,
     Done(Result<String, String>),
     SignOut,
+    /// Start the updated Settings in place of this one.
+    RestartSettings,
     Refresh,
     Session(enzui_shell::session_activity::State),
     Poll(u64),
@@ -355,6 +357,11 @@ impl SettingsApp {
                 state.expanded = None;
                 state.notice = Some(result);
                 self.live_read(true)
+            }
+            LiveMessage::RestartSettings => {
+                let error = enzui_shell::system_settings::live_updates::restart_self();
+                state.notice = Some(Err(error.to_string()));
+                Task::none()
             }
             LiveMessage::SignOut => {
                 Task::perform(async move { backend.sign_out().await }, |result| {
@@ -984,6 +991,21 @@ impl SettingsApp {
             self.mark_setting("updates/install", self.live_status_row(overview))
         ]
         .spacing(2);
+        // An update replaced Settings itself; services that check their
+        // caller's installed executable refuse this process until it restarts.
+        if enzui_shell::system_settings::live_updates::executable_replaced() {
+            updates = updates.push(
+                crate::settings_app::settings_row(tr("shell-settings-updated-title"))
+                    .icon("refresh-cw")
+                    .subtitle(tr("shell-settings-restart-detail"))
+                    .subtitle_wrap(true)
+                    .action(
+                        tr("shell-settings-restart"),
+                        wrap(LiveMessage::RestartSettings),
+                    )
+                    .into_element(),
+            );
+        }
         if let Review::Available {
             count,
             removals,

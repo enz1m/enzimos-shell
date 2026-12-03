@@ -6242,3 +6242,7 @@ shell-live-switched = Les mises à jour sont prêtes.
 shell-live-switch-not-yet = Les mises à jour ne sont pas encore prêtes. Vérifiez la raison indiquée et réessayez.
 shell-live-unavailable = Les mises à jour ne sont pas disponibles
 shell-live-unavailable-detail = Ce système n’a aucun service de mise à jour utilisable par les Paramètres.
+shell-settings-updated-title = Les Paramètres ont été mis à jour
+shell-settings-restart-detail = Redémarrez les Paramètres pour utiliser la version mise à jour.
+shell-settings-restart = Redémarrer les Paramètres
+ai-restart-settings-detail = Redémarrez les Paramètres pour gérer l’IA sur l’appareil avec la version mise à jour.

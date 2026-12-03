@@ -6241,3 +6241,7 @@ shell-live-switched = Las actualizaciones están listas.
 shell-live-switch-not-yet = Las actualizaciones aún no están listas. Revisa el motivo indicado e inténtalo de nuevo.
 shell-live-unavailable = Las actualizaciones no están disponibles
 shell-live-unavailable-detail = Este sistema no tiene un servicio de actualizaciones que Configuración pueda usar.
+shell-settings-updated-title = Configuración se actualizó
+shell-settings-restart-detail = Reinicia Configuración para usar la versión actualizada.
+shell-settings-restart = Reiniciar Configuración
+ai-restart-settings-detail = Reinicia Configuración para gestionar la IA en el dispositivo con la versión actualizada.

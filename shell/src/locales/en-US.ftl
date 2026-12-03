@@ -6291,3 +6291,7 @@ shell-live-switched = Updates are ready.
 shell-live-switch-not-yet = Updates aren't ready yet. Check the reason shown and try again.
 shell-live-unavailable = Updates aren't available
 shell-live-unavailable-detail = This system has no update service that Settings can use.
+shell-settings-updated-title = Settings was updated
+shell-settings-restart-detail = Restart Settings to use the updated version.
+shell-settings-restart = Restart Settings
+ai-restart-settings-detail = Restart Settings to manage on-device AI with the updated version.

@@ -6283,3 +6283,7 @@ shell-live-switched = Aktualizacje są gotowe.
 shell-live-switch-not-yet = Aktualizacje nie są jeszcze gotowe. Sprawdź podany powód i spróbuj ponownie.
 shell-live-unavailable = Aktualizacje są niedostępne
 shell-live-unavailable-detail = Ten system nie ma usługi aktualizacji, z której mogą korzystać Ustawienia.
+shell-settings-updated-title = Ustawienia zostały zaktualizowane
+shell-settings-restart-detail = Uruchom ponownie Ustawienia, aby korzystać ze zaktualizowanej wersji.
+shell-settings-restart = Uruchom ponownie Ustawienia
+ai-restart-settings-detail = Uruchom ponownie Ustawienia, aby zarządzać AI na urządzeniu w zaktualizowanej wersji.

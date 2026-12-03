@@ -6242,3 +6242,7 @@ shell-live-switched = Updates zijn klaar.
 shell-live-switch-not-yet = Updates zijn nog niet klaar. Bekijk de getoonde reden en probeer het opnieuw.
 shell-live-unavailable = Updates zijn niet beschikbaar
 shell-live-unavailable-detail = Dit systeem heeft geen updatedienst die Instellingen kan gebruiken.
+shell-settings-updated-title = Instellingen is bijgewerkt
+shell-settings-restart-detail = Start Instellingen opnieuw om de bijgewerkte versie te gebruiken.
+shell-settings-restart = Instellingen opnieuw starten
+ai-restart-settings-detail = Start Instellingen opnieuw om AI op het apparaat te beheren met de bijgewerkte versie.

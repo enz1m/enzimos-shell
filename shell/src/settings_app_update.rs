@@ -792,11 +792,18 @@ impl SettingsApp {
                     self.refresh_live_wallpaper_preview(),
                 ])
             }
-            Message::Tick => Task::batch([
-                self.read_controls(),
-                self.system_tick(),
-                self.refresh_live_wallpaper_preview(),
-            ]),
+            Message::Tick => {
+                // A windowless agent that an update replaced starts the new
+                // version; the AI service refuses the old executable.
+                if self.window.is_none()
+                    && !self.busy
+                    && enzui_shell::system_settings::live_updates::executable_replaced()
+                {
+                    let error = enzui_shell::system_settings::live_updates::restart_self();
+                    eprintln!("enzui-settings: restart into the updated version failed: {error}");
+                }
+                self.tick()
+            }
             Message::Connectivity => self.network_changed(),
             Message::Close | Message::Window(WindowCommand::Close) => {
                 if self.filter.trim().is_empty()
@@ -805,10 +812,7 @@ impl SettingsApp {
                         .selected
                         .or_else(|| self.sections(self.page).first().map(|s| s.route))
                 {
-                    super::navigation::save_last_view(
-                        route,
-                        self.navigation.scroll.get().y,
-                    );
+                    super::navigation::save_last_view(route, self.navigation.scroll.get().y);
                 }
                 let displays = self.revert_display_on_close();
                 self.file_chooser_leave();
@@ -1041,5 +1045,15 @@ impl SettingsApp {
         let follow = self.follow_wallpaper_colour();
         let background = self.background_sync();
         Task::batch([task, renderer_font, applied, follow, background])
+    }
+}
+
+impl SettingsApp {
+    fn tick(&mut self) -> Task<Message> {
+        Task::batch([
+            self.read_controls(),
+            self.system_tick(),
+            self.refresh_live_wallpaper_preview(),
+        ])
     }
 }

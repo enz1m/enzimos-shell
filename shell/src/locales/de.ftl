@@ -6242,3 +6242,7 @@ shell-live-switched = Aktualisierungen sind bereit.
 shell-live-switch-not-yet = Aktualisierungen sind noch nicht bereit. Prüfen Sie den angezeigten Grund und versuchen Sie es erneut.
 shell-live-unavailable = Aktualisierungen sind nicht verfügbar
 shell-live-unavailable-detail = Dieses System hat keinen Aktualisierungsdienst, den die Einstellungen verwenden können.
+shell-settings-updated-title = Die Einstellungen wurden aktualisiert
+shell-settings-restart-detail = Starten Sie die Einstellungen neu, um die aktualisierte Version zu verwenden.
+shell-settings-restart = Einstellungen neu starten
+ai-restart-settings-detail = Starten Sie die Einstellungen neu, um die lokale KI mit der aktualisierten Version zu verwalten.

@@ -416,6 +416,33 @@ impl Overview {
     }
 }
 
+/// Whether an update replaced this program's executable on disk. Services
+/// that check their peer's installed executable then refuse this process.
+pub fn executable_replaced() -> bool {
+    replaced(std::fs::read_link("/proc/self/exe").ok().as_deref())
+}
+
+fn replaced(link: Option<&std::path::Path>) -> bool {
+    link.and_then(std::path::Path::to_str)
+        .is_some_and(|path| path.ends_with(" (deleted)"))
+}
+
+/// Start the installed version of this program in place of the running one,
+/// with the same arguments. Returns only when that fails.
+pub fn restart_self() -> std::io::Error {
+    use std::os::unix::process::CommandExt;
+    let Ok(link) = std::fs::read_link("/proc/self/exe") else {
+        return std::io::Error::other("running executable unknown");
+    };
+    let path = link
+        .to_str()
+        .map(|path| path.trim_end_matches(" (deleted)").to_owned())
+        .unwrap_or_default();
+    std::process::Command::new(path)
+        .args(std::env::args_os().skip(1))
+        .exec()
+}
+
 /// What a failed install means and what to do, from its backend diagnostic.
 pub fn failure_message(raw: &str) -> &'static str {
     let raw = raw.to_ascii_lowercase();
@@ -745,6 +772,18 @@ mod tests {
         assert_eq!(view.repair, Some(Repair::BootFiles));
         assert_eq!(view.points[0].when, Some(1_764_600_000));
         assert!(Overview::managed(&json!({"mode":"disabled"})).is_none());
+    }
+
+    #[test]
+    fn only_an_unlinked_executable_counts_as_replaced() {
+        use std::path::Path;
+        assert!(replaced(Some(Path::new(
+            "/usr/lib/enzui/bin/enzui-settings (deleted)"
+        ))));
+        assert!(!replaced(Some(Path::new(
+            "/usr/lib/enzui/bin/enzui-settings"
+        ))));
+        assert!(!replaced(None));
     }
 
     #[test]

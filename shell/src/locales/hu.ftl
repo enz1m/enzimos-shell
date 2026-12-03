@@ -6242,3 +6242,7 @@ shell-live-switched = A frissítések készen állnak.
 shell-live-switch-not-yet = A frissítések még nem állnak készen. Nézze meg a megjelenített okot, és próbálja újra.
 shell-live-unavailable = A frissítések nem érhetők el
 shell-live-unavailable-detail = Ezen a rendszeren nincs olyan frissítési szolgáltatás, amelyet a Beállítások használni tud.
+shell-settings-updated-title = A Beállítások frissültek
+shell-settings-restart-detail = Indítsa újra a Beállításokat a frissített verzió használatához.
+shell-settings-restart = Beállítások újraindítása
+ai-restart-settings-detail = Indítsa újra a Beállításokat az eszközön futó MI kezeléséhez a frissített verzióval.

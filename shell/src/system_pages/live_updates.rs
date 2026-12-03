@@ -486,6 +486,14 @@ impl SettingsApp {
                     ),
                     Some(self.status_badge(tr("shell-working"), BadgeTone::Accent)),
                 )
+            } else if overview.interrupted
+                && (overview.preview || overview.restored.as_ref().is_some_and(|r| r.awaiting_keep))
+            {
+                (
+                    tr("shell-live-interrupted-title").into(),
+                    tr("shell-live-interrupted-preview-detail").into(),
+                    None,
+                )
             } else if overview.interrupted {
                 let saved = overview
                     .points

@@ -7,7 +7,7 @@
 
 use enzui_security::secret::SecretText;
 use enzui_shell::i18n::{self, tr};
-use enzui_shell::system_dialog::{self, Note};
+use enzui_shell::system_dialog::{self, Note, Refit};
 use enzui_shell::tr;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
@@ -98,12 +98,21 @@ impl App {
                 self.checking = false;
                 self.error = Some(error);
                 // The compositor keeps a mapped window's size, so an error
-                // longer than the label line reopens the dialog taller.
-                if !system_dialog::fits(self.measured(), self.height) {
-                    let close = window::close(self.window);
-                    return close.chain(self.open());
-                }
-                return iced::widget::operation::focus("drive-passphrase");
+                // longer than the label line reopens the dialog taller, and a
+                // shorter one afterwards shrinks it back in place.
+                let needed = system_dialog::height(self.measured(), self.height);
+                let focus = iced::widget::operation::focus("drive-passphrase");
+                return match system_dialog::refit(needed, self.height) {
+                    Refit::Keep => focus,
+                    Refit::Shrink(height) => {
+                        self.height = height;
+                        focus.chain(system_dialog::shrink("dev.enzui.DriveUnlock", height))
+                    }
+                    Refit::Reopen(_) => {
+                        let close = window::close(self.window);
+                        close.chain(self.open())
+                    }
+                };
             }
             Message::Cancel => return iced::exit(),
             Message::Closed(window) if window == self.window => return iced::exit(),

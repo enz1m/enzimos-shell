@@ -7,8 +7,9 @@
 //! The compositor fixes a prompt's size when it maps, so each prompt measures
 //! this column before it opens and asks for exactly that height. A wrong
 //! password or similar state replaces the field's label rather than adding a
-//! row, so the window rarely needs to grow; when it would, [`fits`] tells the
-//! prompt to reopen at the new height.
+//! row, so the window rarely needs to grow; when it would, [`refit`] tells the
+//! prompt to reopen at the new height. When the content gets shorter again the
+//! prompt shrinks in place with [`shrink`], keeping its top edge.
 
 use enzui_theme::{Palette, WeightRung};
 use enzui_widgets::icon::enz_icon;
@@ -206,6 +207,40 @@ pub fn fits<M>(body: Element<'_, M>, height: f32) -> bool {
     self::height(body, height) <= height
 }
 
+/// How a mapped prompt follows a change in its content height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Refit {
+    /// The window already has the content's height.
+    Keep,
+    /// The content got shorter: shrink the mapped window in place.
+    Shrink(f32),
+    /// The content got taller: reopen at this height, which restarts the arming delay.
+    Reopen(f32),
+}
+
+/// What a prompt opened at `current` does when its content needs `needed`.
+pub fn refit(needed: f32, current: f32) -> Refit {
+    if needed > current {
+        Refit::Reopen(needed)
+    } else if needed + 0.5 < current {
+        Refit::Shrink(needed)
+    } else {
+        Refit::Keep
+    }
+}
+
+/// Shrinks this process's mapped prompt to `height` through the compositor,
+/// which keeps the window's top edge, so the content does not move. Without a
+/// compositor connection the prompt keeps its size.
+pub fn shrink<M: Send + 'static>(application_id: &'static str, height: f32) -> iced::Task<M> {
+    iced::Task::future(async move {
+        if let Ok(compositor) = crate::compositor::Compositor::from_environment() {
+            compositor.shrink_prompt(application_id, height).await;
+        }
+    })
+    .discard()
+}
+
 thread_local! {
     static MEASURER: OnceCell<Option<Measurer>> = const { OnceCell::new() };
 }
@@ -290,5 +325,18 @@ mod tests {
             message,
         );
         assert!(fits(error, plain));
+    }
+
+    #[test]
+    fn a_prompt_shrinks_back_after_a_long_notice() {
+        let message = "Needed to install updates.";
+        let plain = height(prompt(Note::None, message), 0.0);
+        let long = "Authentication failed because the account is locked after too many attempts. "
+            .repeat(2);
+        let tall = height(prompt(Note::Error(&long), message), 0.0);
+        assert_eq!(refit(tall, plain), Refit::Reopen(tall));
+        let short = height(prompt(Note::Error("Try again."), message), tall);
+        assert_eq!(refit(short, tall), Refit::Shrink(plain));
+        assert_eq!(refit(plain, plain), Refit::Keep);
     }
 }

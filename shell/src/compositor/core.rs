@@ -824,6 +824,21 @@ impl Compositor {
         let _ = self.request(&["eval", &lua]).await;
     }
 
+    /// Resizes this process's mapped `class` window to `height` logical pixels,
+    /// keeping its width and top edge.
+    pub async fn shrink_prompt(&self, class: &str, height: f32) {
+        if !height.is_finite() || height <= 0.0 {
+            return;
+        }
+        let lua = format!(
+            "for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then return hl.dispatch(hl.dsp.window.resize({{window=w,x=w.size.x,y={}}})) end end",
+            std::process::id(),
+            serde_json::to_string(class).expect("serializing a string cannot fail"),
+            height.ceil(),
+        );
+        let _ = self.request(&["eval", &lua]).await;
+    }
+
     /// Tells the shell that a display's scale is about to change and waits
     /// until it has hidden its chrome, so the bar is not seen at the old
     /// output's size, or moved by the compositor while the change settles.

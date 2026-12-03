@@ -3,7 +3,7 @@
 use enzui_shell::agent_center::{self, Decision, Pending};
 use enzui_shell::arm_delay::ArmGate;
 use enzui_shell::i18n::{self, tr};
-use enzui_shell::system_dialog;
+use enzui_shell::system_dialog::{self, Refit};
 use enzui_shell::tr;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
@@ -108,20 +108,30 @@ impl App {
         open.map(Message::Shown)
     }
     // A notice can make the dialog taller than the compositor's fixed size for
-    // it; reopen at the new height, which also restarts the arming delay.
+    // it; reopen at the new height, which also restarts the arming delay. A
+    // shorter notice afterwards shrinks the dialog back in place.
     fn refit(&mut self) -> Task<Message> {
         let needed = match self.current.as_ref() {
             Some(dialog) => system_dialog::height(self.measured(dialog), dialog.height),
             None => return Task::none(),
         };
-        let Some(dialog) = self.current.as_mut().filter(|d| needed > d.height) else {
+        let Some(dialog) = self.current.as_mut() else {
             return Task::none();
         };
-        let (window, open) = window::open(system_dialog::window_settings(APP_ID, needed));
-        let previous = std::mem::replace(&mut dialog.window, window);
-        dialog.height = needed;
-        dialog.gate = ArmGate::default();
-        window::close(previous).chain(open.map(Message::Shown))
+        match system_dialog::refit(needed, dialog.height) {
+            Refit::Keep => Task::none(),
+            Refit::Shrink(height) => {
+                dialog.height = height;
+                system_dialog::shrink(APP_ID, height)
+            }
+            Refit::Reopen(height) => {
+                let (window, open) = window::open(system_dialog::window_settings(APP_ID, height));
+                let previous = std::mem::replace(&mut dialog.window, window);
+                dialog.height = height;
+                dialog.gate = ArmGate::default();
+                window::close(previous).chain(open.map(Message::Shown))
+            }
+        }
     }
     fn measured<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
         i18n::localizer().view(|| self.body(dialog))

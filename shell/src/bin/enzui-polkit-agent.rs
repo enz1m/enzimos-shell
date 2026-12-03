@@ -5,7 +5,7 @@ use enzui_security::secret::SecretText;
 use enzui_shell::arm_delay::ArmGate;
 use enzui_shell::i18n::{self, tr};
 use enzui_shell::polkit_agent::{AuthRequest, Command, Event};
-use enzui_shell::system_dialog::{self, Note};
+use enzui_shell::system_dialog::{self, Note, Refit};
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
@@ -104,22 +104,32 @@ impl App {
             .chain(iced::widget::operation::focus(PASSWORD))
     }
     // A notice longer than the label line it replaces needs a taller window;
-    // the compositor keeps a mapped window's size, so the prompt reopens.
+    // the compositor keeps a mapped window's size, so the prompt reopens. A
+    // shorter notice afterwards shrinks the prompt back in place.
     fn refit(&mut self) -> Task<Message> {
         let needed = match self.current.as_ref() {
             Some(dialog) => system_dialog::height(self.measured(dialog), dialog.height),
             None => return Task::none(),
         };
-        let Some(dialog) = self.current.as_mut().filter(|d| needed > d.height) else {
+        let Some(dialog) = self.current.as_mut() else {
             return Task::none();
         };
-        let (window, open) = window::open(system_dialog::window_settings(APP_ID, needed));
-        let previous = std::mem::replace(&mut dialog.window, window);
-        dialog.height = needed;
-        dialog.gate = ArmGate::default();
-        window::close(previous)
-            .chain(open.map(Message::Shown))
-            .chain(iced::widget::operation::focus(PASSWORD))
+        match system_dialog::refit(needed, dialog.height) {
+            Refit::Keep => Task::none(),
+            Refit::Shrink(height) => {
+                dialog.height = height;
+                system_dialog::shrink(APP_ID, height)
+            }
+            Refit::Reopen(height) => {
+                let (window, open) = window::open(system_dialog::window_settings(APP_ID, height));
+                let previous = std::mem::replace(&mut dialog.window, window);
+                dialog.height = height;
+                dialog.gate = ArmGate::default();
+                window::close(previous)
+                    .chain(open.map(Message::Shown))
+                    .chain(iced::widget::operation::focus(PASSWORD))
+            }
+        }
     }
     fn measured<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
         i18n::localizer().view(|| self.body(dialog))
@@ -152,7 +162,7 @@ impl App {
                 if let Some(dialog) = self.current.as_mut().filter(|d| d.request.id == id) {
                     dialog.prompt = Some((text, secret));
                     dialog.checking = false;
-                    return iced::widget::operation::focus(PASSWORD);
+                    return iced::widget::operation::focus(PASSWORD).chain(self.refit());
                 }
             }
             Message::Agent(Event::Notice { id, text, error }) => {

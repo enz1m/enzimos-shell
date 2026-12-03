@@ -3,7 +3,7 @@
 
 use enzui_shell::i18n::tr;
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 const NAME: &str = "org.enzimos.System1";
 const PATH: &str = "/org/enzimos/System1";
@@ -404,10 +404,20 @@ impl Backend {
             )
         };
         on_phase(super::UpdateJobPhase::AwaitingApproval);
+        let submitted_at = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_secs())
+            .ok();
         let mut state = self
             .call("Operation", Some(step("submit", Some(&planned.digest))))
             .await?;
         let deadline = Instant::now() + patience;
+        let live_review = planned
+            .selection
+            .as_ref()
+            .and_then(|selection| selection["review_sha256"].as_str())
+            .filter(|_| planned.operation == "live-update-apply")
+            .zip(submitted_at);
         let mut wait = Duration::from_secs(1);
         let mut admitted = false;
         loop {
@@ -416,7 +426,14 @@ impl Backend {
                     return Ok(state.get("result").cloned().unwrap_or(Value::Null));
                 }
                 Some("cancelled") => return Err(Refusal::Cancelled),
-                Some("uncertain") => return Err(Refusal::Uncertain),
+                Some("uncertain") => {
+                    if let Some((review, submitted_at)) = live_review {
+                        return self
+                            .follow_live_update(review, submitted_at, deadline)
+                            .await;
+                    }
+                    return Err(Refusal::Uncertain);
+                }
                 Some(
                     "queued" | "running" | "capturing" | "transferring" | "finishing"
                     | "validating",
@@ -451,14 +468,51 @@ impl Backend {
                     wait = Duration::from_secs(10);
                     continue;
                 }
-                Err(Refusal::Code(code)) if code == "job-not-found" => {
-                    return Err(Refusal::Uncertain);
+                Err(refusal) => {
+                    if admitted && let Some((review, submitted_at)) = live_review {
+                        return self
+                            .follow_live_update(review, submitted_at, deadline)
+                            .await;
+                    }
+                    return Err(match refusal {
+                        Refusal::Code(code) if code != "job-not-found" => Refusal::Code(code),
+                        _ => Refusal::Uncertain,
+                    });
                 }
-                Err(Refusal::Code(code)) => return Err(Refusal::Code(code)),
-                Err(_) => return Err(Refusal::Uncertain),
             };
         }
     }
+
+    async fn follow_live_update(
+        &self,
+        review: &str,
+        submitted_at: u64,
+        deadline: Instant,
+    ) -> Result<Value, Refusal> {
+        // The worker outlives the backend when an update replaces it. Use the
+        // worker's durable receipt to finish observing the same reviewed job.
+        let reconnect = Duration::from_secs(120);
+        let mut available_by = deadline.min(Instant::now() + reconnect);
+        while let Some(remaining) = available_by.checked_duration_since(Instant::now()) {
+            let query = self.query("live-updates");
+            if let Ok(Ok(view)) =
+                tokio::time::timeout(remaining.min(Duration::from_secs(10)), query).await
+            {
+                let job = &view["job"];
+                if let Some(result) = live_update_result(job, review, submitted_at) {
+                    return Ok(result);
+                }
+                if matches_live_update(job, review, submitted_at)
+                    && matches!(job["phase"].as_str(), Some("queued" | "running"))
+                {
+                    available_by = deadline.min(Instant::now() + reconnect);
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+        Err(Refusal::Uncertain)
+    }
+
     /// Takes a home snapshot now (`Job` schema 2, one administrator
     /// approval) and returns its number.
     pub async fn snapshot_home(&self) -> Result<u64, Refusal> {
@@ -476,6 +530,41 @@ impl Backend {
             _ => Err(Refusal::Uncertain),
         }
     }
+}
+
+fn matches_live_update(job: &Value, review: &str, submitted_at: u64) -> bool {
+    job["review_sha256"].as_str() == Some(review)
+        && job["utc_seconds"]
+            .as_u64()
+            .is_some_and(|updated| updated >= submitted_at)
+}
+
+fn live_update_result(job: &Value, review: &str, submitted_at: u64) -> Option<Value> {
+    if !matches_live_update(job, review, submitted_at) {
+        return None;
+    }
+    match job["phase"].as_str()? {
+        "complete" => Some(json!({"status":job["result"].as_str()?})),
+        "failed" | "refused" => Some(json!({"status":"failed","message":job["result"]})),
+        "interrupted" => Some(json!({"status":"interrupted"})),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn live_update_receipt_must_match_the_review_and_be_terminal() {
+    let review = "a".repeat(64);
+    let mut job =
+        json!({"review_sha256":review,"phase":"complete","result":"applied","utc_seconds":51});
+    assert_eq!(
+        live_update_result(&job, &review, 50),
+        Some(json!({"status":"applied"})),
+    );
+    assert_eq!(live_update_result(&job, &"b".repeat(64), 50), None);
+    assert_eq!(live_update_result(&job, &review, 52), None);
+    job["phase"] = json!("running");
+    assert_eq!(live_update_result(&job, &review, 50), None);
 }
 
 fn status_withheld(code: &str) -> bool {

@@ -19,6 +19,7 @@ const KEEP: u32 = 39;
 const CONFIRM: u32 = 40;
 const REPAIR: u32 = 41;
 const PRUNE: u32 = 42;
+const ADOPT: u32 = 43;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Provider {
@@ -192,9 +193,24 @@ pub struct Restored {
     pub awaiting_keep: bool,
 }
 
+/// Why this enzimOS system has not switched to live updates yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Switching {
+    /// Setup work is still running; the switch happens by itself.
+    Waiting,
+    /// Not enough free space for a restore point.
+    Space,
+    /// An earlier update did not finish; a restart may be needed.
+    Unfinished,
+    /// Another reason; the administrator can try again.
+    Blocked,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Overview {
     pub provider: Provider,
+    /// Set while the system is still switching from the earlier updater.
+    pub switching: Option<Switching>,
     pub review: Review,
     pub checked: Option<i64>,
     pub running: bool,
@@ -291,6 +307,19 @@ fn boot_id() -> Option<String> {
 impl Overview {
     /// `Query live-updates` from the managed provider.
     pub fn managed(value: &Value) -> Option<Self> {
+        if value["mode"] == "switching" {
+            let adoption = &value["adoption"];
+            let switching = match (adoption["state"].as_str(), adoption["reason"].as_str()) {
+                (Some("deferred"), Some("space")) => Switching::Space,
+                (Some("deferred"), Some("previous-update-unfinished")) => Switching::Unfinished,
+                (Some("deferred"), _) => Switching::Blocked,
+                _ => Switching::Waiting,
+            };
+            let mut overview = Self::host(&Value::Null);
+            overview.provider = Provider::Managed;
+            overview.switching = Some(switching);
+            return Some(overview);
+        }
         if value["mode"] != "managed" {
             return None;
         }
@@ -323,6 +352,7 @@ impl Overview {
             .collect();
         Some(Self {
             provider: Provider::Managed,
+            switching: None,
             review: review(&value["review"]),
             checked: value["review"]["checked_seconds"].as_i64(),
             running,
@@ -366,6 +396,7 @@ impl Overview {
         };
         Self {
             provider: Provider::Host,
+            switching: None,
             review: review(&value["review"]),
             checked: value["review"]["checked_seconds"].as_i64(),
             running,
@@ -424,8 +455,7 @@ pub enum Installed {
 }
 
 impl SystemSettings {
-    /// The live update provider this computer has, if any. `None` keeps the
-    /// earlier enzimOS update page.
+    /// The live update provider this computer has, if any.
     pub async fn live_updates(&self) -> Option<Result<Overview, String>> {
         if self.demo {
             return None;
@@ -630,6 +660,12 @@ impl SystemSettings {
         Ok(result["removed"].as_u64().unwrap_or(0))
     }
 
+    /// Retry the switch to live updates. `true` once the system has switched.
+    pub async fn live_adopt(&self) -> Result<bool, String> {
+        let result = self.live_run(ADOPT, "live-adopt", None, |_| {}).await?;
+        Ok(result["status"] == "complete")
+    }
+
     /// End the desktop session so updated desktop components start.
     pub async fn sign_out(&self) -> Result<(), String> {
         self.live_allowed()?;
@@ -709,6 +745,33 @@ mod tests {
         assert_eq!(view.repair, Some(Repair::BootFiles));
         assert_eq!(view.points[0].when, Some(1_764_600_000));
         assert!(Overview::managed(&json!({"mode":"disabled"})).is_none());
+    }
+
+    #[test]
+    fn switching_view_names_what_holds_the_switch() {
+        let view = |adoption: Value| {
+            Overview::managed(&json!({"mode":"switching","adoption":adoption}))
+                .unwrap()
+                .switching
+        };
+        assert_eq!(view(Value::Null), Some(Switching::Waiting));
+        assert_eq!(
+            view(json!({"state":"waiting","reason":"recovery-image"})),
+            Some(Switching::Waiting)
+        );
+        assert_eq!(
+            view(json!({"state":"deferred","reason":"space"})),
+            Some(Switching::Space)
+        );
+        assert_eq!(
+            view(json!({"state":"deferred","reason":"previous-update-unfinished"})),
+            Some(Switching::Unfinished)
+        );
+        assert_eq!(
+            view(json!({"state":"deferred","reason":"update-source"})),
+            Some(Switching::Blocked)
+        );
+        assert_eq!(Overview::managed(&managed()).unwrap().switching, None);
     }
 
     #[test]

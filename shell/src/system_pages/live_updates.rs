@@ -2,7 +2,7 @@ use super::*;
 use enzui_shell::i18n::tr;
 use enzui_shell::system_settings::live_updates::{
     Activation, Installed, Outcome, Overview, Point, PointState, Provider, Repair, Review, Stage,
-    failure_message,
+    Switching, failure_message,
 };
 use enzui_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
@@ -11,7 +11,7 @@ use iced::widget::{Space, column, row};
 /// Live updates and dated restore points on the Updates page.
 #[derive(Default)]
 pub(super) struct LiveUpdates {
-    /// `Some(Ok(None))`: this system uses the earlier enzimOS updater.
+    /// `Some(Ok(None))`: this system has no update provider.
     overview: Option<Result<Option<Overview>, String>>,
     loading: bool,
     epoch: u64,
@@ -48,6 +48,7 @@ pub(in crate::settings_app) enum LiveMessage {
     KeepConfirmed(String),
     Confirm(String),
     Repair,
+    Adopt,
     Prune(bool),
     PruneConfirmed,
     Done(Result<String, String>),
@@ -62,10 +63,6 @@ fn wrap(message: LiveMessage) -> Parent {
 }
 
 impl LiveUpdates {
-    /// The live page replaces the earlier one once a provider answered.
-    pub(super) fn replaces_legacy(&self) -> bool {
-        !matches!(self.overview, Some(Ok(None)))
-    }
     fn busy(&self) -> bool {
         self.checking || self.install.is_some() || self.working.is_some()
     }
@@ -156,6 +153,7 @@ impl SettingsApp {
                 | LiveMessage::KeepConfirmed(_)
                 | LiveMessage::Confirm(_)
                 | LiveMessage::Repair
+                | LiveMessage::Adopt
                 | LiveMessage::PruneConfirmed
                 | LiveMessage::SignOut
         );
@@ -314,6 +312,22 @@ impl SettingsApp {
                     |result| wrap(LiveMessage::Done(result)),
                 )
             }
+            LiveMessage::Adopt => {
+                state.working = Some("adopt".into());
+                state.notice = None;
+                Task::perform(
+                    async move {
+                        backend.live_adopt().await.and_then(|switched| {
+                            if switched {
+                                Ok(tr("shell-live-switched").to_owned())
+                            } else {
+                                Err(tr("shell-live-switch-not-yet").to_owned())
+                            }
+                        })
+                    },
+                    |result| wrap(LiveMessage::Done(result)),
+                )
+            }
             LiveMessage::Prune(open) => {
                 state.confirm_prune = open;
                 Task::none()
@@ -378,6 +392,42 @@ impl SettingsApp {
                 }
             }
         }
+    }
+
+    /// The switch from the earlier updater, before live updates are available.
+    fn switching_row<'a>(&'a self, switching: Switching) -> Element<'a, Parent> {
+        let state = &self.system.live;
+        let detail = match switching {
+            Switching::Waiting => "shell-live-switching-waiting",
+            Switching::Space => "shell-live-switching-space",
+            Switching::Unfinished => "shell-live-switching-unfinished",
+            Switching::Blocked => "shell-live-switching-blocked",
+        };
+        let subtitle = match &state.notice {
+            Some(Err(message)) => message.clone(),
+            _ => tr(detail).to_owned(),
+        };
+        let row = crate::settings_app::settings_row(tr("shell-live-switching-title"))
+            .icon(if switching == Switching::Waiting {
+                "refresh-cw"
+            } else {
+                "circle-alert"
+            })
+            .subtitle(subtitle)
+            .subtitle_wrap(true);
+        if switching == Switching::Waiting {
+            return row.into_element();
+        }
+        row.action(
+            if state.working.as_deref() == Some("adopt") {
+                tr("shell-updates-checking")
+            } else {
+                tr("shell-try-again")
+            },
+            wrap(LiveMessage::Adopt),
+        )
+        .enabled(self.system_writes() && !state.busy())
+        .into_element()
     }
 
     fn live_status_row<'a>(&'a self, overview: &'a Overview) -> Element<'a, Parent> {
@@ -834,6 +884,25 @@ impl SettingsApp {
         let state = &self.system.live;
         let overview = match &state.overview {
             Some(Ok(Some(overview))) => overview,
+            Some(Ok(None)) => {
+                return body
+                    .push(
+                        self.section_card_for(
+                            "updates/install",
+                            self.mark_setting(
+                                "updates/install",
+                                crate::settings_app::settings_row(tr("shell-live-unavailable"))
+                                    .icon("circle-alert")
+                                    .subtitle(tr("shell-live-unavailable-detail"))
+                                    .subtitle_wrap(true)
+                                    .into_element(),
+                            ),
+                        )
+                        .title(tr("shell-live-section"))
+                        .into_element(),
+                    )
+                    .push(self.firmware_card());
+            }
             Some(Err(message)) => {
                 return body
                     .push(
@@ -869,6 +938,22 @@ impl SettingsApp {
                     .push(self.firmware_card());
             }
         };
+        if let Some(switching) = overview.switching {
+            return body
+                .push(
+                    self.section_card_for(
+                        "updates/install",
+                        column![
+                            self.mark_setting("updates/install", self.switching_row(switching)),
+                            self.mark_setting("updates/recovery", self.recovery_row())
+                        ]
+                        .spacing(2),
+                    )
+                    .title(tr("shell-live-section"))
+                    .into_element(),
+                )
+                .push(self.firmware_card());
+        }
         let clock = self.settings.session.clock_24h;
         let writes = self.system_writes();
         let checked = match &state.check_error {
@@ -1108,11 +1193,7 @@ impl SettingsApp {
                 );
             }
             points = points.push(space_row.into_element());
-            points = points.push(self.info_row(
-                "life-buoy",
-                tr("shell-live-recovery-title"),
-                tr("shell-live-recovery-detail"),
-            ));
+            points = points.push(self.mark_setting("updates/recovery", self.recovery_row()));
             body = body.push(
                 self.section_card_for(
                     "updates/generations",

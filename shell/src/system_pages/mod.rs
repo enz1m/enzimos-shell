@@ -85,7 +85,6 @@ pub(super) struct State {
     live: live_updates::LiveUpdates,
     update_check: Option<Result<(), String>>,
     checking_updates: bool,
-    show_update_packages: bool,
     thunderbolt: thunderbolt::Thunderbolt,
     disks: disks::Disks,
     disk_unlock: disk_unlock::DiskUnlock,
@@ -168,7 +167,6 @@ impl State {
             live: live_updates::LiveUpdates::default(),
             update_check: None,
             checking_updates: false,
-            show_update_packages: false,
             thunderbolt: thunderbolt::Thunderbolt::default(),
             disks: disks::Disks::default(),
             disk_unlock: disk_unlock::DiskUnlock::default(),
@@ -235,7 +233,6 @@ pub(super) enum Message {
     StartJob(LongJob, Option<String>),
     UpdateJobPhase(LongJob, UpdateJobPhase),
     JobDone(LongJob, Result<bool, String>),
-    ShowUpdatePackages(bool),
     Reboot,
     NightTime(bool, enzui_widgets::time_field::TimeFieldEvent),
     ChooseWorldClock(String),
@@ -696,10 +693,6 @@ impl SettingsApp {
                 } else {
                     read
                 }
-            }
-            Message::ShowUpdatePackages(open) => {
-                self.system.show_update_packages = open;
-                Task::none()
             }
             Message::ChooseWorldClock(zone) => {
                 self.system.forms.clock_query = None;

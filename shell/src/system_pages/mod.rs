@@ -15,6 +15,7 @@ mod fingerprint;
 mod firmware;
 mod forms;
 mod input;
+mod live_updates;
 mod network;
 mod network_sharing;
 pub(super) mod phone_link;
@@ -80,6 +81,7 @@ pub(super) struct State {
     controller_notice: Option<&'static str>,
     developer: developer::Developer,
     firmware: firmware::Firmware,
+    live: live_updates::LiveUpdates,
     update_check: Option<Result<(), String>>,
     checking_updates: bool,
     show_update_packages: bool,
@@ -162,6 +164,7 @@ impl State {
             controller_notice: None,
             developer: developer::Developer::default(),
             firmware: firmware::Firmware::default(),
+            live: live_updates::LiveUpdates::default(),
             update_check: None,
             checking_updates: false,
             show_update_packages: false,
@@ -201,6 +204,7 @@ pub(super) enum Message {
     ControllerVibration(u64, u64, enzui_shell::controller_vibration::Event),
     Developer(developer::DeveloperMessage),
     Firmware(firmware::FirmwareMessage),
+    Live(live_updates::LiveMessage),
     CheckUpdates,
     UpdatesChecked(Result<(), String>),
     Thunderbolt(thunderbolt::ThunderboltMessage),
@@ -493,7 +497,7 @@ impl SettingsApp {
             return self.read_disk_unlock(force);
         }
         let firmware = if self.page == Category::Updates {
-            self.firmware_read(force)
+            Task::batch([self.firmware_read(force), self.live_read(force)])
         } else {
             Task::none()
         };
@@ -1055,6 +1059,7 @@ impl SettingsApp {
             }
             Message::Developer(message) => self.developer_message(message),
             Message::Firmware(message) => self.firmware_message(message),
+            Message::Live(message) => self.live_message(message),
             Message::Thunderbolt(message) => self.thunderbolt_message(message),
             Message::Disks(message) => self.disks_message(message),
             Message::Fingerprint(message) => self.fingerprint_message(message),

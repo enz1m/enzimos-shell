@@ -6100,3 +6100,121 @@ shell-show-sharing-in-the-bar-detail = Affiche un indicateur dans la barre tant 
 shell-mute-app = Couper le son de { $arg0 }
 shell-unmute-app = Rétablir le son de { $arg0 }
 shell-volume-for-app = Volume de { $arg0 }
+shell-live-section = Mises à jour du système
+shell-live-host-description = Utilise les dépôts Pacman de cet ordinateur. Les points de restauration ne sont pas disponibles sur cette installation.
+shell-live-last-checked = Dernière vérification : { $date }
+shell-live-last-updated = Dernière mise à jour : { $date }
+shell-live-install-title = Installation des mises à jour
+shell-live-awaiting-approval = En attente de l’approbation d’un administrateur.
+shell-live-installing-title = Installation des mises à jour
+shell-live-keep-working = Vous pouvez continuer à travailler.
+shell-live-stage-downloading = Téléchargement des mises à jour…
+shell-live-stage-saving = Enregistrement d’un point de restauration…
+shell-live-stage-installing = Installation des paquets…
+shell-live-stage-finishing = Finalisation…
+shell-live-interrupted-title = La mise à jour a été interrompue
+shell-live-interrupted-detail = Votre système a été enregistré le { $date } avant le début de la mise à jour. Réparez la mise à jour ou démarrez cette version enregistrée depuis Points de restauration.
+shell-live-interrupted-host = Pacman s’est arrêté avant la fin. Réessayez ou lancez une mise à jour complète avec Pacman dans un terminal.
+shell-live-interrupted-detail-undated = Votre système a été enregistré avant le début de la mise à jour. Réparez la mise à jour ou démarrez cette version enregistrée depuis Points de restauration.
+shell-live-boot-files-title = Les fichiers de démarrage n’ont pas été écrits
+shell-live-boot-files-detail = La mise à jour a été installée, mais les fichiers de démarrage n’ont pas pu être écrits. Libérez de l’espace et appuyez sur Réparer.
+shell-live-hook-changed-title = Une étape de configuration a échoué
+shell-live-hook-changed-detail = Une étape de configuration a échoué et a modifié des fichiers système ; votre version précédente est conservée. Réparez ou démarrez la version précédente.
+shell-live-failed-restart-first = Redémarrez d’abord pour terminer la mise à jour précédente.
+shell-live-repair = Réparer
+shell-live-restart-title = Redémarrez pour terminer
+shell-live-restart-detail = Les mises à jour sont installées et prennent effet après un redémarrage.
+shell-live-reason-kernel = Le noyau Linux a été mis à jour.
+shell-live-reason-firmware = Le micrologiciel d’un appareil a été mis à jour.
+shell-live-reason-startup = Des composants de démarrage ont été mis à jour.
+shell-live-reason-boot-files = Des fichiers servant à démarrer l’ordinateur ont été mis à jour.
+shell-live-reason-desktop = Le bureau a été mis à jour.
+shell-live-sign-out-title = Déconnectez-vous pour terminer
+shell-live-sign-out-detail = Le bureau a été mis à jour. Déconnectez-vous puis reconnectez-vous pour l’utiliser.
+shell-live-failed-title = Les mises à jour n’ont pas été installées
+shell-live-failed-boot-space = Il n’y a pas assez d’espace sur la partition de démarrage. Rien n’a été modifié. Libérez de l’espace ou laissez supprimer un ancien point de restauration, puis réessayez.
+shell-live-failed-retention = Il n’y a pas de place pour un autre point de restauration, car tous ceux enregistrés sont encore utilisés. Rien n’a été modifié.
+shell-live-failed-disk-space = Il n’y a pas assez d’espace disque libre. Rien n’a été modifié. Libérez de l’espace, puis réessayez.
+shell-live-failed-busy = Une autre mise à jour ou un autre gestionnaire de paquets est en cours. Attendez qu’il se termine, puis réessayez.
+shell-live-failed-changed = Les mises à jour ont changé après la vérification. Rien n’a été modifié. Vérifiez à nouveau, puis installez.
+shell-live-failed-verify = Les mises à jour n’ont pas pu être vérifiées, rien n’a donc été modifié. Vérifiez la date et l’heure, puis réessayez plus tard.
+shell-live-failed-network = Les mises à jour n’ont pas pu être téléchargées. Vérifiez votre connexion Internet, puis réessayez.
+shell-live-failed-manual = Ces mises à jour demandent une décision que Paramètres ne peut pas prendre. Installez-les avec Pacman dans un terminal.
+shell-live-failed-generic = Rien n’a été modifié. Réessayez. Si l’échec persiste, le journal du système contient les détails.
+shell-live-changed-title = Les mises à jour ont changé
+shell-live-changed-detail = Les mises à jour disponibles ont changé depuis la vérification. Vérifiez-les à nouveau avant de les installer.
+shell-live-review-again = Vérifier à nouveau
+shell-live-nothing-title = Rien à faire
+shell-live-nothing-detail = Tout était déjà à jour, rien n’a donc été installé.
+shell-live-available-title = { $count ->
+    [one] 1 mise à jour disponible
+   *[other] { $count } mises à jour disponibles
+    }
+shell-live-removals = { $count ->
+    [one] 1 paquet sera supprimé
+   *[other] { $count } paquets seront supprimés
+    }
+shell-live-predict-restart = Un redémarrage sera nécessaire ensuite
+shell-live-predict-sign-out = Vous devrez vous déconnecter ensuite
+shell-live-predict-none = Aucun redémarrage nécessaire
+shell-live-applied-title = Mises à jour installées
+shell-live-applied-detail = Tout est à jour. Aucun redémarrage n’est nécessaire.
+shell-live-up-to-date-title = À jour
+shell-live-up-to-date-detail = Votre système dispose des dernières mises à jour.
+shell-live-postponed-title = Mises à jour en attente
+shell-live-postponed-detail = Une mise à jour nécessite un correctif qui n’est pas encore disponible. Rien n’a été modifié. Vérifiez à nouveau plus tard.
+shell-live-check-failed-title = Impossible de rechercher des mises à jour
+shell-live-check-failed-detail = Vérifiez votre connexion Internet et réessayez.
+shell-live-not-checked-title = Pas encore vérifié
+shell-live-not-checked-detail = Recherchez des mises à jour pour voir ce qui est disponible.
+shell-live-not-available-now = Ce n’est pas possible pour le moment. Vérifiez l’état actuel et réessayez.
+shell-live-not-authorized = La mise à jour n’a pas été approuvée, rien n’a donc été modifié.
+shell-live-points-section = Points de restauration
+shell-live-points-description = Un point de restauration est enregistré avant chaque mise à jour. Démarrez-le pour le vérifier ou revenez-y si quelque chose ne fonctionne plus. Vos fichiers personnels ne sont pas modifiés.
+shell-live-this-system = Ce système
+shell-live-this-system-detail = Aucune mise à jour n’a encore été installée.
+shell-live-state-current = Actuel
+shell-live-state-ready = Prêt après redémarrage
+shell-live-state-previous = Précédent
+shell-live-state-didnt-start = N’a pas démarré
+shell-live-no-points = Aucun point de restauration pour l’instant
+shell-live-no-points-detail = Un point est enregistré automatiquement avant la prochaine mise à jour.
+shell-live-date-unavailable = Date indisponible
+shell-live-point-before-update = Avant une mise à jour
+shell-live-point-before-updates = { $count ->
+    [one] Avant 1 mise à jour
+   *[other] Avant { $count } mises à jour
+    }
+shell-live-point-kernel = Linux { $version }
+shell-live-point-unfinished = Mise à jour inachevée
+shell-live-point-options = Options
+shell-live-point-close = Fermer
+shell-live-try-title = Démarrer cette version une fois
+shell-live-try-detail = Démarre cette version au prochain redémarrage pour que vous puissiez la vérifier. Les modifications faites là ne sont pas conservées et votre système actuel reste celui par défaut.
+shell-live-try-action = Démarrer une fois
+shell-live-try-selected = La version enregistrée démarrera au prochain redémarrage.
+shell-live-try-manual = Au redémarrage, choisissez cette date sous Points de restauration dans le menu de démarrage.
+shell-live-keep-title = Garder cette version
+shell-live-keep-detail = Revenir à la version du { $date }. Les fichiers et réglages du système reviennent à cette date. Vos fichiers personnels restent tels quels.
+shell-live-keep-action = Garder cette version
+shell-live-keep-action-ellipsis = Garder cette version…
+shell-live-keep-question = Revenir à la version du { $date } ?
+shell-live-keep-consequence = L’ordinateur démarrera cette version après le prochain redémarrage. Gardez-la à ce moment pour en faire le système normal. Les mises à jour installées depuis sont annulées.
+shell-live-keep-selected = La version enregistrée démarrera au prochain redémarrage. Gardez-la à ce moment pour terminer le retour.
+shell-live-keep-manual = Au redémarrage, choisissez la version restaurée dans le menu de démarrage, puis gardez-la ici.
+shell-live-kept = Cette version est désormais le système normal.
+shell-live-repaired = La mise à jour interrompue a été nettoyée.
+shell-live-repair-needs-restore = La mise à jour ne peut pas être terminée en toute sécurité. Démarrez la version enregistrée depuis Points de restauration, puis gardez-la.
+shell-live-restored-to = Restauré à la version du { $date }
+shell-live-restored-title = Vous utilisez la version du { $date }
+shell-live-restored-detail = Gardez-la pour en faire le système normal. Si vous redémarrez sans la garder, votre système précédent démarre.
+shell-live-preview-title = Vous essayez un point de restauration
+shell-live-preview-detail = Redémarrez pour revenir à votre système actuel. Les modifications faites maintenant ne sont pas conservées.
+shell-live-keeps = { $count ->
+    [one] Conserve le point de restauration le plus récent
+   *[other] Conserve les { $count } points de restauration les plus récents
+    }
+shell-live-space-free = { $size } libres sur la partition de démarrage
+shell-live-space-unknown = Les anciens points de restauration sont supprimés automatiquement quand de l’espace est nécessaire.
+shell-live-recovery-title = Récupération du système
+shell-live-recovery-detail = Disponible dans le menu de démarrage si votre système ne démarre pas.

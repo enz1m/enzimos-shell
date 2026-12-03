@@ -6100,3 +6100,121 @@ shell-show-sharing-in-the-bar-detail = Toont een indicator in de balk zolang dit
 shell-mute-app = { $arg0 } dempen
 shell-unmute-app = Demping van { $arg0 } opheffen
 shell-volume-for-app = Volume van { $arg0 }
+shell-live-section = Systeemupdates
+shell-live-host-description = Gebruikt de Pacman-repository's van deze computer. Herstelpunten zijn niet beschikbaar op deze installatie.
+shell-live-last-checked = Laatst gecontroleerd { $date }
+shell-live-last-updated = Laatst bijgewerkt { $date }
+shell-live-install-title = Updates installeren
+shell-live-awaiting-approval = Wachten tot een beheerder de update goedkeurt.
+shell-live-installing-title = Updates installeren
+shell-live-keep-working = Je kunt doorwerken.
+shell-live-stage-downloading = Updates downloaden…
+shell-live-stage-saving = Herstelpunt opslaan…
+shell-live-stage-installing = Pakketten installeren…
+shell-live-stage-finishing = Afronden…
+shell-live-interrupted-title = De update is onderbroken
+shell-live-interrupted-detail = Je systeem is op { $date } opgeslagen voordat de update begon. Herstel de update of start die opgeslagen versie via Herstelpunten.
+shell-live-interrupted-host = Pacman stopte voordat hij klaar was. Probeer het opnieuw of voer een volledige upgrade uit met Pacman in een terminal.
+shell-live-interrupted-detail-undated = Je systeem is opgeslagen voordat de update begon. Herstel de update of start die opgeslagen versie via Herstelpunten.
+shell-live-boot-files-title = Opstartbestanden zijn niet geschreven
+shell-live-boot-files-detail = De update is geïnstalleerd, maar de opstartbestanden konden niet worden geschreven. Maak ruimte vrij en druk op Herstellen.
+shell-live-hook-changed-title = Een installatiestap is mislukt
+shell-live-hook-changed-detail = Een installatiestap is mislukt en heeft systeembestanden gewijzigd; je vorige versie blijft bewaard. Herstel of start de vorige versie.
+shell-live-failed-restart-first = Herstart eerst om de vorige update af te ronden.
+shell-live-repair = Herstellen
+shell-live-restart-title = Herstart om af te ronden
+shell-live-restart-detail = De updates zijn geïnstalleerd en worden na een herstart actief.
+shell-live-reason-kernel = De Linux-kernel is bijgewerkt.
+shell-live-reason-firmware = Apparaatfirmware is bijgewerkt.
+shell-live-reason-startup = Opstartonderdelen zijn bijgewerkt.
+shell-live-reason-boot-files = Bestanden om de computer te starten zijn bijgewerkt.
+shell-live-reason-desktop = Het bureaublad is bijgewerkt.
+shell-live-sign-out-title = Meld je af om af te ronden
+shell-live-sign-out-detail = Het bureaublad is bijgewerkt. Meld je af en weer aan om het te gebruiken.
+shell-live-failed-title = Updates zijn niet geïnstalleerd
+shell-live-failed-boot-space = Er is niet genoeg ruimte op de opstartpartitie. Er is niets gewijzigd. Maak ruimte vrij of laat een ouder herstelpunt verwijderen en probeer het opnieuw.
+shell-live-failed-retention = Er is geen ruimte voor nog een herstelpunt, omdat alle opgeslagen punten nog in gebruik zijn. Er is niets gewijzigd.
+shell-live-failed-disk-space = Er is niet genoeg vrije schijfruimte. Er is niets gewijzigd. Maak ruimte vrij en probeer het opnieuw.
+shell-live-failed-busy = Er loopt een andere update of pakketbeheerder. Wacht tot die klaar is en probeer het opnieuw.
+shell-live-failed-changed = De updates zijn na de controle gewijzigd. Er is niets gewijzigd. Controleer opnieuw en installeer daarna.
+shell-live-failed-verify = De updates konden niet worden geverifieerd, dus er is niets gewijzigd. Controleer of datum en tijd kloppen en probeer het later opnieuw.
+shell-live-failed-network = De updates konden niet worden gedownload. Controleer je internetverbinding en probeer het opnieuw.
+shell-live-failed-manual = Deze updates vragen een keuze die Instellingen niet kan maken. Installeer ze met Pacman in een terminal.
+shell-live-failed-generic = Er is niets gewijzigd. Probeer het opnieuw. Als het blijft mislukken, staan de details in het systeemlogboek.
+shell-live-changed-title = Updates zijn gewijzigd
+shell-live-changed-detail = De beschikbare updates zijn sinds de controle gewijzigd. Bekijk ze opnieuw voordat je installeert.
+shell-live-review-again = Opnieuw bekijken
+shell-live-nothing-title = Niets te doen
+shell-live-nothing-detail = Alles was al bijgewerkt, dus er is niets geïnstalleerd.
+shell-live-available-title = { $count ->
+    [one] 1 update beschikbaar
+   *[other] { $count } updates beschikbaar
+    }
+shell-live-removals = { $count ->
+    [one] 1 pakket wordt verwijderd
+   *[other] { $count } pakketten worden verwijderd
+    }
+shell-live-predict-restart = Daarna is een herstart nodig
+shell-live-predict-sign-out = Daarna moet je je afmelden
+shell-live-predict-none = Geen herstart nodig
+shell-live-applied-title = Updates geïnstalleerd
+shell-live-applied-detail = Alles is bijgewerkt. Een herstart is niet nodig.
+shell-live-up-to-date-title = Bijgewerkt
+shell-live-up-to-date-detail = Je systeem heeft de nieuwste updates.
+shell-live-postponed-title = Updates staan in de wacht
+shell-live-postponed-detail = Een update heeft een oplossing nodig die nog niet beschikbaar is. Er is niets gewijzigd. Controleer later opnieuw.
+shell-live-check-failed-title = Kan niet controleren op updates
+shell-live-check-failed-detail = Controleer je internetverbinding en probeer het opnieuw.
+shell-live-not-checked-title = Nog niet gecontroleerd
+shell-live-not-checked-detail = Controleer op updates om te zien wat er beschikbaar is.
+shell-live-not-available-now = Dit kan nu niet. Controleer de huidige toestand en probeer het opnieuw.
+shell-live-not-authorized = De update is niet goedgekeurd, dus er is niets gewijzigd.
+shell-live-points-section = Herstelpunten
+shell-live-points-description = Voor elke update wordt een herstelpunt opgeslagen. Start er een om het te controleren, of ga ernaar terug als iets niet meer werkt. Je persoonlijke bestanden worden niet gewijzigd.
+shell-live-this-system = Dit systeem
+shell-live-this-system-detail = Er zijn nog geen updates geïnstalleerd.
+shell-live-state-current = Huidig
+shell-live-state-ready = Klaar na herstart
+shell-live-state-previous = Vorige
+shell-live-state-didnt-start = Niet gestart
+shell-live-no-points = Nog geen herstelpunten
+shell-live-no-points-detail = Voor de volgende update wordt er automatisch een opgeslagen.
+shell-live-date-unavailable = Datum niet beschikbaar
+shell-live-point-before-update = Voor een update
+shell-live-point-before-updates = { $count ->
+    [one] Voor 1 update
+   *[other] Voor { $count } updates
+    }
+shell-live-point-kernel = Linux { $version }
+shell-live-point-unfinished = Update niet voltooid
+shell-live-point-options = Opties
+shell-live-point-close = Sluiten
+shell-live-try-title = Deze versie één keer starten
+shell-live-try-detail = Start deze versie bij de volgende herstart zodat je die kunt controleren. Wijzigingen die je daar maakt blijven niet bewaard en je huidige systeem blijft de standaard.
+shell-live-try-action = Eén keer starten
+shell-live-try-selected = De opgeslagen versie start bij de volgende herstart.
+shell-live-try-manual = Kies bij het herstarten deze datum onder Herstelpunten in het opstartmenu.
+shell-live-keep-title = Deze versie behouden
+shell-live-keep-detail = Terug naar de versie van { $date }. Systeembestanden en instellingen gaan terug naar die datum. Je persoonlijke bestanden blijven zoals ze zijn.
+shell-live-keep-action = Deze versie behouden
+shell-live-keep-action-ellipsis = Deze versie behouden…
+shell-live-keep-question = Terug naar de versie van { $date }?
+shell-live-keep-consequence = De computer start deze versie na de volgende herstart. Behoud hem daar om er het normale systeem van te maken. Updates die sindsdien zijn geïnstalleerd, worden ongedaan gemaakt.
+shell-live-keep-selected = De opgeslagen versie start bij de volgende herstart. Behoud hem daar om het teruggaan af te ronden.
+shell-live-keep-manual = Kies bij het herstarten de herstelde versie in het opstartmenu en behoud hem daarna hier.
+shell-live-kept = Deze versie is nu het normale systeem.
+shell-live-repaired = De onderbroken update is opgeruimd.
+shell-live-repair-needs-restore = De update kan niet veilig worden afgerond. Start de opgeslagen versie via Herstelpunten en behoud hem.
+shell-live-restored-to = Hersteld naar de versie van { $date }
+shell-live-restored-title = Je gebruikt de versie van { $date }
+shell-live-restored-detail = Behoud hem om er het normale systeem van te maken. Als je herstart zonder hem te behouden, start je vorige systeem.
+shell-live-preview-title = Je probeert een herstelpunt uit
+shell-live-preview-detail = Herstart om terug te gaan naar je huidige systeem. Wijzigingen die je nu maakt, blijven niet bewaard.
+shell-live-keeps = { $count ->
+    [one] Bewaart het meest recente herstelpunt
+   *[other] Bewaart de { $count } meest recente herstelpunten
+    }
+shell-live-space-free = { $size } vrij op de opstartpartitie
+shell-live-space-unknown = Oudere herstelpunten worden automatisch verwijderd als er ruimte nodig is.
+shell-live-recovery-title = Systeemherstel
+shell-live-recovery-detail = Beschikbaar in het opstartmenu als je systeem niet start.

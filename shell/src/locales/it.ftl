@@ -6100,3 +6100,121 @@ shell-show-sharing-in-the-bar-detail = Mostra un indicatore nella barra mentre q
 shell-mute-app = Silenzia { $arg0 }
 shell-unmute-app = Riattiva l’audio di { $arg0 }
 shell-volume-for-app = Volume di { $arg0 }
+shell-live-section = Aggiornamenti di sistema
+shell-live-host-description = Usa i repository Pacman di questo computer. I punti di ripristino non sono disponibili su questa installazione.
+shell-live-last-checked = Ultimo controllo: { $date }
+shell-live-last-updated = Ultimo aggiornamento: { $date }
+shell-live-install-title = Installazione degli aggiornamenti
+shell-live-awaiting-approval = In attesa dell’approvazione di un amministratore.
+shell-live-installing-title = Installazione degli aggiornamenti
+shell-live-keep-working = Puoi continuare a lavorare.
+shell-live-stage-downloading = Download degli aggiornamenti…
+shell-live-stage-saving = Salvataggio di un punto di ripristino…
+shell-live-stage-installing = Installazione dei pacchetti…
+shell-live-stage-finishing = Completamento…
+shell-live-interrupted-title = L’aggiornamento è stato interrotto
+shell-live-interrupted-detail = Il sistema è stato salvato il { $date } prima dell’inizio dell’aggiornamento. Ripara l’aggiornamento o avvia la versione salvata da Punti di ripristino.
+shell-live-interrupted-host = Pacman si è fermato prima di finire. Riprova oppure esegui un aggiornamento completo con Pacman in un terminale.
+shell-live-interrupted-detail-undated = Il sistema è stato salvato prima dell’inizio dell’aggiornamento. Ripara l’aggiornamento o avvia la versione salvata da Punti di ripristino.
+shell-live-boot-files-title = I file di avvio non sono stati scritti
+shell-live-boot-files-detail = L’aggiornamento è stato installato, ma non è stato possibile scrivere i file di avvio. Libera spazio e premi Ripara.
+shell-live-hook-changed-title = Un passaggio di configurazione non è riuscito
+shell-live-hook-changed-detail = Un passaggio di configurazione non è riuscito e ha modificato file di sistema; la versione precedente viene mantenuta. Ripara o avvia la versione precedente.
+shell-live-failed-restart-first = Riavvia prima per completare l’aggiornamento precedente.
+shell-live-repair = Ripara
+shell-live-restart-title = Riavvia per completare
+shell-live-restart-detail = Gli aggiornamenti sono installati e diventano effettivi dopo un riavvio.
+shell-live-reason-kernel = Il kernel Linux è stato aggiornato.
+shell-live-reason-firmware = Il firmware di un dispositivo è stato aggiornato.
+shell-live-reason-startup = Sono stati aggiornati componenti di avvio.
+shell-live-reason-boot-files = Sono stati aggiornati file usati per avviare il computer.
+shell-live-reason-desktop = Il desktop è stato aggiornato.
+shell-live-sign-out-title = Esci per completare
+shell-live-sign-out-detail = Il desktop è stato aggiornato. Esci e accedi di nuovo per usarlo.
+shell-live-failed-title = Gli aggiornamenti non sono stati installati
+shell-live-failed-boot-space = Non c’è abbastanza spazio nella partizione di avvio. Non è stato modificato nulla. Libera spazio o lascia rimuovere un punto di ripristino meno recente, poi riprova.
+shell-live-failed-retention = Non c’è spazio per un altro punto di ripristino perché tutti quelli salvati sono ancora in uso. Non è stato modificato nulla.
+shell-live-failed-disk-space = Non c’è abbastanza spazio libero su disco. Non è stato modificato nulla. Libera spazio, poi riprova.
+shell-live-failed-busy = È in corso un altro aggiornamento o gestore di pacchetti. Attendi che finisca, poi riprova.
+shell-live-failed-changed = Gli aggiornamenti sono cambiati dopo il controllo. Non è stato modificato nulla. Controlla di nuovo, poi installa.
+shell-live-failed-verify = Non è stato possibile verificare gli aggiornamenti, quindi non è stato modificato nulla. Controlla che data e ora siano corrette e riprova più tardi.
+shell-live-failed-network = Non è stato possibile scaricare gli aggiornamenti. Controlla la connessione a Internet, poi riprova.
+shell-live-failed-manual = Questi aggiornamenti richiedono una decisione che Impostazioni non può prendere. Installali con Pacman in un terminale.
+shell-live-failed-generic = Non è stato modificato nulla. Riprova. Se continua a non riuscire, il registro di sistema contiene i dettagli.
+shell-live-changed-title = Gli aggiornamenti sono cambiati
+shell-live-changed-detail = Gli aggiornamenti disponibili sono cambiati dal controllo. Rivedili prima di installarli.
+shell-live-review-again = Rivedi
+shell-live-nothing-title = Niente da fare
+shell-live-nothing-detail = Era già tutto aggiornato, quindi non è stato installato nulla.
+shell-live-available-title = { $count ->
+    [one] 1 aggiornamento disponibile
+   *[other] { $count } aggiornamenti disponibili
+    }
+shell-live-removals = { $count ->
+    [one] Verrà rimosso 1 pacchetto
+   *[other] Verranno rimossi { $count } pacchetti
+    }
+shell-live-predict-restart = Dopo sarà necessario riavviare
+shell-live-predict-sign-out = Dopo dovrai uscire
+shell-live-predict-none = Nessun riavvio necessario
+shell-live-applied-title = Aggiornamenti installati
+shell-live-applied-detail = È tutto aggiornato. Non è necessario riavviare.
+shell-live-up-to-date-title = Aggiornato
+shell-live-up-to-date-detail = Il sistema ha gli aggiornamenti più recenti.
+shell-live-postponed-title = Aggiornamenti in attesa
+shell-live-postponed-detail = Un aggiornamento richiede una correzione non ancora disponibile. Non è stato modificato nulla. Controlla di nuovo più tardi.
+shell-live-check-failed-title = Impossibile cercare aggiornamenti
+shell-live-check-failed-detail = Controlla la connessione a Internet e riprova.
+shell-live-not-checked-title = Non ancora controllato
+shell-live-not-checked-detail = Cerca aggiornamenti per vedere cosa è disponibile.
+shell-live-not-available-now = Non è possibile farlo ora. Controlla lo stato attuale e riprova.
+shell-live-not-authorized = L’aggiornamento non è stato approvato, quindi non è stato modificato nulla.
+shell-live-points-section = Punti di ripristino
+shell-live-points-description = Prima di ogni aggiornamento viene salvato un punto di ripristino. Avvialo per verificarlo o tornaci se qualcosa smette di funzionare. I tuoi file personali non vengono modificati.
+shell-live-this-system = Questo sistema
+shell-live-this-system-detail = Non è stato ancora installato alcun aggiornamento.
+shell-live-state-current = Attuale
+shell-live-state-ready = Pronto dopo il riavvio
+shell-live-state-previous = Precedente
+shell-live-state-didnt-start = Non avviato
+shell-live-no-points = Ancora nessun punto di ripristino
+shell-live-no-points-detail = Ne viene salvato uno automaticamente prima del prossimo aggiornamento.
+shell-live-date-unavailable = Data non disponibile
+shell-live-point-before-update = Prima di un aggiornamento
+shell-live-point-before-updates = { $count ->
+    [one] Prima di 1 aggiornamento
+   *[other] Prima di { $count } aggiornamenti
+    }
+shell-live-point-kernel = Linux { $version }
+shell-live-point-unfinished = Aggiornamento non completato
+shell-live-point-options = Opzioni
+shell-live-point-close = Chiudi
+shell-live-try-title = Avvia questa versione una volta
+shell-live-try-detail = Avvia questa versione al prossimo riavvio per poterla verificare. Le modifiche fatte lì non vengono mantenute e il sistema attuale resta quello predefinito.
+shell-live-try-action = Avvia una volta
+shell-live-try-selected = La versione salvata si avvierà al prossimo riavvio.
+shell-live-try-manual = Al riavvio, scegli questa data in Punti di ripristino nel menu di avvio.
+shell-live-keep-title = Mantieni questa versione
+shell-live-keep-detail = Torna alla versione del { $date }. File e impostazioni di sistema tornano a quella data. I tuoi file personali restano come sono.
+shell-live-keep-action = Mantieni questa versione
+shell-live-keep-action-ellipsis = Mantieni questa versione…
+shell-live-keep-question = Tornare alla versione del { $date }?
+shell-live-keep-consequence = Il computer avvierà questa versione dopo il prossimo riavvio. Mantienila lì per renderla il sistema normale. Gli aggiornamenti installati da allora vengono annullati.
+shell-live-keep-selected = La versione salvata si avvierà al prossimo riavvio. Mantienila lì per completare il ritorno.
+shell-live-keep-manual = Al riavvio, scegli la versione ripristinata nel menu di avvio, poi mantienila qui.
+shell-live-kept = Questa versione è ora il sistema normale.
+shell-live-repaired = L’aggiornamento interrotto è stato ripulito.
+shell-live-repair-needs-restore = L’aggiornamento non può essere completato in sicurezza. Avvia la versione salvata da Punti di ripristino, poi mantienila.
+shell-live-restored-to = Ripristinato alla versione del { $date }
+shell-live-restored-title = Stai usando la versione del { $date }
+shell-live-restored-detail = Mantienila per renderla il sistema normale. Se riavvii senza mantenerla, si avvia il sistema precedente.
+shell-live-preview-title = Stai provando un punto di ripristino
+shell-live-preview-detail = Riavvia per tornare al sistema attuale. Le modifiche fatte ora non vengono mantenute.
+shell-live-keeps = { $count ->
+    [one] Mantiene il punto di ripristino più recente
+   *[other] Mantiene i { $count } punti di ripristino più recenti
+    }
+shell-live-space-free = { $size } liberi nella partizione di avvio
+shell-live-space-unknown = I punti di ripristino meno recenti vengono rimossi automaticamente quando serve spazio.
+shell-live-recovery-title = Ripristino del sistema
+shell-live-recovery-detail = Disponibile dal menu di avvio se il sistema non si avvia.

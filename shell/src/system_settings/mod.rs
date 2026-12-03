@@ -10,6 +10,7 @@ pub mod backups;
 mod demo;
 pub mod display;
 pub mod enzimos;
+pub mod live_updates;
 pub mod files_shares;
 pub mod hotspot;
 mod nm_bus;

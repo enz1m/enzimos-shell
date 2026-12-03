@@ -1,0 +1,939 @@
+use super::*;
+use enzui_shell::i18n::tr;
+use enzui_shell::system_settings::live_updates::{
+    Activation, Installed, Outcome, Overview, Point, PointState, Provider, Repair, Review, Stage,
+    failure_message,
+};
+use enzui_shell::tr;
+use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
+use iced::widget::{Space, column, row};
+
+/// Live updates and dated restore points on the Updates page.
+#[derive(Default)]
+pub(super) struct LiveUpdates {
+    /// `Some(Ok(None))`: this system uses the earlier enzimOS updater.
+    overview: Option<Result<Option<Overview>, String>>,
+    loading: bool,
+    epoch: u64,
+    checking: bool,
+    check_error: Option<String>,
+    install: Option<UpdateJobPhase>,
+    outcome: Option<Result<Installed, String>>,
+    show_packages: bool,
+    expanded: Option<String>,
+    confirm_keep: Option<String>,
+    /// A restore or repair action that is running.
+    working: Option<String>,
+    notice: Option<Result<String, String>>,
+    session_started: Option<i64>,
+}
+
+/// A provider reading and when this login session started.
+type LiveRead = (Option<Result<Overview, String>>, Option<i64>);
+
+#[derive(Clone, Debug)]
+pub(in crate::settings_app) enum LiveMessage {
+    Read(u64, Box<LiveRead>),
+    Check,
+    Checked(Result<(), String>),
+    Install(String),
+    Phase(UpdateJobPhase),
+    Installed(Result<Installed, String>),
+    ShowPackages(bool),
+    Expand(Option<String>),
+    Try(String),
+    Keep(Option<String>),
+    KeepConfirmed(String),
+    Confirm(String),
+    Repair,
+    Done(Result<String, String>),
+    SignOut,
+    Poll(u64),
+}
+
+fn wrap(message: LiveMessage) -> Parent {
+    Parent::System(Message::Live(message))
+}
+
+impl LiveUpdates {
+    /// The live page replaces the earlier one once a provider answered.
+    pub(super) fn replaces_legacy(&self) -> bool {
+        !matches!(self.overview, Some(Ok(None)))
+    }
+    fn busy(&self) -> bool {
+        self.checking || self.install.is_some() || self.working.is_some()
+    }
+}
+
+fn when_text(seconds: Option<i64>, clock_24h: bool) -> Option<String> {
+    let when = chrono::DateTime::from_timestamp(seconds?, 0)?.with_timezone(&chrono::Local);
+    Some(format!(
+        "{}, {}",
+        enzui_shell::i18n::date(when.date_naive(), false),
+        enzui_shell::i18n::time(&when, clock_24h)
+    ))
+}
+
+fn stage_text(stage: Option<Stage>) -> &'static str {
+    tr(match stage {
+        Some(Stage::Saving) => "shell-live-stage-saving",
+        Some(Stage::Installing) => "shell-live-stage-installing",
+        Some(Stage::Finishing) => "shell-live-stage-finishing",
+        Some(Stage::Downloading) | None => "shell-live-stage-downloading",
+    })
+}
+
+fn point_summary(point: &Point) -> String {
+    let mut parts = vec![if point.changes == 0 {
+        tr("shell-live-point-before-update").to_owned()
+    } else {
+        tr!("shell-live-point-before-updates", "count" => point.changes)
+    }];
+    if point.kernel_changed
+        && let Some(kernel) = &point.kernel
+    {
+        parts.push(tr!("shell-live-point-kernel", "version" => kernel.clone()));
+    }
+    if point.interrupted {
+        parts.push(tr("shell-live-point-unfinished").to_owned());
+    }
+    parts.join(" · ")
+}
+
+impl SettingsApp {
+    pub(super) fn live_read(&mut self, force: bool) -> Task<Parent> {
+        let state = &mut self.system.live;
+        if state.loading || !(force || state.overview.is_none()) {
+            return Task::none();
+        }
+        let Some(epoch) = state.epoch.checked_add(1) else {
+            return Task::none();
+        };
+        state.epoch = epoch;
+        state.loading = true;
+        let backend = self.system.backend.clone();
+        Task::perform(
+            async move {
+                let overview = backend.live_updates().await;
+                let session = if overview.is_some() {
+                    backend.session_started().await
+                } else {
+                    None
+                };
+                (overview, session)
+            },
+            move |read| wrap(LiveMessage::Read(epoch, Box::new(read))),
+        )
+    }
+
+    fn live_poll(&self) -> Task<Parent> {
+        let epoch = self.system.live.epoch;
+        Task::perform(
+            tokio::time::sleep(std::time::Duration::from_secs(2)),
+            move |()| wrap(LiveMessage::Poll(epoch)),
+        )
+    }
+
+    pub(super) fn live_message(&mut self, message: LiveMessage) -> Task<Parent> {
+        let writes = self.system_writes();
+        let backend = self.system.backend.clone();
+        let provider = match &self.system.live.overview {
+            Some(Ok(Some(overview))) => Some(overview.provider),
+            _ => None,
+        };
+        let busy = self.system.live.busy();
+        let mutating = matches!(
+            message,
+            LiveMessage::Check
+                | LiveMessage::Install(_)
+                | LiveMessage::Try(_)
+                | LiveMessage::KeepConfirmed(_)
+                | LiveMessage::Confirm(_)
+                | LiveMessage::Repair
+                | LiveMessage::SignOut
+        );
+        if mutating && (!writes || busy || provider.is_none()) {
+            if !writes {
+                self.error = Some(tr("shell-system-changes-are-off-in-this-preview").into());
+            }
+            return Task::none();
+        }
+        let provider = provider.unwrap_or(Provider::Managed);
+        let state = &mut self.system.live;
+        match message {
+            LiveMessage::Read(epoch, read) => {
+                let (overview, session) = *read;
+                if epoch != state.epoch {
+                    return Task::none();
+                }
+                state.loading = false;
+                state.session_started = session;
+                let running = overview
+                    .as_ref()
+                    .is_some_and(|o| o.as_ref().is_ok_and(|o| o.running));
+                state.overview = Some(overview.transpose());
+                if running || state.install.is_some() {
+                    return self.live_poll();
+                }
+                Task::none()
+            }
+            LiveMessage::Poll(epoch) => {
+                if epoch != state.epoch || self.page != Category::Updates {
+                    return Task::none();
+                }
+                self.live_read(true)
+            }
+            LiveMessage::Check => {
+                state.checking = true;
+                state.check_error = None;
+                state.outcome = None;
+                state.notice = None;
+                Task::perform(
+                    async move { backend.live_check(provider).await },
+                    |result| wrap(LiveMessage::Checked(result)),
+                )
+            }
+            LiveMessage::Checked(result) => {
+                state.checking = false;
+                state.check_error = result.err();
+                self.live_read(true)
+            }
+            LiveMessage::Install(review) => {
+                state.install = Some(UpdateJobPhase::AwaitingApproval);
+                state.outcome = None;
+                state.notice = None;
+                let poll = self.live_poll();
+                let run = Task::run(
+                    iced::stream::channel(4, async move |mut events| {
+                        use iced::futures::SinkExt as _;
+                        let result = backend
+                            .live_install(provider, &review, |phase| {
+                                let _ = events.try_send(LiveMessage::Phase(phase));
+                            })
+                            .await;
+                        let _ = events.send(LiveMessage::Installed(result)).await;
+                    }),
+                    wrap,
+                );
+                Task::batch([run, poll])
+            }
+            LiveMessage::Phase(phase) => {
+                if state.install.is_some() {
+                    state.install = Some(phase);
+                }
+                Task::none()
+            }
+            LiveMessage::Installed(result) => {
+                state.install = None;
+                let changed = matches!(result, Ok(Installed::ReviewChanged));
+                state.outcome = Some(result);
+                if changed {
+                    return self.live_message(LiveMessage::Check);
+                }
+                self.live_read(true)
+            }
+            LiveMessage::ShowPackages(open) => {
+                state.show_packages = open;
+                Task::none()
+            }
+            LiveMessage::Expand(id) => {
+                state.confirm_keep = None;
+                state.expanded = if state.expanded == id { None } else { id };
+                Task::none()
+            }
+            LiveMessage::Keep(id) => {
+                state.confirm_keep = id;
+                Task::none()
+            }
+            LiveMessage::Try(id) => {
+                state.working = Some(id.clone());
+                state.notice = None;
+                Task::perform(
+                    async move {
+                        backend.live_try(&id, "linux").await.map(|once| {
+                            if once {
+                                tr("shell-live-try-selected").to_owned()
+                            } else {
+                                tr("shell-live-try-manual").to_owned()
+                            }
+                        })
+                    },
+                    |result| wrap(LiveMessage::Done(result)),
+                )
+            }
+            LiveMessage::KeepConfirmed(id) => {
+                state.working = Some(id.clone());
+                state.confirm_keep = None;
+                state.notice = None;
+                Task::perform(
+                    async move {
+                        backend.live_keep(&id).await.map(|once| {
+                            if once {
+                                tr("shell-live-keep-selected").to_owned()
+                            } else {
+                                tr("shell-live-keep-manual").to_owned()
+                            }
+                        })
+                    },
+                    |result| wrap(LiveMessage::Done(result)),
+                )
+            }
+            LiveMessage::Confirm(id) => {
+                state.working = Some(id.clone());
+                state.notice = None;
+                Task::perform(
+                    async move {
+                        backend
+                            .live_confirm(&id)
+                            .await
+                            .map(|()| tr("shell-live-kept").to_owned())
+                    },
+                    |result| wrap(LiveMessage::Done(result)),
+                )
+            }
+            LiveMessage::Repair => {
+                state.working = Some("repair".into());
+                state.notice = None;
+                Task::perform(
+                    async move {
+                        backend.live_repair().await.and_then(|finished| {
+                            if finished {
+                                Ok(tr("shell-live-repaired").to_owned())
+                            } else {
+                                Err(tr("shell-live-repair-needs-restore").to_owned())
+                            }
+                        })
+                    },
+                    |result| wrap(LiveMessage::Done(result)),
+                )
+            }
+            LiveMessage::Done(result) => {
+                state.working = None;
+                state.expanded = None;
+                state.notice = Some(result);
+                self.live_read(true)
+            }
+            LiveMessage::SignOut => {
+                Task::perform(async move { backend.sign_out().await }, |result| {
+                    Parent::System(Message::Applied(result))
+                })
+            }
+        }
+    }
+
+    fn live_status_row<'a>(&'a self, overview: &'a Overview) -> Element<'a, Parent> {
+        let state = &self.system.live;
+        let writes = self.system_writes() && !state.busy();
+        let clock = self.settings.session.clock_24h;
+        let available = match &overview.review {
+            Review::Available { review_sha256, .. } => Some(review_sha256.clone()),
+            _ => None,
+        };
+        let primary = |label: &'a str, message: Parent, enabled: bool| -> Element<'a, Parent> {
+            enz_button(label, message)
+                .kind(ButtonKind::Primary)
+                .size(ButtonSize::Sm)
+                .id("live-update-action".into())
+                .enabled(enabled)
+                .into_element()
+        };
+        let secondary = |label: &'a str, message: Parent, enabled: bool| -> Element<'a, Parent> {
+            enz_button(label, message)
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Sm)
+                .id("live-update-action".into())
+                .enabled(enabled)
+                .into_element()
+        };
+        let retry = || match &available {
+            Some(review) => wrap(LiveMessage::Install(review.clone())),
+            None => wrap(LiveMessage::Check),
+        };
+        let (title, subtitle, control): (String, String, Option<Element<'a, Parent>>) =
+            if matches!(state.install, Some(UpdateJobPhase::AwaitingApproval)) && !overview.running
+            {
+                (
+                    tr("shell-live-install-title").into(),
+                    tr("shell-live-awaiting-approval").into(),
+                    Some(self.status_badge(
+                        tr("shell-update-awaiting-administrator-approval"),
+                        BadgeTone::Accent,
+                    )),
+                )
+            } else if state.install.is_some() || overview.running {
+                (
+                    tr("shell-live-installing-title").into(),
+                    format!(
+                        "{} {}",
+                        stage_text(overview.stage),
+                        tr("shell-live-keep-working")
+                    ),
+                    Some(self.status_badge(tr("shell-working"), BadgeTone::Accent)),
+                )
+            } else if overview.interrupted {
+                let saved = overview
+                    .points
+                    .iter()
+                    .find(|point| point.interrupted)
+                    .and_then(|point| when_text(point.when, clock));
+                (
+                    tr("shell-live-interrupted-title").into(),
+                    match saved {
+                        Some(date) => tr!("shell-live-interrupted-detail", "date" => date),
+                        None => tr("shell-live-interrupted-detail-undated").into(),
+                    },
+                    Some(primary(
+                        tr("shell-live-repair"),
+                        wrap(LiveMessage::Repair),
+                        writes,
+                    )),
+                )
+            } else if let Some(repair) = overview.repair {
+                (
+                    tr(match repair {
+                        Repair::BootFiles => "shell-live-boot-files-title",
+                        Repair::HookChangedRoot => "shell-live-hook-changed-title",
+                    })
+                    .into(),
+                    tr(match repair {
+                        Repair::BootFiles => "shell-live-boot-files-detail",
+                        Repair::HookChangedRoot => "shell-live-hook-changed-detail",
+                    })
+                    .into(),
+                    Some(primary(
+                        tr("shell-live-repair"),
+                        wrap(LiveMessage::Repair),
+                        writes,
+                    )),
+                )
+            } else if overview.last == Some(Outcome::Interrupted) && state.outcome.is_none() {
+                let host = overview.provider == Provider::Host;
+                (
+                    tr(if host {
+                        "shell-live-interrupted-title"
+                    } else {
+                        "shell-live-failed-title"
+                    })
+                    .into(),
+                    tr(if host {
+                        "shell-live-interrupted-host"
+                    } else {
+                        "shell-live-failed-generic"
+                    })
+                    .into(),
+                    Some(secondary(tr("shell-try-again"), retry(), writes)),
+                )
+            } else if let Some(Activation::Restart(reasons)) = &overview.activation {
+                let words = reasons
+                    .iter()
+                    .map(|reason| reason.sentence())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                (
+                    tr("shell-live-restart-title").into(),
+                    format!("{words} {}", tr("shell-live-restart-detail")),
+                    Some(primary(
+                        tr("shell-restart-now"),
+                        Parent::System(Message::Reboot),
+                        writes,
+                    )),
+                )
+            } else if let Some(Activation::SignOut(applied)) = &overview.activation
+                && match (state.session_started, applied) {
+                    (Some(started), Some(applied)) => started <= *applied,
+                    _ => true,
+                }
+            {
+                (
+                    tr("shell-live-sign-out-title").into(),
+                    tr("shell-live-sign-out-detail").into(),
+                    Some(primary(
+                        tr("shell-sign-out"),
+                        wrap(LiveMessage::SignOut),
+                        writes,
+                    )),
+                )
+            } else if let Some(Err(message)) = &state.outcome {
+                (
+                    tr("shell-live-failed-title").into(),
+                    message.clone(),
+                    Some(secondary(tr("shell-try-again"), retry(), writes)),
+                )
+            } else if let Some(Outcome::Failed(raw)) = &overview.last
+                && available.is_some()
+                && state.outcome.is_none()
+            {
+                (
+                    tr("shell-live-failed-title").into(),
+                    failure_message(raw).into(),
+                    Some(secondary(tr("shell-try-again"), retry(), writes)),
+                )
+            } else if let Some(Ok(Installed::ReviewChanged)) = &state.outcome
+                && available.is_none()
+            {
+                (
+                    tr("shell-live-changed-title").into(),
+                    tr("shell-live-changed-detail").into(),
+                    Some(secondary(
+                        tr("shell-live-review-again"),
+                        wrap(LiveMessage::Check),
+                        writes,
+                    )),
+                )
+            } else if let Some(Ok(Installed::NothingToDo)) = &state.outcome {
+                (
+                    tr("shell-live-nothing-title").into(),
+                    tr("shell-live-nothing-detail").into(),
+                    None,
+                )
+            } else if let Review::Available {
+                count,
+                removals,
+                predicted,
+                review_sha256,
+                ..
+            } = &overview.review
+            {
+                let mut detail = Vec::new();
+                if *removals > 0 {
+                    detail.push(tr!("shell-live-removals", "count" => *removals));
+                }
+                detail.push(
+                    match predicted {
+                        Some(Activation::Restart(_)) => tr("shell-live-predict-restart"),
+                        Some(Activation::SignOut(_)) => tr("shell-live-predict-sign-out"),
+                        None => tr("shell-live-predict-none"),
+                    }
+                    .to_owned(),
+                );
+                (
+                    tr!("shell-live-available-title", "count" => *count),
+                    detail.join(" · "),
+                    Some(primary(
+                        tr("shell-install-updates"),
+                        wrap(LiveMessage::Install(review_sha256.clone())),
+                        writes,
+                    )),
+                )
+            } else if matches!(state.outcome, Some(Ok(Installed::Applied)))
+                || overview.last == Some(Outcome::Applied)
+            {
+                (
+                    tr("shell-live-applied-title").into(),
+                    tr("shell-live-applied-detail").into(),
+                    None,
+                )
+            } else {
+                match &overview.review {
+                    Review::UpToDate => (
+                        tr("shell-live-up-to-date-title").into(),
+                        when_text(overview.last_applied, clock).map_or_else(
+                            || tr("shell-live-up-to-date-detail").to_owned(),
+                            |date| tr!("shell-live-last-updated", "date" => date),
+                        ),
+                        None,
+                    ),
+                    Review::Postponed => (
+                        tr("shell-live-postponed-title").into(),
+                        tr("shell-live-postponed-detail").into(),
+                        None,
+                    ),
+                    Review::Failed => (
+                        tr("shell-live-check-failed-title").into(),
+                        tr("shell-live-check-failed-detail").into(),
+                        Some(secondary(
+                            tr("shell-try-again"),
+                            wrap(LiveMessage::Check),
+                            writes,
+                        )),
+                    ),
+                    _ => (
+                        tr("shell-live-not-checked-title").into(),
+                        tr("shell-live-not-checked-detail").into(),
+                        None,
+                    ),
+                }
+            };
+        let mut status = crate::settings_app::settings_row(title)
+            .subtitle(subtitle)
+            .subtitle_wrap(true);
+        if overview.provider == Provider::Host {
+            status = status.icon("package");
+        }
+        if let Some(control) = control {
+            status = status.control(control);
+        }
+        let status = status.into_element();
+        if overview.provider == Provider::Managed {
+            super::enzimos::marked_row(status)
+        } else {
+            status
+        }
+    }
+
+    fn live_point_rows<'a>(
+        &'a self,
+        overview: &'a Overview,
+        mut rows: iced::widget::Column<'a, Parent>,
+    ) -> iced::widget::Column<'a, Parent> {
+        let state = &self.system.live;
+        let clock = self.settings.session.clock_24h;
+        let writes = self.system_writes() && !state.busy() && !overview.running;
+        if !overview
+            .points
+            .iter()
+            .any(|p| p.state == PointState::Current)
+        {
+            let restored_from = overview
+                .restored
+                .as_ref()
+                .filter(|restored| !restored.awaiting_keep)
+                .and_then(|restored| overview.points.iter().find(|p| p.id == restored.source))
+                .and_then(|point| when_text(point.when, clock));
+            let detail = match restored_from {
+                Some(date) => tr!("shell-live-restored-to", "date" => date),
+                None => when_text(overview.last_applied, clock).map_or_else(
+                    || tr("shell-live-this-system-detail").to_owned(),
+                    |date| tr!("shell-live-last-updated", "date" => date),
+                ),
+            };
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-live-this-system"))
+                    .subtitle(detail)
+                    .icon("monitor")
+                    .control(self.status_badge(tr("shell-live-state-current"), BadgeTone::Success))
+                    .into_element(),
+            );
+        }
+        if overview.points.is_empty() {
+            rows = rows.push(self.info_row(
+                "history",
+                tr("shell-live-no-points"),
+                tr("shell-live-no-points-detail"),
+            ));
+        }
+        for point in &overview.points {
+            let date = when_text(point.when, clock)
+                .unwrap_or_else(|| tr("shell-live-date-unavailable").to_owned());
+            let (label, tone) = match point.state {
+                PointState::Current => (tr("shell-live-state-current"), BadgeTone::Success),
+                PointState::ReadyAfterRestart => (tr("shell-live-state-ready"), BadgeTone::Accent),
+                PointState::DidntStart => (tr("shell-live-state-didnt-start"), BadgeTone::Warning),
+                PointState::Previous => (tr("shell-live-state-previous"), BadgeTone::Default),
+            };
+            let open = state.expanded.as_deref() == Some(point.id.as_str());
+            let mut controls = row![self.status_badge(label, tone)]
+                .spacing(8)
+                .align_y(iced::Alignment::Center);
+            if point.state != PointState::Current {
+                controls = controls.push(
+                    enz_button(
+                        tr(if open {
+                            "shell-live-point-close"
+                        } else {
+                            "shell-live-point-options"
+                        }),
+                        wrap(LiveMessage::Expand(Some(point.id.clone()))),
+                    )
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .id(format!("live-point-{}", point.id).into())
+                    .into_element(),
+                );
+            }
+            rows = rows.push(
+                crate::settings_app::settings_row(date.clone())
+                    .subtitle(point_summary(point))
+                    .icon("history")
+                    .control(controls)
+                    .into_element(),
+            );
+            if !open {
+                continue;
+            }
+            let working = state.working.as_deref() == Some(point.id.as_str());
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-live-try-title"))
+                    .subtitle(tr("shell-live-try-detail"))
+                    .subtitle_wrap(true)
+                    .icon("play")
+                    .control(
+                        enz_button(
+                            tr("shell-live-try-action"),
+                            wrap(LiveMessage::Try(point.id.clone())),
+                        )
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .id("live-point-try".into())
+                        .enabled(writes)
+                        .into_element(),
+                    )
+                    .into_element(),
+            );
+            if state.confirm_keep.as_deref() == Some(point.id.as_str()) {
+                rows = rows.push(
+                    crate::settings_app::settings_row(
+                        tr!("shell-live-keep-question", "date" => date.clone()),
+                    )
+                    .subtitle(tr("shell-live-keep-consequence"))
+                    .subtitle_wrap(true)
+                    .icon("triangle-alert")
+                    .into_element(),
+                );
+                rows = rows.push(
+                    row![
+                        Space::new().width(iced::Length::Fill),
+                        enz_button(tr("shell-cancel"), wrap(LiveMessage::Keep(None)))
+                            .kind(ButtonKind::Secondary)
+                            .size(ButtonSize::Sm)
+                            .id("live-keep-cancel".into())
+                            .into_element(),
+                        enz_button(
+                            tr("shell-live-keep-action"),
+                            wrap(LiveMessage::KeepConfirmed(point.id.clone()))
+                        )
+                        .kind(ButtonKind::Primary)
+                        .size(ButtonSize::Sm)
+                        .id("live-keep-accept".into())
+                        .enabled(writes)
+                        .into_element(),
+                    ]
+                    .spacing(8)
+                    .padding([4, 12]),
+                );
+            } else {
+                rows = rows.push(
+                    crate::settings_app::settings_row(tr("shell-live-keep-title"))
+                        .subtitle(tr!("shell-live-keep-detail", "date" => date))
+                        .subtitle_wrap(true)
+                        .icon("undo-2")
+                        .control(
+                            enz_button(
+                                tr(if working {
+                                    "shell-working"
+                                } else {
+                                    "shell-live-keep-action-ellipsis"
+                                }),
+                                wrap(LiveMessage::Keep(Some(point.id.clone()))),
+                            )
+                            .kind(ButtonKind::Secondary)
+                            .size(ButtonSize::Sm)
+                            .id("live-point-keep".into())
+                            .enabled(writes)
+                            .into_element(),
+                        )
+                        .into_element(),
+                );
+            }
+        }
+        rows
+    }
+
+    pub(super) fn live_updates_page<'a>(
+        &'a self,
+        body: iced::widget::Column<'a, Parent>,
+    ) -> iced::widget::Column<'a, Parent> {
+        let state = &self.system.live;
+        let overview = match &state.overview {
+            Some(Ok(Some(overview))) => overview,
+            Some(Err(message)) => {
+                return body
+                    .push(
+                        self.section_card_for(
+                            "updates/install",
+                            self.mark_setting(
+                                "updates/install",
+                                self.info_row(
+                                    "circle-alert",
+                                    tr("shell-could-not-read-these-settings"),
+                                    message.clone(),
+                                ),
+                            ),
+                        )
+                        .title(tr("shell-live-section"))
+                        .into_element(),
+                    )
+                    .push(self.firmware_card());
+            }
+            _ => {
+                return body
+                    .push(
+                        self.section_card_for(
+                            "updates/install",
+                            self.mark_setting("updates/install", self.loading_row()),
+                        )
+                        .title(tr("shell-live-section"))
+                        .into_element(),
+                    )
+                    .push(self.firmware_card());
+            }
+        };
+        let clock = self.settings.session.clock_24h;
+        let writes = self.system_writes();
+        let checked = match &state.check_error {
+            Some(error) => error.clone(),
+            None => when_text(overview.checked, clock).map_or_else(
+                || tr("shell-update-never-checked").to_owned(),
+                |date| tr!("shell-live-last-checked", "date" => date),
+            ),
+        };
+        let check = self.mark_setting(
+            "updates/check",
+            crate::settings_app::settings_row(tr("shell-check-for-updates"))
+                .icon("refresh-cw")
+                .subtitle(checked)
+                .action(
+                    if state.checking {
+                        tr("shell-updates-checking")
+                    } else {
+                        tr("shell-update-check-now")
+                    },
+                    wrap(LiveMessage::Check),
+                )
+                .enabled(writes && !state.busy() && !overview.running && !overview.preview)
+                .into_element(),
+        );
+        let mut updates = column![
+            check,
+            self.mark_setting("updates/install", self.live_status_row(overview))
+        ]
+        .spacing(2);
+        if let Review::Available {
+            count,
+            removals,
+            packages,
+            removed,
+            ..
+        } = &overview.review
+            && (!packages.is_empty() || !removed.is_empty())
+            && !overview.running
+            && state.install.is_none()
+        {
+            let open = state.show_packages;
+            updates = updates.push(
+                crate::settings_app::settings_row(tr("shell-update-package-details"))
+                    .icon("package")
+                    .action(
+                        tr(if open {
+                            "shell-update-hide-packages"
+                        } else {
+                            "shell-update-show-packages"
+                        }),
+                        wrap(LiveMessage::ShowPackages(!open)),
+                    )
+                    .into_element(),
+            );
+            if open {
+                for package in removed {
+                    updates = updates.push(self.info_row(
+                        "minus",
+                        package.name.clone(),
+                        tr!("shell-update-package-removal", "arg0" => package.version.clone()),
+                    ));
+                }
+                for package in packages {
+                    updates = updates.push(self.info_row(
+                        "package",
+                        package.name.clone(),
+                        tr!("shell-update-package-target", "arg0" => package.version.clone()),
+                    ));
+                }
+                let remaining = count
+                    .saturating_sub(packages.len() as u64)
+                    .saturating_add(removals.saturating_sub(removed.len() as u64));
+                if remaining > 0 {
+                    updates = updates.push(
+                        crate::settings_app::settings_row(
+                            tr!("shell-update-package-remaining", "arg0" => remaining),
+                        )
+                        .into_element(),
+                    );
+                }
+            }
+        }
+        let mut card = self
+            .section_card_for("updates/install", updates)
+            .title(tr("shell-live-section"));
+        if overview.provider == Provider::Host {
+            card = card.description(tr("shell-live-host-description"));
+        }
+        let mut body = body;
+        if let Some(notice) = &state.notice {
+            body = body.push(match notice {
+                Ok(text) => enz_banner(text.clone())
+                    .tone(BannerTone::Info)
+                    .into_element(),
+                Err(text) => enz_banner(text.clone())
+                    .tone(BannerTone::Warning)
+                    .into_element(),
+            });
+        }
+        if overview.preview {
+            body = body.push(
+                enz_banner(tr("shell-live-preview-title"))
+                    .body(tr("shell-live-preview-detail"))
+                    .tone(BannerTone::Info)
+                    .into_element(),
+            );
+        }
+        body = body.push(card.into_element());
+        if overview.provider == Provider::Managed {
+            let mut points = column![].spacing(2);
+            if let Some(restored) = overview.restored.as_ref().filter(|r| r.awaiting_keep) {
+                let source = overview
+                    .points
+                    .iter()
+                    .find(|point| point.id == restored.source)
+                    .and_then(|point| when_text(point.when, clock))
+                    .unwrap_or_else(|| tr("shell-live-date-unavailable").to_owned());
+                points = points.push(
+                    crate::settings_app::settings_row(
+                        tr!("shell-live-restored-title", "date" => source),
+                    )
+                    .subtitle(tr("shell-live-restored-detail"))
+                    .subtitle_wrap(true)
+                    .icon("history")
+                    .control(
+                        enz_button(
+                            tr("shell-live-keep-action"),
+                            wrap(LiveMessage::Confirm(restored.id.clone())),
+                        )
+                        .kind(ButtonKind::Primary)
+                        .size(ButtonSize::Sm)
+                        .id("live-restored-keep".into())
+                        .enabled(writes && !state.busy())
+                        .into_element(),
+                    )
+                    .into_element(),
+                );
+            }
+            points = self.live_point_rows(overview, points);
+            let space = match overview.boot_free {
+                Some(bytes) => {
+                    tr!("shell-live-space-free", "size" => enzui_shell::disks::size_text(bytes))
+                }
+                None => tr("shell-live-space-unknown").to_owned(),
+            };
+            points = points.push(self.info_row(
+                "hard-drive",
+                tr!("shell-live-keeps", "count" => overview.keep),
+                space,
+            ));
+            points = points.push(self.info_row(
+                "life-buoy",
+                tr("shell-live-recovery-title"),
+                tr("shell-live-recovery-detail"),
+            ));
+            body = body.push(
+                self.section_card_for(
+                    "updates/generations",
+                    self.mark_setting("updates/generations", points),
+                )
+                .title(tr("shell-live-points-section"))
+                .description(tr("shell-live-points-description"))
+                .into_element(),
+            );
+        }
+        body.push(self.firmware_card())
+    }
+}

@@ -6149,3 +6149,121 @@ shell-show-sharing-in-the-bar-detail = Shows a Sharing indicator in the bar whil
 shell-mute-app = Mute { $arg0 }
 shell-unmute-app = Unmute { $arg0 }
 shell-volume-for-app = Volume for { $arg0 }
+shell-live-section = System updates
+shell-live-host-description = Uses this computer's Pacman repositories. Restore points aren't available on this installation.
+shell-live-last-checked = Last checked { $date }
+shell-live-last-updated = Last updated { $date }
+shell-live-install-title = Installing updates
+shell-live-awaiting-approval = Waiting for an administrator to approve the update.
+shell-live-installing-title = Installing updates
+shell-live-keep-working = You can keep working.
+shell-live-stage-downloading = Downloading updates…
+shell-live-stage-saving = Saving a restore point…
+shell-live-stage-installing = Installing packages…
+shell-live-stage-finishing = Finishing…
+shell-live-interrupted-title = The update was interrupted
+shell-live-interrupted-detail = Your system was saved on { $date } before the update started. Repair the update, or start that saved version from Restore points.
+shell-live-interrupted-host = Pacman stopped before it finished. Try again, or run a full upgrade with Pacman in a terminal.
+shell-live-interrupted-detail-undated = Your system was saved before the update started. Repair the update, or start that saved version from Restore points.
+shell-live-boot-files-title = Startup files weren't written
+shell-live-boot-files-detail = The update was installed but the startup files couldn't be written. Free up space and press Repair.
+shell-live-hook-changed-title = A setup step failed
+shell-live-hook-changed-detail = A setup step failed and changed system files; your previous version is kept. Repair or start the previous version.
+shell-live-failed-restart-first = Restart to finish the previous update first.
+shell-live-repair = Repair
+shell-live-restart-title = Restart to finish
+shell-live-restart-detail = The updates are installed and take effect after a restart.
+shell-live-reason-kernel = The Linux kernel was updated.
+shell-live-reason-firmware = Device firmware was updated.
+shell-live-reason-startup = Startup components were updated.
+shell-live-reason-boot-files = Files used to start the computer were updated.
+shell-live-reason-desktop = The desktop was updated.
+shell-live-sign-out-title = Sign out to finish
+shell-live-sign-out-detail = The desktop was updated. Sign out and back in to start using it.
+shell-live-failed-title = Updates weren't installed
+shell-live-failed-boot-space = There isn't enough space on the startup partition. Nothing was changed. Free up space or let an older restore point be removed, then try again.
+shell-live-failed-retention = There's no room for another restore point because every saved one is still in use. Nothing was changed.
+shell-live-failed-disk-space = There isn't enough free disk space. Nothing was changed. Free up some space, then try again.
+shell-live-failed-busy = Another update or package manager is running. Wait for it to finish, then try again.
+shell-live-failed-changed = The updates changed after they were checked. Nothing was changed. Check again, then install.
+shell-live-failed-verify = The updates couldn't be verified, so nothing was changed. Check that the date and time are correct, then try again later.
+shell-live-failed-network = The updates couldn't be downloaded. Check your internet connection, then try again.
+shell-live-failed-manual = These updates need a decision Settings can't make. Install them with Pacman in a terminal.
+shell-live-failed-generic = Nothing was changed. Try again. If it keeps failing, the system log has the details.
+shell-live-changed-title = Updates changed
+shell-live-changed-detail = The available updates changed since they were checked. Review them again before installing.
+shell-live-review-again = Review again
+shell-live-nothing-title = Nothing to do
+shell-live-nothing-detail = Everything was already up to date, so nothing was installed.
+shell-live-available-title = { $count ->
+    [one] 1 update available
+   *[other] { $count } updates available
+    }
+shell-live-removals = { $count ->
+    [one] 1 package will be removed
+   *[other] { $count } packages will be removed
+    }
+shell-live-predict-restart = A restart will be needed afterwards
+shell-live-predict-sign-out = You'll need to sign out afterwards
+shell-live-predict-none = No restart needed
+shell-live-applied-title = Updates installed
+shell-live-applied-detail = Everything is up to date. No restart is needed.
+shell-live-up-to-date-title = Up to date
+shell-live-up-to-date-detail = Your system has the latest updates.
+shell-live-postponed-title = Updates are on hold
+shell-live-postponed-detail = An update needs a fix that isn't available yet. Nothing was changed. Check again later.
+shell-live-check-failed-title = Couldn't check for updates
+shell-live-check-failed-detail = Check your internet connection and try again.
+shell-live-not-checked-title = Not checked yet
+shell-live-not-checked-detail = Check for updates to see what's available.
+shell-live-not-available-now = This can't be done right now. Check the current state and try again.
+shell-live-not-authorized = The update was not approved, so nothing was changed.
+shell-live-points-section = Restore points
+shell-live-points-description = A restore point is saved before each update. Start one to check it, or go back to it if something stops working. Your personal files aren't changed.
+shell-live-this-system = This system
+shell-live-this-system-detail = No updates have been installed yet.
+shell-live-state-current = Current
+shell-live-state-ready = Ready after restart
+shell-live-state-previous = Previous
+shell-live-state-didnt-start = Didn't start
+shell-live-no-points = No restore points yet
+shell-live-no-points-detail = One is saved automatically before the next update.
+shell-live-date-unavailable = Date unavailable
+shell-live-point-before-update = Before an update
+shell-live-point-before-updates = { $count ->
+    [one] Before 1 update
+   *[other] Before { $count } updates
+    }
+shell-live-point-kernel = Linux { $version }
+shell-live-point-unfinished = Update didn't finish
+shell-live-point-options = Options
+shell-live-point-close = Close
+shell-live-try-title = Start this version once
+shell-live-try-detail = Starts this version at the next restart so you can check it. Changes you make there aren't kept, and your current system stays the default.
+shell-live-try-action = Start once
+shell-live-try-selected = The saved version starts the next time you restart.
+shell-live-try-manual = When the computer restarts, choose this date under Restore points in the startup menu.
+shell-live-keep-title = Keep this version
+shell-live-keep-detail = Go back to the version from { $date }. System files and settings return to that date. Your personal files stay as they are.
+shell-live-keep-action = Keep this version
+shell-live-keep-action-ellipsis = Keep this version…
+shell-live-keep-question = Go back to the version from { $date }?
+shell-live-keep-consequence = The computer starts this version after the next restart. Keep it there to make it the normal system. Updates installed since then are undone.
+shell-live-keep-selected = The saved version starts the next time you restart. Keep it there to finish going back.
+shell-live-keep-manual = When the computer restarts, choose the restored version in the startup menu, then keep it here.
+shell-live-kept = This version is now the normal system.
+shell-live-repaired = The interrupted update was cleaned up.
+shell-live-repair-needs-restore = The update can't be finished safely. Start the saved version from Restore points, then keep it.
+shell-live-restored-to = Restored to the version from { $date }
+shell-live-restored-title = You're using the version from { $date }
+shell-live-restored-detail = Keep it to make it the normal system. If you restart without keeping it, your previous system starts instead.
+shell-live-preview-title = You're trying a restore point
+shell-live-preview-detail = Restart to return to your current system. Changes you make now aren't kept.
+shell-live-keeps = { $count ->
+    [one] Keeps the most recent restore point
+   *[other] Keeps the { $count } most recent restore points
+    }
+shell-live-space-free = { $size } free on the startup partition
+shell-live-space-unknown = Older restore points are removed automatically when space is needed.
+shell-live-recovery-title = System Recovery
+shell-live-recovery-detail = Available from the startup menu if your system doesn't start.

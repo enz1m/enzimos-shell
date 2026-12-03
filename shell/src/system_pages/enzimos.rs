@@ -298,6 +298,9 @@ impl SettingsApp {
         &'a self,
         body: iced::widget::Column<'a, Parent>,
     ) -> iced::widget::Column<'a, Parent> {
+        if self.system.live.replaces_legacy() {
+            return self.live_updates_page(body);
+        }
         let reading = match self.reading(Panel::Updates) {
             Some(Reading::Updates(r)) => Some(r),
             _ => None,
@@ -521,7 +524,7 @@ impl SettingsApp {
     }
 }
 
-fn marked_row<'a>(row: Element<'a, Parent>) -> Element<'a, Parent> {
+pub(super) fn marked_row<'a>(row: Element<'a, Parent>) -> Element<'a, Parent> {
     let tokens = crate::settings_app::settings_row_tokens();
     iced::widget::row![
         iced::widget::container(

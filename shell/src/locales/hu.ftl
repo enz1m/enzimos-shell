@@ -6100,3 +6100,121 @@ shell-show-sharing-in-the-bar-detail = A sávon jelzi, amíg ez az asztal meg va
 shell-mute-app = { $arg0 } némítása
 shell-unmute-app = { $arg0 } némításának feloldása
 shell-volume-for-app = { $arg0 } hangereje
+shell-live-section = Rendszerfrissítések
+shell-live-host-description = A számítógép Pacman-tárolóit használja. Ezen a telepítésen nem érhetők el visszaállítási pontok.
+shell-live-last-checked = Utoljára ellenőrizve: { $date }
+shell-live-last-updated = Utoljára frissítve: { $date }
+shell-live-install-title = Frissítések telepítése
+shell-live-awaiting-approval = Várakozás arra, hogy egy rendszergazda jóváhagyja a frissítést.
+shell-live-installing-title = Frissítések telepítése
+shell-live-keep-working = Közben nyugodtan dolgozhat.
+shell-live-stage-downloading = Frissítések letöltése…
+shell-live-stage-saving = Visszaállítási pont mentése…
+shell-live-stage-installing = Csomagok telepítése…
+shell-live-stage-finishing = Befejezés…
+shell-live-interrupted-title = A frissítés megszakadt
+shell-live-interrupted-detail = A rendszer mentése { $date } időpontban készült, a frissítés előtt. Javítsa a frissítést, vagy indítsa el a mentett verziót a Visszaállítási pontok közül.
+shell-live-interrupted-host = A Pacman leállt, mielőtt végzett volna. Próbálja újra, vagy futtasson teljes frissítést Pacmannal egy terminálban.
+shell-live-interrupted-detail-undated = A rendszer mentése a frissítés előtt készült. Javítsa a frissítést, vagy indítsa el a mentett verziót a Visszaállítási pontok közül.
+shell-live-boot-files-title = Az indítófájlok nem íródtak ki
+shell-live-boot-files-detail = A frissítés települt, de az indítófájlokat nem sikerült kiírni. Szabadítson fel helyet, és nyomja meg a Javítás gombot.
+shell-live-hook-changed-title = Egy beállítási lépés sikertelen
+shell-live-hook-changed-detail = Egy beállítási lépés sikertelen volt, és rendszerfájlokat módosított; az előző verzió megmaradt. Javítsa, vagy indítsa el az előző verziót.
+shell-live-failed-restart-first = Előbb indítsa újra az előző frissítés befejezéséhez.
+shell-live-repair = Javítás
+shell-live-restart-title = A befejezéshez indítsa újra
+shell-live-restart-detail = A frissítések telepítve vannak, és újraindítás után lépnek életbe.
+shell-live-reason-kernel = A Linux-kernel frissült.
+shell-live-reason-firmware = Egy eszköz firmware-e frissült.
+shell-live-reason-startup = Indítási összetevők frissültek.
+shell-live-reason-boot-files = A számítógép indításához használt fájlok frissültek.
+shell-live-reason-desktop = Az asztal frissült.
+shell-live-sign-out-title = A befejezéshez jelentkezzen ki
+shell-live-sign-out-detail = Az asztal frissült. Jelentkezzen ki, majd be, hogy használni kezdje.
+shell-live-failed-title = A frissítések nem települtek
+shell-live-failed-boot-space = Nincs elég hely az indítópartíción. Semmi sem változott. Szabadítson fel helyet, vagy engedje egy régebbi visszaállítási pont törlését, majd próbálja újra.
+shell-live-failed-retention = Nincs hely újabb visszaállítási pontnak, mert minden mentett pont használatban van. Semmi sem változott.
+shell-live-failed-disk-space = Nincs elég szabad lemezterület. Semmi sem változott. Szabadítson fel helyet, majd próbálja újra.
+shell-live-failed-busy = Egy másik frissítés vagy csomagkezelő fut. Várja meg, amíg befejeződik, majd próbálja újra.
+shell-live-failed-changed = A frissítések az ellenőrzés után megváltoztak. Semmi sem változott. Ellenőrizze újra, majd telepítse.
+shell-live-failed-verify = A frissítéseket nem sikerült ellenőrizni, ezért semmi sem változott. Ellenőrizze a dátumot és az időt, majd próbálja újra később.
+shell-live-failed-network = A frissítéseket nem sikerült letölteni. Ellenőrizze az internetkapcsolatot, majd próbálja újra.
+shell-live-failed-manual = Ezek a frissítések olyan döntést igényelnek, amelyet a Beállítások nem hozhat meg. Telepítse őket Pacmannal egy terminálban.
+shell-live-failed-generic = Semmi sem változott. Próbálja újra. Ha továbbra sem sikerül, a rendszernaplóban találja a részleteket.
+shell-live-changed-title = A frissítések megváltoztak
+shell-live-changed-detail = Az elérhető frissítések az ellenőrzés óta megváltoztak. Telepítés előtt nézze át őket újra.
+shell-live-review-again = Újbóli áttekintés
+shell-live-nothing-title = Nincs teendő
+shell-live-nothing-detail = Már minden naprakész volt, ezért semmi sem települt.
+shell-live-available-title = { $count ->
+    [one] 1 frissítés érhető el
+   *[other] { $count } frissítés érhető el
+    }
+shell-live-removals = { $count ->
+    [one] 1 csomag törlődik
+   *[other] { $count } csomag törlődik
+    }
+shell-live-predict-restart = Utána újraindítás szükséges
+shell-live-predict-sign-out = Utána ki kell jelentkeznie
+shell-live-predict-none = Nem kell újraindítani
+shell-live-applied-title = Frissítések telepítve
+shell-live-applied-detail = Minden naprakész. Nem kell újraindítani.
+shell-live-up-to-date-title = Naprakész
+shell-live-up-to-date-detail = A rendszer a legújabb frissítésekkel rendelkezik.
+shell-live-postponed-title = A frissítések várakoznak
+shell-live-postponed-detail = Egy frissítéshez olyan javítás kell, amely még nem érhető el. Semmi sem változott. Ellenőrizze később újra.
+shell-live-check-failed-title = Nem sikerült frissítéseket keresni
+shell-live-check-failed-detail = Ellenőrizze az internetkapcsolatot, és próbálja újra.
+shell-live-not-checked-title = Még nincs ellenőrizve
+shell-live-not-checked-detail = Keressen frissítéseket, hogy lássa, mi érhető el.
+shell-live-not-available-now = Ez most nem lehetséges. Ellenőrizze a jelenlegi állapotot, és próbálja újra.
+shell-live-not-authorized = A frissítést nem hagyták jóvá, ezért semmi sem változott.
+shell-live-points-section = Visszaállítási pontok
+shell-live-points-description = Minden frissítés előtt visszaállítási pont készül. Indítsa el ellenőrzésre, vagy térjen vissza hozzá, ha valami nem működik. A személyes fájlok nem változnak.
+shell-live-this-system = Ez a rendszer
+shell-live-this-system-detail = Még nem települt frissítés.
+shell-live-state-current = Jelenlegi
+shell-live-state-ready = Újraindítás után kész
+shell-live-state-previous = Korábbi
+shell-live-state-didnt-start = Nem indult el
+shell-live-no-points = Még nincsenek visszaállítási pontok
+shell-live-no-points-detail = A következő frissítés előtt automatikusan készül egy.
+shell-live-date-unavailable = A dátum nem érhető el
+shell-live-point-before-update = Egy frissítés előtt
+shell-live-point-before-updates = { $count ->
+    [one] 1 frissítés előtt
+   *[other] { $count } frissítés előtt
+    }
+shell-live-point-kernel = Linux { $version }
+shell-live-point-unfinished = A frissítés nem fejeződött be
+shell-live-point-options = Beállítások
+shell-live-point-close = Bezárás
+shell-live-try-title = A verzió egyszeri indítása
+shell-live-try-detail = A következő újraindításkor ezt a verziót indítja, hogy ellenőrizhesse. Az ott végzett módosítások nem maradnak meg, és a jelenlegi rendszer marad az alapértelmezett.
+shell-live-try-action = Egyszeri indítás
+shell-live-try-selected = A mentett verzió a következő újraindításkor indul el.
+shell-live-try-manual = Újraindításkor válassza ezt a dátumot az indítómenü Visszaállítási pontok részében.
+shell-live-keep-title = A verzió megtartása
+shell-live-keep-detail = Visszatérés a { $date } verzióhoz. A rendszerfájlok és beállítások erre a dátumra térnek vissza. A személyes fájlok változatlanok maradnak.
+shell-live-keep-action = A verzió megtartása
+shell-live-keep-action-ellipsis = A verzió megtartása…
+shell-live-keep-question = Visszatér a { $date } verzióhoz?
+shell-live-keep-consequence = A számítógép a következő újraindítás után ezt a verziót indítja. Tartsa meg ott, hogy ez legyen a szokásos rendszer. Az azóta telepített frissítések visszavonódnak.
+shell-live-keep-selected = A mentett verzió a következő újraindításkor indul el. Tartsa meg ott a visszatérés befejezéséhez.
+shell-live-keep-manual = Újraindításkor válassza a visszaállított verziót az indítómenüben, majd tartsa meg itt.
+shell-live-kept = Mostantól ez a verzió a szokásos rendszer.
+shell-live-repaired = A megszakadt frissítés rendbe lett téve.
+shell-live-repair-needs-restore = A frissítést nem lehet biztonságosan befejezni. Indítsa el a mentett verziót a Visszaállítási pontok közül, és tartsa meg.
+shell-live-restored-to = Visszaállítva a { $date } verzióra
+shell-live-restored-title = A { $date } verziót használja
+shell-live-restored-detail = Tartsa meg, hogy ez legyen a szokásos rendszer. Ha megtartás nélkül indítja újra, az előző rendszer indul el.
+shell-live-preview-title = Egy visszaállítási pontot próbál ki
+shell-live-preview-detail = Indítsa újra a jelenlegi rendszerhez való visszatéréshez. A most végzett módosítások nem maradnak meg.
+shell-live-keeps = { $count ->
+    [one] A legutóbbi visszaállítási pontot tartja meg
+   *[other] A { $count } legutóbbi visszaállítási pontot tartja meg
+    }
+shell-live-space-free = { $size } szabad az indítópartíción
+shell-live-space-unknown = A régebbi visszaállítási pontok automatikusan törlődnek, ha hely kell.
+shell-live-recovery-title = Rendszer-helyreállítás
+shell-live-recovery-detail = Az indítómenüből érhető el, ha a rendszer nem indul.

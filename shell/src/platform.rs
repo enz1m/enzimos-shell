@@ -72,6 +72,8 @@ pub struct Platform {
     pub thunderbolt: bool,
     /// UDisks2, which manages disks and partitions.
     pub disks: bool,
+    /// The desktop repository's plain Pacman update provider.
+    pub host_updates: bool,
 }
 
 /// A page, card or control that needs a backend.
@@ -81,6 +83,8 @@ pub enum Feature {
     /// recovery, developer tools, remote access, and the critical battery
     /// and memory protection policies.
     SystemService,
+    /// System updates: the enzimOS service or the plain Pacman provider.
+    Updates,
     Network,
     /// Public and trusted networks: firewalld zones.
     NetworkTrust,
@@ -124,6 +128,7 @@ impl Platform {
     pub fn offers(&self, feature: Feature) -> bool {
         match feature {
             Feature::SystemService => self.system1,
+            Feature::Updates => self.system1 || self.host_updates,
             Feature::Thunderbolt => self.thunderbolt,
             _ if self.is_enzimos() => true,
             Feature::Network => self.network_manager,
@@ -171,7 +176,8 @@ pub fn features(route: &str) -> &'static [Feature] {
             "printers" => &[Feature::Printers],
             "thunderbolt" => &[Feature::Thunderbolt],
             "disks" => &[Feature::Disks],
-            "updates" | "backups" | "developer" | "remote" => &[Feature::SystemService],
+            "updates" => &[Feature::Updates],
+            "backups" | "developer" | "remote" => &[Feature::SystemService],
             _ => &[],
         },
     }
@@ -183,7 +189,7 @@ pub fn features(route: &str) -> &'static [Feature] {
 pub fn shows(platform: Option<&Platform>, route: &str) -> bool {
     features(route).iter().all(|feature| match platform {
         Some(platform) => platform.offers(*feature),
-        None => *feature != Feature::SystemService,
+        None => !matches!(*feature, Feature::SystemService | Feature::Updates),
     })
 }
 
@@ -330,6 +336,8 @@ pub(crate) async fn detect_on(
     Platform {
         enzimos,
         system1,
+        host_updates: std::path::Path::new(crate::system_settings::live_updates::HOST_WORKER)
+            .exists(),
         network_manager,
         network_services: NETWORK_SERVICES
             .iter()

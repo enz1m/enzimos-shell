@@ -6099,3 +6099,121 @@ shell-show-sharing-in-the-bar-detail = Muestra un indicador en la barra mientras
 shell-mute-app = Silenciar { $arg0 }
 shell-unmute-app = Activar el sonido de { $arg0 }
 shell-volume-for-app = Volumen de { $arg0 }
+shell-live-section = Actualizaciones del sistema
+shell-live-host-description = Usa los repositorios de Pacman de este equipo. Los puntos de restauración no están disponibles en esta instalación.
+shell-live-last-checked = Última comprobación: { $date }
+shell-live-last-updated = Última actualización: { $date }
+shell-live-install-title = Instalando actualizaciones
+shell-live-awaiting-approval = Esperando a que un administrador apruebe la actualización.
+shell-live-installing-title = Instalando actualizaciones
+shell-live-keep-working = Puedes seguir trabajando.
+shell-live-stage-downloading = Descargando actualizaciones…
+shell-live-stage-saving = Guardando un punto de restauración…
+shell-live-stage-installing = Instalando paquetes…
+shell-live-stage-finishing = Terminando…
+shell-live-interrupted-title = La actualización se interrumpió
+shell-live-interrupted-detail = Tu sistema se guardó el { $date } antes de empezar la actualización. Repara la actualización o inicia esa versión guardada desde Puntos de restauración.
+shell-live-interrupted-host = Pacman se detuvo antes de terminar. Inténtalo de nuevo o ejecuta una actualización completa con Pacman en una terminal.
+shell-live-interrupted-detail-undated = Tu sistema se guardó antes de empezar la actualización. Repara la actualización o inicia esa versión guardada desde Puntos de restauración.
+shell-live-boot-files-title = No se escribieron los archivos de arranque
+shell-live-boot-files-detail = La actualización se instaló, pero no se pudieron escribir los archivos de arranque. Libera espacio y pulsa Reparar.
+shell-live-hook-changed-title = Falló un paso de configuración
+shell-live-hook-changed-detail = Falló un paso de configuración y cambió archivos del sistema; tu versión anterior se conserva. Repara o inicia la versión anterior.
+shell-live-failed-restart-first = Reinicia primero para terminar la actualización anterior.
+shell-live-repair = Reparar
+shell-live-restart-title = Reinicia para terminar
+shell-live-restart-detail = Las actualizaciones están instaladas y se aplican tras reiniciar.
+shell-live-reason-kernel = Se actualizó el kernel de Linux.
+shell-live-reason-firmware = Se actualizó el firmware de un dispositivo.
+shell-live-reason-startup = Se actualizaron componentes de arranque.
+shell-live-reason-boot-files = Se actualizaron archivos que se usan para iniciar el equipo.
+shell-live-reason-desktop = Se actualizó el escritorio.
+shell-live-sign-out-title = Cierra sesión para terminar
+shell-live-sign-out-detail = Se actualizó el escritorio. Cierra sesión y vuelve a entrar para usarlo.
+shell-live-failed-title = No se instalaron las actualizaciones
+shell-live-failed-boot-space = No hay espacio suficiente en la partición de arranque. No se cambió nada. Libera espacio o deja que se elimine un punto de restauración antiguo e inténtalo de nuevo.
+shell-live-failed-retention = No hay sitio para otro punto de restauración porque todos los guardados siguen en uso. No se cambió nada.
+shell-live-failed-disk-space = No hay espacio libre suficiente en el disco. No se cambió nada. Libera espacio e inténtalo de nuevo.
+shell-live-failed-busy = Hay otra actualización o gestor de paquetes en marcha. Espera a que termine e inténtalo de nuevo.
+shell-live-failed-changed = Las actualizaciones cambiaron después de comprobarlas. No se cambió nada. Vuelve a comprobar y luego instala.
+shell-live-failed-verify = No se pudieron verificar las actualizaciones, así que no se cambió nada. Comprueba que la fecha y la hora son correctas e inténtalo más tarde.
+shell-live-failed-network = No se pudieron descargar las actualizaciones. Comprueba tu conexión a Internet e inténtalo de nuevo.
+shell-live-failed-manual = Estas actualizaciones necesitan una decisión que Configuración no puede tomar. Instálalas con Pacman en una terminal.
+shell-live-failed-generic = No se cambió nada. Inténtalo de nuevo. Si sigue fallando, el registro del sistema tiene los detalles.
+shell-live-changed-title = Las actualizaciones cambiaron
+shell-live-changed-detail = Las actualizaciones disponibles cambiaron desde la comprobación. Revísalas de nuevo antes de instalar.
+shell-live-review-again = Revisar de nuevo
+shell-live-nothing-title = Nada que hacer
+shell-live-nothing-detail = Todo estaba ya actualizado, así que no se instaló nada.
+shell-live-available-title = { $count ->
+    [one] 1 actualización disponible
+   *[other] { $count } actualizaciones disponibles
+    }
+shell-live-removals = { $count ->
+    [one] Se eliminará 1 paquete
+   *[other] Se eliminarán { $count } paquetes
+    }
+shell-live-predict-restart = Después habrá que reiniciar
+shell-live-predict-sign-out = Después tendrás que cerrar sesión
+shell-live-predict-none = No hace falta reiniciar
+shell-live-applied-title = Actualizaciones instaladas
+shell-live-applied-detail = Todo está actualizado. No hace falta reiniciar.
+shell-live-up-to-date-title = Actualizado
+shell-live-up-to-date-detail = Tu sistema tiene las últimas actualizaciones.
+shell-live-postponed-title = Actualizaciones en espera
+shell-live-postponed-detail = Una actualización necesita una corrección que aún no está disponible. No se cambió nada. Vuelve a comprobar más tarde.
+shell-live-check-failed-title = No se pudo buscar actualizaciones
+shell-live-check-failed-detail = Comprueba tu conexión a Internet e inténtalo de nuevo.
+shell-live-not-checked-title = Aún no se ha comprobado
+shell-live-not-checked-detail = Busca actualizaciones para ver qué hay disponible.
+shell-live-not-available-now = Ahora no se puede hacer. Comprueba el estado actual e inténtalo de nuevo.
+shell-live-not-authorized = La actualización no se aprobó, así que no se cambió nada.
+shell-live-points-section = Puntos de restauración
+shell-live-points-description = Antes de cada actualización se guarda un punto de restauración. Inícialo para comprobarlo o vuelve a él si algo deja de funcionar. Tus archivos personales no cambian.
+shell-live-this-system = Este sistema
+shell-live-this-system-detail = Aún no se ha instalado ninguna actualización.
+shell-live-state-current = Actual
+shell-live-state-ready = Listo tras reiniciar
+shell-live-state-previous = Anterior
+shell-live-state-didnt-start = No se inició
+shell-live-no-points = Aún no hay puntos de restauración
+shell-live-no-points-detail = Se guarda uno automáticamente antes de la próxima actualización.
+shell-live-date-unavailable = Fecha no disponible
+shell-live-point-before-update = Antes de una actualización
+shell-live-point-before-updates = { $count ->
+    [one] Antes de 1 actualización
+   *[other] Antes de { $count } actualizaciones
+    }
+shell-live-point-kernel = Linux { $version }
+shell-live-point-unfinished = La actualización no terminó
+shell-live-point-options = Opciones
+shell-live-point-close = Cerrar
+shell-live-try-title = Iniciar esta versión una vez
+shell-live-try-detail = Inicia esta versión en el próximo reinicio para que puedas comprobarla. Los cambios que hagas allí no se conservan y tu sistema actual sigue siendo el predeterminado.
+shell-live-try-action = Iniciar una vez
+shell-live-try-selected = La versión guardada se iniciará la próxima vez que reinicies.
+shell-live-try-manual = Cuando el equipo se reinicie, elige esta fecha en Puntos de restauración del menú de inicio.
+shell-live-keep-title = Conservar esta versión
+shell-live-keep-detail = Volver a la versión del { $date }. Los archivos y ajustes del sistema vuelven a esa fecha. Tus archivos personales se quedan como están.
+shell-live-keep-action = Conservar esta versión
+shell-live-keep-action-ellipsis = Conservar esta versión…
+shell-live-keep-question = ¿Volver a la versión del { $date }?
+shell-live-keep-consequence = El equipo iniciará esta versión tras el próximo reinicio. Consérvala allí para que sea el sistema normal. Se deshacen las actualizaciones instaladas desde entonces.
+shell-live-keep-selected = La versión guardada se iniciará la próxima vez que reinicies. Consérvala allí para terminar de volver.
+shell-live-keep-manual = Cuando el equipo se reinicie, elige la versión restaurada en el menú de inicio y luego consérvala aquí.
+shell-live-kept = Esta versión es ahora el sistema normal.
+shell-live-repaired = Se limpió la actualización interrumpida.
+shell-live-repair-needs-restore = La actualización no se puede terminar con seguridad. Inicia la versión guardada desde Puntos de restauración y consérvala.
+shell-live-restored-to = Restaurado a la versión del { $date }
+shell-live-restored-title = Estás usando la versión del { $date }
+shell-live-restored-detail = Consérvala para que sea el sistema normal. Si reinicias sin conservarla, se inicia tu sistema anterior.
+shell-live-preview-title = Estás probando un punto de restauración
+shell-live-preview-detail = Reinicia para volver a tu sistema actual. Los cambios que hagas ahora no se conservan.
+shell-live-keeps = { $count ->
+    [one] Conserva el punto de restauración más reciente
+   *[other] Conserva los { $count } puntos de restauración más recientes
+    }
+shell-live-space-free = { $size } libres en la partición de arranque
+shell-live-space-unknown = Los puntos de restauración antiguos se eliminan automáticamente cuando hace falta espacio.
+shell-live-recovery-title = Recuperación del sistema
+shell-live-recovery-detail = Disponible en el menú de inicio si tu sistema no arranca.

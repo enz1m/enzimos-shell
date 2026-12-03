@@ -6100,3 +6100,121 @@ shell-show-sharing-in-the-bar-detail = Visar en indikator i fältet medan skrivb
 shell-mute-app = Stäng av ljudet för { $arg0 }
 shell-unmute-app = Slå på ljudet för { $arg0 }
 shell-volume-for-app = Volym för { $arg0 }
+shell-live-section = Systemuppdateringar
+shell-live-host-description = Använder datorns Pacman-förråd. Återställningspunkter är inte tillgängliga i den här installationen.
+shell-live-last-checked = Senast kontrollerad { $date }
+shell-live-last-updated = Senast uppdaterad { $date }
+shell-live-install-title = Installerar uppdateringar
+shell-live-awaiting-approval = Väntar på att en administratör godkänner uppdateringen.
+shell-live-installing-title = Installerar uppdateringar
+shell-live-keep-working = Du kan fortsätta arbeta.
+shell-live-stage-downloading = Hämtar uppdateringar…
+shell-live-stage-saving = Sparar en återställningspunkt…
+shell-live-stage-installing = Installerar paket…
+shell-live-stage-finishing = Slutför…
+shell-live-interrupted-title = Uppdateringen avbröts
+shell-live-interrupted-detail = Systemet sparades { $date } innan uppdateringen började. Reparera uppdateringen eller starta den sparade versionen under Återställningspunkter.
+shell-live-interrupted-host = Pacman stoppades innan det var klart. Försök igen eller kör en fullständig uppgradering med Pacman i en terminal.
+shell-live-interrupted-detail-undated = Systemet sparades innan uppdateringen började. Reparera uppdateringen eller starta den sparade versionen under Återställningspunkter.
+shell-live-boot-files-title = Startfilerna skrevs inte
+shell-live-boot-files-detail = Uppdateringen installerades, men startfilerna kunde inte skrivas. Frigör utrymme och tryck på Reparera.
+shell-live-hook-changed-title = Ett installationssteg misslyckades
+shell-live-hook-changed-detail = Ett installationssteg misslyckades och ändrade systemfiler; din tidigare version finns kvar. Reparera eller starta den tidigare versionen.
+shell-live-failed-restart-first = Starta om först för att slutföra den tidigare uppdateringen.
+shell-live-repair = Reparera
+shell-live-restart-title = Starta om för att slutföra
+shell-live-restart-detail = Uppdateringarna är installerade och börjar gälla efter en omstart.
+shell-live-reason-kernel = Linuxkärnan uppdaterades.
+shell-live-reason-firmware = Enhetens fasta programvara uppdaterades.
+shell-live-reason-startup = Startkomponenter uppdaterades.
+shell-live-reason-boot-files = Filer som används för att starta datorn uppdaterades.
+shell-live-reason-desktop = Skrivbordet uppdaterades.
+shell-live-sign-out-title = Logga ut för att slutföra
+shell-live-sign-out-detail = Skrivbordet uppdaterades. Logga ut och in igen för att börja använda det.
+shell-live-failed-title = Uppdateringarna installerades inte
+shell-live-failed-boot-space = Det finns inte tillräckligt med utrymme på startpartitionen. Inget ändrades. Frigör utrymme eller låt en äldre återställningspunkt tas bort och försök igen.
+shell-live-failed-retention = Det finns inte plats för ännu en återställningspunkt eftersom alla sparade fortfarande används. Inget ändrades.
+shell-live-failed-disk-space = Det finns inte tillräckligt med ledigt diskutrymme. Inget ändrades. Frigör utrymme och försök igen.
+shell-live-failed-busy = En annan uppdatering eller pakethanterare körs. Vänta tills den är klar och försök igen.
+shell-live-failed-changed = Uppdateringarna ändrades efter kontrollen. Inget ändrades. Kontrollera igen och installera sedan.
+shell-live-failed-verify = Uppdateringarna kunde inte verifieras, så inget ändrades. Kontrollera att datum och tid stämmer och försök igen senare.
+shell-live-failed-network = Uppdateringarna kunde inte hämtas. Kontrollera internetanslutningen och försök igen.
+shell-live-failed-manual = De här uppdateringarna kräver ett beslut som Inställningar inte kan fatta. Installera dem med Pacman i en terminal.
+shell-live-failed-generic = Inget ändrades. Försök igen. Om det fortsätter att misslyckas finns detaljer i systemloggen.
+shell-live-changed-title = Uppdateringarna har ändrats
+shell-live-changed-detail = De tillgängliga uppdateringarna har ändrats sedan kontrollen. Granska dem igen innan du installerar.
+shell-live-review-again = Granska igen
+shell-live-nothing-title = Inget att göra
+shell-live-nothing-detail = Allt var redan uppdaterat, så inget installerades.
+shell-live-available-title = { $count ->
+    [one] 1 uppdatering tillgänglig
+   *[other] { $count } uppdateringar tillgängliga
+    }
+shell-live-removals = { $count ->
+    [one] 1 paket tas bort
+   *[other] { $count } paket tas bort
+    }
+shell-live-predict-restart = En omstart behövs efteråt
+shell-live-predict-sign-out = Du behöver logga ut efteråt
+shell-live-predict-none = Ingen omstart behövs
+shell-live-applied-title = Uppdateringar installerade
+shell-live-applied-detail = Allt är uppdaterat. Ingen omstart behövs.
+shell-live-up-to-date-title = Uppdaterat
+shell-live-up-to-date-detail = Systemet har de senaste uppdateringarna.
+shell-live-postponed-title = Uppdateringar väntar
+shell-live-postponed-detail = En uppdatering behöver en rättelse som inte finns än. Inget ändrades. Kontrollera igen senare.
+shell-live-check-failed-title = Det gick inte att söka efter uppdateringar
+shell-live-check-failed-detail = Kontrollera internetanslutningen och försök igen.
+shell-live-not-checked-title = Inte kontrollerat än
+shell-live-not-checked-detail = Sök efter uppdateringar för att se vad som finns.
+shell-live-not-available-now = Det går inte just nu. Kontrollera det aktuella läget och försök igen.
+shell-live-not-authorized = Uppdateringen godkändes inte, så inget ändrades.
+shell-live-points-section = Återställningspunkter
+shell-live-points-description = En återställningspunkt sparas före varje uppdatering. Starta en för att kontrollera den, eller gå tillbaka till den om något slutar fungera. Dina personliga filer ändras inte.
+shell-live-this-system = Det här systemet
+shell-live-this-system-detail = Inga uppdateringar har installerats än.
+shell-live-state-current = Aktuell
+shell-live-state-ready = Klar efter omstart
+shell-live-state-previous = Tidigare
+shell-live-state-didnt-start = Startade inte
+shell-live-no-points = Inga återställningspunkter än
+shell-live-no-points-detail = En sparas automatiskt före nästa uppdatering.
+shell-live-date-unavailable = Datum saknas
+shell-live-point-before-update = Före en uppdatering
+shell-live-point-before-updates = { $count ->
+    [one] Före 1 uppdatering
+   *[other] Före { $count } uppdateringar
+    }
+shell-live-point-kernel = Linux { $version }
+shell-live-point-unfinished = Uppdateringen slutfördes inte
+shell-live-point-options = Alternativ
+shell-live-point-close = Stäng
+shell-live-try-title = Starta den här versionen en gång
+shell-live-try-detail = Startar den här versionen vid nästa omstart så att du kan kontrollera den. Ändringar du gör där sparas inte, och ditt nuvarande system förblir standard.
+shell-live-try-action = Starta en gång
+shell-live-try-selected = Den sparade versionen startar nästa gång du startar om.
+shell-live-try-manual = Välj det här datumet under Återställningspunkter i startmenyn när datorn startar om.
+shell-live-keep-title = Behåll den här versionen
+shell-live-keep-detail = Gå tillbaka till versionen från { $date }. Systemfiler och inställningar återgår till det datumet. Dina personliga filer förblir som de är.
+shell-live-keep-action = Behåll den här versionen
+shell-live-keep-action-ellipsis = Behåll den här versionen…
+shell-live-keep-question = Gå tillbaka till versionen från { $date }?
+shell-live-keep-consequence = Datorn startar den här versionen efter nästa omstart. Behåll den där för att göra den till det vanliga systemet. Uppdateringar som installerats sedan dess ångras.
+shell-live-keep-selected = Den sparade versionen startar nästa gång du startar om. Behåll den där för att slutföra återgången.
+shell-live-keep-manual = Välj den återställda versionen i startmenyn när datorn startar om och behåll den sedan här.
+shell-live-kept = Den här versionen är nu det vanliga systemet.
+shell-live-repaired = Den avbrutna uppdateringen har rensats upp.
+shell-live-repair-needs-restore = Uppdateringen kan inte slutföras säkert. Starta den sparade versionen under Återställningspunkter och behåll den.
+shell-live-restored-to = Återställt till versionen från { $date }
+shell-live-restored-title = Du använder versionen från { $date }
+shell-live-restored-detail = Behåll den för att göra den till det vanliga systemet. Om du startar om utan att behålla den startar ditt tidigare system.
+shell-live-preview-title = Du provar en återställningspunkt
+shell-live-preview-detail = Starta om för att återgå till ditt nuvarande system. Ändringar du gör nu sparas inte.
+shell-live-keeps = { $count ->
+    [one] Behåller den senaste återställningspunkten
+   *[other] Behåller de { $count } senaste återställningspunkterna
+    }
+shell-live-space-free = { $size } ledigt på startpartitionen
+shell-live-space-unknown = Äldre återställningspunkter tas bort automatiskt när utrymme behövs.
+shell-live-recovery-title = Systemåterställning
+shell-live-recovery-detail = Finns i startmenyn om systemet inte startar.

@@ -6100,3 +6100,121 @@ shell-show-sharing-in-the-bar-detail = Zeigt in der Leiste einen Hinweis, solang
 shell-mute-app = { $arg0 } stummschalten
 shell-unmute-app = Stummschaltung von { $arg0 } aufheben
 shell-volume-for-app = Lautstärke von { $arg0 }
+shell-live-section = Systemaktualisierungen
+shell-live-host-description = Verwendet die Pacman-Paketquellen dieses Computers. Wiederherstellungspunkte sind auf dieser Installation nicht verfügbar.
+shell-live-last-checked = Zuletzt geprüft { $date }
+shell-live-last-updated = Zuletzt aktualisiert { $date }
+shell-live-install-title = Aktualisierungen werden installiert
+shell-live-awaiting-approval = Warten auf die Freigabe durch einen Administrator.
+shell-live-installing-title = Aktualisierungen werden installiert
+shell-live-keep-working = Sie können weiterarbeiten.
+shell-live-stage-downloading = Aktualisierungen werden heruntergeladen …
+shell-live-stage-saving = Wiederherstellungspunkt wird gespeichert …
+shell-live-stage-installing = Pakete werden installiert …
+shell-live-stage-finishing = Wird abgeschlossen …
+shell-live-interrupted-title = Die Aktualisierung wurde unterbrochen
+shell-live-interrupted-detail = Ihr System wurde am { $date } vor Beginn der Aktualisierung gesichert. Reparieren Sie die Aktualisierung oder starten Sie die gesicherte Version unter Wiederherstellungspunkte.
+shell-live-interrupted-host = Pacman wurde vor dem Abschluss beendet. Versuchen Sie es erneut oder führen Sie in einem Terminal eine vollständige Aktualisierung mit Pacman aus.
+shell-live-interrupted-detail-undated = Ihr System wurde vor Beginn der Aktualisierung gesichert. Reparieren Sie die Aktualisierung oder starten Sie die gesicherte Version unter Wiederherstellungspunkte.
+shell-live-boot-files-title = Startdateien wurden nicht geschrieben
+shell-live-boot-files-detail = Die Aktualisierung wurde installiert, aber die Startdateien konnten nicht geschrieben werden. Geben Sie Speicher frei und klicken Sie auf Reparieren.
+shell-live-hook-changed-title = Ein Einrichtungsschritt ist fehlgeschlagen
+shell-live-hook-changed-detail = Ein Einrichtungsschritt ist fehlgeschlagen und hat Systemdateien geändert; Ihre vorherige Version bleibt erhalten. Reparieren Sie oder starten Sie die vorherige Version.
+shell-live-failed-restart-first = Starten Sie zuerst neu, um die vorherige Aktualisierung abzuschließen.
+shell-live-repair = Reparieren
+shell-live-restart-title = Zum Abschließen neu starten
+shell-live-restart-detail = Die Aktualisierungen sind installiert und werden nach einem Neustart wirksam.
+shell-live-reason-kernel = Der Linux-Kernel wurde aktualisiert.
+shell-live-reason-firmware = Gerätefirmware wurde aktualisiert.
+shell-live-reason-startup = Startkomponenten wurden aktualisiert.
+shell-live-reason-boot-files = Dateien zum Starten des Computers wurden aktualisiert.
+shell-live-reason-desktop = Der Desktop wurde aktualisiert.
+shell-live-sign-out-title = Zum Abschließen abmelden
+shell-live-sign-out-detail = Der Desktop wurde aktualisiert. Melden Sie sich ab und wieder an, um ihn zu verwenden.
+shell-live-failed-title = Aktualisierungen wurden nicht installiert
+shell-live-failed-boot-space = Auf der Startpartition ist nicht genug Platz. Es wurde nichts geändert. Geben Sie Speicher frei oder lassen Sie einen älteren Wiederherstellungspunkt entfernen und versuchen Sie es erneut.
+shell-live-failed-retention = Für einen weiteren Wiederherstellungspunkt ist kein Platz, weil alle gesicherten noch verwendet werden. Es wurde nichts geändert.
+shell-live-failed-disk-space = Es ist nicht genug freier Speicherplatz vorhanden. Es wurde nichts geändert. Geben Sie Speicher frei und versuchen Sie es erneut.
+shell-live-failed-busy = Eine andere Aktualisierung oder Paketverwaltung läuft. Warten Sie, bis sie fertig ist, und versuchen Sie es erneut.
+shell-live-failed-changed = Die Aktualisierungen haben sich nach der Prüfung geändert. Es wurde nichts geändert. Prüfen Sie erneut und installieren Sie dann.
+shell-live-failed-verify = Die Aktualisierungen konnten nicht überprüft werden, daher wurde nichts geändert. Prüfen Sie Datum und Uhrzeit und versuchen Sie es später erneut.
+shell-live-failed-network = Die Aktualisierungen konnten nicht heruntergeladen werden. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.
+shell-live-failed-manual = Diese Aktualisierungen erfordern eine Entscheidung, die Einstellungen nicht treffen kann. Installieren Sie sie mit Pacman in einem Terminal.
+shell-live-failed-generic = Es wurde nichts geändert. Versuchen Sie es erneut. Wenn es weiterhin fehlschlägt, enthält das Systemprotokoll Details.
+shell-live-changed-title = Aktualisierungen haben sich geändert
+shell-live-changed-detail = Die verfügbaren Aktualisierungen haben sich seit der Prüfung geändert. Prüfen Sie sie vor der Installation erneut.
+shell-live-review-again = Erneut prüfen
+shell-live-nothing-title = Nichts zu tun
+shell-live-nothing-detail = Alles war bereits aktuell, daher wurde nichts installiert.
+shell-live-available-title = { $count ->
+    [one] 1 Aktualisierung verfügbar
+   *[other] { $count } Aktualisierungen verfügbar
+    }
+shell-live-removals = { $count ->
+    [one] 1 Paket wird entfernt
+   *[other] { $count } Pakete werden entfernt
+    }
+shell-live-predict-restart = Danach ist ein Neustart nötig
+shell-live-predict-sign-out = Danach müssen Sie sich abmelden
+shell-live-predict-none = Kein Neustart nötig
+shell-live-applied-title = Aktualisierungen installiert
+shell-live-applied-detail = Alles ist aktuell. Kein Neustart nötig.
+shell-live-up-to-date-title = Aktuell
+shell-live-up-to-date-detail = Ihr System hat die neuesten Aktualisierungen.
+shell-live-postponed-title = Aktualisierungen sind zurückgestellt
+shell-live-postponed-detail = Eine Aktualisierung benötigt eine Korrektur, die noch nicht verfügbar ist. Es wurde nichts geändert. Prüfen Sie später erneut.
+shell-live-check-failed-title = Suche nach Aktualisierungen fehlgeschlagen
+shell-live-check-failed-detail = Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.
+shell-live-not-checked-title = Noch nicht geprüft
+shell-live-not-checked-detail = Suchen Sie nach Aktualisierungen, um zu sehen, was verfügbar ist.
+shell-live-not-available-now = Das ist gerade nicht möglich. Prüfen Sie den aktuellen Zustand und versuchen Sie es erneut.
+shell-live-not-authorized = Die Aktualisierung wurde nicht freigegeben, daher wurde nichts geändert.
+shell-live-points-section = Wiederherstellungspunkte
+shell-live-points-description = Vor jeder Aktualisierung wird ein Wiederherstellungspunkt gespeichert. Starten Sie ihn zur Prüfung oder kehren Sie zu ihm zurück, wenn etwas nicht mehr funktioniert. Ihre persönlichen Dateien bleiben unverändert.
+shell-live-this-system = Dieses System
+shell-live-this-system-detail = Es wurden noch keine Aktualisierungen installiert.
+shell-live-state-current = Aktuell
+shell-live-state-ready = Bereit nach Neustart
+shell-live-state-previous = Früher
+shell-live-state-didnt-start = Nicht gestartet
+shell-live-no-points = Noch keine Wiederherstellungspunkte
+shell-live-no-points-detail = Vor der nächsten Aktualisierung wird automatisch einer gespeichert.
+shell-live-date-unavailable = Datum nicht verfügbar
+shell-live-point-before-update = Vor einer Aktualisierung
+shell-live-point-before-updates = { $count ->
+    [one] Vor 1 Aktualisierung
+   *[other] Vor { $count } Aktualisierungen
+    }
+shell-live-point-kernel = Linux { $version }
+shell-live-point-unfinished = Aktualisierung nicht abgeschlossen
+shell-live-point-options = Optionen
+shell-live-point-close = Schließen
+shell-live-try-title = Diese Version einmal starten
+shell-live-try-detail = Startet diese Version beim nächsten Neustart, damit Sie sie prüfen können. Änderungen dort werden nicht behalten, und Ihr aktuelles System bleibt der Standard.
+shell-live-try-action = Einmal starten
+shell-live-try-selected = Die gesicherte Version startet beim nächsten Neustart.
+shell-live-try-manual = Wählen Sie beim Neustart dieses Datum unter Wiederherstellungspunkte im Startmenü.
+shell-live-keep-title = Diese Version behalten
+shell-live-keep-detail = Zur Version vom { $date } zurückkehren. Systemdateien und Einstellungen kehren zu diesem Datum zurück. Ihre persönlichen Dateien bleiben unverändert.
+shell-live-keep-action = Diese Version behalten
+shell-live-keep-action-ellipsis = Diese Version behalten …
+shell-live-keep-question = Zur Version vom { $date } zurückkehren?
+shell-live-keep-consequence = Der Computer startet diese Version nach dem nächsten Neustart. Behalten Sie sie dort, um sie zum normalen System zu machen. Seitdem installierte Aktualisierungen werden rückgängig gemacht.
+shell-live-keep-selected = Die gesicherte Version startet beim nächsten Neustart. Behalten Sie sie dort, um die Rückkehr abzuschließen.
+shell-live-keep-manual = Wählen Sie beim Neustart die wiederhergestellte Version im Startmenü und behalten Sie sie dann hier.
+shell-live-kept = Diese Version ist jetzt das normale System.
+shell-live-repaired = Die unterbrochene Aktualisierung wurde bereinigt.
+shell-live-repair-needs-restore = Die Aktualisierung kann nicht sicher abgeschlossen werden. Starten Sie die gesicherte Version unter Wiederherstellungspunkte und behalten Sie sie.
+shell-live-restored-to = Auf die Version vom { $date } zurückgesetzt
+shell-live-restored-title = Sie verwenden die Version vom { $date }
+shell-live-restored-detail = Behalten Sie sie, um sie zum normalen System zu machen. Wenn Sie neu starten, ohne sie zu behalten, startet Ihr vorheriges System.
+shell-live-preview-title = Sie probieren einen Wiederherstellungspunkt aus
+shell-live-preview-detail = Starten Sie neu, um zu Ihrem aktuellen System zurückzukehren. Änderungen, die Sie jetzt machen, werden nicht behalten.
+shell-live-keeps = { $count ->
+    [one] Behält den neuesten Wiederherstellungspunkt
+   *[other] Behält die { $count } neuesten Wiederherstellungspunkte
+    }
+shell-live-space-free = { $size } frei auf der Startpartition
+shell-live-space-unknown = Ältere Wiederherstellungspunkte werden automatisch entfernt, wenn Platz benötigt wird.
+shell-live-recovery-title = Systemwiederherstellung
+shell-live-recovery-detail = Im Startmenü verfügbar, falls Ihr System nicht startet.

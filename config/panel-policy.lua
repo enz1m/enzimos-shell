@@ -139,8 +139,9 @@ if enzui_panel_policy_installed ~= 22 then
     enzui_panel_policy_installed = 22
 end
 
--- A system prompt closes the Shell's transient panels, so none of them covers it.
-if hl.on and not enzui_prompt_panels_installed then
+-- A system prompt closes the Shell's transient panels, so none of them covers it, and a
+-- transient panel that opens while a prompt is showing closes again at once.
+if hl.on and enzui_prompt_panels_installed ~= 2 then
     local prompts = {
         ["dev.enzui.AgentConsent"] = true, ["dev.enzui.Authentication"] = true,
         ["dev.enzui.DriveUnlock"] = true, ["dev.enzui.KeyringPrompt"] = true,
@@ -152,13 +153,22 @@ if hl.on and not enzui_prompt_panels_installed then
         ["dev.enzui.NotificationCenter"] = true, ["dev.enzui.PluginPanel"] = true,
         ["dev.enzui.QuickSearch"] = true, ["dev.enzui.WorkspaceOverview"] = true,
     }
+    local function close(window)
+        hl.dispatch(hl.dsp.window.close({ window = window }))
+    end
     hl.on("window.open", function(window)
-        if not (window and prompts[window.class]) then return end
-        for _, other in ipairs(hl.get_windows()) do
-            if other.mapped and transient[other.class] then
-                hl.dispatch(hl.dsp.window.close({ window = other }))
+        if not window then return end
+        if prompts[window.class] then
+            for _, other in ipairs(hl.get_windows()) do
+                if other.mapped and transient[other.class] then close(other) end
+            end
+        elseif transient[window.class] then
+            for _, other in ipairs(hl.get_windows()) do
+                if other ~= window and other.mapped and not other.hidden and prompts[other.class] then
+                    return close(window)
+                end
             end
         end
     end)
-    enzui_prompt_panels_installed = true
+    enzui_prompt_panels_installed = 2
 end

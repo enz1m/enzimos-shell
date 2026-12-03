@@ -160,6 +160,28 @@ panel_events["window.close"](other_prompt)
 assert(#sidebar.tags==0 and #remote_sidebar.tags==0)
 print("Assistant consent hides the sidebar on the dialog's output until the last dialog closes.")
 
+local center = {class="dev.enzui.NotificationCenter",mapped=true}
+local auth = {class="dev.enzui.Authentication",mapped=true}
+local function closes(target)
+    local n = 0
+    for _, action in ipairs(dispatched) do
+        if action.kind == "close" and action.args and action.args.window == target then n = n + 1 end
+    end
+    return n
+end
+function hl.get_windows() return {center, auth} end
+panel_events["window.open"](auth)
+assert(closes(center) == 1 and closes(auth) == 0)
+panel_events["window.open"](center)
+assert(closes(center) == 2 and closes(auth) == 0)
+auth.hidden = true
+panel_events["window.open"](center)
+assert(closes(center) == 2)
+auth.hidden = nil;auth.mapped = false
+panel_events["window.open"](center)
+assert(closes(center) == 2)
+print("A system prompt closes transient panels, and a panel opened over a prompt closes again.")
+
 function hl.get_windows() return {panel,trigger,external_panel,app} end
 dofile(config .. "fullscreen-policy.lua")
 assert(not enzui_fullscreen_chrome_hidden(panel) and #app.tags==0)

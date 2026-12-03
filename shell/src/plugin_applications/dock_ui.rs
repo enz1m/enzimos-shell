@@ -1818,6 +1818,7 @@ impl Shell {
                 if !authority.is_active() {
                     return Err(tr("shell-plugin-authority-changed").into());
                 }
+                let app = enzui_shell::search::catalogue::refresh_dock_target(app)?;
                 if new {
                     compositor.launch_dock_app(&root, app).await
                 } else {
@@ -1850,6 +1851,11 @@ impl Shell {
                 if from_dock && authority.is_some_and(|authority| !authority.is_active()) {
                     return Err(tr("shell-plugin-authority-changed").into());
                 }
+                let action = if from_dock {
+                    enzui_shell::search::catalogue::refresh_dock_action(action)?
+                } else {
+                    action
+                };
                 compositor.launch_desktop_action(action).await
             },
             move |result| message(Event::Done(serial, result)),

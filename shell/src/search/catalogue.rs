@@ -197,6 +197,40 @@ fn desktop_entry(
     }
     Some((item, program, flatpak))
 }
+/// Re-resolve the same launcher when a desktop-file update replaced it.
+pub fn refresh_dock_target(app: AppTarget) -> Result<AppTarget, String> {
+    let AppTarget::Desktop { path, identity } = &app else {
+        return Ok(app);
+    };
+    let Err(stale) = identity.verify(path) else {
+        return Ok(app);
+    };
+    match read_dock_entry(path).and_then(|entry| entry.target) {
+        Some(Target::App(target)) => Ok(target),
+        _ => Err(stale),
+    }
+}
+
+/// Re-resolve an offered action if its ID and visible name still agree.
+pub fn refresh_dock_action(action: super::EntryAction) -> Result<super::EntryAction, String> {
+    let Err(stale) = action.identity.verify(&action.path) else {
+        return Ok(action);
+    };
+    read_dock_entry(&action.path)
+        .and_then(|entry| {
+            entry
+                .actions
+                .into_iter()
+                .find(|fresh| fresh.id == action.id && fresh.name == action.name)
+        })
+        .ok_or(stale)
+}
+
+fn read_dock_entry(path: &Path) -> Option<Item> {
+    let id = path.file_name()?.to_str()?;
+    desktop_entry(path, id, EntryPurpose::Launcher(&mut BTreeMap::new())).map(|(item, ..)| item)
+}
+
 /// The actions an entry lists in `Actions`, each with a name in its own section.
 fn desktop_actions(
     text: &str,
@@ -824,6 +858,49 @@ pub(crate) fn application_ids(path: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dock_launch_revalidates_replaced_desktop_entries() {
+        let directory = tempfile::tempdir().unwrap();
+        let exported = directory.path().join("org.example.Test.desktop");
+        let desktop = |program: &str, action: &str| {
+            format!(
+                "[Desktop Entry]\nType=Application\nName=Test\nExec={program}\nActions=new;\n\
+                 [Desktop Action new]\nName={action}\nExec={program} --new\n"
+            )
+        };
+        fs::write(&exported, desktop("/usr/bin/old-test", "New Window")).unwrap();
+        let mut original = read_dock_entry(&exported).unwrap();
+        let Some(Target::App(app)) = original.target.take() else {
+            panic!("desktop launcher missing target");
+        };
+        let action = original.actions.remove(0);
+        let replacement = directory.path().join("replacement.desktop");
+        fs::write(&replacement, desktop("/usr/bin/new-test", "New Window")).unwrap();
+        fs::rename(&replacement, &exported).unwrap();
+
+        let refreshed = refresh_dock_target(app.clone()).unwrap();
+        let Some(Target::App(current)) = read_dock_entry(&exported).unwrap().target else {
+            panic!("updated launcher missing target");
+        };
+        assert_eq!(refreshed, current);
+        assert_ne!(refreshed, app);
+        let current_action = refresh_dock_action(action.clone()).unwrap();
+        assert_ne!(current_action, action);
+        assert_eq!(
+            current_action,
+            read_dock_entry(&exported).unwrap().actions[0]
+        );
+
+        fs::write(&exported, desktop("/usr/bin/new-test", "Different action")).unwrap();
+        assert!(refresh_dock_action(action).is_err());
+        fs::write(
+            &exported,
+            "[Desktop Entry]\nType=Application\nHidden=true\n",
+        )
+        .unwrap();
+        assert!(refresh_dock_target(refreshed).is_err());
+    }
+
     #[test]
     fn desktop_actions_follow_the_listed_order_and_exec_quoting() {
         let text = "[Desktop Entry]\nName=Browser\nActions=new-private-window;new-window;missing;\n\n[Desktop Action new-window]\nName=New Window\nExec=flatpak run org.example.Browser --new-window %U\n\n[Desktop Action new-private-window]\nName=New Private Window\nExec=\"/opt/my app/browser\" --private \"a \\\"b\\\"\" 100%%\n";

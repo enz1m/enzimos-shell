@@ -2668,11 +2668,16 @@ impl App {
                     (
                         iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                             key,
+                            physical_key,
                             modifiers,
                             ..
                         }),
                         iced::event::Status::Ignored,
-                    ) => Some(Message::Key(window, key, modifiers)),
+                    ) => Some(Message::Key(
+                        window,
+                        shortcut_key(key, physical_key, modifiers),
+                        modifiers,
+                    )),
                     _ => None,
                 },
             ),
@@ -2898,3 +2903,22 @@ fn main() -> iced::Result {
 #[cfg(test)]
 #[path = "enzui-portal/chooser_tests.rs"]
 mod tests;
+
+/// With Ctrl held, a non-Latin layout's letter becomes the Latin letter at the
+/// same key position, so shortcuts work as on a Latin layout.
+fn shortcut_key(
+    key: iced::keyboard::Key,
+    physical_key: iced::keyboard::key::Physical,
+    modifiers: iced::keyboard::Modifiers,
+) -> iced::keyboard::Key {
+    use iced::keyboard::Key;
+    match &key {
+        Key::Character(text)
+            if modifiers.command() && text.chars().next().is_some_and(|c| c >= '\u{370}') =>
+        {
+            key.to_latin(physical_key)
+                .map_or(key, |latin| Key::Character(latin.to_string().into()))
+        }
+        _ => key,
+    }
+}

@@ -94,13 +94,20 @@ impl SettingsApp {
                     if status == iced::event::Status::Captured {
                         return None;
                     }
-                    use iced::keyboard::{Event, Key};
-                    let iced::Event::Keyboard(Event::KeyPressed { key, modifiers, .. }) = event
+                    use iced::keyboard::Event;
+                    let iced::Event::Keyboard(Event::KeyPressed {
+                        key,
+                        physical_key,
+                        modifiers,
+                        ..
+                    }) = event
                     else {
                         return None;
                     };
                     (modifiers == iced::keyboard::Modifiers::CTRL
-                        && matches!(key, Key::Character(key) if key.eq_ignore_ascii_case("f")))
+                        && key
+                            .to_latin(physical_key)
+                            .is_some_and(|c| c.eq_ignore_ascii_case(&'f')))
                     .then_some(Message::FindSetting)
                 },
             ),

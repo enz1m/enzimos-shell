@@ -529,3 +529,28 @@ fn access_prompts_wait_for_the_one_on_screen() {
     assert!(!third.try_recv().unwrap().granted);
     assert!(app.consents.is_empty());
 }
+
+#[test]
+fn ctrl_shortcuts_use_the_latin_key_on_non_latin_layouts() {
+    use iced::keyboard::key::{Code, Physical};
+    let ctrl = Modifiers::CTRL;
+    // "ф" is the Cyrillic letter on the A key.
+    assert_eq!(
+        super::shortcut_key(Key::Character("ф".into()), Physical::Code(Code::KeyA), ctrl),
+        Key::Character("a".into())
+    );
+    // Typing without Ctrl keeps the layout's letter for search.
+    assert_eq!(
+        super::shortcut_key(
+            Key::Character("ф".into()),
+            Physical::Code(Code::KeyA),
+            Modifiers::empty()
+        ),
+        Key::Character("ф".into())
+    );
+    // A Latin layout such as AZERTY keeps its own letters.
+    assert_eq!(
+        super::shortcut_key(Key::Character("a".into()), Physical::Code(Code::KeyQ), ctrl),
+        Key::Character("a".into())
+    );
+}

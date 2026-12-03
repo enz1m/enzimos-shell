@@ -86,19 +86,14 @@ impl Shell {
                     ) => Some(Message::EmojiKey(id, key)),
                     (
                         iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                            key: iced::keyboard::Key::Character(c),
+                            key,
+                            physical_key,
                             modifiers,
                             ..
                         }),
                         iced::event::Status::Ignored,
-                    ) if modifiers.control()
-                        && !modifiers.alt()
-                        && matches!(c.as_str(), "a" | "c" | "A" | "C") =>
-                    {
-                        c.chars()
-                            .next()
-                            .map(|c| Message::CaptureShortcut(id, c.to_ascii_lowercase()))
-                    }
+                    ) => crate::shell_capture::text_shortcut(&key, physical_key, modifiers)
+                        .map(|c| Message::CaptureShortcut(id, c)),
                     _ => None,
                 },
             ),

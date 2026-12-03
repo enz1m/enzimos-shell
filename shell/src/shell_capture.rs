@@ -1122,3 +1122,48 @@ mod tests {
         }
     }
 }
+
+/// The Text mode shortcut letter (`a` or `c`) for a key press with Ctrl. A
+/// non-Latin layout reaches it by the key's position, as on other desktops.
+pub(crate) fn text_shortcut(
+    key: &iced::keyboard::Key,
+    physical_key: iced::keyboard::key::Physical,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<char> {
+    if !modifiers.control() || modifiers.alt() {
+        return None;
+    }
+    key.to_latin(physical_key)
+        .map(|c| c.to_ascii_lowercase())
+        .filter(|c| matches!(c, 'a' | 'c'))
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::text_shortcut;
+    use iced::keyboard::key::{Code, Physical};
+    use iced::keyboard::{Key, Modifiers};
+
+    #[test]
+    fn text_shortcuts_follow_the_key_position_on_non_latin_layouts() {
+        let ctrl = Modifiers::CTRL;
+        let at = |text: &str, code| {
+            text_shortcut(&Key::Character(text.into()), Physical::Code(code), ctrl)
+        };
+        assert_eq!(at("ф", Code::KeyA), Some('a'));
+        assert_eq!(at("с", Code::KeyC), Some('c'));
+        assert_eq!(at("ψ", Code::KeyC), Some('c'));
+        assert_eq!(at("C", Code::KeyC), Some('c'));
+        // AZERTY: the A key types "q", and Ctrl+Q is not Select all.
+        assert_eq!(at("q", Code::KeyA), None);
+        assert_eq!(at("a", Code::KeyQ), Some('a'));
+        assert_eq!(
+            text_shortcut(
+                &Key::Character("ф".into()),
+                Physical::Code(Code::KeyA),
+                Modifiers::empty()
+            ),
+            None
+        );
+    }
+}

@@ -680,6 +680,16 @@ impl SettingsApp {
                         writes,
                     )),
                 )
+            } else if overview.review == Review::InsufficientEfiSpace {
+                (
+                    tr("shell-live-efi-space-title").into(),
+                    tr("shell-update-refused-efi-space").into(),
+                    Some(secondary(
+                        tr("shell-try-again"),
+                        wrap(LiveMessage::Check),
+                        writes,
+                    )),
+                )
             } else if matches!(state.outcome, Some(Ok(Installed::Applied)))
                 || overview.last == Some(Outcome::Applied)
             {

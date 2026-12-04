@@ -124,6 +124,7 @@ pub enum Review {
     },
     /// A dependency needs a later fix; nothing can be installed yet.
     Postponed,
+    InsufficientEfiSpace,
     Failed,
 }
 
@@ -273,6 +274,7 @@ fn review(value: &Value) -> Review {
             _ => Review::Failed,
         },
         Some("postponed") => Review::Postponed,
+        Some("insufficient-efi-space") => Review::InsufficientEfiSpace,
         Some("failed") => Review::Failed,
         _ => Review::NotChecked,
     }
@@ -450,6 +452,8 @@ pub fn failure_message(raw: &str) -> &'static str {
         "shell-live-failed-restart-first"
     } else if raw.contains("retention") {
         "shell-live-failed-retention"
+    } else if raw.contains("update-efi-space-insufficient") {
+        "shell-update-refused-efi-space"
     } else if raw.contains("esp") || raw.contains("boot volume") {
         "shell-live-failed-boot-space"
     } else if raw.contains("space") || raw.contains("headroom") || raw.contains("enospc") {
@@ -551,7 +555,7 @@ impl SystemSettings {
             .map_err(|refusal| refusal.message())
     }
 
-    /// Resolve the full update without changing the system.
+    /// Resolve the full update and check that the EFI System Partition can hold it.
     pub async fn live_check(&self, provider: Provider) -> Result<(), String> {
         self.live_allowed()?;
         match provider {
@@ -751,6 +755,14 @@ mod tests {
     }
 
     #[test]
+    fn managed_review_reports_insufficient_efi_space() {
+        assert_eq!(
+            review(&json!({"status":"insufficient-efi-space"})),
+            Review::InsufficientEfiSpace
+        );
+    }
+
+    #[test]
     fn managed_view_keeps_dates_and_plain_states() {
         let view = Overview::managed(&managed()).unwrap();
         assert_eq!(view.provider, Provider::Managed);
@@ -826,6 +838,7 @@ mod tests {
     fn failures_say_what_to_do_without_diagnostics() {
         for raw in [
             "insufficient ESP reserve for managed live update",
+            "update-efi-space-insufficient",
             "managed Pacman transaction is active or its lock requires review",
             "resolved archive or signature differs from the admitted TUF artifact",
             "something else",

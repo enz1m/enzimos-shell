@@ -72,6 +72,7 @@ pub fn code_message(code: &str) -> &'static str {
         "job-plan-invalid" | "request-fields" | "request-version" => {
             tr("shell-settings-asked-for-something-the-system-service-does-not-accept")
         }
+        "update-efi-space-insufficient" => tr("shell-update-refused-efi-space"),
         "operation-unavailable" => tr("shell-this-change-is-not-available-on-this-system"),
         "job-not-found" | "job-owner-mismatch" | "job-transition-refused" => {
             tr("shell-the-change-could-not-be-followed-check-the-current-state")

@@ -956,7 +956,6 @@ mod tests {
         let sixteen = Hardware {
             memory_mib: Some(15_921),
             gpus: Vec::new(),
-            processing_units: Vec::new(),
         };
         assert_eq!(default_memory_mib(15_921), 2400 + 7 * 256);
         assert_eq!(safe_memory_max(&sixteen), 9552 / 256 * 256);
@@ -968,7 +967,6 @@ mod tests {
         let desktop = Hardware {
             memory_mib: Some(32_000),
             gpus: Vec::new(),
-            processing_units: Vec::new(),
         };
         let range = memory_range(&desktop, 1900, HTTP_MIN_MEMORY_MIB, HTTP_MAX_MEMORY_MIB);
         assert_eq!(range.max, 2048);

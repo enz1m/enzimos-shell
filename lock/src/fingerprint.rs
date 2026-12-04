@@ -20,8 +20,16 @@ const SLEEP_GAP: Duration = Duration::from_secs(1);
 
 /// What the fingerprint thread reports to the lock.
 pub(crate) enum Report {
-    /// Text below the password field; `None` clears it.
-    Text(Option<String>),
+    /// The reader waits for a finger.
+    Ready,
+    /// The reader asks for another scan, saying why.
+    Retry(String),
+    /// The reader stopped answering for now; the text explains while it is new.
+    Paused(Option<String>),
+    /// No reader or enrollment: fingerprint unlock is not offered.
+    Gone,
+    /// Fingerprint unlock waits for the password first.
+    NeedsPassword(String),
     /// The enrolled finger matched.
     Matched,
     /// A finger was read but not recognized; more attempts remain.
@@ -47,7 +55,10 @@ pub(crate) fn guidance(message: &str) -> (Scan, String) {
     let retry = |retry: policy::Retry| (Scan::Retry, retry.hint(swipe).to_owned());
     match message {
         "Failed to match fingerprint" => (Scan::NoMatch, tr("shell-fingerprint-try-again").into()),
-        "Verification timed out" => (Scan::TimedOut, tr("shell-fingerprint-timed-out-sign-in").into()),
+        "Verification timed out" => (
+            Scan::TimedOut,
+            tr("shell-fingerprint-timed-out-sign-in").into(),
+        ),
         "Place your finger on the reader again" | "Swipe your finger again" => {
             retry(policy::Retry::Unclear)
         }
@@ -223,9 +234,9 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
     }
     if password_first(keyring, password_tried) {
         waiting_for_password.store(true, Ordering::Release);
-        report(Report::Text(Some(
+        report(Report::NeedsPassword(
             tr("shell-fingerprint-credentials-locked").to_owned(),
-        )));
+        ));
         return;
     }
     let mut prompted = false;
@@ -236,9 +247,9 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
             PasswordPolicy::Ready => {}
             PasswordPolicy::LockedOut => return report(Report::LockedOut),
             PasswordPolicy::NeedsPassword => {
-                return report(Report::Text(Some(
+                return report(Report::NeedsPassword(
                     tr("shell-fingerprint-password-required").to_owned(),
-                )));
+                ));
             }
         }
         let gap = sleep_gap();
@@ -246,9 +257,10 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
         let reached = AtomicBool::new(false);
         let show = |text: String| {
             reached.store(true, Ordering::Relaxed);
-            let (scan, text) = guidance(&text);
-            if scan != Scan::NoMatch {
-                report(Report::Text(Some(text)));
+            match guidance(&text) {
+                (Scan::Retry, text) => report(Report::Retry(text)),
+                (Scan::NoMatch, _) => {}
+                (Scan::Prompt | Scan::TimedOut, _) => report(Report::Ready),
             }
         };
         match auth::fingerprint(&show) {
@@ -261,9 +273,9 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
                     PasswordPolicy::Ready => {}
                     PasswordPolicy::LockedOut => return report(Report::LockedOut),
                     PasswordPolicy::NeedsPassword => {
-                        return report(Report::Text(Some(
+                        return report(Report::NeedsPassword(
                             tr("shell-fingerprint-password-required").to_owned(),
-                        )));
+                        ));
                     }
                 }
                 report(Report::Mismatch);
@@ -278,10 +290,10 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
         }
         let slept = sleep_gap() > gap + SLEEP_GAP || runtime.block_on(preparing_for_sleep());
         match after_unavailable(prompted, slept, failures) {
-            Next::Stop => return report(Report::Text(None)),
+            Next::Stop => return report(Report::Gone),
             Next::Retry(delay) => {
                 if !delay.is_zero() {
-                    report(Report::Text(
+                    report(Report::Paused(
                         (started.elapsed() < STEADY_ATTEMPT)
                             .then(|| tr("shell-fingerprint-paused").to_owned()),
                     ));
@@ -303,7 +315,10 @@ mod tests {
             guidance("Swipe your right index finger across the fingerprint reader").0,
             Scan::Prompt
         );
-        assert_eq!(guidance("Place your finger on Synaptics Sensors").0, Scan::Prompt);
+        assert_eq!(
+            guidance("Place your finger on Synaptics Sensors").0,
+            Scan::Prompt
+        );
         assert_eq!(guidance("Failed to match fingerprint").0, Scan::NoMatch);
         assert_eq!(guidance("Verification timed out").0, Scan::TimedOut);
         let (scan, text) = guidance("Remove your finger, and try swiping your finger again");

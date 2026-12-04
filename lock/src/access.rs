@@ -89,7 +89,7 @@ impl Snapshot {
             name: ui.display_name().to_owned(),
             question,
             secret,
-            status: ui.status(),
+            status: ui.accessible_status(),
             focus: ui.target,
             controls,
         }

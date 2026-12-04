@@ -71,6 +71,17 @@ impl Target {
     }
 }
 
+/// The fingerprint reader's state, drawn as a glyph inside the password field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reader {
+    Ready,
+    Retry,
+    Mismatch,
+    /// Waiting for the password before fingerprints count again.
+    Off,
+    Matched,
+}
+
 /// What the greeter adds to the lock screen.
 pub(crate) struct Greeter {
     pub users: Vec<crate::accounts::User>,
@@ -116,6 +127,8 @@ pub(crate) struct Ui {
     pub fingerprint: Option<String>,
     /// When the reader last rejected a finger; the prompt shakes as for a wrong password.
     pub fingerprint_mismatch: Option<Instant>,
+    /// The lock's reader; `None` when fingerprint unlock is not offered.
+    pub reader: Option<Reader>,
     pub caps_lock: bool,
     focus: f32,
     pub last_input: Option<Instant>,
@@ -207,6 +220,7 @@ impl Ui {
             error: None,
             fingerprint: None,
             fingerprint_mismatch: None,
+            reader: None,
             caps_lock: false,
             focus: 0.0,
             last_input: None,
@@ -321,25 +335,43 @@ impl Ui {
         error.max(self.fingerprint_mismatch)
     }
     pub(crate) fn status(&self) -> String {
-        self.status_line().0
+        self.status_line()
     }
-    /// The line under the field, and whether it comes from the fingerprint reader.
-    fn status_line(&self) -> (String, bool) {
-        let greeter = self.greeter.as_ref();
-        let notice = greeter
-            .filter(|g| !(g.fingerprint_waiting && g.scan == crate::fingerprint::Scan::Prompt))
-            .and_then(|g| g.notice.clone());
-        let from_reader = greeter.is_some_and(|g| g.fingerprint_notice);
+    /// The line under the field.
+    fn status_line(&self) -> String {
+        let notice = self.greeter.as_ref().and_then(|g| g.notice.clone());
         match (&self.error, self.caps_lock, notice) {
-            (Some((message, _)), _, _) => (message.clone(), false),
-            (None, _, Some(notice)) => (notice, from_reader),
-            (None, true, None) => (tr("shell-caps-lock-is-on").to_owned(), false),
-            _ => {
-                let text = self.fingerprint.clone().unwrap_or_default();
-                let reader = !text.is_empty();
-                (text, reader)
-            }
+            (Some((message, _)), _, _) => message.clone(),
+            (None, _, Some(notice)) => notice,
+            (None, true, None) => tr("shell-caps-lock-is-on").to_owned(),
+            _ => self.fingerprint.clone().unwrap_or_default(),
         }
+    }
+    /// Provides a reader hint to assistive technology while the icon is ready.
+    pub(crate) fn accessible_status(&self) -> String {
+        let status = self.status();
+        if status.is_empty() && self.reader == Some(Reader::Ready) {
+            tr("shell-fingerprint-use-sign-in-action").to_owned()
+        } else {
+            status
+        }
+    }
+    /// The glyph inside the field, and whether a greeter scan is running.
+    fn reader_glyph(&self) -> Option<(Reader, bool)> {
+        use crate::fingerprint::Scan;
+        let Some(greeter) = &self.greeter else {
+            return self.reader.map(|reader| (reader, false));
+        };
+        let waiting = greeter.fingerprint_waiting;
+        if !waiting && !greeter.offers_fingerprint() {
+            return None;
+        }
+        let reader = match greeter.scan {
+            Scan::Retry if waiting => Reader::Retry,
+            Scan::NoMatch if !waiting && greeter.fingerprint_notice => Reader::Mismatch,
+            _ => Reader::Ready,
+        };
+        Some((reader, waiting))
     }
     pub(crate) fn question(&self) -> (String, bool) {
         match &self.greeter {
@@ -351,16 +383,8 @@ impl Ui {
             ),
             Some(Greeter {
                 fingerprint_waiting: true,
-                notice,
-                scan,
                 ..
-            }) => (
-                notice
-                    .clone()
-                    .filter(|_| *scan == crate::fingerprint::Scan::Prompt)
-                    .unwrap_or_else(|| tr("shell-fingerprint-lock-touch").to_owned()),
-                true,
-            ),
+            }) => (tr("shell-fingerprint-waiting").to_owned(), true),
             Some(Greeter {
                 prompt: Some((question, secret)),
                 ..
@@ -390,7 +414,8 @@ impl Ui {
             .map_or(self.name.as_str(), |u| u.display.as_str())
     }
     pub(crate) fn prompt_wanted(&self, now: Instant) -> bool {
-        !self.password.is_empty()
+        self.greeter.is_none()
+            || !self.password.is_empty()
             || self.keyboard
             || self.power_menu
             || (self.focus_visible && self.target != Target::Field)
@@ -525,7 +550,6 @@ impl Ui {
         // Use stretched textures to reduce compositing work during the animation.
         let (solid, ramp) = shade();
         let bottom = 0.22 * content;
-        let bottom_shade = bottom;
         if dim > 0.001 {
             layers = layers.push(
                 image(solid.clone())
@@ -637,37 +661,6 @@ impl Ui {
             if reveal > 0.001 {
                 layers = layers.push(ui);
             }
-            let hint = (1.0 - reveal * 2.0).clamp(0.0, 1.0) * content;
-            if self.greeter.is_none() && hint > 0.001 {
-                layers = layers.push(
-                    column![
-                        Space::new().height(Length::Fill),
-                        container({
-                            let y = 1.0 - (bottom + 8.0 + 22.0) / size.height.max(1.0);
-                            let etch = crate::legibility::Etch::over(
-                                &images.tone,
-                                Rectangle::new(
-                                    iced::Point::new(0.34, y),
-                                    iced::Size::new(0.32, 22.0 / size.height.max(1.0)),
-                                ),
-                                dim + bottom_shade * y,
-                                self.high_contrast,
-                                hint,
-                            );
-                            crate::legibility::etched(
-                                tr("shell-lock-press-any-key").to_owned(),
-                                14.0,
-                                1.3,
-                                iced::Font::default(),
-                                etch,
-                            )
-                        })
-                        .center_x(Length::Fill),
-                        Space::new().height(bottom + 8.0),
-                    ]
-                    .height(Length::Fill),
-                );
-            }
         }
         if primary && let Some(corners) = self.corners(content) {
             layers = layers.push(corners);
@@ -736,7 +729,10 @@ impl Ui {
         let (question, secret) = self.question();
         let ring = |target: Target| self.focus_visible && self.target == target;
         let field_text = if self.password.is_empty() {
-            text(question).size(15).color(white(0.62 * alpha))
+            text(question)
+                .size(15)
+                .color(white(0.62 * alpha))
+                .wrapping(iced::widget::text::Wrapping::None)
         } else if secret {
             let dots = "●".repeat(self.password.chars().count().min(24));
             text(dots).size(11).color(white(alpha))
@@ -775,71 +771,100 @@ impl Ui {
             ..Default::default()
         });
         let field_ring = ring(Target::Field);
+        let glyph = self.reader_glyph().map(|(reader, active)| {
+            let ink = match reader {
+                Reader::Ready => white(if active { 1.0 } else { 0.78 } * alpha),
+                Reader::Retry => Color::from_rgba(1.0, 0.80, 0.40, alpha),
+                Reader::Mismatch => Color::from_rgba(1.0, 0.58, 0.55, alpha),
+                Reader::Off => white(0.32 * alpha),
+                Reader::Matched => Color::from_rgba(0.50, 0.88, 0.60, alpha),
+            };
+            let mark = container(
+                enzui_widgets::icon::enz_icon(if active {
+                    "key-round"
+                } else {
+                    "fingerprint-pattern"
+                })
+                .size(18.0)
+                .tint(ink)
+                .into_element::<Message>(),
+            )
+            .center_x(30)
+            .center_y(30);
+            if self.greeter.is_none() {
+                return Element::from(mark);
+            }
+            let focused = ring(Target::Fingerprint);
+            let message = if active {
+                Some(Message::CancelFingerprint)
+            } else {
+                (!checking).then_some(Message::Fingerprint)
+            };
+            button(mark)
+                .padding(0)
+                .on_press_maybe(message)
+                .style(move |_, status| button::Style {
+                    background: (active
+                        || matches!(status, button::Status::Hovered | button::Status::Pressed))
+                    .then(|| Color::from_rgba(1.0, 1.0, 1.0, 0.18 * alpha).into()),
+                    border: controls::ring(focused, 15.0, alpha),
+                    ..Default::default()
+                })
+                .into()
+        });
+        let has_glyph = glyph.is_some();
+        let mut field_row = row![].align_y(Alignment::Center).spacing(6);
+        if let Some(glyph) = glyph {
+            field_row = field_row.push(glyph);
+        }
+        field_row = field_row
+            .push(
+                container(field_text)
+                    .padding([0, if has_glyph { 0 } else { 6 }])
+                    .width(Length::Fill)
+                    .center_y(Length::Fill),
+            )
+            .push(arrow);
         let pill = frosted(
             self.clock.material(),
-            container(
-                row![
-                    container(field_text)
-                        .padding([0, 6])
-                        .width(Length::Fill)
-                        .center_y(Length::Fill),
-                    arrow
-                ]
-                .align_y(Alignment::Center)
-                .spacing(6),
-            )
-            .padding(iced::Padding::from([5, 5]).left(14.0))
-            .width(280)
-            .height(42)
-            .style(move |_| container::Style {
-                background: None,
-                border: if field_ring {
-                    Border {
-                        radius: 21.0.into(),
-                        width: 2.0,
-                        color: white(0.95 * alpha),
-                    }
-                } else {
-                    Border {
-                        radius: 21.0.into(),
-                        width: 1.0,
-                        color: Color::from_rgba(1.0, 1.0, 1.0, 0.28 * alpha),
-                    }
-                },
-                shadow: Shadow {
-                    color: Color::from_rgba(0.0, 0.0, 0.0, 0.18 * alpha),
-                    offset: Vector::new(0.0, 6.0),
-                    blur_radius: 24.0,
-                },
-                ..Default::default()
-            }),
+            container(field_row)
+                .padding(iced::Padding::from([5, 5]).left(if has_glyph { 6.0 } else { 14.0 }))
+                .width(280)
+                .height(42)
+                .style(move |_| container::Style {
+                    background: None,
+                    border: if field_ring {
+                        Border {
+                            radius: 21.0.into(),
+                            width: 2.0,
+                            color: white(0.95 * alpha),
+                        }
+                    } else {
+                        Border {
+                            radius: 21.0.into(),
+                            width: 1.0,
+                            color: Color::from_rgba(1.0, 1.0, 1.0, 0.28 * alpha),
+                        }
+                    },
+                    shadow: Shadow {
+                        color: Color::from_rgba(0.0, 0.0, 0.0, 0.18 * alpha),
+                        offset: Vector::new(0.0, 6.0),
+                        blur_radius: 24.0,
+                    },
+                    ..Default::default()
+                }),
             21.0,
             alpha,
         );
-        let (status, from_reader) = self.status_line();
+        let status = self.status_line();
         // A frosted backing keeps the line legible over any wallpaper tone.
         let status: Element<'a, Message> = if status.is_empty() {
             Space::new().height(STATUS_HEIGHT).into()
         } else {
-            let ink = white(0.92 * alpha);
-            let line = text(status)
+            let content = text(status)
                 .size(13)
-                .color(ink)
+                .color(white(0.92 * alpha))
                 .align_x(iced::alignment::Horizontal::Center);
-            let content: Element<'a, Message> = if from_reader {
-                row![
-                    enzui_widgets::icon::enz_icon("fingerprint-pattern")
-                        .size(16.0)
-                        .tint(ink)
-                        .into_element::<Message>(),
-                    line
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .into()
-            } else {
-                line.into()
-            };
             frosted(
                 self.clock.material(),
                 container(content).padding([5, 12]).center_y(Length::Shrink),
@@ -907,40 +932,6 @@ impl Ui {
                 .align_x(Alignment::Center),
             )
             .align_x(Alignment::Center);
-        let waiting = self.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting);
-        if waiting
-            || self
-                .greeter
-                .as_ref()
-                .is_some_and(Greeter::offers_fingerprint)
-        {
-            let (glyph, label, message) = if waiting {
-                (
-                    "key-round",
-                    tr("shell-fingerprint-use-password"),
-                    Message::CancelFingerprint,
-                )
-            } else {
-                (
-                    "fingerprint-pattern",
-                    tr("shell-fingerprint-use-sign-in-action"),
-                    Message::Fingerprint,
-                )
-            };
-            prompt = prompt.push(Space::new().height(6)).push(icon_chip(
-                self.clock.material(),
-                glyph,
-                label,
-                if waiting || !checking {
-                    message
-                } else {
-                    Message::Noop
-                },
-                alpha,
-                ring(Target::Fingerprint),
-                false,
-            ));
-        }
         if self.keyboard_reveal > 0.001 {
             let reveal = ease_in_out(self.keyboard_reveal);
             let height = (5.0 * keys.height + 44.0 * keys.width) * reveal;

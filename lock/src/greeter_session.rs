@@ -129,7 +129,6 @@ pub(super) fn greeter_action(
             ui.password.clear();
             ui.error = None;
             ui.phase = ui::Phase::Checking;
-            ui.target = ui::Target::Field;
             let _ = requests.send(greetd::Request::Fingerprint);
         }
         ui::Message::PreviousUser | ui::Message::NextUser if users > 1 => {
@@ -276,6 +275,9 @@ pub(super) fn greeter_event(
                     .into(),
                 );
                 greeter.fingerprint_notice = true;
+                if !greeter.offers_fingerprint() && ui.target == ui::Target::Fingerprint {
+                    ui.target = ui::Target::Field;
+                }
             }
             ui.phase = ui::Phase::Idle;
             ui.last_input = Some(Instant::now());
@@ -426,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn a_waiting_scan_names_the_reader_in_the_field() {
+    fn a_waiting_scan_shows_localized_guidance() {
         let (requests, _) = mpsc::channel();
         let mut launching = false;
         let mut ui = ui::Ui::new("Fixture".into(), true);
@@ -447,23 +449,27 @@ mod tests {
         });
         greeter_event(
             &mut ui,
-            greetd::Event::Notice(
-                "Place your right index finger on the fingerprint reader".into(),
-            ),
+            greetd::Event::Notice("Place your right index finger on the fingerprint reader".into()),
             &requests,
             &mut launching,
         );
-        assert_eq!(ui.question().0, "Touch the fingerprint reader");
-        assert_eq!(ui.status(), "");
+        assert_eq!(ui.question().0, "Waiting for fingerprint…");
+        assert_eq!(ui.status(), "Touch the fingerprint reader");
         greeter_event(
             &mut ui,
             greetd::Event::Notice("Failed to match fingerprint".into()),
             &requests,
             &mut launching,
         );
-        assert_eq!(
-            ui.status(),
-            "Fingerprint not recognized. Lift your finger and try again."
+        assert_eq!(ui.status(), "Fingerprint not recognized. Try again.");
+
+        ui.target = ui::Target::Fingerprint;
+        greeter_event(
+            &mut ui,
+            greetd::Event::FingerprintUnavailable,
+            &requests,
+            &mut launching,
         );
+        assert_eq!(ui.target, ui::Target::Field);
     }
 }

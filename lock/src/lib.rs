@@ -1058,18 +1058,43 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 break;
             }
             match event {
-                fingerprint::Report::Text(text) => ui.fingerprint = text,
+                // The reason for a mismatch stays until the next scan result replaces it.
+                fingerprint::Report::Ready => {
+                    if ui.reader != Some(ui::Reader::Mismatch) {
+                        ui.fingerprint = None;
+                    }
+                    ui.reader = Some(ui::Reader::Ready);
+                }
+                fingerprint::Report::Retry(text) => {
+                    ui.reader = Some(ui::Reader::Retry);
+                    ui.fingerprint = Some(text);
+                }
+                fingerprint::Report::Paused(text) => {
+                    ui.reader = Some(ui::Reader::Off);
+                    ui.fingerprint = text;
+                }
+                fingerprint::Report::Gone => {
+                    ui.reader = None;
+                    ui.fingerprint = None;
+                }
+                fingerprint::Report::NeedsPassword(text) => {
+                    ui.reader = Some(ui::Reader::Off);
+                    ui.fingerprint = Some(text);
+                }
                 // A rejected finger reveals the prompt so the reason and the field are visible.
                 fingerprint::Report::Mismatch => {
+                    ui.reader = Some(ui::Reader::Mismatch);
                     ui.fingerprint = Some(tr("shell-fingerprint-try-again").into());
                     ui.fingerprint_mismatch = Some(Instant::now());
                     ui.last_input = Some(Instant::now());
                 }
                 fingerprint::Report::Matched => {
+                    ui.reader = Some(ui::Reader::Matched);
                     enzui_shell::power_boost::request();
                     ui.phase = ui::Phase::Leaving(Instant::now());
                 }
                 fingerprint::Report::LockedOut => {
+                    ui.reader = Some(ui::Reader::Off);
                     ui.fingerprint = Some(tr("shell-fingerprint-not-recognized").into());
                     ui.fingerprint_mismatch = Some(Instant::now());
                     ui.last_input = Some(Instant::now());
@@ -1124,7 +1149,10 @@ pub fn run(mode: Mode) -> Result<(), String> {
         let mut dirty = !state.keys.is_empty() || std::mem::take(&mut redraw);
         for key in std::mem::take(&mut state.keys) {
             if ui.phase != ui::Phase::Idle {
-                if matches!(key, keys::Key::Escape)
+                let toggles = ui.target == ui::Target::Fingerprint
+                    && (matches!(&key, keys::Key::Enter)
+                        || matches!(&key, keys::Key::Text(text) if text == " "));
+                if (matches!(key, keys::Key::Escape) || toggles)
                     && ui.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting)
                 {
                     actions.push(ui::Message::CancelFingerprint);

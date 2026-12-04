@@ -796,6 +796,8 @@ pub fn run(mode: Mode) -> Result<(), String> {
         &settings.session.lock_clock,
         settings.light,
     );
+    let use_live_wallpaper = mode != Mode::Greeter
+        || settings.wallpaper.kind != enzui_shell::desktop_preferences::WallpaperKind::Default;
     let late_backdrops = (backdrops_tx.clone(), wallpaper.clone());
     std::thread::spawn(move || {
         for (index, (width, height)) in sizes {
@@ -993,7 +995,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         if selected_size != live_size {
             live_size = selected_size;
             drop(live.take());
-            live = live_size.and_then(|size| {
+            live = live_size.filter(|_| use_live_wallpaper).and_then(|size| {
                 live_background::Live::start(
                     &settings.wallpaper,
                     &ui.clock,

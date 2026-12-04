@@ -6264,3 +6264,11 @@ shell-light-bar-preview = Előnézet
 shell-light-bar-description = Válaszd ki, mit jelezzenek a fedél külső fényei.
 shell-light-bar-unavailable = Nem található támogatott fénycsík a fedélen.
 shell-light-bar-keywords = fedél fénycsík LED szín fényerő akkumulátor töltés zene értesítések
+
+ai-processing-unit = Feldolgozóegység
+ai-processing-unit-detail = Az automatikus beállítás minden feladathoz kiválaszt egy feldolgozóegységet.
+ai-openvino-runtime-required = A választható OpenVINO futtatókörnyezet szükséges hozzá.
+ai-runtime-openvino-cpu = OpenVINO a CPU-n
+ai-runtime-openvino-gpu = OpenVINO a GPU-n
+ai-runtime-openvino-npu = OpenVINO az NPU-n
+shell-live-interrupted-preview-detail = A mentett rendszerhez való visszatéréshez válaszd a „Verzió megtartása” lehetőséget.

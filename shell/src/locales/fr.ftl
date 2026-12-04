@@ -6264,3 +6264,11 @@ shell-light-bar-preview = Aperçu
 shell-light-bar-description = Choisissez ce que les voyants à l’extérieur du capot indiquent.
 shell-light-bar-unavailable = Aucune barre lumineuse compatible n’a été détectée.
 shell-light-bar-keywords = capot barre lumineuse LED couleur luminosité batterie alimentation charge musique notifications
+
+ai-processing-unit = Unité de traitement
+ai-processing-unit-detail = Le mode automatique sélectionne une unité de traitement pour chaque tâche.
+ai-openvino-runtime-required = Nécessite l’environnement d’exécution facultatif OpenVINO.
+ai-runtime-openvino-cpu = OpenVINO sur le processeur
+ai-runtime-openvino-gpu = OpenVINO sur le GPU
+ai-runtime-openvino-npu = OpenVINO sur le NPU
+shell-live-interrupted-preview-detail = Pour revenir au système enregistré, choisissez « Conserver cette version ».

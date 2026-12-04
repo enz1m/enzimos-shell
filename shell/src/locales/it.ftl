@@ -6264,3 +6264,11 @@ shell-light-bar-preview = Anteprima
 shell-light-bar-description = Scegli cosa indicano le luci all’esterno del coperchio.
 shell-light-bar-unavailable = Non è stata rilevata una barra luminosa compatibile.
 shell-light-bar-keywords = coperchio barra luminosa LED colore luminosità batteria ricarica musica notifiche
+
+ai-processing-unit = Unità di elaborazione
+ai-processing-unit-detail = La modalità automatica seleziona un’unità di elaborazione per ogni attività.
+ai-openvino-runtime-required = Richiede l’ambiente di esecuzione opzionale OpenVINO.
+ai-runtime-openvino-cpu = OpenVINO su CPU
+ai-runtime-openvino-gpu = OpenVINO su GPU
+ai-runtime-openvino-npu = OpenVINO su NPU
+shell-live-interrupted-preview-detail = Per tornare al sistema salvato, scegli «Mantieni questa versione».

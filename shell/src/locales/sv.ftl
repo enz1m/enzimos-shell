@@ -6264,3 +6264,11 @@ shell-light-bar-preview = Förhandsvisning
 shell-light-bar-description = Välj vad lamporna på lockets utsida visar.
 shell-light-bar-unavailable = Ingen ljusramp som stöds hittades på locket.
 shell-light-bar-keywords = lock ljusramp lysdiod LED färg ljusstyrka batteri laddning musik aviseringar
+
+ai-processing-unit = Bearbetningsenhet
+ai-processing-unit-detail = Automatiskt väljer en bearbetningsenhet för varje uppgift.
+ai-openvino-runtime-required = Kräver den valfria körmiljön OpenVINO.
+ai-runtime-openvino-cpu = OpenVINO på CPU
+ai-runtime-openvino-gpu = OpenVINO på GPU
+ai-runtime-openvino-npu = OpenVINO på NPU
+shell-live-interrupted-preview-detail = Välj ”Behåll den här versionen” för att återgå till det sparade systemet.

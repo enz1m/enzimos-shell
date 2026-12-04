@@ -6305,3 +6305,11 @@ shell-light-bar-preview = Podgląd
 shell-light-bar-description = Wybierz, co wskazują diody na zewnątrz pokrywy.
 shell-light-bar-unavailable = Nie wykryto obsługiwanego paska świetlnego na pokrywie.
 shell-light-bar-keywords = pokrywa pasek świetlny LED kolor jasność bateria zasilanie ładowanie muzyka powiadomienia
+
+ai-processing-unit = Jednostka przetwarzania
+ai-processing-unit-detail = Tryb automatyczny dobiera jednostkę przetwarzania do każdego zadania.
+ai-openvino-runtime-required = Wymaga opcjonalnego środowiska uruchomieniowego OpenVINO.
+ai-runtime-openvino-cpu = OpenVINO na CPU
+ai-runtime-openvino-gpu = OpenVINO na GPU
+ai-runtime-openvino-npu = OpenVINO na NPU
+shell-live-interrupted-preview-detail = Aby wrócić do zapisanego systemu, wybierz „Zachowaj tę wersję”.

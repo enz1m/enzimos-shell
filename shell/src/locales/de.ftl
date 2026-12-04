@@ -6264,3 +6264,11 @@ shell-light-bar-preview = Vorschau
 shell-light-bar-description = Lege fest, was die Leuchten an der Außenseite des Deckels anzeigen.
 shell-light-bar-unavailable = Keine unterstützte Lichtleiste am Deckel erkannt.
 shell-light-bar-keywords = Deckel Lichtleiste LED Farbe Helligkeit Akku Laden Musik Benachrichtigungen
+
+ai-processing-unit = Recheneinheit
+ai-processing-unit-detail = Die automatische Auswahl bestimmt für jede Aufgabe eine Recheneinheit.
+ai-openvino-runtime-required = Benötigt die optionale OpenVINO-Laufzeit.
+ai-runtime-openvino-cpu = OpenVINO auf der CPU
+ai-runtime-openvino-gpu = OpenVINO auf der GPU
+ai-runtime-openvino-npu = OpenVINO auf der NPU
+shell-live-interrupted-preview-detail = Wähle „Diese Version behalten“, um zum gespeicherten System zurückzukehren.

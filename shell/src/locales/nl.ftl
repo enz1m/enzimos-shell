@@ -6264,3 +6264,11 @@ shell-light-bar-preview = Voorbeeld
 shell-light-bar-description = Kies wat de verlichting aan de buitenkant van het deksel aangeeft.
 shell-light-bar-unavailable = Er is geen ondersteunde lichtbalk op het deksel gedetecteerd.
 shell-light-bar-keywords = deksel lichtbalk LED kleur helderheid accu voeding opladen muziek meldingen
+
+ai-processing-unit = Verwerkingseenheid
+ai-processing-unit-detail = De automatische stand kiest voor elke taak een verwerkingseenheid.
+ai-openvino-runtime-required = Vereist de optionele OpenVINO-runtime.
+ai-runtime-openvino-cpu = OpenVINO op de CPU
+ai-runtime-openvino-gpu = OpenVINO op de GPU
+ai-runtime-openvino-npu = OpenVINO op de NPU
+shell-live-interrupted-preview-detail = Kies ‘Deze versie behouden’ om terug te gaan naar het opgeslagen systeem.

@@ -6263,3 +6263,11 @@ shell-light-bar-preview = Vista previa
 shell-light-bar-description = Elige qué indican las luces de la parte exterior de la tapa.
 shell-light-bar-unavailable = No se detectó una barra luminosa compatible.
 shell-light-bar-keywords = tapa barra luminosa LED color brillo batería alimentación carga música notificaciones
+
+ai-processing-unit = Unidad de procesamiento
+ai-processing-unit-detail = La opción automática selecciona una unidad de procesamiento para cada tarea.
+ai-openvino-runtime-required = Requiere el entorno de ejecución opcional de OpenVINO.
+ai-runtime-openvino-cpu = OpenVINO en CPU
+ai-runtime-openvino-gpu = OpenVINO en GPU
+ai-runtime-openvino-npu = OpenVINO en NPU
+shell-live-interrupted-preview-detail = Para volver al sistema guardado, elige «Conservar esta versión».

@@ -210,6 +210,8 @@ pub enum Switching {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Overview {
     pub provider: Provider,
+    /// The installed boot manager has slots and lacks EFI restore points.
+    pub depthcharge: bool,
     /// Set while the system is still switching from the earlier updater.
     pub switching: Option<Switching>,
     pub review: Review,
@@ -359,6 +361,7 @@ impl Overview {
             .collect();
         Some(Self {
             provider: Provider::Managed,
+            depthcharge: value["boot_management"] == "depthcharge-android-v4",
             switching: None,
             review: review(&value["review"]),
             checked: value["review"]["checked_seconds"].as_i64(),
@@ -408,6 +411,7 @@ impl Overview {
         };
         Self {
             provider: Provider::Host,
+            depthcharge: false,
             switching: None,
             review: review(&value["review"]),
             checked: value["review"]["checked_seconds"].as_i64(),
@@ -842,6 +846,7 @@ mod tests {
         let mut sign_out = managed();
         sign_out["activation"] = json!({"action":"sign-out"});
         assert!(!Overview::managed(&sign_out).unwrap().restart_required());
+        assert!(!view.depthcharge);
         assert!(matches!(
             view.review,
             Review::Available {
@@ -860,6 +865,16 @@ mod tests {
         assert_eq!(view.repair, Some(Repair::BootFiles));
         assert_eq!(view.points[0].when, Some(1_764_600_000));
         assert!(Overview::managed(&json!({"mode":"disabled"})).is_none());
+    }
+
+    #[test]
+    fn depthcharge_keeps_activation_on_the_standard_update_page() {
+        let mut status = managed();
+        status["boot_management"] = json!("depthcharge-android-v4");
+        let view = Overview::managed(&status).unwrap();
+        assert!(view.depthcharge);
+        assert_eq!(view.provider, Provider::Managed);
+        assert!(matches!(view.activation, Some(Activation::Restart(_))));
     }
 
     #[test]

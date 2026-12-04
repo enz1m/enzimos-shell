@@ -6063,11 +6063,11 @@ ai-add-model-file-detail = Choose or drop a model file from your computer, or a 
 ai-add-model-file-button = Choose file…
 ai-add-model-folder-button = Choose folder…
 ai-processing-unit = Processing unit
-ai-processing-unit-detail = Automatic selects a processing unit for each task.
+ai-processing-unit-detail = The default for all AI services. Automatic picks one for each task.
 ai-openvino-runtime-required = Requires the optional OpenVINO runtime.
-ai-runtime-openvino-cpu = OpenVINO on CPU
-ai-runtime-openvino-gpu = OpenVINO on GPU
-ai-runtime-openvino-npu = OpenVINO on NPU
+ai-runtime-openvino-cpu = Processor (OpenVINO)
+ai-runtime-openvino-gpu = Graphics (OpenVINO)
+ai-runtime-openvino-npu = AI accelerator (OpenVINO)
 ai-runtime-title = How AI runs on this computer
 ai-this-computer = This computer
 ai-hardware-with-graphics = { $memory } GB of memory, { $graphics } GB of graphics memory
@@ -6333,33 +6333,43 @@ shell-light-bar-description = Choose what the lights on the outside of the lid s
 shell-light-bar-unavailable = No supported lid light bar was detected.
 shell-light-bar-keywords = lid light bar LED colour color brightness battery power charging music notifications
 
-ai-component-intel-cpu = Intel CPU acceleration
+ai-component-intel-cpu = Intel processor acceleration
 ai-component-intel-gpu = Intel graphics acceleration
-ai-component-intel-npu = Intel NPU acceleration
-ai-component-install-size = Install (about { $size } MiB)
+ai-component-intel-npu = Intel AI accelerator (NPU)
 ai-component-installing = Installing acceleration…
 ai-component-removing = Removing acceleration…
-ai-component-available = Acceleration is available for this processing unit.
+ai-component-available = Makes on-device AI faster. Uses about { $size } MB.
 ai-component-installed = Installed
 ai-component-no-hardware = Installed. No matching hardware is connected.
-ai-component-shared = Installed. Intel graphics or NPU acceleration uses this runtime.
+ai-component-shared = Installed. Intel graphics and AI accelerator support need it.
 ai-component-checking = Installed. Checking this processing unit…
-ai-component-compiler-unavailable = The NPU compiler could not initialize with the current driver. AI uses another processing unit.
+ai-component-compiler-unavailable = The AI accelerator couldn't start with the current driver. AI uses another processing unit.
 ai-component-runtime-unavailable = The runtime could not initialize this unit. AI uses another processing unit.
-ai-component-unavailable = Component changes are available when live system updates are active.
+ai-component-unavailable = Available after system updates switch to the new method.
 ai-component-update-required = Update enzimOS before installing this component.
 ai-component-change-failed = The component change could not be completed. Check your connection and the current component status.
-ai-component-notice = Speed up AI with { $unit }
+ai-component-notice = { $unit } is available
 
-ai-component-automatic-pending = Automatic installation is pending.
+ai-component-automatic-pending = Installs automatically during setup. You can also install it now.
 ai-component-automatic-failed = Automatic installation failed. You can try again here.
-ai-component-driver-unavailable = Installed. The Intel NPU driver is unavailable.
+ai-component-driver-unavailable = Installed, but the AI accelerator driver isn't running. AI uses another processing unit.
 ai-component-repository-unavailable = The acceleration repository is unavailable. Try again when you are connected.
 ai-component-trust-refused = enzimOS could not verify the acceleration packages.
 ai-component-repair-required = Open Software Update to review the interrupted package change.
 ai-component-review-changed = The packages or installed system changed. Review the change again.
 ai-component-review-ready = Review package changes
-ai-component-review-add = Packages to install
-ai-component-review-remove = Packages to remove
-ai-component-review-continue = Continue
 ai-component-retry = Retry installation
+ai-runtime-follows = Same as Processing unit
+ai-runtime-follows-detail = Follows Processing unit under How AI runs on this computer. Choose another option to use it for this service only.
+ai-component-review-install = { $count ->
+    [one] Installs 1 package, about { $size } MB
+   *[other] Installs { $count } packages, about { $size } MB
+    }
+ai-component-review-uninstall = { $count ->
+    [one] Removes 1 package and frees about { $size } MB
+   *[other] Removes { $count } packages and frees about { $size } MB
+    }
+ai-unit-cpu = Processor (CPU)
+ai-unit-gpu = Graphics (GPU)
+ai-unit-npu = AI accelerator (NPU)
+ai-component-error-title = Acceleration wasn't changed

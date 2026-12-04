@@ -6278,39 +6278,49 @@ shell-light-bar-unavailable = Aucune barre lumineuse compatible n’a été dét
 shell-light-bar-keywords = capot barre lumineuse LED couleur luminosité batterie alimentation charge musique notifications
 
 ai-processing-unit = Unité de traitement
-ai-processing-unit-detail = Le mode automatique sélectionne une unité de traitement pour chaque tâche.
+ai-processing-unit-detail = Le choix par défaut pour tous les services d’IA. Automatique en choisit une pour chaque tâche.
 ai-openvino-runtime-required = Nécessite l’environnement d’exécution facultatif OpenVINO.
-ai-runtime-openvino-cpu = OpenVINO sur le processeur
-ai-runtime-openvino-gpu = OpenVINO sur le GPU
-ai-runtime-openvino-npu = OpenVINO sur le NPU
+ai-runtime-openvino-cpu = Processeur (OpenVINO)
+ai-runtime-openvino-gpu = Graphique (OpenVINO)
+ai-runtime-openvino-npu = Accélérateur d’IA (OpenVINO)
 shell-live-interrupted-preview-detail = Pour revenir au système enregistré, choisissez « Garder cette version ».
 
 ai-component-intel-cpu = Accélération du processeur Intel
 ai-component-intel-gpu = Accélération graphique Intel
-ai-component-intel-npu = Accélération NPU Intel
-ai-component-install-size = Installer (environ { $size } Mio)
+ai-component-intel-npu = Accélérateur d’IA Intel (NPU)
 ai-component-installing = Installation de l’accélération…
 ai-component-removing = Suppression de l’accélération…
-ai-component-available = L’accélération est disponible pour cette unité de traitement.
+ai-component-available = Accélère l’IA sur l’appareil. Occupe environ { $size } Mo.
 ai-component-installed = Installée
 ai-component-no-hardware = Installée. Aucun matériel compatible n’est connecté.
-ai-component-shared = Installée. L’accélération graphique ou NPU Intel utilise cet environnement d’exécution.
+ai-component-shared = Installée. Nécessaire à la prise en charge graphique Intel et de l’accélérateur d’IA.
 ai-component-checking = Installée. Vérification de l’unité de traitement…
-ai-component-compiler-unavailable = Le compilateur NPU n’a pas pu démarrer avec le pilote actuel. L’IA utilise une autre unité de traitement.
+ai-component-compiler-unavailable = L’accélérateur d’IA n’a pas pu démarrer avec le pilote actuel. L’IA utilise une autre unité de traitement.
 ai-component-runtime-unavailable = L’environnement d’exécution n’a pas pu démarrer cette unité. L’IA utilise une autre unité de traitement.
-ai-component-unavailable = Les composants peuvent être modifiés lorsque les mises à jour à chaud sont actives.
+ai-component-unavailable = Disponible lorsque les mises à jour du système passeront à la nouvelle méthode.
 ai-component-update-required = Mettez enzimOS à jour avant d’installer ce composant.
 ai-component-change-failed = La modification a échoué. Vérifiez la connexion et l’état du composant.
-ai-component-notice = Accélérez l’IA avec { $unit }
-ai-component-automatic-pending = L’installation automatique est en attente.
+ai-component-notice = { $unit } est disponible
+ai-component-automatic-pending = S’installe automatiquement pendant la configuration. Vous pouvez aussi l’installer maintenant.
 ai-component-automatic-failed = L’installation automatique a échoué. Vous pouvez réessayer ici.
-ai-component-driver-unavailable = Installée. Le pilote NPU Intel est indisponible.
+ai-component-driver-unavailable = Installée, mais le pilote de l’accélérateur d’IA ne fonctionne pas. L’IA utilise une autre unité de traitement.
 ai-component-repository-unavailable = Le dépôt d’accélération est indisponible. Réessayez lorsque la connexion sera rétablie.
 ai-component-trust-refused = enzimOS n’a pas pu vérifier les paquets d’accélération.
 ai-component-repair-required = Ouvrez Mise à jour logicielle pour examiner la modification interrompue.
 ai-component-review-changed = Les paquets ou le système installé ont changé. Examinez à nouveau la modification.
 ai-component-review-ready = Examiner les modifications de paquets
-ai-component-review-add = Paquets à installer
-ai-component-review-remove = Paquets à supprimer
-ai-component-review-continue = Continuer
 ai-component-retry = Réessayer l’installation
+ai-runtime-follows = Comme l’unité de traitement
+ai-runtime-follows-detail = Suit l’unité de traitement définie dans « Fonctionnement de l’IA sur cet ordinateur ». Choisissez une autre option pour l’utiliser uniquement pour ce service.
+ai-component-review-install = { $count ->
+    [one] Installe 1 paquet, environ { $size } Mo
+   *[other] Installe { $count } paquets, environ { $size } Mo
+    }
+ai-component-review-uninstall = { $count ->
+    [one] Supprime 1 paquet et libère environ { $size } Mo
+   *[other] Supprime { $count } paquets et libère environ { $size } Mo
+    }
+ai-unit-cpu = Processeur (CPU)
+ai-unit-gpu = Graphique (GPU)
+ai-unit-npu = Accélérateur d’IA (NPU)
+ai-component-error-title = L’accélération n’a pas été modifiée

@@ -6278,39 +6278,49 @@ shell-light-bar-unavailable = Er is geen ondersteunde lichtbalk op het deksel ge
 shell-light-bar-keywords = deksel lichtbalk LED kleur helderheid accu voeding opladen muziek meldingen
 
 ai-processing-unit = Verwerkingseenheid
-ai-processing-unit-detail = De automatische stand kiest voor elke taak een verwerkingseenheid.
+ai-processing-unit-detail = De standaard voor alle AI-diensten. Automatisch kiest er een voor elke taak.
 ai-openvino-runtime-required = Vereist de optionele OpenVINO-runtime.
-ai-runtime-openvino-cpu = OpenVINO op de CPU
-ai-runtime-openvino-gpu = OpenVINO op de GPU
-ai-runtime-openvino-npu = OpenVINO op de NPU
+ai-runtime-openvino-cpu = Processor (OpenVINO)
+ai-runtime-openvino-gpu = Grafisch (OpenVINO)
+ai-runtime-openvino-npu = AI-versneller (OpenVINO)
 shell-live-interrupted-preview-detail = Kies ‘Deze versie behouden’ om terug te gaan naar het opgeslagen systeem.
 
-ai-component-intel-cpu = Intel CPU-versnelling
+ai-component-intel-cpu = Intel-processorversnelling
 ai-component-intel-gpu = Intel grafische versnelling
-ai-component-intel-npu = Intel NPU-versnelling
-ai-component-install-size = Installeren (ongeveer { $size } MiB)
+ai-component-intel-npu = Intel AI-versneller (NPU)
 ai-component-installing = Versnelling wordt geïnstalleerd…
 ai-component-removing = Versnelling wordt verwijderd…
-ai-component-available = Versnelling is beschikbaar voor deze verwerkingseenheid.
+ai-component-available = Maakt AI op dit apparaat sneller. Gebruikt ongeveer { $size } MB.
 ai-component-installed = Geïnstalleerd
 ai-component-no-hardware = Geïnstalleerd. Er is geen geschikte hardware aangesloten.
-ai-component-shared = Geïnstalleerd. Intel grafische of NPU-versnelling gebruikt deze runtime.
+ai-component-shared = Geïnstalleerd. Nodig voor ondersteuning van Intel-graphics en de AI-versneller.
 ai-component-checking = Geïnstalleerd. Verwerkingseenheid wordt gecontroleerd…
-ai-component-compiler-unavailable = De NPU-compiler kon niet starten met het huidige stuurprogramma. AI gebruikt een andere verwerkingseenheid.
+ai-component-compiler-unavailable = De AI-versneller kon niet starten met het huidige stuurprogramma. AI gebruikt een andere verwerkingseenheid.
 ai-component-runtime-unavailable = De runtime kon deze eenheid niet starten. AI gebruikt een andere verwerkingseenheid.
-ai-component-unavailable = Onderdelen kunnen worden gewijzigd wanneer live systeemupdates actief zijn.
+ai-component-unavailable = Beschikbaar zodra systeemupdates zijn overgestapt op de nieuwe methode.
 ai-component-update-required = Werk enzimOS bij voordat je dit onderdeel installeert.
 ai-component-change-failed = De wijziging kon niet worden voltooid. Controleer je verbinding en de status van het onderdeel.
-ai-component-notice = Versnel AI met { $unit }
-ai-component-automatic-pending = Automatische installatie staat gepland.
+ai-component-notice = { $unit } is beschikbaar
+ai-component-automatic-pending = Wordt tijdens de installatie automatisch geïnstalleerd. Je kunt het ook nu installeren.
 ai-component-automatic-failed = Automatische installatie is mislukt. Je kunt het hier opnieuw proberen.
-ai-component-driver-unavailable = Geïnstalleerd. Het Intel NPU-stuurprogramma is niet beschikbaar.
+ai-component-driver-unavailable = Geïnstalleerd, maar het stuurprogramma van de AI-versneller draait niet. AI gebruikt een andere verwerkingseenheid.
 ai-component-repository-unavailable = De pakketbron voor versnelling is niet bereikbaar. Probeer het opnieuw zodra je verbonden bent.
 ai-component-trust-refused = enzimOS kon de versnellingspakketten niet verifiëren.
 ai-component-repair-required = Open Software-update om de onderbroken pakketwijziging te bekijken.
 ai-component-review-changed = De pakketten of het geïnstalleerde systeem zijn gewijzigd. Bekijk de wijziging opnieuw.
 ai-component-review-ready = Pakketwijzigingen bekijken
-ai-component-review-add = Te installeren pakketten
-ai-component-review-remove = Te verwijderen pakketten
-ai-component-review-continue = Doorgaan
 ai-component-retry = Installatie opnieuw proberen
+ai-runtime-follows = Zelfde als verwerkingseenheid
+ai-runtime-follows-detail = Volgt de verwerkingseenheid onder ‘Hoe AI op deze computer werkt’. Kies een andere optie om die alleen voor deze dienst te gebruiken.
+ai-component-review-install = { $count ->
+    [one] Installeert 1 pakket, ongeveer { $size } MB
+   *[other] Installeert { $count } pakketten, ongeveer { $size } MB
+    }
+ai-component-review-uninstall = { $count ->
+    [one] Verwijdert 1 pakket en maakt ongeveer { $size } MB vrij
+   *[other] Verwijdert { $count } pakketten en maakt ongeveer { $size } MB vrij
+    }
+ai-unit-cpu = Processor (CPU)
+ai-unit-gpu = Grafisch (GPU)
+ai-unit-npu = AI-versneller (NPU)
+ai-component-error-title = Versnelling is niet gewijzigd

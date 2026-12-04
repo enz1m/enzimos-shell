@@ -6278,39 +6278,49 @@ shell-light-bar-unavailable = Ingen ljusramp som stöds hittades på locket.
 shell-light-bar-keywords = lock ljusramp lysdiod LED färg ljusstyrka batteri laddning musik aviseringar
 
 ai-processing-unit = Bearbetningsenhet
-ai-processing-unit-detail = Automatiskt väljer en bearbetningsenhet för varje uppgift.
+ai-processing-unit-detail = Standard för alla AI-tjänster. Automatiskt väljer en för varje uppgift.
 ai-openvino-runtime-required = Kräver den valfria körmiljön OpenVINO.
-ai-runtime-openvino-cpu = OpenVINO på CPU
-ai-runtime-openvino-gpu = OpenVINO på GPU
-ai-runtime-openvino-npu = OpenVINO på NPU
+ai-runtime-openvino-cpu = Processor (OpenVINO)
+ai-runtime-openvino-gpu = Grafik (OpenVINO)
+ai-runtime-openvino-npu = AI-accelerator (OpenVINO)
 shell-live-interrupted-preview-detail = Välj ”Behåll den här versionen” för att återgå till det sparade systemet.
 
-ai-component-intel-cpu = Intel CPU-acceleration
-ai-component-intel-gpu = Intel grafikacceleration
-ai-component-intel-npu = Intel NPU-acceleration
-ai-component-install-size = Installera (ungefär { $size } MiB)
+ai-component-intel-cpu = Intel-processoracceleration
+ai-component-intel-gpu = Intel-grafikacceleration
+ai-component-intel-npu = Intel AI-accelerator (NPU)
 ai-component-installing = Installerar acceleration…
 ai-component-removing = Tar bort acceleration…
-ai-component-available = Acceleration är tillgänglig för den här bearbetningsenheten.
+ai-component-available = Gör AI på enheten snabbare. Använder cirka { $size } MB.
 ai-component-installed = Installerad
 ai-component-no-hardware = Installerad. Ingen kompatibel maskinvara är ansluten.
-ai-component-shared = Installerad. Intel grafik- eller NPU-acceleration använder den här körmiljön.
+ai-component-shared = Installerad. Behövs för stöd för Intel-grafik och AI-acceleratorn.
 ai-component-checking = Installerad. Kontrollerar bearbetningsenheten…
-ai-component-compiler-unavailable = NPU-kompilatorn kunde inte starta med den aktuella drivrutinen. AI använder en annan bearbetningsenhet.
+ai-component-compiler-unavailable = AI-acceleratorn kunde inte starta med den aktuella drivrutinen. AI använder en annan bearbetningsenhet.
 ai-component-runtime-unavailable = Körmiljön kunde inte starta den här enheten. AI använder en annan bearbetningsenhet.
-ai-component-unavailable = Komponenter kan ändras när direkta systemuppdateringar är aktiva.
+ai-component-unavailable = Tillgänglig när systemuppdateringar har gått över till den nya metoden.
 ai-component-update-required = Uppdatera enzimOS innan du installerar den här komponenten.
 ai-component-change-failed = Ändringen kunde inte slutföras. Kontrollera anslutningen och komponentens status.
-ai-component-notice = Snabba upp AI med { $unit }
-ai-component-automatic-pending = Automatisk installation väntar.
+ai-component-notice = { $unit } är tillgänglig
+ai-component-automatic-pending = Installeras automatiskt under konfigurationen. Du kan också installera den nu.
 ai-component-automatic-failed = Den automatiska installationen misslyckades. Du kan försöka igen här.
-ai-component-driver-unavailable = Installerad. Drivrutinen för Intel NPU är inte tillgänglig.
+ai-component-driver-unavailable = Installerad, men drivrutinen för AI-acceleratorn körs inte. AI använder en annan bearbetningsenhet.
 ai-component-repository-unavailable = Paketkällan för acceleration är inte tillgänglig. Försök igen när du är ansluten.
 ai-component-trust-refused = enzimOS kunde inte verifiera accelerationspaketen.
 ai-component-repair-required = Öppna Programuppdatering och granska den avbrutna paketändringen.
 ai-component-review-changed = Paketen eller det installerade systemet har ändrats. Granska ändringen igen.
 ai-component-review-ready = Granska paketändringar
-ai-component-review-add = Paket att installera
-ai-component-review-remove = Paket att ta bort
-ai-component-review-continue = Fortsätt
 ai-component-retry = Försök installera igen
+ai-runtime-follows = Samma som bearbetningsenhet
+ai-runtime-follows-detail = Följer bearbetningsenheten under ”Så körs AI på den här datorn”. Välj ett annat alternativ för att bara använda det för den här tjänsten.
+ai-component-review-install = { $count ->
+    [one] Installerar 1 paket, cirka { $size } MB
+   *[other] Installerar { $count } paket, cirka { $size } MB
+    }
+ai-component-review-uninstall = { $count ->
+    [one] Tar bort 1 paket och frigör cirka { $size } MB
+   *[other] Tar bort { $count } paket och frigör cirka { $size } MB
+    }
+ai-unit-cpu = Processor (CPU)
+ai-unit-gpu = Grafik (GPU)
+ai-unit-npu = AI-accelerator (NPU)
+ai-component-error-title = Accelerationen ändrades inte

@@ -44,8 +44,9 @@ impl Component {
         })
     }
 
-    pub fn install_label(&self) -> String {
-        crate::tr!("ai-component-install-size", "size" => self.installed_mib.to_string())
+    /// The status line for a component that can be installed, with its size.
+    pub fn available_detail(&self) -> String {
+        crate::tr!("ai-component-available", "size" => self.installed_mib.to_string())
     }
 }
 
@@ -90,6 +91,13 @@ pub async fn plan(package: String, install: bool) -> Result<Planned, String> {
         return Err(tr("ai-component-change-failed").into());
     }
     Ok(planned)
+}
+
+/// The number of packages a reviewed plan installs or removes.
+pub fn package_count(planned: &Planned, field: &str) -> usize {
+    planned.reply["ai_component_review"][field]
+        .as_array()
+        .map_or(0, Vec::len)
 }
 
 pub fn package_details(planned: &Planned, field: &str) -> Option<String> {

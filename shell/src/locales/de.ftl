@@ -6278,39 +6278,49 @@ shell-light-bar-unavailable = Keine unterstützte Lichtleiste am Deckel erkannt.
 shell-light-bar-keywords = Deckel Lichtleiste LED Farbe Helligkeit Akku Laden Musik Benachrichtigungen
 
 ai-processing-unit = Recheneinheit
-ai-processing-unit-detail = Die automatische Auswahl bestimmt für jede Aufgabe eine Recheneinheit.
+ai-processing-unit-detail = Standard für alle KI-Dienste. Automatisch wählt für jede Aufgabe eine Recheneinheit.
 ai-openvino-runtime-required = Benötigt die optionale OpenVINO-Laufzeit.
-ai-runtime-openvino-cpu = OpenVINO auf der CPU
-ai-runtime-openvino-gpu = OpenVINO auf der GPU
-ai-runtime-openvino-npu = OpenVINO auf der NPU
+ai-runtime-openvino-cpu = Prozessor (OpenVINO)
+ai-runtime-openvino-gpu = Grafik (OpenVINO)
+ai-runtime-openvino-npu = KI-Beschleuniger (OpenVINO)
 shell-live-interrupted-preview-detail = Wähle „Diese Version behalten“, um zum gespeicherten System zurückzukehren.
 
-ai-component-intel-cpu = Intel-CPU-Beschleunigung
+ai-component-intel-cpu = Intel-Prozessorbeschleunigung
 ai-component-intel-gpu = Intel-Grafikbeschleunigung
-ai-component-intel-npu = Intel-NPU-Beschleunigung
-ai-component-install-size = Installieren (etwa { $size } MiB)
+ai-component-intel-npu = Intel-KI-Beschleuniger (NPU)
 ai-component-installing = Beschleunigung wird installiert …
 ai-component-removing = Beschleunigung wird entfernt …
-ai-component-available = Für diese Verarbeitungseinheit ist Beschleunigung verfügbar.
+ai-component-available = Beschleunigt die KI auf diesem Gerät. Belegt etwa { $size } MB.
 ai-component-installed = Installiert
 ai-component-no-hardware = Installiert. Es ist keine passende Hardware angeschlossen.
-ai-component-shared = Installiert. Die Intel-Grafik- oder NPU-Beschleunigung verwendet diese Laufzeit.
-ai-component-checking = Installiert. Verarbeitungseinheit wird geprüft …
-ai-component-compiler-unavailable = Der NPU-Compiler konnte mit dem aktuellen Treiber nicht gestartet werden. Die KI verwendet eine andere Verarbeitungseinheit.
-ai-component-runtime-unavailable = Die Laufzeit konnte diese Einheit nicht starten. Die KI verwendet eine andere Verarbeitungseinheit.
-ai-component-unavailable = Komponenten können geändert werden, wenn laufende Systemaktualisierungen aktiv sind.
+ai-component-shared = Installiert. Wird für die Intel-Grafik- und KI-Beschleuniger-Unterstützung benötigt.
+ai-component-checking = Installiert. Recheneinheit wird geprüft …
+ai-component-compiler-unavailable = Der KI-Beschleuniger konnte mit dem aktuellen Treiber nicht starten. Die KI verwendet eine andere Recheneinheit.
+ai-component-runtime-unavailable = Die Laufzeit konnte diese Einheit nicht starten. Die KI verwendet eine andere Recheneinheit.
+ai-component-unavailable = Verfügbar, sobald Systemaktualisierungen auf das neue Verfahren umgestellt sind.
 ai-component-update-required = Aktualisieren Sie enzimOS vor der Installation dieser Komponente.
 ai-component-change-failed = Die Komponente konnte nicht geändert werden. Prüfen Sie Ihre Verbindung und den aktuellen Status.
-ai-component-notice = KI mit { $unit } beschleunigen
-ai-component-automatic-pending = Die automatische Installation steht aus.
+ai-component-notice = { $unit } ist verfügbar
+ai-component-automatic-pending = Wird während der Einrichtung automatisch installiert. Sie können es auch jetzt installieren.
 ai-component-automatic-failed = Die automatische Installation ist fehlgeschlagen. Sie können es hier erneut versuchen.
-ai-component-driver-unavailable = Installiert. Der Intel-NPU-Treiber ist nicht verfügbar.
+ai-component-driver-unavailable = Installiert, aber der Treiber des KI-Beschleunigers läuft nicht. Die KI verwendet eine andere Recheneinheit.
 ai-component-repository-unavailable = Die Paketquelle für die Beschleunigung ist nicht erreichbar. Versuchen Sie es erneut, sobald die Verbindung besteht.
 ai-component-trust-refused = enzimOS konnte die Beschleunigungspakete nicht überprüfen.
 ai-component-repair-required = Öffnen Sie die Softwareaktualisierung, um die unterbrochene Paketänderung zu prüfen.
 ai-component-review-changed = Die Pakete oder das installierte System wurden geändert. Prüfen Sie die Änderung erneut.
 ai-component-review-ready = Paketänderungen prüfen
-ai-component-review-add = Zu installierende Pakete
-ai-component-review-remove = Zu entfernende Pakete
-ai-component-review-continue = Weiter
 ai-component-retry = Installation erneut versuchen
+ai-runtime-follows = Wie Recheneinheit
+ai-runtime-follows-detail = Folgt der Recheneinheit unter „So läuft KI auf diesem Computer“. Wählen Sie eine andere Option, um sie nur für diesen Dienst zu verwenden.
+ai-component-review-install = { $count ->
+    [one] Installiert 1 Paket, etwa { $size } MB
+   *[other] Installiert { $count } Pakete, etwa { $size } MB
+    }
+ai-component-review-uninstall = { $count ->
+    [one] Entfernt 1 Paket und gibt etwa { $size } MB frei
+   *[other] Entfernt { $count } Pakete und gibt etwa { $size } MB frei
+    }
+ai-unit-cpu = Prozessor (CPU)
+ai-unit-gpu = Grafik (GPU)
+ai-unit-npu = KI-Beschleuniger (NPU)
+ai-component-error-title = Beschleunigung wurde nicht geändert

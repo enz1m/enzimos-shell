@@ -26,6 +26,7 @@ pub(super) struct State {
     component_plan: Option<enzui_shell::system_settings::enzimos::Planned>,
     components_stale: bool,
     component_error: Option<String>,
+    component_details: bool,
     control: Option<control::Snapshot>,
     native_drop: Option<enzui_widgets::file_drop::FileDrop>,
     gateway: Option<Result<Gateway, Failure>>,
@@ -111,6 +112,7 @@ pub(super) enum Message {
     ComponentPlanned(Result<enzui_shell::system_settings::enzimos::Planned, String>),
     ComponentConfirm,
     ComponentCancel,
+    ComponentDetails(bool),
     ComponentChanged(Result<(), String>),
     RefreshCatalog,
     Benchmark(ServiceId, String, String),
@@ -564,6 +566,7 @@ impl SettingsApp {
                     return Task::none();
                 }
                 state.component_error = None;
+                state.component_details = false;
                 state.component_job = Some((package.clone(), install));
                 return Task::perform(
                     enzui_shell::ai_components::plan(package, install),
@@ -590,6 +593,7 @@ impl SettingsApp {
                     );
                 }
             }
+            Message::ComponentDetails(open) => state.component_details = open,
             Message::ComponentCancel => {
                 state.component_plan = None;
                 state.component_job = None;

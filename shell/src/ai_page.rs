@@ -273,6 +273,7 @@ impl SettingsApp {
                 .icon("memory-stick")
                 .into_element(),
         );
+        rows = self.acceleration_rows(rows);
         let range = ai_services::MemoryRange {
             min: memory.minimum,
             max: memory.safe_max,
@@ -356,6 +357,7 @@ impl SettingsApp {
                 .icon("memory-stick")
                 .into_element(),
         );
+        rows = self.acceleration_rows(rows);
         let range = ai_services::memory_range(
             hardware,
             p.memory_mib,
@@ -406,7 +408,18 @@ impl SettingsApp {
         self.thread_row(rows, inference)
     }
 
-    fn processing_unit_row<'a>(&self, inference: &Inference) -> Element<'a, ParentMessage> {
+    fn acceleration_rows<'a>(&self, mut rows: Rows<'a>) -> Rows<'a> {
+        if let Some(inference) = self.local_ai.inference()
+            && self.processing_unit_offered()
+        {
+            rows = rows.push(self.processing_unit_row(inference));
+        }
+        self.component_rows(rows)
+    }
+
+    /// The processing units the service accepts, with the GPU runtime the
+    /// legacy backend preference uses when the service reports no units.
+    fn processing_units(inference: &Inference) -> (Vec<String>, Option<String>) {
         let gpu = inference
             .gpus
             .first()
@@ -418,8 +431,7 @@ impl SettingsApp {
                     .find(|runtime| ai_services::runtime_uses_gpu(runtime))
                     .cloned()
             });
-        let reported = inference.preferences.processing_unit.is_some();
-        let units = if reported {
+        let units = if inference.preferences.processing_unit.is_some() {
             inference.processing_units.clone()
         } else {
             let mut units = vec!["auto".into(), "cpu".into()];
@@ -428,6 +440,23 @@ impl SettingsApp {
             }
             units
         };
+        (units, gpu)
+    }
+
+    fn processing_unit_offered(&self) -> bool {
+        self.local_ai.inference().is_some_and(|inference| {
+            Self::processing_units(inference)
+                .0
+                .iter()
+                .filter(|unit| *unit != "auto")
+                .count()
+                > 1
+        })
+    }
+
+    fn processing_unit_row<'a>(&self, inference: &Inference) -> Element<'a, ParentMessage> {
+        let reported = inference.preferences.processing_unit.is_some();
+        let (units, gpu) = Self::processing_units(inference);
         let current = inference.preferences.processing_unit.as_deref().unwrap_or(
             match inference.preferences.backend.as_str() {
                 "auto" => "auto",
@@ -439,9 +468,9 @@ impl SettingsApp {
             .iter()
             .map(|unit| match unit.as_str() {
                 "auto" => tr("ai-runtime-auto").to_owned(),
-                "cpu" => "CPU".into(),
-                "gpu" => "GPU".into(),
-                "npu" => "NPU".into(),
+                "cpu" => tr("ai-unit-cpu").to_owned(),
+                "gpu" => tr("ai-unit-gpu").to_owned(),
+                "npu" => tr("ai-unit-npu").to_owned(),
                 _ => unit.clone(),
             })
             .collect();
@@ -515,8 +544,13 @@ impl SettingsApp {
                     _ => "ai-component-installed",
                 },
             };
+            let detail = if detail == "ai-component-available" {
+                component.available_detail()
+            } else {
+                tr(detail).to_owned()
+            };
             let mut row = settings_row(component.title())
-                .subtitle(tr(detail))
+                .subtitle(detail)
                 .subtitle_wrap(true);
             if !installed || component.removable {
                 let label = if installed {
@@ -525,7 +559,7 @@ impl SettingsApp {
                 {
                     tr("ai-component-retry").to_owned()
                 } else {
-                    component.install_label()
+                    tr("shell-install").to_owned()
                 };
                 row = row.control(
                     enz_button(
@@ -546,39 +580,78 @@ impl SettingsApp {
             }
             rows = rows.push(row.into_element());
         }
-        if let (Some((_, install)), Some(plan)) = (&state.component_job, &state.component_plan) {
+        if let (Some((package, install)), Some(plan)) =
+            (&state.component_job, &state.component_plan)
+        {
             let field = if *install { "packages" } else { "removals" };
             if let Some(details) = enzui_shell::ai_components::package_details(plan, field) {
-                let label = if *install {
-                    "ai-component-review-add"
+                let count = enzui_shell::ai_components::package_count(plan, field) as i64;
+                let size = status
+                    .components
+                    .iter()
+                    .find(|component| &component.package == package)
+                    .map_or(0, |component| component.installed_mib);
+                let summary = if *install {
+                    tr!("ai-component-review-install", "count" => count, "size" => size.to_string())
                 } else {
-                    "ai-component-review-remove"
+                    tr!("ai-component-review-uninstall", "count" => count, "size" => size.to_string())
+                };
+                let (confirm, kind) = if *install {
+                    (tr("shell-install"), ButtonKind::Accent)
+                } else {
+                    (tr("shell-remove"), ButtonKind::Destructive)
                 };
                 rows = rows.push(
-                    settings_row(tr(label))
-                        .subtitle(details)
-                        .subtitle_wrap(true)
+                    settings_row(summary)
+                        .control(
+                            iced::widget::row![
+                                enz_button(tr("shell-cancel"), send(Message::ComponentCancel))
+                                    .kind(ButtonKind::Secondary),
+                                enz_button(confirm, send(Message::ComponentConfirm))
+                                    .kind(kind)
+                                    .enabled(!state.components_stale && self.controls_live()),
+                            ]
+                            .spacing(8),
+                        )
                         .into_element(),
                 );
+                let tokens = crate::settings_app::settings_row_tokens();
+                let mut details_column = iced::widget::column![
+                    enzui_widgets::disclosure::enz_disclosure(
+                        tr("shell-details"),
+                        state.component_details,
+                        |open| send(Message::ComponentDetails(open)),
+                    )
+                    .id_prefix("ai-component-details")
+                    .into_element()
+                ]
+                .spacing(2);
+                if state.component_details {
+                    details_column = details_column.push(
+                        iced::widget::container(
+                            enzui_widgets::text::enz_text(details)
+                                .size(enzui_widgets::text::TextSize::Footnote)
+                                .muted_on(self.tokens().palette.surface)
+                                .wrap(true)
+                                .into_element(),
+                        )
+                        .padding(iced::Padding::ZERO.left(28.0).bottom(6.0)),
+                    );
+                }
                 rows = rows.push(
-                    settings_row(tr("ai-component-review-ready"))
-                        .control(
-                            enz_button(tr("shell-cancel"), send(Message::ComponentCancel))
-                                .kind(ButtonKind::Secondary),
-                        )
-                        .control(
-                            enz_button(
-                                tr("ai-component-review-continue"),
-                                send(Message::ComponentConfirm),
-                            )
-                            .enabled(!state.components_stale && self.controls_live()),
-                        )
-                        .into_element(),
+                    iced::widget::container(details_column)
+                        .padding(iced::Padding::ZERO.left(tokens.padding_x - 4.0).right(12.0)),
                 );
             }
         }
         if let Some(error) = &state.component_error {
-            rows = rows.push(self.caption_row_text(error.clone()));
+            rows = rows.push(
+                settings_row(tr("ai-component-error-title"))
+                    .subtitle(error.clone())
+                    .subtitle_wrap(true)
+                    .icon("triangle-alert")
+                    .into_element(),
+            );
         }
         rows
     }
@@ -665,9 +738,10 @@ impl SettingsApp {
             && let Some(inference) = state.inference()
         {
             rows = self.loaded_row(rows, inference);
-            rows = rows.push(self.processing_unit_row(inference));
         }
-        rows = self.component_rows(rows);
+        if !(state.enabled && (state.control.is_some() || state.inference().is_some())) {
+            rows = self.component_rows(rows);
+        }
         if state.enabled {
             if let Some(snapshot) = &state.control {
                 rows = self.control_runtime_rows(rows, &snapshot.memory);
@@ -805,8 +879,11 @@ impl SettingsApp {
         if service.runtimes.is_empty() {
             return None;
         }
+        let follows = self.processing_unit_offered() && service.runtimes.len() > 1;
         let mut subtitle = String::new();
-        if service.runtimes.len() == 1 {
+        if follows {
+            subtitle.push_str(tr("ai-runtime-follows-detail"));
+        } else if service.runtimes.len() == 1 {
             subtitle.push_str(
                 &tr!("ai-runtime-only", "runtime" => runtime_title(&service.runtimes[0])),
             );
@@ -844,7 +921,16 @@ impl SettingsApp {
                 ServiceId::Chat => "ai-runtime-chat",
                 _ => service.id.key(),
             },
-            runtimes.iter().map(|r| runtime_title(r)).collect(),
+            runtimes
+                .iter()
+                .map(|r| {
+                    if follows && r == "auto" {
+                        tr("ai-runtime-follows").to_owned()
+                    } else {
+                        runtime_title(r)
+                    }
+                })
+                .collect(),
             runtimes.iter().position(|r| *r == service.runtime),
             live,
             move |index| {

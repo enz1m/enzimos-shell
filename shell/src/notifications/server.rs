@@ -899,7 +899,8 @@ fn desktop_update_draft() -> Draft {
 fn ai_component_draft(component: &crate::ai_components::Component) -> Draft {
     let mut draft = desktop_update_draft();
     draft.summary = crate::tr!("ai-component-notice", "unit" => component.title().to_owned());
-    let label = component.install_label();
+    draft.body = component.available_detail();
+    let label = tr("shell-install-2").to_owned();
     draft.actions = ["default", OPEN_AI_COMPONENTS]
         .into_iter()
         .map(|key| super::payload::Action {

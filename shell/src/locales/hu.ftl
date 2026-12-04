@@ -6278,39 +6278,49 @@ shell-light-bar-unavailable = Nem található támogatott fénycsík a fedélen.
 shell-light-bar-keywords = fedél fénycsík LED szín fényerő akkumulátor töltés zene értesítések
 
 ai-processing-unit = Feldolgozóegység
-ai-processing-unit-detail = Az automatikus beállítás minden feladathoz kiválaszt egy feldolgozóegységet.
+ai-processing-unit-detail = Az összes MI-szolgáltatás alapértelmezése. Az Automatikus minden feladathoz választ egyet.
 ai-openvino-runtime-required = A választható OpenVINO futtatókörnyezet szükséges hozzá.
-ai-runtime-openvino-cpu = OpenVINO a CPU-n
-ai-runtime-openvino-gpu = OpenVINO a GPU-n
-ai-runtime-openvino-npu = OpenVINO az NPU-n
+ai-runtime-openvino-cpu = Processzor (OpenVINO)
+ai-runtime-openvino-gpu = Grafika (OpenVINO)
+ai-runtime-openvino-npu = MI-gyorsító (OpenVINO)
 shell-live-interrupted-preview-detail = A mentett rendszerhez való visszatéréshez válaszd a „A verzió megtartása” lehetőséget.
 
-ai-component-intel-cpu = Intel CPU-gyorsítás
+ai-component-intel-cpu = Intel processzorgyorsítás
 ai-component-intel-gpu = Intel grafikus gyorsítás
-ai-component-intel-npu = Intel NPU-gyorsítás
-ai-component-install-size = Telepítés (kb. { $size } MiB)
+ai-component-intel-npu = Intel MI-gyorsító (NPU)
 ai-component-installing = A gyorsítás telepítése…
 ai-component-removing = A gyorsítás eltávolítása…
-ai-component-available = Ehhez a feldolgozóegységhez elérhető gyorsítás.
+ai-component-available = Gyorsabbá teszi az eszközön futó MI-t. Körülbelül { $size } MB helyet foglal.
 ai-component-installed = Telepítve
 ai-component-no-hardware = Telepítve. Nincs megfelelő hardver csatlakoztatva.
-ai-component-shared = Telepítve. Az Intel grafikus vagy NPU-gyorsítás ezt a futtatókörnyezetet használja.
+ai-component-shared = Telepítve. Az Intel grafikus és MI-gyorsító támogatás igényli.
 ai-component-checking = Telepítve. A feldolgozóegység ellenőrzése…
-ai-component-compiler-unavailable = Az NPU-fordító nem indult el a jelenlegi illesztőprogrammal. Az MI másik feldolgozóegységet használ.
+ai-component-compiler-unavailable = Az MI-gyorsító nem tudott elindulni a jelenlegi illesztőprogrammal. Az MI másik feldolgozóegységet használ.
 ai-component-runtime-unavailable = A futtatókörnyezet nem tudta elindítani ezt az egységet. Az MI másik feldolgozóegységet használ.
-ai-component-unavailable = Az összetevők akkor módosíthatók, ha az élő rendszerfrissítések aktívak.
+ai-component-unavailable = Akkor érhető el, ha a rendszerfrissítések átváltottak az új módszerre.
 ai-component-update-required = Az összetevő telepítése előtt frissítse az enzimOS-t.
 ai-component-change-failed = Az összetevő módosítása sikertelen. Ellenőrizze a kapcsolatot és az összetevő állapotát.
-ai-component-notice = Gyorsítsa fel az MI-t ezzel: { $unit }
-ai-component-automatic-pending = Az automatikus telepítés függőben van.
+ai-component-notice = Elérhető: { $unit }
+ai-component-automatic-pending = A beállítás során automatikusan települ. Most is telepítheti.
 ai-component-automatic-failed = Az automatikus telepítés sikertelen. Itt újra megpróbálhatja.
-ai-component-driver-unavailable = Telepítve. Az Intel NPU illesztőprogramja nem érhető el.
+ai-component-driver-unavailable = Telepítve, de az MI-gyorsító illesztőprogramja nem fut. Az MI másik feldolgozóegységet használ.
 ai-component-repository-unavailable = A gyorsítás csomagtárolója nem érhető el. Kapcsolódás után próbálja újra.
 ai-component-trust-refused = Az enzimOS nem tudta ellenőrizni a gyorsítási csomagokat.
 ai-component-repair-required = Nyissa meg a Szoftverfrissítést a megszakadt csomagmódosítás áttekintéséhez.
 ai-component-review-changed = A csomagok vagy a telepített rendszer megváltozott. Tekintse át újra a módosítást.
 ai-component-review-ready = Csomagmódosítások áttekintése
-ai-component-review-add = Telepítendő csomagok
-ai-component-review-remove = Eltávolítandó csomagok
-ai-component-review-continue = Folytatás
 ai-component-retry = Telepítés újrapróbálása
+ai-runtime-follows = A feldolgozóegység szerint
+ai-runtime-follows-detail = A „Hogyan fut az MI ezen a számítógépen” alatti feldolgozóegységet követi. Válasszon másikat, ha csak ennél a szolgáltatásnál szeretné használni.
+ai-component-review-install = { $count ->
+    [one] 1 csomagot telepít, körülbelül { $size } MB
+   *[other] { $count } csomagot telepít, körülbelül { $size } MB
+    }
+ai-component-review-uninstall = { $count ->
+    [one] 1 csomagot eltávolít, és körülbelül { $size } MB-ot szabadít fel
+   *[other] { $count } csomagot eltávolít, és körülbelül { $size } MB-ot szabadít fel
+    }
+ai-unit-cpu = Processzor (CPU)
+ai-unit-gpu = Grafika (GPU)
+ai-unit-npu = MI-gyorsító (NPU)
+ai-component-error-title = A gyorsítás nem módosult

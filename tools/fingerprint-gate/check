@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Runs the greeter PAM service with stand-in password modules: password sign-in
+# must survive pam_setcred whether the fingerprint gate declines or is missing.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+work=$(mktemp -d)
+cleanup() {
+    rm -f -- "$work"/pam.d/* "$work"/probe "$work"/pam_enzui_fingerprint.so
+    rmdir -- "$work/pam.d" "$work"
+}
+trap cleanup EXIT
+mkdir "$work/pam.d"
+cc=${CC:-cc}
+"$cc" -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-z,defs \
+    "$root/tools/pam_enzui_fingerprint.c" -lpam -lcrypto -o "$work/pam_enzui_fingerprint.so"
+"$cc" -std=c11 -O2 -Wall -Wextra -Werror "$root/tools/fingerprint-gate/probe.c" -lpam -o "$work/probe"
+user=$(id -un)
+
+stack() {
+    sed "s|/usr/lib/enzui/pam_enzui_fingerprint.so|$1|" "$root/config/pam/enzui-greetd" \
+        >"$work/pam.d/enzui-greetd"
+    printf '%s\n' "auth $2 pam_permit.so" 'account required pam_permit.so' \
+        'password required pam_permit.so' 'session required pam_permit.so' >"$work/pam.d/greetd"
+}
+expect() {
+    local wanted=$1 output
+    shift
+    output=$("$work/probe" "$work/pam.d" enzui-greetd "$user" password secret) || true
+    if [[ $output != "$wanted" ]]; then
+        printf '%s: expected "%s", got "%s"\n' "$*" "$wanted" "$output" >&2
+        exit 1
+    fi
+}
+
+stack "$work/pam_enzui_fingerprint.so" required
+expect "pam_setcred: Success" "declined gate"
+stack "$work/missing.so" required
+expect "pam_setcred: Success" "missing gate"
+stack "$work/pam_enzui_fingerprint.so" requisite
+sed -i 's/pam_permit.so/pam_deny.so/' "$work/pam.d/greetd"
+expect "pam_authenticate: Authentication failure" "refused password"
+echo "greeter PAM stack: ok"

@@ -21,6 +21,8 @@ const TOUCH: Duration = Duration::from_secs(60);
 const IO: Duration = Duration::from_secs(5);
 const STARTUP_HELPER: &str = "/usr/lib/enzui/enzimos-fingerprint-sign-in";
 const POLICY_SOCKET: &str = "/run/enzui-fingerprint/control";
+const KEYRING_HELPER: &str = "/usr/lib/enzimos-native/enzimos-keyring-unlock";
+const KEYRING_SETTINGS: &str = "/usr/lib/enzui/enzimos-keyring-preference";
 
 /// The current account's password or fingerprint lockout state.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -121,6 +123,51 @@ pub async fn set_startup_enabled(enabled: bool) -> Result<(), String> {
     match tokio::time::timeout(CALL, command.status()).await {
         Ok(Ok(status)) if status.success() => Ok(()),
         _ => Err(tr("shell-fingerprint-preference-failed").into()),
+    }
+}
+
+/// Automatic keyring unlock capability and readiness.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct KeyringStatus {
+    /// A compatible TPM backend and keyring daemon are present.
+    pub supported: bool,
+    /// The account authorized automatic keyring unlock.
+    pub enabled: bool,
+    /// The account has a stored keyring credential.
+    pub sealed: bool,
+    /// The backend selected by the system policy.
+    #[serde(default)]
+    pub backend: String,
+}
+
+/// Read the current account's automatic keyring unlock state.
+pub async fn keyring_status() -> KeyringStatus {
+    let uid = rustix::process::getuid().as_raw();
+    let mut command = tokio::process::Command::new(KEYRING_HELPER);
+    command
+        .args(["status", "--uid", &uid.to_string()])
+        .kill_on_drop(true);
+    match tokio::time::timeout(IO, command.output()).await {
+        Ok(Ok(output)) if output.status.success() => {
+            serde_json::from_slice(&output.stdout).unwrap_or_default()
+        }
+        _ => KeyringStatus::default(),
+    }
+}
+
+/// Request password authorization to change automatic keyring unlock.
+///
+/// # Errors
+/// Returns a user-facing error when authorization or saving fails.
+pub async fn set_keyring_unlock_enabled(enabled: bool) -> Result<(), String> {
+    let mut command = tokio::process::Command::new("/usr/bin/pkexec");
+    command
+        .arg(KEYRING_SETTINGS)
+        .arg(if enabled { "on" } else { "off" })
+        .kill_on_drop(true);
+    match tokio::time::timeout(CALL, command.status()).await {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        _ => Err(tr("shell-fingerprint-keyring-preference-failed").into()),
     }
 }
 

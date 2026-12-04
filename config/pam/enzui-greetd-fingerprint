@@ -9,6 +9,8 @@ auth       [default=ignore] pam_faillock.so authfail dir=/run/enzui-fingerprint/
 # Keep the password conversation separate so a cancelled scan cannot count as a bad password.
 auth       requisite    pam_deny.so
 -auth      required     /usr/lib/enzui/pam_enzui_fingerprint_policy.so confirm
+-auth      optional     /usr/lib/enzui/pam_enzui_keyring_unlock.so confirm
 account    include      enzui-greetd
 password   include      enzui-greetd
 session    include      enzui-greetd
+-session   optional     /usr/lib/enzui/pam_enzui_keyring_unlock.so unseal

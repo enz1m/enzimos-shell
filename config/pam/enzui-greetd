@@ -1,6 +1,9 @@
 #%PAM-1.0
+-auth      optional     /usr/lib/enzui/pam_enzui_keyring_unlock.so begin
 auth       include      greetd
 -auth      optional     /usr/lib/enzui/pam_enzui_fingerprint_policy.so record
+-auth      optional     /usr/lib/enzui/pam_enzui_keyring_unlock.so capture
 account    include      greetd
 password   include      greetd
 session    include      greetd
+-session   optional     /usr/lib/enzui/pam_enzui_keyring_unlock.so seal

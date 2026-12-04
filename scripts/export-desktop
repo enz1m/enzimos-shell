@@ -264,7 +264,7 @@ def main():
         problems.append("the exporting checkout has uncommitted changes")
     framework_state = receipt_state(ROOT / "vendor/enzui")
     shell_receipt = load_receipt(bin_dir / "BUILD_RECEIPT.json",
-                                 {name: bin_dir / name for name in [*EXECUTABLES, "pam_enzui_fingerprint_policy.so", "enzui-fingerprint-state"]},
+                                 {name: bin_dir / name for name in [*EXECUTABLES, "pam_enzui_fingerprint_policy.so", "pam_enzui_keyring_unlock.so", "enzui-fingerprint-state"]},
                                  {"source.revision": revision, "framework.revision": lock["framework"]["revision"],
                                   "sources_lock_sha256": sha256(ROOT / "sources.lock.json")}, problems)
     compositor_pins = compositor_source(compositor, compositor / "hyprland-current-build" / compositor_name,
@@ -391,7 +391,7 @@ def main():
     at("/etc/greetd/config.toml").parent.mkdir(parents=True, exist_ok=True)
     at("/etc/greetd/config.toml").write_text(greetd)
     track(at("/etc/greetd/config.toml"), "greeter")
-    for name in ("pam_enzui_fingerprint_policy.so", "enzui-fingerprint-state"):
+    for name in ("pam_enzui_fingerprint_policy.so", "pam_enzui_keyring_unlock.so", "enzui-fingerprint-state"):
         copy(bin_dir / name, lib / name, 0o755)
         track(lib / name, "greeter")
     for service in ("enzui-greetd", "enzui-greetd-fingerprint"):
@@ -411,6 +411,9 @@ def main():
     track(target, "greeter")
     automatic_login = {
         ROOT / "scripts/enzimos-fingerprint-sign-in": (lib / "enzimos-fingerprint-sign-in", 0o755),
+        ROOT / "scripts/enzimos-keyring-preference": (lib / "enzimos-keyring-preference", 0o755),
+        ROOT / "config/greetd/dev.enzui.FingerprintKeyring.policy": (
+            at(prefix / "share/polkit-1/actions/dev.enzui.FingerprintKeyring.policy"), 0o644),
         ROOT / "config/greetd/dev.enzui.FingerprintSignIn.policy": (
             at(prefix / "share/polkit-1/actions/dev.enzui.FingerprintSignIn.policy"), 0o644),
         ROOT / "scripts/enzimos-automatic-login": (lib / "enzimos-automatic-login", 0o755),

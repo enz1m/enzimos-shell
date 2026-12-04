@@ -50,6 +50,10 @@ install -m 0755 "$hasher" "$out/.enzui-password-hash.new" && mv -f "$out/.enzui-
     "$root/tools/pam_enzui_fingerprint.c" -lpam -lcrypto -o "$out/.pam_enzui_fingerprint_policy.so.new"
 mv -f "$out/.pam_enzui_fingerprint_policy.so.new" "$out/pam_enzui_fingerprint_policy.so"
 "${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=3 \
+    -fstack-protector-strong -fPIC -shared -Wl,-z,relro,-z,now,-z,defs \
+    "$root/tools/pam_enzui_keyring_unlock.c" -lpam -lcrypto -lsystemd -o "$out/.pam_enzui_keyring_unlock.so.new"
+mv -f "$out/.pam_enzui_keyring_unlock.so.new" "$out/pam_enzui_keyring_unlock.so"
+"${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=3 \
     -fstack-protector-strong -Wl,-z,relro,-z,now,-z,defs \
     "$root/tools/enzui-fingerprint-state.c" -lpam -lcrypto -o "$out/.enzui-fingerprint-state.new"
 mv -f "$out/.enzui-fingerprint-state.new" "$out/enzui-fingerprint-state"
@@ -72,7 +76,7 @@ install -m 0644 "$portal/remote-desktop-portal.json" "$out/remote-desktop-portal
 install -m 0644 "$portal/remote-desktop.patch" "$out/remote-desktop.patch"
 install -m 0644 "$root/vendor/xdg-desktop-portal-hyprland/LICENSE" "$out/xdg-desktop-portal-hyprland-LICENSE"
 git -C "$root" rev-parse HEAD > "$out/SOURCE_REVISION"
-names=(enzui-plugin-worker enzui-password-hash pam_enzui_fingerprint_policy.so enzui-fingerprint-state "${binaries[@]}" enzwall window-snapshot xdg-desktop-portal-enzui-remote)
+names=(enzui-plugin-worker enzui-password-hash pam_enzui_fingerprint_policy.so pam_enzui_keyring_unlock.so enzui-fingerprint-state "${binaries[@]}" enzwall window-snapshot xdg-desktop-portal-enzui-remote)
 names+=(font-licenses/Fredoka-OFL.txt font-licenses/Nunito-OFL.txt font-licenses/Quicksand-OFL.txt font-licenses/Rubik-OFL.txt font-licenses/sources.json)
 "$root/scripts/build-receipt" write "$out/BUILD_RECEIPT.json" "$source" "${names[@]/#/$out/}"
 echo "Release executables in $out"

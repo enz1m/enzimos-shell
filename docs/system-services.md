@@ -187,9 +187,22 @@ and [compositor admission](privileged-clients.md).
   The password field uses the distribution password stack. The first sign-in after a
   reboot and the first sign-in after a password change require a password.
   A password change also requires fresh authorization for fingerprint sign-in.
-  The keyring stays locked after biometric sign-in until the user supplies
-  its password. Administrator approval requires the password because an
-  unbound touch cannot confirm the action being authorized.
+  An additional preference authorizes automatic keyring unlock. At the next
+  password sign-in, oo7 derives the encryption key of the existing Login
+  collection and the TPM protects that key. The login password remains the
+  normal way to open the collection. After fingerprint authentication, the
+  registered local graphical seat0 session passes only the collection key
+  to oo7 over a private descriptor. Secret Service remains shared by
+  sessions of the same UID. Changes to the account password or account
+  identity revoke consent. Changes to the collection password or Secure Boot
+  policy, TPM clear and disabling the preference invalidate the credential.
+  The user can always open the keyring with its password.
+  The feature covers fingerprint sign-in. TPM disk unlock leaves desktop
+  authentication to the greeter. UEFI protection binds to the Secure Boot
+  policy in PCR 7. NV-based unlock lacks a boot-policy binding and is off on
+  boards that ship with an unlocked bootloader.
+  Administrator approval requires the password because an unbound touch
+  cannot confirm the action being authorized.
 - **Saved passwords**: oo7 provides the Secret Service. In an enzUI session
   it sends every graphical password prompt, whether to unlock a keyring,
   create one or change its password, to `enzui-keyring-prompt` over

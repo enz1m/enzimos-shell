@@ -10,6 +10,7 @@ entry=$(/usr/bin/getent passwd "$uid")
 name=${entry%%:*}
 [ -n "$name" ]
 directory=/var/lib/enzimos-fingerprint-sign-in
+keyring=/usr/lib/enzimos-native/enzimos-keyring-unlock
 case "$1" in
     on)
         shadow=$(/usr/bin/getent shadow "$name")
@@ -29,6 +30,9 @@ case "$1" in
     off)
         if [ -e "$directory/$uid" ]; then
             /usr/bin/unlink "$directory/$uid" || [ ! -e "$directory/$uid" ]
+        fi
+        if [ -x "$keyring" ]; then
+            "$keyring" disable --uid "$uid"
         fi
         ;;
     *) exit 1 ;;

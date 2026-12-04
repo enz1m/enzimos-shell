@@ -31,13 +31,15 @@ pub(super) struct Fingerprint {
     signing_in: bool,
     unlock: bool,
     sign_in: bool,
+    keyring: reader::KeyringStatus,
+    saving_keyring: bool,
     error: Option<String>,
     added: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 pub(in crate::settings_app) enum FingerprintMessage {
-    Read(u64, Result<Overview, String>, bool),
+    Read(u64, Result<Overview, String>, bool, reader::KeyringStatus),
     Choose(String),
     Enroll,
     CancelEnrollment,
@@ -48,6 +50,8 @@ pub(in crate::settings_app) enum FingerprintMessage {
     SignIn(bool),
     SignInSaved(Result<(), String>, bool),
     Finished(u64),
+    Keyring(bool),
+    KeyringSaved(Result<(), String>, reader::KeyringStatus),
 }
 
 fn wrap(message: FingerprintMessage) -> Parent {
@@ -58,6 +62,7 @@ impl SettingsApp {
     pub(in crate::settings_app) fn fingerprint_password_changed(&mut self) {
         let state = &mut self.system.fingerprint;
         state.sign_in = false;
+        state.keyring = reader::KeyringStatus::default();
         state.checked_at = None;
         state.epoch = state.epoch.wrapping_add(1);
         state.loading = false;
@@ -69,6 +74,7 @@ impl SettingsApp {
             if state.overview.is_none() {
                 state.overview = Some(Ok(enzui_shell::fingerprint::demo()));
                 state.unlock = true;
+                state.keyring.supported = true;
             }
             return Task::none();
         }
@@ -91,8 +97,16 @@ impl SettingsApp {
         state.checked_at = Some(std::time::Instant::now());
         state.unlock = reader::unlock_enabled();
         Task::perform(
-            async { tokio::join!(reader::read(), reader::startup_enabled()) },
-            move |(result, sign_in)| wrap(FingerprintMessage::Read(epoch, result, sign_in)),
+            async {
+                tokio::join!(
+                    reader::read(),
+                    reader::startup_enabled(),
+                    reader::keyring_status()
+                )
+            },
+            move |(result, sign_in, keyring)| {
+                wrap(FingerprintMessage::Read(epoch, result, sign_in, keyring))
+            },
         )
     }
 
@@ -106,6 +120,7 @@ impl SettingsApp {
                     | FingerprintMessage::Delete(_)
                     | FingerprintMessage::Unlock(_)
                     | FingerprintMessage::SignIn(_)
+                    | FingerprintMessage::Keyring(_)
             )
         {
             self.error = Some(tr("shell-system-changes-are-off-in-this-preview").into());
@@ -113,10 +128,11 @@ impl SettingsApp {
         }
         let state = &mut self.system.fingerprint;
         match message {
-            FingerprintMessage::Read(epoch, result, sign_in) => {
+            FingerprintMessage::Read(epoch, result, sign_in, keyring) => {
                 if epoch == state.epoch {
                     state.loading = false;
                     state.sign_in = sign_in;
+                    state.keyring = keyring;
                     if !matches!(&result, Ok(overview) if overview.reader.is_some())
                         && let Some(error) = state.error.take()
                     {
@@ -309,21 +325,80 @@ impl SettingsApp {
             FingerprintMessage::SignInSaved(result, sign_in) => {
                 state.signing_in = false;
                 state.sign_in = sign_in;
+                if !sign_in && result.is_ok() {
+                    state.keyring.enabled = false;
+                    state.keyring.sealed = false;
+                }
+                state.error = result.err();
+                Task::none()
+            }
+            FingerprintMessage::Keyring(enabled) if !state.saving_keyring => {
+                state.error = None;
+                if demo {
+                    state.keyring.enabled = enabled;
+                    return Task::none();
+                }
+                state.saving_keyring = true;
+                Task::perform(
+                    async move {
+                        let result = reader::set_keyring_unlock_enabled(enabled).await;
+                        (result, reader::keyring_status().await)
+                    },
+                    |(result, enabled)| wrap(FingerprintMessage::KeyringSaved(result, enabled)),
+                )
+            }
+            FingerprintMessage::Keyring(_) => Task::none(),
+            FingerprintMessage::KeyringSaved(result, enabled) => {
+                state.saving_keyring = false;
+                state.keyring = enabled;
                 state.error = result.err();
                 Task::none()
             }
         }
     }
 
+    fn keyring_preference(&self, writable: bool) -> Element<'_, Parent> {
+        let keyring = &self.system.fingerprint.keyring;
+        let detail = if keyring.backend == "tpm2-nv" {
+            "shell-fingerprint-keyring-nv-detail"
+        } else if keyring.enabled && !keyring.supported {
+            "shell-fingerprint-keyring-unavailable"
+        } else if keyring.enabled && !keyring.sealed {
+            "shell-fingerprint-keyring-waiting"
+        } else {
+            "shell-fingerprint-keyring-unlock-detail"
+        };
+        crate::settings_app::settings_row(tr("shell-fingerprint-keyring-unlock"))
+            .subtitle(format!(
+                "{} {}",
+                tr(detail),
+                tr("shell-fingerprint-keyring-shared-account")
+            ))
+            .icon("key-round")
+            .switch(keyring.enabled, |on| wrap(FingerprintMessage::Keyring(on)))
+            .enabled(writable)
+            .into_element()
+    }
+
     /// The Users page's fingerprint card.
     pub(in crate::settings_app) fn fingerprint_card<'a>(&'a self) -> Option<Element<'a, Parent>> {
         let route = "users/fingerprint";
         let state = &self.system.fingerprint;
-        let Some(Ok(overview)) = &state.overview else {
-            return None;
+        let reader = state
+            .overview
+            .as_ref()
+            .and_then(|overview| overview.as_ref().ok())
+            .and_then(|overview| overview.reader.as_ref().map(|name| (overview, name)));
+        let Some((overview, name)) = reader else {
+            return state.keyring.enabled.then(|| {
+                self.keyring_preference(!state.saving_keyring && self.system.backend.writes_allowed)
+            });
         };
-        let name = overview.reader.as_ref()?;
-        let busy = state.loading || state.enrolling.is_some() || state.deleting || state.signing_in;
+        let busy = state.loading
+            || state.enrolling.is_some()
+            || state.deleting
+            || state.signing_in
+            || state.saving_keyring;
         let writable = self.system.backend.writes_allowed && !busy;
         let mut rows = column![].spacing(2);
         let summary = if overview.enrolled.is_empty() {
@@ -426,7 +501,16 @@ impl SettingsApp {
                 )
                 .push(
                     crate::settings_app::settings_row(tr("shell-fingerprint-use-sign-in"))
-                        .subtitle(tr("shell-fingerprint-use-sign-in-detail"))
+                        .subtitle(
+                            if state.keyring.supported
+                                && state.keyring.enabled
+                                && state.keyring.sealed
+                            {
+                                tr("shell-fingerprint-use-sign-in-restart")
+                            } else {
+                                tr("shell-fingerprint-use-sign-in-detail")
+                            },
+                        )
                         .icon("log-in")
                         .switch(state.sign_in, |on| wrap(FingerprintMessage::SignIn(on)))
                         .enabled(
@@ -434,6 +518,11 @@ impl SettingsApp {
                         )
                         .into_element(),
                 );
+        }
+        if state.keyring.enabled
+            || (state.sign_in && state.keyring.supported && !overview.enrolled.is_empty())
+        {
+            rows = rows.push(self.keyring_preference(writable));
         }
         if overview.enrolled.len() > 1 {
             rows = rows.push(

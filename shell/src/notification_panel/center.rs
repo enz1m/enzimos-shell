@@ -821,6 +821,12 @@ impl Shell {
     }
     fn notification_event(&mut self, event: Message) -> Task<ShellMessage> {
         match event {
+            Message::AiComponent(component) => {
+                if let Some(component) = component {
+                    self.notification.send(Command::PostAiComponent(component));
+                }
+                Task::none()
+            }
             Message::Runtime(event) if event.run != self.notification.run => Task::none(),
             Message::Runtime(event) => match event.update {
                 Update::Ready {
@@ -837,7 +843,9 @@ impl Shell {
                         self.notification.send(Command::Policy(policy.clone()));
                     }
                     self.post_desktop_update();
-                    Task::none()
+                    Task::perform(enzui_shell::ai_components::notice(), |component| {
+                        message(Message::AiComponent(component))
+                    })
                 }
                 Update::Snapshot(snapshot) => {
                     if self.notification.epoch != Some(snapshot.epoch) {
@@ -884,12 +892,21 @@ impl Shell {
                 Update::Operation(
                     server::Event::Policy(result)
                     | server::Event::PostedCapture(result)
-                    | server::Event::PostedDesktopUpdate(result),
+                    | server::Event::PostedDesktopUpdate(result)
+                    | server::Event::PostedAiComponent(result),
                 ) => {
                     if let Err(error) = result {
                         self.notification.error = Some(error);
                     }
                     Task::none()
+                }
+                Update::Operation(server::Event::OpenAiComponents) => {
+                    let compositor = self.compositor.clone();
+                    let root = self.root.clone();
+                    Task::perform(
+                        async move { compositor.launch_settings_page(&root, "ai/gpu").await },
+                        ShellMessage::NoticePosted,
+                    )
                 }
                 Update::Operation(server::Event::LogOut) => Task::done(ShellMessage::SystemAction(
                     enzui_shell::system_controls::Action::LogOut,

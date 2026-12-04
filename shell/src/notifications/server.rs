@@ -30,6 +30,7 @@ use zbus::{
 };
 
 const LOG_OUT: &str = "log-out";
+const OPEN_AI_COMPONENTS: &str = "open-ai-components";
 
 pub const SERVICE: &str = "org.freedesktop.Notifications";
 pub const PATH: &str = "/org/freedesktop/Notifications";
@@ -67,6 +68,7 @@ impl Snapshot {
 pub enum Command {
     PostCapture(CaptureNotice),
     PostDesktopUpdate,
+    PostAiComponent(crate::ai_components::Component),
     /// `token` is an XDG activation token from the click, handed to the app
     /// first (`ActivationToken`) so it may raise its window.
     Action {
@@ -85,6 +87,8 @@ pub enum Event {
     Ready(u64),
     PostedCapture(Result<(), String>),
     PostedDesktopUpdate(Result<(), String>),
+    PostedAiComponent(Result<(), String>),
+    OpenAiComponents,
     LogOut,
     Action {
         key: Key,
@@ -548,6 +552,19 @@ impl Service {
                     .try_send(Event::PostedDesktopUpdate(result))
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
+            Command::PostAiComponent(component) => {
+                let posted = match Origin::internal("preferences-system") {
+                    Ok(origin) => self.post(origin, ai_component_draft(&component)).await,
+                    Err(error) => Err(error),
+                };
+                let result = match posted {
+                    Ok(posted) => close_signals(&self.connection, posted.closed).await,
+                    Err(error) => Err(error),
+                };
+                events
+                    .try_send(Event::PostedAiComponent(result))
+                    .map_err(|_| "Notification consumer is unavailable or busy")?;
+            }
             Command::Action { key, action, token } => {
                 let result = match self.model.authorize(key, action) {
                     Err(error) => Err(error),
@@ -556,6 +573,13 @@ impl Service {
                         {
                             events
                                 .try_send(Event::LogOut)
+                                .map_err(|_| "Notification consumer is unavailable or busy".into())
+                        } else if matches!(&dispatch.action, Action::Invoke(action) if action == OPEN_AI_COMPONENTS
+                        || action == "default" && self.model.get(key).is_some_and(|entry| {
+                            entry.draft.actions.iter().any(|action| action.key == OPEN_AI_COMPONENTS)
+                        })) {
+                            events
+                                .try_send(Event::OpenAiComponents)
                                 .map_err(|_| "Notification consumer is unavailable or busy".into())
                         } else if let Some(id) = self.prompts.id_for(key)
                             && matches!(&dispatch.action, Action::Invoke(action) if action == prompts::SHOW)
@@ -870,4 +894,19 @@ fn desktop_update_draft() -> Draft {
         value: None,
         saved_file: None,
     }
+}
+
+fn ai_component_draft(component: &crate::ai_components::Component) -> Draft {
+    let mut draft = desktop_update_draft();
+    draft.summary = crate::tr!("ai-component-notice", "unit" => component.title().to_owned());
+    let label = component.install_label();
+    draft.actions = ["default", OPEN_AI_COMPONENTS]
+        .into_iter()
+        .map(|key| super::payload::Action {
+            key: key.into(),
+            label: label.clone(),
+        })
+        .collect();
+    draft.suppress_sound = true;
+    draft
 }

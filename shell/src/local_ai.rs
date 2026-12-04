@@ -285,6 +285,8 @@ pub struct Inference {
     /// Graphics devices the GPU runtimes can use.
     pub gpus: Vec<Gpu>,
     pub processing_units: Vec<String>,
+    /// Native backend readiness by detected processing unit.
+    pub acceleration_hardware: std::collections::BTreeMap<String, String>,
 }
 
 /// One graphics device a GPU runtime reports.
@@ -571,6 +573,13 @@ pub fn parse_inference(preferences: &Value, status: &Value, models: &Value) -> O
             .filter(|id| matches!(*id, "auto" | "cpu" | "gpu" | "npu"))
             .take(4)
             .map(str::to_owned)
+            .collect(),
+        acceleration_hardware: status["acceleration_hardware"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(3)
+            .filter_map(|row| Some((text(&row["unit"], 8)?, text(&row["state"], 24)?)))
             .collect(),
         gpus: status["gpus"]
             .as_array()

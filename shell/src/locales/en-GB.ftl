@@ -275,3 +275,21 @@ shell-recovery-environment-publication-failed = The recovery environment could n
 shell-recovery-environment-may-be-unavailable-at-startup = The recovery environment may be unavailable from the boot menu
 
 shell-light-bar-static = Static colour
+
+ai-component-intel-cpu = Intel CPU acceleration
+ai-component-intel-gpu = Intel graphics acceleration
+ai-component-intel-npu = Intel NPU acceleration
+ai-component-install-size = Install (about { $size } MiB)
+ai-component-installing = Installing acceleration…
+ai-component-removing = Removing acceleration…
+ai-component-available = Acceleration is available for this processing unit.
+ai-component-installed = Installed
+ai-component-no-hardware = Installed. No matching hardware is connected.
+ai-component-shared = Installed. Intel graphics or NPU acceleration uses this runtime.
+ai-component-checking = Installed. Checking this processing unit…
+ai-component-compiler-unavailable = The NPU compiler could not initialize with the current driver. AI uses another processing unit.
+ai-component-runtime-unavailable = The runtime could not initialize this unit. AI uses another processing unit.
+ai-component-unavailable = Component changes are available when live system updates are active.
+ai-component-update-required = Update enzimOS before installing this component.
+ai-component-change-failed = The component change could not be completed. Check your connection and the current component status.
+ai-component-notice = Speed up AI with { $unit }

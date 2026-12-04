@@ -428,15 +428,13 @@ impl SettingsApp {
             }
             units
         };
-        let current = inference
-            .preferences
-            .processing_unit
-            .as_deref()
-            .unwrap_or_else(|| match inference.preferences.backend.as_str() {
+        let current = inference.preferences.processing_unit.as_deref().unwrap_or(
+            match inference.preferences.backend.as_str() {
                 "auto" => "auto",
                 "cpu" => "cpu",
                 _ => "gpu",
-            });
+            },
+        );
         let names = units
             .iter()
             .map(|unit| match unit.as_str() {
@@ -468,6 +466,66 @@ impl SettingsApp {
                 Some(Message::Set(change))
             },
         )
+    }
+
+    fn component_rows<'a>(&self, mut rows: Rows<'a>) -> Rows<'a> {
+        let state = &self.local_ai;
+        let Some(status) = &state.components else {
+            return rows;
+        };
+        for component in &status.components {
+            let installed = component.version.is_some();
+            let busy = state
+                .component_job
+                .as_ref()
+                .filter(|(package, _)| package == &component.package);
+            let detail = match (busy, installed, component.detected) {
+                (Some((_, true)), _, _) => "ai-component-installing",
+                (Some((_, false)), _, _) => "ai-component-removing",
+                (None, false, _) if !status.available => "ai-component-unavailable",
+                (None, false, _) => "ai-component-available",
+                (None, true, false) => "ai-component-no-hardware",
+                (None, true, true) if !component.removable => "ai-component-shared",
+                (None, true, true) => match state
+                    .inference()
+                    .and_then(|inference| inference.acceleration_hardware.get(&component.unit))
+                    .map(String::as_str)
+                {
+                    Some("compiler-unavailable") => "ai-component-compiler-unavailable",
+                    Some("runtime-unavailable") => "ai-component-runtime-unavailable",
+                    Some("undetected-by-runtime") => "ai-component-checking",
+                    _ => "ai-component-installed",
+                },
+            };
+            let mut row = settings_row(component.title())
+                .subtitle(tr(detail))
+                .subtitle_wrap(true);
+            if !installed || component.removable {
+                let label = if installed {
+                    tr("shell-remove").to_owned()
+                } else {
+                    component.install_label()
+                };
+                row = row.control(
+                    enz_button(
+                        label,
+                        send(Message::ComponentChange(
+                            component.package.clone(),
+                            !installed,
+                        )),
+                    )
+                    .kind(ButtonKind::Secondary)
+                    .enabled(
+                        status.available && self.controls_live() && state.component_job.is_none(),
+                    ),
+                );
+            }
+            rows = rows.push(row.into_element());
+        }
+        if let Some(error) = &state.component_error {
+            rows = rows.push(self.caption_row_text(error.clone()));
+        }
+        rows
     }
 
     fn thread_row<'a>(&self, mut rows: Rows<'a>, inference: &Inference) -> Rows<'a> {
@@ -548,11 +606,14 @@ impl SettingsApp {
         if self.model_import_offered() {
             rows = rows.push(self.add_model_row());
         }
+        if state.enabled
+            && let Some(inference) = state.inference()
+        {
+            rows = self.loaded_row(rows, inference);
+            rows = rows.push(self.processing_unit_row(inference));
+        }
+        rows = self.component_rows(rows);
         if state.enabled {
-            if let Some(inference) = state.inference() {
-                rows = self.loaded_row(rows, inference);
-                rows = rows.push(self.processing_unit_row(inference));
-            }
             if let Some(snapshot) = &state.control {
                 rows = self.control_runtime_rows(rows, &snapshot.memory);
                 if let Some(inference) = state.inference() {

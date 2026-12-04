@@ -747,6 +747,7 @@ mod tests {
             installed_runtimes: runtimes.iter().map(|r| (*r).to_owned()).collect(),
             gpus: Vec::new(),
             processing_units: Vec::new(),
+            acceleration_hardware: Default::default(),
         }
     }
 

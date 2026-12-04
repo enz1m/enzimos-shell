@@ -115,6 +115,7 @@ impl Drop for State {
 #[derive(Clone)]
 pub(crate) enum Message {
     Runtime(runtime::Event),
+    AiComponent(Option<enzui_shell::ai_components::Component>),
     Shortcut(enzui_shell::shortcuts::Event),
     ShortcutBound(Result<(), String>),
     CenterFocused(u64, u8, Result<(), String>),

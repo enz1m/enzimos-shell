@@ -21,6 +21,9 @@ mod page;
 #[derive(Default)]
 pub(super) struct State {
     inference: Option<Result<Inference, Failure>>,
+    components: Option<enzui_shell::ai_components::Status>,
+    component_job: Option<(String, bool)>,
+    component_error: Option<String>,
     control: Option<control::Snapshot>,
     native_drop: Option<enzui_widgets::file_drop::FileDrop>,
     gateway: Option<Result<Gateway, Failure>>,
@@ -64,6 +67,7 @@ type Readings = (
     writing_tools::Preferences,
     enzui_shell::ai_services::Hardware,
     Option<control::Snapshot>,
+    Option<enzui_shell::ai_components::Status>,
 );
 
 #[derive(Clone, Debug)]
@@ -101,6 +105,8 @@ pub(super) enum Message {
     RemoveModel(String),
     Queued(Result<(), String>),
     RefreshStatus,
+    ComponentChange(String, bool),
+    ComponentChanged(Result<(), String>),
     RefreshCatalog,
     Benchmark(ServiceId, String, String),
     BenchmarkFinished(u64, String, String, Result<local_ai::Benchmark, String>),
@@ -199,7 +205,11 @@ fn read() -> Task<ParentMessage> {
                     enzui_shell::ai_services::read_hardware(),
                 )
             });
-            let (legacy, control) = tokio::join!(legacy, control);
+            let components = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                enzui_shell::ai_components::read(),
+            );
+            let (legacy, control, components) = tokio::join!(legacy, control, components);
             let (
                 inference,
                 gateway,
@@ -224,8 +234,17 @@ fn read() -> Task<ParentMessage> {
                 )
             });
             (
-                inference, gateway, chatgpt, offers, downloads, enabled, streaming, writing,
-                hardware, control,
+                inference,
+                gateway,
+                chatgpt,
+                offers,
+                downloads,
+                enabled,
+                streaming,
+                writing,
+                hardware,
+                control,
+                components.ok().flatten(),
             )
         },
         |readings| send(Message::Read(Box::new(readings))),
@@ -470,9 +489,15 @@ impl SettingsApp {
                     writing,
                     hardware,
                     control,
+                    components,
                 ) = *readings;
+                let components_changed = components.is_some() && state.components != components;
+                if components_changed {
+                    state.components = components;
+                }
                 state.reading = false;
-                if state.inference.as_ref() == Some(&inference)
+                if !components_changed
+                    && state.inference.as_ref() == Some(&inference)
                     && state.gateway.as_ref() == Some(&gateway)
                     && state.chatgpt == chatgpt
                     && state.offers == offers
@@ -518,6 +543,25 @@ impl SettingsApp {
                 }
                 state.busy = Some(Service::Inference);
                 return blocking(local_ai::refresh_model_catalog, Message::Queued);
+            }
+            Message::ComponentChange(package, install) => {
+                if !live || state.component_job.is_some() {
+                    return Task::none();
+                }
+                state.component_error = None;
+                state.component_job = Some((package.clone(), install));
+                return Task::perform(
+                    enzui_shell::ai_components::change(package, install),
+                    |result| send(Message::ComponentChanged(result)),
+                );
+            }
+            Message::ComponentChanged(result) => {
+                state.component_job = None;
+                state.component_error = result.err();
+                if !state.reading {
+                    state.reading = true;
+                    return read();
+                }
             }
             Message::RefreshStatus => {
                 let task = if live && !state.reading && state.busy.is_none() {

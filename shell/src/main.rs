@@ -334,6 +334,7 @@ impl Shell {
             && let Err(error) = enzui_shell::theme_store::seed_first_run(
                 store,
                 &enzui_core::theme_file::ThemePaths::from_env(),
+                Some(&root.join(enzui_shell::desktop_preferences::FIRST_RUN_WALLPAPER)),
             )
         {
             eprintln!("enzui-shell: first-run theme: {error}");

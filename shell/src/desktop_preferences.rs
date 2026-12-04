@@ -854,6 +854,59 @@ pub fn bundled_counterpart(path: &std::path::Path) -> Option<std::path::PathBuf>
         .then(|| parent.join(other))
 }
 
+/// The picture a new profile starts with, under the desktop root; it follows
+/// the light or dark appearance like any bundled still.
+pub const FIRST_RUN_WALLPAPER: &str = "assets/wallpapers/enzimos-graphite-dark.webp";
+
+/// The screen shapes a bundled still is also drawn for, as width over height.
+/// The plain file is 16:9; the others are `aspects/<name>-<shape>.webp`.
+pub const BUNDLED_SHAPES: [(&str, f32); 5] = [
+    ("16x10", 16.0 / 10.0),
+    ("3x2", 3.0 / 2.0),
+    ("4x3", 4.0 / 3.0),
+    ("21x9", 43.0 / 18.0),
+    ("9x16", 9.0 / 16.0),
+];
+
+/// How far, as a log ratio, an output may be from a shape and still use it.
+const SHAPE_TOLERANCE: f32 = 0.03;
+
+/// The file to draw for the bundled still `path` on an output of
+/// `width` by `height` pixels as it is presented (after rotation): the
+/// variant made for that shape, so the mark stays in view. Pictures that
+/// are not bundled, 16:9 outputs and unusual shapes keep `path`.
+#[must_use]
+pub fn bundled_for_shape(path: &std::path::Path, width: u32, height: u32) -> std::path::PathBuf {
+    let fallback = path.to_path_buf();
+    let Some(name) = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| name.starts_with("enzimos-"))
+        .and_then(|name| name.strip_suffix(".webp"))
+    else {
+        return fallback;
+    };
+    let Some(parent) = path.parent().filter(|p| p.ends_with("assets/wallpapers")) else {
+        return fallback;
+    };
+    if width == 0 || height == 0 {
+        return fallback;
+    }
+    let aspect = width as f32 / height as f32;
+    let distance = |ratio: f32| (aspect / ratio).ln().abs();
+    let Some((shape, ratio)) = BUNDLED_SHAPES
+        .into_iter()
+        .min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)))
+    else {
+        return fallback;
+    };
+    if distance(ratio) > SHAPE_TOLERANCE || distance(ratio) >= distance(16.0 / 9.0) {
+        return fallback;
+    }
+    let variant = parent.join("aspects").join(format!("{name}-{shape}.webp"));
+    if variant.is_file() { variant } else { fallback }
+}
+
 /// Whether a bundled still's file name names the light variant.
 #[must_use]
 pub fn bundled_light(path: &std::path::Path) -> bool {
@@ -1327,6 +1380,36 @@ fn animation_readback(value: &serde_json::Value, rate: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bundled_stills_follow_the_screen_shape() {
+        let root = tempfile::tempdir().unwrap();
+        let bundled = root.path().join("assets/wallpapers");
+        std::fs::create_dir_all(bundled.join("aspects")).unwrap();
+        let still = bundled.join("enzimos-graphite-dark.webp");
+        for name in [
+            "enzimos-graphite-dark.webp",
+            "aspects/enzimos-graphite-dark-3x2.webp",
+            "aspects/enzimos-graphite-dark-16x10.webp",
+            "aspects/enzimos-graphite-dark-9x16.webp",
+        ] {
+            std::fs::write(bundled.join(name), b"").unwrap();
+        }
+        let shown = |width, height| bundled_for_shape(&still, width, height);
+        let variant =
+            |shape: &str| bundled.join(format!("aspects/enzimos-graphite-dark-{shape}.webp"));
+        assert_eq!(shown(2256, 1504), variant("3x2"));
+        assert_eq!(shown(2880, 1920), variant("3x2"));
+        assert_eq!(shown(1920, 1200), variant("16x10"));
+        assert_eq!(shown(1080, 1920), variant("9x16"));
+        assert_eq!(shown(1920, 1080), still);
+        assert_eq!(shown(1366, 768), still);
+        // A shape without a file, an unusual shape, and a user's picture keep the plain file.
+        assert_eq!(shown(1600, 1200), still);
+        assert_eq!(shown(1280, 1024), still);
+        let own = root.path().join("Pictures/enzimos-graphite-dark.webp");
+        assert_eq!(bundled_for_shape(&own, 2256, 1504), own);
+    }
 
     #[test]
     fn desktop_preferences_behaviour() {

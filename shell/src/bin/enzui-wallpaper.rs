@@ -98,7 +98,13 @@ fn pixels(settings: &Preferences, width: u32, height: u32) -> Result<Vec<[u8; 3]
     let Some(path) = &settings.image else {
         return Ok(vec![settings.color; count]);
     };
-    let image = raster::open(path).map_err(|_| tr("shell-wallpaper-image-could-not-be-decoded"))?;
+    let path = if settings.fit == "fill" {
+        enzui_shell::desktop_preferences::bundled_for_shape(path, width, height)
+    } else {
+        path.clone()
+    };
+    let image =
+        raster::open(&path).map_err(|_| tr("shell-wallpaper-image-could-not-be-decoded"))?;
     if image.width() == 0
         || image.height() == 0
         || image.width() > 4096

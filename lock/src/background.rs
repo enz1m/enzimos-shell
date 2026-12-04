@@ -108,14 +108,19 @@ fn image_file(path: &Path, width: u32, height: u32) -> Option<RgbaImage> {
 // Builds the backdrop for one output size, falling back to the wallpaper
 // colour whenever a file cannot be read.
 pub(crate) fn load(wallpaper: &Wallpaper, width: u32, height: u32) -> Backdrop {
+    // The desktop's first-run picture in the variant for this output's shape,
+    // then the desktop's fallback picture, then the one built in.
     let default = || {
         std::env::var_os("ENZUI_DESKTOP_ROOT")
             .and_then(|root| {
-                image_file(
-                    &Path::new(&root).join("assets/wallpaper.png"),
+                let root = Path::new(&root);
+                let picture = enzui_shell::desktop_preferences::bundled_for_shape(
+                    &root.join(enzui_shell::desktop_preferences::FIRST_RUN_WALLPAPER),
                     width,
                     height,
-                )
+                );
+                image_file(&picture, width, height)
+                    .or_else(|| image_file(&root.join("assets/wallpaper.png"), width, height))
             })
             .or_else(|| {
                 raster::load_from_memory(include_bytes!("../../assets/wallpaper.png"))
@@ -129,7 +134,10 @@ pub(crate) fn load(wallpaper: &Wallpaper, width: u32, height: u32) -> Backdrop {
             wallpaper
                 .image
                 .as_deref()
-                .and_then(|p| image_file(Path::new(p), width, height)),
+                .map(|p| {
+                    enzui_shell::desktop_preferences::bundled_for_shape(Path::new(p), width, height)
+                })
+                .and_then(|p| image_file(&p, width, height)),
             false,
         ),
         WallpaperKind::Default => (default(), false),

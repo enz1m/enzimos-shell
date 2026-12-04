@@ -304,10 +304,12 @@ pub const FIRST_RUN_SCHEME: crate::theme_palette::Scheme = crate::theme_palette:
 };
 
 /// Give a user who has never saved Shell settings or a theme the first-run
-/// scheme. Anyone with either file keeps what they have.
+/// scheme and, when the desktop ships it, the first-run picture. Anyone with
+/// either file keeps what they have.
 pub fn seed_first_run(
     settings: &crate::settings::Store,
     paths: &ThemePaths,
+    wallpaper: Option<&std::path::Path>,
 ) -> Result<bool, String> {
     let fresh = |path: &std::path::Path| matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
     let Some(theme) = paths.user_path() else {
@@ -329,6 +331,13 @@ pub fn seed_first_run(
     settings.update(crate::settings::Change::ThemeScheme(
         FIRST_RUN_SCHEME.to_id_string(),
     ))?;
+    if let Some(picture) = wallpaper.filter(|path| path.is_file()) {
+        settings.update(crate::settings::Change::Wallpaper(
+            crate::desktop_preferences::WallpaperChange::Image(
+                picture.to_string_lossy().into_owned(),
+            ),
+        ))?;
+    }
     Ok(true)
 }
 
@@ -364,10 +373,21 @@ mod first_run_tests {
         let settings =
             crate::settings::Store::at(temp.path().join("enzui-shell/settings.json")).unwrap();
         let paths = theme_paths(temp.path());
-        assert!(seed_first_run(&settings, &paths).unwrap());
+        let picture = temp
+            .path()
+            .join("assets/wallpapers/enzimos-graphite-dark.webp");
+        std::fs::create_dir_all(picture.parent().unwrap()).unwrap();
+        std::fs::write(&picture, b"").unwrap();
+        assert!(seed_first_run(&settings, &paths, Some(&picture)).unwrap());
+        let saved = settings.load().unwrap();
+        assert_eq!(saved.theme_scheme.as_deref(), Some("tinted default"));
         assert_eq!(
-            settings.load().unwrap().theme_scheme.as_deref(),
-            Some("tinted default")
+            saved.wallpaper.kind,
+            crate::desktop_preferences::WallpaperKind::Image
+        );
+        assert_eq!(
+            saved.wallpaper.image.as_deref(),
+            Some(picture.to_str().unwrap())
         );
         let expected =
             crate::theme_palette::generate(FIRST_RUN_SCHEME, EnzThemeMode::Dark).get("field");
@@ -378,14 +398,14 @@ mod first_run_tests {
                 expected
             ))
         );
-        assert!(!seed_first_run(&settings, &paths).unwrap());
+        assert!(!seed_first_run(&settings, &paths, Some(&picture)).unwrap());
 
         let kept = tempfile::tempdir().unwrap();
         let settings =
             crate::settings::Store::at(kept.path().join("enzui-shell/settings.json")).unwrap();
         std::fs::create_dir_all(settings.path().parent().unwrap()).unwrap();
         std::fs::write(settings.path(), "{}").unwrap();
-        assert!(!seed_first_run(&settings, &theme_paths(kept.path())).unwrap());
+        assert!(!seed_first_run(&settings, &theme_paths(kept.path()), Some(&picture)).unwrap());
         assert!(!theme_paths(kept.path()).user_path().unwrap().exists());
     }
 }

@@ -132,7 +132,11 @@ impl SettingsApp {
                         continue;
                     }
                     if control.id != ServiceId::Writing || !snapshot.independent_writing {
-                        for model in control.installed() {
+                        for model in control
+                            .models
+                            .iter()
+                            .filter(|model| model.installed || model.accelerator_bundle)
+                        {
                             if let Some(known) =
                                 legacy.models.iter_mut().find(|known| known.id == model.id)
                             {
@@ -399,32 +403,71 @@ impl SettingsApp {
                     .map(|s| Message::Set(Change::IdleSeconds(*s)))
             },
         ));
-        let gpu_installed = inference
-            .installed_runtimes
-            .iter()
-            .any(|runtime| ai_services::runtime_uses_gpu(runtime));
-        let gpu_on = p.backend != "cpu";
-        rows = rows.push(
-            self.mark_setting(
-                "ai/gpu",
-                settings_row(tr("ai-use-gpu"))
-                    .subtitle(tr(if gpu_installed {
-                        "ai-use-gpu-detail"
-                    } else {
-                        "ai-gpu-unavailable"
-                    }))
-                    .subtitle_wrap(true)
-                    .icon("gpu")
-                    .switch(gpu_on && gpu_installed, |on| {
-                        send(Message::Set(Change::Backend(
-                            if on { "auto" } else { "cpu" }.to_owned(),
-                        )))
-                    })
-                    .enabled(live && gpu_installed)
-                    .into_element(),
-            ),
-        );
         self.thread_row(rows, inference)
+    }
+
+    fn processing_unit_row<'a>(&self, inference: &Inference) -> Element<'a, ParentMessage> {
+        let gpu = inference
+            .gpus
+            .first()
+            .map(|gpu| gpu.runtime.clone())
+            .or_else(|| {
+                inference
+                    .installed_runtimes
+                    .iter()
+                    .find(|runtime| ai_services::runtime_uses_gpu(runtime))
+                    .cloned()
+            });
+        let reported = inference.preferences.processing_unit.is_some();
+        let units = if reported {
+            inference.processing_units.clone()
+        } else {
+            let mut units = vec!["auto".into(), "cpu".into()];
+            if gpu.is_some() {
+                units.push("gpu".into());
+            }
+            units
+        };
+        let current = inference
+            .preferences
+            .processing_unit
+            .as_deref()
+            .unwrap_or_else(|| match inference.preferences.backend.as_str() {
+                "auto" => "auto",
+                "cpu" => "cpu",
+                _ => "gpu",
+            });
+        let names = units
+            .iter()
+            .map(|unit| match unit.as_str() {
+                "auto" => tr("ai-runtime-auto").to_owned(),
+                "cpu" => "CPU".into(),
+                "gpu" => "GPU".into(),
+                "npu" => "NPU".into(),
+                _ => unit.clone(),
+            })
+            .collect();
+        let selected = units.iter().position(|unit| unit == current);
+        self.choice(
+            "ai/gpu",
+            tr("ai-processing-unit"),
+            tr("ai-processing-unit-detail").to_owned(),
+            "ai-processing-unit",
+            names,
+            selected,
+            inference.persistent && !self.local_ai.model_busy() && self.controls_live(),
+            move |index| {
+                let unit = units.get(index)?;
+                let change = if reported {
+                    Change::ProcessingUnit(unit.clone())
+                } else if unit == "gpu" {
+                    Change::Backend(gpu.clone()?)
+                } else {
+                    Change::Backend(unit.clone())
+                };
+                Some(Message::Set(change))
+            },
+        )
     }
 
     fn thread_row<'a>(&self, mut rows: Rows<'a>, inference: &Inference) -> Rows<'a> {
@@ -508,6 +551,7 @@ impl SettingsApp {
         if state.enabled {
             if let Some(inference) = state.inference() {
                 rows = self.loaded_row(rows, inference);
+                rows = rows.push(self.processing_unit_row(inference));
             }
             if let Some(snapshot) = &state.control {
                 rows = self.control_runtime_rows(rows, &snapshot.memory);
@@ -848,6 +892,7 @@ impl SettingsApp {
         }
         if state.enabled {
             rows = self.available_model_rows(rows, false);
+            rows = self.accelerator_rows(rows, service);
             rows = self.catalog_retry_row(rows);
         }
         self.section_card_for("ai/chat", rows)
@@ -1052,11 +1097,45 @@ impl SettingsApp {
         }
         if state.enabled {
             rows = self.available_model_rows(rows, true);
+            rows = self.accelerator_rows(rows, service);
         }
         self.section_card_for("ai/voice-typing", rows)
             .title(tr("ai-service-transcription"))
             .description(tr("ai-service-transcription-summary"))
             .into_element()
+    }
+
+    fn accelerator_rows<'a>(&self, mut rows: Rows<'a>, service: &AiService) -> Rows<'a> {
+        let live = self.controls_live() && !self.local_ai.model_busy();
+        for model in service
+            .models
+            .iter()
+            .filter(|model| model.accelerator_bundle)
+        {
+            let mut row = settings_row(model.title.clone()).icon("gpu");
+            let action = if model.removable {
+                Some((tr("shell-remove"), ControlChange::Remove(model.id.clone())))
+            } else if model.needs_runtime {
+                row = row.subtitle(tr("ai-openvino-runtime-required"));
+                None
+            } else {
+                row = row.subtitle(model.size.clone().unwrap_or_default());
+                Some((
+                    tr("shell-download"),
+                    ControlChange::Install(model.id.clone()),
+                ))
+            };
+            if let Some((name, action)) = action {
+                row = row.control(
+                    enz_button(name, send(Message::Control(action)))
+                        .kind(ButtonKind::Secondary)
+                        .enabled(live)
+                        .into_element(),
+                );
+            }
+            rows = rows.push(row.into_element());
+        }
+        rows
     }
 
     fn control_model_rows<'a>(&self, mut rows: Rows<'a>, service: &AiService) -> Rows<'a> {

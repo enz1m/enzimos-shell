@@ -423,7 +423,7 @@ impl SettingsApp {
                 self.local_ai.gateway.as_ref().is_some_and(Result::is_ok)
             }
             "ai/memory-limit" | "ai/idle-unload" => runtime || control_runtime,
-            "ai/gpu" => runtime && !control_runtime,
+            "ai/gpu" => runtime,
             "ai/threads" | "ai/context" | "ai/speech-model" => runtime,
             _ => true,
         }

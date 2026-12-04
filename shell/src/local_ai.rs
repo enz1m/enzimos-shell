@@ -255,6 +255,7 @@ pub struct InferencePreferences {
     pub default_model: String,
     /// The graphics device GPU runtimes use; `None` lets the runtime choose.
     pub gpu_device: Option<String>,
+    pub processing_unit: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -283,6 +284,7 @@ pub struct Inference {
     pub installed_runtimes: Vec<String>,
     /// Graphics devices the GPU runtimes can use.
     pub gpus: Vec<Gpu>,
+    pub processing_units: Vec<String>,
 }
 
 /// One graphics device a GPU runtime reports.
@@ -492,9 +494,8 @@ pub fn parse_inference(preferences: &Value, status: &Value, models: &Value) -> O
                 Value::Null => String::new(),
                 value => text(value, 128)?,
             },
-            gpu_device: p
-                .get("gpu_device")
-                .and_then(|value| text(value, 32)),
+            gpu_device: p.get("gpu_device").and_then(|value| text(value, 32)),
+            processing_unit: p.get("processing_unit").and_then(|value| text(value, 8)),
         },
         models: models["data"]
             .as_array()
@@ -559,6 +560,15 @@ pub fn parse_inference(preferences: &Value, status: &Value, models: &Value) -> O
             .flatten()
             .filter_map(Value::as_str)
             .filter(|id| RUNTIMES.contains(id))
+            .take(4)
+            .map(str::to_owned)
+            .collect(),
+        processing_units: status["processing_units"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|id| matches!(*id, "auto" | "cpu" | "gpu" | "npu"))
             .take(4)
             .map(str::to_owned)
             .collect(),
@@ -643,6 +653,7 @@ pub enum Change {
     DefaultModel(String),
     DefaultProvider(String),
     GpuDevice(Option<String>),
+    ProcessingUnit(String),
 }
 
 impl Change {
@@ -681,9 +692,15 @@ impl Change {
             Self::DefaultProvider(name) if !name.is_empty() && name.len() <= 64 => {
                 json!({"default_provider": name})
             }
+            Self::ProcessingUnit(unit)
+                if matches!(unit.as_str(), "auto" | "cpu" | "gpu" | "npu") =>
+            {
+                json!({"processing_unit": unit})
+            }
             Self::GpuDevice(None) => json!({"gpu_device": null}),
             Self::GpuDevice(Some(id))
-                if (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric()) =>
+                if (1..=32).contains(&id.len())
+                    && id.bytes().all(|b| b.is_ascii_alphanumeric()) =>
             {
                 json!({"gpu_device": id})
             }

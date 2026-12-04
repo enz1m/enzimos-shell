@@ -2133,7 +2133,7 @@ pub static ENTRIES: &[Entry] = &[
     entry!(
         Ai,
         "ai/gpu",
-        "ai-use-gpu",
+        "ai-processing-unit",
         "ai-services-title",
         "shell-ai-search-runtime-engine"
     ),

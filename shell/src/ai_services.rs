@@ -198,6 +198,7 @@ pub struct Model {
     pub description: Option<String>,
     pub installed: bool,
     pub removable: bool,
+    pub accelerator_bundle: bool,
     /// The catalog offers it, but no installed runtime can run it.
     pub needs_runtime: bool,
     pub download: Option<Reading>,
@@ -295,6 +296,7 @@ fn http_service(id: ServiceId, inputs: &HttpInputs<'_>) -> Service {
                 description: offer.map(|offer| offer.description.clone()),
                 installed: true,
                 removable: offer.is_some_and(|offer| offer.removable),
+                accelerator_bundle: false,
                 needs_runtime: false,
                 download: None,
             }
@@ -313,6 +315,7 @@ fn http_service(id: ServiceId, inputs: &HttpInputs<'_>) -> Service {
             description: Some(offer.description.clone()),
             installed: false,
             removable: offer.removable,
+            accelerator_bundle: false,
             needs_runtime: offer.needs_runtime,
             download: download(&offer.id),
         });
@@ -457,6 +460,7 @@ pub fn from_control(services: &serde_json::Value, models: &serde_json::Value) ->
                         description: None,
                         installed,
                         removable: model["removable"] == true,
+                        accelerator_bundle: model["accelerator_bundle"] == true,
                         needs_runtime: !installed && model["downloadable"] != true,
                         download: None,
                     }
@@ -510,6 +514,9 @@ pub fn runtime_title_key(runtime: &str) -> Option<&'static str> {
         "vulkan" => "ai-runtime-vulkan",
         "sycl" => "ai-runtime-sycl",
         "cuda" => "ai-runtime-cuda",
+        "openvino-cpu" => "ai-runtime-openvino-cpu",
+        "openvino-gpu" => "ai-runtime-openvino-gpu",
+        "openvino-npu" => "ai-runtime-openvino-npu",
         _ => return None,
     })
 }
@@ -724,6 +731,7 @@ mod tests {
                 backend: backend.to_owned(),
                 default_model: models.first().copied().unwrap_or_default().to_owned(),
                 gpu_device: None,
+                processing_unit: None,
             },
             models: models.iter().map(|m| (*m).to_owned()).collect(),
             default_context: None,
@@ -738,6 +746,7 @@ mod tests {
             peak_rss_mib: None,
             installed_runtimes: runtimes.iter().map(|r| (*r).to_owned()).collect(),
             gpus: Vec::new(),
+            processing_units: Vec::new(),
         }
     }
 
@@ -947,6 +956,7 @@ mod tests {
         let sixteen = Hardware {
             memory_mib: Some(15_921),
             gpus: Vec::new(),
+            processing_units: Vec::new(),
         };
         assert_eq!(default_memory_mib(15_921), 2400 + 7 * 256);
         assert_eq!(safe_memory_max(&sixteen), 9552 / 256 * 256);
@@ -958,6 +968,7 @@ mod tests {
         let desktop = Hardware {
             memory_mib: Some(32_000),
             gpus: Vec::new(),
+            processing_units: Vec::new(),
         };
         let range = memory_range(&desktop, 1900, HTTP_MIN_MEMORY_MIB, HTTP_MAX_MEMORY_MIB);
         assert_eq!(range.max, 2048);

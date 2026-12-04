@@ -192,6 +192,8 @@ enum Message {
     AgentCommitted(u64, Result<(), (&'static str, String)>),
     AgentDeadline,
     LockFontOpen(bool),
+    LightBarCustom(bool),
+    LightBarPreset([u8; 3]),
     LockFontMove(i32),
     LockFontSelect(String),
     LockBackgroundChoose,
@@ -279,6 +281,7 @@ struct SettingsApp {
     dev_tools_launch: dev_tools::DevToolsLaunch,
     // Disable governed rows while building an inactive settings group.
     suspended: std::cell::Cell<bool>,
+    light_bar_custom: bool,
 }
 impl SettingsApp {
     pub(super) fn new(store: Store) -> (Self, Task<Message>) {
@@ -377,6 +380,7 @@ impl SettingsApp {
             closing: false,
             stop_requested: false,
             suspended: std::cell::Cell::new(false),
+            light_bar_custom: false,
             pending: VecDeque::new(),
             layout_preview,
             layout_drag: Default::default(),

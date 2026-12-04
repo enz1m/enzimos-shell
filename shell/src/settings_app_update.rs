@@ -857,6 +857,16 @@ impl SettingsApp {
             Message::Window(command) => self.chrome.run_command(command),
             Message::WindowState(event) => self.chrome.update(event).map(Message::WindowState),
             Message::LockFontOpen(open) => self.lock_font_open(open),
+            Message::LightBarCustom(open) => {
+                self.light_bar_custom = open;
+                Task::none()
+            }
+            Message::LightBarPreset(color) => {
+                self.light_bar_custom = false;
+                Task::done(Message::Change(enzui_shell::settings::Change::LightBar(
+                    enzui_shell::googlebook_light_bar::Change::Color(color),
+                )))
+            }
             Message::LockFontMove(movement) => self.lock_font_move(movement),
             Message::LockFontSelect(family) => {
                 self.menu = None;

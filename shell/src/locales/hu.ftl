@@ -6271,4 +6271,4 @@ ai-openvino-runtime-required = A választható OpenVINO futtatókörnyezet szük
 ai-runtime-openvino-cpu = OpenVINO a CPU-n
 ai-runtime-openvino-gpu = OpenVINO a GPU-n
 ai-runtime-openvino-npu = OpenVINO az NPU-n
-shell-live-interrupted-preview-detail = A mentett rendszerhez való visszatéréshez válaszd a „Verzió megtartása” lehetőséget.
+shell-live-interrupted-preview-detail = A mentett rendszerhez való visszatéréshez válaszd a „A verzió megtartása” lehetőséget.

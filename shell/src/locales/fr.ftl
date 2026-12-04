@@ -6271,4 +6271,4 @@ ai-openvino-runtime-required = Nécessite l’environnement d’exécution facul
 ai-runtime-openvino-cpu = OpenVINO sur le processeur
 ai-runtime-openvino-gpu = OpenVINO sur le GPU
 ai-runtime-openvino-npu = OpenVINO sur le NPU
-shell-live-interrupted-preview-detail = Pour revenir au système enregistré, choisissez « Conserver cette version ».
+shell-live-interrupted-preview-detail = Pour revenir au système enregistré, choisissez « Garder cette version ».

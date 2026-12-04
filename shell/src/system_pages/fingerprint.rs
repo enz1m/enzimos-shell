@@ -1,5 +1,5 @@
 use super::*;
-use enzui_shell::fingerprint::{self as reader, FINGERS, Overview, Progress, finger_label};
+use enzui_shell::fingerprint::{self as reader, FINGERS, Overview, Progress, Retry, finger_label};
 use enzui_shell::i18n::tr;
 use enzui_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
@@ -11,7 +11,7 @@ pub(super) struct Enrolling {
     finger: String,
     stages: Option<i32>,
     passed: i32,
-    hint: Option<&'static str>,
+    hint: Option<Retry>,
 }
 
 #[derive(Default)]
@@ -327,86 +327,8 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        if !overview.enrolled.is_empty() {
-            rows = rows
-                .push(
-                    crate::settings_app::settings_row(tr("shell-fingerprint-remove-all-label"))
-                        .control(
-                            enz_button(
-                                tr("shell-fingerprint-remove-all"),
-                                wrap(FingerprintMessage::Delete(None)),
-                            )
-                            .kind(ButtonKind::DestructiveOutlined)
-                            .size(ButtonSize::Sm)
-                            .enabled(writable)
-                            .into_element(),
-                        )
-                        .into_element(),
-                )
-                .push(
-                    crate::settings_app::settings_row(tr("shell-fingerprint-use-lock"))
-                        .switch(state.unlock, |on| wrap(FingerprintMessage::Unlock(on)))
-                        .enabled(writable)
-                        .into_element(),
-                )
-                .push(
-                    crate::settings_app::settings_row(tr("shell-fingerprint-use-sign-in"))
-                        .subtitle(tr("shell-fingerprint-use-sign-in-detail"))
-                        .switch(state.sign_in, |on| wrap(FingerprintMessage::SignIn(on)))
-                        .enabled(
-                            writable && (self.system.backend.demo || reader::startup_supported()),
-                        )
-                        .into_element(),
-                );
-        }
         if let Some(enrolling) = &state.enrolling {
-            let step = if overview.swipe {
-                tr("shell-fingerprint-swipe-again")
-            } else {
-                tr("shell-fingerprint-touch-again")
-            };
-            let text = match enrolling.hint {
-                Some(hint) => hint.to_owned(),
-                None if enrolling.stages.is_none() => {
-                    tr("shell-fingerprint-confirm-password").to_owned()
-                }
-                None if enrolling.passed == 0 => {
-                    if overview.swipe {
-                        tr("shell-fingerprint-swipe").to_owned()
-                    } else {
-                        tr("shell-fingerprint-touch").to_owned()
-                    }
-                }
-                None => step.to_owned(),
-            };
-            rows = rows.push(
-                crate::settings_app::settings_row(tr!("shell-fingerprint-adding", "arg0" => finger_label(&enrolling.finger).to_owned()))
-                    .subtitle(text)
-                    .icon("fingerprint-pattern")
-                    .control(
-                        enz_button(tr("shell-cancel"), wrap(FingerprintMessage::CancelEnrollment))
-                            .kind(ButtonKind::Secondary)
-                            .size(ButtonSize::Sm)
-                            .into_element(),
-                    )
-                    .into_element(),
-            );
-            if let Some(total) = enrolling.stages.filter(|total| *total > 0) {
-                let progress: Element<'a, Parent> = enzui_widgets::progress_bar::enz_progress_bar(
-                    enrolling.passed.min(total) as f32 / total as f32,
-                )
-                .into();
-                rows = rows.push(
-                    iced::widget::container(progress)
-                        .padding(iced::Padding {
-                            top: 0.0,
-                            right: 10.0,
-                            bottom: 6.0,
-                            left: 44.0,
-                        })
-                        .width(Length::Fill),
-                );
-            }
+            rows = rows.push(enrollment_row(enrolling, overview.swipe));
         } else {
             let available: Vec<&str> = FINGERS
                 .iter()
@@ -447,7 +369,11 @@ impl SettingsApp {
                             tr("shell-fingerprint-start"),
                             wrap(FingerprintMessage::Enroll)
                         )
-                        .kind(ButtonKind::Secondary)
+                        .kind(if overview.enrolled.is_empty() {
+                            ButtonKind::Accent
+                        } else {
+                            ButtonKind::Secondary
+                        })
                         .size(ButtonSize::Sm)
                         .id("fingerprint-enroll".into())
                         .enabled(writable)
@@ -461,6 +387,44 @@ impl SettingsApp {
                     .align_y(iced::Alignment::Center),
                 );
             }
+        }
+        if !overview.enrolled.is_empty() {
+            rows = rows
+                .push(
+                    crate::settings_app::settings_row(tr("shell-fingerprint-use-lock"))
+                        .subtitle(tr("shell-fingerprint-use-lock-detail"))
+                        .icon("lock")
+                        .switch(state.unlock, |on| wrap(FingerprintMessage::Unlock(on)))
+                        .enabled(writable)
+                        .into_element(),
+                )
+                .push(
+                    crate::settings_app::settings_row(tr("shell-fingerprint-use-sign-in"))
+                        .subtitle(tr("shell-fingerprint-use-sign-in-detail"))
+                        .icon("log-in")
+                        .switch(state.sign_in, |on| wrap(FingerprintMessage::SignIn(on)))
+                        .enabled(
+                            writable && (self.system.backend.demo || reader::startup_supported()),
+                        )
+                        .into_element(),
+                );
+        }
+        if overview.enrolled.len() > 1 {
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-fingerprint-remove-all-label"))
+                    .icon("trash-2")
+                    .control(
+                        enz_button(
+                            tr("shell-fingerprint-remove-all"),
+                            wrap(FingerprintMessage::Delete(None)),
+                        )
+                        .kind(ButtonKind::DestructiveOutlined)
+                        .size(ButtonSize::Sm)
+                        .enabled(writable)
+                        .into_element(),
+                    )
+                    .into_element(),
+            );
         }
         let mut card = column![].spacing(8);
         if let Some(error) = &state.error {
@@ -484,4 +448,59 @@ impl SettingsApp {
                 .into_element(),
         )
     }
+}
+
+fn enrollment_row<'a>(enrolling: &Enrolling, swipe: bool) -> Element<'a, Parent> {
+    let instruction = match (enrolling.hint, enrolling.stages) {
+        (Some(hint), _) => hint.hint(swipe),
+        (None, None) => tr("shell-fingerprint-confirm-password"),
+        (None, Some(_)) if enrolling.passed == 0 && swipe => tr("shell-fingerprint-swipe"),
+        (None, Some(_)) if enrolling.passed == 0 => tr("shell-fingerprint-touch"),
+        (None, Some(_)) if swipe => tr("shell-fingerprint-swipe-again"),
+        (None, Some(_)) => tr("shell-fingerprint-touch-again"),
+    };
+    let finger = finger_label(&enrolling.finger).to_owned();
+    let total = enrolling.stages.filter(|total| *total > 0);
+    let detail = match total {
+        Some(total) => tr!(
+            "shell-fingerprint-enroll-step",
+            "arg0" => finger,
+            "arg1" => enrolling.passed.min(total).to_string(),
+            "arg2" => total.to_string()
+        ),
+        None => finger,
+    };
+    let mut block = column![
+        crate::settings_app::settings_row(instruction)
+            .subtitle(detail)
+            .icon(if enrolling.hint.is_some() {
+                "triangle-alert"
+            } else {
+                "fingerprint-pattern"
+            })
+            .control(
+                enz_button(tr("shell-cancel"), wrap(FingerprintMessage::CancelEnrollment))
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .into_element(),
+            )
+            .into_element()
+    ];
+    if let Some(total) = total {
+        let progress: Element<'a, Parent> = enzui_widgets::progress_bar::enz_progress_bar(
+            enrolling.passed.min(total) as f32 / total as f32,
+        )
+        .into();
+        block = block.push(
+            iced::widget::container(progress)
+                .padding(iced::Padding {
+                    top: 0.0,
+                    right: 10.0,
+                    bottom: 6.0,
+                    left: 44.0,
+                })
+                .width(Length::Fill),
+        );
+    }
+    block.into()
 }

@@ -635,6 +635,8 @@ fn fixture() -> ui::Ui {
         notice: None,
         fingerprint: false,
         fingerprint_waiting: false,
+        scan: crate::fingerprint::Scan::Prompt,
+        fingerprint_notice: false,
         power: true,
         existing: None,
     });

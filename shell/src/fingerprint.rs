@@ -206,7 +206,7 @@ pub enum Progress {
     /// A touch was accepted.
     Stage,
     /// A touch needs repeating, with the reason.
-    Retry(&'static str),
+    Retry(Retry),
     Done,
     Failed(String),
 }
@@ -396,15 +396,43 @@ pub async fn delete(finger: Option<&str>) -> Result<(), String> {
         .map_err(|e| explain(&e))
 }
 
-fn retry_reason(result: &str) -> Option<&'static str> {
-    Some(match result {
-        "enroll-retry-scan" => tr("shell-fingerprint-retry-scan"),
-        "enroll-swipe-too-short" => tr("shell-fingerprint-swipe-too-short"),
-        "enroll-too-fast" => tr("shell-fingerprint-too-fast"),
-        "enroll-finger-not-centered" => tr("shell-fingerprint-not-centered"),
-        "enroll-remove-and-retry" => tr("shell-fingerprint-remove-and-retry"),
-        _ => return None,
-    })
+/// Why the reader asks for a scan again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Retry {
+    Unclear,
+    TooShort,
+    TooFast,
+    NotCentered,
+    Lift,
+}
+
+impl Retry {
+    fn from_result(result: &str) -> Option<Self> {
+        Some(match result.strip_prefix("enroll-")? {
+            "retry-scan" => Self::Unclear,
+            "swipe-too-short" => Self::TooShort,
+            "too-fast" => Self::TooFast,
+            "finger-not-centered" => Self::NotCentered,
+            "remove-and-retry" => Self::Lift,
+            _ => return None,
+        })
+    }
+
+    /// Guidance for the next scan, worded for a touch or a swipe reader.
+    #[must_use]
+    pub fn hint(self, swipe: bool) -> &'static str {
+        tr(match (self, swipe) {
+            (Self::Unclear, false) => "shell-fingerprint-retry-scan",
+            (Self::Unclear, true) => "shell-fingerprint-retry-swipe",
+            (Self::TooShort, _) => "shell-fingerprint-swipe-too-short",
+            (Self::TooFast, false) => "shell-fingerprint-too-fast",
+            (Self::TooFast, true) => "shell-fingerprint-too-fast-swipe",
+            (Self::NotCentered, false) => "shell-fingerprint-not-centered",
+            (Self::NotCentered, true) => "shell-fingerprint-not-centered-swipe",
+            (Self::Lift, false) => "shell-fingerprint-remove-and-retry",
+            (Self::Lift, true) => "shell-fingerprint-remove-and-retry-swipe",
+        })
+    }
 }
 
 fn failure(result: &str) -> String {
@@ -490,7 +518,7 @@ async fn enroll_into(
                     let _ = output.send(Progress::Stage).await;
                 }
                 other => {
-                    if let Some(reason) = retry_reason(other) {
+                    if let Some(reason) = Retry::from_result(other) {
                         let _ = output.send(Progress::Retry(reason)).await;
                     } else if done {
                         return Err(failure(other));

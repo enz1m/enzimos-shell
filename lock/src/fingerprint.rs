@@ -24,8 +24,49 @@ pub(crate) enum Report {
     Text(Option<String>),
     /// The enrolled finger matched.
     Matched,
+    /// A finger was read but not recognized; more attempts remain.
+    Mismatch,
     /// The reader exhausted its allowed attempts.
     LockedOut,
+}
+
+/// What a pam_fprintd message says, read from its untranslated text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Scan {
+    /// The reader is waiting for a finger.
+    Prompt,
+    Retry,
+    NoMatch,
+    TimedOut,
+}
+
+// pam_fprintd translates with the calling process's locale, which neither the
+// lock nor greetd sets, so its C-locale messages are mapped to localized text.
+pub(crate) fn guidance(message: &str) -> (Scan, String) {
+    let swipe = message.contains("wip");
+    let retry = |retry: policy::Retry| (Scan::Retry, retry.hint(swipe).to_owned());
+    match message {
+        "Failed to match fingerprint" => (Scan::NoMatch, tr("shell-fingerprint-try-again").into()),
+        "Verification timed out" => (Scan::TimedOut, tr("shell-fingerprint-timed-out-sign-in").into()),
+        "Place your finger on the reader again" | "Swipe your finger again" => {
+            retry(policy::Retry::Unclear)
+        }
+        "Swipe was too short, try again" => retry(policy::Retry::TooShort),
+        "Swipe was too fast, try again" | "Finger scan was too fast, try again" => {
+            retry(policy::Retry::TooFast)
+        }
+        m if m.starts_with("Your finger was not centered") => retry(policy::Retry::NotCentered),
+        m if m.starts_with("Remove your finger") => retry(policy::Retry::Lift),
+        _ => (
+            Scan::Prompt,
+            tr(if swipe {
+                "shell-fingerprint-lock-swipe"
+            } else {
+                "shell-fingerprint-lock-touch"
+            })
+            .into(),
+        ),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -205,7 +246,10 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
         let reached = AtomicBool::new(false);
         let show = |text: String| {
             reached.store(true, Ordering::Relaxed);
-            report(Report::Text(Some(text)));
+            let (scan, text) = guidance(&text);
+            if scan != Scan::NoMatch {
+                report(Report::Text(Some(text)));
+            }
         };
         match auth::fingerprint(&show) {
             auth::Fingerprint::Matched if policy::password_policy() == PasswordPolicy::Ready => {
@@ -222,7 +266,7 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
                         )));
                     }
                 }
-                report(Report::Text(Some(tr("shell-fingerprint-try-again").into())));
+                report(Report::Mismatch);
                 std::thread::sleep(Duration::from_secs(1));
                 continue;
             }
@@ -252,6 +296,24 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reader_messages_become_localized_guidance() {
+        assert_eq!(
+            guidance("Swipe your right index finger across the fingerprint reader").0,
+            Scan::Prompt
+        );
+        assert_eq!(guidance("Place your finger on Synaptics Sensors").0, Scan::Prompt);
+        assert_eq!(guidance("Failed to match fingerprint").0, Scan::NoMatch);
+        assert_eq!(guidance("Verification timed out").0, Scan::TimedOut);
+        let (scan, text) = guidance("Remove your finger, and try swiping your finger again");
+        assert_eq!(scan, Scan::Retry);
+        assert_eq!(text, policy::Retry::Lift.hint(true));
+        assert_ne!(
+            guidance("Swipe your finger across the fingerprint reader").1,
+            guidance("Place your finger on the fingerprint reader").1
+        );
+    }
 
     #[test]
     fn password_is_required_for_a_locked_keyring() {

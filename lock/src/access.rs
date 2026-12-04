@@ -57,6 +57,7 @@ impl Snapshot {
             .map(|target| {
                 let label = match target {
                     Target::PreviousUser => tr("shell-previous-account").to_owned(),
+                    Target::Fingerprint if ui.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting) => tr("shell-fingerprint-use-password").to_owned(),
                     Target::Fingerprint => tr("shell-fingerprint-use-sign-in-action").to_owned(),
                     Target::NextUser => tr("shell-next-account").to_owned(),
                     Target::Keyboard if ui.keyboard => tr("shell-hide-on-screen-keyboard").to_owned(),

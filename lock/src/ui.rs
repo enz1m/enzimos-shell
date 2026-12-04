@@ -84,6 +84,10 @@ pub(crate) struct Greeter {
     pub notice: Option<String>,
     pub fingerprint: bool,
     pub fingerprint_waiting: bool,
+    /// What the reader last said during a fingerprint attempt.
+    pub scan: crate::fingerprint::Scan,
+    /// `notice` reports on the fingerprint attempt.
+    pub fingerprint_notice: bool,
     pub power: bool,
     /// The chosen account is already signed in here: its locked session is
     /// brought back instead of a new sign-in.
@@ -110,6 +114,8 @@ pub(crate) struct Ui {
     pub error: Option<(String, Instant)>,
     /// What the fingerprint reader asks for, while it waits beside the password.
     pub fingerprint: Option<String>,
+    /// When the reader last rejected a finger; the prompt shakes as for a wrong password.
+    pub fingerprint_mismatch: Option<Instant>,
     pub caps_lock: bool,
     focus: f32,
     pub last_input: Option<Instant>,
@@ -142,6 +148,7 @@ const INTRO: Duration = Duration::from_millis(520);
 pub(crate) const FOCUS_PULL: Duration = Duration::from_millis(1100);
 const OUTRO: Duration = Duration::from_millis(520);
 const SHAKE: Duration = Duration::from_millis(420);
+const STATUS_HEIGHT: f32 = 27.0;
 pub(crate) const PROMPT_IDLE: Duration = Duration::from_secs(20);
 
 fn ease_out(t: f32) -> f32 {
@@ -199,6 +206,7 @@ impl Ui {
             password: String::new(),
             error: None,
             fingerprint: None,
+            fingerprint_mismatch: None,
             caps_lock: false,
             focus: 0.0,
             last_input: None,
@@ -308,13 +316,29 @@ impl Ui {
         self.last_input = Some(Instant::now());
         None
     }
+    fn shake_started(&self) -> Option<Instant> {
+        let error = self.error.as_ref().map(|(_, at)| *at);
+        error.max(self.fingerprint_mismatch)
+    }
     pub(crate) fn status(&self) -> String {
-        let notice = self.greeter.as_ref().and_then(|g| g.notice.clone());
+        self.status_line().0
+    }
+    /// The line under the field, and whether it comes from the fingerprint reader.
+    fn status_line(&self) -> (String, bool) {
+        let greeter = self.greeter.as_ref();
+        let notice = greeter
+            .filter(|g| !(g.fingerprint_waiting && g.scan == crate::fingerprint::Scan::Prompt))
+            .and_then(|g| g.notice.clone());
+        let from_reader = greeter.is_some_and(|g| g.fingerprint_notice);
         match (&self.error, self.caps_lock, notice) {
-            (Some((message, _)), _, _) => message.clone(),
-            (None, _, Some(notice)) => notice,
-            (None, true, None) => tr("shell-caps-lock-is-on").to_owned(),
-            _ => self.fingerprint.clone().unwrap_or_default(),
+            (Some((message, _)), _, _) => (message.clone(), false),
+            (None, _, Some(notice)) => (notice, from_reader),
+            (None, true, None) => (tr("shell-caps-lock-is-on").to_owned(), false),
+            _ => {
+                let text = self.fingerprint.clone().unwrap_or_default();
+                let reader = !text.is_empty();
+                (text, reader)
+            }
         }
     }
     pub(crate) fn question(&self) -> (String, bool) {
@@ -324,6 +348,18 @@ impl Ui {
             }) => (
                 tr("shell-press-enter-to-return-to-this-session").to_owned(),
                 false,
+            ),
+            Some(Greeter {
+                fingerprint_waiting: true,
+                notice,
+                scan,
+                ..
+            }) => (
+                notice
+                    .clone()
+                    .filter(|_| *scan == crate::fingerprint::Scan::Prompt)
+                    .unwrap_or_else(|| tr("shell-fingerprint-lock-touch").to_owned()),
+                true,
             ),
             Some(Greeter {
                 prompt: Some((question, secret)),
@@ -402,9 +438,8 @@ impl Ui {
             || (keyboard_target - self.keyboard_reveal).abs() > f32::EPSILON;
         let intro = now.saturating_duration_since(self.started) < FOCUS_PULL;
         let shaking = self
-            .error
-            .as_ref()
-            .is_some_and(|(_, at)| now.saturating_duration_since(*at) < SHAKE);
+            .shake_started()
+            .is_some_and(|at| now.saturating_duration_since(at) < SHAKE);
         let leaving = matches!(self.phase, Phase::Leaving(_));
         before != (self.focus, self.power_reveal, self.keyboard_reveal)
             || intro
@@ -670,8 +705,8 @@ impl Ui {
         let shake = if self.reduced_motion {
             0.0
         } else {
-            self.error.as_ref().map_or(0.0, |(_, at)| {
-                let t = fraction(*at, SHAKE, now);
+            self.shake_started().map_or(0.0, |at| {
+                let t = fraction(at, SHAKE, now);
                 (t * 34.0).sin() * 10.0 * (1.0 - t)
             })
         };
@@ -781,7 +816,37 @@ impl Ui {
             21.0,
             alpha,
         );
-        let status = self.status();
+        let (status, from_reader) = self.status_line();
+        // A frosted backing keeps the line legible over any wallpaper tone.
+        let status: Element<'a, Message> = if status.is_empty() {
+            Space::new().height(STATUS_HEIGHT).into()
+        } else {
+            let ink = white(0.92 * alpha);
+            let line = text(status)
+                .size(13)
+                .color(ink)
+                .align_x(iced::alignment::Horizontal::Center);
+            let content: Element<'a, Message> = if from_reader {
+                row![
+                    enzui_widgets::icon::enz_icon("fingerprint-pattern")
+                        .size(16.0)
+                        .tint(ink)
+                        .into_element::<Message>(),
+                    line
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .into()
+            } else {
+                line.into()
+            };
+            frosted(
+                self.clock.material(),
+                container(content).padding([5, 12]).center_y(Length::Shrink),
+                STATUS_HEIGHT * 0.5,
+                alpha,
+            )
+        };
         let many = self.greeter.as_ref().is_some_and(|g| g.users.len() > 1);
         let name_text = text(name.to_owned())
             .size(17)
@@ -837,32 +902,43 @@ impl Ui {
                         Space::new().width((-shake).max(0.0))
                     ],
                     Space::new().height(10),
-                    text(status).size(13).color(white(0.85 * alpha)),
+                    status,
                 ]
                 .align_x(Alignment::Center),
             )
             .align_x(Alignment::Center);
-        if self.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting) {
-            prompt = prompt.push(key(
-                tr("shell-fingerprint-use-password").into(),
-                Some(Message::CancelFingerprint),
-                164.0,
-                32.0,
-                alpha,
-                false,
-            ));
-        } else if self
-            .greeter
-            .as_ref()
-            .is_some_and(Greeter::offers_fingerprint)
+        let waiting = self.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting);
+        if waiting
+            || self
+                .greeter
+                .as_ref()
+                .is_some_and(Greeter::offers_fingerprint)
         {
-            prompt = prompt.push(key(
-                tr("shell-fingerprint-use-sign-in-action").into(),
-                (!checking).then_some(Message::Fingerprint),
-                164.0,
-                32.0,
+            let (glyph, label, message) = if waiting {
+                (
+                    "key-round",
+                    tr("shell-fingerprint-use-password"),
+                    Message::CancelFingerprint,
+                )
+            } else {
+                (
+                    "fingerprint-pattern",
+                    tr("shell-fingerprint-use-sign-in-action"),
+                    Message::Fingerprint,
+                )
+            };
+            prompt = prompt.push(Space::new().height(6)).push(icon_chip(
+                self.clock.material(),
+                glyph,
+                label,
+                if waiting || !checking {
+                    message
+                } else {
+                    Message::Noop
+                },
                 alpha,
                 ring(Target::Fingerprint),
+                false,
             ));
         }
         if self.keyboard_reveal > 0.001 {

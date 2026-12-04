@@ -42,6 +42,8 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
         notice: None,
         fingerprint: false,
         fingerprint_waiting: false,
+        scan: crate::fingerprint::Scan::Prompt,
+        fingerprint_notice: false,
         power: !preview,
         existing: None,
     });
@@ -65,6 +67,8 @@ fn begin(ui: &mut ui::Ui, requests: &mpsc::Sender<greetd::Request>) {
     greeter.existing = None;
     greeter.fingerprint = false;
     greeter.fingerprint_waiting = false;
+    greeter.scan = crate::fingerprint::Scan::Prompt;
+    greeter.fingerprint_notice = false;
     let Some(user) = greeter.users.get(greeter.user) else {
         return;
     };
@@ -84,13 +88,26 @@ fn begin(ui: &mut ui::Ui, requests: &mpsc::Sender<greetd::Request>) {
     let _ = requests.send(greetd::Request::Begin(user.name.clone()));
 }
 
+// The scan ended without signing in: say why, and whether another attempt is possible.
+fn fingerprint_outcome(allowed: bool, last: Option<crate::fingerprint::Scan>) -> &'static str {
+    use crate::fingerprint::Scan;
+    match (allowed, last) {
+        (false, Some(Scan::NoMatch)) => "shell-fingerprint-not-recognized",
+        (true, Some(Scan::NoMatch)) => "shell-fingerprint-greeter-try-again",
+        (true, Some(Scan::TimedOut)) => "shell-fingerprint-timed-out-sign-in",
+        _ => "shell-fingerprint-paused",
+    }
+}
+
 pub(super) fn greeter_action(
     ui: &mut ui::Ui,
     action: ui::Message,
     requests: &mpsc::Sender<greetd::Request>,
 ) {
-    if action == ui::Message::CancelFingerprint
-        && ui.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting)
+    if matches!(
+        action,
+        ui::Message::CancelFingerprint | ui::Message::Fingerprint
+    ) && ui.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting)
     {
         ui.phase = ui::Phase::Idle;
         begin(ui, requests);
@@ -106,6 +123,9 @@ pub(super) fn greeter_action(
     match action {
         ui::Message::Fingerprint if greeter.offers_fingerprint() => {
             greeter.fingerprint_waiting = true;
+            greeter.notice = None;
+            greeter.scan = crate::fingerprint::Scan::Prompt;
+            greeter.fingerprint_notice = false;
             ui.password.clear();
             ui.error = None;
             ui.phase = ui::Phase::Checking;
@@ -230,7 +250,14 @@ pub(super) fn greeter_event(
         }
         greetd::Event::Notice(text) => {
             if let Some(greeter) = ui.greeter.as_mut() {
-                greeter.notice = Some(text);
+                greeter.fingerprint_notice = greeter.fingerprint_waiting;
+                greeter.notice = Some(if greeter.fingerprint_waiting {
+                    let (scan, text) = crate::fingerprint::guidance(&text);
+                    greeter.scan = scan;
+                    text
+                } else {
+                    text
+                });
             }
         }
         greetd::Event::FingerprintUnavailable => {
@@ -241,9 +268,14 @@ pub(super) fn greeter_event(
                     .users
                     .get(greeter.user)
                     .is_some_and(|user| enzui_shell::fingerprint::startup_for(user.uid));
-                if !greeter.fingerprint || greeter.notice.is_none() {
-                    greeter.notice = Some(tr("shell-fingerprint-paused").into());
-                }
+                greeter.notice = Some(
+                    tr(fingerprint_outcome(
+                        greeter.fingerprint,
+                        greeter.notice.is_some().then_some(greeter.scan),
+                    ))
+                    .into(),
+                );
+                greeter.fingerprint_notice = true;
             }
             ui.phase = ui::Phase::Idle;
             ui.last_input = Some(Instant::now());
@@ -369,5 +401,69 @@ mod tests {
             &mut launching,
         );
         assert_eq!(ui.status(), "Incorrect password. Try again.");
+    }
+
+    #[test]
+    fn an_ended_scan_explains_itself() {
+        use crate::fingerprint::Scan;
+        assert_eq!(
+            fingerprint_outcome(false, Some(Scan::NoMatch)),
+            "shell-fingerprint-not-recognized"
+        );
+        assert_eq!(
+            fingerprint_outcome(true, Some(Scan::NoMatch)),
+            "shell-fingerprint-greeter-try-again"
+        );
+        assert_eq!(
+            fingerprint_outcome(true, Some(Scan::TimedOut)),
+            "shell-fingerprint-timed-out-sign-in"
+        );
+        assert_eq!(fingerprint_outcome(true, None), "shell-fingerprint-paused");
+        assert_eq!(
+            fingerprint_outcome(true, Some(Scan::Prompt)),
+            "shell-fingerprint-paused"
+        );
+    }
+
+    #[test]
+    fn a_waiting_scan_names_the_reader_in_the_field() {
+        let (requests, _) = mpsc::channel();
+        let mut launching = false;
+        let mut ui = ui::Ui::new("Fixture".into(), true);
+        ui.greeter = Some(ui::Greeter {
+            users: Vec::new(),
+            user: 0,
+            primary_display: None,
+            sessions: Vec::new(),
+            session: 0,
+            prompt: None,
+            notice: None,
+            fingerprint: true,
+            fingerprint_waiting: true,
+            scan: crate::fingerprint::Scan::Prompt,
+            fingerprint_notice: false,
+            power: false,
+            existing: None,
+        });
+        greeter_event(
+            &mut ui,
+            greetd::Event::Notice(
+                "Place your right index finger on the fingerprint reader".into(),
+            ),
+            &requests,
+            &mut launching,
+        );
+        assert_eq!(ui.question().0, "Touch the fingerprint reader");
+        assert_eq!(ui.status(), "");
+        greeter_event(
+            &mut ui,
+            greetd::Event::Notice("Failed to match fingerprint".into()),
+            &requests,
+            &mut launching,
+        );
+        assert_eq!(
+            ui.status(),
+            "Fingerprint not recognized. Lift your finger and try again."
+        );
     }
 }

@@ -1059,12 +1059,20 @@ pub fn run(mode: Mode) -> Result<(), String> {
             }
             match event {
                 fingerprint::Report::Text(text) => ui.fingerprint = text,
+                // A rejected finger reveals the prompt so the reason and the field are visible.
+                fingerprint::Report::Mismatch => {
+                    ui.fingerprint = Some(tr("shell-fingerprint-try-again").into());
+                    ui.fingerprint_mismatch = Some(Instant::now());
+                    ui.last_input = Some(Instant::now());
+                }
                 fingerprint::Report::Matched => {
                     enzui_shell::power_boost::request();
                     ui.phase = ui::Phase::Leaving(Instant::now());
                 }
                 fingerprint::Report::LockedOut => {
                     ui.fingerprint = Some(tr("shell-fingerprint-not-recognized").into());
+                    ui.fingerprint_mismatch = Some(Instant::now());
+                    ui.last_input = Some(Instant::now());
                 }
             }
             changed = true;

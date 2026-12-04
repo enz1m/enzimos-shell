@@ -12,6 +12,9 @@ pub(super) struct Enrolling {
     stages: Option<i32>,
     passed: i32,
     hint: Option<Retry>,
+    retries: u32,
+    /// Finished: the drawing plays its success animation before the card returns.
+    done: bool,
 }
 
 #[derive(Default)]
@@ -44,6 +47,7 @@ pub(in crate::settings_app) enum FingerprintMessage {
     Unlock(bool),
     SignIn(bool),
     SignInSaved(Result<(), String>, bool),
+    Finished(u64),
 }
 
 fn wrap(message: FingerprintMessage) -> Parent {
@@ -164,6 +168,8 @@ impl SettingsApp {
                     stages: None,
                     passed: 0,
                     hint: None,
+                    retries: 0,
+                    done: false,
                 });
                 state.epoch = state.epoch.wrapping_add(1);
                 let epoch = state.epoch;
@@ -202,13 +208,26 @@ impl SettingsApp {
                         enrolling.passed += 1;
                         enrolling.hint = None;
                     }
-                    Progress::Retry(hint) => enrolling.hint = Some(hint),
+                    Progress::Retry(hint) => {
+                        enrolling.hint = Some(hint);
+                        enrolling.retries += 1;
+                    }
                     Progress::Done => {
                         state.added = Some(finger_label(&enrolling.finger).to_owned());
-                        state.enrolling = None;
+                        enrolling.done = true;
+                        enrolling.hint = None;
+                        enrolling.passed = enrolling.stages.unwrap_or(enrolling.passed);
                         state.enrollment_work = None;
                         state.finger = None;
-                        return self.fingerprint_read(true);
+                        let epoch = state.epoch;
+                        let hold = if self.tokens().motion.reduced_motion {
+                            std::time::Duration::from_millis(1200)
+                        } else {
+                            std::time::Duration::from_millis(1700)
+                        };
+                        return Task::perform(tokio::time::sleep(hold), move |()| {
+                            wrap(FingerprintMessage::Finished(epoch))
+                        });
                     }
                     Progress::Failed(error) => {
                         state.error = Some(error);
@@ -280,6 +299,13 @@ impl SettingsApp {
                 )
             }
             FingerprintMessage::SignIn(_) => Task::none(),
+            FingerprintMessage::Finished(epoch) => {
+                if epoch != state.epoch || !state.enrolling.as_ref().is_some_and(|e| e.done) {
+                    return Task::none();
+                }
+                state.enrolling = None;
+                self.fingerprint_read(true)
+            }
             FingerprintMessage::SignInSaved(result, sign_in) => {
                 state.signing_in = false;
                 state.sign_in = sign_in;
@@ -328,7 +354,7 @@ impl SettingsApp {
             );
         }
         if let Some(enrolling) = &state.enrolling {
-            rows = rows.push(enrollment_row(enrolling, overview.swipe));
+            rows = rows.push(self.enrollment_block(enrolling, overview.swipe));
         } else {
             let available: Vec<&str> = FINGERS
                 .iter()
@@ -433,7 +459,7 @@ impl SettingsApp {
                     .tone(BannerTone::Danger)
                     .into_element(),
             );
-        } else if let Some(added) = &state.added {
+        } else if let Some(added) = state.added.as_ref().filter(|_| state.enrolling.is_none()) {
             card = card.push(
                 enz_banner(tr!("shell-fingerprint-added", "arg0" => added.clone()))
                     .tone(BannerTone::Success)
@@ -450,57 +476,81 @@ impl SettingsApp {
     }
 }
 
-fn enrollment_row<'a>(enrolling: &Enrolling, swipe: bool) -> Element<'a, Parent> {
-    let instruction = match (enrolling.hint, enrolling.stages) {
-        (Some(hint), _) => hint.hint(swipe),
-        (None, None) => tr("shell-fingerprint-confirm-password"),
-        (None, Some(_)) if enrolling.passed == 0 && swipe => tr("shell-fingerprint-swipe"),
-        (None, Some(_)) if enrolling.passed == 0 => tr("shell-fingerprint-touch"),
-        (None, Some(_)) if swipe => tr("shell-fingerprint-swipe-again"),
-        (None, Some(_)) => tr("shell-fingerprint-touch-again"),
-    };
-    let finger = finger_label(&enrolling.finger).to_owned();
-    let total = enrolling.stages.filter(|total| *total > 0);
-    let detail = match total {
-        Some(total) => tr!(
-            "shell-fingerprint-enroll-step",
-            "arg0" => finger,
-            "arg1" => enrolling.passed.min(total).to_string(),
-            "arg2" => total.to_string()
-        ),
-        None => finger,
-    };
-    let mut block = column![
-        crate::settings_app::settings_row(instruction)
-            .subtitle(detail)
-            .icon(if enrolling.hint.is_some() {
-                "triangle-alert"
-            } else {
-                "fingerprint-pattern"
-            })
-            .control(
-                enz_button(tr("shell-cancel"), wrap(FingerprintMessage::CancelEnrollment))
-                    .kind(ButtonKind::Secondary)
-                    .size(ButtonSize::Sm)
-                    .into_element(),
-            )
-            .into_element()
-    ];
-    if let Some(total) = total {
-        let progress: Element<'a, Parent> = enzui_widgets::progress_bar::enz_progress_bar(
-            enrolling.passed.min(total) as f32 / total as f32,
-        )
-        .into();
-        block = block.push(
-            iced::widget::container(progress)
-                .padding(iced::Padding {
-                    top: 0.0,
-                    right: 10.0,
-                    bottom: 6.0,
-                    left: 44.0,
-                })
-                .width(Length::Fill),
+const CANCEL_HEIGHT: f32 = 24.0;
+
+impl SettingsApp {
+    fn enrollment_block<'a>(&self, enrolling: &Enrolling, swipe: bool) -> Element<'a, Parent> {
+        let tokens = self.tokens();
+        let finger = finger_label(&enrolling.finger).to_owned();
+        let total = enrolling.stages.filter(|total| *total > 0);
+        let instruction: String = match (enrolling.done, enrolling.hint, enrolling.stages) {
+            (true, _, _) => tr!("shell-fingerprint-added", "arg0" => finger.clone()),
+            (false, Some(hint), _) => hint.hint(swipe).to_owned(),
+            (false, None, None) => tr("shell-fingerprint-confirm-password").to_owned(),
+            (false, None, Some(_)) if enrolling.passed == 0 && swipe => {
+                tr("shell-fingerprint-swipe").to_owned()
+            }
+            (false, None, Some(_)) if enrolling.passed == 0 => {
+                tr("shell-fingerprint-touch").to_owned()
+            }
+            (false, None, Some(_)) if swipe => tr("shell-fingerprint-swipe-again").to_owned(),
+            (false, None, Some(_)) => tr("shell-fingerprint-touch-again").to_owned(),
+        };
+        let detail = match total {
+            Some(total) => tr!(
+                "shell-fingerprint-enroll-step",
+                "arg0" => finger,
+                "arg1" => enrolling.passed.min(total).to_string(),
+                "arg2" => total.to_string()
+            ),
+            None => finger,
+        };
+        let progress = total.map_or(0.0, |total| {
+            enrolling.passed.min(total) as f32 / total as f32
+        });
+        let art = enzui_shell::fingerprint_art::fingerprint_art(
+            enzui_shell::fingerprint_art::FingerprintArt {
+                progress,
+                retries: enrolling.retries,
+                done: enrolling.done,
+                waiting: total.is_some() && enrolling.passed == 0,
+                reduced_motion: tokens.motion.reduced_motion,
+            },
+            self.text_px(104.0),
+            detail.clone(),
         );
+        let mut block = column![
+            art,
+            enz_text(instruction)
+                .size(TextSize::Headline)
+                .align(enzui_widgets::text::TextAlign::Center)
+                .into_element(),
+        ]
+        .spacing(10)
+        .align_x(iced::Alignment::Center)
+        .width(Length::Fill);
+        block = block.push(
+            enz_text(detail)
+                .size(TextSize::Footnote)
+                .muted_on(tokens.palette.surface)
+                .align(enzui_widgets::text::TextAlign::Center)
+                .into_element(),
+        );
+        // Keeps Cancel's height so the drawing holds still during the success animation.
+        block = block.push(if enrolling.done {
+            Element::from(iced::widget::Space::new().height(CANCEL_HEIGHT))
+        } else {
+            enz_button(
+                tr("shell-cancel"),
+                wrap(FingerprintMessage::CancelEnrollment),
+            )
+            .kind(ButtonKind::Secondary)
+            .size(ButtonSize::Sm)
+            .into_element()
+        });
+        iced::widget::container(block)
+            .padding([18, 12])
+            .width(Length::Fill)
+            .into()
     }
-    block.into()
 }

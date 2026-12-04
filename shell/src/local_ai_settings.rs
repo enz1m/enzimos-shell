@@ -482,8 +482,12 @@ impl SettingsApp {
         }
     }
 
+    pub(super) fn local_ai_ready(&self) -> bool {
+        self.local_ai.inference.is_some()
+    }
+
     pub(super) fn local_ai_read(&mut self) -> Task<ParentMessage> {
-        if self.local_ai.reading || self.local_ai.inference.is_some() {
+        if self.local_ai.reading || self.local_ai_ready() {
             return Task::none();
         }
         self.local_ai.reading = true;

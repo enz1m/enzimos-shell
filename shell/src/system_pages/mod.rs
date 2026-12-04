@@ -330,6 +330,10 @@ impl SettingsApp {
         if route.starts_with("users/") {
             return self.users_ready();
         }
+        if route.starts_with("ai/") {
+            // The first inventory can change the height of every card above the target.
+            return self.local_ai_ready();
+        }
         let panel =
             enzui_shell::settings_catalog::find(route).and_then(|entry| panel(entry.category()));
         panel.is_none_or(|panel| self.system.readings.contains_key(&panel))

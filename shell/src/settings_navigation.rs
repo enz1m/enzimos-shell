@@ -97,10 +97,16 @@ impl SettingsApp {
         self.page = section.category;
         self.navigation.expanded = Some(section.category);
         self.navigation.request(route);
+        let ai = if section.category == Category::Ai {
+            self.local_ai_read()
+        } else {
+            Task::none()
+        };
         Task::batch([
             self.read_controls(),
             self.read_wallpaper_gallery(),
             self.warm_wallpaper_preview(),
+            ai,
         ])
     }
     pub(super) fn observe_scrolled_section(&mut self) -> Task<Message> {

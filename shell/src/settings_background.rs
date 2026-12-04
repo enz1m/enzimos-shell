@@ -446,6 +446,7 @@ mod tests {
 
         assert_eq!(settings.page, Page::Ai);
         assert_eq!(settings.navigation.selected, Some("ai/object-selection"));
+        assert!(!settings.navigation_ready());
     }
 
     #[test]

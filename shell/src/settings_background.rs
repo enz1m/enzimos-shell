@@ -326,7 +326,7 @@ impl SettingsApp {
             }
             tasks.push(match target {
                 Target::Entry(route) => self.update(Message::Reveal(route)),
-                Target::Section(route) => self.update(Message::RevealSection(route)),
+                Target::Section(route) => self.update(Message::Section(route)),
                 Target::Page(page) => self.update(Message::Page(page)),
             });
             if let Some(id) = opened_share(uri) {
@@ -431,6 +431,22 @@ pub(super) fn export_manifest() -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opens_object_selection_from_photos() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("settings.json")).unwrap();
+        let mut settings =
+            SettingsApp::model_with_initial_view(store, true, Some("appearance".into()), None);
+        assert_eq!(settings.page, Page::Appearance);
+
+        let _task = settings.open_intent(ApplicationIntent::Open(vec![
+            "enzui-settings:section/ai/object-selection".into(),
+        ]));
+
+        assert_eq!(settings.page, Page::Ai);
+        assert_eq!(settings.navigation.selected, Some("ai/object-selection"));
+    }
 
     #[test]
     fn settings_background_behaviour() {

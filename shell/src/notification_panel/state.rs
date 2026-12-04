@@ -127,7 +127,7 @@ impl State {
             .iter()
             .find(|entry| entry.key == key && entry.expires.is_none_or(|at| at > Instant::now()))
     }
-    pub(super) fn unread(&self) -> usize {
+    pub(crate) fn unread(&self) -> usize {
         self.snapshot.as_ref().map_or(0, |snapshot| {
             snapshot.active.iter().filter(|entry| entry.unread).count()
         })

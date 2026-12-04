@@ -253,6 +253,11 @@ pub const SECTIONS: &[Section] = &[
         route: "sound/input",
     },
     Section {
+        category: Category::Googlebook,
+        label: "shell-light-bar",
+        route: "googlebook/mode",
+    },
+    Section {
         category: Category::Power,
         label: "shell-battery",
         route: "power/battery",

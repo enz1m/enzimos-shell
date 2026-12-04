@@ -38,6 +38,13 @@ pub(super) enum Message {
     // Backdrop measurement or adaptive-ink animation wake.
     GlassBackdrop(bool),
     Media(shell_media::MediaMessage),
+    LightBarTick,
+    LightBarPeak(u64, u8),
+    LightBarRetry,
+    LightBarDone(
+        enzui_shell::googlebook_light_bar::Command,
+        Result<enzui_shell::googlebook_light_bar::Outcome, String>,
+    ),
     Switcher(shell_switcher::SwitcherMessage),
     Spread(window_spread::SpreadMessage),
     Emoji(shell_emoji::EmojiMessage),

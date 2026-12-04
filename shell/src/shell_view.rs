@@ -113,6 +113,7 @@ impl Shell {
             self.activity_subscription(),
             self.command_subscription(),
             self.media_subscription(),
+            self.light_bar_subscription(),
             self.search_subscription(),
             self.dock_subscription(),
             enzui_shell::workspaces::config_reloads(self.compositor.event_socket())

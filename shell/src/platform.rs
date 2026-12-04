@@ -187,6 +187,9 @@ pub fn features(route: &str) -> &'static [Feature] {
 /// system service's pages wait for it.
 #[must_use]
 pub fn shows(platform: Option<&Platform>, route: &str) -> bool {
+    if route == "googlebook" || route.starts_with("googlebook/") {
+        return crate::googlebook_light_bar::googlebook();
+    }
     features(route).iter().all(|feature| match platform {
         Some(platform) => platform.offers(*feature),
         None => !matches!(*feature, Feature::SystemService | Feature::Updates),

@@ -30,6 +30,7 @@ mod shell_controls;
 mod shell_diagnostics;
 mod shell_dictation;
 mod shell_emoji;
+mod shell_light_bar;
 mod shell_media;
 mod shell_messages;
 mod shell_osd;
@@ -94,6 +95,8 @@ struct Shell {
     glass_inks: std::collections::HashMap<window::Id, enzui_shell::glass_ink::AdaptiveInk>,
     glass_ink_ticking: bool,
     media: shell_media::Media,
+    light_bar_supported: bool,
+    light_bar: shell_light_bar::State,
     switcher: shell_switcher::Switcher,
     spread: window_spread::Spread,
     activities: bool,
@@ -374,6 +377,11 @@ impl Shell {
             glass_inks: std::collections::HashMap::new(),
             glass_ink_ticking: false,
             media: Default::default(),
+            light_bar_supported: enzui_shell::desktop_session::mode()
+                == enzui_shell::desktop_session::Mode::Installed
+                && !enzui_shell::desktop_session::remote()
+                && enzui_shell::googlebook_light_bar::available(),
+            light_bar: Default::default(),
             switcher: Default::default(),
             spread: Default::default(),
             activities: false,
@@ -621,6 +629,18 @@ impl Shell {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        if matches!(
+            message,
+            Message::LightBarTick
+                | Message::LightBarRetry
+                | Message::LightBarPeak(..)
+                | Message::LightBarDone(..)
+        ) {
+            return Task::batch([
+                self.light_bar_message(message),
+                window::invalidate(window::Invalidation::none()),
+            ]);
+        }
         if let Message::OverviewSwipe(enzui_shell::commands::OverviewSwipe::Update(progress)) =
             message
         {
@@ -644,7 +664,8 @@ impl Shell {
             );
         }
         let task = self.update_message(message);
-        let task = Task::batch([task, self.dock_sync(), self.dock_publish()]);
+        let light_bar = self.light_bar_sync();
+        let task = Task::batch([task, light_bar, self.dock_sync(), self.dock_publish()]);
         self.dock_sync_reveal();
         self.update_frame();
         let assistant = self.assistant_sync();
@@ -805,6 +826,10 @@ impl Shell {
             Message::GlassBound(id, result) => self.glass_bound(id, result),
             Message::GlassBackdrop(tick) => self.glass_backdrop(tick),
             Message::Media(message) => self.media_message(message),
+            Message::LightBarTick
+            | Message::LightBarRetry
+            | Message::LightBarPeak(..)
+            | Message::LightBarDone(..) => Task::none(),
             Message::Switcher(message) => self.switcher_message(message),
             Message::Spread(message) => self.spread_message(message),
             Message::Writing(message) => self.writing_message(message),

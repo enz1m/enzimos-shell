@@ -21,6 +21,8 @@ pub struct Usage {
     pub audio_devices: Option<Devices>,
     /// Apps with audio playback streams, one entry per app.
     pub apps: Vec<AppAudio>,
+    /// The serial of the preferred sink carrying running, unmuted playback.
+    pub playback_output: Option<u64>,
 }
 
 /// One app's playback streams, which its volume slider sets together.
@@ -242,6 +244,46 @@ fn app_audio(objects: &Objects) -> Vec<AppAudio> {
     apps
 }
 
+fn playback_output(
+    nodes: &BTreeMap<u64, &Value>,
+    links: &BTreeMap<u64, Vec<u64>>,
+    default: Option<u64>,
+) -> Option<u64> {
+    let mut pending: Vec<_> = nodes
+        .iter()
+        .filter_map(|(&id, node)| {
+            (running(node)
+                && props(node).and_then(|props| text(props, "media.class"))
+                    == Some("Stream/Output/Audio")
+                && !node_level(node).is_some_and(|level| level.muted || level.percent == 0))
+            .then_some(id)
+        })
+        .collect();
+    let mut visited = BTreeSet::new();
+    let mut sinks = BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if !visited.insert(id) {
+            continue;
+        }
+        let Some(node) = nodes.get(&id) else { continue };
+        if let Some(properties) = props(node)
+            && text(properties, "media.class") == Some("Audio/Sink")
+        {
+            if running(node)
+                && !node_level(node).is_some_and(|level| level.muted || level.percent == 0)
+                && let Some(serial) = properties.get("object.serial").and_then(Value::as_u64)
+            {
+                sinks.insert(serial);
+            }
+        } else if let Some(targets) = links.get(&id) {
+            pending.extend(targets);
+        }
+    }
+    default
+        .filter(|id| sinks.contains(id))
+        .or_else(|| sinks.first().copied())
+}
+
 /// Which apps are capturing what, from the merged graph.
 #[must_use]
 pub fn usage(objects: &Objects) -> Usage {
@@ -280,6 +322,7 @@ pub fn usage(objects: &Objects) -> Usage {
         .map(|(id, o)| (*id, o))
         .collect();
     let mut readers: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+    let mut active_links: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
     for link in objects.values().filter(|o| {
         o.get("type").and_then(serde_json::Value::as_str) == Some("PipeWire:Interface:Link")
     }) {
@@ -290,8 +333,19 @@ pub fn usage(objects: &Objects) -> Usage {
         };
         if let (Some(output), Some(input)) = (field("output-node-id"), field("input-node-id")) {
             readers.entry(output).or_default().push(input);
+            if info.is_some_and(|info| info["state"] == "active") {
+                active_links.entry(output).or_default().push(input);
+            }
         }
     }
+    found.playback_output = playback_output(
+        &nodes,
+        &active_links,
+        found
+            .audio_devices
+            .as_ref()
+            .and_then(|devices| devices.output),
+    );
     let reader_names = |source: u64| -> Vec<String> {
         readers
             .get(&source)
@@ -442,6 +496,45 @@ fn publish(sender: &tokio::sync::watch::Sender<Usage>, usage: Usage) -> bool {
 #[cfg(test)]
 mod app_audio_tests {
     use super::*;
+
+    #[test]
+    fn playback_uses_nondefault_sink_until_the_stream_pauses_or_disconnects() {
+        let fixture_node = |id, name, class: &str, serial, state| {
+            serde_json::json!({
+                "id":id,"type":"PipeWire:Interface:Node",
+                "info":{"state":state,"props":{"media.class":class,"object.serial":serial,"node.name":name}}
+            })
+        };
+        let mut objects = BTreeMap::from([
+            (0, serde_json::json!({"type":"PipeWire:Interface:Core"})),
+            (1, fixture_node(1, "speakers", "Audio/Sink", 10, "idle")),
+            (2, fixture_node(2, "headset", "Audio/Sink", 20, "running")),
+            (
+                3,
+                fixture_node(3, "player", "Stream/Output/Audio", 30, "running"),
+            ),
+            (
+                4,
+                serde_json::json!({"type":"PipeWire:Interface:Link","info":{
+                    "state":"active","output-node-id":3,"input-node-id":2
+                }}),
+            ),
+            (
+                5,
+                serde_json::json!({"props":{"metadata.name":"default"},"metadata":[
+                    {"key":"default.audio.sink","value":{"name":"speakers"}}
+                ]}),
+            ),
+        ]);
+        let first = usage(&objects);
+        assert_eq!(first.audio_devices.unwrap().output, Some(10));
+        assert_eq!(first.playback_output, Some(20));
+        objects.get_mut(&3).unwrap()["info"]["state"] = "idle".into();
+        assert_eq!(usage(&objects).playback_output, None);
+        objects.get_mut(&3).unwrap()["info"]["state"] = "running".into();
+        objects.remove(&4);
+        assert_eq!(usage(&objects).playback_output, None);
+    }
 
     fn stream(id: u64, props: Value, volumes: &[f64], mute: bool) -> (u64, Value) {
         (

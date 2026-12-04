@@ -67,10 +67,11 @@ impl SettingsApp {
         let Some(section) = SECTIONS.iter().find(|s| s.route == route).copied() else {
             return Task::none();
         };
-        if !self
-            .sections(section.category)
-            .iter()
-            .any(|s| s.route == route)
+        if !self.category_available(section.category)
+            || !self
+                .sections(section.category)
+                .iter()
+                .any(|s| s.route == route)
         {
             return Task::none();
         }

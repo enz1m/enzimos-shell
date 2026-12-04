@@ -19,6 +19,8 @@ mod control_editor;
 mod dev_tools;
 #[path = "settings_fonts.rs"]
 mod fonts;
+#[path = "settings_googlebook.rs"]
+mod googlebook;
 #[path = "local_ai_extensions.rs"]
 mod local_ai_extensions;
 #[path = "local_ai_settings.rs"]

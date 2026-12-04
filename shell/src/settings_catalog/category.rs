@@ -16,6 +16,7 @@ pub enum Category {
     Display,
     Sound,
     Power,
+    Googlebook,
     Input,
     Keyboard,
     Controllers,
@@ -36,7 +37,7 @@ pub enum Category {
 }
 impl Category {
     /// Sidebar order; [`Group`] splits it into captioned runs.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::Appearance,
         Self::Shell,
         Self::Windows,
@@ -50,6 +51,7 @@ impl Category {
         Self::Display,
         Self::Sound,
         Self::Power,
+        Self::Googlebook,
         Self::Input,
         Self::Keyboard,
         Self::Controllers,
@@ -89,6 +91,7 @@ impl Category {
             Self::Display
             | Self::Sound
             | Self::Power
+            | Self::Googlebook
             | Self::Input
             | Self::Keyboard
             | Self::Controllers
@@ -126,6 +129,7 @@ impl Category {
             Self::Display => "shell-display",
             Self::Sound => "shell-sound",
             Self::Power => "shell-power",
+            Self::Googlebook => "shell-googlebook",
             Self::Input => "shell-mouse-touchpad",
             Self::Keyboard => "shell-keyboard",
             Self::Controllers => "shell-controllers",
@@ -162,6 +166,7 @@ impl Category {
             Self::Display => tr("shell-resolution-refresh-rate-scale-and-arrangement"),
             Self::Sound => tr("shell-output-and-input-devices-and-their-volume"),
             Self::Power => tr("shell-battery-power-mode-and-when-the-screen-sleeps"),
+            Self::Googlebook => tr("shell-googlebook-description"),
             Self::Input => tr("shell-pointer-speed-buttons-scrolling-and-touchpad-gestures"),
             Self::Keyboard => tr("shell-layouts-key-repeat-and-special-keys"),
             Self::Controllers => tr("shell-game-controllers-their-batteries-and-a-button-test"),
@@ -196,6 +201,7 @@ impl Category {
             Self::Display => "monitor",
             Self::Sound => "volume-2",
             Self::Power => "battery-medium",
+            Self::Googlebook => "laptop",
             Self::Input => "mouse-pointer",
             Self::Keyboard => "keyboard",
             Self::Controllers => "gamepad-2",
@@ -230,6 +236,7 @@ impl Category {
             Self::Display => "display",
             Self::Sound => "sound",
             Self::Power => "power",
+            Self::Googlebook => "googlebook",
             Self::Input => "input",
             Self::Keyboard => "keyboard",
             Self::Controllers => "controllers",
@@ -259,6 +266,7 @@ impl Category {
         });
         match resolved {
             Some(Self::Notifications) if !preview => Self::Appearance,
+            Some(Self::Googlebook) if !crate::googlebook_light_bar::googlebook() => Self::Appearance,
             Some(category) => category,
             None => Self::Appearance,
         }

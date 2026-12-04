@@ -17,6 +17,41 @@ macro_rules! entry {
 
 pub static ENTRIES: &[Entry] = &[
     entry!(
+        Googlebook,
+        "googlebook/mode",
+        "shell-light-bar-mode",
+        "shell-light-bar",
+        "shell-light-bar-keywords"
+    ),
+    entry!(
+        Googlebook,
+        "googlebook/color",
+        "shell-color",
+        "shell-light-bar",
+        "shell-light-bar-keywords"
+    ),
+    entry!(
+        Googlebook,
+        "googlebook/brightness",
+        "shell-brightness",
+        "shell-light-bar",
+        "shell-light-bar-keywords"
+    ),
+    entry!(
+        Googlebook,
+        "googlebook/charging",
+        "shell-light-bar-charging",
+        "shell-light-bar",
+        "shell-light-bar-keywords"
+    ),
+    entry!(
+        Googlebook,
+        "googlebook/notifications",
+        "shell-light-bar-unread",
+        "shell-light-bar",
+        "shell-light-bar-keywords"
+    ),
+    entry!(
         Phone,
         "phone/overview",
         "shell-phone-enable",

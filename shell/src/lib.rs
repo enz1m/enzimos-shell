@@ -65,6 +65,7 @@ pub mod font_settings;
 pub mod game_mode;
 pub mod glass_ink;
 pub mod glass_rows;
+pub mod googlebook_light_bar;
 pub mod history_client;
 pub mod i18n;
 pub mod icon_theme;

@@ -20,6 +20,10 @@ impl Message {
             Self::GlassBound(..) => "GlassBound",
             Self::GlassBackdrop(..) => "GlassBackdrop",
             Self::Media(..) => "Media",
+            Self::LightBarTick
+            | Self::LightBarRetry
+            | Self::LightBarPeak(..)
+            | Self::LightBarDone(..) => "LightBar",
             Self::Switcher(..) => "Switcher",
             Self::Spread(..) => "Spread",
             Self::Emoji(..) => "Emoji",

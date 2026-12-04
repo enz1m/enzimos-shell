@@ -248,6 +248,13 @@ impl Store {
                 Change::Capture(ref change) => {
                     crate::capture::Preferences::update_json(value, change.clone())?;
                 }
+                Change::LightBar(change) => {
+                    let mut preferences =
+                        crate::googlebook_light_bar::Preferences::from_json(value.get("light_bar"));
+                    preferences.apply(change);
+                    value["light_bar"] =
+                        serde_json::to_value(preferences).map_err(|err| err.to_string())?;
+                }
                 Change::Displays(ref layout) => {
                     let mut saved =
                         crate::system_settings::display::saved_from_json(value.get("displays"))?;

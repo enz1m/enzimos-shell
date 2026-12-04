@@ -86,6 +86,8 @@ pub struct Settings {
     pub session: crate::session_preferences::SessionPreferences,
     pub night_light: crate::night_light::Preferences,
     pub capture: crate::capture::Preferences,
+    /// Lid light bar preferences for Googlebook hardware.
+    pub light_bar: crate::googlebook_light_bar::Preferences,
     pub displays: Vec<crate::system_settings::display::Saved>,
     /// The icon theme folder name; `None` follows the desktop.
     pub icon_theme: Option<String>,
@@ -145,6 +147,7 @@ impl Default for Settings {
             session: Default::default(),
             night_light: Default::default(),
             capture: Default::default(),
+            light_bar: Default::default(),
             displays: Vec::new(),
             icon_theme: None,
             theme_scheme: None,
@@ -260,6 +263,7 @@ impl Settings {
             Change::Session(ref change) => self.session.apply(change)?,
             Change::NightLight(change) => self.night_light.apply(change)?,
             Change::Capture(ref change) => self.capture.apply(change.clone())?,
+            Change::LightBar(change) => self.light_bar.apply(change),
             Change::Displays(ref layout) => {
                 crate::system_settings::display::remember(&mut self.displays, layout)?;
             }
@@ -348,6 +352,7 @@ pub enum Change {
     WorldClockRemove(String),
     NightLight(crate::night_light::Change),
     Capture(crate::capture::Change),
+    LightBar(crate::googlebook_light_bar::Change),
     IconTheme(Option<String>),
     ThemeScheme(String),
     SidebarPinScope(crate::sidebar_preferences::PinScope),
@@ -609,6 +614,7 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         session: crate::session_preferences::SessionPreferences::from_json(value.get("session"))?,
         night_light: crate::night_light::Preferences::from_json(value.get("night_light"))?,
         capture: crate::capture::Preferences::from_json(value.get("capture"))?,
+        light_bar: crate::googlebook_light_bar::Preferences::from_json(value.get("light_bar")),
         displays: crate::system_settings::display::saved_from_json(value.get("displays"))?,
         icon_theme: match value.get("icon_theme") {
             None | Some(serde_json::Value::Null) => None,

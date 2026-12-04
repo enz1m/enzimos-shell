@@ -396,7 +396,7 @@ impl SettingsApp {
     /// only once the platform is known to lack it, so a request that
     /// arrives before detection opens and is moved on when it finishes.
     pub(super) fn route_refused(&self, route: &str) -> bool {
-        self.system.platform.is_some()
+        (self.system.platform.is_some() || route.split('/').next() == Some("googlebook"))
             && !enzui_shell::platform::shows(self.system.platform.as_ref(), route)
     }
     pub(super) fn microphone_window_events(&self) -> iced::Subscription<Parent> {
@@ -1465,6 +1465,7 @@ impl SettingsApp {
             Category::Bluetooth => self.bluetooth_page(body),
             Category::Sound => self.sound_page(body),
             Category::Power => self.power_page(body),
+            Category::Googlebook => body.push(self.googlebook_page()),
             Category::Printers => self.printers_page(body),
             Category::Thunderbolt => self.thunderbolt_page(body),
             Category::Disks => self.disks_page(body),

@@ -1,0 +1,10 @@
+#%PAM-1.0
+-auth      [success=ignore default=4] /usr/lib/enzui/pam_enzui_fingerprint.so
+auth       requisite    pam_nologin.so
+auth       requisite    pam_shells.so
+auth       [success=ignore default=1] pam_faillock.so preauth silent
+-auth      [success=done default=ignore] pam_fprintd.so max-tries=1 timeout=10
+auth       include      greetd
+account    include      greetd
+password   include      greetd
+session    include      greetd

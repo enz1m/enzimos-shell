@@ -22,6 +22,7 @@ const STATUS: NodeId = NodeId(5);
 fn node_of(target: Target) -> NodeId {
     match target {
         Target::Field => FIELD,
+        Target::Fingerprint => NodeId(19),
         Target::PreviousUser => NodeId(10),
         Target::NextUser => NodeId(11),
         Target::Keyboard => NodeId(12),
@@ -56,6 +57,7 @@ impl Snapshot {
             .map(|target| {
                 let label = match target {
                     Target::PreviousUser => tr("shell-previous-account").to_owned(),
+                    Target::Fingerprint => tr("shell-fingerprint-use-sign-in-action").to_owned(),
                     Target::NextUser => tr("shell-next-account").to_owned(),
                     Target::Keyboard if ui.keyboard => tr("shell-hide-on-screen-keyboard").to_owned(),
                     Target::Keyboard => tr("shell-show-on-screen-keyboard").to_owned(),

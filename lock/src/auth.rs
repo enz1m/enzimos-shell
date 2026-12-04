@@ -15,7 +15,7 @@ const PAM_CONV_ERR: c_int = 19;
 const PAM_REFRESH_CRED: c_int = 0x0010;
 const PAM_ERROR_MSG: c_int = 3;
 const PAM_TEXT_INFO: c_int = 4;
-const PAM_AUTHINFO_UNAVAIL: c_int = 9;
+const PAM_MAXTRIES: c_int = 11;
 
 #[repr(C)]
 struct PamMessage {
@@ -206,7 +206,7 @@ pub(crate) fn check(password: &str) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Fingerprint {
     Matched,
-    /// The finger did not match, several times.
+    /// The finger did not match.
     Refused,
     /// No reader, no enrolled finger, no fingerprint service, or a reader
     /// error such as a sleep or an overheated sensor ending the attempt.
@@ -288,7 +288,7 @@ pub(crate) fn fingerprint(show: &dyn Fn(String)) -> Fingerprint {
     unsafe { pam_end(handle, status) };
     match status {
         PAM_SUCCESS => Fingerprint::Matched,
-        PAM_AUTHINFO_UNAVAIL => Fingerprint::Unavailable,
-        _ => Fingerprint::Refused,
+        PAM_MAXTRIES => Fingerprint::Refused,
+        _ => Fingerprint::Unavailable,
     }
 }

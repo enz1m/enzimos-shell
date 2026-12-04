@@ -40,6 +40,8 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
         session,
         prompt: None,
         notice: None,
+        fingerprint: false,
+        fingerprint_waiting: false,
         power: !preview,
         existing: None,
     });
@@ -61,9 +63,13 @@ fn begin(ui: &mut ui::Ui, requests: &mpsc::Sender<greetd::Request>) {
     greeter.prompt = None;
     greeter.notice = None;
     greeter.existing = None;
+    greeter.fingerprint = false;
+    greeter.fingerprint_waiting = false;
     let Some(user) = greeter.users.get(greeter.user) else {
         return;
     };
+    greeter.fingerprint = enzui_shell::fingerprint::startup_supported()
+        && enzui_shell::fingerprint::startup_for(user.uid);
     // Already signed in on this seat (fast user switching): its own lock
     // screen asks for the password, so no second desktop is started.
     if switch::available()
@@ -83,6 +89,13 @@ pub(super) fn greeter_action(
     action: ui::Message,
     requests: &mpsc::Sender<greetd::Request>,
 ) {
+    if action == ui::Message::CancelFingerprint
+        && ui.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting)
+    {
+        ui.phase = ui::Phase::Idle;
+        begin(ui, requests);
+        return;
+    }
     if ui.phase != ui::Phase::Idle {
         return;
     }
@@ -91,6 +104,14 @@ pub(super) fn greeter_action(
     };
     let users = greeter.users.len().max(1);
     match action {
+        ui::Message::Fingerprint if greeter.offers_fingerprint() => {
+            greeter.fingerprint_waiting = true;
+            ui.password.clear();
+            ui.error = None;
+            ui.phase = ui::Phase::Checking;
+            ui.target = ui::Target::Field;
+            let _ = requests.send(greetd::Request::Fingerprint);
+        }
         ui::Message::PreviousUser | ui::Message::NextUser if users > 1 => {
             let step = if matches!(action, ui::Message::NextUser) {
                 1
@@ -203,6 +224,7 @@ pub(super) fn greeter_event(
                 ui.last_input = Some(Instant::now());
             }
             if let Some(greeter) = ui.greeter.as_mut() {
+                greeter.fingerprint_waiting = false;
                 greeter.prompt = Some((text, secret));
             }
         }
@@ -220,10 +242,16 @@ pub(super) fn greeter_event(
             };
             ui.error = Some((tr(message).into(), Instant::now()));
             if let Some(greeter) = ui.greeter.as_mut() {
+                greeter.fingerprint_waiting = false;
                 greeter.prompt = None;
             }
         }
-        greetd::Event::Authenticated => ui.phase = ui::Phase::Leaving(Instant::now()),
+        greetd::Event::Authenticated => {
+            if let Some(greeter) = ui.greeter.as_mut() {
+                greeter.fingerprint_waiting = false;
+            }
+            ui.phase = ui::Phase::Leaving(Instant::now());
+        }
         greetd::Event::Launched => {
             if let Some(greeter) = ui.greeter.as_ref()
                 && let (Some(user), Some(session)) = (

@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const QUERY_LIMIT: Duration = Duration::from_secs(2);
+const PASSWORD_AGE: Duration = Duration::from_secs(48 * 60 * 60);
+const MAX_MISMATCHES: u32 = 3;
 const FIRST_RETRY: Duration = Duration::from_secs(2);
 const LAST_RETRY: Duration = Duration::from_secs(60);
 // A hot reader prompts and fails at once, so only a longer attempt resets the backoff.
@@ -23,6 +25,8 @@ pub(crate) enum Report {
     Text(Option<String>),
     /// The enrolled finger matched.
     Matched,
+    /// The reader exhausted its allowed attempts.
+    LockedOut,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,12 +61,48 @@ fn after_unavailable(prompted: bool, slept: bool, failures: u32) -> Next {
     }
 }
 
-// Remember when the login password does not unlock the keyring.
-fn marker() -> Option<PathBuf> {
+fn runtime_file(name: &str) -> Option<PathBuf> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)?;
-    runtime
-        .is_absolute()
-        .then(|| runtime.join("enzui-lock-keyring-password-tried"))
+    runtime.is_absolute().then(|| runtime.join(name))
+}
+
+fn marker() -> Option<PathBuf> {
+    runtime_file("enzui-lock-keyring-password-tried")
+}
+
+fn boot_time() -> Duration {
+    let time = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
+    Duration::from_secs(time.tv_sec.max(0) as u64)
+}
+
+fn receipt() -> Option<PathBuf> {
+    runtime_file("enzui-lock-password-confirmed")
+}
+
+fn still_fresh(now: Duration, saved: Duration) -> bool {
+    now.checked_sub(saved).is_some_and(|age| age < PASSWORD_AGE)
+}
+
+fn password_recent() -> bool {
+    receipt()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|stamp| stamp.parse::<u64>().ok())
+        .is_some_and(|stamp| still_fresh(boot_time(), Duration::from_secs(stamp)))
+}
+
+pub(crate) fn password_confirmed() {
+    if let Some(path) = receipt() {
+        let _ = enzui_core::atomic_state::save_atomic_raw(
+            &path,
+            boot_time().as_secs().to_string().as_bytes(),
+        );
+    }
+}
+
+pub(crate) fn lock_out() {
+    if let Some(path) = receipt() {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 /// Records that a password unlock happened while the lock was waiting for it.
@@ -147,6 +187,12 @@ async fn preparing_for_sleep() -> bool {
     )
 }
 
+fn wait_for_resume(runtime: &tokio::runtime::Runtime) {
+    while runtime.block_on(preparing_for_sleep()) {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
 /// Offers fingerprint unlock until a finger matches, the reader refuses
 /// further attempts, or no reader or enrolled finger exists. Blocking.
 ///
@@ -159,6 +205,10 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
     else {
         return;
     };
+    wait_for_resume(&runtime);
+    if !runtime.block_on(enzui_shell::fingerprint::has_enrolled()) {
+        return;
+    }
     let password_tried = marker().is_some_and(|path| path.exists());
     let keyring = runtime.block_on(keyring());
     if keyring == Keyring::Open
@@ -175,9 +225,13 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
     }
     let mut prompted = false;
     let mut failures = 0;
+    let mut mismatches = 0;
     loop {
-        while runtime.block_on(preparing_for_sleep()) {
-            std::thread::sleep(Duration::from_millis(500));
+        wait_for_resume(&runtime);
+        if !password_recent() {
+            return report(Report::Text(Some(
+                tr("shell-fingerprint-password-required").to_owned(),
+            )));
         }
         let gap = sleep_gap();
         let started = Instant::now();
@@ -187,11 +241,16 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
             report(Report::Text(Some(text)));
         };
         match auth::fingerprint(&show) {
-            auth::Fingerprint::Matched => return report(Report::Matched),
+            auth::Fingerprint::Matched if password_recent() => return report(Report::Matched),
+            auth::Fingerprint::Matched => continue,
             auth::Fingerprint::Refused => {
-                return report(Report::Text(Some(
-                    tr("shell-fingerprint-not-recognized").to_owned(),
-                )));
+                mismatches += 1;
+                if mismatches == MAX_MISMATCHES {
+                    return report(Report::LockedOut);
+                }
+                report(Report::Text(Some(tr("shell-fingerprint-try-again").into())));
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
             }
             auth::Fingerprint::Unavailable => {}
         }
@@ -204,7 +263,10 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
             Next::Stop => return report(Report::Text(None)),
             Next::Retry(delay) => {
                 if !delay.is_zero() {
-                    report(Report::Text(None));
+                    report(Report::Text(
+                        (started.elapsed() < STEADY_ATTEMPT)
+                            .then(|| tr("shell-fingerprint-paused").to_owned()),
+                    ));
                     failures += 1;
                     std::thread::sleep(delay);
                 }
@@ -218,10 +280,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn locked_keyring_waits_for_the_password_once() {
+    fn password_is_required_for_a_locked_keyring_or_an_expired_receipt() {
         assert!(password_first(Keyring::Locked, false));
         assert!(!password_first(Keyring::Locked, true));
         assert!(!password_first(Keyring::Open, false));
+        let saved = Duration::from_secs(10);
+        assert!(still_fresh(
+            saved + PASSWORD_AGE - Duration::from_secs(1),
+            saved
+        ));
+        assert!(!still_fresh(saved + PASSWORD_AGE, saved));
+        assert!(!still_fresh(Duration::ZERO, saved));
     }
 
     #[test]

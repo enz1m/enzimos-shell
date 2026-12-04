@@ -4,15 +4,93 @@
 
 use enzui_shell::i18n::tr;
 use iced::futures::{SinkExt, StreamExt};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use zbus::zvariant::OwnedObjectPath;
 
 const SERVICE: &str = "net.reactivated.Fprint";
 const MANAGER: &str = "/net/reactivated/Fprint/Manager";
+const MANAGER_INTERFACE: &str = "net.reactivated.Fprint.Manager";
 const DEVICE: &str = "net.reactivated.Fprint.Device";
 const CALL: Duration = Duration::from_secs(150);
 /// An enrollment waits this long for each touch.
 const TOUCH: Duration = Duration::from_secs(60);
+const IO: Duration = Duration::from_secs(5);
+const STARTUP_HELPER: &str = "/usr/lib/enzui/enzimos-fingerprint-sign-in";
+const STARTUP_PREFERENCES: &str = "/var/lib/enzimos-fingerprint-sign-in";
+
+/// Whether the installed desktop can change greeter fingerprint policy.
+#[must_use]
+pub fn startup_supported() -> bool {
+    Path::new(STARTUP_HELPER).is_file()
+        && Path::new("/etc/pam.d/enzui-greetd").is_file()
+        && Path::new("/usr/lib/enzui/pam_enzui_fingerprint.so").is_file()
+        && Path::new("/usr/bin/pkexec").is_file()
+}
+
+/// Whether the account has opted in to fingerprint sign-in.
+#[must_use]
+pub fn startup_for(uid: u32) -> bool {
+    uid != 0
+        && std::fs::symlink_metadata(Path::new(STARTUP_PREFERENCES).join(uid.to_string()))
+            .is_ok_and(|file| file.is_file() && file.uid() == 0 && file.mode() & 0o077 == 0)
+}
+
+/// Whether the current account has opted in to fingerprint sign-in.
+#[must_use]
+pub fn startup_enabled() -> bool {
+    startup_for(rustix::process::getuid().as_raw())
+}
+
+/// Request password authorization to change the current account's sign-in policy.
+///
+/// # Errors
+/// Returns a user-facing error when authorization or saving fails.
+pub async fn set_startup_enabled(enabled: bool) -> Result<(), String> {
+    let mut command = tokio::process::Command::new("/usr/bin/pkexec");
+    command
+        .arg(STARTUP_HELPER)
+        .arg(if enabled { "on" } else { "off" })
+        .kill_on_drop(true);
+    match tokio::time::timeout(CALL, command.status()).await {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        _ => Err(tr("shell-fingerprint-preference-failed").into()),
+    }
+}
+
+fn lock_preference() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .map(|path| path.join(".config"))
+        })
+        .map(|path| path.join("enzui-shell/fingerprint-lock"))
+}
+
+/// Whether enrolled prints may unlock the current session.
+#[must_use]
+pub fn unlock_enabled() -> bool {
+    lock_preference().is_some_and(|path| match std::fs::read(path) {
+        Ok(bytes) => bytes == b"on\n",
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    })
+}
+
+/// Save the lock screen preference for the current user.
+///
+/// # Errors
+/// Returns an error when the setting cannot be saved.
+pub fn set_unlock_enabled(enabled: bool) -> std::io::Result<()> {
+    let path =
+        lock_preference().ok_or_else(|| std::io::Error::other("no configuration directory"))?;
+    let contents: &[u8] = if enabled { b"on\n" } else { b"off\n" };
+    enzui_core::atomic_state::save_atomic_raw(&path, contents)
+}
 
 /// fprintd's finger names, in the order they are offered.
 pub const FINGERS: [&str; 10] = [
@@ -69,7 +147,7 @@ pub enum Progress {
 }
 
 async fn device(system: &zbus::Connection) -> Result<Option<OwnedObjectPath>, String> {
-    let manager = zbus::Proxy::new(system, SERVICE, MANAGER, "net.reactivated.Fprint.Manager")
+    let manager = zbus::Proxy::new(system, SERVICE, MANAGER, MANAGER_INTERFACE)
         .await
         .map_err(|_| tr("shell-fingerprint-service-unavailable").to_owned())?;
     match tokio::time::timeout(
@@ -92,6 +170,33 @@ async fn device(system: &zbus::Connection) -> Result<Option<OwnedObjectPath>, St
         }
         Ok(Err(_)) => Err(tr("shell-fingerprint-service-did-not-answer").into()),
     }
+}
+
+/// Whether any attached reader has an enrollment for the current user.
+pub async fn has_enrolled() -> bool {
+    let query = async {
+        let system = zbus::Connection::system().await.ok()?;
+        let manager = zbus::Proxy::new(&system, SERVICE, MANAGER, MANAGER_INTERFACE)
+            .await
+            .ok()?;
+        let devices: Vec<OwnedObjectPath> = manager.call("GetDevices", &()).await.ok()?;
+        let mut queries: iced::futures::stream::FuturesUnordered<_> = devices
+            .into_iter()
+            .map(|path| async {
+                let proxy = zbus::Proxy::new(&system, SERVICE, path, DEVICE).await?;
+                proxy
+                    .call::<_, _, Vec<String>>("ListEnrolledFingers", &("",))
+                    .await
+            })
+            .collect();
+        while let Some(result) = queries.next().await {
+            if result.is_ok_and(|prints| !prints.is_empty()) {
+                return Some(());
+            }
+        }
+        None
+    };
+    matches!(tokio::time::timeout(IO, query).await, Ok(Some(())))
 }
 
 fn explain(error: &zbus::Error) -> String {
@@ -135,8 +240,12 @@ pub async fn read() -> Result<Overview, String> {
     let proxy = zbus::Proxy::new(&system, SERVICE, path, DEVICE)
         .await
         .map_err(|e| explain(&e))?;
-    let name: String = proxy.get_property("name").await.unwrap_or_default();
-    let scan: String = proxy.get_property("scan-type").await.unwrap_or_default();
+    let (name, scan): (String, String) = tokio::time::timeout(IO, async {
+        tokio::join!(proxy.get_property("name"), proxy.get_property("scan-type"))
+    })
+    .await
+    .map(|(name, scan)| (name.unwrap_or_default(), scan.unwrap_or_default()))
+    .unwrap_or_default();
     let enrolled: Vec<String> = match tokio::time::timeout(
         Duration::from_secs(10),
         proxy.call("ListEnrolledFingers", &("",)),
@@ -215,7 +324,7 @@ pub async fn delete(finger: Option<&str>) -> Result<(), String> {
             .await
         }
     };
-    let _ = proxy.call::<_, _, ()>("Release", &()).await;
+    let _ = tokio::time::timeout(IO, proxy.call::<_, _, ()>("Release", &())).await;
     result
         .map_err(|_| tr("shell-fingerprint-service-did-not-answer").to_owned())?
         .map(|_| ())
@@ -269,25 +378,43 @@ async fn enroll_into(
         .await
         .map_err(|_| tr("shell-no-system-bus").to_owned())?;
     let proxy = claimed(&system).await?;
+    let owner = proxy
+        .receive_owner_changed()
+        .await
+        .map_err(|e| explain(&e))?;
+    iced::futures::pin_mut!(owner);
     let outcome = async {
-        let stages: i32 = proxy.get_property("num-enroll-stages").await.unwrap_or(-1);
+        let stages: i32 = tokio::time::timeout(IO, proxy.get_property("num-enroll-stages"))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(-1);
         let mut status = proxy
             .receive_signal("EnrollStatus")
             .await
             .map_err(|e| explain(&e))?;
-        proxy
-            .call_with_flags::<_, _, ()>(
+        tokio::time::timeout(
+            CALL,
+            proxy.call_with_flags::<_, _, ()>(
                 "EnrollStart",
                 zbus::proxy::MethodFlags::AllowInteractiveAuth.into(),
                 &(finger,),
-            )
-            .await
-            .map_err(|e| explain(&e))?;
+            ),
+        )
+        .await
+        .map_err(|_| tr("shell-fingerprint-service-did-not-answer").to_owned())?
+        .map_err(|e| explain(&e))?;
         let _ = output.send(Progress::Started(stages)).await;
         loop {
-            let Ok(Some(message)) = tokio::time::timeout(TOUCH, status.next()).await else {
-                let _ = proxy.call::<_, _, ()>("EnrollStop", &()).await;
-                return Err(tr("shell-fingerprint-timed-out").to_owned());
+            let message = tokio::select! {
+                _ = owner.next() => return Err(tr("shell-fingerprint-disconnected").into()),
+                message = tokio::time::timeout(TOUCH, status.next()) => {
+                    match message {
+                        Ok(Some(message)) => message,
+                        Ok(None) => return Err(tr("shell-fingerprint-disconnected").into()),
+                        Err(_) => return Err(tr("shell-fingerprint-timed-out").into()),
+                    }
+                }
             };
             let Ok((result, done)) = message.body().deserialize::<(String, bool)>() else {
                 continue;
@@ -311,10 +438,8 @@ async fn enroll_into(
         }
     }
     .await;
-    if outcome.is_err() {
-        let _ = proxy.call::<_, _, ()>("EnrollStop", &()).await;
-    }
-    let _ = proxy.call::<_, _, ()>("Release", &()).await;
+    let _ = tokio::time::timeout(IO, proxy.call::<_, _, ()>("EnrollStop", &())).await;
+    let _ = tokio::time::timeout(IO, proxy.call::<_, _, ()>("Release", &())).await;
     outcome
 }
 

@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+[ "$#" -eq 1 ]
+[ "$(/usr/bin/id -u)" -eq 0 ]
+uid=${PKEXEC_UID:-}
+case "$uid" in
+    ''|0*|*[!0-9]*) exit 1 ;;
+esac
+entry=$(/usr/bin/getent passwd "$uid")
+name=${entry%%:*}
+[ -n "$name" ]
+directory=/var/lib/enzimos-fingerprint-sign-in
+case "$1" in
+    on)
+        shadow=$(/usr/bin/getent shadow "$name")
+        verifier=${shadow#*:}
+        verifier=${verifier%%:*}
+        case "$verifier" in
+            ''|'!'*|'*'*) exit 1 ;;
+        esac
+        sum=$(printf '%s' "$verifier" | /usr/bin/sha256sum)
+        /usr/bin/install -d -m 0755 "$directory"
+        temporary=$(/usr/bin/mktemp "$directory/.preference.XXXXXXXX")
+        trap '/usr/bin/unlink "$temporary" 2>/dev/null || true' EXIT
+        printf '%s\n%s\n' "$name" "${sum%% *}" >"$temporary"
+        /usr/bin/mv -fT "$temporary" "$directory/$uid"
+        trap - EXIT
+        ;;
+    off)
+        if [ -e "$directory/$uid" ]; then
+            /usr/bin/unlink "$directory/$uid" || [ ! -e "$directory/$uid" ]
+        fi
+        ;;
+    *) exit 1 ;;
+esac

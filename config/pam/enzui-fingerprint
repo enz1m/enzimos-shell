@@ -1,4 +1,3 @@
 #%PAM-1.0
-# Lock-screen fingerprint auth runs alongside password auth. Login and authorization require the
-# password for keyring access and to prevent unintended fingerprint approval (CVE-2024-37408).
-auth       required     pam_fprintd.so max-tries=3 timeout=-1
+# The lock runs this service alongside its password-only PAM service.
+auth       required     pam_fprintd.so max-tries=1 timeout=30

@@ -837,37 +837,29 @@ pub fn run(mode: Mode) -> Result<(), String> {
         reveal_from + Duration::from_secs(3600)
     };
     let (auth_tx, auth_rx) = mpsc::channel::<bool>();
-    // Fingerprint unlock beside the password, on the lock screen only: a
-    // sign-in needs the password, which unlocks saved credentials.
-    let (finger_tx, finger_rx) = mpsc::channel::<Option<String>>();
+    let (finger_tx, finger_rx) = mpsc::channel::<fingerprint::Report>();
     let waiting_for_password = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let mut finger_wake = (mode == Mode::Lock && auth::fingerprint_offered())
-        .then(|| {
-            rustix::pipe::pipe_with(
-                rustix::pipe::PipeFlags::NONBLOCK | rustix::pipe::PipeFlags::CLOEXEC,
-            )
-            .ok()
-        })
-        .flatten()
-        .map(|(read, write)| {
-            let unlock = auth_tx.clone();
-            let waiting = Arc::clone(&waiting_for_password);
-            std::thread::spawn(move || {
-                let report = |event: fingerprint::Report| {
-                    match event {
-                        fingerprint::Report::Matched => {
-                            let _ = unlock.send(true);
-                        }
-                        fingerprint::Report::Text(text) => {
-                            let _ = finger_tx.send(text);
-                        }
-                    }
-                    let _ = rustix::io::write(&write, &[1]);
-                };
-                fingerprint::run(&report, &waiting);
-            });
-            read
+    let mut finger_wake = (mode == Mode::Lock
+        && auth::fingerprint_offered()
+        && enzui_shell::fingerprint::unlock_enabled())
+    .then(|| {
+        rustix::pipe::pipe_with(
+            rustix::pipe::PipeFlags::NONBLOCK | rustix::pipe::PipeFlags::CLOEXEC,
+        )
+        .ok()
+    })
+    .flatten()
+    .map(|(read, write)| {
+        let waiting = Arc::clone(&waiting_for_password);
+        std::thread::spawn(move || {
+            let report = |event: fingerprint::Report| {
+                let _ = finger_tx.send(event);
+                let _ = rustix::io::write(&write, &[1]);
+            };
+            fingerprint::run(&report, &waiting);
         });
+        read
+    });
     let mut revealed = sleeping;
     let mut reported = false;
     let mut last = Instant::now();
@@ -1061,19 +1053,33 @@ pub fn run(mode: Mode) -> Result<(), String> {
         if finger_wake.as_ref().is_some_and(|wake| !drain_open(wake)) {
             finger_wake = None;
         }
-        while let Ok(text) = finger_rx.try_recv() {
-            ui.fingerprint = text;
+        while let Ok(event) = finger_rx.try_recv() {
+            if matches!(ui.phase, ui::Phase::Leaving(_)) {
+                break;
+            }
+            match event {
+                fingerprint::Report::Text(text) => ui.fingerprint = text,
+                fingerprint::Report::Matched => {
+                    enzui_shell::power_boost::request();
+                    ui.phase = ui::Phase::Leaving(Instant::now());
+                }
+                fingerprint::Report::LockedOut => {
+                    fingerprint::lock_out();
+                    ui.fingerprint = Some(tr("shell-fingerprint-not-recognized").into());
+                }
+            }
             changed = true;
         }
         let answered = auth_rx.try_recv();
         if let Ok(ok) = answered {
             if ok {
+                fingerprint::password_confirmed();
                 if waiting_for_password.load(std::sync::atomic::Ordering::Acquire) {
                     fingerprint::password_used_for_keyring();
                 }
                 enzui_shell::power_boost::request();
                 ui.phase = ui::Phase::Leaving(Instant::now());
-            } else {
+            } else if !matches!(ui.phase, ui::Phase::Leaving(_)) {
                 ui.phase = ui::Phase::Idle;
                 ui.password.clear();
                 ui.error = Some((
@@ -1112,6 +1118,11 @@ pub fn run(mode: Mode) -> Result<(), String> {
         let mut dirty = !state.keys.is_empty() || std::mem::take(&mut redraw);
         for key in std::mem::take(&mut state.keys) {
             if ui.phase != ui::Phase::Idle {
+                if matches!(key, keys::Key::Escape)
+                    && ui.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting)
+                {
+                    actions.push(ui::Message::CancelFingerprint);
+                }
                 continue;
             }
             // Away from the password field, Enter and Space press the focused

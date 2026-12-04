@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 pub(crate) enum Message {
     Noop,
     Submit,
+    Fingerprint,
+    CancelFingerprint,
     PreviousUser,
     NextUser,
     NextSession,
@@ -39,6 +41,7 @@ pub(crate) enum Osk {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
     Field,
+    Fingerprint,
     PreviousUser,
     NextUser,
     Keyboard,
@@ -54,6 +57,7 @@ impl Target {
     pub(crate) fn message(self) -> Message {
         match self {
             Self::Field => Message::Submit,
+            Self::Fingerprint => Message::Fingerprint,
             Self::PreviousUser => Message::PreviousUser,
             Self::NextUser => Message::NextUser,
             Self::Keyboard => Message::ToggleKeyboard,
@@ -78,10 +82,18 @@ pub(crate) struct Greeter {
     /// while greetd has not asked yet.
     pub prompt: Option<(String, bool)>,
     pub notice: Option<String>,
+    pub fingerprint: bool,
+    pub fingerprint_waiting: bool,
     pub power: bool,
     /// The chosen account is already signed in here: its locked session is
     /// brought back instead of a new sign-in.
     pub existing: Option<String>,
+}
+
+impl Greeter {
+    pub(crate) fn offers_fingerprint(&self) -> bool {
+        self.fingerprint && self.existing.is_none() && self.prompt.is_none()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,6 +231,13 @@ impl Ui {
             ];
         }
         let mut targets = vec![Target::Field];
+        if self
+            .greeter
+            .as_ref()
+            .is_some_and(Greeter::offers_fingerprint)
+        {
+            targets.push(Target::Fingerprint);
+        }
         if self.greeter.as_ref().is_some_and(|g| g.users.len() > 1) {
             targets.extend([Target::PreviousUser, Target::NextUser]);
         }
@@ -823,6 +842,29 @@ impl Ui {
                 .align_x(Alignment::Center),
             )
             .align_x(Alignment::Center);
+        if self.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting) {
+            prompt = prompt.push(key(
+                tr("shell-fingerprint-use-password").into(),
+                Some(Message::CancelFingerprint),
+                164.0,
+                32.0,
+                alpha,
+                false,
+            ));
+        } else if self
+            .greeter
+            .as_ref()
+            .is_some_and(Greeter::offers_fingerprint)
+        {
+            prompt = prompt.push(key(
+                tr("shell-fingerprint-use-sign-in-action").into(),
+                (!checking).then_some(Message::Fingerprint),
+                164.0,
+                32.0,
+                alpha,
+                ring(Target::Fingerprint),
+            ));
+        }
         if self.keyboard_reveal > 0.001 {
             let reveal = ease_in_out(self.keyboard_reveal);
             let height = (5.0 * keys.height + 44.0 * keys.width) * reveal;

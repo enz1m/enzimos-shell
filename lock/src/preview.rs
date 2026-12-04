@@ -607,10 +607,12 @@ fn fixture() -> ui::Ui {
     ui.greeter = Some(ui::Greeter {
         users: vec![
             accounts::User {
+                uid: 1000,
                 name: "alex".into(),
                 display: tr("shell-alex-morgan").into(),
             },
             accounts::User {
+                uid: 1001,
                 name: "sam".into(),
                 display: tr("shell-sam-rivera").into(),
             },
@@ -631,6 +633,8 @@ fn fixture() -> ui::Ui {
         session: 0,
         prompt: None,
         notice: None,
+        fingerprint: false,
+        fingerprint_waiting: false,
         power: true,
         existing: None,
     });

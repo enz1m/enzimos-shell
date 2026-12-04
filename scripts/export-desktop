@@ -263,7 +263,8 @@ def main():
     if dirty:
         problems.append("the exporting checkout has uncommitted changes")
     framework_state = receipt_state(ROOT / "vendor/enzui")
-    shell_receipt = load_receipt(bin_dir / "BUILD_RECEIPT.json", {name: bin_dir / name for name in EXECUTABLES},
+    shell_receipt = load_receipt(bin_dir / "BUILD_RECEIPT.json",
+                                 {name: bin_dir / name for name in [*EXECUTABLES, "pam_enzui_fingerprint.so"]},
                                  {"source.revision": revision, "framework.revision": lock["framework"]["revision"],
                                   "sources_lock_sha256": sha256(ROOT / "sources.lock.json")}, problems)
     compositor_pins = compositor_source(compositor, compositor / "hyprland-current-build" / compositor_name,
@@ -390,7 +391,18 @@ def main():
     at("/etc/greetd/config.toml").parent.mkdir(parents=True, exist_ok=True)
     at("/etc/greetd/config.toml").write_text(greetd)
     track(at("/etc/greetd/config.toml"), "greeter")
+    fingerprint_module = lib / "pam_enzui_fingerprint.so"
+    copy(bin_dir / fingerprint_module.name, fingerprint_module, 0o755)
+    track(fingerprint_module, "greeter")
+    fingerprint_stack = at("/etc/pam.d/enzui-greetd")
+    fingerprint_stack.parent.mkdir(parents=True, exist_ok=True)
+    fingerprint_stack.write_text((ROOT / "config/pam/enzui-greetd").read_text().replace(
+        "/usr/lib/enzui/pam_enzui_fingerprint.so", str(prefix / "lib/enzui/pam_enzui_fingerprint.so")))
+    track(fingerprint_stack, "greeter")
     automatic_login = {
+        ROOT / "scripts/enzimos-fingerprint-sign-in": (lib / "enzimos-fingerprint-sign-in", 0o755),
+        ROOT / "config/greetd/dev.enzui.FingerprintSignIn.policy": (
+            at(prefix / "share/polkit-1/actions/dev.enzui.FingerprintSignIn.policy"), 0o644),
         ROOT / "scripts/enzimos-automatic-login": (lib / "enzimos-automatic-login", 0o755),
         ROOT / "config/greetd/enzimos-automatic-login.conf": (
             at(prefix / "lib/systemd/system/greetd.service.d/enzimos-automatic-login.conf"), 0o644),

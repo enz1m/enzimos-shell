@@ -174,16 +174,20 @@ and [compositor admission](privileged-clients.md).
   on the target themselves, because UDisks' `tear-down` option also edits
   fstab/crypttab and always needs an administrator. Disks holding the running
   system are read-only here; internal disks ask polkit for an administrator.
-- **Fingerprints** (Settings > Users): enrollment through fprintd (polkit asks
-  for the user's own password). The lock screen runs the `enzui-fingerprint` PAM
-  service (pam_fprintd only) in a thread beside the password and shows the
-  reader's messages; three wrong fingers end it until the next lock. An attempt
-  that a sleep or an overheated reader ends starts again. A finger never
-  unlocks saved credentials: while the Secret Service's default collection is
-  locked, the lock asks for the password, which oo7's PAM hook passes on. If that
-  password leaves the collection locked, fingerprints return while it stays
-  locked. Sign-in at the greeter, sudo and administrator approval keep the
-  password.
+- **Fingerprints** (Settings > Users): fprintd reports the reader and stores
+  the enrolled fingers. Polkit requires the user's password for enrollment and
+  deletion. The lock screen runs the `enzui-fingerprint` PAM service in a
+  separate thread from password authentication. The first password unlock
+  after boot opens a 48-hour window. Three unsuccessful matches close the
+  window until the next password unlock. When the Secret Service's default
+  collection is locked, the lock gives the password to oo7 first.
+  Greeter fingerprint sign-in is opt-in. The `enzui-greetd` PAM service only
+  starts scanning after the enabled account selects **Use fingerprint**,
+  and falls back to the distribution password stack if scanning fails.
+  A password change requires fresh authorization for fingerprint sign-in.
+  The keyring stays locked after biometric sign-in until the user supplies
+  its password. Administrator approval requires the password because an
+  unbound touch cannot confirm the action being authorized.
 - **Saved passwords**: oo7 provides the Secret Service. In an enzUI session
   it sends every graphical password prompt, whether to unlock a keyring,
   create one or change its password, to `enzui-keyring-prompt` over

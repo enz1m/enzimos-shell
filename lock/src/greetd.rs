@@ -7,6 +7,8 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+const AUTH_METHOD_PROMPT: &str = "enzui-greeter-auth-method";
+
 #[derive(Debug, PartialEq, Eq)]
 enum Reply {
     Success,
@@ -173,6 +175,7 @@ pub(crate) enum Request {
     /// Ends the sign-in in progress without starting another.
     Cancel,
     Answer(String),
+    Fingerprint,
     Launch {
         command: Vec<String>,
         env: Vec<String>,
@@ -342,6 +345,7 @@ fn conversation_worker(
             Backend::Preview { .. } => {}
         }
         let mut first_answer = None;
+        let mut method = Some("password");
         let reply = match request {
             Request::Begin(name) => {
                 if active {
@@ -370,6 +374,14 @@ fn conversation_worker(
                 } else {
                     continue;
                 }
+            }
+            Request::Fingerprint => {
+                let Some(name) = user.as_ref().filter(|_| !active) else {
+                    continue;
+                };
+                active = true;
+                method = Some("fingerprint");
+                backend.call(json!({"type": "create_session", "username": name}))
             }
             Request::Launch { command, env } => {
                 let reply =
@@ -403,6 +415,15 @@ fn conversation_worker(
             }
             match reply {
                 Ok(Reply::Prompt { text, secret }) => {
+                    if !secret
+                        && text == AUTH_METHOD_PROMPT
+                        && let Some(method) = method.take()
+                    {
+                        reply = backend.call(
+                            json!({"type": "post_auth_message_response", "response": method}),
+                        );
+                        continue;
+                    }
                     // Only the first secret prompt may consume the submitted password.
                     // Visible challenges and subsequent factors need their own answer.
                     if secret && let Some(answer) = first_answer.take() {
@@ -507,6 +528,11 @@ mod tests {
             );
             reply(
                 &mut server,
+                json!({"type":"auth_message", "auth_message_type":"visible", "auth_message":AUTH_METHOD_PROMPT}),
+            );
+            assert_eq!(request(&mut server)["response"], "password");
+            reply(
+                &mut server,
                 json!({"type":"auth_message", "auth_message_type":"secret", "auth_message":"Password:"}),
             );
             assert_eq!(
@@ -524,12 +550,25 @@ mod tests {
             assert_eq!(request(&mut server)["type"], "cancel_session");
             reply(&mut server, json!({"type":"success"}));
             assert!(server.read(&mut [0]).is_err());
-            tx.send(Request::Answer("expired".into())).unwrap();
+            tx.send(Request::Fingerprint).unwrap();
             assert_eq!(request(&mut server)["type"], "create_session");
+            reply(
+                &mut server,
+                json!({"type":"auth_message", "auth_message_type":"visible", "auth_message":AUTH_METHOD_PROMPT}),
+            );
+            assert_eq!(request(&mut server)["response"], "fingerprint");
             reply(
                 &mut server,
                 json!({"type":"auth_message", "auth_message_type":"secret", "auth_message":"Password:"}),
             );
+            assert_eq!(
+                replies.recv_timeout(Duration::from_secs(2)).unwrap(),
+                Event::Prompt {
+                    text: "Password:".into(),
+                    secret: true
+                },
+            );
+            tx.send(Request::Answer("expired".into())).unwrap();
             assert_eq!(request(&mut server)["response"], "expired");
             reply(
                 &mut server,

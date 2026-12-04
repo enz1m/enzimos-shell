@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 pub(crate) struct User {
     pub name: String,
     pub display: String,
+    pub uid: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,6 +58,7 @@ pub(crate) fn parse_users(passwd: &str, login_defs: &str) -> Vec<User> {
                     uid,
                     User {
                         name: (*name).to_owned(),
+                        uid,
                         display: if real.is_empty() {
                             (*name).to_owned()
                         } else {

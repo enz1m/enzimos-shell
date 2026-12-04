@@ -542,7 +542,10 @@ impl SettingsApp {
                 self.users.pending = None;
                 self.users.busy = false;
                 match result {
-                    Ok(()) => self.users.notice = Some(tr("shell-own-password-changed").into()),
+                    Ok(()) => {
+                        self.users.notice = Some(tr("shell-own-password-changed").into());
+                        self.fingerprint_password_changed();
+                    }
                     Err(error) => {
                         self.users.error = Some(error.clone());
                         if self.closing {

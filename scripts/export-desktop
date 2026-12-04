@@ -264,7 +264,7 @@ def main():
         problems.append("the exporting checkout has uncommitted changes")
     framework_state = receipt_state(ROOT / "vendor/enzui")
     shell_receipt = load_receipt(bin_dir / "BUILD_RECEIPT.json",
-                                 {name: bin_dir / name for name in [*EXECUTABLES, "pam_enzui_fingerprint.so"]},
+                                 {name: bin_dir / name for name in [*EXECUTABLES, "pam_enzui_fingerprint_policy.so", "enzui-fingerprint-state"]},
                                  {"source.revision": revision, "framework.revision": lock["framework"]["revision"],
                                   "sources_lock_sha256": sha256(ROOT / "sources.lock.json")}, problems)
     compositor_pins = compositor_source(compositor, compositor / "hyprland-current-build" / compositor_name,
@@ -391,14 +391,24 @@ def main():
     at("/etc/greetd/config.toml").parent.mkdir(parents=True, exist_ok=True)
     at("/etc/greetd/config.toml").write_text(greetd)
     track(at("/etc/greetd/config.toml"), "greeter")
-    fingerprint_module = lib / "pam_enzui_fingerprint.so"
-    copy(bin_dir / fingerprint_module.name, fingerprint_module, 0o755)
-    track(fingerprint_module, "greeter")
-    fingerprint_stack = at("/etc/pam.d/enzui-greetd")
-    fingerprint_stack.parent.mkdir(parents=True, exist_ok=True)
-    fingerprint_stack.write_text((ROOT / "config/pam/enzui-greetd").read_text().replace(
-        "/usr/lib/enzui/pam_enzui_fingerprint.so", str(prefix / "lib/enzui/pam_enzui_fingerprint.so")))
-    track(fingerprint_stack, "greeter")
+    for name in ("pam_enzui_fingerprint_policy.so", "enzui-fingerprint-state"):
+        copy(bin_dir / name, lib / name, 0o755)
+        track(lib / name, "greeter")
+    for service in ("enzui-greetd", "enzui-greetd-fingerprint"):
+        target = share / "greeter/pam" / service
+        copy(ROOT / "config/pam" / service, target, 0o644)
+        track(target, "greeter")
+    for name in ("enzui-fingerprint.socket", "enzui-fingerprint@.service"):
+        target = at(prefix / "lib/systemd/system" / name)
+        copy(ROOT / "config/fingerprint" / name, target, 0o644)
+        track(target, "greeter")
+    socket = at(prefix / "lib/systemd/system/sockets.target.wants/enzui-fingerprint.socket")
+    socket.parent.mkdir(parents=True, exist_ok=True)
+    socket.symlink_to("../enzui-fingerprint.socket")
+    track_link(socket, "greeter")
+    target = at(prefix / "lib/tmpfiles.d/enzui-fingerprint.conf")
+    copy(ROOT / "config/fingerprint/enzui-fingerprint.conf", target, 0o644)
+    track(target, "greeter")
     automatic_login = {
         ROOT / "scripts/enzimos-fingerprint-sign-in": (lib / "enzimos-fingerprint-sign-in", 0o755),
         ROOT / "config/greetd/dev.enzui.FingerprintSignIn.policy": (

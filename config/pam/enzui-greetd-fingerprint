@@ -1,0 +1,14 @@
+#%PAM-1.0
+-auth      requisite    /usr/lib/enzui/pam_enzui_fingerprint_policy.so gate
+auth       requisite    pam_nologin.so
+auth       requisite    pam_shells.so
+auth       requisite    pam_faillock.so preauth silent
+-auth      [success=3 maxtries=ignore default=2] pam_fprintd.so max-tries=1 timeout=10
+auth       [default=ignore] /usr/lib/enzui/pam_enzui_fingerprint_policy.so mismatch
+auth       [default=ignore] pam_faillock.so authfail dir=/run/enzui-fingerprint/failures silent
+# Keep the password conversation separate so a cancelled scan cannot count as a bad password.
+auth       requisite    pam_deny.so
+-auth      required     /usr/lib/enzui/pam_enzui_fingerprint_policy.so confirm
+account    include      enzui-greetd
+password   include      enzui-greetd
+session    include      enzui-greetd

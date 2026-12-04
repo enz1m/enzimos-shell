@@ -4,7 +4,9 @@
 
 use enzui_shell::i18n::tr;
 use iced::futures::{SinkExt, StreamExt};
-use std::os::unix::fs::MetadataExt;
+use std::io::{Read, Write};
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use zbus::zvariant::OwnedObjectPath;
@@ -18,29 +20,92 @@ const CALL: Duration = Duration::from_secs(150);
 const TOUCH: Duration = Duration::from_secs(60);
 const IO: Duration = Duration::from_secs(5);
 const STARTUP_HELPER: &str = "/usr/lib/enzui/enzimos-fingerprint-sign-in";
-const STARTUP_PREFERENCES: &str = "/var/lib/enzimos-fingerprint-sign-in";
+const POLICY_SOCKET: &str = "/run/enzui-fingerprint/control";
+
+/// The current account's password or fingerprint lockout state.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PasswordPolicy {
+    NeedsPassword,
+    Ready,
+    LockedOut,
+}
+
+fn policy_request(verb: u8, data: &[u8]) -> PasswordPolicy {
+    let request = || {
+        use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+        let socket = rustix::net::socket_with(
+            AddressFamily::UNIX,
+            SocketType::STREAM,
+            SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+            None,
+        )
+        .ok()?;
+        rustix::net::connect(&socket, &SocketAddrUnix::new(POLICY_SOCKET).ok()?).ok()?;
+        if !rustix::net::sockopt::socket_peercred(&socket)
+            .ok()?
+            .uid
+            .is_root()
+        {
+            return None;
+        }
+        let mut stream = UnixStream::from(socket);
+        stream.set_nonblocking(false).ok()?;
+        let limit = Some(Duration::from_millis(500));
+        stream.set_read_timeout(limit).ok()?;
+        stream.set_write_timeout(limit).ok()?;
+        stream.write_all(&[verb]).ok()?;
+        stream.write_all(data).ok()?;
+        stream.shutdown(Shutdown::Write).ok()?;
+        let mut reply = [0];
+        stream.read_exact(&mut reply).ok()?;
+        Some(reply[0])
+    };
+    match request() {
+        Some(b'1') => PasswordPolicy::Ready,
+        Some(b'2') => PasswordPolicy::LockedOut,
+        _ => PasswordPolicy::NeedsPassword,
+    }
+}
 
 /// Whether the installed desktop can change greeter fingerprint policy.
 #[must_use]
 pub fn startup_supported() -> bool {
     Path::new(STARTUP_HELPER).is_file()
-        && Path::new("/etc/pam.d/enzui-greetd").is_file()
-        && Path::new("/usr/lib/enzui/pam_enzui_fingerprint.so").is_file()
+        && Path::new("/usr/lib/pam.d/enzui-greetd-fingerprint").is_file()
+        && Path::new(POLICY_SOCKET).exists()
         && Path::new("/usr/bin/pkexec").is_file()
 }
 
-/// Whether the account has opted in to fingerprint sign-in.
+/// Whether the greeter may offer a fingerprint attempt for this account.
 #[must_use]
 pub fn startup_for(uid: u32) -> bool {
-    uid != 0
-        && std::fs::symlink_metadata(Path::new(STARTUP_PREFERENCES).join(uid.to_string()))
-            .is_ok_and(|file| file.is_file() && file.uid() == 0 && file.mode() & 0o077 == 0)
+    policy_request(b'G', uid.to_string().as_bytes()) == PasswordPolicy::Ready
 }
 
-/// Whether the current account has opted in to fingerprint sign-in.
+/// Whether the current account has a valid fingerprint sign-in opt-in.
+pub async fn startup_enabled() -> bool {
+    tokio::task::spawn_blocking(|| policy_request(b'O', b"") == PasswordPolicy::Ready)
+        .await
+        .unwrap_or(false)
+}
+
+/// Reads the lock's password and fingerprint failure policy.
 #[must_use]
-pub fn startup_enabled() -> bool {
-    startup_for(rustix::process::getuid().as_raw())
+pub fn password_policy() -> PasswordPolicy {
+    policy_request(b'S', b"")
+}
+
+/// Records a mismatch for the current UID and returns its updated policy.
+#[must_use]
+pub fn record_mismatch() -> PasswordPolicy {
+    policy_request(b'F', b"")
+}
+
+/// Asks the policy service to validate a password and refresh the receipt.
+pub fn record_password(password: &str) {
+    if !password.is_empty() && password.len() <= 1024 {
+        let _ = policy_request(b'P', password.as_bytes());
+    }
 }
 
 /// Request password authorization to change the current account's sign-in policy.

@@ -5,38 +5,42 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 cleanup() {
-    rm -f -- "$work"/pam.d/* "$work"/probe "$work"/pam_enzui_fingerprint.so
+    rm -f -- "$work"/pam.d/* "$work"/probe "$work"/pam_enzui_fingerprint_policy.so
     rmdir -- "$work/pam.d" "$work"
 }
 trap cleanup EXIT
 mkdir "$work/pam.d"
 cc=${CC:-cc}
 "$cc" -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-z,defs \
-    "$root/tools/pam_enzui_fingerprint.c" -lpam -lcrypto -o "$work/pam_enzui_fingerprint.so"
+    "$root/tools/pam_enzui_fingerprint.c" -lpam -lcrypto -o "$work/pam_enzui_fingerprint_policy.so"
 "$cc" -std=c11 -O2 -Wall -Wextra -Werror "$root/tools/fingerprint-gate/probe.c" -lpam -o "$work/probe"
 user=$(id -un)
 
 stack() {
-    sed "s|/usr/lib/enzui/pam_enzui_fingerprint.so|$1|" "$root/config/pam/enzui-greetd" \
-        >"$work/pam.d/enzui-greetd"
+    for service in enzui-greetd enzui-greetd-fingerprint; do
+        sed "s|/usr/lib/enzui/pam_enzui_fingerprint_policy.so|$1|" "$root/config/pam/$service" \
+            >"$work/pam.d/$service"
+    done
     printf '%s\n' "auth $2 pam_permit.so" 'account required pam_permit.so' \
         'password required pam_permit.so' 'session required pam_permit.so' >"$work/pam.d/greetd"
 }
+
 expect() {
-    local wanted=$1 output
-    shift
-    output=$("$work/probe" "$work/pam.d" enzui-greetd "$user" password secret) || true
+    local service=$1 wanted=$2 output
+    output=$("$work/probe" "$work/pam.d" "$service" "$user" password secret) || true
     if [[ $output != "$wanted" ]]; then
-        printf '%s: expected "%s", got "%s"\n' "$*" "$wanted" "$output" >&2
+        printf '%s: expected "%s", got "%s"\n' "$service" "$wanted" "$output" >&2
         exit 1
     fi
 }
 
-stack "$work/pam_enzui_fingerprint.so" required
-expect "pam_setcred: Success" "declined gate"
+stack "$work/pam_enzui_fingerprint_policy.so" required
+expect enzui-greetd-fingerprint "pam_authenticate: Authentication failure"
+expect enzui-greetd "pam_setcred: Success"
 stack "$work/missing.so" required
-expect "pam_setcred: Success" "missing gate"
-stack "$work/pam_enzui_fingerprint.so" requisite
+expect enzui-greetd-fingerprint "pam_authenticate: Module is unknown"
+expect enzui-greetd "pam_setcred: Success"
+stack "$work/pam_enzui_fingerprint_policy.so" requisite
 sed -i 's/pam_permit.so/pam_deny.so/' "$work/pam.d/greetd"
-expect "pam_authenticate: Authentication failure" "refused password"
+expect enzui-greetd "pam_authenticate: Authentication failure"
 echo "greeter PAM stack: ok"

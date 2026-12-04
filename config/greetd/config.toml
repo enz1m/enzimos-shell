@@ -5,7 +5,6 @@ vt = 1
 [general]
 # Session command quoting in lock/src/exec.rs requires profile sourcing.
 source_profile = true
-service = "enzui-greetd"
 
 [default_session]
 command = "/usr/lib/enzui/enzui-greeter-session"

@@ -1,12 +1,6 @@
 #%PAM-1.0
--auth      [success=ignore default=4] /usr/lib/enzui/pam_enzui_fingerprint.so
-auth       requisite    pam_nologin.so
-auth       requisite    pam_shells.so
-auth       [success=ignore default=1] pam_faillock.so preauth silent
--auth      [success=done default=ignore] pam_fprintd.so max-tries=1 timeout=10
-# pam_setcred replays these jumps and would otherwise keep a declining or missing module's status.
-auth       [default=reset] pam_permit.so
 auth       include      greetd
+-auth      optional     /usr/lib/enzui/pam_enzui_fingerprint_policy.so record
 account    include      greetd
 password   include      greetd
 session    include      greetd

@@ -1064,7 +1064,6 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     ui.phase = ui::Phase::Leaving(Instant::now());
                 }
                 fingerprint::Report::LockedOut => {
-                    fingerprint::lock_out();
                     ui.fingerprint = Some(tr("shell-fingerprint-not-recognized").into());
                 }
             }
@@ -1073,7 +1072,6 @@ pub fn run(mode: Mode) -> Result<(), String> {
         let answered = auth_rx.try_recv();
         if let Ok(ok) = answered {
             if ok {
-                fingerprint::password_confirmed();
                 if waiting_for_password.load(std::sync::atomic::Ordering::Acquire) {
                     fingerprint::password_used_for_keyring();
                 }
@@ -1444,6 +1442,9 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 // A failed attempt answers no sooner than 0.8 s, like login.
                 let started = Instant::now();
                 let ok = auth::check(&password);
+                if ok && auth::fingerprint_offered() {
+                    enzui_shell::fingerprint::record_password(&password);
+                }
                 drop(password);
                 if !ok {
                     std::thread::sleep(

@@ -1,0 +1,13 @@
+[Unit]
+Description=Fingerprint password policy request
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/enzui/enzui-fingerprint-state
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=5s
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full

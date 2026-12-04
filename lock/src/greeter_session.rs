@@ -233,6 +233,21 @@ pub(super) fn greeter_event(
                 greeter.notice = Some(text);
             }
         }
+        greetd::Event::FingerprintUnavailable => {
+            if let Some(greeter) = ui.greeter.as_mut() {
+                greeter.fingerprint_waiting = false;
+                greeter.prompt = None;
+                greeter.fingerprint = greeter
+                    .users
+                    .get(greeter.user)
+                    .is_some_and(|user| enzui_shell::fingerprint::startup_for(user.uid));
+                if !greeter.fingerprint || greeter.notice.is_none() {
+                    greeter.notice = Some(tr("shell-fingerprint-paused").into());
+                }
+            }
+            ui.phase = ui::Phase::Idle;
+            ui.last_input = Some(Instant::now());
+        }
         greetd::Event::Failed(failure) => {
             ui.phase = ui::Phase::Idle;
             ui.password.clear();

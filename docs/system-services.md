@@ -177,14 +177,16 @@ and [compositor admission](privileged-clients.md).
 - **Fingerprints** (Settings > Users): fprintd reports the reader and stores
   the enrolled fingers. Polkit requires the user's password for enrollment and
   deletion. The lock screen runs the `enzui-fingerprint` PAM service in a
-  separate thread from password authentication. The first password unlock
-  after boot opens a 48-hour window. Three unsuccessful matches close the
-  window until the next password unlock. When the Secret Service's default
-  collection is locked, the lock gives the password to oo7 first.
-  Greeter fingerprint sign-in is opt-in. The `enzui-greetd` PAM service only
-  starts scanning after the enabled account selects **Use fingerprint**,
-  and falls back to the distribution password stack if scanning fails.
-  A password change requires fresh authorization for fingerprint sign-in.
+  separate thread from password authentication. A password sign-in or unlock
+  opens a 48-hour window in root-owned boot state. Three unsuccessful matches
+  across the lock and greeter close the window until the next password.
+  When the Secret Service's default collection is locked, the lock gives the
+  password to oo7 first. The enzimOS greeter only offers fingerprint sign-in
+  to an opted-in account with a fresh receipt. Its explicit fingerprint
+  request uses a separate PAM service and records mismatches with faillock.
+  The password field uses the distribution password stack. The first sign-in after a
+  reboot and the first sign-in after a password change require a password.
+  A password change also requires fresh authorization for fingerprint sign-in.
   The keyring stays locked after biometric sign-in until the user supplies
   its password. Administrator approval requires the password because an
   unbound touch cannot confirm the action being authorized.

@@ -34,7 +34,7 @@ pub(super) struct Fingerprint {
 
 #[derive(Clone, Debug)]
 pub(in crate::settings_app) enum FingerprintMessage {
-    Read(u64, Result<Overview, String>),
+    Read(u64, Result<Overview, String>, bool),
     Choose(String),
     Enroll,
     CancelEnrollment,
@@ -43,7 +43,7 @@ pub(in crate::settings_app) enum FingerprintMessage {
     Deleted(Result<(), String>),
     Unlock(bool),
     SignIn(bool),
-    SignInSaved(Result<(), String>),
+    SignInSaved(Result<(), String>, bool),
 }
 
 fn wrap(message: FingerprintMessage) -> Parent {
@@ -51,6 +51,14 @@ fn wrap(message: FingerprintMessage) -> Parent {
 }
 
 impl SettingsApp {
+    pub(in crate::settings_app) fn fingerprint_password_changed(&mut self) {
+        let state = &mut self.system.fingerprint;
+        state.sign_in = false;
+        state.checked_at = None;
+        state.epoch = state.epoch.wrapping_add(1);
+        state.loading = false;
+    }
+
     pub(super) fn fingerprint_read(&mut self, force: bool) -> Task<Parent> {
         let state = &mut self.system.fingerprint;
         if self.system.backend.demo {
@@ -78,10 +86,10 @@ impl SettingsApp {
         state.loading = true;
         state.checked_at = Some(std::time::Instant::now());
         state.unlock = reader::unlock_enabled();
-        state.sign_in = reader::startup_enabled();
-        Task::perform(reader::read(), move |r| {
-            wrap(FingerprintMessage::Read(epoch, r))
-        })
+        Task::perform(
+            async { tokio::join!(reader::read(), reader::startup_enabled()) },
+            move |(result, sign_in)| wrap(FingerprintMessage::Read(epoch, result, sign_in)),
+        )
     }
 
     pub(super) fn fingerprint_message(&mut self, message: FingerprintMessage) -> Task<Parent> {
@@ -101,9 +109,10 @@ impl SettingsApp {
         }
         let state = &mut self.system.fingerprint;
         match message {
-            FingerprintMessage::Read(epoch, result) => {
+            FingerprintMessage::Read(epoch, result, sign_in) => {
                 if epoch == state.epoch {
                     state.loading = false;
+                    state.sign_in = sign_in;
                     if !matches!(&result, Ok(overview) if overview.reader.is_some())
                         && let Some(error) = state.error.take()
                     {
@@ -262,14 +271,18 @@ impl SettingsApp {
                     return Task::none();
                 }
                 state.signing_in = true;
-                Task::perform(reader::set_startup_enabled(enabled), |result| {
-                    wrap(FingerprintMessage::SignInSaved(result))
-                })
+                Task::perform(
+                    async move {
+                        let result = reader::set_startup_enabled(enabled).await;
+                        (result, reader::startup_enabled().await)
+                    },
+                    |(result, sign_in)| wrap(FingerprintMessage::SignInSaved(result, sign_in)),
+                )
             }
             FingerprintMessage::SignIn(_) => Task::none(),
-            FingerprintMessage::SignInSaved(result) => {
+            FingerprintMessage::SignInSaved(result, sign_in) => {
                 state.signing_in = false;
-                state.sign_in = reader::startup_enabled();
+                state.sign_in = sign_in;
                 state.error = result.err();
                 Task::none()
             }

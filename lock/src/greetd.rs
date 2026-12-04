@@ -7,8 +7,6 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-const AUTH_METHOD_PROMPT: &str = "enzui-greeter-auth-method";
-
 #[derive(Debug, PartialEq, Eq)]
 enum Reply {
     Success,
@@ -206,6 +204,7 @@ impl Failure {
 pub(crate) enum Event {
     Prompt { text: String, secret: bool },
     Notice(String),
+    FingerprintUnavailable,
     Failed(Failure),
     Authenticated,
     Launched,
@@ -344,8 +343,8 @@ fn conversation_worker(
             #[cfg(any(test, feature = "greeter-preview"))]
             Backend::Preview { .. } => {}
         }
+        let fingerprint_attempt = matches!(request, Request::Fingerprint);
         let mut first_answer = None;
-        let mut method = Some("password");
         let reply = match request {
             Request::Begin(name) => {
                 if active {
@@ -380,8 +379,7 @@ fn conversation_worker(
                     continue;
                 };
                 active = true;
-                method = Some("fingerprint");
-                backend.call(json!({"type": "create_session", "username": name}))
+                backend.call(json!({"type": "create_session_fingerprint", "username": name}))
             }
             Request::Launch { command, env } => {
                 let reply =
@@ -415,15 +413,6 @@ fn conversation_worker(
             }
             match reply {
                 Ok(Reply::Prompt { text, secret }) => {
-                    if !secret
-                        && text == AUTH_METHOD_PROMPT
-                        && let Some(method) = method.take()
-                    {
-                        reply = backend.call(
-                            json!({"type": "post_auth_message_response", "response": method}),
-                        );
-                        continue;
-                    }
                     // Only the first secret prompt may consume the submitted password.
                     // Visible challenges and subsequent factors need their own answer.
                     if secret && let Some(answer) = first_answer.take() {
@@ -445,6 +434,13 @@ fn conversation_worker(
                     break;
                 }
                 Ok(Reply::AuthFailed(text)) => {
+                    if fingerprint_attempt && Failure::from_description(&text) == Failure::Password
+                    {
+                        let _ = backend.call(json!({"type": "cancel_session"}));
+                        active = false;
+                        let _ = events.send(Event::FingerprintUnavailable);
+                        break;
+                    }
                     std::thread::sleep(Duration::from_millis(800));
                     if epoch != epoch_now() {
                         backend.invalidate();
@@ -528,11 +524,6 @@ mod tests {
             );
             reply(
                 &mut server,
-                json!({"type":"auth_message", "auth_message_type":"visible", "auth_message":AUTH_METHOD_PROMPT}),
-            );
-            assert_eq!(request(&mut server)["response"], "password");
-            reply(
-                &mut server,
                 json!({"type":"auth_message", "auth_message_type":"secret", "auth_message":"Password:"}),
             );
             assert_eq!(
@@ -551,24 +542,23 @@ mod tests {
             reply(&mut server, json!({"type":"success"}));
             assert!(server.read(&mut [0]).is_err());
             tx.send(Request::Fingerprint).unwrap();
-            assert_eq!(request(&mut server)["type"], "create_session");
+            assert_eq!(request(&mut server)["type"], "create_session_fingerprint");
             reply(
                 &mut server,
-                json!({"type":"auth_message", "auth_message_type":"visible", "auth_message":AUTH_METHOD_PROMPT}),
+                json!({"type":"error", "error_type":"auth_error", "description":"pam_authenticate: AUTH_ERR"}),
             );
-            assert_eq!(request(&mut server)["response"], "fingerprint");
+            assert_eq!(request(&mut server)["type"], "cancel_session");
+            reply(&mut server, json!({"type":"success"}));
+            assert_eq!(
+                replies.recv_timeout(Duration::from_secs(2)).unwrap(),
+                Event::FingerprintUnavailable,
+            );
+            tx.send(Request::Answer("expired".into())).unwrap();
+            assert_eq!(request(&mut server)["type"], "create_session");
             reply(
                 &mut server,
                 json!({"type":"auth_message", "auth_message_type":"secret", "auth_message":"Password:"}),
             );
-            assert_eq!(
-                replies.recv_timeout(Duration::from_secs(2)).unwrap(),
-                Event::Prompt {
-                    text: "Password:".into(),
-                    secret: true
-                },
-            );
-            tx.send(Request::Answer("expired".into())).unwrap();
             assert_eq!(request(&mut server)["response"], "expired");
             reply(
                 &mut server,

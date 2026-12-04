@@ -4,14 +4,13 @@
 //! to unlock them.
 
 use crate::auth;
+use enzui_shell::fingerprint::{self as policy, PasswordPolicy};
 use enzui_shell::i18n::tr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const QUERY_LIMIT: Duration = Duration::from_secs(2);
-const PASSWORD_AGE: Duration = Duration::from_secs(48 * 60 * 60);
-const MAX_MISMATCHES: u32 = 3;
 const FIRST_RETRY: Duration = Duration::from_secs(2);
 const LAST_RETRY: Duration = Duration::from_secs(60);
 // A hot reader prompts and fails at once, so only a longer attempt resets the backoff.
@@ -68,41 +67,6 @@ fn runtime_file(name: &str) -> Option<PathBuf> {
 
 fn marker() -> Option<PathBuf> {
     runtime_file("enzui-lock-keyring-password-tried")
-}
-
-fn boot_time() -> Duration {
-    let time = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
-    Duration::from_secs(time.tv_sec.max(0) as u64)
-}
-
-fn receipt() -> Option<PathBuf> {
-    runtime_file("enzui-lock-password-confirmed")
-}
-
-fn still_fresh(now: Duration, saved: Duration) -> bool {
-    now.checked_sub(saved).is_some_and(|age| age < PASSWORD_AGE)
-}
-
-fn password_recent() -> bool {
-    receipt()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|stamp| stamp.parse::<u64>().ok())
-        .is_some_and(|stamp| still_fresh(boot_time(), Duration::from_secs(stamp)))
-}
-
-pub(crate) fn password_confirmed() {
-    if let Some(path) = receipt() {
-        let _ = enzui_core::atomic_state::save_atomic_raw(
-            &path,
-            boot_time().as_secs().to_string().as_bytes(),
-        );
-    }
-}
-
-pub(crate) fn lock_out() {
-    if let Some(path) = receipt() {
-        let _ = std::fs::remove_file(path);
-    }
 }
 
 /// Records that a password unlock happened while the lock was waiting for it.
@@ -225,13 +189,16 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
     }
     let mut prompted = false;
     let mut failures = 0;
-    let mut mismatches = 0;
     loop {
         wait_for_resume(&runtime);
-        if !password_recent() {
-            return report(Report::Text(Some(
-                tr("shell-fingerprint-password-required").to_owned(),
-            )));
+        match policy::password_policy() {
+            PasswordPolicy::Ready => {}
+            PasswordPolicy::LockedOut => return report(Report::LockedOut),
+            PasswordPolicy::NeedsPassword => {
+                return report(Report::Text(Some(
+                    tr("shell-fingerprint-password-required").to_owned(),
+                )));
+            }
         }
         let gap = sleep_gap();
         let started = Instant::now();
@@ -241,12 +208,19 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
             report(Report::Text(Some(text)));
         };
         match auth::fingerprint(&show) {
-            auth::Fingerprint::Matched if password_recent() => return report(Report::Matched),
+            auth::Fingerprint::Matched if policy::password_policy() == PasswordPolicy::Ready => {
+                return report(Report::Matched);
+            }
             auth::Fingerprint::Matched => continue,
             auth::Fingerprint::Refused => {
-                mismatches += 1;
-                if mismatches == MAX_MISMATCHES {
-                    return report(Report::LockedOut);
+                match policy::record_mismatch() {
+                    PasswordPolicy::Ready => {}
+                    PasswordPolicy::LockedOut => return report(Report::LockedOut),
+                    PasswordPolicy::NeedsPassword => {
+                        return report(Report::Text(Some(
+                            tr("shell-fingerprint-password-required").to_owned(),
+                        )));
+                    }
                 }
                 report(Report::Text(Some(tr("shell-fingerprint-try-again").into())));
                 std::thread::sleep(Duration::from_secs(1));
@@ -280,17 +254,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn password_is_required_for_a_locked_keyring_or_an_expired_receipt() {
+    fn password_is_required_for_a_locked_keyring() {
         assert!(password_first(Keyring::Locked, false));
         assert!(!password_first(Keyring::Locked, true));
         assert!(!password_first(Keyring::Open, false));
-        let saved = Duration::from_secs(10);
-        assert!(still_fresh(
-            saved + PASSWORD_AGE - Duration::from_secs(1),
-            saved
-        ));
-        assert!(!still_fresh(saved + PASSWORD_AGE, saved));
-        assert!(!still_fresh(Duration::ZERO, saved));
     }
 
     #[test]

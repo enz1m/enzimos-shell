@@ -1156,7 +1156,7 @@ impl SettingsApp {
             );
         }
         body = body.push(card.into_element());
-        if overview.provider == Provider::Managed {
+        if overview.provider == Provider::Managed && !overview.depthcharge {
             let mut points = column![].spacing(2);
             if state.confirm_prune && overview.removable_points > 0 && !overview.preview {
                 points = points.push(

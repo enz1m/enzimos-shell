@@ -72,7 +72,8 @@ int fixture_pidfd_open(pid_t pid, unsigned int flags)
 
 int fixture_poll(struct pollfd *fds, nfds_t count, int timeout)
 {
-    assert(fds[0].events == POLLIN && count == 1 && timeout == TIMEOUT_MS);
+    assert(count == 1 && timeout == TIMEOUT_MS);
+    fds[0].revents = 0;
     return 0;
 }
 

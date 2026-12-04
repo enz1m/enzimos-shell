@@ -14,13 +14,14 @@ pub enum ServiceId {
     Ocr,
     Translation,
     Detection,
+    ObjectSelection,
     Labels,
     BackgroundRemoval,
     Embeddings,
 }
 
 impl ServiceId {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Chat,
         Self::Writing,
         Self::Transcription,
@@ -28,6 +29,7 @@ impl ServiceId {
         Self::Ocr,
         Self::Translation,
         Self::Detection,
+        Self::ObjectSelection,
         Self::Labels,
         Self::BackgroundRemoval,
         Self::Embeddings,
@@ -44,6 +46,7 @@ impl ServiceId {
             Self::Ocr => "ocr",
             Self::Translation => "translation",
             Self::Detection => "object-detection",
+            Self::ObjectSelection => "object-selection",
             Self::Labels => "image-labels",
             Self::BackgroundRemoval => "background-removal",
             Self::Embeddings => "embeddings",
@@ -66,6 +69,7 @@ impl ServiceId {
             Self::Ocr => "ocr",
             Self::Translation => "translation",
             Self::Detection => "vision.detect",
+            Self::ObjectSelection => "image.segment",
             Self::Labels => "vision.labels",
             Self::BackgroundRemoval => "image.remove-background",
             Self::Embeddings => "embeddings",
@@ -83,6 +87,7 @@ impl ServiceId {
             Self::Ocr => "ai/ocr",
             Self::Translation => "ai/translation",
             Self::Detection => "ai/object-detection",
+            Self::ObjectSelection => "ai/object-selection",
             Self::Labels => "ai/image-labels",
             Self::BackgroundRemoval => "ai/background-removal",
             Self::Embeddings => "ai/embeddings",
@@ -100,6 +105,7 @@ impl ServiceId {
             Self::Ocr => "ai/service-ocr",
             Self::Translation => "ai/service-translation",
             Self::Detection => "ai/service-object-detection",
+            Self::ObjectSelection => "ai/service-object-selection",
             Self::Labels => "ai/service-image-labels",
             Self::BackgroundRemoval => "ai/service-background-removal",
             Self::Embeddings => "ai/service-embeddings",
@@ -116,6 +122,7 @@ impl ServiceId {
             Self::Ocr => "ai-service-ocr",
             Self::Translation => "ai-service-translation",
             Self::Detection => "ai-service-detection",
+            Self::ObjectSelection => "ai-service-object-selection",
             Self::Labels => "ai-service-labels",
             Self::BackgroundRemoval => "ai-service-background-removal",
             Self::Embeddings => "ai-service-embeddings",
@@ -133,6 +140,7 @@ impl ServiceId {
             Self::Ocr => "ai-service-ocr-summary",
             Self::Translation => "ai-service-translation-summary",
             Self::Detection => "ai-service-detection-summary",
+            Self::ObjectSelection => "ai-service-object-selection-summary",
             Self::Labels => "ai-service-labels-summary",
             Self::BackgroundRemoval => "ai-service-background-removal-summary",
             Self::Embeddings => "ai-service-embeddings-summary",
@@ -149,6 +157,7 @@ impl ServiceId {
             Self::Ocr => "scan-text",
             Self::Translation => "languages",
             Self::Detection => "scan-eye",
+            Self::ObjectSelection => "scan-line",
             Self::Labels => "tag",
             Self::BackgroundRemoval => "image",
             Self::Embeddings => "waypoints",
@@ -1002,6 +1011,7 @@ mod tests {
                 {"id": "cpu", "available": true, "qualified": true},
                 {"id": "vulkan", "available": true, "qualified": false},
                 {"id": "cuda", "available": false}]},
+            {"id": "image.segment", "state": "installable", "enabled": true},
             {"id": "ocr", "state": "installable", "enabled": true, "model": "",
              "runtime": "cpu", "runtimes": [{"id": "cpu", "available": true}]},
             {"id": "speech", "state": "ready", "enabled": false, "model": "kokoro"},
@@ -1012,6 +1022,8 @@ mod tests {
         let models = serde_json::json!([
             {"id": "lfm3", "title": "LFM3 2B", "services": ["chat"], "installed": true,
              "removable": false, "bytes": 1_610_612_736u64},
+            {"id": "mobilesam-vit-t", "title": "MobileSAM", "services": ["image.segment"],
+             "bytes": 44_471_466, "installed": false, "downloadable": true},
             {"id": "paddle", "title": "PaddleOCR", "services": ["ocr"], "installed": false,
              "bytes": 12_845_564, "downloadable": true, "removable": true},
             {"id": "big", "services": ["ocr"], "installed": false, "downloadable": false},
@@ -1046,6 +1058,17 @@ mod tests {
         let writing = service(&with_writing, ServiceId::Writing);
         assert_eq!(writing.availability, Availability::Off);
         assert_eq!(writing.runtime_shared_with, [ServiceId::Chat]);
+        let selection = service(&all, ServiceId::ObjectSelection);
+        assert_eq!(selection.availability, Availability::NotInstalled);
+        assert_eq!(selection.models[0].id, "mobilesam-vit-t");
+        assert_eq!(selection.models[0].size.as_deref(), Some("43 MB"));
+        assert!(!selection.models[0].needs_runtime);
+        assert!(
+            service(&all, ServiceId::Detection)
+                .models
+                .iter()
+                .all(|model| model.id != "mobilesam-vit-t")
+        );
         let ocr = service(&all, ServiceId::Ocr);
         assert_eq!(ocr.availability, Availability::NotInstalled);
         assert_eq!(ocr.models[0].size.as_deref(), Some("13 MB"));

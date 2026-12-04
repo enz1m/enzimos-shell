@@ -2125,6 +2125,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Ai,
+        "ai/service-object-selection",
+        "ai-service-object-selection",
+        "ai-services-title",
+        "ai-search-object-selection"
+    ),
+    entry!(
+        Ai,
         "ai/service-image-labels",
         "ai-service-labels",
         "ai-services-title",

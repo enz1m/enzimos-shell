@@ -471,6 +471,10 @@ mod tests {
                 opened(&uris[0]),
                 Some((Target::Entry("ai/service-ocr"), None))
             );
+            assert_eq!(
+                opened("enzui-settings:section/ai/object-selection"),
+                Some((Target::Section("ai/object-selection"), None))
+            );
             assert_eq!(opened("enzui-settings:section/dock/style"), None);
             let ApplicationIntent::Open(uris) =
                 launch_intent(Some("plugins/installed"), Some("clipboard"))

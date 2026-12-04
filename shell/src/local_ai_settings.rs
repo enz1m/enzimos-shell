@@ -23,6 +23,8 @@ pub(super) struct State {
     inference: Option<Result<Inference, Failure>>,
     components: Option<enzui_shell::ai_components::Status>,
     component_job: Option<(String, bool)>,
+    component_plan: Option<enzui_shell::system_settings::enzimos::Planned>,
+    components_stale: bool,
     component_error: Option<String>,
     control: Option<control::Snapshot>,
     native_drop: Option<enzui_widgets::file_drop::FileDrop>,
@@ -106,6 +108,9 @@ pub(super) enum Message {
     Queued(Result<(), String>),
     RefreshStatus,
     ComponentChange(String, bool),
+    ComponentPlanned(Result<enzui_shell::system_settings::enzimos::Planned, String>),
+    ComponentConfirm,
+    ComponentCancel,
     ComponentChanged(Result<(), String>),
     RefreshCatalog,
     Benchmark(ServiceId, String, String),
@@ -322,6 +327,19 @@ fn seconds(n: u32) -> String {
 }
 
 impl State {
+    fn update_components(&mut self, fresh: Option<enzui_shell::ai_components::Status>) -> bool {
+        let stale = fresh.is_none();
+        let changed = self.components_stale != stale
+            || fresh
+                .as_ref()
+                .is_some_and(|status| self.components.as_ref() != Some(status));
+        self.components_stale = stale;
+        if let Some(status) = fresh {
+            self.components = Some(status);
+        }
+        changed
+    }
+
     fn inference(&self) -> Option<&Inference> {
         self.inference.as_ref()?.as_ref().ok()
     }
@@ -491,10 +509,7 @@ impl SettingsApp {
                     control,
                     components,
                 ) = *readings;
-                let components_changed = components.is_some() && state.components != components;
-                if components_changed {
-                    state.components = components;
-                }
+                let components_changed = state.update_components(components);
                 state.reading = false;
                 if !components_changed
                     && state.inference.as_ref() == Some(&inference)
@@ -545,15 +560,39 @@ impl SettingsApp {
                 return blocking(local_ai::refresh_model_catalog, Message::Queued);
             }
             Message::ComponentChange(package, install) => {
-                if !live || state.component_job.is_some() {
+                if !live || state.components_stale || state.component_job.is_some() {
                     return Task::none();
                 }
                 state.component_error = None;
                 state.component_job = Some((package.clone(), install));
                 return Task::perform(
-                    enzui_shell::ai_components::change(package, install),
-                    |result| send(Message::ComponentChanged(result)),
+                    enzui_shell::ai_components::plan(package, install),
+                    |result| send(Message::ComponentPlanned(result)),
                 );
+            }
+            Message::ComponentPlanned(result) => match result {
+                Ok(plan) => state.component_plan = Some(plan),
+                Err(error) => {
+                    state.component_job = None;
+                    state.component_error = Some(error);
+                }
+            },
+            Message::ComponentConfirm => {
+                if !live || state.components_stale {
+                    return Task::none();
+                }
+                if let Some((_, install)) = state.component_job
+                    && let Some(plan) = state.component_plan.take()
+                {
+                    return Task::perform(
+                        enzui_shell::ai_components::change(plan, install),
+                        |result| send(Message::ComponentChanged(result)),
+                    );
+                }
+            }
+            Message::ComponentCancel => {
+                state.component_plan = None;
+                state.component_job = None;
             }
             Message::ComponentChanged(result) => {
                 state.component_job = None;
@@ -1652,5 +1691,25 @@ mod benchmark_tests {
                 "{shown}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod component_status_tests {
+    use super::*;
+
+    #[test]
+    fn failed_reads_keep_the_last_rows_but_mark_them_stale() {
+        let mut state = State::default();
+        let status = enzui_shell::ai_components::Status {
+            available: true,
+            components: vec![],
+        };
+        assert!(state.update_components(Some(status.clone())));
+        assert!(state.update_components(None));
+        assert!(state.components_stale);
+        assert_eq!(state.components, Some(status.clone()));
+        assert!(state.update_components(Some(status)));
+        assert!(!state.components_stale);
     }
 }

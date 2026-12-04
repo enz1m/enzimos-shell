@@ -480,11 +480,29 @@ impl SettingsApp {
                 .as_ref()
                 .filter(|(package, _)| package == &component.package);
             let detail = match (busy, installed, component.detected) {
+                (Some(_), _, _) if state.component_plan.is_some() => "ai-component-review-ready",
                 (Some((_, true)), _, _) => "ai-component-installing",
                 (Some((_, false)), _, _) => "ai-component-removing",
-                (None, false, _) if !status.available => "ai-component-unavailable",
+                (None, _, _) if state.components_stale || !status.available => {
+                    "ai-component-unavailable"
+                }
+                (None, false, _)
+                    if component.automatic
+                        == Some(enzui_shell::ai_components::Automatic::Pending) =>
+                {
+                    "ai-component-automatic-pending"
+                }
+                (None, false, _)
+                    if component.automatic
+                        == Some(enzui_shell::ai_components::Automatic::Failed) =>
+                {
+                    "ai-component-automatic-failed"
+                }
                 (None, false, _) => "ai-component-available",
                 (None, true, false) => "ai-component-no-hardware",
+                (None, true, true) if component.driver_ready == Some(false) => {
+                    "ai-component-driver-unavailable"
+                }
                 (None, true, true) if !component.removable => "ai-component-shared",
                 (None, true, true) => match state
                     .inference()
@@ -503,6 +521,9 @@ impl SettingsApp {
             if !installed || component.removable {
                 let label = if installed {
                     tr("shell-remove").to_owned()
+                } else if component.automatic == Some(enzui_shell::ai_components::Automatic::Failed)
+                {
+                    tr("ai-component-retry").to_owned()
                 } else {
                     component.install_label()
                 };
@@ -516,11 +537,45 @@ impl SettingsApp {
                     )
                     .kind(ButtonKind::Secondary)
                     .enabled(
-                        status.available && self.controls_live() && state.component_job.is_none(),
+                        status.available
+                            && !state.components_stale
+                            && self.controls_live()
+                            && state.component_job.is_none(),
                     ),
                 );
             }
             rows = rows.push(row.into_element());
+        }
+        if let (Some((_, install)), Some(plan)) = (&state.component_job, &state.component_plan) {
+            let field = if *install { "packages" } else { "removals" };
+            if let Some(details) = enzui_shell::ai_components::package_details(plan, field) {
+                let label = if *install {
+                    "ai-component-review-add"
+                } else {
+                    "ai-component-review-remove"
+                };
+                rows = rows.push(
+                    settings_row(tr(label))
+                        .subtitle(details)
+                        .subtitle_wrap(true)
+                        .into_element(),
+                );
+                rows = rows.push(
+                    settings_row(tr("ai-component-review-ready"))
+                        .control(
+                            enz_button(tr("shell-cancel"), send(Message::ComponentCancel))
+                                .kind(ButtonKind::Secondary),
+                        )
+                        .control(
+                            enz_button(
+                                tr("ai-component-review-continue"),
+                                send(Message::ComponentConfirm),
+                            )
+                            .enabled(!state.components_stale && self.controls_live()),
+                        )
+                        .into_element(),
+                );
+            }
         }
         if let Some(error) = &state.component_error {
             rows = rows.push(self.caption_row_text(error.clone()));

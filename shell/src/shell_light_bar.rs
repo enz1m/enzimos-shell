@@ -40,7 +40,7 @@ impl Shell {
             Subscription::none()
         };
         let audio = audio.map_or_else(Subscription::none, |target| {
-            Subscription::run_with(target, monitor)
+            Subscription::run_with(target, |serial| monitor(*serial))
         });
         Subscription::batch([updates, audio])
     }
@@ -209,11 +209,10 @@ impl State {
     }
 }
 
-fn monitor(target: &u64) -> impl iced::futures::Stream<Item = Message> + use<> {
+fn monitor(serial: u64) -> impl iced::futures::Stream<Item = Message> + use<> {
     use iced::futures::SinkExt;
     use tokio::io::AsyncReadExt;
-    let serial = *target;
-    let target = target.to_string();
+    let target = serial.to_string();
     iced::stream::channel(2, async move |mut sender| {
         loop {
             let child = tokio::process::Command::new("pw-record")
@@ -244,8 +243,10 @@ fn monitor(target: &u64) -> impl iced::futures::Stream<Item = Message> + use<> {
                 let mut samples = [0; 6400];
                 while output.read_exact(&mut samples).await.is_ok() {
                     let peak = samples
-                        .chunks_exact(2)
-                        .map(|pair| i16::from_ne_bytes([pair[0], pair[1]]).unsigned_abs())
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|&pair| i16::from_ne_bytes(pair).unsigned_abs())
                         .max()
                         .unwrap_or_default();
                     let percent = if peak < 256 {

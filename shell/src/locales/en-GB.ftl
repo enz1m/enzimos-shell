@@ -293,3 +293,16 @@ ai-component-unavailable = Component changes are available when live system upda
 ai-component-update-required = Update enzimOS before installing this component.
 ai-component-change-failed = The component change could not be completed. Check your connection and the current component status.
 ai-component-notice = Speed up AI with { $unit }
+
+ai-component-automatic-pending = Automatic installation is pending.
+ai-component-automatic-failed = Automatic installation failed. You can try again here.
+ai-component-driver-unavailable = Installed. The Intel NPU driver is unavailable.
+ai-component-repository-unavailable = The acceleration repository is unavailable. Try again when you are connected.
+ai-component-trust-refused = enzimOS could not verify the acceleration packages.
+ai-component-repair-required = Open Software Update to review the interrupted package change.
+ai-component-review-changed = The packages or installed system changed. Review the change again.
+ai-component-review-ready = Review package changes
+ai-component-review-add = Packages to install
+ai-component-review-remove = Packages to remove
+ai-component-review-continue = Continue
+ai-component-retry = Retry installation

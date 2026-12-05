@@ -5,6 +5,14 @@ enzimOS. The desktop runs on a pinned Hyprland stack and includes Search, floati
 and tiling modes, a window overview, a plugin sidebar, notifications and Control
 Center. Shell and its companion programs use [enzUI](https://github.com/enz1m/enzui).
 
+## Googlebook package compatibility
+
+On Googlebook, Settings receives package versions from System1. Its
+`enzimos-native-policy` field identifies the policy role on both
+`enzimos-native-policy` and `enzimos-native-policy-v2` installations. The
+`enzimos-recovery-env-publish.service` unit also keeps the same name when the
+system installs `enzimos-recovery-env-v2`.
+
 ## Overview keyboard shortcuts
 
 With the Island overview open and Search empty, press a window's badge key to

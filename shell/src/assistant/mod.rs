@@ -844,6 +844,9 @@ impl Shell {
                             run.completed = event["sequence"].as_u64();
                         }
                         self.assistant.transcript.apply(&event);
+                        if event["type"] == "approval.requested" {
+                            return enzui_shell::arm_delay::ArmGate::wake(message(Message::Tick));
+                        }
                         Task::none()
                     }
                     client::TurnEvent::Finished(result) => {

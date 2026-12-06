@@ -1480,6 +1480,7 @@ fn assistant_row<'a>(
             once_only,
             reason,
             target,
+            shown,
             ..
         } => {
             let mut card = column![
@@ -1568,6 +1569,9 @@ fn assistant_row<'a>(
             let footer: Element<'a, ShellMessage> = match decision {
                 Decision::Pending | Decision::Sending(_) => {
                     let idle = *decision == Decision::Pending;
+                    // Like the system consent dialogs, a card that has just appeared ignores
+                    // a click or key meant for whatever was under the pointer or focus.
+                    let armed = idle && shown.elapsed() >= enzui_shell::arm_delay::ARM_DELAY;
                     row![
                         space().width(Length::Fill),
                         enz_button(
@@ -1589,7 +1593,7 @@ fn assistant_row<'a>(
                             .id(format!("assistant-allow-session-{key}").into())
                             .kind(ButtonKind::Secondary)
                             .size(ButtonSize::Sm)
-                            .enabled(idle)
+                            .enabled(armed)
                             .into_element()
                         },
                         enz_button(
@@ -1603,7 +1607,7 @@ fn assistant_row<'a>(
                         .id(format!("assistant-allow-once-{key}").into())
                         .kind(ButtonKind::Accent)
                         .size(ButtonSize::Sm)
-                        .enabled(idle)
+                        .enabled(armed)
                         .into_element(),
                     ]
                     .spacing(6)

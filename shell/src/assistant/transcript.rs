@@ -70,6 +70,7 @@ pub(crate) enum Body {
         once_only: bool,
         reason: String,
         target: String,
+        shown: Instant,
     },
     Note {
         text: String,
@@ -687,6 +688,7 @@ impl Transcript {
                             }
                             visible
                         }),
+                        shown: Instant::now(),
                     },
                 );
                 self.restart_reply();

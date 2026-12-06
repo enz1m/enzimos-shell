@@ -478,6 +478,7 @@ fn failure_key(raw: &str) -> Option<&'static str> {
         "disk full",
         "enospc",
         "insufficient btrfs space",
+        "insufficient free space",
         "headroom",
     ]) {
         "shell-live-failed-disk-space"
@@ -913,6 +914,14 @@ mod tests {
             ),
             (
                 "Pacman sync refresh exited 1: error: No space left on device",
+                "disk-space",
+            ),
+            (
+                "insufficient free space for update download: 100 MiB needed, 10 MiB available",
+                "disk-space",
+            ),
+            (
+                "insufficient free space for target download: 100 MiB needed, 10 MiB available",
                 "disk-space",
             ),
             (

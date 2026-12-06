@@ -4972,6 +4972,7 @@ shell-phone-sharing = Condivisione e streaming
 shell-pair-a-phone = Associa un telefono
 shell-phone-link-keywords = telefono android ios associa dispositivo batteria appunti notifica file streaming remoto connetti kdeconnect phone pair device battery clipboard notification files stream remote connect
 shell-phone-offline = Nessun telefono connesso
+shell-phone-needs-pairing = Ripeti l’abbinamento dall’app Remote su questo telefono
 amount-phones-connected = { $count } connessi
 shell-phone-qr-failed = Impossibile creare un codice di associazione
 shell-phone-restart-needed = Riavvia Phone Link per applicare la modifica del nome del computer o del rilevamento.

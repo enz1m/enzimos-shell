@@ -4972,6 +4972,7 @@ shell-phone-sharing = Delen en streamen
 shell-pair-a-phone = Een telefoon koppelen
 shell-phone-link-keywords = telefoon android ios apparaat koppelen batterij klembord melding bestanden stream extern verbinden kdeconnect phone pair device battery clipboard notification files remote connect
 shell-phone-offline = Geen telefoon verbonden
+shell-phone-needs-pairing = Koppel opnieuw via de Remote-app op deze telefoon
 amount-phones-connected = { $count } verbonden
 shell-phone-qr-failed = Kon geen koppelcode aanmaken
 shell-phone-restart-needed = Start Phone Link opnieuw om de wijziging van computernaam of detectie toe te passen.

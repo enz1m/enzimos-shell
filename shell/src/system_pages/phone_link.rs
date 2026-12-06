@@ -804,12 +804,14 @@ impl SettingsApp {
                 .enabled(!busy)
                 .into_element()
         };
-        let mut status = if device.connected {
+        let mut status = if device.needs_pairing {
+            tr("shell-phone-needs-pairing").to_owned()
+        } else if device.connected {
             tr("shell-connected").to_owned()
         } else {
             tr("shell-phone-offline").to_owned()
         };
-        if let Some(battery) = &device.battery {
+        if !device.needs_pairing && let Some(battery) = &device.battery {
             status = format!("{status} · {}%", battery.level.min(100));
             if battery.charging {
                 status = format!("{status} {}", tr("shell-phone-charging"));
@@ -828,11 +830,12 @@ impl SettingsApp {
             crate::settings_app::settings_row(device.name.clone())
                 .icon("smartphone")
                 .subtitle(status)
+                .subtitle_wrap(true)
                 .control(forget)
                 .into_element()
         ]
         .spacing(2);
-        if device.connected {
+        if device.connected && !device.needs_pairing {
             let ring = |stop: bool| {
                 PhoneMessage::Command(Request::Ring {
                     device_id: Some(device.device_id.clone()),

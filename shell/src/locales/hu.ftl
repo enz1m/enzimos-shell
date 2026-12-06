@@ -4972,6 +4972,7 @@ shell-phone-sharing = Megosztás és streamelés
 shell-pair-a-phone = Telefon párosítása
 shell-phone-link-keywords = telefon android ios párosítás eszköz akkumulátor vágólap értesítés fájlok stream távoli csatlakozás kdeconnect phone pair device battery clipboard notification files remote connect
 shell-phone-offline = Nincs csatlakoztatott telefon
+shell-phone-needs-pairing = Párosítsd újra a telefonon lévő Remote alkalmazásból
 amount-phones-connected = { $count } csatlakoztatva
 shell-phone-qr-failed = A párosítási kód nem hozható létre
 shell-phone-restart-needed = A számítógépnév vagy a felderítési beállítás módosításának alkalmazásához indítsa újra a Phone Linket.

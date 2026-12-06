@@ -20,6 +20,8 @@ pub struct Device {
     pub name: String,
     #[serde(default)]
     pub connected: bool,
+    #[serde(default)]
+    pub needs_pairing: bool,
     pub battery: Option<Battery>,
     #[serde(default)]
     pub permissions: Map<String, Value>,
@@ -218,4 +220,27 @@ pub async fn set_running(enabled: bool) -> Result<(), String> {
     .await
     .map_err(|_| "Phone Link service did not respond".to_owned())??;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn device_list_accepts_old_and_new_pairing_status() {
+        let devices: Vec<Device> = decode_list(
+            &json!({
+                "ok": true,
+                "devices": [
+                    {"device_id": "older", "name": "Older phone"},
+                    {"device_id": "pair", "name": "Phone", "needs_pairing": true},
+                ],
+            }),
+            "devices",
+        )
+        .unwrap();
+        assert!(!devices[0].needs_pairing);
+        assert!(devices[1].needs_pairing);
+    }
 }

@@ -4972,6 +4972,7 @@ shell-phone-sharing = Teilen und Streaming
 shell-pair-a-phone = Telefon koppeln
 shell-phone-link-keywords = telefon handy android ios koppeln gerät akku zwischenablage benachrichtigung dateien stream fern verbinden kdeconnect phone pair device battery clipboard notification files remote connect
 shell-phone-offline = Kein Telefon verbunden
+shell-phone-needs-pairing = Kopple das Telefon erneut in seiner Remote-App
 amount-phones-connected = { $count } verbunden
 shell-phone-qr-failed = Es konnte kein Kopplungscode erstellt werden
 shell-phone-restart-needed = Starten Sie Phone Link neu, um den geänderten Computernamen oder die Erkennungseinstellung anzuwenden.

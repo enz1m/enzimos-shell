@@ -4972,6 +4972,7 @@ shell-phone-sharing = Delning och strömning
 shell-pair-a-phone = Parkoppla en telefon
 shell-phone-link-keywords = telefon android ios parkoppla enhet batteri urklipp avisering filer strömma fjärr anslut kdeconnect phone pair device battery clipboard notification files stream remote connect
 shell-phone-offline = Ingen telefon ansluten
+shell-phone-needs-pairing = Parkoppla igen i Remote-appen på den här telefonen
 amount-phones-connected = { $count } anslutna
 shell-phone-qr-failed = Det gick inte att skapa en parkopplingskod
 shell-phone-restart-needed = Starta om Phone Link för att tillämpa ändringen av datornamn eller identifiering.

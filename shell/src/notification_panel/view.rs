@@ -22,6 +22,7 @@ use enzui_widgets::{
     section_header::enz_section_header,
     semantics_container::SemanticsContainer,
     status_page::{StatusPageVariant, enz_status_page},
+    surface::enz_surface,
     text::enz_text,
     text_field::enz_text_field,
     toggle::enz_toggle,
@@ -507,7 +508,15 @@ impl Shell {
             .image
             .as_ref()
             .filter(|_| self.desired_settings.notifications.images);
-        let card = card::view(
+        let activatable = !(entry.origin.is_internal() && !entry.draft.permits_action("default"));
+        // An activatable card is clipped to its focus target, so its fill and
+        // shadow are painted outside the clip and beneath the focus ring.
+        let build = if activatable {
+            card::view_bare
+        } else {
+            card::view
+        };
+        let card = build(
             card::Card {
                 style,
                 surface,
@@ -553,28 +562,36 @@ impl Shell {
             },
             palette,
         );
-        let card: Element<'_, ShellMessage> =
-            if entry.origin.is_internal() && !entry.draft.permits_action("default") {
-                card
+        let card: Element<'_, ShellMessage> = if !activatable {
+            card
+        } else {
+            let name = if entry.draft.summary.is_empty() {
+                &entry.origin.label
             } else {
-                let name = if entry.draft.summary.is_empty() {
-                    &entry.origin.label
-                } else {
-                    &entry.draft.summary
-                };
-                enz_clickable(card, message(Message::Activate(key)))
-                    .aria_label(name.clone())
-                    .description(tr("shell-open"))
-                    .id(format!("{identifier}:open").into())
-                    .radius(f32::from(self.metrics.radius))
-                    .min_hit(0.0)
-                    .tokens(ClickableTokens {
-                        hover_overlay: iced::Color::TRANSPARENT,
-                        pressed_overlay: iced::Color::TRANSPARENT,
-                        ..ClickableTokens::from_palette(palette)
-                    })
-                    .into_element()
+                &entry.draft.summary
             };
+            let clickable = enz_clickable(card, message(Message::Activate(key)))
+                .aria_label(name.clone())
+                .description(tr("shell-open"))
+                .id(format!("{identifier}:open").into())
+                .radius(f32::from(self.metrics.radius))
+                .min_hit(0.0)
+                .tokens(ClickableTokens {
+                    hover_overlay: iced::Color::TRANSPARENT,
+                    pressed_overlay: iced::Color::TRANSPARENT,
+                    ..ClickableTokens::from_palette(palette)
+                })
+                .width(Length::Fill)
+                .into_element();
+            let (fill, shadow) = card::chrome(surface, palette);
+            enz_surface(clickable)
+                .radius(f32::from(self.metrics.radius))
+                .fill(fill)
+                .shadow_resolved(move |_| shadow)
+                .width(Length::Fill)
+                .clip(false)
+                .into()
+        };
         let announcement = if toast {
             self.notification
                 .arrivals

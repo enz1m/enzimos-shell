@@ -252,22 +252,27 @@ pub fn view<'a, Message: Clone + 'a>(
     card: Card<'a, Message>,
     palette: &Palette,
 ) -> Element<'a, Message> {
-    let d = density(card.style);
-    let (fill, backdrop, shadow, border) = match card.surface {
-        Surface::Panel {
-            tint, glass: true, ..
-        } => (
-            Color::TRANSPARENT,
-            palette.surface,
-            iced::Shadow::default(),
-            Some(crate::reveal::glass_rim(tint)),
-        ),
+    build(card, palette, false)
+}
+
+/// A card without its fill and shadow, for a caller that paints them
+/// outside a clipping wrapper; [`chrome`] returns that fill and shadow.
+pub fn view_bare<'a, Message: Clone + 'a>(
+    card: Card<'a, Message>,
+    palette: &Palette,
+) -> Element<'a, Message> {
+    build(card, palette, true)
+}
+
+/// The fill and shadow [`view`] paints behind a card on `surface`.
+pub fn chrome(surface: Surface, palette: &Palette) -> (Color, iced::Shadow) {
+    match surface {
+        Surface::Panel { glass: true, .. } => (Color::TRANSPARENT, iced::Shadow::default()),
         Surface::Panel {
             tint,
             shadow,
             glass: false,
         } => (
-            tint,
             tint,
             shadow.map_or_else(iced::Shadow::default, |(blur, offset, alpha)| {
                 iced::Shadow {
@@ -276,17 +281,34 @@ pub fn view<'a, Message: Clone + 'a>(
                     blur_radius: blur,
                 }
             }),
-            None,
         ),
         Surface::Inset => (
             Color {
                 a: 0.08,
                 ..palette.text
             },
-            palette.surface,
             iced::Shadow::default(),
-            None,
         ),
+    }
+}
+
+fn build<'a, Message: Clone + 'a>(
+    card: Card<'a, Message>,
+    palette: &Palette,
+    bare: bool,
+) -> Element<'a, Message> {
+    let d = density(card.style);
+    let (fill, shadow) = if bare {
+        (Color::TRANSPARENT, iced::Shadow::default())
+    } else {
+        chrome(card.surface, palette)
+    };
+    let (backdrop, border) = match card.surface {
+        Surface::Panel {
+            tint, glass: true, ..
+        } => (palette.surface, Some(crate::reveal::glass_rim(tint))),
+        Surface::Panel { tint, .. } => (tint, None),
+        Surface::Inset => (palette.surface, None),
     };
     let preview = card.image.filter(|image| image.preview());
     let summary = |card: &Card<'a, Message>| {

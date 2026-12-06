@@ -440,6 +440,7 @@ impl Shell {
         let leading = if state.shortcuts {
             enz_toolbar_icon("arrow-left", message(Message::Shortcuts(false)))
                 .tokens(self.icon_tokens())
+                .id("assistant-shortcuts-back".into())
                 .aria_label(tr("shell-back-to-the-chat"))
                 .into_element()
         } else if state.history {
@@ -633,6 +634,7 @@ impl Shell {
                 enzui_shell::tr!("shell-assistant-rename-chat", "title" => session.title.clone()),
             )
             .tooltip(tr("shell-rename"))
+            .id(format!("assistant-rename-{}", session.id).into())
             .enabled(!state.approval_busy && state.running.is_none())
             .into_element();
             let delete = enz_toolbar_icon(
@@ -647,6 +649,7 @@ impl Shell {
                 enzui_shell::tr!("shell-assistant-delete-chat", "title" => session.title.clone()),
             )
             .tooltip(tr("shell-delete"))
+            .id(format!("assistant-delete-{}", session.id).into())
             .enabled(!state.approval_busy && state.running.is_none())
             .into_element();
             list = list.push(
@@ -710,11 +713,13 @@ impl Shell {
                     enz_button(tr("shell-cancel"), message(Message::HistoryAction(None)))
                         .kind(ButtonKind::Quiet)
                         .size(ButtonSize::Sm)
+                        .id("assistant-history-cancel".into())
                         .enabled(!state.approval_busy)
                         .into_element(),
                     enz_button(submit, message(Message::SaveHistoryAction))
                         .kind(ButtonKind::Secondary)
                         .size(ButtonSize::Sm)
+                        .id("assistant-history-save".into())
                         .enabled(enabled && !state.approval_busy)
                         .into_element(),
                 ]
@@ -1042,6 +1047,7 @@ impl Shell {
                     enz_button(tr("shell-cancel"), message(Message::CancelEdit))
                         .kind(ButtonKind::Quiet)
                         .size(ButtonSize::Sm)
+                        .id("assistant-cancel-edit".into())
                         .enabled(!running)
                         .into_element(),
                 ]
@@ -1074,6 +1080,7 @@ impl Shell {
                             file.name
                         ))
                         .tooltip(tr("shell-assistant-remove-attachment"))
+                        .id(format!("assistant-remove-attachment-{index}").into())
                         .enabled(!state.attachment_loader.busy() && !state.approval_busy)
                         .into_element(),
                     ]
@@ -1717,23 +1724,31 @@ fn assistant_row<'a>(
                         .size(22.0, 13.0)
                         .aria_label(tr("shell-copy-the-reply"))
                         .tooltip(tr("shell-copy"))
+                        .id(format!("assistant-copy-{key}").into())
                         .into_element(),
                 );
             }
             if last && can_revise {
-                for (icon, label, event) in [
+                for (icon, label, event, id) in [
                     (
                         "rotate-ccw",
                         tr("shell-assistant-regenerate"),
                         Message::Regenerate,
+                        "assistant-regenerate",
                     ),
-                    ("pencil", tr("shell-assistant-edit-last"), Message::EditLast),
+                    (
+                        "pencil",
+                        tr("shell-assistant-edit-last"),
+                        Message::EditLast,
+                        "assistant-edit-last",
+                    ),
                 ] {
                     line = line.push(
                         enz_toolbar_icon(icon, message(event))
                             .size(22.0, 13.0)
                             .aria_label(label)
                             .tooltip(label)
+                            .id(id.into())
                             .into_element(),
                     );
                 }
@@ -1795,5 +1810,52 @@ mod tests {
             .collect();
         assert_eq!(targets.len(), 2);
         assert_ne!(targets[0], targets[1]);
+    }
+
+    #[test]
+    fn reply_toolbar_buttons_are_routable() {
+        let palette = Palette::dark();
+        let rows = ["reply-1-0", "reply-2-0"].map(|key| Row {
+            key: key.into(),
+            body: Body::Meta {
+                text: String::new(),
+                reply: "Reply".into(),
+            },
+            open: false,
+        });
+        let mut renderer = iced::futures::executor::block_on(
+            <iced::Renderer as iced::advanced::renderer::Headless>::new(
+                iced::advanced::renderer::Settings::default(),
+                Some("tiny-skia"),
+            ),
+        )
+        .expect("a headless renderer");
+        let mut ui = UserInterface::build(
+            iced::widget::column![
+                assistant_row(&rows[0], &palette, false, false, true),
+                assistant_row(&rows[1], &palette, false, true, true),
+            ],
+            iced::Size::new(420.0, 480.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        let mut collector = SemanticsCollector::new();
+        ui.operate(&renderer, &mut collector);
+        assert!(collector.anonymous_actionable().is_empty());
+        assert!(collector.duplicate_ids().is_empty());
+        let routable: Vec<_> = collector
+            .collected()
+            .iter()
+            .filter(|node| node.semantics.role == enzui_core::semantics::Role::Button)
+            .filter(|node| node.semantics.supports_default_action && node.id.is_some())
+            .filter_map(|node| node.semantics.label.clone())
+            .collect();
+        let expected = [
+            tr("shell-copy-the-reply"),
+            tr("shell-copy-the-reply"),
+            tr("shell-assistant-regenerate"),
+            tr("shell-assistant-edit-last"),
+        ];
+        assert_eq!(routable, expected.map(String::from));
     }
 }

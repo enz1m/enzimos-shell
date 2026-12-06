@@ -293,6 +293,7 @@ impl Shell {
                 row![
                     enz_toolbar_icon("arrow-left", event(Message::Provider(None)))
                         .aria_label(tr("shell-assistant-model-providers"))
+                        .id("assistant-model-providers".into())
                         .into_element(),
                     enz_text(provider.map_or("", Provider::label)).into_element(),
                 ]

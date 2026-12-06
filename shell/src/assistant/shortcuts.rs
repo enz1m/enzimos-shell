@@ -300,6 +300,7 @@ impl Shell {
                     enz_button(tr("shell-shortcuts-reset"), event(Message::Reset(action)))
                         .kind(ButtonKind::Quiet)
                         .size(ButtonSize::Sm)
+                        .id(format!("assistant-shortcut-reset-{}", action.id()).into())
                         .into_element(),
                 );
             }
@@ -318,6 +319,7 @@ impl Shell {
             )
             .kind(ButtonKind::Secondary)
             .size(ButtonSize::Sm)
+            .id("assistant-narrow".into())
             .into_element(),
             enz_button(
                 tr("shell-assistant-widen"),
@@ -325,6 +327,7 @@ impl Shell {
             )
             .kind(ButtonKind::Secondary)
             .size(ButtonSize::Sm)
+            .id("assistant-widen".into())
             .into_element(),
         ]
         .spacing(6);

@@ -476,6 +476,12 @@ impl SettingsApp {
                         BadgeTone::Accent,
                     )),
                 )
+            } else if state.checking && !overview.running {
+                (
+                    tr("shell-updates-checking").into(),
+                    tr("shell-live-keep-working").into(),
+                    Some(self.status_badge(tr("shell-working"), BadgeTone::Accent)),
+                )
             } else if state.install.is_some() || overview.running {
                 (
                     tr("shell-live-installing-title").into(),
@@ -1250,5 +1256,88 @@ impl SettingsApp {
             );
         }
         body.push(self.firmware_card())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings_app::Store;
+    use serde_json::json;
+
+    fn app() -> (SettingsApp, tempfile::TempDir) {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app =
+            SettingsApp::model(Store::at(directory.path().join("settings.json")).unwrap());
+        app.live_system_backend();
+        (app, directory)
+    }
+
+    fn unchecked() -> Overview {
+        Overview::managed(&json!({"schema":1,"mode":"managed","preview":false,"stage":null,
+            "status":{"interrupted":false},"keep":3,"removable_points":0,"boot_free_bytes":400_000_000u64,
+            "review":null,"points":[],"activation":null,"job":null,"restored":null,"repair":null}))
+        .unwrap()
+    }
+
+    fn labels(element: Element<'_, Parent>) -> Vec<String> {
+        use enzui_core::collect::SemanticsCollector;
+        use iced::advanced::{
+            layout::{Limits, Measure as _},
+            renderer,
+            widget::Tree,
+        };
+        use iced::{Rectangle, Size};
+        let renderer =
+            iced::futures::executor::block_on(<iced::Renderer as renderer::Headless>::new(
+                renderer::Settings::default(),
+                Some("tiny-skia"),
+            ))
+            .unwrap();
+        let size = Size::new(900.0, 2000.0);
+        let mut element = element;
+        let widget = element.as_widget_mut();
+        let mut tree = Tree::new(&*widget);
+        tree.diff(&mut *widget);
+        let node = widget.measure_snapshot(&mut tree, &renderer, &Limits::new(Size::ZERO, size));
+        let mut semantics = SemanticsCollector::new();
+        widget.operate(
+            &mut tree,
+            iced::advanced::Layout::of(&node),
+            &Rectangle::with_size(size),
+            &renderer,
+            &mut semantics,
+        );
+        semantics
+            .collected()
+            .iter()
+            .filter_map(|node| node.semantics.label.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_running_check_replaces_the_not_checked_status() {
+        let (mut app, _directory) = app();
+        let overview = unchecked();
+        let idle = labels(app.live_status_row(&overview));
+        assert!(
+            idle.iter()
+                .any(|l| l.contains(tr("shell-live-not-checked-title"))),
+            "{idle:?}"
+        );
+        app.system.live.checking = true;
+        let checking = labels(app.live_status_row(&overview));
+        assert!(
+            checking
+                .iter()
+                .any(|l| l.contains(tr("shell-updates-checking"))),
+            "{checking:?}"
+        );
+        assert!(
+            !checking
+                .iter()
+                .any(|l| l.contains(tr("shell-live-not-checked-title"))),
+            "{checking:?}"
+        );
     }
 }

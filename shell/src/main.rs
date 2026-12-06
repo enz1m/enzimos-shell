@@ -241,6 +241,9 @@ struct Shell {
     /// The restored style has been applied. Until then, keep chrome hidden to avoid flashing the
     /// default style.
     chrome_styled: bool,
+    /// The saved settings have been read once; desktop preferences wait for them so a
+    /// restarted Shell does not first apply defaults over the running compositor.
+    settings_read: bool,
     bar_size: iced::Size,
     bar_busy: bool,
     // Keep the bar hidden throughout frame/island reconfiguration.
@@ -530,6 +533,7 @@ impl Shell {
             bar: BarEdge::Top,
             bar_ready: false,
             chrome_styled: false,
+            settings_read: false,
             bar_size: iced::Size::new(bar_width, 36.0),
             bar_busy: false,
             bar_style_fade: false,
@@ -600,6 +604,7 @@ impl Shell {
             preview_cancel: None,
         };
         shell.chrome_styled = shell.settings_store.is_none();
+        shell.settings_read = shell.settings_store.is_none();
         let task = Task::batch([
             frame,
             shell.refresh(None),

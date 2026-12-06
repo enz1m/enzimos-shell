@@ -1152,6 +1152,12 @@ impl crate::compositor::Compositor {
         self.desktop_output().await?;
         let p = preferences;
         let keyboard = keyboard(p, &system_keyboard());
+        // A rebuilt keymap starts at its first layout; the user's choice survives below.
+        let groups = self
+            .request(&["-j", "devices"])
+            .await
+            .map(|devices| keyboard_groups(&devices))
+            .unwrap_or_default();
         let command = format!(
             "{}\nreturn enzui_apply_desktop_preferences({},{},{},{},{},{},{},{},{},{{accel={},left_handed={},scroll={},tap={},dwt={},repeat_delay={},repeat_rate={},gestures={},zoom={},cursor={},sticky_keys={},slow_keys={},bounce_keys={},color_filter={},border_color={},border_custom={},border_active={},border_inactive={},terminal=\"{}\",x11_sharp={},kb_options=\"{}\",kb_layout=\"{}\",kb_variant=\"{}\"}})",
             include_str!("../../config/desktop-preferences.lua"),
@@ -1228,12 +1234,75 @@ impl crate::compositor::Compositor {
         let response = self.request(&["-j", "animations"]).await?;
         let value =
             serde_json::from_str(&response).map_err(|_| tr("shell-invalid-animation-readback"))?;
-        if animation_readback(&value, p.animation_rate) {
-            Ok(())
-        } else {
-            Err(tr("shell-animation-speed-was-not-applied").into())
+        if !animation_readback(&value, p.animation_rate) {
+            return Err(tr("shell-animation-speed-was-not-applied").into());
         }
+        if let Ok(devices) = self.request(&["-j", "devices"]).await {
+            for (name, index) in restored_groups(&groups, &keyboard_groups(&devices)) {
+                if self
+                    .request(&["switchxkblayout", &name, &index.to_string()])
+                    .await
+                    .map_or(true, |reply| reply.trim() != "ok")
+                {
+                    eprintln!("enzui-shell: keyboard layout {index} was not restored on {name}");
+                }
+            }
+        }
+        Ok(())
     }
+}
+
+/// A keyboard's name, configured layout codes and active layout index.
+#[derive(Debug, PartialEq, Eq)]
+struct KeyboardGroup {
+    name: String,
+    layouts: Vec<String>,
+    active: usize,
+}
+
+fn keyboard_groups(devices: &str) -> Vec<KeyboardGroup> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(devices) else {
+        return Vec::new();
+    };
+    value["keyboards"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|keyboard| {
+            let name = keyboard["name"].as_str()?;
+            // switchxkblayout takes the device name as one space-separated word.
+            if name.is_empty() || name.contains(char::is_whitespace) {
+                return None;
+            }
+            Some(KeyboardGroup {
+                name: name.to_owned(),
+                layouts: keyboard["layout"]
+                    .as_str()?
+                    .split(',')
+                    .map(str::to_owned)
+                    .collect(),
+                active: usize::try_from(keyboard["active_layout_index"].as_u64()?).ok()?,
+            })
+        })
+        .collect()
+}
+
+/// The layout each keyboard should return to after preferences rebuilt its keymap:
+/// the same position in an unchanged list, or the same layout in an edited one.
+fn restored_groups(before: &[KeyboardGroup], after: &[KeyboardGroup]) -> Vec<(String, usize)> {
+    after
+        .iter()
+        .filter_map(|now| {
+            let then = before.iter().find(|then| then.name == now.name)?;
+            let target = if then.layouts == now.layouts {
+                then.active
+            } else {
+                let layout = then.layouts.get(then.active)?;
+                now.layouts.iter().position(|l| l == layout)?
+            };
+            (target != now.active && target < now.layouts.len()).then(|| (now.name.clone(), target))
+        })
+        .collect()
 }
 
 /// The colour modes Settings offers beyond standard sRGB.
@@ -1380,6 +1449,33 @@ fn animation_readback(value: &serde_json::Value, rate: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rebuilt_keymaps_return_to_the_chosen_layout() {
+        let devices = |layout: &str, active: u64| {
+            serde_json::json!({"keyboards":[
+                {"name":"at-keyboard","layout":layout,"active_layout_index":active,"main":true},
+                {"name":"with space","layout":"us,de","active_layout_index":1}
+            ]})
+            .to_string()
+        };
+        let before = keyboard_groups(&devices("us,de", 1));
+        assert_eq!(before.len(), 1, "names with spaces cannot be addressed");
+        // Same list, keymap rebuilt at its first layout: back to German.
+        assert_eq!(
+            restored_groups(&before, &keyboard_groups(&devices("us,de", 0))),
+            vec![("at-keyboard".to_owned(), 1)]
+        );
+        // An unchanged keymap needs nothing.
+        assert!(restored_groups(&before, &keyboard_groups(&devices("us,de", 1))).is_empty());
+        // An edited list follows the active layout to its new position.
+        assert_eq!(
+            restored_groups(&before, &keyboard_groups(&devices("fr,de,us", 0))),
+            vec![("at-keyboard".to_owned(), 1)]
+        );
+        // A removed layout leaves the compositor's choice alone.
+        assert!(restored_groups(&before, &keyboard_groups(&devices("us,fr", 0))).is_empty());
+    }
 
     #[test]
     fn bundled_stills_follow_the_screen_shape() {

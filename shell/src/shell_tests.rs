@@ -588,3 +588,22 @@ fn assistant_focus_loss_respects_preference_and_pin() {
         assert!(!shell.assistant.panel.as_ref().unwrap().visible);
     }
 }
+
+#[test]
+fn desktop_preferences_wait_for_the_saved_settings() {
+    let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
+    let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
+    // A restarted Shell must not replace the running keymap with default layouts.
+    shell.settings_read = false;
+    let _ = shell.sync_desktop_preferences();
+    assert!(!shell.preferences_busy);
+    let mut saved = Settings::default();
+    saved
+        .compositor
+        .set_layouts(&["us".into(), "de".into()])
+        .unwrap();
+    let generation = shell.settings_generation;
+    let _ = shell.update(Message::SettingsLoaded(generation, Ok(saved)));
+    assert!(shell.settings_read);
+    assert!(shell.preferences_busy);
+}

@@ -58,6 +58,7 @@ impl Shell {
     }
 
     pub(crate) fn accept_settings(&mut self, result: Result<Settings, String>) -> Task<Message> {
+        self.settings_read = true;
         let settings = match result {
             Ok(settings) => settings,
             Err(error) => {
@@ -276,7 +277,8 @@ impl Shell {
     }
 
     pub(crate) fn sync_desktop_preferences(&mut self) -> Task<Message> {
-        if self.preferences_busy
+        if !self.settings_read
+            || self.preferences_busy
             || self.desktop_applied.as_ref() == Some(&self.desired_settings.compositor)
             || self
                 .desktop_retry_at

@@ -37,12 +37,26 @@ pub fn subscription(lid: LidAction) -> iced::Subscription<String> {
     ])
 }
 
+static COVER_CHECK: std::sync::LazyLock<tokio::sync::Notify> =
+    std::sync::LazyLock::new(tokio::sync::Notify::new);
+
+/// Checks sleep-cover recovery now, after an event that can leave the cover without a locker.
+pub(crate) fn check_cover_recovery() {
+    COVER_CHECK.notify_one();
+}
+
+// The poll is a safety net behind sleep, resume and locker-exit checks, so it backs off to 8 s.
+fn recovery_delay(quiet_checks: u32) -> Duration {
+    Duration::from_secs(1 << quiet_checks.min(3))
+}
+
 fn cover_recovery_stream() -> impl iced::futures::Stream<Item = String> {
     iced::stream::channel(1, async |output| {
         let _output = output;
         let Ok(compositor) = crate::compositor::Compositor::from_environment() else {
             return;
         };
+        let mut quiet_checks = 0;
         loop {
             if request_within(
                 &compositor,
@@ -54,8 +68,14 @@ fn cover_recovery_stream() -> impl iced::futures::Stream<Item = String> {
             {
                 set_displays(Some(&compositor), true).await;
                 attach_resume_locker().await;
+                quiet_checks = 0;
+            } else {
+                quiet_checks += 1;
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            tokio::select! {
+                () = tokio::time::sleep(recovery_delay(quiet_checks)) => {}
+                () = COVER_CHECK.notified() => quiet_checks = 0,
+            }
         }
     })
 }
@@ -309,6 +329,7 @@ async fn run_sleep() -> Result<(), String> {
                     if needs_locker && covered {
                         tokio::spawn(attach_resume_locker());
                     }
+                    check_cover_recovery();
                 }
             }
             request = async {
@@ -378,6 +399,14 @@ async fn run_lid(lid: LidAction) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cover_recovery_backs_off_to_eight_seconds() {
+        let delays = (0..6)
+            .map(|n| recovery_delay(n).as_secs())
+            .collect::<Vec<_>>();
+        assert_eq!(delays, [1, 2, 4, 8, 8, 8]);
+    }
 
     #[tokio::test]
     async fn sleep_requires_current_compositor_confirmation() {

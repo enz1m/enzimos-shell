@@ -268,6 +268,7 @@ async fn reap(mut child: tokio::process::Child, mut lines: Lines) -> bool {
     if let Ok(status) = child.wait().await {
         note_crash(status);
     }
+    crate::power_policy::check_cover_recovery();
     unlocked
 }
 

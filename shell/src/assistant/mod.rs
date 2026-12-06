@@ -578,6 +578,7 @@ impl Shell {
             Message::Service(state) => {
                 let ready = matches!(state, client::Service::Ready(_));
                 let was_ready = self.assistant.service == Some(Ok(()));
+                let before = (self.assistant.service.clone(), self.assistant.model.clone());
                 self.assistant.service = Some(match state {
                     client::Service::Ready(model) => {
                         if !model.is_empty() {
@@ -600,6 +601,10 @@ impl Shell {
                     if !was_ready && self.assistant.running.is_none() {
                         return warmup(self.assistant.session.clone());
                     }
+                }
+                // The service repeats its state on every health check.
+                if before == (self.assistant.service.clone(), self.assistant.model.clone()) {
+                    self.quiet = true;
                 }
                 Task::none()
             }
@@ -1614,5 +1619,34 @@ mod approval_tests {
         chat.new_approval(ApprovalMode::WorkspaceEdits);
         assert_eq!(chat.approval_mode, ApprovalMode::WorkspaceEdits);
         assert!(!chat.confirming_full_send && !chat.choosing_approval);
+    }
+}
+
+#[cfg(test)]
+mod service_tests {
+    use super::*;
+
+    #[test]
+    fn repeated_service_health_checks_do_not_redraw() {
+        let compositor = enzui_shell::compositor::Compositor::new(
+            std::path::PathBuf::from("/usr/bin/true"),
+            "fixture".into(),
+        )
+        .unwrap();
+        let mut shell = crate::Shell::new(compositor, std::path::PathBuf::from("/")).0;
+        let send = |shell: &mut crate::Shell, state: client::Service| {
+            shell.quiet = false;
+            let _ = shell.assistant_message(Message::Service(state));
+            shell.quiet
+        };
+        let failed = || client::Service::Failed("down".into());
+        assert!(!send(&mut shell, failed()));
+        assert!(send(&mut shell, failed()));
+        assert!(!send(&mut shell, client::Service::Failed("other".into())));
+        assert!(!send(&mut shell, client::Service::Ready("Model".into())));
+        assert!(send(&mut shell, client::Service::Ready("Model".into())));
+        assert!(send(&mut shell, client::Service::Ready(String::new())));
+        assert!(!send(&mut shell, client::Service::Ready("Other".into())));
+        assert!(!send(&mut shell, failed()));
     }
 }

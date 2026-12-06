@@ -752,6 +752,7 @@ impl SettingsApp {
             history = history.push(
                 crate::settings_app::settings_row(tr("shell-take-a-snapshot-now"))
                     .subtitle(tr("shell-before-a-big-change-keep-the-home-folder-as-it-is"))
+                    .subtitle_wrap(true)
                     .icon("camera")
                     .control(
                         enz_button(if asking { tr("shell-waiting") } else { tr("shell-take-snapshot") }, send(BackupsMessage::SnapshotNow))

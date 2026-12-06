@@ -384,12 +384,12 @@ impl SettingsApp {
                     .into_element(),
             );
             if let Some(points) = &usage.restore_points {
-                let detail = match points.bytes {
-                    Some(bytes) => {
-                        tr!("shell-restore-points-space", "size" => size(bytes), "count" => points.count)
-                    }
+                let measured = match points.bytes {
+                    Some(bytes) => size(bytes),
                     None => tr("shell-restore-points-size-unavailable").to_owned(),
                 };
+                let detail =
+                    tr!("shell-restore-points-space", "size" => measured, "count" => points.count);
                 rows = rows.push(
                     crate::settings_app::settings_row(tr("shell-live-points-section"))
                         .subtitle(detail)

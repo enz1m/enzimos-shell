@@ -59,8 +59,13 @@ assert(not app.floating and not rules['desktop-floating-1'].enabled and enzui_de
 for _, protected in ipairs({panel, launcher, fullscreen, hidden, pinned, controls, welcome, parked, rail, plugin, center, toasts}) do assert(protected.floating) end
 app.at = {x = 0, y = 36}; app.size = {x = 1440, y = 864}
 assert(enzui_set_tiling(true) == "ok")
+local refits = {}
+enzui_reflow_output_windows = function(monitor, only) refits[#refits + 1] = { monitor = monitor, window = only } end
+app.monitor = { name = "TEST" }
 assert(enzui_set_tiling(false) == "ok")
 assert(app.floating and app.at.x == 30 and app.at.y == 70 and app.size.x == 800 and app.size.y == 600)
+assert(#refits == 1 and refits[1].window == app and refits[1].monitor == app.monitor)
+enzui_reflow_output_windows, app.monitor = nil, nil
 assert(enzui_set_tiling(true) == "ok")
 app.mapped = false
 local replacement = window("1")

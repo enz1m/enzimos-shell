@@ -80,6 +80,39 @@ function enzui_reflow_output_windows(monitor,window)
     enzui_fit_windows(monitor,monitor.reserved or {left=0,right=0,top=0,bottom=0},desktop_panels(),window)
 end
 
+local function reflowable_output(monitor)
+    return monitor.enabled and not monitor.is_mirror and not monitor.name:match("^ENZREMOTE%-")
+end
+
+-- Windows from a removed output can land outside the survivor's work area, and a fullscreen or
+-- maximized window keeps its restore box in the removed output's coordinates.
+enzui_output_removed_refits=enzui_output_removed_refits or {}
+
+function enzui_reflow_after_output_removal()
+    for _,monitor in ipairs(hl.get_monitors()) do
+        if reflowable_output(monitor) then pcall(enzui_reflow_output_windows,monitor) end
+    end
+    for _,window in ipairs(hl.get_windows()) do
+        if window.mapped and type(window.fullscreen)=="number" and window.fullscreen>0 then
+            enzui_output_removed_refits[window.address]=true
+        end
+    end
+end
+
+if hl.on and not enzui_output_removed_reflow then
+    enzui_output_removed_reflow=hl.on("monitor.removed",function()
+        -- The compositor drops the output from its list after this event.
+        hl.timer(function() pcall(enzui_reflow_after_output_removal) end,{timeout=50,type="oneshot"})
+    end)
+    hl.on("window.fullscreen",function(window)
+        if not window or not enzui_output_removed_refits[window.address] then return end
+        if type(window.fullscreen)=="number" and window.fullscreen>0 then return end
+        enzui_output_removed_refits[window.address]=nil
+        local monitor=window.monitor
+        if monitor and reflowable_output(monitor) then enzui_reflow_output_windows(monitor,window) end
+    end)
+end
+
 function enzui_apply_shell_layout(output,edge,metrics)
     metrics=enzui_resolve_metrics(metrics)
     assert(type(output)=="string" and output~="" and not output:match("^ENZREMOTE%-"), "Explicit desktop output required")
@@ -195,5 +228,6 @@ end
 if hl.on and not enzui_settings_fit_close then
     enzui_settings_fit_close=hl.on("window.close",function(window)
         if window.stable_id then enzui_settings_fits[window.stable_id]=nil end
+        enzui_output_removed_refits[window.address]=nil
     end)
 end

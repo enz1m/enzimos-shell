@@ -80,6 +80,8 @@ local function convert(window, tile)
         if previous and previous.window.mapped and previous.window.address == window.address then
             checked(hl.dsp.window.resize({ window = window, x = previous.size.x, y = previous.size.y }))
             checked(hl.dsp.window.move({ window = window, x = previous.at.x, y = previous.at.y }))
+            -- The saved box can belong to an output that has since been removed.
+            if enzui_reflow_output_windows and window.monitor then pcall(enzui_reflow_output_windows, window.monitor, window) end
         end
         enzui_desktop.saved[window.address] = nil
     end

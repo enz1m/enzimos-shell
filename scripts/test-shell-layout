@@ -90,10 +90,14 @@ assert(rule.reserved.right==0 and rule.reserved.top==42)
 print("Shell layout: edge anchors, reserved sidebar, complete named-rule geometry, wildcard negative control and fail-closed targets passed.")
 
 local on_open
+local handlers={}
 function hl.on(event,callback)
-    if event=="window.open" then on_open=callback else assert(event=="window.close") end
+    assert(event=="window.open" or event=="window.close" or event=="monitor.removed" or event=="window.fullscreen")
+    handlers[event]=callback
+    if event=="window.open" then on_open=callback end
     return {}
 end
+function hl.timer(callback) callback() end
 dofile(arg[0]:match("^(.*)/").."/../config/shell-layout.lua")
 local other={class="other",pid=11,address="0x111",mapped=true,floating=true,pinned=false,fullscreen=0,monitor=monitor,workspace={id=1},at={x=15,y=18},size={x=1900,y=1100}}
 app.pid=10;app.address="0x110";app.floating=true;app.pinned=false;app.fullscreen=0;app.workspace={id=1}
@@ -197,3 +201,25 @@ assert(enzui_apply_shell_layout("TEST","top").ok and second.reserved.bottom==36)
 assert(enzui_layout_secondary_bars("TEST","top",nil,9,{}).ok)
 assert(second.reserved.bottom==0 and monitor.reserved.top==36)
 print("Secondary bar: fractional geometry and independent reservation lifecycle passed")
+
+-- Windows that arrive from a removed output are clamped, including a fullscreen window's
+-- restore box once it leaves fullscreen.
+hl.get_monitors=function()return{monitor}end
+monitor.x,monitor.y,monitor.width,monitor.height,monitor.scale=0,0,1440,900,1
+monitor.reserved={left=8,right=8,top=36,bottom=8}
+local stranded={class="foot",pid=21,address="0x121",mapped=true,floating=true,pinned=false,fullscreen=0,monitor=monitor,workspace={id=2},at={x=1930,y=228},size={x=600,y=400}}
+local covering={class="foot",pid=22,address="0x122",mapped=true,floating=true,pinned=false,fullscreen=2,monitor=monitor,workspace={id=2},at={x=0,y=0},size={x=1440,y=900}}
+local resident={class="app",pid=23,address="0x123",mapped=true,floating=true,pinned=false,fullscreen=0,monitor=monitor,workspace={id=1},at={x=100,y=100},size={x=500,y=300}}
+hl.get_windows=function()return{panel,stranded,covering,resident}end
+local x0,_,w0=enzui_app_work_area(monitor,monitor.reserved)
+handlers["monitor.removed"]({name="HDMI-A-1"})
+assert(stranded.at.x==x0+w0-600 and stranded.at.y==228)
+assert(covering.at.x==0 and covering.size.x==1440)
+assert(resident.at.x==100 and resident.at.y==100)
+covering.fullscreen=0;covering.at={x=1930,y=228};covering.size={x=700,y=500}
+handlers["window.fullscreen"](covering)
+assert(covering.at.x==x0+w0-700 and covering.at.y==228)
+covering.at={x=1930,y=228}
+handlers["window.fullscreen"](covering)
+assert(covering.at.x==1930,"a refit applies once")
+print("Output removal: stranded floating windows and a fullscreen restore box returned to the survivor")

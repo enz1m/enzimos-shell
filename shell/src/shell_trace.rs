@@ -10,6 +10,7 @@ impl Message {
             Self::Connectivity(..) => "Connectivity",
             Self::Controllers(..) => "Controllers",
             Self::ControllerNotified(..) => "ControllerNotified",
+            Self::PluginStopNotified(..) => "PluginStopNotified",
             Self::Assistant(..) => "Assistant",
             Self::Notification(..) => "Notification",
             Self::Activity(..) => "Activity",

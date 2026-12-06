@@ -795,6 +795,12 @@ impl Shell {
                 }
                 Task::none()
             }
+            Message::PluginStopNotified(result) => {
+                if let Err(error) = result {
+                    eprintln!("enzui-shell: plugin notification: {error}");
+                }
+                Task::none()
+            }
             Message::Connectivity(connectivity) => {
                 let refresh = if let Some(devices) = connectivity.devices {
                     let network: enzui_shell::system_controls::Network = devices.into();

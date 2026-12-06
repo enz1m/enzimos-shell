@@ -72,6 +72,8 @@ pub enum Event {
     Fault {
         owner: Owner,
         fault: Fault,
+        /// The plugin's display name, or its ID when its package is unreadable.
+        name: String,
     },
 }
 impl std::fmt::Debug for Event {
@@ -304,6 +306,7 @@ async fn fault(
         .remove(&owner.id)
         .expect("the exclusively borrowed actor map still contains the selected owner");
     let digest = actor.record.digest();
+    let name = actor.manifest.name.clone();
     blocked.insert(owner.id.clone(), owner.activation);
     actor.stop();
     emit(output, Event::Removed(owner.clone())).await?;
@@ -312,6 +315,7 @@ async fn fault(
         Event::Fault {
             owner: owner.clone(),
             fault: reason,
+            name,
         },
     )
     .await?;
@@ -403,6 +407,7 @@ async fn sync(
             emit(
                 output,
                 Event::Fault {
+                    name: owner.id.clone(),
                     owner,
                     fault: Fault::Unavailable,
                 },

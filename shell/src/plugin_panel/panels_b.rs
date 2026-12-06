@@ -239,11 +239,15 @@ impl Shell {
                 self.update_frame();
                 Task::none()
             }
-            Message::Event(Event::Fault { owner, fault }) => {
+            Message::Event(Event::Fault { owner, fault, name }) => {
                 self.plugin.error = Some(
                     tr!("shell-plugin-stopped", "arg0" => owner.id, "arg1" => format!("{:}", fault)),
                 );
-                Task::none()
+                // The plugin stays off until the user turns it back on, so say so once.
+                Task::perform(
+                    enzui_shell::plugins::notify_stopped(name),
+                    ShellMessage::PluginStopNotified,
+                )
             }
             Message::Event(Event::Removed(owner)) => {
                 if self

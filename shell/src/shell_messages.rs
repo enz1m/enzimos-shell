@@ -23,6 +23,7 @@ pub(super) enum Message {
     Connectivity(enzui_shell::network_connectivity::Connectivity),
     Controllers(u64, Vec<enzui_shell::controllers::Controller>),
     ControllerNotified(Result<(), String>),
+    PluginStopNotified(Result<(), String>),
     Assistant(assistant::Message),
     Notification(notification_panel::Message),
     Activity(shell_activity::ActivityMessage),

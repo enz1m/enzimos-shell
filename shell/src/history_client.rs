@@ -22,6 +22,7 @@ pub struct Usage {
     /// Data only system snapshots keep alive.
     pub system_bytes: Option<u64>,
     pub system_count: u64,
+    pub restore_points: Option<RestorePointUsage>,
     /// The caller's home: total and its folders (one or two levels deep).
     pub home_total: u64,
     pub folders: Vec<(String, u64)>,
@@ -32,6 +33,12 @@ pub struct Usage {
     /// Free space on the home disk now, and the floor history keeps.
     pub free_percent: Option<f64>,
     pub keep_free_percent: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RestorePointUsage {
+    pub bytes: Option<u64>,
+    pub count: u64,
 }
 
 impl Usage {
@@ -68,6 +75,12 @@ impl Usage {
             oldest: value["home"]["oldest"].as_i64(),
             system_bytes: value["system"]["snapshot_bytes"].as_u64(),
             system_count: value["system"]["snapshots"].as_u64().unwrap_or(0),
+            restore_points: value["restore_points"]["count"]
+                .as_u64()
+                .map(|count| RestorePointUsage {
+                    bytes: value["restore_points"]["bytes"].as_u64(),
+                    count,
+                }),
             home_total: mine["total"].as_u64().unwrap_or(0),
             folders: pairs("folders"),
             skipped,
@@ -217,6 +230,10 @@ pub fn demo() -> (Usage, Rules, Vec<(String, i64)>) {
         oldest: Some(now - 180 * 86_400),
         system_bytes: Some(3 * gib + gib / 2),
         system_count: 6,
+        restore_points: Some(RestorePointUsage {
+            bytes: Some(2 * gib),
+            count: 3,
+        }),
         home_total: 142 * gib,
         folders: vec![
             ("Videos".into(), 61 * gib),
@@ -268,4 +285,39 @@ pub fn demo() -> (Usage, Rules, Vec<(String, i64)>) {
             now - 3600,
         )],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn restore_point_measurement_preserves_zero_and_unknown_sizes() {
+        let with_points = |bytes| {
+            Usage::from_json(&json!({
+                "system": {"snapshots": 4, "snapshot_bytes": 3200},
+                "restore_points": {"count": 2, "bytes": bytes},
+            }))
+        };
+
+        assert_eq!(Usage::from_json(&json!({})).restore_points, None);
+        let measured = with_points(json!(0));
+        assert_eq!(measured.system_bytes, Some(3200));
+        assert_eq!(measured.system_count, 4);
+        assert_eq!(
+            measured.restore_points,
+            Some(RestorePointUsage {
+                bytes: Some(0),
+                count: 2,
+            })
+        );
+        assert_eq!(
+            with_points(Value::Null).restore_points,
+            Some(RestorePointUsage {
+                bytes: None,
+                count: 2,
+            })
+        );
+    }
 }

@@ -383,6 +383,20 @@ impl SettingsApp {
                     .icon("layers")
                     .into_element(),
             );
+            if let Some(points) = &usage.restore_points {
+                let detail = match points.bytes {
+                    Some(bytes) => {
+                        tr!("shell-restore-points-space", "size" => size(bytes), "count" => points.count)
+                    }
+                    None => tr("shell-restore-points-size-unavailable").to_owned(),
+                };
+                rows = rows.push(
+                    crate::settings_app::settings_row(tr("shell-live-points-section"))
+                        .subtitle(detail)
+                        .icon("history")
+                        .into_element(),
+                );
+            }
             if let Some(keep) = usage.keep_free_percent {
                 let menu = "backups/keep-free";
                 let choices: Vec<(String, Parent)> = FLOORS

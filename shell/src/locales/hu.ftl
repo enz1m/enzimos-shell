@@ -2704,7 +2704,7 @@ shell-home-snapshots = Saját mappa pillanatképei
 shell-latest-home-snapshot = Legutóbbi saját mappa pillanatkép
 shell-system-snapshots = Rendszer-pillanatképek
 shell-snapshots-of = Pillanatképek erről:
-shell-no-system-snapshots-yet-one-is-taken-before-and-after-each-update = Még nincsenek rendszer-pillanatképek. Minden frissítés előtt és után készül egy.
+shell-no-system-snapshots-yet = Még nincsenek rendszer-pillanatképek.
 shell-the-first-snapshot-is-taken-within-the-hour = Az első pillanatkép egy órán belül elkészül.
 shell-turn-on-home-history-to-start-keeping-snapshots = A pillanatképek megőrzéséhez kapcsolja be a saját mappa előzményeit.
 shell-show-fewer = Kevesebb
@@ -6215,6 +6215,11 @@ shell-live-not-checked-detail = Keressen frissítéseket, hogy lássa, mi érhet
 shell-live-not-available-now = Ez most nem lehetséges. Ellenőrizze a jelenlegi állapotot, és próbálja újra.
 shell-live-not-authorized = A frissítést nem hagyták jóvá, ezért semmi sem változott.
 shell-live-points-section = Visszaállítási pontok
+shell-restore-points-space = { $size } · { $count ->
+    [1] 1 visszaállítási pont
+   *[other] { $count } visszaállítási pont
+    }
+shell-restore-points-size-unavailable = A méret nem érhető el
 shell-live-points-description = Minden frissítés előtt visszaállítási pont készül. Indítsa el ellenőrzésre, vagy térjen vissza hozzá, ha valami nem működik. A személyes fájlok nem változnak.
 shell-live-this-system = Ez a rendszer
 shell-live-this-system-detail = Még nem települt frissítés.
@@ -6235,7 +6240,7 @@ shell-live-point-unfinished = A frissítés nem fejeződött be
 shell-live-point-options = Beállítások
 shell-live-point-close = Bezárás
 shell-live-try-title = A verzió egyszeri indítása
-shell-live-try-detail = A következő újraindításkor ezt a verziót indítja, hogy ellenőrizhesse. Az ott végzett módosítások nem maradnak meg, és a jelenlegi rendszer marad az alapértelmezett.
+shell-live-try-detail = A következő újraindításkor ez a verzió indul el, hogy kipróbálhasd. A rendszeren végzett módosítások elvesznek, a személyes fájljaid módosításai viszont megmaradnak. Továbbra is a jelenlegi rendszered az alapértelmezett.
 shell-live-try-action = Egyszeri indítás
 shell-live-try-selected = A mentett verzió a következő újraindításkor indul el.
 shell-live-try-manual = Újraindításkor válassza ezt a dátumot az indítómenü Visszaállítási pontok részében.
@@ -6256,19 +6261,22 @@ shell-live-restored-detail = Tartsa meg, hogy ez legyen a szokásos rendszer. Ha
 shell-live-preview-title = Egy visszaállítási pontot próbál ki
 shell-live-preview-detail = A rendszermódosítások ideiglenesek. A személyes fájlok közösek a jelenlegi rendszerrel, és a rajtuk végzett módosítások megmaradnak. A rendszerszintű Flatpak-alkalmazások csak olvasható módban érhetők el.
 shell-live-keeps = { $count ->
-    [one] A legutóbbi visszaállítási pontot tartja meg
-   *[other] A { $count } legutóbbi visszaállítási pontot tartja meg
+    [one] Automatikusan a legutóbbi visszaállítási pontot tartja meg
+   *[other] Automatikusan a { $count } legutóbbi visszaállítási pontot tartja meg
     }
 shell-live-space-free = { $size } szabad az indítópartíción
 shell-live-space-unknown = A régebbi visszaállítási pontok automatikusan törlődnek, ha hely kell.
 shell-live-recovery-title = Rendszer-helyreállítás
-shell-live-recovery-detail = Az indítómenüből érhető el, ha a rendszer nem indul.
+shell-live-recovery-detail = Ha a rendszer nem indul el, bekapcsoláskor nyisd meg az indítómenüt, és válaszd a rendszer-helyreállítási bejegyzést.
 shell-live-preview-title-dated = A(z) { $date } dátumú verziót próbálja ki
 shell-live-return-current = Visszatérés a jelenlegi verzióhoz
 shell-live-prune-action = Régebbi visszaállítási pontok eltávolítása…
 shell-live-prune-confirm = Régebbi visszaállítási pontok eltávolítása
 shell-live-prune-question = Eltávolítja a régebbi visszaállítási pontokat?
-shell-live-prune-consequence = A régebbi visszaállítási pontok eltávolításra kerülnek, a legújabb megmarad, így a frissítések folytatódhatnak.
+shell-live-prune-consequence = { $removable ->
+    [one] Eltávolít 1 régebbi visszaállítási pontot.
+   *[other] Eltávolít { $removable } régebbi visszaállítási pontot.
+    } A legutóbbi és a még használatban lévő pontok megmaradnak.
 shell-live-pruned = A régebbi visszaállítási pontok eltávolítva.
 shell-live-prune-none = Nem sikerült régebbi visszaállítási pontot eltávolítani.
 shell-live-switching-title = A frissítések előkészítése

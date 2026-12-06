@@ -239,12 +239,15 @@ impl SettingsApp {
     /// The independent recovery image: whether it is ready, being prepared or
     /// needs another attempt.
     pub(super) fn recovery_row<'a>(&self) -> Element<'a, Parent> {
+        let ready = || {
+            crate::settings_app::settings_row(tr("shell-live-recovery-title"))
+                .subtitle(tr("shell-live-recovery-detail"))
+                .subtitle_wrap(true)
+                .icon("life-buoy")
+                .into_element()
+        };
         let Some(Reading::Updates(Backed::Ready(state))) = self.reading(Panel::Updates) else {
-            return self.info_row(
-                "life-buoy",
-                tr("shell-live-recovery-title"),
-                tr("shell-live-recovery-detail"),
-            );
+            return ready();
         };
         let preparing = state.recovery_job.is_some_and(RecoveryJob::is_active);
         if (!preparing && state.recovery_preparation == RecoveryPreparation::Retryable)
@@ -280,11 +283,7 @@ impl SettingsApp {
                 tr("shell-updates-wait-until-it-is-ready"),
             )
         } else if state.recovery_images_ready && !preparing {
-            self.info_row(
-                "life-buoy",
-                tr("shell-live-recovery-title"),
-                tr("shell-live-recovery-detail"),
-            )
+            ready()
         } else {
             self.info_row(
                 "life-buoy",

@@ -2704,7 +2704,7 @@ shell-home-snapshots = Instantanés du dossier personnel
 shell-latest-home-snapshot = Dernier instantané du dossier personnel
 shell-system-snapshots = Instantanés du système
 shell-snapshots-of = Instantanés de
-shell-no-system-snapshots-yet-one-is-taken-before-and-after-each-update = Aucun instantané du système pour l’instant. Un instantané est pris avant et après chaque mise à jour.
+shell-no-system-snapshots-yet = Aucun instantané du système pour l’instant.
 shell-the-first-snapshot-is-taken-within-the-hour = Le premier instantané est pris dans l’heure.
 shell-turn-on-home-history-to-start-keeping-snapshots = Activez l’historique du dossier personnel pour commencer à conserver des instantanés.
 shell-show-fewer = Afficher moins
@@ -6215,6 +6215,11 @@ shell-live-not-checked-detail = Recherchez des mises à jour pour voir ce qui es
 shell-live-not-available-now = Ce n’est pas possible pour le moment. Vérifiez l’état actuel et réessayez.
 shell-live-not-authorized = La mise à jour n’a pas été approuvée, rien n’a donc été modifié.
 shell-live-points-section = Points de restauration
+shell-restore-points-space = { $size } · { $count ->
+    [1] 1 point de restauration
+   *[other] { $count } points de restauration
+    }
+shell-restore-points-size-unavailable = Taille indisponible
 shell-live-points-description = Un point de restauration est enregistré avant chaque mise à jour. Démarrez-le pour le vérifier ou revenez-y si quelque chose ne fonctionne plus. Vos fichiers personnels ne sont pas modifiés.
 shell-live-this-system = Ce système
 shell-live-this-system-detail = Aucune mise à jour n’a encore été installée.
@@ -6235,7 +6240,7 @@ shell-live-point-unfinished = Mise à jour inachevée
 shell-live-point-options = Options
 shell-live-point-close = Fermer
 shell-live-try-title = Démarrer cette version une fois
-shell-live-try-detail = Démarre cette version au prochain redémarrage pour que vous puissiez la vérifier. Les modifications faites là ne sont pas conservées et votre système actuel reste celui par défaut.
+shell-live-try-detail = Démarre cette version au prochain redémarrage pour que vous puissiez l’essayer. Les modifications du système sont abandonnées, mais celles de vos fichiers personnels sont conservées. Votre système actuel reste celui par défaut.
 shell-live-try-action = Démarrer une fois
 shell-live-try-selected = La version enregistrée démarrera au prochain redémarrage.
 shell-live-try-manual = Au redémarrage, choisissez cette date sous Points de restauration dans le menu de démarrage.
@@ -6256,19 +6261,22 @@ shell-live-restored-detail = Gardez-la pour en faire le système normal. Si vous
 shell-live-preview-title = Vous essayez un point de restauration
 shell-live-preview-detail = Les modifications du système sont temporaires. Vos fichiers personnels sont partagés avec le système actuel et leurs modifications sont conservées. Les applications Flatpak du système sont disponibles en lecture seule.
 shell-live-keeps = { $count ->
-    [one] Conserve le point de restauration le plus récent
-   *[other] Conserve les { $count } points de restauration les plus récents
+    [one] Conserve automatiquement le point de restauration le plus récent
+   *[other] Conserve automatiquement les { $count } points de restauration les plus récents
     }
 shell-live-space-free = { $size } libres sur la partition de démarrage
 shell-live-space-unknown = Les anciens points de restauration sont supprimés automatiquement quand de l’espace est nécessaire.
 shell-live-recovery-title = Récupération du système
-shell-live-recovery-detail = Disponible dans le menu de démarrage si votre système ne démarre pas.
+shell-live-recovery-detail = Si votre système ne démarre pas, ouvrez le menu de démarrage à l’allumage de l’ordinateur et choisissez l’entrée de récupération du système.
 shell-live-preview-title-dated = Vous essayez la version du { $date }
 shell-live-return-current = Revenir à la version actuelle
 shell-live-prune-action = Supprimer les anciens points de restauration…
 shell-live-prune-confirm = Supprimer les anciens points de restauration
 shell-live-prune-question = Supprimer les anciens points de restauration ?
-shell-live-prune-consequence = Les anciens points de restauration sont supprimés tout en conservant le plus récent, afin que les mises à jour puissent continuer.
+shell-live-prune-consequence = { $removable ->
+    [one] Supprime 1 ancien point de restauration.
+   *[other] Supprime { $removable } anciens points de restauration.
+    } Le point le plus récent et ceux encore utilisés sont conservés.
 shell-live-pruned = Les anciens points de restauration ont été supprimés.
 shell-live-prune-none = Aucun ancien point de restauration n'a pu être supprimé.
 shell-live-switching-title = Préparation des mises à jour

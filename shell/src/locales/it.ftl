@@ -2704,7 +2704,7 @@ shell-home-snapshots = Istantanee della home
 shell-latest-home-snapshot = Ultima istantanea della home
 shell-system-snapshots = Istantanee di sistema
 shell-snapshots-of = Istantanee di
-shell-no-system-snapshots-yet-one-is-taken-before-and-after-each-update = Ancora nessuna istantanea di sistema. Ne viene creata una prima e dopo ogni aggiornamento.
+shell-no-system-snapshots-yet = Nessuna istantanea di sistema per ora.
 shell-the-first-snapshot-is-taken-within-the-hour = La prima istantanea viene creata entro un’ora.
 shell-turn-on-home-history-to-start-keeping-snapshots = Attiva la cronologia della home per iniziare a conservare istantanee.
 shell-show-fewer = Mostra meno
@@ -6215,6 +6215,11 @@ shell-live-not-checked-detail = Cerca aggiornamenti per vedere cosa è disponibi
 shell-live-not-available-now = Non è possibile farlo ora. Controlla lo stato attuale e riprova.
 shell-live-not-authorized = L’aggiornamento non è stato approvato, quindi non è stato modificato nulla.
 shell-live-points-section = Punti di ripristino
+shell-restore-points-space = { $size } · { $count ->
+    [1] 1 punto di ripristino
+   *[other] { $count } punti di ripristino
+    }
+shell-restore-points-size-unavailable = Dimensione non disponibile
 shell-live-points-description = Prima di ogni aggiornamento viene salvato un punto di ripristino. Avvialo per verificarlo o tornaci se qualcosa smette di funzionare. I tuoi file personali non vengono modificati.
 shell-live-this-system = Questo sistema
 shell-live-this-system-detail = Non è stato ancora installato alcun aggiornamento.
@@ -6235,7 +6240,7 @@ shell-live-point-unfinished = Aggiornamento non completato
 shell-live-point-options = Opzioni
 shell-live-point-close = Chiudi
 shell-live-try-title = Avvia questa versione una volta
-shell-live-try-detail = Avvia questa versione al prossimo riavvio per poterla verificare. Le modifiche fatte lì non vengono mantenute e il sistema attuale resta quello predefinito.
+shell-live-try-detail = Avvia questa versione al prossimo riavvio per permetterti di provarla. Le modifiche al sistema non vengono conservate, mentre quelle ai tuoi file personali sì. Il sistema attuale rimane quello predefinito.
 shell-live-try-action = Avvia una volta
 shell-live-try-selected = La versione salvata si avvierà al prossimo riavvio.
 shell-live-try-manual = Al riavvio, scegli questa data in Punti di ripristino nel menu di avvio.
@@ -6256,19 +6261,22 @@ shell-live-restored-detail = Mantienila per renderla il sistema normale. Se riav
 shell-live-preview-title = Stai provando un punto di ripristino
 shell-live-preview-detail = Le modifiche al sistema sono temporanee. I file personali sono condivisi con il sistema attuale e le modifiche a essi vengono mantenute. Le app Flatpak di sistema sono disponibili in sola lettura.
 shell-live-keeps = { $count ->
-    [one] Mantiene il punto di ripristino più recente
-   *[other] Mantiene i { $count } punti di ripristino più recenti
+    [one] Mantiene automaticamente il punto di ripristino più recente
+   *[other] Mantiene automaticamente i { $count } punti di ripristino più recenti
     }
 shell-live-space-free = { $size } liberi nella partizione di avvio
 shell-live-space-unknown = I punti di ripristino meno recenti vengono rimossi automaticamente quando serve spazio.
 shell-live-recovery-title = Ripristino del sistema
-shell-live-recovery-detail = Disponibile dal menu di avvio se il sistema non si avvia.
+shell-live-recovery-detail = Se il sistema non si avvia, apri il menu di avvio all’accensione del computer e scegli la voce per il ripristino del sistema.
 shell-live-preview-title-dated = Stai provando la versione del { $date }
 shell-live-return-current = Torna alla versione attuale
 shell-live-prune-action = Rimuovi i punti di ripristino precedenti…
 shell-live-prune-confirm = Rimuovi i punti di ripristino precedenti
 shell-live-prune-question = Rimuovere i punti di ripristino precedenti?
-shell-live-prune-consequence = I punti di ripristino precedenti vengono rimossi mantenendo il più recente, così gli aggiornamenti possono continuare.
+shell-live-prune-consequence = { $removable ->
+    [one] Rimuove 1 punto di ripristino meno recente.
+   *[other] Rimuove { $removable } punti di ripristino meno recenti.
+    } Vengono conservati il più recente e quelli ancora in uso.
 shell-live-pruned = I punti di ripristino precedenti sono stati rimossi.
 shell-live-prune-none = Non è stato possibile rimuovere alcun punto di ripristino precedente.
 shell-live-switching-title = Preparazione degli aggiornamenti

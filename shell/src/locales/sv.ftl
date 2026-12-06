@@ -2704,7 +2704,7 @@ shell-home-snapshots = Ögonblicksbilder av hemmappen
 shell-latest-home-snapshot = Senaste ögonblicksbild av hemmappen
 shell-system-snapshots = Ögonblicksbilder av systemet
 shell-snapshots-of = Ögonblicksbilder av
-shell-no-system-snapshots-yet-one-is-taken-before-and-after-each-update = Inga ögonblicksbilder av systemet än. En tas före och efter varje uppdatering.
+shell-no-system-snapshots-yet = Det finns inga systemögonblicksbilder ännu.
 shell-the-first-snapshot-is-taken-within-the-hour = Den första ögonblicksbilden tas inom en timme.
 shell-turn-on-home-history-to-start-keeping-snapshots = Aktivera hemhistorik för att börja spara ögonblicksbilder.
 shell-show-fewer = Visa färre
@@ -6215,6 +6215,11 @@ shell-live-not-checked-detail = Sök efter uppdateringar för att se vad som fin
 shell-live-not-available-now = Det går inte just nu. Kontrollera det aktuella läget och försök igen.
 shell-live-not-authorized = Uppdateringen godkändes inte, så inget ändrades.
 shell-live-points-section = Återställningspunkter
+shell-restore-points-space = { $size } · { $count ->
+    [1] 1 återställningspunkt
+   *[other] { $count } återställningspunkter
+    }
+shell-restore-points-size-unavailable = Storlek inte tillgänglig
 shell-live-points-description = En återställningspunkt sparas före varje uppdatering. Starta en för att kontrollera den, eller gå tillbaka till den om något slutar fungera. Dina personliga filer ändras inte.
 shell-live-this-system = Det här systemet
 shell-live-this-system-detail = Inga uppdateringar har installerats än.
@@ -6235,7 +6240,7 @@ shell-live-point-unfinished = Uppdateringen slutfördes inte
 shell-live-point-options = Alternativ
 shell-live-point-close = Stäng
 shell-live-try-title = Starta den här versionen en gång
-shell-live-try-detail = Startar den här versionen vid nästa omstart så att du kan kontrollera den. Ändringar du gör där sparas inte, och ditt nuvarande system förblir standard.
+shell-live-try-detail = Startar den här versionen vid nästa omstart så att du kan prova den. Systemändringar sparas inte, men ändringar i dina personliga filer sparas. Ditt nuvarande system förblir standard.
 shell-live-try-action = Starta en gång
 shell-live-try-selected = Den sparade versionen startar nästa gång du startar om.
 shell-live-try-manual = Välj det här datumet under Återställningspunkter i startmenyn när datorn startar om.
@@ -6256,19 +6261,22 @@ shell-live-restored-detail = Behåll den för att göra den till det vanliga sys
 shell-live-preview-title = Du provar en återställningspunkt
 shell-live-preview-detail = Systemändringar är tillfälliga. Personliga filer delas med ditt nuvarande system och ändringar i dem sparas. Systemets Flatpak-appar är tillgängliga i skrivskyddat läge.
 shell-live-keeps = { $count ->
-    [one] Behåller den senaste återställningspunkten
-   *[other] Behåller de { $count } senaste återställningspunkterna
+    [one] Behåller automatiskt den senaste återställningspunkten
+   *[other] Behåller automatiskt de { $count } senaste återställningspunkterna
     }
 shell-live-space-free = { $size } ledigt på startpartitionen
 shell-live-space-unknown = Äldre återställningspunkter tas bort automatiskt när utrymme behövs.
 shell-live-recovery-title = Systemåterställning
-shell-live-recovery-detail = Finns i startmenyn om systemet inte startar.
+shell-live-recovery-detail = Om systemet inte startar öppnar du startmenyn när datorn slås på och väljer alternativet för systemåterställning.
 shell-live-preview-title-dated = Du provar versionen från { $date }
 shell-live-return-current = Återgå till nuvarande version
 shell-live-prune-action = Ta bort äldre återställningspunkter…
 shell-live-prune-confirm = Ta bort äldre återställningspunkter
 shell-live-prune-question = Ta bort äldre återställningspunkter?
-shell-live-prune-consequence = Äldre återställningspunkter tas bort medan den senaste behålls, så att uppdateringar kan fortsätta.
+shell-live-prune-consequence = { $removable ->
+    [one] Tar bort 1 äldre återställningspunkt.
+   *[other] Tar bort { $removable } äldre återställningspunkter.
+    } Den senaste punkten och de som fortfarande används behålls.
 shell-live-pruned = Äldre återställningspunkter togs bort.
 shell-live-prune-none = Inga äldre återställningspunkter kunde tas bort.
 shell-live-switching-title = Uppdateringar förbereds

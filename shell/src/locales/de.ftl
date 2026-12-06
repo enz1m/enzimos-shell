@@ -2704,7 +2704,7 @@ shell-home-snapshots = Snapshots des persönlichen Ordners
 shell-latest-home-snapshot = Neuester Snapshot des persönlichen Ordners
 shell-system-snapshots = System-Snapshots
 shell-snapshots-of = Snapshots von
-shell-no-system-snapshots-yet-one-is-taken-before-and-after-each-update = Noch keine System-Snapshots. Vor und nach jedem Update wird einer erstellt.
+shell-no-system-snapshots-yet = Noch keine System-Snapshots.
 shell-the-first-snapshot-is-taken-within-the-hour = Der erste Snapshot wird innerhalb der nächsten Stunde erstellt.
 shell-turn-on-home-history-to-start-keeping-snapshots = Schalten Sie den Verlauf des persönlichen Ordners ein, um Snapshots zu speichern.
 shell-show-fewer = Weniger anzeigen
@@ -6215,6 +6215,11 @@ shell-live-not-checked-detail = Suchen Sie nach Aktualisierungen, um zu sehen, w
 shell-live-not-available-now = Das ist gerade nicht möglich. Prüfen Sie den aktuellen Zustand und versuchen Sie es erneut.
 shell-live-not-authorized = Die Aktualisierung wurde nicht freigegeben, daher wurde nichts geändert.
 shell-live-points-section = Wiederherstellungspunkte
+shell-restore-points-space = { $size } · { $count ->
+    [1] 1 Wiederherstellungspunkt
+   *[other] { $count } Wiederherstellungspunkte
+    }
+shell-restore-points-size-unavailable = Größe nicht verfügbar
 shell-live-points-description = Vor jeder Aktualisierung wird ein Wiederherstellungspunkt gespeichert. Starten Sie ihn zur Prüfung oder kehren Sie zu ihm zurück, wenn etwas nicht mehr funktioniert. Ihre persönlichen Dateien bleiben unverändert.
 shell-live-this-system = Dieses System
 shell-live-this-system-detail = Es wurden noch keine Aktualisierungen installiert.
@@ -6235,7 +6240,7 @@ shell-live-point-unfinished = Aktualisierung nicht abgeschlossen
 shell-live-point-options = Optionen
 shell-live-point-close = Schließen
 shell-live-try-title = Diese Version einmal starten
-shell-live-try-detail = Startet diese Version beim nächsten Neustart, damit Sie sie prüfen können. Änderungen dort werden nicht behalten, und Ihr aktuelles System bleibt der Standard.
+shell-live-try-detail = Startet diese Version beim nächsten Neustart, damit du sie ausprobieren kannst. Änderungen am System werden verworfen. Änderungen an deinen persönlichen Dateien bleiben erhalten. Dein aktuelles System bleibt der Standard.
 shell-live-try-action = Einmal starten
 shell-live-try-selected = Die gesicherte Version startet beim nächsten Neustart.
 shell-live-try-manual = Wählen Sie beim Neustart dieses Datum unter Wiederherstellungspunkte im Startmenü.
@@ -6256,19 +6261,22 @@ shell-live-restored-detail = Behalten Sie sie, um sie zum normalen System zu mac
 shell-live-preview-title = Sie probieren einen Wiederherstellungspunkt aus
 shell-live-preview-detail = Systemänderungen sind vorübergehend. Persönliche Dateien werden mit Ihrem aktuellen System geteilt und Änderungen daran bleiben erhalten. Systemweit installierte Flatpak-Apps sind schreibgeschützt verfügbar.
 shell-live-keeps = { $count ->
-    [one] Behält den neuesten Wiederherstellungspunkt
-   *[other] Behält die { $count } neuesten Wiederherstellungspunkte
+    [one] Behält automatisch den neuesten Wiederherstellungspunkt
+   *[other] Behält automatisch die { $count } neuesten Wiederherstellungspunkte
     }
 shell-live-space-free = { $size } frei auf der Startpartition
 shell-live-space-unknown = Ältere Wiederherstellungspunkte werden automatisch entfernt, wenn Platz benötigt wird.
 shell-live-recovery-title = Systemwiederherstellung
-shell-live-recovery-detail = Im Startmenü verfügbar, falls Ihr System nicht startet.
+shell-live-recovery-detail = Wenn dein System nicht startet, öffne beim Einschalten das Startmenü und wähle den Eintrag für die Systemwiederherstellung.
 shell-live-preview-title-dated = Sie testen die Version vom { $date }
 shell-live-return-current = Zur aktuellen Version zurückkehren
 shell-live-prune-action = Ältere Wiederherstellungspunkte entfernen…
 shell-live-prune-confirm = Ältere Wiederherstellungspunkte entfernen
 shell-live-prune-question = Ältere Wiederherstellungspunkte entfernen?
-shell-live-prune-consequence = Ältere Wiederherstellungspunkte werden entfernt, während der neueste erhalten bleibt, damit Updates fortgesetzt werden können.
+shell-live-prune-consequence = { $removable ->
+    [one] Entfernt 1 älteren Wiederherstellungspunkt.
+   *[other] Entfernt { $removable } ältere Wiederherstellungspunkte.
+    } Der neueste Wiederherstellungspunkt und alle noch verwendeten Punkte bleiben erhalten.
 shell-live-pruned = Ältere Wiederherstellungspunkte wurden entfernt.
 shell-live-prune-none = Es konnten keine älteren Wiederherstellungspunkte entfernt werden.
 shell-live-switching-title = Aktualisierungen werden vorbereitet

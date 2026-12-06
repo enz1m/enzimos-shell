@@ -2706,7 +2706,7 @@ shell-home-snapshots = Migawki folderu domowego
 shell-latest-home-snapshot = Najnowsza migawka folderu domowego
 shell-system-snapshots = Migawki systemu
 shell-snapshots-of = Migawki
-shell-no-system-snapshots-yet-one-is-taken-before-and-after-each-update = Brak migawek systemu. Migawka jest wykonywana przed każdą aktualizacją i po niej.
+shell-no-system-snapshots-yet = Nie ma jeszcze migawek systemu.
 shell-the-first-snapshot-is-taken-within-the-hour = Pierwsza migawka zostanie wykonana w ciągu godziny.
 shell-turn-on-home-history-to-start-keeping-snapshots = Włącz historię folderu domowego, aby zacząć przechowywać migawki.
 shell-show-fewer = Pokaż mniej
@@ -6256,6 +6256,12 @@ shell-live-not-checked-detail = Sprawdź aktualizacje, aby zobaczyć, co jest do
 shell-live-not-available-now = Nie można tego teraz zrobić. Sprawdź bieżący stan i spróbuj ponownie.
 shell-live-not-authorized = Aktualizacja nie została zatwierdzona, więc nic nie zostało zmienione.
 shell-live-points-section = Punkty przywracania
+shell-restore-points-space = { $size } · { $count ->
+    [1] 1 punkt przywracania
+    [few] { $count } punkty przywracania
+   *[other] { $count } punktów przywracania
+    }
+shell-restore-points-size-unavailable = Rozmiar niedostępny
 shell-live-points-description = Przed każdą aktualizacją zapisywany jest punkt przywracania. Uruchom go, aby go sprawdzić, lub wróć do niego, jeśli coś przestanie działać. Twoje pliki osobiste się nie zmieniają.
 shell-live-this-system = Ten system
 shell-live-this-system-detail = Nie zainstalowano jeszcze żadnych aktualizacji.
@@ -6276,7 +6282,7 @@ shell-live-point-unfinished = Aktualizacja niedokończona
 shell-live-point-options = Opcje
 shell-live-point-close = Zamknij
 shell-live-try-title = Uruchom tę wersję jeden raz
-shell-live-try-detail = Uruchamia tę wersję przy następnym ponownym uruchomieniu, aby można ją było sprawdzić. Zmiany wprowadzone w niej nie zostaną zachowane, a bieżący system pozostanie domyślny.
+shell-live-try-detail = Uruchamia tę wersję przy następnym restarcie, aby można było ją wypróbować. Zmiany w systemie nie zostaną zachowane, ale zmiany w plikach osobistych pozostaną. Obecny system pozostaje domyślny.
 shell-live-try-action = Uruchom raz
 shell-live-try-selected = Zapisana wersja uruchomi się przy następnym ponownym uruchomieniu.
 shell-live-try-manual = Podczas ponownego uruchamiania wybierz tę datę w sekcji Punkty przywracania w menu startowym.
@@ -6297,19 +6303,23 @@ shell-live-restored-detail = Zachowaj ją, aby stała się zwykłym systemem. Je
 shell-live-preview-title = Wypróbowujesz punkt przywracania
 shell-live-preview-detail = Zmiany systemowe są tymczasowe. Pliki osobiste są współdzielone z bieżącym systemem, a zmiany w nich są zachowywane. Systemowe aplikacje Flatpak są dostępne tylko do odczytu.
 shell-live-keeps = { $count ->
-    [one] Zachowuje najnowszy punkt przywracania
-   *[other] Zachowuje najnowsze punkty przywracania ({ $count })
+    [one] Automatycznie zachowuje najnowszy punkt przywracania
+   *[other] Automatycznie zachowuje najnowsze punkty przywracania ({ $count })
     }
 shell-live-space-free = { $size } wolnego miejsca na partycji rozruchowej
 shell-live-space-unknown = Starsze punkty przywracania są usuwane automatycznie, gdy potrzeba miejsca.
 shell-live-recovery-title = Odzyskiwanie systemu
-shell-live-recovery-detail = Dostępne w menu startowym, jeśli system się nie uruchamia.
+shell-live-recovery-detail = Jeśli system się nie uruchamia, otwórz menu rozruchowe podczas włączania komputera i wybierz opcję odzyskiwania systemu.
 shell-live-preview-title-dated = Testujesz wersję z dnia { $date }
 shell-live-return-current = Wróć do bieżącej wersji
 shell-live-prune-action = Usuń starsze punkty przywracania…
 shell-live-prune-confirm = Usuń starsze punkty przywracania
 shell-live-prune-question = Usunąć starsze punkty przywracania?
-shell-live-prune-consequence = Starsze punkty przywracania zostaną usunięte przy zachowaniu najnowszego, aby aktualizacje mogły być kontynuowane.
+shell-live-prune-consequence = { $removable ->
+    [one] Usuwa 1 starszy punkt przywracania.
+    [few] Usuwa { $removable } starsze punkty przywracania.
+   *[other] Usuwa { $removable } starszych punktów przywracania.
+    } Najnowszy punkt oraz punkty, które są nadal używane, zostają zachowane.
 shell-live-pruned = Usunięto starsze punkty przywracania.
 shell-live-prune-none = Nie udało się usunąć żadnego starszego punktu przywracania.
 shell-live-switching-title = Przygotowywanie aktualizacji

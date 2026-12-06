@@ -2704,7 +2704,7 @@ shell-home-snapshots = Momentopnamen van persoonlijke map
 shell-latest-home-snapshot = Laatste momentopname van persoonlijke map
 shell-system-snapshots = Systeemmomentopnamen
 shell-snapshots-of = Momentopnamen van
-shell-no-system-snapshots-yet-one-is-taken-before-and-after-each-update = Nog geen systeemmomentopnamen. Er wordt er een gemaakt vóór en na elke update.
+shell-no-system-snapshots-yet = Er zijn nog geen systeemsnapshots.
 shell-the-first-snapshot-is-taken-within-the-hour = De eerste momentopname wordt binnen het uur gemaakt.
 shell-turn-on-home-history-to-start-keeping-snapshots = Schakel geschiedenis van de persoonlijke map in om momentopnamen te bewaren.
 shell-show-fewer = Minder tonen
@@ -6215,6 +6215,11 @@ shell-live-not-checked-detail = Controleer op updates om te zien wat er beschikb
 shell-live-not-available-now = Dit kan nu niet. Controleer de huidige toestand en probeer het opnieuw.
 shell-live-not-authorized = De update is niet goedgekeurd, dus er is niets gewijzigd.
 shell-live-points-section = Herstelpunten
+shell-restore-points-space = { $size } · { $count ->
+    [1] 1 herstelpunt
+   *[other] { $count } herstelpunten
+    }
+shell-restore-points-size-unavailable = Grootte niet beschikbaar
 shell-live-points-description = Voor elke update wordt een herstelpunt opgeslagen. Start er een om het te controleren, of ga ernaar terug als iets niet meer werkt. Je persoonlijke bestanden worden niet gewijzigd.
 shell-live-this-system = Dit systeem
 shell-live-this-system-detail = Er zijn nog geen updates geïnstalleerd.
@@ -6235,7 +6240,7 @@ shell-live-point-unfinished = Update niet voltooid
 shell-live-point-options = Opties
 shell-live-point-close = Sluiten
 shell-live-try-title = Deze versie één keer starten
-shell-live-try-detail = Start deze versie bij de volgende herstart zodat je die kunt controleren. Wijzigingen die je daar maakt blijven niet bewaard en je huidige systeem blijft de standaard.
+shell-live-try-detail = Start deze versie bij de volgende herstart, zodat je die kunt uitproberen. Systeemwijzigingen worden gewist, maar wijzigingen aan je persoonlijke bestanden blijven behouden. Je huidige systeem blijft de standaard.
 shell-live-try-action = Eén keer starten
 shell-live-try-selected = De opgeslagen versie start bij de volgende herstart.
 shell-live-try-manual = Kies bij het herstarten deze datum onder Herstelpunten in het opstartmenu.
@@ -6256,19 +6261,22 @@ shell-live-restored-detail = Behoud hem om er het normale systeem van te maken. 
 shell-live-preview-title = Je probeert een herstelpunt uit
 shell-live-preview-detail = Systeemwijzigingen zijn tijdelijk. Persoonlijke bestanden worden gedeeld met je huidige systeem en wijzigingen daarin blijven bewaard. Systeembrede Flatpak-apps zijn alleen-lezen beschikbaar.
 shell-live-keeps = { $count ->
-    [one] Bewaart het meest recente herstelpunt
-   *[other] Bewaart de { $count } meest recente herstelpunten
+    [one] Bewaart automatisch het meest recente herstelpunt
+   *[other] Bewaart automatisch de { $count } meest recente herstelpunten
     }
 shell-live-space-free = { $size } vrij op de opstartpartitie
 shell-live-space-unknown = Oudere herstelpunten worden automatisch verwijderd als er ruimte nodig is.
 shell-live-recovery-title = Systeemherstel
-shell-live-recovery-detail = Beschikbaar in het opstartmenu als je systeem niet start.
+shell-live-recovery-detail = Als je systeem niet opstart, open dan het opstartmenu wanneer je de computer aanzet en kies de optie voor systeemherstel.
 shell-live-preview-title-dated = U probeert de versie van { $date }
 shell-live-return-current = Terug naar huidige versie
 shell-live-prune-action = Oudere herstelpunten verwijderen…
 shell-live-prune-confirm = Oudere herstelpunten verwijderen
 shell-live-prune-question = Oudere herstelpunten verwijderen?
-shell-live-prune-consequence = Oudere herstelpunten worden verwijderd terwijl het nieuwste behouden blijft, zodat updates kunnen doorgaan.
+shell-live-prune-consequence = { $removable ->
+    [one] Verwijdert 1 ouder herstelpunt.
+   *[other] Verwijdert { $removable } oudere herstelpunten.
+    } Het nieuwste herstelpunt en de herstelpunten die nog in gebruik zijn, blijven behouden.
 shell-live-pruned = Oudere herstelpunten zijn verwijderd.
 shell-live-prune-none = Er konden geen oudere herstelpunten worden verwijderd.
 shell-live-switching-title = Updates worden voorbereid

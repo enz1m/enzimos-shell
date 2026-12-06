@@ -1154,7 +1154,10 @@ impl SettingsApp {
             if state.confirm_prune && overview.removable_points > 0 && !overview.preview {
                 points = points.push(
                     crate::settings_app::settings_row(tr("shell-live-prune-question"))
-                        .subtitle(tr("shell-live-prune-consequence"))
+                        .subtitle(tr!(
+                            "shell-live-prune-consequence",
+                            "removable" => overview.removable_points
+                        ))
                         .subtitle_wrap(true)
                         .icon("triangle-alert")
                         .into_element(),

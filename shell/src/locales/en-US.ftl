@@ -2704,7 +2704,7 @@ shell-home-snapshots = Home snapshots
 shell-latest-home-snapshot = Latest home snapshot
 shell-system-snapshots = System snapshots
 shell-snapshots-of = Snapshots of
-shell-no-system-snapshots-yet-one-is-taken-before-and-after-each-update = No system snapshots yet. One is taken before and after each update.
+shell-no-system-snapshots-yet = No system snapshots yet.
 shell-the-first-snapshot-is-taken-within-the-hour = The first snapshot is taken within the hour.
 shell-turn-on-home-history-to-start-keeping-snapshots = Turn on home history to start keeping snapshots.
 shell-show-fewer = Show fewer
@@ -6271,6 +6271,11 @@ shell-live-not-checked-detail = Check for updates to see what's available.
 shell-live-not-available-now = This can't be done right now. Check the current state and try again.
 shell-live-not-authorized = The update was not approved, so nothing was changed.
 shell-live-points-section = Restore points
+shell-restore-points-space = { $size } · { $count ->
+    [1] 1 restore point
+   *[other] { $count } restore points
+    }
+shell-restore-points-size-unavailable = Size unavailable
 shell-live-points-description = A restore point is saved before each update. Start one to check it, or go back to it if something stops working. Your personal files aren't changed.
 shell-live-this-system = This system
 shell-live-this-system-detail = No updates have been installed yet.
@@ -6291,7 +6296,7 @@ shell-live-point-unfinished = Update didn't finish
 shell-live-point-options = Options
 shell-live-point-close = Close
 shell-live-try-title = Start this version once
-shell-live-try-detail = Starts this version at the next restart so you can check it. Changes you make there aren't kept, and your current system stays the default.
+shell-live-try-detail = Starts this version at the next restart so you can check it. System changes made there aren't kept, but changes to your personal files are. Your current system stays the default.
 shell-live-try-action = Start once
 shell-live-try-selected = The saved version starts the next time you restart.
 shell-live-try-manual = When the computer restarts, choose this date under Restore points in the startup menu.
@@ -6312,19 +6317,22 @@ shell-live-restored-detail = Keep it to make it the normal system. If you restar
 shell-live-preview-title = You're trying a restore point
 shell-live-preview-detail = System changes are temporary. System Flatpak apps are available read-only. Personal files are shared with your current system and changes to them are kept.
 shell-live-keeps = { $count ->
-    [one] Keeps the most recent restore point
-   *[other] Keeps the { $count } most recent restore points
+    [one] Automatically keeps the most recent restore point
+   *[other] Automatically keeps the { $count } most recent restore points
     }
 shell-live-space-free = { $size } free on the startup partition
 shell-live-space-unknown = Older restore points are removed automatically when space is needed.
 shell-live-recovery-title = System Recovery
-shell-live-recovery-detail = Available from the startup menu if your system doesn't start.
+shell-live-recovery-detail = If your system doesn't start, open the startup menu as the computer turns on and choose the recovery entry.
 shell-live-preview-title-dated = You're trying the version from { $date }
 shell-live-return-current = Return to current version
 shell-live-prune-action = Remove older restore points…
 shell-live-prune-confirm = Remove older restore points
 shell-live-prune-question = Remove older restore points?
-shell-live-prune-consequence = Older restore points are removed while keeping the most recent one, so updates can continue.
+shell-live-prune-consequence = { $removable ->
+    [one] Removes 1 older restore point.
+   *[other] Removes { $removable } older restore points.
+    } The most recent one and any still in use are kept.
 shell-live-pruned = Older restore points were removed.
 shell-live-prune-none = No older restore points could be removed.
 shell-live-switching-title = Getting updates ready

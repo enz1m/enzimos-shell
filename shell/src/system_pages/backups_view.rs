@@ -248,7 +248,7 @@ impl SettingsApp {
         }
         if list.is_empty() {
             rows = rows.push(self.caption_row(if state.system_tab {
-                tr("shell-no-system-snapshots-yet-one-is-taken-before-and-after-each-update")
+                tr("shell-no-system-snapshots-yet")
             } else if safety.home_history {
                 tr("shell-the-first-snapshot-is-taken-within-the-hour")
             } else {

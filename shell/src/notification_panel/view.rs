@@ -16,6 +16,7 @@ use enzui_shell::{
 };
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
+    clickable::{ClickableTokens, enz_clickable},
     keyed_column::keyed_column,
     scroll_view::enz_scroll_view,
     section_header::enz_section_header,
@@ -400,7 +401,7 @@ impl Shell {
             progress: entry.draft.value.is_some(),
         })
     }
-    fn notification_card<'a>(
+    pub(super) fn notification_card<'a>(
         &'a self,
         entry: &'a Notification,
         surface: card::Surface,
@@ -556,10 +557,23 @@ impl Shell {
             if entry.origin.is_internal() && !entry.draft.permits_action("default") {
                 card
             } else {
-                iced::widget::mouse_area(card)
-                    .on_press(message(Message::Activate(key)))
-                    .interaction(iced::mouse::Interaction::Pointer)
-                    .into()
+                let name = if entry.draft.summary.is_empty() {
+                    &entry.origin.label
+                } else {
+                    &entry.draft.summary
+                };
+                enz_clickable(card, message(Message::Activate(key)))
+                    .aria_label(name.clone())
+                    .description(tr("shell-open"))
+                    .id(format!("{identifier}:open").into())
+                    .radius(f32::from(self.metrics.radius))
+                    .min_hit(0.0)
+                    .tokens(ClickableTokens {
+                        hover_overlay: iced::Color::TRANSPARENT,
+                        pressed_overlay: iced::Color::TRANSPARENT,
+                        ..ClickableTokens::from_palette(palette)
+                    })
+                    .into_element()
             };
         let announcement = if toast {
             self.notification

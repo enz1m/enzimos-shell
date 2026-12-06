@@ -1498,8 +1498,22 @@ fn assistant_row<'a>(
             ]
             .spacing(6);
             if !reason.is_empty() {
+                // The harness explains its approval policy in English; show its known
+                // reasons in the selected language.
+                let reason = match reason.as_str() {
+                    "This conversation contains outside content. Review this action before it runs." => {
+                        tr("shell-agent-outside-action-reason").to_owned()
+                    }
+                    "This conversation contains outside content. Opening this URL can send information to the website." => {
+                        tr("shell-agent-outside-fetch-reason").to_owned()
+                    }
+                    "Reading this file sends its contents to the selected online provider." => {
+                        tr("shell-agent-online-read-reason").to_owned()
+                    }
+                    other => other.to_owned(),
+                };
                 card = card.push(
-                    enz_text(reason.clone())
+                    enz_text(reason)
                         .size_px(SMALL)
                         .color(muted)
                         .wrap(true)

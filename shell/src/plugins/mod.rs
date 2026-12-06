@@ -16,8 +16,9 @@ pub mod applications;
 /// The notice for a plugin that stopped and was turned off: summary and body.
 fn stopped_notice(name: &str) -> (String, String) {
     use crate::i18n::tr;
+    // No-break spaces keep the path on one line when the notice body wraps.
     let page = format!(
-        "{} › {} › {}",
+        "{}\u{a0}›\u{a0}{}\u{a0}›\u{a0}{}",
         tr("shell-settings"),
         tr("shell-shell"),
         tr("shell-plugins")
@@ -49,6 +50,9 @@ mod tests {
     fn a_stopped_plugin_notice_says_where_to_turn_it_back_on() {
         let (summary, body) = super::stopped_notice("Clipboard");
         assert!(summary.contains("Clipboard"), "{summary}");
-        assert!(body.contains("Settings › Shell › Plugins"), "{body}");
+        assert!(
+            body.contains("Settings\u{a0}›\u{a0}Shell\u{a0}›\u{a0}Plugins"),
+            "{body}"
+        );
     }
 }

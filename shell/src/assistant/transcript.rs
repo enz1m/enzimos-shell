@@ -251,7 +251,7 @@ fn estimate(row: &Row) -> f32 {
                 + if target.is_empty() {
                     0.0
                 } else {
-                    90.0_f32.min(15.0 * wrapped_lines(target, 45) as f32)
+                    12.0 + 16.0 * wrapped_lines(target, 45) as f32
                 }
         }
         Body::Note { .. } => 40.0,

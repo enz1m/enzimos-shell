@@ -1520,16 +1520,29 @@ fn assistant_row<'a>(
                         .into_element(),
                 );
             }
+            // The whole destination stays visible: the harness caps its length, and a
+            // clipped tail could hide where the data goes.
             if !target.is_empty() {
+                let well = palette.surface;
                 card = card.push(
-                    enz_code_block(target.clone())
-                        .show_header(false)
-                        .show_copy(false)
-                        .body_size(TINY)
-                        .code_padding_x(0.0)
-                        .code_padding_y(0.0)
-                        .code_max_height(90.0)
-                        .into_element(),
+                    container(
+                        enz_text(target.clone())
+                            .size_px(SMALL)
+                            .font_role(enzui_theme::FontRole::Monospace)
+                            .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+                            .width(Length::Fill)
+                            .into_element(),
+                    )
+                    .padding([6, 8])
+                    .width(Length::Fill)
+                    .style(move |_| container::Style {
+                        background: Some(well.into()),
+                        border: iced::Border {
+                            radius: 8.0.into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }),
                 );
             }
             if tool == "screenshot" {

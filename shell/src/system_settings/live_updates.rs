@@ -447,33 +447,74 @@ pub fn restart_self() -> std::io::Error {
 
 /// What a failed install means and what to do, from its backend diagnostic.
 pub fn failure_message(raw: &str) -> &'static str {
+    tr(failure_key(raw).unwrap_or("shell-live-failed-generic"))
+}
+
+fn failure_key(raw: &str) -> Option<&'static str> {
     let raw = raw.to_ascii_lowercase();
-    tr(if raw.contains("restart to finish the previous update") {
+    let has = |phrases: &[&str]| phrases.iter().any(|phrase| raw.contains(phrase));
+    Some(if raw.contains("restart to finish the previous update") {
         "shell-live-failed-restart-first"
     } else if raw.contains("retention") {
         "shell-live-failed-retention"
     } else if raw.contains("update-efi-space-insufficient") {
         "shell-update-refused-efi-space"
-    } else if raw.contains("esp") || raw.contains("boot volume") {
+    } else if has(&[
+        "clock moved backwards",
+        "system time stepped backward",
+        "system clock precedes",
+    ]) {
+        "shell-live-failed-clock"
+    } else if has(&[
+        "insufficient esp",
+        "boot volume space",
+        "not enough space on the boot volume",
+    ]) {
         "shell-live-failed-boot-space"
-    } else if raw.contains("space") || raw.contains("headroom") || raw.contains("enospc") {
+    } else if has(&[
+        "no space left",
+        "not enough free disk space",
+        "disk full",
+        "enospc",
+        "insufficient btrfs space",
+        "headroom",
+    ]) {
         "shell-live-failed-disk-space"
-    } else if raw.contains("lock") || raw.contains("active") || raw.contains("busy") {
-        "shell-live-failed-busy"
-    } else if raw.contains("changed") || raw.contains("stale") || raw.contains("review-changed") {
-        "shell-live-failed-changed"
-    } else if raw.contains("signature")
-        || raw.contains("trust")
-        || raw.contains("epoch")
-        || raw.contains("expired")
+    } else if raw == "service-busy"
+        || has(&[
+            "unable to lock database",
+            "could not lock database",
+            "database is locked",
+            "transaction is already active",
+            "live update job is already active",
+            "transaction is active or its lock requires review",
+        ])
     {
+        "shell-live-failed-busy"
+    } else if has(&["changed", "stale"]) {
+        "shell-live-failed-changed"
+    } else if has(&[
+        "signature",
+        "trust",
+        "epoch",
+        "expired",
+        "invalid or corrupted database",
+    ]) {
         "shell-live-failed-verify"
-    } else if raw.contains("network") || raw.contains("download") || raw.contains("resolve") {
+    } else if has(&["pacman sync refresh", "failed to synchronize all databases"]) {
+        "shell-live-failed-sync"
+    } else if has(&[
+        "network",
+        "download",
+        "could not resolve",
+        "failed retrieving file",
+        "failed to retrieve some files",
+    ]) {
         "shell-live-failed-network"
-    } else if raw.contains("conflict") || raw.contains("manual") {
+    } else if has(&["conflict", "manual"]) {
         "shell-live-failed-manual"
     } else {
-        "shell-live-failed-generic"
+        return None;
     })
 }
 
@@ -559,10 +600,16 @@ impl SystemSettings {
     pub async fn live_check(&self, provider: Provider) -> Result<(), String> {
         self.live_allowed()?;
         match provider {
-            Provider::Managed => self
-                .live_run(CHECK, "live-update-check", None, |_| {})
-                .await
-                .map(drop),
+            Provider::Managed => {
+                let result = self
+                    .live_run(CHECK, "live-update-check", None, |_| {})
+                    .await?;
+                if result["status"] == "failed" {
+                    let key = result["message"].as_str().and_then(failure_key);
+                    return Err(tr(key.unwrap_or("shell-update-check-failed")).into());
+                }
+                Ok(())
+            }
             Provider::Host => self
                 .controls
                 .run_with(
@@ -835,25 +882,66 @@ mod tests {
     }
 
     #[test]
-    fn failures_say_what_to_do_without_diagnostics() {
-        for raw in [
-            "insufficient ESP reserve for managed live update",
-            "update-efi-space-insufficient",
-            "managed Pacman transaction is active or its lock requires review",
-            "resolved archive or signature differs from the admitted TUF artifact",
-            "something else",
-            "live admission refused: Restart to finish the previous update first",
-            "live admission refused: dated restore point retention has no unreferenced candidate",
-            "reviewed live transaction exited 1: error: expected paths",
+    fn update_failures_distinguish_sync_clock_lock_and_disk_errors() {
+        for (raw, key) in [
+            (
+                "Pacman sync refresh exited 1: error: failed to synchronize all databases (unexpected error)",
+                "sync",
+            ),
+            (
+                "error: failed retrieving file: Could not resolve host",
+                "network",
+            ),
+            ("expired TUF epoch or clock moved backwards", "clock"),
+            (
+                "TUF repository verification failed: System time stepped backward",
+                "clock",
+            ),
+            (
+                "live admission refused: system clock precedes TUF verification time",
+                "clock",
+            ),
+            ("expired TUF release epoch", "verify"),
+            (
+                "managed Pacman transaction is active or its lock requires review",
+                "busy",
+            ),
+            (
+                "Pacman sync refresh exited 1: error: failed to synchronize all databases (unable to lock database)",
+                "busy",
+            ),
+            (
+                "Pacman sync refresh exited 1: error: No space left on device",
+                "disk-space",
+            ),
+            (
+                "insufficient ESP reserve for managed live update",
+                "boot-space",
+            ),
+            (
+                "live admission refused: Restart to finish the previous update first",
+                "restart-first",
+            ),
+            (
+                "live admission refused: dated restore point retention has no unreferenced candidate",
+                "retention",
+            ),
         ] {
-            let message = failure_message(raw);
-            assert!(!message.contains(raw));
-            assert!(!message.is_empty());
+            assert_eq!(
+                failure_key(raw).unwrap(),
+                format!("shell-live-failed-{key}")
+            );
         }
-        assert_ne!(
-            failure_message("insufficient ESP reserve"),
-            failure_message("x")
+        assert_eq!(
+            failure_key("update-efi-space-insufficient"),
+            Some("shell-update-refused-efi-space")
         );
+        for raw in [
+            "reviewed live transaction exited 1: error: expected paths",
+            "deployment blocked by policy",
+        ] {
+            assert_eq!(failure_key(raw), None);
+        }
     }
 
     #[test]

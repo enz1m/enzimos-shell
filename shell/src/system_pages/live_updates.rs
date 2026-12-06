@@ -1001,6 +1001,7 @@ impl SettingsApp {
             crate::settings_app::settings_row(tr("shell-check-for-updates"))
                 .icon("refresh-cw")
                 .subtitle(checked)
+                .subtitle_wrap(state.check_error.is_some())
                 .action(
                     if state.checking {
                         tr("shell-updates-checking")

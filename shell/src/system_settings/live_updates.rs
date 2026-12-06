@@ -467,6 +467,7 @@ fn failure_key(raw: &str) -> Option<&'static str> {
         "shell-live-failed-clock"
     } else if has(&[
         "insufficient esp",
+        "esp headroom",
         "boot volume space",
         "not enough space on the boot volume",
     ]) {
@@ -918,6 +919,7 @@ mod tests {
                 "insufficient ESP reserve for managed live update",
                 "boot-space",
             ),
+            ("generation publication ESP headroom", "boot-space"),
             (
                 "live admission refused: Restart to finish the previous update first",
                 "restart-first",

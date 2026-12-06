@@ -148,19 +148,19 @@ pub(crate) async fn local_account(connection: &Connection, require_active: bool)
         .ok()?
 }
 
+/// Follows the resolved session until it changes; `Ok(false)` when none resolves.
 async fn follow(
     connection: &Connection,
     hint: Option<&str>,
     uid: u32,
     output: &mut mpsc::Sender<State>,
-) -> Result<(), zbus::Error> {
+) -> Result<bool, zbus::Error> {
     let Some(proxy) = tokio::time::timeout(Duration::from_secs(3), session(connection, hint, uid))
         .await
         .ok()
         .flatten()
     else {
-        let _ = output.send(State::Unknown).await;
-        return Ok(());
+        return Ok(false);
     };
     let signal = || MatchRule::builder().msg_type(zbus::message::Type::Signal);
     let properties = signal()
@@ -187,7 +187,7 @@ async fn follow(
         iced::futures::stream::select(iced::futures::stream::select(properties, owners), removed);
     let mut last = read(&proxy).await;
     if output.send(last).await.is_err() {
-        return Ok(());
+        return Ok(true);
     }
     while let Some(event) = events.next().await {
         let event = event?;
@@ -197,7 +197,7 @@ async fn follow(
             .is_some_and(|member| member.as_str() == "NameOwnerChanged")
         {
             let _ = output.send(State::Unknown).await;
-            return Ok(());
+            return Ok(true);
         }
         if event
             .header()
@@ -210,7 +210,7 @@ async fn follow(
                 .is_ok_and(|(_, path)| path.as_str() == proxy.path().as_str())
             {
                 let _ = output.send(State::Unknown).await;
-                return Ok(());
+                return Ok(true);
             }
             continue;
         }
@@ -227,7 +227,7 @@ async fn follow(
                 .any(|key| changes.contains_key(*key) || invalidated.iter().any(|name| name == key))
         {
             let _ = output.send(State::Unknown).await;
-            return Ok(());
+            return Ok(true);
         }
         if interface != INTERFACE
             || (!["Active", "LockedHint"].iter().any(|key| {
@@ -240,11 +240,11 @@ async fn follow(
         if now != last {
             last = now;
             if output.send(now).await.is_err() {
-                return Ok(());
+                return Ok(true);
             }
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 pub fn subscription() -> iced::Subscription<State> {
@@ -254,23 +254,48 @@ pub fn subscription() -> iced::Subscription<State> {
 /// Observe the current local login; loss of logind publishes `Unknown`.
 pub fn stream() -> impl iced::futures::Stream<Item = State> {
     let hint = hint();
-    iced::stream::channel(4, async move |mut output: mpsc::Sender<State>| {
-        loop {
-            if let Ok(connection) = Connection::system().await {
-                let _ = follow(
-                    &connection,
-                    hint.as_deref(),
-                    rustix::process::geteuid().as_raw(),
-                    &mut output,
-                )
-                .await;
+    changes(iced::stream::channel(
+        4,
+        async move |mut output: mpsc::Sender<State>| {
+            let mut failures = 0;
+            loop {
+                let resolved = match Connection::system().await {
+                    Ok(connection) => follow(
+                        &connection,
+                        hint.as_deref(),
+                        rustix::process::geteuid().as_raw(),
+                        &mut output,
+                    )
+                    .await
+                    .unwrap_or(true),
+                    Err(_) => false,
+                };
+                if output.send(State::Unknown).await.is_err() {
+                    return;
+                }
+                failures = if resolved { 0 } else { failures + 1 };
+                tokio::time::sleep(retry_delay(failures)).await;
             }
-            if output.send(State::Unknown).await.is_err() {
-                return;
-            }
-            tokio::time::sleep(Duration::from_secs(5)).await;
-        }
-    })
+        },
+    ))
+}
+
+// Sessions that never resolve, such as a nested preview, back off to 30 s.
+fn retry_delay(failures: u32) -> Duration {
+    Duration::from_secs(5 << failures.saturating_sub(1).min(3)).min(Duration::from_secs(30))
+}
+
+// Consumers redraw on every state, so retries that find nothing new are dropped.
+fn changes(
+    states: impl iced::futures::Stream<Item = State>,
+) -> impl iced::futures::Stream<Item = State> {
+    states
+        .scan(None, |last, state| {
+            let fresh = *last != Some(state);
+            *last = Some(state);
+            std::future::ready(Some(fresh.then_some(state)))
+        })
+        .filter_map(std::future::ready)
 }
 
 #[cfg(test)]
@@ -347,6 +372,19 @@ mod tests {
         fn name(&self) -> &str {
             "current-user"
         }
+    }
+
+    #[tokio::test]
+    async fn repeated_states_are_published_once() {
+        use State::*;
+        let states = changes(iced::futures::stream::iter([
+            Unknown, Unknown, Active, Active, Locked, Unknown, Unknown, Active,
+        ]))
+        .collect::<Vec<_>>()
+        .await;
+        assert_eq!(states, [Unknown, Active, Locked, Unknown, Active]);
+        let delays = (0..6).map(|n| retry_delay(n).as_secs()).collect::<Vec<_>>();
+        assert_eq!(delays, [5, 5, 10, 20, 30, 30]);
     }
 
     #[tokio::test]

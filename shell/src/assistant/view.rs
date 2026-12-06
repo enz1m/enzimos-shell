@@ -1479,6 +1479,7 @@ fn assistant_row<'a>(
             decision,
             once_only,
             reason,
+            target,
             ..
         } => {
             let mut card = column![
@@ -1502,6 +1503,18 @@ fn assistant_row<'a>(
                         .size_px(SMALL)
                         .color(muted)
                         .wrap(true)
+                        .into_element(),
+                );
+            }
+            if !target.is_empty() {
+                card = card.push(
+                    enz_code_block(target.clone())
+                        .show_header(false)
+                        .show_copy(false)
+                        .body_size(TINY)
+                        .code_padding_x(0.0)
+                        .code_padding_y(0.0)
+                        .code_max_height(90.0)
                         .into_element(),
                 );
             }

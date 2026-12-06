@@ -69,6 +69,7 @@ pub(crate) enum Body {
         decision: Decision,
         once_only: bool,
         reason: String,
+        target: String,
     },
     Note {
         text: String,
@@ -239,11 +240,19 @@ fn estimate(row: &Row) -> f32 {
             }
         }
         Body::Approval {
-            arguments, reason, ..
+            arguments,
+            reason,
+            target,
+            ..
         } => {
             108.0
                 + 15.0 * arguments.lines().count().min(6) as f32
                 + if reason.is_empty() { 0.0 } else { 34.0 }
+                + if target.is_empty() {
+                    0.0
+                } else {
+                    90.0_f32.min(15.0 * wrapped_lines(target, 45) as f32)
+                }
         }
         Body::Note { .. } => 40.0,
         Body::Meta { .. } => 26.0,
@@ -657,10 +666,27 @@ impl Transcript {
                         binding: text("binding"),
                         tool: text("tool"),
                         title: text("title"),
-                        arguments: pretty(&event["arguments"]),
+                        arguments: if event["target"].is_string()
+                            && matches!(event["tool"].as_str(), Some("web_fetch" | "file_read" | "files_list"))
+                        {
+                            String::new()
+                        } else {
+                            pretty(&event["arguments"])
+                        },
                         decision: Decision::Pending,
                         once_only: event["once_only"] == true,
                         reason: text("reason"),
+                        target: event["target"].as_str().map_or_else(String::new, |target| {
+                            let mut visible = String::new();
+                            for ch in target.chars() {
+                                if ch.is_control() || matches!(ch, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
+                                    visible.extend(ch.escape_unicode());
+                                } else {
+                                    visible.push(ch);
+                                }
+                            }
+                            visible
+                        }),
                     },
                 );
                 self.restart_reply();

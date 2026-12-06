@@ -177,13 +177,21 @@ fn socket() -> Option<PathBuf> {
         .then(|| runtime.join("enzimos-dictation/control.sock"))
 }
 
+// Reconnects at once after a disconnect; an absent service is retried less and less often.
+fn reconnect_delay(failures: u32) -> Duration {
+    Duration::from_secs(1 << failures.min(5)).min(Duration::from_secs(30))
+}
+
 fn updates() -> impl iced::futures::Stream<Item = Event> {
     iced::stream::channel(8, async |mut output| {
         let Some(path) = socket() else { return };
+        let mut failures = 0;
         loop {
+            failures += 1;
             if let Ok(mut stream) = UnixStream::connect(&path).await
                 && stream.write_all(b"subscribe\n").await.is_ok()
             {
+                failures = 0;
                 let mut reader = BufReader::new(stream);
                 let mut line = String::new();
                 loop {
@@ -212,7 +220,7 @@ fn updates() -> impl iced::futures::Stream<Item = Event> {
                     return;
                 }
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            tokio::time::sleep(reconnect_delay(failures)).await;
         }
     })
 }
@@ -709,5 +717,16 @@ impl Widget<Message, iced::Theme, iced::Renderer> for Wave {
                 color,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod reconnect_tests {
+    #[test]
+    fn an_absent_service_backs_off_to_thirty_seconds() {
+        let delays = (0..7)
+            .map(|n| super::reconnect_delay(n).as_secs())
+            .collect::<Vec<_>>();
+        assert_eq!(delays, [1, 2, 4, 8, 16, 30, 30]);
     }
 }

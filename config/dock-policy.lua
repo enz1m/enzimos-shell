@@ -104,7 +104,11 @@ function enzui_dock_update(owner,output,rectangles,menu,side,amount,body,overlap
         local watch={events={}}
         enzui_dock_watch=watch
         local check=enzui_dock_check
-        watch.slow=hl.timer(check,{timeout=2000,type="repeat"})
+        watch.slow=hl.timer(function()
+            -- Nothing is visible while every output is off, so check rarely until one is on.
+            for _,m in ipairs(hl.get_monitors()) do if m.dpms_status then check();return end end
+            watch.slow:set_timeout(30000)
+        end,{timeout=2000,type="repeat"})
         for _,name in ipairs({"window.open","window.close","window.destroy","window.move_to_workspace","window.fullscreen","window.minimize","workspace.active","monitor.layout_changed"}) do
             table.insert(watch.events,hl.on(name,function() check() end))
         end

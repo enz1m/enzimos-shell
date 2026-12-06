@@ -3,7 +3,7 @@ local root=arg[0]:match("^(.*)/").."/../config/"
 local dock={class="dev.enzui.Dock",mapped=true,pid=7,at={x=0,y=0},size={x=1440,y=900},monitor={name="QA"}}
 local app={class="app",mapped=true,pid=8,stable_id="stable",workspace={id=2},at={x=100,y=100},size={x=400,y=300},monitor=dock.monitor,tags={}}
 local windows={dock,app};local warps=false;local dispatched={};local timer
-local monitor={name="QA",enabled=true,is_mirror=false,width=1440,height=900,x=0,y=0,refresh_rate=60,scale=1,transform=0,reserved={left=12,right=12,top=12,bottom=50}}
+local monitor={name="QA",enabled=true,dpms_status=true,is_mirror=false,width=1440,height=900,x=0,y=0,refresh_rate=60,scale=1,transform=0,reserved={left=12,right=12,top=12,bottom=50}}
 hl={dsp={window={}}}
 function hl.get_windows()return windows end
 function hl.get_monitors()return {monitor}end
@@ -13,7 +13,7 @@ function hl.get_config(key)assert(key=="cursor.no_warps");return warps end
 function hl.config(c)warps=c.cursor.no_warps end
 function hl.monitor(c)monitor.reserved=c.reserved end
 local timers={};local handlers={}
-function hl.timer(callback,options)local t={callback=callback,enabled=true,timeout=options.timeout,type=options.type};function t:set_enabled(v)self.enabled=v end;table.insert(timers,t);return t end
+function hl.timer(callback,options)local t={callback=callback,enabled=true,timeout=options.timeout,type=options.type};function t:set_enabled(v)self.enabled=v end;function t:set_timeout(v)self.next=v end;table.insert(timers,t);return t end
 function hl.on(name,callback)local b={name=name,callback=callback,live=true};function b:remove()self.live=false end;handlers[name]=b;return b end
 local function live(timeout)local found;for _,t in ipairs(timers)do if t.enabled and t.timeout==timeout then found=t end end;return found end
 for _,kind in ipairs({"move","resize","alter_zorder","close"})do hl.dsp.window[kind]=function(a)a.kind=kind;return a end end
@@ -59,6 +59,11 @@ local count=#dispatched;timer.callback();assert(#dispatched==count)
 app.tags={"enzremote-guard-owner"};timer.callback();assert(not enzui_dock_shape.overlapped)
 app.tags={};app.monitor={name="OTHER"};timer.callback();assert(not enzui_dock_shape.overlapped)
 app.monitor=dock.monitor
+-- With every output off the slow pass only lengthens its next interval.
+app.at={x=10,y=310};monitor.dpms_status=false;count=#dispatched;timer.callback()
+assert(#dispatched==count and timer.next==30000 and not enzui_dock_shape.overlapped)
+monitor.dpms_status=true;timer.next=nil;timer.callback();assert(enzui_dock_shape.overlapped and timer.next==nil)
+app.at={x=100,y=100};timer.callback();assert(not enzui_dock_shape.overlapped)
 local previous=timer
 enzui_dock_update(7,"QA",{},false,"left",0,{8,300,66,240},false);assert(not previous.enabled and enzui_dock_watch==nil and monitor.reserved.left==12)
 for _,b in pairs(handlers)do assert(not b.live)end;assert(not live(2000) and not live(160))

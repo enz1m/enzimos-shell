@@ -787,6 +787,13 @@ impl Compositor {
         } else {
             f32::from(metrics.screen_inset())
         } + 48.0;
+        // A layout with long rows asks for a wider keyboard; on a narrow
+        // output it keeps a margin and narrows its keys instead.
+        let width = if class == "dev.enzui.Keyboard" {
+            width.min((screen_width - 16.0).max(1.0)).round()
+        } else {
+            width
+        };
         let x = ((screen_width - width) / 2.0).max(0.0).round();
         let y = if centred {
             ((screen_height - height) / 2.0).max(0.0).round()

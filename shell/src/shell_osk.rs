@@ -122,10 +122,13 @@ impl Shell {
                 if !std::mem::replace(&mut self.osk.placing, false) || self.osk.window.is_some() {
                     return Task::none();
                 }
-                if let Err(error) = result {
-                    self.notice = Some(error);
-                    return Task::none();
-                }
+                let width = match result {
+                    Ok(geometry) => geometry.width.min(width),
+                    Err(error) => {
+                        self.notice = Some(error);
+                        return Task::none();
+                    }
+                };
                 let (id, open) = window::open(window_settings("dev.enzui.Keyboard", width, HEIGHT));
                 self.osk.window = Some(id);
                 self.osk.letters = letters;
@@ -222,7 +225,7 @@ impl Shell {
         } else {
             self.osk.letters.rows.clone()
         };
-        let width = key_width(&rows, self.osk.width.max(WIDTH));
+        let width = key_width(&rows, self.osk.width);
         let mut keys = column![].spacing(GAP).align_x(iced::Alignment::Center);
         for (index, line) in rows.iter().enumerate() {
             let mut keyrow = row![].spacing(GAP);
@@ -325,5 +328,21 @@ impl Shell {
                 ..Default::default()
             });
         Some(self.transient_glass(id, body, 18.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_rows_narrow_their_keys_to_fit_a_narrow_output() {
+        let (_, labels) = KeyLabels::for_layouts("hu", "").remove(0);
+        let letters = OskLetters::from_labels(&labels);
+        assert!(width_for(&letters) > WIDTH);
+        let key = key_width(&letters.rows, 640.0);
+        for (index, row) in letters.rows.iter().enumerate() {
+            assert!(row_width(row.len(), index == 3, key) <= 640.5);
+        }
     }
 }

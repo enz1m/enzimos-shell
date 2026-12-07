@@ -25,9 +25,8 @@ pub(super) struct DisplayConfirm {
 impl DisplayConfirm {
     fn new(previous: Vec<Change>, guarded: bool) -> Self {
         let guard = guarded
-            .then(std::env::current_exe)
-            .and_then(Result::ok)
-            .and_then(|exe| display::RevertGuard::start(&exe, &previous, CONFIRM + GUARD_GRACE));
+            .then(|| display::RevertGuard::start(&previous, CONFIRM + GUARD_GRACE))
+            .flatten();
         Self {
             previous,
             deadline: Instant::now() + CONFIRM,
@@ -40,6 +39,30 @@ impl DisplayConfirm {
             guard.release();
         }
         self.previous
+    }
+    /// Ends the confirmation by restoring its layout. The guard stays armed
+    /// until that restore is applied.
+    pub(super) fn revert(self) -> DisplayRevert {
+        DisplayRevert {
+            layout: self.previous,
+            guard: self.guard,
+        }
+    }
+}
+
+/// A restore Settings has requested, still covered by the confirmation's guard.
+pub(super) struct DisplayRevert {
+    pub(super) layout: Vec<Change>,
+    guard: Option<display::RevertGuard>,
+}
+
+impl DisplayRevert {
+    /// Releases the guard once Settings applied the layout. Otherwise the guard
+    /// sees its input end and restores the layout itself, retrying as needed.
+    pub(super) fn finished(self, applied: bool) {
+        if applied && let Some(guard) = self.guard {
+            guard.release();
+        }
     }
 }
 
@@ -141,19 +164,15 @@ impl SettingsApp {
     }
     /// Restores an unconfirmed display change before Settings exits.
     pub(crate) fn revert_display_on_close(&mut self) -> Option<Task<Parent>> {
-        let confirm = self.system.display_confirm.take()?;
+        let revert = self.system.display_confirm.take()?.revert();
         let backend = self.system.backend.clone();
-        // The guard stays armed until the layout is back.
-        let DisplayConfirm {
-            previous, guard, ..
-        } = confirm;
         Some(
             Task::future(async move {
-                if backend.apply(&Request::Display(previous)).await.is_ok()
-                    && let Some(guard) = guard
-                {
-                    guard.release();
-                }
+                let applied = backend
+                    .apply(&Request::Display(revert.layout.clone()))
+                    .await
+                    .is_ok();
+                revert.finished(applied);
             })
             .discard(),
         )
@@ -165,6 +184,10 @@ impl SettingsApp {
         };
         if previous == layout {
             return Task::none();
+        }
+        // A new change replaces a restore that is still on its way.
+        if let Some(revert) = self.system.display_revert.take() {
+            revert.finished(true);
         }
         // A revert keeps the original layout, not the one being undone.
         if self.system.display_confirm.is_none() && !previous.is_empty() {
@@ -798,5 +821,58 @@ impl SettingsApp {
         ]
         .spacing(2)
         .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Input(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Input {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0
+                .lock()
+                .map_err(|_| std::io::Error::other("poisoned"))?
+                .extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn confirm(input: &Input) -> DisplayConfirm {
+        DisplayConfirm {
+            previous: Vec::new(),
+            deadline: Instant::now() + CONFIRM,
+            guard: Some(display::RevertGuard::from_input(input.clone())),
+        }
+    }
+
+    #[test]
+    fn revert_keeps_the_guard_until_the_layout_is_back() {
+        // Applied: the guard is told to keep the restored layout.
+        let input = Input::default();
+        let revert = confirm(&input).revert();
+        assert_eq!(Arc::strong_count(&input.0), 2);
+        assert!(input.0.lock().unwrap().is_empty());
+        revert.finished(true);
+        assert_eq!(Arc::strong_count(&input.0), 1);
+        assert_eq!(input.0.lock().unwrap().as_slice(), b"keep\n");
+
+        // Not applied: the guard's input ends without "keep", so it restores.
+        let input = Input::default();
+        confirm(&input).revert().finished(false);
+        assert_eq!(Arc::strong_count(&input.0), 1);
+        assert!(input.0.lock().unwrap().is_empty());
+
+        // Keep changes releases the guard at once.
+        let input = Input::default();
+        confirm(&input).finish();
+        assert_eq!(input.0.lock().unwrap().as_slice(), b"keep\n");
     }
 }

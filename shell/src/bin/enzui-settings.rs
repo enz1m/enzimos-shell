@@ -24,18 +24,13 @@ fn main() -> std::process::ExitCode {
     settings_app::main()
 }
 
-fn restore_displays(layout: Vec<enzui_shell::system_settings::display::Change>) -> bool {
+fn restore_displays(
+    layout: &[enzui_shell::system_settings::display::Change],
+) -> Result<(), String> {
     use enzui_shell::system_settings::{Request, SystemSettings};
-    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+    let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-    else {
-        return false;
-    };
-    runtime.block_on(async {
-        SystemSettings::from_environment()
-            .apply(&Request::Display(layout))
-            .await
-            .is_ok()
-    })
+        .map_err(|error| error.to_string())?;
+    runtime.block_on(SystemSettings::from_environment().apply(&Request::Display(layout.to_vec())))
 }

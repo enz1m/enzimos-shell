@@ -853,44 +853,83 @@ pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restor
 /// The argument that runs the Settings executable as a [`RevertGuard`].
 pub const REVERT_GUARD_ARGUMENT: &str = "--display-revert-guard";
 
+/// Waits between a [`RevertGuard`]'s restore attempts. A display server that is
+/// still applying another change can refuse or miss the first one.
+const RESTORE_RETRIES: [Duration; 5] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+    Duration::from_secs(15),
+];
+
 /// A separate process that restores a display layout unless released, so an
 /// unconfirmed change is undone even when Settings exits or stops responding.
-pub struct RevertGuard(std::process::ChildStdin);
+pub struct RevertGuard(Box<dyn std::io::Write + Send>);
 
 impl RevertGuard {
-    /// Starts `executable` as the guard for `previous`. It restores that layout
-    /// when its input ends or `limit` passes without [`RevertGuard::release`].
-    pub fn start(
-        executable: &std::path::Path,
-        previous: &[Change],
-        limit: Duration,
-    ) -> Option<Self> {
+    /// Starts this executable as the guard for `previous`. It restores that
+    /// layout when its input ends or `limit` passes without
+    /// [`RevertGuard::release`].
+    pub fn start(previous: &[Change], limit: Duration) -> Option<Self> {
         use std::io::Write;
         use std::os::unix::process::CommandExt;
         let line = serde_json::to_string(previous).ok()?;
-        let mut child = std::process::Command::new(executable)
+        let executable = std::env::current_exe().ok()?;
+        let (program, script) = guard_program(&executable, std::env::args_os().next());
+        let mut command = std::process::Command::new(program);
+        command.args(script);
+        let mut child = command
             .arg(REVERT_GUARD_ARGUMENT)
             .arg(limit.as_secs().to_string())
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
             .process_group(0)
             .spawn()
+            .inspect_err(|error| eprintln!("display revert guard did not start: {error}"))
             .ok()?;
         let mut input = child.stdin.take()?;
         let sent = writeln!(input, "{line}").is_ok();
         std::thread::spawn(move || child.wait());
-        sent.then_some(Self(input))
+        if !sent {
+            eprintln!("display revert guard exited before it was armed");
+        }
+        sent.then_some(Self::from_input(input))
+    }
+    /// A guard that is told the outcome through `input`; ending it restores.
+    #[doc(hidden)]
+    pub fn from_input(input: impl std::io::Write + Send + 'static) -> Self {
+        Self(Box::new(input))
     }
     /// Keeps the current layout; the guard exits without restoring.
     pub fn release(mut self) {
         use std::io::Write;
-        let _ = self.0.write_all(b"keep\n");
+        let _ = self.0.write_all(b"keep\n").and_then(|()| self.0.flush());
     }
 }
 
+/// The program and leading arguments that run `executable` again. Started through
+/// the dynamic loader, the running executable is the loader and the program is
+/// its first argument.
+fn guard_program(
+    executable: &std::path::Path,
+    first: Option<std::ffi::OsString>,
+) -> (std::path::PathBuf, Option<std::ffi::OsString>) {
+    let loader = executable
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("ld-linux") || name.starts_with("ld.so"));
+    let script = first.filter(|first| {
+        loader && std::path::Path::new(first).is_absolute() && std::path::Path::new(first).is_file()
+    });
+    (executable.to_path_buf(), script)
+}
+
 /// Runs a [`RevertGuard`] process and returns its exit code.
-pub fn revert_guard(arguments: &[String], restore: impl FnOnce(Vec<Change>) -> bool) -> i32 {
+pub fn revert_guard(
+    arguments: &[String],
+    restore: impl FnMut(&[Change]) -> Result<(), String>,
+) -> i32 {
     use std::io::{BufRead, Read};
     let [seconds] = arguments else {
         return 2;
@@ -914,9 +953,38 @@ pub fn revert_guard(arguments: &[String], restore: impl FnOnce(Vec<Change>) -> b
     });
     match answer.recv_timeout(Duration::from_secs(seconds.min(600))) {
         Ok(line) if line == "keep\n" => 0,
-        _ if restore(previous) => 0,
+        _ if restore_with_retries(&previous, restore, &RESTORE_RETRIES, std::thread::sleep) => 0,
         _ => 1,
     }
+}
+
+/// Tries `restore` once and again after each wait, logging every failure.
+fn restore_with_retries(
+    previous: &[Change],
+    mut restore: impl FnMut(&[Change]) -> Result<(), String>,
+    waits: &[Duration],
+    mut sleep: impl FnMut(Duration),
+) -> bool {
+    let attempts = waits.len() + 1;
+    for attempt in 1..=attempts {
+        match restore(previous) {
+            Ok(()) => {
+                if attempt > 1 {
+                    eprintln!("display revert guard restored the layout on attempt {attempt}");
+                }
+                return true;
+            }
+            Err(error) => {
+                eprintln!(
+                    "display revert guard could not restore the layout (attempt {attempt} of {attempts}): {error}"
+                );
+            }
+        }
+        if let Some(wait) = waits.get(attempt - 1) {
+            sleep(*wait);
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -1036,6 +1104,59 @@ mod tests {
             changed[0].enabled = false;
             assert!(changes_geometry(&displays, &changed));
         }
+    }
+
+    #[test]
+    fn revert_guard_retries_until_restored() {
+        let previous = layout(&two());
+        let mut attempts = Vec::new();
+        let mut waits = Vec::new();
+        let restored = restore_with_retries(
+            &previous,
+            |layout| {
+                assert_eq!(layout, previous.as_slice());
+                attempts.push(());
+                if attempts.len() < 3 {
+                    Err("the display did not confirm the change".into())
+                } else {
+                    Ok(())
+                }
+            },
+            &RESTORE_RETRIES,
+            |wait| waits.push(wait),
+        );
+        assert!(restored);
+        assert_eq!(attempts.len(), 3);
+        assert_eq!(waits, RESTORE_RETRIES[..2]);
+
+        let mut attempts = 0;
+        let mut waited = Duration::ZERO;
+        let restored = restore_with_retries(
+            &previous,
+            |_| {
+                attempts += 1;
+                Err("the display server stopped responding".into())
+            },
+            &RESTORE_RETRIES,
+            |wait| waited += wait,
+        );
+        assert!(!restored);
+        assert_eq!(attempts, RESTORE_RETRIES.len() + 1);
+        assert_eq!(waited, RESTORE_RETRIES.iter().sum());
+    }
+
+    #[test]
+    fn revert_guard_runs_the_program_not_its_loader() {
+        let settings = std::env::current_exe().unwrap();
+        let (program, script) = guard_program(&settings, Some("enzui-settings".into()));
+        assert_eq!((program, script), (settings.clone(), None));
+
+        let loader = std::path::Path::new("/usr/lib/ld-linux-x86-64.so.2");
+        let (program, script) = guard_program(loader, Some(settings.clone().into()));
+        assert_eq!(program, loader);
+        assert_eq!(script, Some(settings.into()));
+        let (_, script) = guard_program(loader, Some("enzui-settings".into()));
+        assert_eq!(script, None);
     }
 
     #[test]

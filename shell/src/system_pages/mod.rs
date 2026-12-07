@@ -58,6 +58,7 @@ pub(super) struct State {
     pub(super) layout_query: Option<String>,
     display_selected: Option<String>,
     display_confirm: Option<display::DisplayConfirm>,
+    display_revert: Option<display::DisplayRevert>,
     forms: forms::Forms,
     current: Option<Request>,
     failure: Option<(Request, String)>,
@@ -143,6 +144,7 @@ impl State {
             layout_query: None,
             display_selected: None,
             display_confirm: None,
+            display_revert: None,
             forms: forms::Forms::default(),
             current: None,
             failure: None,
@@ -996,7 +998,12 @@ impl SettingsApp {
             }
             Message::RevertDisplay => match self.system.display_confirm.take() {
                 Some(confirm) => {
-                    self.system_message(Message::Request(Request::Display(confirm.finish())))
+                    let revert = confirm.revert();
+                    let layout = revert.layout.clone();
+                    if let Some(earlier) = self.system.display_revert.replace(revert) {
+                        earlier.finished(true);
+                    }
+                    self.system_message(Message::Request(Request::Display(layout)))
                 }
                 None => Task::none(),
             },
@@ -1144,6 +1151,16 @@ impl SettingsApp {
                 let handled = request
                     .as_ref()
                     .is_some_and(|request| self.finish_form(request, &result));
+                if let Some(Request::Display(layout)) = &request
+                    && self
+                        .system
+                        .display_revert
+                        .as_ref()
+                        .is_some_and(|revert| &revert.layout == layout)
+                    && let Some(revert) = self.system.display_revert.take()
+                {
+                    revert.finished(result.is_ok());
+                }
                 if result.is_ok()
                     && let Some((failed, error)) = &self.system.failure
                     && request

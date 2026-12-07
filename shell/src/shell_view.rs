@@ -930,7 +930,9 @@ impl Shell {
                     self.metrics,
                 )
                 .aria_label(self.privacy.describe())
-                .id("privacy-indicator".into())
+                // Control Center opens from the trigger with this id, which
+                // the fallback stands in for.
+                .id("control-center".into())
                 .into_element(),
             );
         }

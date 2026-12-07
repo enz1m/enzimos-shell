@@ -443,7 +443,9 @@ impl SettingsApp {
                 self.users.notice_warning = false;
                 let demo = self.system_backend().demo;
                 let sample = self.users.data.clone();
-                return Task::perform(
+                // Locking an account turns off its automatic login.
+                let reread = matches!(&action, Action::Locked(..)) && !demo;
+                let change = Task::perform(
                     async move {
                         if demo {
                             simulate(sample.unwrap_or_default(), action)
@@ -453,6 +455,12 @@ impl SettingsApp {
                     },
                     |r| msg(Message::Loaded(r)),
                 );
+                if reread {
+                    return change.chain(Task::perform(automatic_login::state(), |state| {
+                        msg(Message::AutomaticLoginRead(state))
+                    }));
+                }
+                return change;
             }
             Message::New(open) => {
                 self.users.new = open.then(NewUser::default);

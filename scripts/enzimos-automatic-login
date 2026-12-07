@@ -79,6 +79,37 @@ def unlocked(account):
     return len(status) >= 2 and status[0] == account.pw_name and status[1] == "P"
 
 
+def locked(account):
+    """Whether an administrator turned sign-in off for the account."""
+    if os.geteuid() == 0:
+        try:
+            status = tool(["/usr/bin/passwd", "--status", "--", account.pw_name]).split()
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return len(status) >= 2 and status[0] == account.pw_name and status[1] == "L"
+    # Other users cannot read the shadow file; AccountsService reports the lock.
+    try:
+        reply = tool(["/usr/bin/busctl", "--system", "call", "org.freedesktop.Accounts",
+                      "/org/freedesktop/Accounts", "org.freedesktop.Accounts",
+                      "FindUserById", "x", str(account.pw_uid)]).split()
+        if len(reply) != 2 or reply[0] != "o":
+            return False
+        value = tool(["/usr/bin/busctl", "--system", "get-property", "org.freedesktop.Accounts",
+                      reply[1].strip('"'), "org.freedesktop.Accounts.User", "Locked"]).split()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return value == ["b", "true"]
+
+
+def reconcile():
+    """Forget the choice when its account is locked, so unlocking it later asks again."""
+    account = preference()
+    if account is not None and locked(account):
+        PREFERENCE.unlink(missing_ok=True)
+        return None
+    return account
+
+
 def vendor_config(path=CONFIG):
     config = path.read_text()
     data = tomllib.loads(config)
@@ -118,7 +149,7 @@ def status(uid):
     if not root_allows_login():
         return "encrypted"
     account = preference()
-    if account is None:
+    if account is None or locked(account):
         return "off"
     return "on" if account.pw_uid == uid else "another-account"
 
@@ -128,7 +159,7 @@ def boot_config():
     # A recovery session must keep that configuration and require sign-in.
     try:
         config = vendor_config(BOOT_CONFIG)
-        account = preference()
+        account = reconcile()
         if account and root_allows_login() and unlocked(account):
             atomic_write(RUNTIME, initial_session(config, account.pw_name), 0o600)
             return RUNTIME
@@ -143,6 +174,9 @@ def main(argv):
         return 0
     if os.geteuid() != 0:
         return 1
+    if argv == ["--reconcile"]:
+        reconcile()
+        return 0
     if argv == ["--run"]:
         os.execv("/usr/bin/greetd", ["/usr/bin/greetd", "--config", str(boot_config())])
     if argv not in (["--enable"], ["--disable"]):

@@ -25,7 +25,7 @@ class AutomaticLoginTests(unittest.TestCase):
         config = (root / "config/greetd/config.toml").read_text()
         original = tomllib.loads(config)
         generated = tomllib.loads(app.initial_session(config, "example"))
-        self.assertEqual(generated.pop("initial_session"), {"command": "/usr/bin/enzui-session", "user": "example"})
+        self.assertEqual(generated.pop("initial_session"), {"command": "/usr/bin/enzui-session", "user": "example", "service": "greetd"})
         self.assertEqual(generated, original)
 
     def test_boot_preserves_the_recovery_session_configuration(self):
@@ -37,7 +37,8 @@ class AutomaticLoginTests(unittest.TestCase):
             with (patch.object(app, "BOOT_CONFIG", boot), patch.object(app, "RUNTIME", runtime),
                   patch.object(app, "preference", return_value=SimpleNamespace(pw_name="example")),
                   patch.object(app, "root_allows_login", return_value=True),
-                  patch.object(app, "unlocked", return_value=True)):
+                  patch.object(app, "unlocked", return_value=True),
+                  patch.object(app, "locked", return_value=False)):
                 boot.write_text(config.replace("enzui-greeter-session", "enzimos-recovery-session"))
                 self.assertEqual(app.boot_config(), boot)
                 self.assertFalse(runtime.exists())
@@ -45,6 +46,49 @@ class AutomaticLoginTests(unittest.TestCase):
                 boot.write_text(config)
                 self.assertEqual(app.boot_config(), runtime)
                 self.assertEqual(tomllib.loads(runtime.read_text())["initial_session"]["user"], "example")
+
+    def test_a_locked_account_turns_automatic_login_off_until_chosen_again(self):
+        with TemporaryDirectory() as temporary:
+            preference = Path(temporary) / "enzimos-automatic-login.json"
+            preference.write_text('{"uid": 1000, "name": "example"}\n')
+            account = SimpleNamespace(pw_uid=1000, pw_name="example")
+            with (patch.object(app, "PREFERENCE", preference),
+                  patch.object(app, "vendor_config", return_value=""),
+                  patch.object(app, "root_allows_login", return_value=True),
+                  patch.object(app, "preference", return_value=account),
+                  patch.object(app, "locked", return_value=True)):
+                self.assertEqual(app.status(1000), "off")
+                self.assertEqual(app.status(1001), "off")
+                self.assertTrue(preference.exists())
+                self.assertIsNone(app.reconcile())
+                self.assertFalse(preference.exists())
+            preference.write_text('{"uid": 1000, "name": "example"}\n')
+            with (patch.object(app, "PREFERENCE", preference),
+                  patch.object(app, "vendor_config", return_value=""),
+                  patch.object(app, "root_allows_login", return_value=True),
+                  patch.object(app, "preference", return_value=account),
+                  patch.object(app, "locked", return_value=False)):
+                self.assertEqual(app.status(1000), "on")
+                self.assertIs(app.reconcile(), account)
+                self.assertTrue(preference.exists())
+
+    def test_users_read_the_lock_from_accounts_service(self):
+        account = SimpleNamespace(pw_uid=1000, pw_name="example")
+        replies = {
+            "call": 'o "/org/freedesktop/Accounts/User1000"',
+            "get-property": "b true",
+        }
+        with (patch.object(app.os, "geteuid", return_value=1000),
+              patch.object(app, "tool", side_effect=lambda argv: replies[argv[2]])):
+            self.assertTrue(app.locked(account))
+            replies["get-property"] = "b false"
+            self.assertFalse(app.locked(account))
+        with (patch.object(app.os, "geteuid", return_value=0),
+              patch.object(app, "tool", return_value="example L 2026-01-01 0 99999 7 -1")):
+            self.assertTrue(app.locked(account))
+        with (patch.object(app.os, "geteuid", return_value=0),
+              patch.object(app, "tool", return_value="example P 2026-01-01 0 99999 7 -1")):
+            self.assertFalse(app.locked(account))
 
 
 if __name__ == "__main__":

@@ -421,10 +421,18 @@ def main():
             at(prefix / "lib/systemd/system/greetd.service.d/enzimos-automatic-login.conf"), 0o644),
         ROOT / "config/greetd/dev.enzui.AutomaticLogin.policy": (
             at(prefix / "share/polkit-1/actions/dev.enzui.AutomaticLogin.policy"), 0o644),
+        ROOT / "config/greetd/enzimos-automatic-login-reconcile.path": (
+            at(prefix / "lib/systemd/system/enzimos-automatic-login-reconcile.path"), 0o644),
+        ROOT / "config/greetd/enzimos-automatic-login-reconcile.service": (
+            at(prefix / "lib/systemd/system/enzimos-automatic-login-reconcile.service"), 0o644),
     }
     for source, (target, mode) in automatic_login.items():
         copy(source, target, mode)
         track(target, "greeter")
+    reconcile = at(prefix / "lib/systemd/system/paths.target.wants/enzimos-automatic-login-reconcile.path")
+    reconcile.parent.mkdir(parents=True, exist_ok=True)
+    reconcile.symlink_to("../enzimos-automatic-login-reconcile.path")
+    track_link(reconcile, "greeter")
     for source, target, mode in (
         ("scripts/enzimos-print-queue", lib / "enzimos-print-queue", 0o755),
         ("config/printing/dev.enzui.PrintQueue.policy",

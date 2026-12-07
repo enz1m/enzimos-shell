@@ -27,6 +27,8 @@ pub(super) struct Users {
     last_read: Option<std::time::Instant>,
     error: Option<String>,
     notice: Option<String>,
+    /// A muted second line under the notice.
+    notice_detail: Option<String>,
     /// The notice reports a partial success.
     notice_warning: bool,
     pending: Option<Pending>,
@@ -261,6 +263,7 @@ impl SettingsApp {
             Message::DismissNotice => {
                 self.users.error = None;
                 self.users.notice = None;
+                self.users.notice_detail = None;
                 self.users.notice_warning = false;
             }
             Message::AutomaticLoginRead(state) => {
@@ -347,6 +350,7 @@ impl SettingsApp {
                     Err(e) => {
                         self.users.error = Some(e);
                         self.users.notice = None;
+                        self.users.notice_detail = None;
                         self.users.pending = None;
                     }
                 }
@@ -382,6 +386,7 @@ impl SettingsApp {
                     Err(e) => {
                         self.users.error = Some(e);
                         self.users.notice = None;
+                        self.users.notice_detail = None;
                         self.users.pending = None;
                     }
                 }
@@ -393,6 +398,7 @@ impl SettingsApp {
                 self.users.name = None;
                 self.users.confirm = None;
                 self.users.notice = None;
+                self.users.notice_detail = None;
             }
             Message::Name(name) => self.users.name = Some(name.chars().take(160).collect()),
             Message::OwnName(uid, name) => {
@@ -446,6 +452,7 @@ impl SettingsApp {
                     _ => tr("shell-profile-updated"),
                 };
                 self.users.notice = Some(notice.into());
+                self.users.notice_detail = None;
                 self.users.notice_warning = false;
                 let demo = self.system_backend().demo;
                 let sample = self.users.data.clone();
@@ -557,6 +564,7 @@ impl SettingsApp {
                     self.users.busy = true;
                     self.users.error = None;
                     self.users.notice = None;
+                    self.users.notice_detail = None;
                     return Task::perform(
                         async move {
                             if demo {
@@ -577,12 +585,14 @@ impl SettingsApp {
                         let keyring = change == user_accounts::PasswordChange::KeyringNotUpdated;
                         self.users.notice = Some(
                             tr(if keyring {
-                                "shell-own-password-changed-keyring-not-updated"
+                                "shell-own-password-changed-keyring-title"
                             } else {
                                 "shell-own-password-changed"
                             })
                             .into(),
                         );
+                        self.users.notice_detail =
+                            keyring.then(|| tr("shell-own-password-changed-keyring-detail").into());
                         self.users.notice_warning = keyring;
                         self.fingerprint_password_changed();
                     }
@@ -1009,10 +1019,12 @@ impl SettingsApp {
         } else {
             ToastTone::Success
         };
-        Some(
-            EnzNotice::new("users-notice", notice.clone(), tone)
-                .on_dismiss(msg(Message::DismissNotice)),
-        )
+        let mut notice = EnzNotice::new("users-notice", notice.clone(), tone)
+            .on_dismiss(msg(Message::DismissNotice));
+        if let Some(detail) = &u.notice_detail {
+            notice = notice.description(detail.clone());
+        }
+        Some(notice)
     }
     pub(super) fn users_page(&self) -> Element<'_, Parent> {
         let u = &self.users;
@@ -1360,17 +1372,14 @@ mod tests {
             user_accounts::PasswordChange::KeyringNotUpdated,
         )));
         assert!(app.users.notice_warning);
-        assert!(
-            app.users
-                .notice
-                .as_deref()
-                .is_some_and(|notice| notice.contains("saved passwords couldn’t be updated"))
-        );
+        assert!(app.users.notice.as_deref() == Some("Saved passwords weren’t updated"));
+        assert!(app.users.notice_detail.is_some());
         let _ = app.users_message(Message::OwnPasswordChanged(Ok(
             user_accounts::PasswordChange::Complete,
         )));
         assert!(!app.users.notice_warning);
         assert_eq!(app.users.notice.as_deref(), Some("Password changed."));
+        assert!(app.users.notice_detail.is_none());
     }
 
     #[test]

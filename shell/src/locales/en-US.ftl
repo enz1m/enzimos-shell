@@ -5961,7 +5961,8 @@ welcome-tpm-confirm-pin = Confirm PIN
 shell-change-own-password = Change password
 shell-current-password = Current password
 shell-own-password-changed = Password changed.
-shell-own-password-changed-keyring-not-updated = Your password was changed, but saved passwords couldn’t be updated. They still use your previous password: enter it when you’re asked to unlock saved passwords.
+shell-own-password-changed-keyring-title = Saved passwords weren’t updated
+shell-own-password-changed-keyring-detail = Your password was changed. Saved passwords still use your previous password, so enter that one when you’re asked to unlock them.
 shell-own-password-refused = The system refused the password change. Check your current password and try a different new password.
 
 shell-check-for-updates = Check for updates

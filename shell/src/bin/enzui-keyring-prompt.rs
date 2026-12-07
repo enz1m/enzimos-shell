@@ -55,6 +55,7 @@ enum Message {
     KeepKeyring,
     ConfirmStartOver,
     StartedOver(Result<(), String>),
+    Escape,
 }
 
 /// Where starting the Login keyring over stands.
@@ -388,6 +389,17 @@ impl App {
                     });
                 }
             }
+            Message::Escape => {
+                // Escape on the start-over question only steps back from it.
+                let confirming = self.current.as_ref().is_some_and(|d| {
+                    matches!(d.recovery, Some(Recovery::Confirming | Recovery::Failed))
+                });
+                return self.update(if confirming {
+                    Message::KeepKeyring
+                } else {
+                    Message::Cancel
+                });
+            }
             Message::Cancel => {
                 if let Some(d) = &self.current {
                     send(Command::Cancel { id: d.id });
@@ -523,7 +535,13 @@ impl App {
         let working = d.recovery == Some(Recovery::Working);
         let mut sections = vec![
             system_dialog::header_with(symbol, tr("shell-keyring-start-over-title"), None),
-            system_dialog::message(tr("shell-keyring-start-over-description"), palette),
+            system_dialog::message(
+                enzui_shell::tr!(
+                    "shell-keyring-start-over-description",
+                    "folder" => enzui_shell::keyring_reset::backup_folder()
+                ),
+                palette,
+            ),
         ];
         if d.recovery == Some(Recovery::Failed) {
             sections.push(
@@ -675,7 +693,7 @@ fn keyboard(event: &iced::Event, status: iced::event::Status) -> Option<Message>
                 ..
             }),
             iced::event::Status::Ignored,
-        ) => Some(Message::Cancel),
+        ) => Some(Message::Escape),
         _ => None,
     }
 }
@@ -820,7 +838,8 @@ mod tests {
             app.current.as_ref().unwrap().recovery,
             Some(Recovery::Confirming)
         );
-        let _ = app.update(Message::KeepKeyring);
+        // Escape steps back from the question instead of cancelling the unlock.
+        let _ = app.update(Message::Escape);
         assert_eq!(
             app.current.as_ref().unwrap().recovery,
             Some(Recovery::Offered)
@@ -911,7 +930,7 @@ mod tests {
         });
         assert!(matches!(
             keyboard(&escape, iced::event::Status::Ignored),
-            Some(Message::Cancel)
+            Some(Message::Escape)
         ));
         assert!(keyboard(&escape, iced::event::Status::Captured).is_none());
     }

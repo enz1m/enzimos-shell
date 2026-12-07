@@ -22,6 +22,22 @@ fn data_dir() -> Option<PathBuf> {
         })
 }
 
+/// The folder that keeps set-aside keyrings, for display: `~` stands for the home folder.
+#[must_use]
+pub fn backup_folder() -> String {
+    let folder = data_dir().map_or_else(
+        || PathBuf::from("~/.local/share/keyrings/backup"),
+        |data| data.join("keyrings/backup"),
+    );
+    match std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .and_then(|home| folder.strip_prefix(home).ok().map(Path::to_path_buf))
+    {
+        Some(relative) => format!("~/{}", relative.display()),
+        None => folder.display().to_string(),
+    }
+}
+
 /// Moves the Login keyring files out of oo7's sight into `keyrings/backup`, returning where
 /// each went. oo7 does not look inside subdirectories of its keyring directories.
 fn set_aside(data: &Path, stamp: u64) -> std::io::Result<Vec<PathBuf>> {

@@ -157,6 +157,9 @@ fn desktop_entry(
             .unwrap_or_else(|| tr("shell-installed-application")),
         256,
     );
+    let keywords = crate::i18n::desktop_text(&fields, "Keywords")
+        .map(|value| display_text(&value.replace(';', " "), 512))
+        .unwrap_or_default();
     let image = fields
         .get("Icon")
         .and_then(|icon| crate::icon_theme::lookup(icon, 48));
@@ -183,6 +186,9 @@ fn desktop_entry(
         })),
     )
     .with_image(image);
+    if !keywords.is_empty() {
+        item = item.search_terms(&keywords);
+    }
     item.theme_icon = fields.get("Icon").map(|icon| (*icon).to_owned());
     item.actions = actions;
     if fields.get("DBusActivatable") == Some(&"true")
@@ -514,19 +520,10 @@ pub fn scan_cancellable(
             {
                 let (index, _, icon) = native.remove(position);
                 let builtin = &result[index];
-                result[index] = Item::new(
-                    builtin.id.clone(),
-                    Category::Apps,
-                    item.title,
-                    item.subtitle,
-                    tr("shell-open"),
-                    icon,
-                    builtin.target.clone(),
-                )
-                .with_image(item.image);
-                result[index].theme_icon = item.theme_icon;
-                result[index].file_target = item.file_target;
-                result[index].actions = item.actions;
+                item.id.clone_from(&builtin.id);
+                item.icon = icon.into();
+                item.target.clone_from(&builtin.target);
+                result[index] = item;
                 continue;
             }
             if flatpak {
@@ -1134,5 +1131,106 @@ mod tests {
             assert!(identity.verify(&path).is_err());
             assert_eq!(display_text("safe\u{202e}\nname", 100), "safename");
         }
+    }
+
+    #[test]
+    fn localized_desktop_keywords_match_in_launcher_search() {
+        use enzui_core::localization::{Locale, Localizer};
+
+        let root = tempfile::tempdir().unwrap();
+        let apps = root.path().join("apps");
+        let bin = root.path().join(".build/apps/bin");
+        fs::create_dir_all(&apps).unwrap();
+        fs::create_dir_all(&bin).unwrap();
+        let files_bin = bin.join("files-app");
+        fs::write(&files_bin, "").unwrap();
+        fs::write(
+            apps.join("studio-paint.desktop"),
+            "[Desktop Entry]\n\
+             Type=Application\n\
+             Name=Studio Paint\n\
+             Name[de]=Studio Malen\n\
+             Name[es]=Studio Pintura\n\
+             Name[fr]=Studio Peinture\n\
+             Name[it]=Studio Pittura\n\
+             Name[hu]=Studio Festés\n\
+             Name[nl]=Studio Verf\n\
+             Name[pl]=Studio Malarz\n\
+             Name[pt_BR]=Studio Pintura BR\n\
+             Name[sv]=Studio Målning\n\
+             Comment=Vector and bitmap canvas\n\
+             Exec=/bin/true\n\
+             Keywords=brushwork;canvas;\n\
+             Keywords[de]=pinselwerk;leinwand;\n\
+             Keywords[es]=pincelada;lienzo;\n\
+             Keywords[fr]=pinceau;toile;\n\
+             Keywords[it]=pennellata;tela;\n\
+             Keywords[hu]=ecsetvonás;vászon;\n\
+             Keywords[nl]=penseelstreek;doek;\n\
+             Keywords[pl]=pędzel;płótno;\n\
+             Keywords[pt_BR]=pincelada;tela;\n\
+             Keywords[sv]=penseldrag;duk;\n",
+        )
+        .unwrap();
+        fs::write(
+            apps.join("io.github.enzui.Files.desktop"),
+            format!(
+                "[Desktop Entry]\n\
+                 Type=Application\n\
+                 Name=Files\n\
+                 Name[de]=Dateien\n\
+                 Comment=Browse documents\n\
+                 Exec={}\n\
+                 Keywords=archive;folders;\n\
+                 Keywords[de]=aktenordner;ablage;\n",
+                files_bin.display()
+            ),
+        )
+        .unwrap();
+        let prefs = super::super::preferences::Preferences::default();
+        let cases = [
+            ("en-US", "Studio Paint", "brushwork"),
+            ("en-GB", "Studio Paint", "brushwork"),
+            ("de", "Studio Malen", "pinselwerk"),
+            ("es", "Studio Pintura", "pincelada"),
+            ("fr", "Studio Peinture", "pinceau"),
+            ("it", "Studio Pittura", "pennellata"),
+            ("hu", "Studio Festés", "ecsetvonás"),
+            ("nl", "Studio Verf", "penseelstreek"),
+            ("pl", "Studio Malarz", "pędzel"),
+            ("pt-BR", "Studio Pintura BR", "pincelada"),
+            ("sv", "Studio Målning", "penseldrag"),
+        ];
+        for (tag, expected_title, keyword) in cases {
+            let localizer = Localizer::new(
+                crate::i18n::catalog(),
+                vec![tag.parse::<Locale>().unwrap()],
+                Locale::default(),
+            );
+            localizer.scope(|| {
+                let items = scan(root.path(), std::slice::from_ref(&apps));
+                let ranked = super::super::rank(&items, keyword, None, &prefs);
+                assert!(
+                    ranked.iter().any(|item| item.id == "app:desktop/studio-paint.desktop"
+                        && item.title == expected_title),
+                    "{tag}: keyword {keyword} did not match {expected_title}"
+                );
+            });
+        }
+        let german = Localizer::new(
+            crate::i18n::catalog(),
+            vec!["de".parse::<Locale>().unwrap()],
+            Locale::default(),
+        );
+        german.scope(|| {
+            let items = scan(root.path(), &[apps]);
+            let ranked = super::super::rank(&items, "aktenordner", None, &prefs);
+            assert!(
+                ranked
+                    .iter()
+                    .any(|item| item.id == "app:files-app" && item.title == "Dateien"),
+                "merged native app lost its localized desktop keywords"
+            );
+        });
     }
 }

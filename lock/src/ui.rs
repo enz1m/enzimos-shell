@@ -162,6 +162,9 @@ pub(crate) const FOCUS_PULL: Duration = Duration::from_millis(1100);
 const OUTRO: Duration = Duration::from_millis(520);
 const SHAKE: Duration = Duration::from_millis(420);
 const STATUS_HEIGHT: f32 = 27.0;
+/// Room for the prompt column beside the clock, wide enough that the line under the field
+/// stays on one line in every language.
+const PROMPT_WIDTH: f32 = 440.0;
 pub(crate) const PROMPT_IDLE: Duration = Duration::from_secs(20);
 
 fn ease_out(t: f32) -> f32 {
@@ -640,9 +643,9 @@ impl Ui {
                 _ => size.width * 0.5,
             };
             let prompt = container(self.prompt(reveal, content, now, compact, keys, images.light))
-                .center_x(if side { 340.0 } else { size.width });
+                .center_x(if side { PROMPT_WIDTH } else { size.width });
             let prompt = container(prompt).padding(iced::Padding::ZERO.left(if side {
-                (center - 170.0).max(0.0)
+                (center - PROMPT_WIDTH * 0.5).max(0.0)
             } else {
                 0.0
             }));

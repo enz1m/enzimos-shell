@@ -110,6 +110,7 @@ pub(super) enum Message {
     CurrentSecret(SecretText),
     CurrentReveal,
     OwnPasswordChanged(Result<user_accounts::PasswordChange, String>),
+    DismissNotice,
     Create,
     Remove(Option<u32>),
     ConfirmRemove,
@@ -257,6 +258,11 @@ impl SettingsApp {
             self.reveal_pending = false;
         }
         match event {
+            Message::DismissNotice => {
+                self.users.error = None;
+                self.users.notice = None;
+                self.users.notice_warning = false;
+            }
             Message::AutomaticLoginRead(state) => {
                 if !self.users.automatic_login_busy {
                     self.users.automatic_login = state;
@@ -984,18 +990,39 @@ impl SettingsApp {
         ]);
         controls.into()
     }
+    /// The outcome of the last change on the Users page.
+    pub(super) fn users_notice(&self) -> Option<enzui_widgets::notice_stack::EnzNotice<Parent>> {
+        use enzui_widgets::{notice_stack::EnzNotice, toast::ToastTone};
+        let u = &self.users;
+        if self.page != Category::Users || u.data.is_none() {
+            return None;
+        }
+        if let Some(error) = &u.error {
+            return Some(
+                EnzNotice::new("users-error", error.clone(), ToastTone::Error)
+                    .on_dismiss(msg(Message::DismissNotice)),
+            );
+        }
+        let notice = u.notice.as_ref()?;
+        let tone = if u.notice_warning {
+            ToastTone::Warning
+        } else {
+            ToastTone::Success
+        };
+        Some(
+            EnzNotice::new("users-notice", notice.clone(), tone)
+                .on_dismiss(msg(Message::DismissNotice)),
+        )
+    }
     pub(super) fn users_page(&self) -> Element<'_, Parent> {
         let u = &self.users;
         let mut body = column![].spacing(32);
-        if let Some(error) = &u.error {
+        // Once the accounts are shown, a save's outcome appears in the notice overlay instead,
+        // where it stays visible when the save was made further down the page.
+        if u.data.is_none()
+            && let Some(error) = &u.error
+        {
             body = body.push(enz_banner(error).tone(BannerTone::Danger).into_element());
-        } else if let Some(notice) = &u.notice {
-            let tone = if u.notice_warning {
-                BannerTone::Warning
-            } else {
-                BannerTone::Info
-            };
-            body = body.push(enz_banner(notice).tone(tone).into_element());
         }
         let Some(data) = &u.data else {
             let notice = if u.busy {

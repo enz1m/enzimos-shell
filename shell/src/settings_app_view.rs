@@ -251,6 +251,9 @@ impl SettingsApp {
                 .on_dismiss(Message::DismissError(error.clone())),
             );
         }
+        if let Some(notice) = self.users_notice() {
+            notices.push(notice);
+        }
         if let Some(confirm) = self.display_confirm_notice() {
             notices.push(confirm);
         }

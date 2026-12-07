@@ -40,11 +40,12 @@ impl DisplayConfirm {
         }
         self.previous
     }
-    /// Ends the confirmation by restoring its layout. The guard stays armed
-    /// until that restore is applied.
-    pub(super) fn revert(self) -> DisplayRevert {
+    /// Ends the confirmation by restoring its layout, undoing `undone`. The
+    /// guard stays armed until that restore is applied.
+    pub(super) fn revert(self, undone: Vec<Change>) -> DisplayRevert {
         DisplayRevert {
             layout: self.previous,
+            undone,
             guard: self.guard,
         }
     }
@@ -53,10 +54,19 @@ impl DisplayConfirm {
 /// A restore Settings has requested, still covered by the confirmation's guard.
 pub(super) struct DisplayRevert {
     pub(super) layout: Vec<Change>,
+    undone: Vec<Change>,
     guard: Option<display::RevertGuard>,
 }
 
 impl DisplayRevert {
+    /// Keeps the layout being undone after all, for a Keep that arrives while
+    /// the restore is on its way. Returns that layout.
+    pub(super) fn keep(self) -> Vec<Change> {
+        if let Some(guard) = self.guard {
+            guard.release();
+        }
+        self.undone
+    }
     /// Releases the guard once Settings applied the layout. Otherwise the guard
     /// sees its input end and restores the layout itself, retrying as needed.
     pub(super) fn finished(self, applied: bool) {
@@ -164,7 +174,7 @@ impl SettingsApp {
     }
     /// Restores an unconfirmed display change before Settings exits.
     pub(crate) fn revert_display_on_close(&mut self) -> Option<Task<Parent>> {
-        let revert = self.system.display_confirm.take()?.revert();
+        let revert = self.system.display_confirm.take()?.revert(Vec::new());
         let backend = self.system.backend.clone();
         Some(
             Task::future(async move {
@@ -177,22 +187,31 @@ impl SettingsApp {
             .discard(),
         )
     }
-    pub(super) fn request_display(&mut self, layout: Vec<Change>) -> Task<Parent> {
-        let previous = match self.system.readings.get(&Panel::Display) {
+    pub(super) fn display_layout(&self) -> Vec<Change> {
+        match self.system.readings.get(&Panel::Display) {
             Some(Reading::Display(d)) => display::layout(d),
             _ => Vec::new(),
-        };
+        }
+    }
+    pub(super) fn request_display(&mut self, layout: Vec<Change>) -> Task<Parent> {
+        let mut previous = self.display_layout();
         if previous == layout {
             return Task::none();
         }
-        // A new change replaces a restore that is still on its way.
-        if let Some(revert) = self.system.display_revert.take() {
-            revert.finished(true);
+        // A new change replaces a restore that is still on its way. The reading
+        // still shows the layout being undone, so count down to the restored one.
+        let replaced = self.system.display_revert.take();
+        if let Some(revert) = &replaced {
+            previous.clone_from(&revert.layout);
         }
         // A revert keeps the original layout, not the one being undone.
         if self.system.display_confirm.is_none() && !previous.is_empty() {
             let guarded = !self.system.backend.demo && !cfg!(test);
             self.system.display_confirm = Some(DisplayConfirm::new(previous, guarded));
+        }
+        // The new confirmation's guard covers the layout from here on.
+        if let Some(revert) = replaced {
+            revert.finished(true);
         }
         self.system_message(Message::Request(Request::Display(layout)))
     }
@@ -857,7 +876,7 @@ mod tests {
     fn revert_keeps_the_guard_until_the_layout_is_back() {
         // Applied: the guard is told to keep the restored layout.
         let input = Input::default();
-        let revert = confirm(&input).revert();
+        let revert = confirm(&input).revert(Vec::new());
         assert_eq!(Arc::strong_count(&input.0), 2);
         assert!(input.0.lock().unwrap().is_empty());
         revert.finished(true);
@@ -866,7 +885,7 @@ mod tests {
 
         // Not applied: the guard's input ends without "keep", so it restores.
         let input = Input::default();
-        confirm(&input).revert().finished(false);
+        confirm(&input).revert(Vec::new()).finished(false);
         assert_eq!(Arc::strong_count(&input.0), 1);
         assert!(input.0.lock().unwrap().is_empty());
 
@@ -874,5 +893,172 @@ mod tests {
         let input = Input::default();
         confirm(&input).finish();
         assert_eq!(input.0.lock().unwrap().as_slice(), b"keep\n");
+    }
+
+    #[test]
+    fn keep_during_a_restore_releases_the_guard_and_returns_the_kept_layout() {
+        let input = Input::default();
+        let kept = display::layout(&displays(Rotation::Right));
+        let revert = confirm(&input).revert(kept.clone());
+        assert_eq!(revert.keep(), kept);
+        assert_eq!(Arc::strong_count(&input.0), 1);
+        assert_eq!(input.0.lock().unwrap().as_slice(), b"keep\n");
+    }
+
+    fn displays(rotation: Rotation) -> Displays {
+        let mode = Mode {
+            width: 1920,
+            height: 1080,
+            refresh_mhz: 60_000,
+            preferred: true,
+        };
+        let output = |name: &str, x| Output {
+            name: name.into(),
+            make: "Maker".into(),
+            model: name.into(),
+            serial: name.into(),
+            enabled: true,
+            modes: vec![mode],
+            current: Some(0),
+            scale: 1.0,
+            position: (x, 0),
+            ..Output::default()
+        };
+        let mut displays = Displays {
+            supported: true,
+            outputs: vec![output("HDMI-A-1", 0), output("DP-1", 1920)],
+        };
+        displays.outputs[0].rotation = rotation;
+        if rotation != Rotation::Normal {
+            displays.outputs[1].position.0 = 1080;
+        }
+        displays
+    }
+
+    fn app(shown: &Displays) -> (SettingsApp, tempfile::TempDir) {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = SettingsApp::model(
+            crate::settings_app::Store::at(directory.path().join("settings.json")).unwrap(),
+        );
+        app.system.backend.writes_allowed = true;
+        show(&mut app, shown);
+        (app, directory)
+    }
+
+    fn show(app: &mut SettingsApp, shown: &Displays) {
+        app.system
+            .readings
+            .insert(Panel::Display, Reading::Display(shown.clone()));
+    }
+
+    fn applied(app: &mut SettingsApp) {
+        let _ = app.system_message(Message::Applied(Ok(())));
+    }
+
+    fn in_flight(app: &SettingsApp) -> Option<&Vec<Change>> {
+        match &app.system.current {
+            Some(Request::Display(layout)) => Some(layout),
+            _ => None,
+        }
+    }
+
+    fn queued(app: &SettingsApp) -> Vec<&Vec<Change>> {
+        app.system
+            .queue
+            .iter()
+            .filter_map(|request| match request {
+                Request::Display(layout) => Some(layout),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn rotated(app: &mut SettingsApp) -> (Vec<Change>, Vec<Change>) {
+        let before = displays(Rotation::Normal);
+        let after = displays(Rotation::Right);
+        let _ = app.request_display(display::layout(&after));
+        applied(app);
+        show(app, &after);
+        (display::layout(&before), display::layout(&after))
+    }
+
+    #[test]
+    fn keep_wins_over_a_countdown_that_ended_at_the_same_moment() {
+        let (mut app, _directory) = app(&displays(Rotation::Normal));
+        let (before, after) = rotated(&mut app);
+        app.system.display_confirm.as_mut().unwrap().deadline = Instant::now();
+        let _ = app.system_tick();
+        assert_eq!(in_flight(&app), Some(&before));
+
+        let _ = app.system_message(Message::KeepDisplay);
+        assert!(app.system.display_confirm.is_none());
+        assert!(app.system.display_revert.is_none());
+        assert_eq!(queued(&app), vec![&after]);
+        assert_eq!(
+            app.settings.displays,
+            display::saved(&displays(Rotation::Right), &after)
+        );
+
+        applied(&mut app);
+        assert_eq!(in_flight(&app), Some(&after));
+        applied(&mut app);
+        assert!(app.system.display_confirm.is_none());
+        assert!(in_flight(&app).is_none());
+    }
+
+    #[test]
+    fn keep_replaces_a_restore_that_has_not_started() {
+        let (mut app, _directory) = app(&displays(Rotation::Normal));
+        let (_, after) = rotated(&mut app);
+        // Another request is being applied, so the restore waits in the queue.
+        app.system.busy = true;
+        let _ = app.system_message(Message::RevertDisplay);
+        assert_eq!(queued(&app).len(), 1);
+        let _ = app.system_message(Message::KeepDisplay);
+        assert_eq!(queued(&app), vec![&after]);
+    }
+
+    #[test]
+    fn keep_after_the_restore_finished_saves_nothing() {
+        let (mut app, _directory) = app(&displays(Rotation::Normal));
+        rotated(&mut app);
+        let _ = app.system_message(Message::RevertDisplay);
+        applied(&mut app);
+        let saved = app.settings.displays.clone();
+        let _ = app.system_message(Message::KeepDisplay);
+        assert_eq!(app.settings.displays, saved);
+        assert!(in_flight(&app).is_none() && queued(&app).is_empty());
+    }
+
+    #[test]
+    fn a_change_during_a_restore_counts_down_to_the_original_layout() {
+        let (mut app, _directory) = app(&displays(Rotation::Normal));
+        let (before, _) = rotated(&mut app);
+        let _ = app.system_message(Message::RevertDisplay);
+        assert_eq!(in_flight(&app), Some(&before));
+
+        // The reading still shows the rotated layout while the restore applies.
+        let mut moved = display::layout(&displays(Rotation::Right));
+        moved[1].position.0 += 200;
+        let _ = app.request_display(moved.clone());
+        assert_eq!(
+            app.system.display_confirm.as_ref().unwrap().previous,
+            before
+        );
+        assert!(app.system.display_revert.is_none());
+
+        let _ = app.system_message(Message::RevertDisplay);
+        assert_eq!(queued(&app).last(), Some(&&before));
+    }
+
+    #[test]
+    fn several_changes_in_one_countdown_restore_the_first_layout() {
+        let (mut app, _directory) = app(&displays(Rotation::Normal));
+        let (before, mut moved) = rotated(&mut app);
+        moved[1].position.0 += 200;
+        let _ = app.request_display(moved);
+        applied(&mut app);
+        let _ = app.system_message(Message::RevertDisplay);
+        assert_eq!(in_flight(&app), Some(&before));
     }
 }

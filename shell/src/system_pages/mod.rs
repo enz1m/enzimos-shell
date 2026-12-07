@@ -980,25 +980,37 @@ impl SettingsApp {
             }
             Message::SetDisplay(change) => self.request_display(change),
             Message::KeepDisplay => {
-                if let Some(confirm) = self.system.display_confirm.take() {
+                let (layout, reapply) = if let Some(confirm) = self.system.display_confirm.take() {
                     confirm.finish();
-                }
-                match self.system.readings.get(&Panel::Display) {
+                    (self.display_layout(), None)
+                } else if let Some(revert) = self.system.display_revert.take() {
+                    // The countdown ended as Keep was clicked; the click still wins.
+                    let layout = revert.keep();
+                    (layout.clone(), Some(layout))
+                } else {
+                    // Nothing is waiting, so the shown layout was never confirmed.
+                    return Task::none();
+                };
+                let save = match self.system.readings.get(&Panel::Display) {
                     Some(Reading::Display(d)) => {
-                        let saved = enzui_shell::system_settings::display::saved(
-                            d,
-                            &enzui_shell::system_settings::display::layout(d),
-                        );
+                        let saved = enzui_shell::system_settings::display::saved(d, &layout);
                         self.update(Parent::Change(enzui_shell::settings::Change::Displays(
                             saved,
                         )))
                     }
                     _ => Task::none(),
+                };
+                match reapply {
+                    Some(layout) => Task::batch([
+                        save,
+                        self.system_message(Message::Request(Request::Display(layout))),
+                    ]),
+                    None => save,
                 }
             }
             Message::RevertDisplay => match self.system.display_confirm.take() {
                 Some(confirm) => {
-                    let revert = confirm.revert();
+                    let revert = confirm.revert(self.display_layout());
                     let layout = revert.layout.clone();
                     if let Some(earlier) = self.system.display_revert.replace(revert) {
                         earlier.finished(true);

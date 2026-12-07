@@ -1,7 +1,7 @@
 use enzui_shell::i18n::tr;
 mod password;
 pub use enzui_core::form::SecretText;
-pub use password::{change_own_password, valid_current_password};
+pub use password::{PasswordChange, change_own_password, valid_current_password};
 use std::collections::HashMap;
 use zbus::{
     Connection, Proxy,

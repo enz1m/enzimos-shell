@@ -5890,6 +5890,7 @@ welcome-tpm-confirm-pin = Bekräfta PIN-kod
 shell-change-own-password = Byt lösenord
 shell-current-password = Nuvarande lösenord
 shell-own-password-changed = Lösenordet har ändrats.
+shell-own-password-changed-keyring-not-updated = Ditt lösenord har ändrats, men sparade lösenord kunde inte uppdateras. De använder fortfarande ditt tidigare lösenord: ange det när du ombeds låsa upp sparade lösenord.
 shell-own-password-refused = Systemet avvisade ändringen. Kontrollera ditt nuvarande lösenord och prova ett annat nytt lösenord.
 shell-check-for-updates = Sök efter uppdateringar
 shell-update-check-now = Kontrollera nu

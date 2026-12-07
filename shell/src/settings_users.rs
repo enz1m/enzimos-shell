@@ -27,6 +27,8 @@ pub(super) struct Users {
     last_read: Option<std::time::Instant>,
     error: Option<String>,
     notice: Option<String>,
+    /// The notice reports a partial success.
+    notice_warning: bool,
     pending: Option<Pending>,
     selected: Option<u32>,
     name: Option<String>,
@@ -107,7 +109,7 @@ pub(super) enum Message {
     SavePassword,
     CurrentSecret(SecretText),
     CurrentReveal,
-    OwnPasswordChanged(Result<(), String>),
+    OwnPasswordChanged(Result<user_accounts::PasswordChange, String>),
     Create,
     Remove(Option<u32>),
     ConfirmRemove,
@@ -424,6 +426,7 @@ impl SettingsApp {
                     _ => tr("shell-profile-updated"),
                 };
                 self.users.notice = Some(notice.into());
+                self.users.notice_warning = false;
                 let demo = self.system_backend().demo;
                 let sample = self.users.data.clone();
                 return Task::perform(
@@ -529,7 +532,7 @@ impl SettingsApp {
                     return Task::perform(
                         async move {
                             if demo {
-                                Ok(())
+                                Ok(user_accounts::PasswordChange::Complete)
                             } else {
                                 user_accounts::change_own_password(current, new).await
                             }
@@ -542,8 +545,17 @@ impl SettingsApp {
                 self.users.pending = None;
                 self.users.busy = false;
                 match result {
-                    Ok(()) => {
-                        self.users.notice = Some(tr("shell-own-password-changed").into());
+                    Ok(change) => {
+                        let keyring = change == user_accounts::PasswordChange::KeyringNotUpdated;
+                        self.users.notice = Some(
+                            tr(if keyring {
+                                "shell-own-password-changed-keyring-not-updated"
+                            } else {
+                                "shell-own-password-changed"
+                            })
+                            .into(),
+                        );
+                        self.users.notice_warning = keyring;
                         self.fingerprint_password_changed();
                     }
                     Err(error) => {
@@ -948,7 +960,12 @@ impl SettingsApp {
         if let Some(error) = &u.error {
             body = body.push(enz_banner(error).tone(BannerTone::Danger).into_element());
         } else if let Some(notice) = &u.notice {
-            body = body.push(enz_banner(notice).tone(BannerTone::Info).into_element());
+            let tone = if u.notice_warning {
+                BannerTone::Warning
+            } else {
+                BannerTone::Info
+            };
+            body = body.push(enz_banner(notice).tone(tone).into_element());
         }
         let Some(data) = &u.data else {
             let notice = if u.busy {
@@ -1244,6 +1261,29 @@ mod tests {
         let _ = app.users_message(Message::PasswordDialog(Some(data.current)));
         let _ = app.users_message(Message::Loaded(Ok(data)));
         assert_eq!(app.users.password.as_ref().map(|(uid, _)| *uid), Some(1001));
+    }
+
+    #[test]
+    fn a_keyring_left_on_the_old_password_is_a_warning() {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut app, _) = SettingsApp::new(
+            enzui_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
+        );
+        let _ = app.users_message(Message::OwnPasswordChanged(Ok(
+            user_accounts::PasswordChange::KeyringNotUpdated,
+        )));
+        assert!(app.users.notice_warning);
+        assert!(
+            app.users
+                .notice
+                .as_deref()
+                .is_some_and(|notice| notice.contains("saved passwords couldn’t be updated"))
+        );
+        let _ = app.users_message(Message::OwnPasswordChanged(Ok(
+            user_accounts::PasswordChange::Complete,
+        )));
+        assert!(!app.users.notice_warning);
+        assert_eq!(app.users.notice.as_deref(), Some("Password changed."));
     }
 
     #[test]

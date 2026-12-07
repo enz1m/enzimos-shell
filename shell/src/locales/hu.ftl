@@ -5890,6 +5890,7 @@ welcome-tpm-confirm-pin = PIN megerősítése
 shell-change-own-password = Jelszó módosítása
 shell-current-password = Jelenlegi jelszó
 shell-own-password-changed = A jelszó megváltozott.
+shell-own-password-changed-keyring-not-updated = A jelszava megváltozott, de a mentett jelszavakat nem sikerült frissíteni. Továbbra is az előző jelszavát használják: adja meg, amikor a rendszer a mentett jelszavak feloldását kéri.
 shell-own-password-refused = A rendszer elutasította a módosítást. Ellenőrizze jelenlegi jelszavát, és próbáljon másik új jelszót.
 shell-check-for-updates = Frissítések keresése
 shell-update-check-now = Ellenőrzés most

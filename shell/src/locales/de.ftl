@@ -5890,6 +5890,7 @@ welcome-tpm-confirm-pin = PIN bestätigen
 shell-change-own-password = Passwort ändern
 shell-current-password = Aktuelles Passwort
 shell-own-password-changed = Passwort geändert.
+shell-own-password-changed-keyring-not-updated = Ihr Passwort wurde geändert, aber gespeicherte Passwörter konnten nicht aktualisiert werden. Sie verwenden weiterhin Ihr bisheriges Passwort: Geben Sie es ein, wenn Sie zum Entsperren gespeicherter Passwörter aufgefordert werden.
 shell-own-password-refused = Das System hat die Änderung abgelehnt. Prüfe dein aktuelles Passwort und versuche ein anderes neues Passwort.
 shell-check-for-updates = Nach Aktualisierungen suchen
 shell-update-check-now = Jetzt prüfen

@@ -5890,6 +5890,7 @@ welcome-tpm-confirm-pin = Pincode bevestigen
 shell-change-own-password = Wachtwoord wijzigen
 shell-current-password = Huidig wachtwoord
 shell-own-password-changed = Wachtwoord gewijzigd.
+shell-own-password-changed-keyring-not-updated = Je wachtwoord is gewijzigd, maar opgeslagen wachtwoorden konden niet worden bijgewerkt. Ze gebruiken nog je vorige wachtwoord: voer dat in wanneer je wordt gevraagd opgeslagen wachtwoorden te ontgrendelen.
 shell-own-password-refused = Het systeem heeft de wijziging geweigerd. Controleer je huidige wachtwoord en probeer een ander nieuw wachtwoord.
 shell-check-for-updates = Controleren op updates
 shell-update-check-now = Nu controleren

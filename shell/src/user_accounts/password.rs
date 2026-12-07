@@ -95,13 +95,37 @@ pub fn valid_current_password(value: &str) -> bool {
         && !value.chars().any(char::is_control)
 }
 
+/// What an accepted own-password change also updated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasswordChange {
+    /// The account password and the saved-password keyring use the new password.
+    Complete,
+    /// The account password changed, but the keyring still uses the previous one.
+    KeyringNotUpdated,
+}
+
+// The keyring module is optional in the password stack, so its failure leaves passwd's exit
+// status alone; this notice is the only sign of it.
+const KEYRING_NOT_UPDATED: &str = "Could not confirm the saved-password keyring password change";
+
+fn outcome(stderr: &[u8]) -> PasswordChange {
+    if String::from_utf8_lossy(stderr).contains(KEYRING_NOT_UPDATED) {
+        PasswordChange::KeyringNotUpdated
+    } else {
+        PasswordChange::Complete
+    }
+}
+
 /// Change the caller's own password via the system's passwd PAM service.
 /// Its password stack verifies the old token and updates the login keyring.
 ///
 /// # Errors
 ///
 /// Returns a user-visible error if the system cannot complete the change.
-pub async fn change_own_password(current: SecretText, new: SecretText) -> Result<(), String> {
+pub async fn change_own_password(
+    current: SecretText,
+    new: SecretText,
+) -> Result<PasswordChange, String> {
     let refused = || tr("shell-own-password-refused").to_owned();
     if rustix::process::getuid().is_root()
         || rustix::process::geteuid() != rustix::process::getuid()
@@ -114,22 +138,34 @@ pub async fn change_own_password(current: SecretText, new: SecretText) -> Result
         .env("LC_ALL", "C")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| tr("shell-password-setup-could-not-start-try-again"))?;
     let mut input = child.stdin.take().ok_or_else(refused)?;
+    let errors = child.stderr.take().ok_or_else(refused)?;
     let result = tokio::time::timeout(Duration::from_secs(30), async {
-        for secret in [&current, &new, &new] {
-            input.write_all(secret.expose_secret().as_bytes()).await?;
-            input.write_all(b"\n").await?;
-        }
-        drop(input);
-        child.wait().await
+        let read = async {
+            let mut bytes = Vec::new();
+            errors.take(16 * 1024).read_to_end(&mut bytes).await?;
+            Ok::<_, std::io::Error>(bytes)
+        };
+        let write = async {
+            for secret in [&current, &new, &new] {
+                input.write_all(secret.expose_secret().as_bytes()).await?;
+                input.write_all(b"\n").await?;
+            }
+            drop(input);
+            Ok::<_, std::io::Error>(())
+        };
+        let (bytes, written) = tokio::join!(read, write);
+        written?;
+        let status = child.wait().await?;
+        Ok::<_, std::io::Error>((status, bytes.unwrap_or_default()))
     })
     .await;
     match result {
-        Ok(Ok(status)) if status.success() => Ok(()),
+        Ok(Ok((status, stderr))) if status.success() => Ok(outcome(&stderr)),
         Ok(_) => Err(refused()),
         Err(_) => Err(tr("shell-password-helper-timed-out").into()),
     }
@@ -144,6 +180,21 @@ mod tests {
         assert!(!valid_current_password(""));
         assert!(!valid_current_password("password\nextra"));
         assert!(!valid_current_password("password\0extra"));
+    }
+
+    #[test]
+    fn a_failed_keyring_update_is_reported() {
+        assert_eq!(
+            outcome(b"passwd: password updated successfully\n"),
+            PasswordChange::Complete
+        );
+        assert_eq!(
+            outcome(
+                b"Could not confirm the saved-password keyring password change. If prompted, \
+                  try its previous password.\npasswd: password updated successfully\n"
+            ),
+            PasswordChange::KeyringNotUpdated
+        );
     }
 
     #[tokio::test]

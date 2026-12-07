@@ -214,6 +214,27 @@ impl Service {
         Ok(posted)
     }
 
+    // Posts `draft` in place of the capture notice `key` after its action ran.
+    async fn replace_capture_notice(
+        &mut self,
+        key: Key,
+        draft: Option<Draft>,
+        events: &mpsc::Sender<Event>,
+    ) -> Result<(), String> {
+        let origin = self.model.get(key).map(|entry| entry.origin.clone());
+        let posted = match origin.zip(draft) {
+            Some((origin, draft)) => self.post(origin, draft).await,
+            None => Err(tr("shell-notification-action-is-unavailable-or-invalid").into()),
+        };
+        let result = match posted {
+            Ok(posted) => close_signals(&self.connection, posted.closed).await,
+            Err(error) => Err(error),
+        };
+        events
+            .try_send(Event::Action { key, result })
+            .map_err(|_| "Notification consumer is unavailable or busy".into())
+    }
+
     async fn portal_method(
         &mut self,
         message: &Message,
@@ -602,42 +623,30 @@ impl Service {
                                     match file.trash().await {
                                         // The Undo notice takes this one's place.
                                         Ok(trashed) => {
-                                            let origin = self
-                                                .model
-                                                .get(key)
-                                                .map(|entry| entry.origin.clone());
-                                            let posted = match origin {
-                                                Some(origin) => {
-                                                    self.post(
-                                                        origin,
-                                                        CaptureNotice::trashed(trashed, key.id),
-                                                    )
-                                                    .await
-                                                }
-                                                None => Err(tr(
-                                                    "shell-notification-action-is-unavailable-or-invalid",
+                                            let undo = self.model.get(key).map(|entry| {
+                                                CaptureNotice::trashed(
+                                                    trashed,
+                                                    &entry.draft,
+                                                    key.id,
                                                 )
-                                                .into()),
-                                            };
-                                            let result = match posted {
-                                                Ok(posted) => {
-                                                    close_signals(&self.connection, posted.closed)
-                                                        .await
-                                                }
-                                                Err(error) => Err(error),
-                                            };
-                                            events
-                                                .try_send(Event::Action { key, result })
-                                                .map_err(|_| {
-                                                    "Notification consumer is unavailable or busy"
-                                                })?;
-                                            return Ok(());
+                                            });
+                                            return self
+                                                .replace_capture_notice(key, undo, events)
+                                                .await;
                                         }
                                         Err(error) => Err(error),
                                     }
                                 }
                                 Action::Invoke(action) if action == capture::UNDO => {
-                                    file.restore().await
+                                    match file.restore(key.id).await {
+                                        Ok(Some(original)) => {
+                                            return self
+                                                .replace_capture_notice(key, Some(original), events)
+                                                .await;
+                                        }
+                                        Ok(None) => Ok(()),
+                                        Err(error) => Err(error),
+                                    }
                                 }
                                 _ => file.open(token.as_deref()).await,
                             }

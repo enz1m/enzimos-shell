@@ -95,8 +95,12 @@ impl CaptureNotice {
         self.icon
     }
 
-    /// The notice that replaces this one once its file is in the Trash.
-    pub(super) fn trashed(file: SavedFile, replaces: u32) -> Draft {
+    /// The notice that replaces `original` once its file is in the Trash.
+    /// Undo brings `original` back.
+    pub(super) fn trashed(mut file: SavedFile, original: &Draft, replaces: u32) -> Draft {
+        if let Some(trash) = &mut file.trash {
+            trash.original = Some(Box::new(original.clone()));
+        }
         let mut draft = Self {
             summary: tr("shell-capture-moved-to-trash"),
             body: file
@@ -171,12 +175,23 @@ pub struct SavedFile {
     trash: Option<Trashed>,
 }
 
-// Where a capture went in the Trash (freedesktop.org Trash specification).
-#[derive(Clone, PartialEq, Eq)]
+// Where a capture went in the Trash (freedesktop.org Trash specification),
+// and the notice it had before.
+#[derive(Clone)]
 struct Trashed {
     file: PathBuf,
     info: PathBuf,
+    original: Option<Box<Draft>>,
 }
+
+// The earlier notice is not part of where the file went.
+impl PartialEq for Trashed {
+    fn eq(&self, other: &Self) -> bool {
+        self.file == other.file && self.info == other.info
+    }
+}
+
+impl Eq for Trashed {}
 
 impl std::fmt::Debug for SavedFile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -337,22 +352,27 @@ impl SavedFile {
                 return Err(failed());
             }
             return Ok(Self {
-                trash: Some(Trashed { file: target, info }),
+                trash: Some(Trashed {
+                    file: target,
+                    info,
+                    original: None,
+                }),
                 ..self.clone()
             });
         }
         Err(failed())
     }
 
-    /// Moves a trashed capture back to where it was saved.
-    pub(super) async fn restore(&self) -> Result<(), String> {
+    /// Moves a trashed capture back to where it was saved and returns the
+    /// notice it had before, to replace the notice numbered `replaces`.
+    pub(super) async fn restore(&self, replaces: u32) -> Result<Option<Draft>, String> {
         let file = self.clone();
-        tokio::task::spawn_blocking(move || file.restore_blocking())
+        tokio::task::spawn_blocking(move || file.restore_blocking(replaces))
             .await
             .map_err(|_| tr("shell-capture-could-not-be-restored").to_owned())?
     }
 
-    fn restore_blocking(&self) -> Result<(), String> {
+    fn restore_blocking(&self, replaces: u32) -> Result<Option<Draft>, String> {
         let failed = || tr("shell-capture-could-not-be-restored").to_owned();
         let trashed = self.trash.as_ref().ok_or_else(failed)?;
         self.verified(&trashed.file, rustix::fs::OFlags::PATH)?;
@@ -365,7 +385,10 @@ impl SavedFile {
         )
         .map_err(|_| failed())?;
         let _ = std::fs::remove_file(&trashed.info);
-        Ok(())
+        Ok(trashed.original.as_deref().map(|original| Draft {
+            replaces,
+            ..original.clone()
+        }))
     }
 
     pub(super) async fn open(&self, token: Option<&str>) -> Result<(), String> {
@@ -599,7 +622,8 @@ mod tests {
             percent_encode(temp.path())
         )));
         assert!(trashed.trash_blocking(&trash).is_err());
-        let undo = CaptureNotice::trashed(trashed.clone(), 7);
+        let original = CaptureNotice::recording(Ending::Saved(picture.clone())).into_draft();
+        let undo = CaptureNotice::trashed(trashed.clone(), &original, 7);
         assert_eq!(undo.replaces, 7);
         assert_eq!(undo.body, "Screenshot 1.png");
         let keys: Vec<_> = undo
@@ -609,11 +633,27 @@ mod tests {
             .collect();
         assert_eq!(keys, [UNDO]);
 
-        trashed.restore_blocking().unwrap();
+        // Undo brings back the notice with its Open, Copy and Delete actions.
+        let restored = undo
+            .saved_file
+            .as_ref()
+            .unwrap()
+            .restore_blocking(7)
+            .unwrap()
+            .unwrap();
         assert_eq!(std::fs::read(&picture.path).unwrap(), b"png bytes");
         assert!(!moved.exists());
         assert!(!trash.join("info/Screenshot 1 2.png.trashinfo").exists());
-        assert!(trashed.restore_blocking().is_err());
+        assert_eq!(restored.replaces, 7);
+        assert_eq!(restored.summary, original.summary);
+        let keys: Vec<_> = restored
+            .actions
+            .iter()
+            .map(|action| action.key.as_str())
+            .collect();
+        assert_eq!(keys, ["default", "open", COPY, DELETE]);
+        restored.saved_file.as_ref().unwrap().verify().unwrap();
+        assert!(trashed.restore_blocking(7).is_err());
 
         // A file replaced since the capture is neither trashed nor copied.
         std::fs::remove_file(&movie.path).unwrap();

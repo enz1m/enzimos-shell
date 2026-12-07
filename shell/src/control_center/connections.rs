@@ -501,7 +501,7 @@ pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
                 .push(note(shell, tr("shell-network-service-not-running-detail")));
             actions.insert(
                 0,
-                small_button(tr("shell-refresh"), Event::Refresh(false), !busy),
+                small_button(tr("shell-check-again"), Event::Refresh(false), !busy),
             );
         } else {
             for link in network
@@ -699,7 +699,7 @@ pub(super) fn bluetooth(shell: &Shell) -> Element<'_, Message> {
                 .push(note(shell, tr("shell-bluetooth-service-not-running-detail")));
             actions.insert(
                 0,
-                small_button(tr("shell-refresh"), Event::Refresh(false), !busy),
+                small_button(tr("shell-check-again"), Event::Refresh(false), !busy),
             );
         } else {
             let key = if devices.adapter.is_some() {

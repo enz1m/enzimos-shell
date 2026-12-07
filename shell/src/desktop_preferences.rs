@@ -27,6 +27,7 @@ pub enum OptionKey {
     RepeatDelay,
     RepeatRate,
     CapsLock,
+    ComposeKey,
     LayoutSwitch,
     Gestures,
     Zoom,
@@ -38,7 +39,7 @@ pub enum OptionKey {
     SuperKey,
 }
 impl OptionKey {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::InnerGap,
         Self::OuterGap,
         Self::Border,
@@ -61,6 +62,7 @@ impl OptionKey {
         Self::RepeatDelay,
         Self::RepeatRate,
         Self::CapsLock,
+        Self::ComposeKey,
         Self::LayoutSwitch,
         Self::Gestures,
         Self::Zoom,
@@ -95,6 +97,7 @@ impl OptionKey {
             Self::RepeatDelay => "repeat_delay",
             Self::RepeatRate => "repeat_rate",
             Self::CapsLock => "caps_lock",
+            Self::ComposeKey => "compose_key",
             Self::LayoutSwitch => "layout_switch",
             Self::Gestures => "gestures",
             Self::Zoom => "zoom",
@@ -122,6 +125,7 @@ impl OptionKey {
             Self::RepeatDelay => (150, 1000),
             Self::RepeatRate => (10, 80),
             Self::CapsLock => (0, CapsLock::ALL.len() as i32 - 1),
+            Self::ComposeKey => (0, ComposeKey::ALL.len() as i32 - 1),
             Self::LayoutSwitch => (0, LayoutSwitch::ALL.len() as i32 - 1),
             Self::Zoom => (ZOOM_MIN, ZOOM_MAX),
             Self::CursorSize => (16, 96),
@@ -222,6 +226,41 @@ impl CapsLock {
     }
 }
 
+/// Which key starts a Compose sequence, as an XKB option. `Default` keeps
+/// the computer's own setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComposeKey {
+    Default,
+    RightAlt,
+    Menu,
+    RightCtrl,
+}
+impl ComposeKey {
+    pub const ALL: [Self; 4] = [Self::Default, Self::RightAlt, Self::Menu, Self::RightCtrl];
+    pub fn from_value(value: i32) -> Self {
+        usize::try_from(value)
+            .ok()
+            .and_then(|index| Self::ALL.get(index).copied())
+            .unwrap_or(Self::Default)
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Default => tr("shell-compose-key-none"),
+            Self::RightAlt => tr("shell-compose-key-right-alt"),
+            Self::Menu => tr("shell-compose-key-menu"),
+            Self::RightCtrl => tr("shell-compose-key-right-ctrl"),
+        }
+    }
+    pub fn xkb_option(self) -> &'static str {
+        match self {
+            Self::Default => "",
+            Self::RightAlt => "compose:ralt",
+            Self::Menu => "compose:menu",
+            Self::RightCtrl => "compose:rctrl",
+        }
+    }
+}
+
 /// What pressing and releasing Super on its own opens with the Island bar.
 /// The framed bar keeps Super for shortcuts only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -313,6 +352,8 @@ pub struct CompositorPreferences {
     pub repeat_delay: u16,
     pub repeat_rate: u16,
     pub caps_lock: u8,
+    /// Which key starts a Compose sequence (`ComposeKey`).
+    pub compose_key: u8,
     pub layout_switch: u8,
     /// Three-finger touchpad swipes switch desktops and open the overview.
     pub gestures: bool,
@@ -365,6 +406,7 @@ impl Default for CompositorPreferences {
             repeat_delay: 600,
             repeat_rate: 25,
             caps_lock: 0,
+            compose_key: 0,
             layout_switch: 1,
             gestures: true,
             zoom: 100,
@@ -438,6 +480,7 @@ impl CompositorPreferences {
             OptionKey::RepeatDelay => self.repeat_delay.into(),
             OptionKey::RepeatRate => self.repeat_rate.into(),
             OptionKey::CapsLock => self.caps_lock.into(),
+            OptionKey::ComposeKey => self.compose_key.into(),
             OptionKey::LayoutSwitch => self.layout_switch.into(),
             OptionKey::Gestures => self.gestures.into(),
             OptionKey::Zoom => self.zoom.into(),
@@ -479,6 +522,7 @@ impl CompositorPreferences {
             OptionKey::RepeatDelay => self.repeat_delay = value as u16,
             OptionKey::RepeatRate => self.repeat_rate = value as u16,
             OptionKey::CapsLock => self.caps_lock = value as u8,
+            OptionKey::ComposeKey => self.compose_key = value as u8,
             OptionKey::LayoutSwitch => self.layout_switch = value as u8,
             OptionKey::Gestures => self.gestures = value != 0,
             OptionKey::Zoom => self.zoom = value as u16,
@@ -501,7 +545,7 @@ impl CompositorPreferences {
         if layouts.len() > MAX_LAYOUTS
             || !layouts
                 .iter()
-                .all(|code| crate::system_settings::valid_layout(code))
+                .all(|code| crate::system_settings::valid_layout_entry(code))
         {
             return Err(tr("shell-keyboard-layouts-must-be-up-to-four-xkb-layout-codes").into());
         }
@@ -529,7 +573,7 @@ impl CompositorPreferences {
         if layouts.len() > MAX_LAYOUTS
             || !layouts
                 .iter()
-                .all(|code| crate::system_settings::valid_layout(code))
+                .all(|code| crate::system_settings::valid_layout_entry(code))
         {
             return Err(tr("shell-invalid-keyboard-layouts").into());
         }
@@ -1031,8 +1075,23 @@ impl Wallpaper {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SystemKeyboard {
     pub layout: String,
+    pub model: String,
     pub variant: String,
     pub options: Vec<String>,
+}
+
+impl SystemKeyboard {
+    /// Whether both type the same, whatever the order of their options.
+    pub fn same_as(&self, other: &Self) -> bool {
+        let sorted = |options: &[String]| {
+            let mut options = options.to_vec();
+            options.sort();
+            options
+        };
+        self.layout == other.layout
+            && self.variant == other.variant
+            && sorted(&self.options) == sorted(&other.options)
+    }
 }
 
 pub fn system_keyboard() -> SystemKeyboard {
@@ -1069,6 +1128,9 @@ fn parse_system_keyboard(text: &str) -> SystemKeyboard {
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_,-".contains(&b))
         })
         .unwrap_or_default();
+    let model = xkb_option(text, "XkbModel")
+        .filter(|m| m.len() <= 64 && m.bytes().all(valid_model_byte))
+        .unwrap_or_default();
     let options = xkb_option(text, "XkbOptions")
         .unwrap_or_default()
         .split(',')
@@ -1084,9 +1146,14 @@ fn parse_system_keyboard(text: &str) -> SystemKeyboard {
         .collect();
     SystemKeyboard {
         layout: layout.into(),
+        model: model.into(),
         variant: variant.into(),
         options,
     }
+}
+
+fn valid_model_byte(b: u8) -> bool {
+    b.is_ascii_lowercase() || b.is_ascii_digit() || b"_+-".contains(&b)
 }
 
 // Preserve system variants and XKB options unless Settings explicitly overrides them.
@@ -1095,15 +1162,21 @@ fn keyboard(
     system: &SystemKeyboard,
 ) -> (String, String, String) {
     let caps = CapsLock::from_value(preferences.caps_lock.into()).xkb_option();
+    let compose = ComposeKey::from_value(preferences.compose_key.into()).xkb_option();
     let switch = LayoutSwitch::from_value(preferences.layout_switch.into()).xkb_option();
     let own_layouts = !preferences.keyboard_layouts.is_empty();
     let kept = system.options.iter().filter(|o| {
         !(o.starts_with("caps:") && !caps.is_empty())
+            && !(o.starts_with("compose:") && !compose.is_empty())
             && !(o.starts_with("grp:") && (!switch.is_empty() || own_layouts))
     });
     let options: Vec<&str> = kept
         .map(String::as_str)
-        .chain([caps, switch].into_iter().filter(|o| !o.is_empty()))
+        .chain(
+            [caps, compose, switch]
+                .into_iter()
+                .filter(|o| !o.is_empty()),
+        )
         .collect();
     if own_layouts {
         let mut system_variants = system.variant.split(',');
@@ -1112,27 +1185,97 @@ fn keyboard(
             .split(',')
             .map(|layout| (layout, system_variants.next().unwrap_or("")))
             .collect();
-        let chosen: Vec<&str> = preferences
-            .keyboard_layouts
-            .split(',')
-            .map(|layout| variants.get(layout).copied().unwrap_or(""))
-            .collect();
+        let (layouts, chosen): (Vec<&str>, Vec<&str>) = preferences
+            .layouts()
+            .into_iter()
+            .map(
+                |entry| match crate::system_settings::split_layout_entry(entry) {
+                    (layout, Some(variant)) => (layout, variant),
+                    (layout, None) => (layout, variants.get(layout).copied().unwrap_or("")),
+                },
+            )
+            .unzip();
         let variant = if chosen.iter().all(|v| v.is_empty()) {
             String::new()
         } else {
             chosen.join(",")
         };
-        (
-            preferences.keyboard_layouts.clone(),
-            variant,
-            options.join(","),
-        )
+        (layouts.join(","), variant, options.join(","))
     } else {
         (
             system.layout.clone(),
             system.variant.clone(),
             options.join(","),
         )
+    }
+}
+
+/// Writes the sign-in screen's keyboard through systemd-localed, which asks
+/// for administrator approval. A refused or cancelled approval returns an
+/// empty error.
+pub async fn set_sign_in_keyboard(keyboard: &SystemKeyboard) -> Result<(), String> {
+    let failed = || String::from(tr("shell-sign-in-layouts-failed"));
+    let SystemKeyboard {
+        layout,
+        model,
+        variant,
+        options,
+    } = keyboard;
+    let valid = !layout.is_empty()
+        && model.len() <= 64
+        && model.bytes().all(valid_model_byte)
+        && layout.split(',').count() <= MAX_LAYOUTS
+        && layout.split(',').all(crate::system_settings::valid_layout)
+        && variant.split(',').all(|v| {
+            v.is_empty() || crate::system_settings::valid_layout_entry(&format!("us({v})"))
+        })
+        && options.iter().all(|o| {
+            o.len() <= 64
+                && o.contains(':')
+                && o.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_:".contains(&b))
+        });
+    if !valid {
+        return Err(failed());
+    }
+    let connection = zbus::Connection::system().await.map_err(|_| failed())?;
+    let body = (layout, model, variant, options.join(","), false, true);
+    let call = connection.call_method(
+        Some("org.freedesktop.locale1"),
+        "/org/freedesktop/locale1",
+        Some("org.freedesktop.locale1"),
+        "SetX11Keyboard",
+        &body,
+    );
+    // Long enough for someone to answer the approval dialog.
+    match tokio::time::timeout(std::time::Duration::from_secs(300), call).await {
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(zbus::Error::MethodError(name, _, _)))
+            if name.as_str() == "org.freedesktop.DBus.Error.AccessDenied"
+                || name.as_str().ends_with("InteractiveAuthorizationRequired") =>
+        {
+            Err(String::new())
+        }
+        _ => Err(failed()),
+    }
+}
+
+impl CompositorPreferences {
+    /// The XKB layouts, variants and options this account types with, as
+    /// the sign-in screen would read them from the system configuration.
+    pub fn sign_in_keyboard(&self) -> SystemKeyboard {
+        let system = system_keyboard();
+        let (layout, variant, options) = keyboard(self, &system);
+        SystemKeyboard {
+            layout,
+            model: system.model,
+            variant,
+            options: options
+                .split(',')
+                .filter(|o| !o.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        }
     }
 }
 
@@ -1449,6 +1592,48 @@ fn animation_readback(value: &serde_json::Value, rate: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyboard_entries_carry_variants_and_compose() {
+        let system = parse_system_keyboard(
+            "Section \"InputClass\"\n  Option \"XkbLayout\" \"de\"\n  Option \"XkbVariant\" \"nodeadkeys\"\n  Option \"XkbModel\" \"pc105+inet\"\n  Option \"XkbOptions\" \"compose:menu,grp:win_space_toggle\"\nEndSection\n",
+        );
+        // localed rewrites the whole file, so the model must travel with the layouts.
+        assert_eq!(system.model, "pc105+inet");
+        let mut p = CompositorPreferences::default();
+        p.set_layouts(&["us(intl)".into(), "de".into()]).unwrap();
+        p.set(OptionKey::ComposeKey, 1).unwrap();
+        let (layout, variant, options) = keyboard(&p, &system);
+        assert_eq!(
+            (layout.as_str(), variant.as_str()),
+            ("us,de", "intl,nodeadkeys")
+        );
+        assert_eq!(options, "compose:ralt,grp:alt_shift_toggle");
+        p.set(OptionKey::ComposeKey, 0).unwrap();
+        assert_eq!(keyboard(&p, &system).2, "compose:menu,grp:alt_shift_toggle");
+        // Entries reach a Lua string and localed, so only XKB names pass.
+        for hostile in ["us(intl\")", "us(a,b)", "us()", "us(intl", "(intl)"] {
+            assert!(p.set_layouts(&[hostile.into()]).is_err(), "{hostile}");
+        }
+        let rules = "! layout\n  us              English (US)\n\n! variant\n  intl            us: English (US, intl., with dead keys)\n";
+        assert_eq!(
+            crate::system_settings::xkb_layouts(rules),
+            [
+                ("us".to_owned(), "English (US)".to_owned()),
+                (
+                    "us(intl)".to_owned(),
+                    "English (US, intl., with dead keys)".to_owned()
+                ),
+            ]
+        );
+        // The sign-in screen matches whatever order localed wrote the options in.
+        let reordered = SystemKeyboard {
+            options: system.options.iter().rev().cloned().collect(),
+            ..system.clone()
+        };
+        assert!(reordered.same_as(&system));
+        assert!(!SystemKeyboard::default().same_as(&system));
+    }
 
     #[test]
     fn rebuilt_keymaps_return_to_the_chosen_layout() {

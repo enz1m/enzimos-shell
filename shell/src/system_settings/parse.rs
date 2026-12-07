@@ -648,27 +648,31 @@ pub(super) fn gpus(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The `! layout` block of an XKB rules list.
+/// The layouts and layout variants of an XKB rules list. A variant's code is
+/// written `layout(variant)`, as in `us(intl)`.
 pub fn xkb_layouts(text: &str) -> Vec<(String, String)> {
     let mut layouts = Vec::new();
-    let mut inside = false;
+    let mut section = "";
     for line in text.lines() {
         if let Some(header) = line.strip_prefix('!') {
-            inside = header.trim() == "layout";
-            continue;
-        }
-        if !inside {
+            section = header.trim();
             continue;
         }
         let line = line.trim();
         let Some((code, name)) = line.split_once(char::is_whitespace) else {
             continue;
         };
-        if super::valid_layout(code) {
-            layouts.push((code.to_owned(), name.trim().to_owned()));
+        let name = name.trim();
+        let (entry, name) = match (section, name.split_once(": ")) {
+            ("layout", _) => (code.to_owned(), name),
+            ("variant", Some((layout, name))) => (format!("{layout}({code})"), name),
+            _ => continue,
+        };
+        if super::valid_layout_entry(&entry) {
+            layouts.push((entry, name.to_owned()));
         }
     }
-    layouts.truncate(256);
+    layouts.truncate(4096);
     layouts
 }
 

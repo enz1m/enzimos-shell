@@ -1655,6 +1655,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-caps-lock-escape-control-remap"
     ),
     entry!(
+        Keyboard,
+        "windows/compose_key",
+        "shell-compose-key",
+        "shell-typing",
+        "shell-compose-key-accents-special-characters"
+    ),
+    entry!(
         Controllers,
         "controllers/list",
         "shell-game-controllers",

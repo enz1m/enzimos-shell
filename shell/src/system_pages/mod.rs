@@ -53,6 +53,10 @@ pub(super) struct State {
     drafts: Vec<Request>,
     layouts: Option<Layouts>,
     layouts_loading: bool,
+    /// The keyboard the sign-in screen reads, once layouts are loaded.
+    pub(super) sign_in: Option<enzui_shell::desktop_preferences::SystemKeyboard>,
+    pub(super) sign_in_busy: bool,
+    pub(super) sign_in_error: Option<String>,
     all_wifi: bool,
     all_vpns: bool,
     pub(super) layout_query: Option<String>,
@@ -139,6 +143,9 @@ impl State {
             drafts: Vec::new(),
             layouts: None,
             layouts_loading: false,
+            sign_in: None,
+            sign_in_busy: false,
+            sign_in_error: None,
             all_wifi: false,
             all_vpns: false,
             layout_query: None,
@@ -228,6 +235,8 @@ pub(super) enum Message {
     ReadHomeStorage,
     HomeStorageRead(Result<Vec<(String, u64)>, String>),
     SetLayouts(Vec<String>),
+    UseLayoutsAtSignIn,
+    SignInSaved(Result<(), String>),
     SelectDisplay(String),
     SetDisplay(Vec<enzui_shell::system_settings::display::Change>),
     KeepDisplay,
@@ -1138,7 +1147,34 @@ impl SettingsApp {
             Message::Layouts(layouts, system) => {
                 self.system.layouts_loading = false;
                 self.system.layouts = Some((layouts, system));
+                self.system.sign_in = Some(enzui_shell::desktop_preferences::system_keyboard());
                 Task::none()
+            }
+            Message::UseLayoutsAtSignIn => {
+                if self.system.sign_in_busy {
+                    return Task::none();
+                }
+                self.system.sign_in_busy = true;
+                self.system.sign_in_error = None;
+                let keyboard = self.settings.compositor.sign_in_keyboard();
+                Task::perform(
+                    async move {
+                        enzui_shell::desktop_preferences::set_sign_in_keyboard(&keyboard).await
+                    },
+                    |result| Parent::System(Message::SignInSaved(result)),
+                )
+            }
+            Message::SignInSaved(result) => {
+                self.system.sign_in_busy = false;
+                self.system.sign_in_error = result.err().filter(|error| !error.is_empty());
+                self.system.sign_in = Some(enzui_shell::desktop_preferences::system_keyboard());
+                // The computer's default layout may have changed with it.
+                self.system.layouts_loading = true;
+                let backend = self.system.backend.clone();
+                Task::perform(
+                    async move { enzui_shell::system_settings::keyboard_layouts(&backend).await },
+                    |(layouts, system)| Parent::System(Message::Layouts(layouts, system)),
+                )
             }
             Message::Request(request) => {
                 if self.closing {

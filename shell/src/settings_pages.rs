@@ -645,6 +645,22 @@ impl SettingsApp {
                     })
                     .collect(),
             )
+        } else if key == OptionKey::ComposeKey {
+            use enzui_shell::desktop_preferences::ComposeKey;
+            self.choice_setting(
+                entry.route,
+                ComposeKey::from_value(value).label(),
+                ComposeKey::ALL
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, choice)| {
+                        (
+                            choice.label().into(),
+                            Message::Change(Change::Compositor(key, index as i32)),
+                        )
+                    })
+                    .collect(),
+            )
         } else if key == OptionKey::SuperKey {
             use enzui_shell::desktop_preferences::SuperKey;
             self.choice_setting(

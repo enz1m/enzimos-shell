@@ -8,6 +8,13 @@ use enzui_widgets::{
 };
 use iced::widget::{column, row};
 
+/// The bar's short code for a layout entry: `us(intl)` reads "US".
+fn badge(entry: &str) -> String {
+    enzui_shell::system_settings::split_layout_entry(entry)
+        .0
+        .to_uppercase()
+}
+
 impl SettingsApp {
     pub(super) fn pointer_page<'a>(
         &'a self,
@@ -77,6 +84,7 @@ impl SettingsApp {
             .into_iter()
             .map(str::to_owned)
             .collect();
+        let own = !current.is_empty();
         let mut rows = column![].spacing(2);
         if current.is_empty() {
             let code = system.clone().unwrap_or_else(|| "us".into());
@@ -125,7 +133,7 @@ impl SettingsApp {
                 .subtitle(if index == 0 {
                     tr("shell-default").to_owned()
                 } else {
-                    code.to_uppercase()
+                    badge(code)
                 })
                 .icon("keyboard")
                 .control(controls)
@@ -159,7 +167,45 @@ impl SettingsApp {
                 Some(query) => rows = rows.push(self.layout_picker(all, &base, query)),
             }
         }
+        if own && let Some(row) = self.sign_in_row() {
+            rows = rows.push(row);
+        }
         rows.into()
+    }
+    /// Whether the sign-in screen types with these layouts, and a way to make it.
+    fn sign_in_row<'a>(&'a self) -> Option<Element<'a, Parent>> {
+        let sign_in = self.system.sign_in.as_ref()?;
+        let wanted = self.settings.compositor.sign_in_keyboard();
+        let same = wanted.same_as(sign_in);
+        let codes = sign_in
+            .layout
+            .split(',')
+            .map(str::to_uppercase)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let subtitle = match (&self.system.sign_in_error, same) {
+            (Some(error), _) => error.clone(),
+            (None, true) => tr("shell-sign-in-uses-these-layouts").to_owned(),
+            (None, false) => tr!("shell-sign-in-uses-other-layouts", "layouts" => codes),
+        };
+        let row = crate::settings_app::settings_row(tr("shell-login-screen"))
+            .subtitle(subtitle)
+            .icon("log-in");
+        Some(if same {
+            row.into_element()
+        } else {
+            row.action(
+                if self.system.sign_in_busy {
+                    tr("shell-sign-in-layouts-saving")
+                } else {
+                    tr("shell-use-at-sign-in")
+                },
+                Parent::System(Message::UseLayoutsAtSignIn),
+            )
+            .id("keyboard-sign-in-layouts".into())
+            .enabled(self.controls_live() && !self.system.sign_in_busy)
+            .into_element()
+        })
     }
     fn layout_picker<'a>(
         &'a self,
@@ -207,7 +253,7 @@ impl SettingsApp {
             next.push(code.clone());
             picker = picker.push(
                 crate::settings_app::settings_row(label.clone())
-                    .subtitle(code.to_uppercase())
+                    .subtitle(badge(code))
                     .action(tr("shell-add-2"), Parent::System(Message::SetLayouts(next)))
                     .id(format!("keyboard-layout-add-{code}").into())
                     .enabled(self.controls_live())
@@ -228,7 +274,8 @@ impl SettingsApp {
         let typing = column![
             take("windows/repeat_delay"),
             take("windows/repeat_rate"),
-            take("windows/caps_lock")
+            take("windows/caps_lock"),
+            take("windows/compose_key")
         ]
         .spacing(2);
         let several = self.settings.compositor.layouts().len() > 1;

@@ -658,6 +658,29 @@ pub(crate) fn valid_layout(code: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
+/// A layout code, optionally with an XKB variant: `de` or `de(nodeadkeys)`.
+pub fn valid_layout_entry(entry: &str) -> bool {
+    let (layout, variant) = split_layout_entry(entry);
+    valid_layout(layout)
+        && variant.is_none_or(|variant| {
+            (1..=32).contains(&variant.len())
+                && variant
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
+        })
+}
+
+/// Splits `us(intl)` into its layout and variant.
+pub fn split_layout_entry(entry: &str) -> (&str, Option<&str>) {
+    match entry
+        .strip_suffix(')')
+        .and_then(|rest| rest.split_once('('))
+    {
+        Some((layout, variant)) => (layout, Some(variant)),
+        None => (entry, None),
+    }
+}
+
 const PROFILE_SERVICES: [(&str, &str, &str); 2] = [
     (
         "org.freedesktop.UPower.PowerProfiles",

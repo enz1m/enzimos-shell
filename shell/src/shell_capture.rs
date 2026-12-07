@@ -129,7 +129,7 @@ pub(crate) enum CaptureMessage {
     Placed(u64, Vec<Result<PreparedScreen, String>>),
     On(window::Id, CaptureAction),
     StartRecording(enzui_shell::recording::Target),
-    Saved(Result<CaptureNotice, String>),
+    Saved(Box<Result<CaptureNotice, String>>),
 }
 
 #[derive(Clone, Debug)]
@@ -488,7 +488,7 @@ impl Shell {
                                 .await?;
                         keep(image, preferences, &controls, preview).await
                     },
-                    |result| Message::Capture(CaptureMessage::Saved(result)),
+                    |result| Message::Capture(CaptureMessage::Saved(Box::new(result))),
                 )
             }
             CaptureMessage::ActiveWindow => {
@@ -510,7 +510,7 @@ impl Shell {
                         let image = window_picture(&controls, &compositor, target, pointer).await?;
                         keep(image, preferences, &controls, preview).await
                     },
-                    |result| Message::Capture(CaptureMessage::Saved(result)),
+                    |result| Message::Capture(CaptureMessage::Saved(Box::new(result))),
                 )
             }
             CaptureMessage::Frozen(generation, result) => {
@@ -632,7 +632,7 @@ impl Shell {
             CaptureMessage::On(id, action) => self.capture_action(id, action),
             CaptureMessage::StartRecording(target) => self.start_recording(target),
             CaptureMessage::Saved(result) => {
-                match result {
+                match *result {
                     Ok(screenshot) => {
                         let fallback = screenshot.fallback().to_owned();
                         if !self.notification.send(Command::PostCapture(screenshot)) {
@@ -896,7 +896,7 @@ impl Shell {
                 };
                 keep(picture, preferences, &controls, preview).await
             },
-            |result| Message::Capture(CaptureMessage::Saved(result)),
+            |result| Message::Capture(CaptureMessage::Saved(Box::new(result))),
         );
         close.chain(shot)
     }

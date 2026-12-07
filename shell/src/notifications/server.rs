@@ -1,5 +1,5 @@
 use super::{
-    capture::CaptureNotice,
+    capture::{self, CaptureNotice},
     model::{Action, Archived, Closed, Key, Model, Notification, Policy, Posted},
     origin::Origin,
     payload::{Arguments, Draft, Urgency},
@@ -589,9 +589,58 @@ impl Service {
                         } else if let Some(file) = self
                             .model
                             .get(key)
-                            .and_then(|entry| entry.draft.saved_file.as_ref())
+                            .and_then(|entry| entry.draft.saved_file.clone())
                         {
-                            file.open(token.as_deref()).await
+                            match &dispatch.action {
+                                Action::Invoke(action) if action == capture::COPY => {
+                                    file.copy(crate::capture::clipboard_tool(
+                                        &crate::system_controls::SystemControls::from_environment(),
+                                    ))
+                                    .await
+                                }
+                                Action::Invoke(action) if action == capture::DELETE => {
+                                    match file.trash().await {
+                                        // The Undo notice takes this one's place.
+                                        Ok(trashed) => {
+                                            let origin = self
+                                                .model
+                                                .get(key)
+                                                .map(|entry| entry.origin.clone());
+                                            let posted = match origin {
+                                                Some(origin) => {
+                                                    self.post(
+                                                        origin,
+                                                        CaptureNotice::trashed(trashed, key.id),
+                                                    )
+                                                    .await
+                                                }
+                                                None => Err(tr(
+                                                    "shell-notification-action-is-unavailable-or-invalid",
+                                                )
+                                                .into()),
+                                            };
+                                            let result = match posted {
+                                                Ok(posted) => {
+                                                    close_signals(&self.connection, posted.closed)
+                                                        .await
+                                                }
+                                                Err(error) => Err(error),
+                                            };
+                                            events
+                                                .try_send(Event::Action { key, result })
+                                                .map_err(|_| {
+                                                    "Notification consumer is unavailable or busy"
+                                                })?;
+                                            return Ok(());
+                                        }
+                                        Err(error) => Err(error),
+                                    }
+                                }
+                                Action::Invoke(action) if action == capture::UNDO => {
+                                    file.restore().await
+                                }
+                                _ => file.open(token.as_deref()).await,
+                            }
                         } else {
                             Err(tr("shell-notification-action-is-unavailable-or-invalid").into())
                         };

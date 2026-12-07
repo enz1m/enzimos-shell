@@ -617,11 +617,15 @@ pub fn clipboard_tool(tools: &crate::system_controls::SystemControls) -> Option<
     tools.tool("wl-copy")
 }
 
-// wl-copy retains clipboard ownership after this function returns.
 fn copy_png(tool: &Path, bytes: &[u8]) -> Result<(), String> {
+    copy_bytes(tool, "image/png", bytes)
+}
+
+// wl-copy retains clipboard ownership after this function returns.
+pub(crate) fn copy_bytes(tool: &Path, kind: &str, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
     let mut child = std::process::Command::new(tool)
-        .args(["--type", "image/png"])
+        .args(["--type", kind])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

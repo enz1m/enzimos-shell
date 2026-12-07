@@ -74,10 +74,70 @@ pub(crate) fn parse_users(passwd: &str, login_defs: &str) -> Vec<User> {
 }
 
 pub(crate) fn users() -> Vec<User> {
-    parse_users(
+    let users = parse_users(
         &std::fs::read_to_string("/etc/passwd").unwrap_or_default(),
         &std::fs::read_to_string("/etc/login.defs").unwrap_or_default(),
-    )
+    );
+    let locked = locked(&users);
+    without_locked(users, &locked)
+}
+
+// Accounts an administrator turned off: PAM refuses them, so the greeter does not offer them.
+fn without_locked(users: Vec<User>, locked: &[String]) -> Vec<User> {
+    users
+        .into_iter()
+        .filter(|user| !locked.contains(&user.name))
+        .collect()
+}
+
+/// The accounts AccountsService reports as locked. The greeter cannot read the shadow file;
+/// without AccountsService every account stays listed and PAM still refuses locked ones.
+fn locked(users: &[User]) -> Vec<String> {
+    const SERVICE: &str = "org.freedesktop.Accounts";
+    let read = async {
+        let connection = zbus::Connection::system().await.ok()?;
+        let accounts = zbus::Proxy::new(&connection, SERVICE, "/org/freedesktop/Accounts", SERVICE)
+            .await
+            .ok()?;
+        let mut locked = Vec::new();
+        for user in users {
+            let Ok(path) = accounts
+                .call::<_, _, zbus::zvariant::OwnedObjectPath>(
+                    "FindUserById",
+                    &(i64::from(user.uid),),
+                )
+                .await
+            else {
+                continue;
+            };
+            let Ok(account) =
+                zbus::Proxy::new(&connection, SERVICE, path, "org.freedesktop.Accounts.User").await
+            else {
+                continue;
+            };
+            if account
+                .get_property::<bool>("Locked")
+                .await
+                .unwrap_or(false)
+            {
+                locked.push(user.name.clone());
+            }
+        }
+        Some(locked)
+    };
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .ok()
+        .and_then(|runtime| {
+            runtime.block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(2), read)
+                    .await
+                    .ok()
+                    .flatten()
+            })
+        })
+        .unwrap_or_default()
 }
 
 pub(crate) fn preferences(name: &str) -> (i18n::Language, Option<String>) {
@@ -276,4 +336,39 @@ pub(crate) fn remember(user: &str, session: &str) {
         let _ = std::fs::create_dir_all(dir);
     }
     let _ = std::fs::write(path, format!("{user}\n{session}\n"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locked_accounts_are_not_offered() {
+        let users = parse_users(
+            "root:x:0:0::/root:/bin/bash\n\
+             ada:x:1000:1000:Ada,,,:/home/ada:/bin/bash\n\
+             sam:x:1001:1001:Sam:/home/sam:/bin/bash\n\
+             svc:x:1002:1002::/:/usr/bin/nologin\n",
+            "UID_MIN 1000\nUID_MAX 60000\n",
+        );
+        assert_eq!(
+            users.iter().map(|u| u.name.as_str()).collect::<Vec<_>>(),
+            ["ada", "sam"]
+        );
+        let offered = without_locked(users.clone(), &["sam".into()]);
+        assert_eq!(offered, users[..1]);
+        assert_eq!(without_locked(users.clone(), &[]), users);
+    }
+
+    // Run against a private system bus whose AccountsService reports uid 1001 as locked.
+    #[test]
+    #[ignore = "needs an AccountsService fixture on DBUS_SYSTEM_BUS_ADDRESS"]
+    fn accounts_service_lock_state_is_read() {
+        let user = |name: &str, uid| User {
+            name: name.into(),
+            display: name.into(),
+            uid,
+        };
+        assert_eq!(locked(&[user("ada", 1000), user("sam", 1001)]), ["sam"]);
+    }
 }

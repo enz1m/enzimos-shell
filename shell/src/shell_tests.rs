@@ -607,3 +607,29 @@ fn desktop_preferences_wait_for_the_saved_settings() {
     assert!(shell.settings_read);
     assert!(shell.preferences_busy);
 }
+
+#[test]
+fn privacy_indicators_stay_on_a_bar_without_control_center() {
+    let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
+    let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
+    let shown = |shell: &Shell| {
+        shell
+            .bar_island_keys()
+            .iter()
+            .any(|key| key == "builtin.capture-status")
+    };
+    shell.desired_settings.layout = std::sync::Arc::default();
+    shell.privacy.microphone.insert("Recorder".into());
+    assert!(!shown(&shell));
+    std::sync::Arc::make_mut(&mut shell.desired_settings.layout)
+        .set_enabled("builtin.controls", false)
+        .unwrap();
+    assert!(shown(&shell));
+    assert!(
+        shell
+            .bar_zone(enzui_shell::bar_layout::Section::End, true)
+            .is_some()
+    );
+    shell.privacy.microphone.clear();
+    assert!(!shown(&shell));
+}

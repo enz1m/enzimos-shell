@@ -897,6 +897,46 @@ impl Shell {
         )
     }
 
+    /// Whether the bar layout shows the Control Center item, which carries the
+    /// recording control and the privacy dots.
+    fn controls_placed(&self) -> bool {
+        enzui_shell::bar_layout::Section::ALL.iter().any(|section| {
+            self.desired_settings
+                .layout
+                .items(*section)
+                .iter()
+                .any(|item| item.enabled() && item.id() == "builtin.controls")
+        })
+    }
+
+    // Recording and privacy indicators stay on the bar when a custom layout
+    // leaves out the Control Center item.
+    fn capture_status_shown(&self) -> bool {
+        !self.controls_placed() && (self.recording.is_some() || self.privacy.any())
+    }
+
+    fn capture_status(&self) -> Option<Element<'_, Message>> {
+        if !self.capture_status_shown() {
+            return None;
+        }
+        let mut status = row![].spacing(8).align_y(iced::Alignment::Center);
+        if let Some(recording) = self.recording_indicator() {
+            status = status.push(recording);
+        }
+        if let Some(dots) = control_center::privacy_dots(self) {
+            status = status.push(
+                enzui_shell::bar_item::trigger(
+                    enz_clickable(dots, Message::ToggleControls),
+                    self.metrics,
+                )
+                .aria_label(self.privacy.describe())
+                .id("privacy-indicator".into())
+                .into_element(),
+            );
+        }
+        Some(status.into())
+    }
+
     pub(crate) fn read_sharing_grant() -> Option<enzui_shell::remote_access::SharingGrant> {
         if enzui_shell::desktop_session::mode() != enzui_shell::desktop_session::Mode::Installed
             || enzui_shell::desktop_session::remote()
@@ -968,6 +1008,10 @@ impl Shell {
                 self.remote_sharing
                     .filter(|_| self.desired_settings.sharing_indicator)
                     .map(|_| "builtin.sharing".to_owned()),
+            )
+            .chain(
+                self.capture_status_shown()
+                    .then(|| "builtin.capture-status".to_owned()),
             )
             .collect()
     }
@@ -1075,6 +1119,10 @@ impl Shell {
             .then(|| self.sharing_indicator())
             .flatten()
             .map(|view| ("builtin.sharing", view));
+        let capture = (section == enzui_shell::bar_layout::Section::End)
+            .then(|| self.capture_status())
+            .flatten()
+            .map(|view| ("builtin.capture-status", view));
         let items: Vec<_> = self
             .desired_settings
             .layout
@@ -1093,6 +1141,7 @@ impl Shell {
             })
             .chain(activity)
             .chain(sharing)
+            .chain(capture)
             .map(|(id, view)| {
                 let island = container(view)
                     .id(iced::advanced::widget::Id::from(format!("bar-island-{id}")))

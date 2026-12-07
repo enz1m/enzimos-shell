@@ -28,10 +28,11 @@ use iced::{
     widget::{column, container, responsive, row},
 };
 
-pub(crate) fn status_button(shell: &Shell) -> Element<'_, Message> {
-    let s = &shell.system;
-    let size = f32::from(shell.metrics.icon);
-    let mut icons = row![].spacing(12).align_y(iced::Alignment::Center);
+/// The microphone, camera and screen dots, while any of them is in use.
+pub(crate) fn privacy_dots(shell: &Shell) -> Option<Element<'_, Message>> {
+    if !shell.privacy.any() {
+        return None;
+    }
     let palette = shell.window_tokens(shell.control_center).palette;
     let mut dots = row![].spacing(4).align_y(iced::Alignment::Center);
     for (active, color) in [
@@ -52,7 +53,14 @@ pub(crate) fn status_button(shell: &Shell) -> Element<'_, Message> {
             ));
         }
     }
-    if shell.privacy.any() {
+    Some(dots.into())
+}
+
+pub(crate) fn status_button(shell: &Shell) -> Element<'_, Message> {
+    let s = &shell.system;
+    let size = f32::from(shell.metrics.icon);
+    let mut icons = row![].spacing(12).align_y(iced::Alignment::Center);
+    if let Some(dots) = privacy_dots(shell) {
         icons = icons.push(dots);
     }
     if let Some(layout) = shell

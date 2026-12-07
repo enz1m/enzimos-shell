@@ -648,7 +648,7 @@ impl Shell {
             .aria_label(
                 enzui_shell::tr!("shell-assistant-delete-chat", "title" => session.title.clone()),
             )
-            .tooltip(tr("shell-delete"))
+            .tooltip(tr("shell-assistant-delete"))
             .id(format!("assistant-delete-{}", session.id).into())
             .enabled(!state.approval_busy && state.running.is_none())
             .into_element();
@@ -703,7 +703,7 @@ impl Shell {
                 HistoryAction::Delete { title, .. } => (
                     enz_text(enzui_shell::tr!("shell-assistant-delete-confirmation", "title" => title.clone()))
                         .size_px(SMALL).wrap(true).into_element(),
-                    tr("shell-delete"),
+                    tr("shell-assistant-delete"),
                     true,
                 ),
             };

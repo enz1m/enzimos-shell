@@ -5838,6 +5838,7 @@ shell-assistant-chat-title = Chat title
 shell-assistant-rename-chat = Rename { $title }
 shell-assistant-delete-chat = Delete { $title }
 shell-assistant-delete-confirmation = Delete “{ $title }” and its draft? This can’t be undone.
+shell-assistant-delete = Delete
 shell-assistant-shortcut-toggle = Toggle Assistant
 shell-assistant-model-settings = Choose a more capable model
 shell-assistant-model-settings-explanation = Download a larger model in On-device AI, then select it below. Changes apply to new chats.

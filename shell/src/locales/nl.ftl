@@ -5789,6 +5789,7 @@ shell-assistant-chat-title = Chattitel
 shell-assistant-rename-chat = { $title } hernoemen
 shell-assistant-delete-chat = { $title } verwijderen
 shell-assistant-delete-confirmation = ‘{ $title }’ en het concept verwijderen? Dit kan niet ongedaan worden gemaakt.
+shell-assistant-delete = Verwijderen
 shell-assistant-shortcut-toggle = Assistent in-/uitschakelen
 shell-assistant-model-settings = Een capabeler model kiezen
 shell-assistant-model-settings-explanation = Download een groter model in AI op het apparaat en selecteer het hieronder. Wijzigingen gelden voor nieuwe chats.

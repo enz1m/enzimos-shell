@@ -5789,6 +5789,7 @@ shell-assistant-chat-title = Chattitel
 shell-assistant-rename-chat = { $title } umbenennen
 shell-assistant-delete-chat = { $title } löschen
 shell-assistant-delete-confirmation = „{ $title }“ und seinen Entwurf löschen? Dies kann nicht rückgängig gemacht werden.
+shell-assistant-delete = Löschen
 shell-assistant-shortcut-toggle = Assistenten ein-/ausblenden
 shell-assistant-model-settings = Leistungsfähigeres Modell wählen
 shell-assistant-model-settings-explanation = Laden Sie unter „KI auf dem Gerät“ ein größeres Modell herunter und wählen Sie es unten aus. Änderungen gelten für neue Chats.

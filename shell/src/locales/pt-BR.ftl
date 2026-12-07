@@ -5789,6 +5789,7 @@ shell-assistant-chat-title = Título da conversa
 shell-assistant-rename-chat = Renomear { $title }
 shell-assistant-delete-chat = Excluir { $title }
 shell-assistant-delete-confirmation = Excluir “{ $title }” e o rascunho dela? Isso não pode ser desfeito.
+shell-assistant-delete = Excluir
 shell-assistant-shortcut-toggle = Alternar o Assistente
 shell-assistant-model-settings = Escolher um modelo mais capaz
 shell-assistant-model-settings-explanation = Baixe um modelo maior em IA no dispositivo e selecione-o abaixo. As alterações se aplicam a novas conversas.

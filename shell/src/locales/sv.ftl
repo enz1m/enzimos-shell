@@ -5789,6 +5789,7 @@ shell-assistant-chat-title = Chattens titel
 shell-assistant-rename-chat = Byt namn på { $title }
 shell-assistant-delete-chat = Radera { $title }
 shell-assistant-delete-confirmation = Radera ”{ $title }” och dess utkast? Detta kan inte ångras.
+shell-assistant-delete = Radera
 shell-assistant-shortcut-toggle = Visa/dölj Assistent
 shell-assistant-model-settings = Välj en mer kapabel modell
 shell-assistant-model-settings-explanation = Hämta en större modell i AI på enheten och välj den sedan nedan. Ändringar gäller nya chattar.

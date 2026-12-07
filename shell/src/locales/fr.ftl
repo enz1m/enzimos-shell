@@ -5789,6 +5789,7 @@ shell-assistant-chat-title = Titre de la conversation
 shell-assistant-rename-chat = Renommer { $title }
 shell-assistant-delete-chat = Supprimer { $title }
 shell-assistant-delete-confirmation = Supprimer « { $title } » et son brouillon ? Cette action est irréversible.
+shell-assistant-delete = Supprimer
 shell-assistant-shortcut-toggle = Afficher ou masquer l’Assistant
 shell-assistant-model-settings = Choisir un modèle plus performant
 shell-assistant-model-settings-explanation = Téléchargez un modèle plus grand dans IA sur l’appareil, puis sélectionnez-le ci-dessous. Les modifications s’appliquent aux nouvelles conversations.

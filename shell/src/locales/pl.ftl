@@ -5827,6 +5827,7 @@ shell-assistant-chat-title = Tytuł czatu
 shell-assistant-rename-chat = Zmień nazwę: { $title }
 shell-assistant-delete-chat = Usuń { $title }
 shell-assistant-delete-confirmation = Usunąć „{ $title }” i wersję roboczą? Tej operacji nie można cofnąć.
+shell-assistant-delete = Usuń
 shell-assistant-shortcut-toggle = Przełącz Asystenta
 shell-assistant-model-settings = Wybierz bardziej zaawansowany model
 shell-assistant-model-settings-explanation = Pobierz większy model w sekcji AI na urządzeniu, a następnie wybierz go poniżej. Zmiany dotyczą nowych czatów.

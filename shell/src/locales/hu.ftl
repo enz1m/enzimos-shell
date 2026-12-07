@@ -5789,6 +5789,7 @@ shell-assistant-chat-title = Csevegés címe
 shell-assistant-rename-chat = { $title } átnevezése
 shell-assistant-delete-chat = { $title } törlése
 shell-assistant-delete-confirmation = Törli a(z) „{ $title }” csevegést és a piszkozatát? Ez nem vonható vissza.
+shell-assistant-delete = Törlés
 shell-assistant-shortcut-toggle = Asszisztens be/ki
 shell-assistant-model-settings = Válasszon nagyobb tudású modellt
 shell-assistant-model-settings-explanation = Töltsön le egy nagyobb modellt az Eszközön futó MI részben, majd válassza ki alább. A változások az új csevegésekre vonatkoznak.

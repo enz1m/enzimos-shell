@@ -99,7 +99,11 @@ impl CaptureNotice {
     pub(super) fn trashed(file: SavedFile, replaces: u32) -> Draft {
         let mut draft = Self {
             summary: tr("shell-capture-moved-to-trash"),
-            body: String::new(),
+            body: file
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
             icon: "trash-2",
             transient: false,
             image: None,
@@ -597,6 +601,7 @@ mod tests {
         assert!(trashed.trash_blocking(&trash).is_err());
         let undo = CaptureNotice::trashed(trashed.clone(), 7);
         assert_eq!(undo.replaces, 7);
+        assert_eq!(undo.body, "Screenshot 1.png");
         let keys: Vec<_> = undo
             .actions
             .iter()

@@ -843,10 +843,11 @@ mod playback_tests {
 
     #[test]
     fn access_points_keep_all_networks_and_prioritize_active_and_saved() {
+        use std::fmt::Write as _;
         let mut lines = String::new();
         for i in 1..=60 {
             let signal = 30 + (i % 65);
-            lines.push_str(&format!(" :Net-{i:02}:{signal}:WPA2\n"));
+            writeln!(lines, " :Net-{i:02}:{signal}:WPA2").unwrap();
         }
         lines.push_str("*:ActiveWeak:12:WPA2\n");
         lines.push_str(" :SavedWeak:8:WPA2\n");
@@ -879,9 +880,10 @@ mod playback_tests {
 
     #[test]
     fn device_lines_do_not_truncate_at_thirty_two() {
+        use std::fmt::Write as _;
         let mut text = String::new();
         for i in 1..=40 {
-            text.push_str(&format!("Device AA:BB:CC:DD:EE:{i:02X} Device {i:02}\n"));
+            writeln!(text, "Device AA:BB:CC:DD:EE:{i:02X} Device {i:02}").unwrap();
         }
         let parsed = super::device_lines(&text);
         assert_eq!(parsed.len(), 40);

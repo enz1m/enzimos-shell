@@ -281,7 +281,7 @@ impl SystemControls {
                     .await
                     .map_err(|_| Failure::Other(tr("shell-could-not-send-the-request").into()))?;
             }
-            let bound = if name == "pw-dump" {
+            let bound = if matches!(name, "pw-dump" | "nmcli") {
                 1024 * 1024
             } else {
                 65536

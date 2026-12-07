@@ -1072,7 +1072,9 @@ async fn bluez_bus(system: &zbus::Connection, nearby_limit: usize) -> Option<Blu
     let mut devices = Vec::new();
     let mut nearby = Vec::new();
     let mut paired_addresses = std::collections::HashSet::new();
-    for interfaces in managed.values() {
+    let mut entries: Vec<_> = managed.iter().collect();
+    entries.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+    for (_, interfaces) in entries {
         let Some(props) = find_iface(interfaces, "org.bluez.Device1") else {
             continue;
         };
@@ -1166,6 +1168,7 @@ mod tests {
 
     #[tokio::test]
     async fn bluetooth_classifies_all_paired_devices_and_caps_only_nearby() {
+        use std::fmt::Write as _;
         use std::os::unix::fs::PermissionsExt;
 
         let root = tempfile::tempdir().unwrap();
@@ -1178,7 +1181,7 @@ mod tests {
             all.push_str(&line);
         }
         for i in 21..=40 {
-            all.push_str(&format!("Device AA:BB:CC:DD:EE:{i:02X} Device {i:02}\n"));
+            writeln!(all, "Device AA:BB:CC:DD:EE:{i:02X} Device {i:02}").unwrap();
         }
         std::fs::write(root.path().join("paired"), &paired).unwrap();
         std::fs::write(root.path().join("all"), &all).unwrap();

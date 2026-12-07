@@ -6430,3 +6430,5 @@ shell-undo = Annulla
 shell-capture-could-not-be-copied = Impossibile copiare il file
 shell-capture-could-not-be-moved-to-the-trash = Impossibile spostare il file nel Cestino
 shell-capture-could-not-be-restored = Impossibile ripristinare il file
+shell-primary-display-keywords = schermo principale monitor predefinito più schermi
+shell-bar-on-all-displays-keywords = barra superiore pannello tutti gli schermi monitor più schermi

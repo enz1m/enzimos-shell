@@ -243,6 +243,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "controllers/notify" => "bell",
         "datetime/clock_24h" => "clock-3",
         "datetime/language" => "languages",
+        "display/primary" | "display/bar-all-displays" => "monitor",
         "display/enabled" => "power",
         "display/color" => "palette",
         "display/resolution" => "maximize-2",

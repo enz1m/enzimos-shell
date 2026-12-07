@@ -6430,3 +6430,5 @@ shell-undo = Desfazer
 shell-capture-could-not-be-copied = Não foi possível copiar o arquivo
 shell-capture-could-not-be-moved-to-the-trash = Não foi possível mover o arquivo para a Lixeira
 shell-capture-could-not-be-restored = Não foi possível restaurar o arquivo
+shell-primary-display-keywords = tela principal monitor padrão várias telas
+shell-bar-on-all-displays-keywords = barra superior painel todas as telas monitores várias telas

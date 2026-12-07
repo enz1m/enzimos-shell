@@ -6430,3 +6430,5 @@ shell-undo = Visszavonás
 shell-capture-could-not-be-copied = A fájlt nem sikerült másolni
 shell-capture-could-not-be-moved-to-the-trash = A fájlt nem sikerült áthelyezni a Kukába
 shell-capture-could-not-be-restored = A fájlt nem sikerült visszaállítani
+shell-primary-display-keywords = elsődleges fő kijelző monitor alapértelmezett több kijelző
+shell-bar-on-all-displays-keywords = felső sáv panel minden kijelző monitor több kijelző

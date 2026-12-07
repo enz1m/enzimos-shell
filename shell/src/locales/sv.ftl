@@ -6430,3 +6430,5 @@ shell-undo = Ångra
 shell-capture-could-not-be-copied = Filen kunde inte kopieras
 shell-capture-could-not-be-moved-to-the-trash = Filen kunde inte flyttas till Papperskorgen
 shell-capture-could-not-be-restored = Filen kunde inte återställas
+shell-primary-display-keywords = huvudskärm primär skärm bildskärm standard flera skärmar
+shell-bar-on-all-displays-keywords = översta panelen rad alla skärmar bildskärmar flera skärmar

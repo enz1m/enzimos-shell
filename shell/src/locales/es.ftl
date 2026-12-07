@@ -6429,3 +6429,5 @@ shell-undo = Deshacer
 shell-capture-could-not-be-copied = No se pudo copiar el archivo
 shell-capture-could-not-be-moved-to-the-trash = No se pudo mover el archivo a la Papelera
 shell-capture-could-not-be-restored = No se pudo restaurar el archivo
+shell-primary-display-keywords = pantalla principal monitor predeterminada varias pantallas
+shell-bar-on-all-displays-keywords = barra superior panel todas las pantallas monitores varias pantallas

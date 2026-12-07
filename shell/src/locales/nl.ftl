@@ -6430,3 +6430,5 @@ shell-undo = Ongedaan maken
 shell-capture-could-not-be-copied = Het bestand kan niet worden gekopieerd
 shell-capture-could-not-be-moved-to-the-trash = Het bestand kan niet naar de Prullenbak worden verplaatst
 shell-capture-could-not-be-restored = Het bestand kan niet worden hersteld
+shell-primary-display-keywords = hoofdscherm primair monitor standaard beeldscherm meerdere schermen
+shell-bar-on-all-displays-keywords = bovenste balk paneel alle schermen monitoren meerdere schermen

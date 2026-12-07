@@ -1243,6 +1243,20 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Display,
+        "display/primary",
+        "shell-primary-display",
+        "shell-display-settings",
+        "shell-primary-display-keywords"
+    ),
+    entry!(
+        Display,
+        "display/bar-all-displays",
+        "shell-bar-on-all-displays",
+        "shell-display-settings",
+        "shell-bar-on-all-displays-keywords"
+    ),
+    entry!(
+        Display,
         "display/enabled",
         "shell-use-this-display",
         "shell-display-settings",

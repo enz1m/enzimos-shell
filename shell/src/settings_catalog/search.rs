@@ -518,4 +518,34 @@ mod tests {
             });
         }
     }
+
+    #[test]
+    fn primary_display_and_bar_on_all_displays_are_searchable_in_every_locale() {
+        use enzui_core::localization::{Locale, Localizer};
+
+        let localizer = Localizer::new(
+            crate::i18n::catalog(),
+            vec![Locale::default()],
+            Locale::default(),
+        );
+        for language in crate::i18n::Language::ALL.into_iter().skip(1) {
+            let locale: Locale = language.key().parse().expect("catalog locale");
+            localizer.select(vec![locale]);
+            localizer.scope(|| {
+                for (key, route) in [
+                    ("shell-primary-display", "display/primary"),
+                    ("shell-bar-on-all-displays", "display/bar-all-displays"),
+                ] {
+                    let query = crate::i18n::tr(key);
+                    let groups = search_groups(query, |_, _| true);
+                    assert!(
+                        groups.iter().any(|group| group.category == Category::Display
+                            && group.controls.iter().any(|entry| entry.route == route)),
+                        "{}: query {query:?} did not find {route}",
+                        language.key()
+                    );
+                }
+            });
+        }
+    }
 }

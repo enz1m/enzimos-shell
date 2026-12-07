@@ -6430,3 +6430,5 @@ shell-undo = Rückgängig
 shell-capture-could-not-be-copied = Die Datei konnte nicht kopiert werden
 shell-capture-could-not-be-moved-to-the-trash = Die Datei konnte nicht in den Papierkorb verschoben werden
 shell-capture-could-not-be-restored = Die Datei konnte nicht wiederhergestellt werden
+shell-primary-display-keywords = Hauptbildschirm primär Monitor Bildschirm Standardanzeige mehrere Bildschirme
+shell-bar-on-all-displays-keywords = Leiste obere Leiste alle Bildschirme Monitore mehrere Bildschirme

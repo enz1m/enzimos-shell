@@ -352,28 +352,34 @@ impl SettingsApp {
                 },
             );
             rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-primary-display"))
-                    .icon("monitor")
-                    .id_prefix("control-display/primary")
-                    .value_menu(
-                        selected,
-                        self.menu.as_deref() == Some("display/primary"),
-                        Parent::Menu("display/primary".into(), true),
-                        Parent::Menu("display/primary".into(), false),
-                        choices,
-                    )
-                    .enabled(self.controls_live())
-                    .into_element(),
+                self.mark_setting(
+                    "display/primary",
+                    crate::settings_app::settings_row(tr("shell-primary-display"))
+                        .icon("monitor")
+                        .id_prefix("control-display/primary")
+                        .value_menu(
+                            selected,
+                            self.menu.as_deref() == Some("display/primary"),
+                            Parent::Menu("display/primary".into(), true),
+                            Parent::Menu("display/primary".into(), false),
+                            choices,
+                        )
+                        .enabled(self.controls_live())
+                        .into_element(),
+                ),
             );
             rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-bar-on-all-displays"))
-                    .icon("monitor")
-                    .id_prefix("control-display/bar-all-displays")
-                    .switch(self.settings.bar_all_displays, |on| {
-                        Parent::Change(enzui_shell::settings::Change::BarAllDisplays(on))
-                    })
-                    .enabled(self.controls_live())
-                    .into_element(),
+                self.mark_setting(
+                    "display/bar-all-displays",
+                    crate::settings_app::settings_row(tr("shell-bar-on-all-displays"))
+                        .icon("monitor")
+                        .id_prefix("control-display/bar-all-displays")
+                        .switch(self.settings.bar_all_displays, |on| {
+                            Parent::Change(enzui_shell::settings::Change::BarAllDisplays(on))
+                        })
+                        .enabled(self.controls_live())
+                        .into_element(),
+                ),
             );
             let name = output.name.clone();
             let owned = displays.clone();
@@ -402,7 +408,10 @@ impl SettingsApp {
                 ),
             );
         } else {
-            rows = rows.push(self.mark_control_anchor("display/enabled", Space::new()));
+            rows = rows
+                .push(self.mark_control_anchor("display/primary", Space::new()))
+                .push(self.mark_control_anchor("display/bar-all-displays", Space::new()))
+                .push(self.mark_control_anchor("display/enabled", Space::new()));
         }
         let (Some(current), true) = (output.current_mode(), output.enabled) else {
             return rows
@@ -617,6 +626,8 @@ impl SettingsApp {
                     self.mark_setting("display/scale", Space::new()),
                     self.mark_setting("display/rotation", Space::new()),
                     self.mark_setting("display/color", Space::new()),
+                    self.mark_setting("display/primary", Space::new()),
+                    self.mark_setting("display/bar-all-displays", Space::new()),
                     self.mark_setting("display/enabled", Space::new()),
                     self.mark_setting("display/position", Space::new()),
                     self.mark_setting("display/mirror", Space::new()),
@@ -639,6 +650,8 @@ impl SettingsApp {
                     self.mark_setting("display/scale", Space::new()),
                     self.mark_setting("display/rotation", Space::new()),
                     self.mark_setting("display/color", Space::new()),
+                    self.mark_setting("display/primary", Space::new()),
+                    self.mark_setting("display/bar-all-displays", Space::new()),
                     self.mark_setting("display/enabled", Space::new()),
                     self.mark_setting("display/position", Space::new()),
                     self.mark_setting("display/mirror", Space::new()),

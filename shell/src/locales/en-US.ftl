@@ -6479,3 +6479,5 @@ shell-undo = Undo
 shell-capture-could-not-be-copied = The file could not be copied
 shell-capture-could-not-be-moved-to-the-trash = The file could not be moved to the Trash
 shell-capture-could-not-be-restored = The file could not be restored
+shell-primary-display-keywords = primary main monitor screen default display multiple displays
+shell-bar-on-all-displays-keywords = top bar panel all displays monitors screens multiple displays

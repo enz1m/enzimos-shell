@@ -163,3 +163,60 @@ fn settings_pages_publish_routable_controls() {
         failures.join("\n")
     );
 }
+
+#[test]
+fn settings_window_size_restores_user_geometry_within_work_area() {
+    let saved = iced::Size::new(820.0, 610.0);
+    let size = iced::Size::new;
+    let default = requested_window_size(Some("1024"), Some("768"));
+    assert_eq!(initial_window_size(Some(saved), default, None), Some(saved));
+    // A smaller work area than the remembered size wins.
+    assert_eq!(
+        initial_window_size(
+            Some(saved),
+            requested_window_size(Some("446"), Some("733")),
+            work_area_size(Some("446"), Some("733")),
+        ),
+        Some(size(446.0, 610.0))
+    );
+    // A size larger than the default comes back only where it fits.
+    let large = size(1600.0, 1000.0);
+    assert_eq!(
+        initial_window_size(Some(large), default, work_area_size(Some("2560"), Some("1392"))),
+        Some(large)
+    );
+    assert_eq!(
+        initial_window_size(Some(large), default, work_area_size(Some("1280"), Some("752"))),
+        Some(size(1280.0, 752.0))
+    );
+    // Without a reported work area it stays within the default size.
+    assert_eq!(initial_window_size(Some(large), default, None), Some(size(1024.0, 768.0)));
+    assert_eq!(initial_window_size(Some(large), None, None), Some(size(1024.0, 768.0)));
+    assert_eq!(initial_window_size(Some(saved), None, None), Some(saved));
+    assert_eq!(initial_window_size(None, default, None), default);
+    assert_eq!(work_area_size(Some("100"), Some("768")), None);
+    // A window filling the work area is maximized and is not remembered.
+    let area = work_area_size(Some("1440"), Some("852"));
+    assert!(fills_work_area(size(1440.0, 852.0), area));
+    assert!(!fills_work_area(size(1440.0, 700.0), area));
+    assert!(!fills_work_area(size(1440.0, 852.0), None));
+
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::at(directory.path().join("settings.json")).unwrap();
+    let mut app = SettingsApp::model(store);
+    let id = window::Id::unique();
+    let _ = app.update(Message::Opened(id));
+    let _ = app.update(Message::WindowResized(id, saved));
+    assert_eq!(app.window_size, Some(saved));
+    let _ = app.update(Message::WindowResized(id, iced::Size::new(100.0, 100.0)));
+    assert_eq!(app.window_size, Some(saved));
+    // The compositor reports every mapped window as maximized; a resize still counts.
+    let _ = app.update(Message::WindowState(
+        enzui_widgets::app_shell::ShellWindowEvent::MaximizedChanged {
+            window: id,
+            maximized: true,
+        },
+    ));
+    let _ = app.update(Message::WindowResized(id, size(900.0, 640.0)));
+    assert_eq!(app.window_size, Some(size(900.0, 640.0)));
+}

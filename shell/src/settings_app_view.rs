@@ -83,7 +83,7 @@ impl SettingsApp {
                         .subscription()
                         .map(|event| Message::SharedTheme(Box::new(event)))
                 }),
-            window::resize_events().map(|(id, size)| Message::ViewportHeight(id, size.height)),
+            window::resize_events().map(|(id, size)| Message::WindowResized(id, size)),
             iced::event::listen_with_interest(
                 iced::event::Interest::KEYBOARD,
                 |event, status, window| {

@@ -151,7 +151,7 @@ enum Message {
     Reveal(&'static str),
     RevealFrame,
     Opened(window::Id),
-    ViewportHeight(window::Id, f32),
+    WindowResized(window::Id, iced::Size),
     Menu(String, bool),
     Sidebar(NavSplitState),
     Change(Change),
@@ -261,6 +261,7 @@ struct SettingsApp {
     // The page offset to restore once the reopened page has its content.
     restore_view: Option<(&'static str, f32)>,
     window: Option<window::Id>,
+    window_size: Option<iced::Size>,
     pending_activation: Vec<enzui_core::activation::ActivationContext>,
     viewport_height: f32,
     nav: NavSplitState,
@@ -366,6 +367,7 @@ impl SettingsApp {
             reveal_pending: target.is_some() || restored.is_some(),
             restore_view: restored,
             window: None,
+            window_size: None,
             pending_activation: Vec::new(),
             chrome: enzui_widgets::app_shell::ShellWindowState::deferred(),
             viewport_height: 768.0,
@@ -541,6 +543,55 @@ fn requested_window_size(width: Option<&str>, height: Option<&str>) -> Option<ic
         .filter(|value| (240..=768).contains(value))?;
     Some(iced::Size::new(f32::from(width), f32::from(height)))
 }
+
+/// The remembered size, kept inside the work area the launcher reports, or
+/// within the default size when the work area is unknown.
+fn initial_window_size(
+    saved: Option<iced::Size>,
+    requested: Option<iced::Size>,
+    work_area: Option<iced::Size>,
+) -> Option<iced::Size> {
+    let Some(saved) = saved else {
+        return requested;
+    };
+    let bound = work_area
+        .or(requested)
+        .unwrap_or(iced::Size::new(1024.0, 768.0));
+    Some(iced::Size::new(
+        saved.width.min(bound.width),
+        saved.height.min(bound.height),
+    ))
+}
+
+/// The work area the launcher reported for this process.
+fn launch_work_area() -> Option<iced::Size> {
+    static AREA: std::sync::OnceLock<Option<iced::Size>> = std::sync::OnceLock::new();
+    *AREA.get_or_init(|| {
+        work_area_size(
+            std::env::var("ENZUI_SETTINGS_MAX_WIDTH").ok().as_deref(),
+            std::env::var("ENZUI_SETTINGS_MAX_HEIGHT").ok().as_deref(),
+        )
+    })
+}
+
+/// The compositor marks every window maximized, so a maximized window is
+/// recognized by filling the work area; its size is not remembered.
+fn fills_work_area(size: iced::Size, work_area: Option<iced::Size>) -> bool {
+    work_area.is_some_and(|area| {
+        size.width >= area.width - 2.0 && size.height >= area.height - 2.0
+    })
+}
+
+fn work_area_size(width: Option<&str>, height: Option<&str>) -> Option<iced::Size> {
+    let dimension = |value: Option<&str>| {
+        value?
+            .parse::<u16>()
+            .ok()
+            .filter(|value| (240..=16384).contains(value))
+            .map(f32::from)
+    };
+    Some(iced::Size::new(dimension(width)?, dimension(height)?))
+}
 pub(crate) fn main() -> std::process::ExitCode {
     use enzui_agent_app::LaunchMode;
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -588,9 +639,14 @@ fn run_gui(presented: Option<SettingsApp>) -> std::process::ExitCode {
         }
     }
     let mut settings = enz_window_settings(ShellLayout::TitlebarSidebarContent);
-    if let Some(size) = requested_window_size(
-        std::env::var("ENZUI_SETTINGS_WIDTH").ok().as_deref(),
-        std::env::var("ENZUI_SETTINGS_HEIGHT").ok().as_deref(),
+    let env = |name: &str| std::env::var(name).ok();
+    if let Some(size) = initial_window_size(
+        navigation::read_window_size(),
+        requested_window_size(
+            env("ENZUI_SETTINGS_WIDTH").as_deref(),
+            env("ENZUI_SETTINGS_HEIGHT").as_deref(),
+        ),
+        launch_work_area(),
     ) {
         settings.size = size;
     }

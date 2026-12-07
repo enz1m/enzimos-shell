@@ -157,17 +157,26 @@ impl SettingsApp {
                     self.chrome
                         .update(enzui_widgets::app_shell::ShellWindowEvent::Observed(id))
                         .map(Message::WindowState),
-                    window::size(id).map(move |size| Message::ViewportHeight(id, size.height)),
+                    window::size(id).map(move |size| Message::WindowResized(id, size)),
                     self.activate_pending_launches(id),
                 ])
             }
-            Message::ViewportHeight(id, height) => {
+            Message::WindowResized(id, size) => {
                 if self.window == Some(id)
-                    && height.is_finite()
-                    && height > 0.0
-                    && self.viewport_height != height
+                    && size.width.is_finite()
+                    && size.height.is_finite()
+                    && size.width >= 240.0
+                    && size.height >= 240.0
+                    && !self.chrome.fullscreen()
                 {
-                    self.viewport_height = height;
+                    self.window_size = Some(size);
+                }
+                if self.window == Some(id)
+                    && size.height.is_finite()
+                    && size.height > 0.0
+                    && self.viewport_height != size.height
+                {
+                    self.viewport_height = size.height;
                     Task::none()
                 } else {
                     window::invalidate(window::Invalidation::none())
@@ -810,6 +819,12 @@ impl SettingsApp {
             }
             Message::Connectivity => self.network_changed(),
             Message::Close | Message::Window(WindowCommand::Close) => {
+                if let Some(size) = self
+                    .window_size
+                    .filter(|size| !super::fills_work_area(*size, super::launch_work_area()))
+                {
+                    super::navigation::save_window_size(size);
+                }
                 if self.filter.trim().is_empty()
                     && let Some(route) = self
                         .navigation

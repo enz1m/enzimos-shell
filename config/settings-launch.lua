@@ -18,5 +18,7 @@ function enzui_settings_command(command,output)
     local width=math.floor(math.min(1024,available_width))
     local height=math.floor(math.min(768,available_height))
     assert(width>=240 and height>=240,"Settings work area is too small")
-    return string.format("env ENZUI_SETTINGS_WIDTH=%d ENZUI_SETTINGS_HEIGHT=%d ",width,height)..command
+    local max_width=math.floor(math.min(16384,available_width))
+    local max_height=math.floor(math.min(16384,available_height))
+    return string.format("env ENZUI_SETTINGS_WIDTH=%d ENZUI_SETTINGS_HEIGHT=%d ENZUI_SETTINGS_MAX_WIDTH=%d ENZUI_SETTINGS_MAX_HEIGHT=%d ",width,height,max_width,max_height)..command
 end

@@ -408,12 +408,21 @@ impl SystemSettings {
         }
     }
     pub(super) async fn bluetooth(&self) -> Bluetooth {
-        let present =
-            std::fs::read_dir("/sys/class/bluetooth").is_ok_and(|mut e| e.next().is_some());
+        use iced::futures::{StreamExt, stream};
+        const NEARBY_LIMIT: usize = 12;
+
+        let present = std::fs::read_dir(self.controls.sysfs().join("class/bluetooth"))
+            .is_ok_and(|mut e| e.next().is_some());
         if !present {
             return Bluetooth::default();
         }
         let run = &self.controls;
+        if run.uses_bus()
+            && let Some(system) = crate::bus::system().await
+            && let Some(bluetooth) = bluez_bus(&system, NEARBY_LIMIT).await
+        {
+            return bluetooth;
+        }
         let Some(adapter) = run
             .run("bluetoothctl", &["--timeout", "1", "show"])
             .await
@@ -422,46 +431,63 @@ impl SystemSettings {
         else {
             return Bluetooth::default();
         };
-        let (paired, connected) = tokio::join!(
+        let (paired, connected, all) = tokio::join!(
             run.run("bluetoothctl", &["devices", "Paired"]),
             run.run("bluetoothctl", &["devices", "Connected"]),
+            run.run("bluetoothctl", &["devices"]),
         );
-        let connected = parse::device_lines(connected.as_deref().unwrap_or_default());
-        let mut devices = Vec::new();
-        for (address, name) in parse::device_lines(paired.as_deref().unwrap_or_default())
-            .into_iter()
-            .take(16)
-        {
-            let kind = run
-                .run("bluetoothctl", &["info", &address])
-                .await
-                .map_or(DeviceKind::Other, |t| parse::device_icon(&t));
-            devices.push(BluetoothDevice {
-                connected: connected.iter().any(|(a, _)| *a == address),
-                address,
-                name,
-                kind,
-                paired: true,
-            });
-        }
-        devices.sort_by_key(|d| !d.connected);
-        let all = run.run("bluetoothctl", &["devices"]).await;
-        let nearby = parse::device_lines(all.as_deref().unwrap_or_default())
-            .into_iter()
-            .filter(|(address, name)| {
-                !devices.iter().any(|d| d.address == *address)
-                    && !name.is_empty()
-                    && name.replace('-', ":") != *address
-            })
-            .take(12)
-            .map(|(address, name)| BluetoothDevice {
-                address,
-                name,
-                kind: DeviceKind::Other,
-                paired: false,
-                connected: false,
-            })
+        let connected: std::collections::HashSet<String> =
+            parse::device_lines(connected.as_deref().unwrap_or_default())
+                .into_iter()
+                .map(|(address, _)| address)
+                .collect();
+        let paired_list = parse::device_lines(paired.as_deref().unwrap_or_default());
+        let paired_addresses: std::collections::HashSet<String> = paired_list
+            .iter()
+            .map(|(address, _)| address.clone())
             .collect();
+        let mut devices: Vec<BluetoothDevice> = stream::iter(paired_list.into_iter().map(
+            |(address, name)| {
+                let is_connected = connected.contains(&address);
+                async move {
+                    let kind = run
+                        .run("bluetoothctl", &["info", &address])
+                        .await
+                        .map_or(DeviceKind::Other, |t| parse::device_icon(&t));
+                    BluetoothDevice {
+                        connected: is_connected,
+                        address,
+                        name,
+                        kind,
+                        paired: true,
+                    }
+                }
+            },
+        ))
+        .buffer_unordered(8)
+        .collect()
+        .await;
+        devices.sort_by_cached_key(|d| {
+            (!d.connected, parse::natural_key(&d.name), d.address.clone())
+        });
+        let mut nearby: Vec<BluetoothDevice> =
+            parse::device_lines(all.as_deref().unwrap_or_default())
+                .into_iter()
+                .filter(|(address, name)| {
+                    !paired_addresses.contains(address)
+                        && !name.is_empty()
+                        && name.replace('-', ":") != *address
+                })
+                .map(|(address, name)| BluetoothDevice {
+                    address,
+                    name,
+                    kind: DeviceKind::Other,
+                    paired: false,
+                    connected: false,
+                })
+                .collect();
+        nearby.sort_by_cached_key(|d| (parse::natural_key(&d.name), d.address.clone()));
+        nearby.truncate(NEARBY_LIMIT);
         Bluetooth {
             adapter: Some(adapter),
             devices,
@@ -972,6 +998,127 @@ impl SystemSettings {
     }
 }
 
+async fn bluez_bus(system: &zbus::Connection, nearby_limit: usize) -> Option<Bluetooth> {
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+
+    let objects = zbus::fdo::ObjectManagerProxy::builder(system)
+        .destination("org.bluez")
+        .ok()?
+        .path("/")
+        .ok()?
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await
+        .ok()?;
+    let managed = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        objects.get_managed_objects(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    fn find_iface<'a>(
+        interfaces: &'a std::collections::HashMap<
+            zbus::names::OwnedInterfaceName,
+            std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
+        >,
+        target: &str,
+    ) -> Option<&'a std::collections::HashMap<String, zbus::zvariant::OwnedValue>> {
+        interfaces
+            .iter()
+            .find(|(name, _)| name.as_str() == target)
+            .map(|(_, props)| props)
+    }
+    let string_prop = |props: &std::collections::HashMap<String, OwnedValue>, key: &str| {
+        props
+            .get(key)
+            .and_then(|value| String::try_from(value.clone()).ok())
+    };
+    let bool_prop = |props: &std::collections::HashMap<String, OwnedValue>, key: &str| {
+        props.get(key).and_then(|value| bool::try_from(value).ok())
+    };
+    let mut adapters: Vec<_> = managed
+        .iter()
+        .filter_map(|(path, interfaces)| {
+            Some((path.as_str(), find_iface(interfaces, "org.bluez.Adapter1")?))
+        })
+        .collect();
+    adapters.sort_by_key(|(path, _)| *path);
+    let (adapter_path, adapter_props) = adapters.into_iter().next()?;
+    let name = string_prop(adapter_props, "Alias")
+        .filter(|value| !value.is_empty())
+        .or_else(|| string_prop(adapter_props, "Name"))
+        .unwrap_or_default()
+        .chars()
+        .take(64)
+        .collect();
+    let adapter = Adapter {
+        name,
+        powered: bool_prop(adapter_props, "Powered").unwrap_or(false),
+        discoverable: bool_prop(adapter_props, "Discoverable").unwrap_or(false),
+    };
+    let mut devices = Vec::new();
+    let mut nearby = Vec::new();
+    let mut paired_addresses = std::collections::HashSet::new();
+    for interfaces in managed.values() {
+        let Some(props) = find_iface(interfaces, "org.bluez.Device1") else {
+            continue;
+        };
+        if let Some(device_adapter) = props
+            .get("Adapter")
+            .and_then(|value| OwnedObjectPath::try_from(value.clone()).ok())
+            && device_adapter.as_str() != adapter_path
+        {
+            continue;
+        }
+        let Some(address) =
+            string_prop(props, "Address").filter(|address| parse::valid_bluetooth_address(address))
+        else {
+            continue;
+        };
+        let name: String = string_prop(props, "Alias")
+            .filter(|value| !value.is_empty())
+            .or_else(|| string_prop(props, "Name"))
+            .unwrap_or_default()
+            .trim()
+            .chars()
+            .take(64)
+            .collect();
+        let paired = bool_prop(props, "Paired").unwrap_or(false);
+        let connected = bool_prop(props, "Connected").unwrap_or(false);
+        let kind = string_prop(props, "Icon")
+            .map_or(DeviceKind::Other, |icon| parse::device_icon_name(&icon));
+        if paired {
+            if paired_addresses.insert(address.clone()) {
+                devices.push(BluetoothDevice {
+                    address,
+                    name,
+                    kind,
+                    paired: true,
+                    connected,
+                });
+            }
+        } else if !name.is_empty() && name.replace('-', ":") != address {
+            nearby.push(BluetoothDevice {
+                address,
+                name,
+                kind,
+                paired: false,
+                connected: false,
+            });
+        }
+    }
+    devices.sort_by_cached_key(|d| (!d.connected, parse::natural_key(&d.name), d.address.clone()));
+    nearby.retain(|d| !paired_addresses.contains(&d.address));
+    nearby.sort_by_cached_key(|d| (parse::natural_key(&d.name), d.address.clone()));
+    nearby.truncate(nearby_limit);
+    Some(Bluetooth {
+        adapter: Some(adapter),
+        devices,
+        nearby,
+    })
+}
+
 fn updates_refusal_message(
     refusal: &enzimos::Refusal,
     recovery_job: Option<enzimos::RecoveryJob>,
@@ -1002,5 +1149,63 @@ mod tests {
             super::super::recovery_wait_message(enzimos::RecoveryJob::PublishEnvironment)
         );
         assert_eq!(updates_refusal_message(&refusal, None), refusal.message());
+    }
+
+    #[tokio::test]
+    async fn bluetooth_classifies_all_paired_devices_and_caps_only_nearby() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("class/bluetooth/hci0")).unwrap();
+        let mut paired = String::new();
+        let mut all = String::new();
+        for i in 1..=20 {
+            let line = format!("Device AA:BB:CC:DD:EE:{i:02X} Device {i:02}\n");
+            paired.push_str(&line);
+            all.push_str(&line);
+        }
+        for i in 21..=40 {
+            all.push_str(&format!("Device AA:BB:CC:DD:EE:{i:02X} Device {i:02}\n"));
+        }
+        std::fs::write(root.path().join("paired"), &paired).unwrap();
+        std::fs::write(root.path().join("all"), &all).unwrap();
+        let script = root.path().join("bluetoothctl");
+        std::fs::write(
+            &script,
+            format!(
+                r#"#!/bin/sh
+case "$*" in
+  *"show") printf 'Alias: Test Adapter\nPowered: yes\nDiscoverable: no\n';;
+  "devices Paired") cat '{}';;
+  "devices Connected") printf 'Device AA:BB:CC:DD:EE:14 Device 20\n';;
+  "devices") cat '{}';;
+  info\ *) printf 'Icon: audio-headphones\n';;
+  *) exit 1;;
+esac
+"#,
+                root.path().join("paired").display(),
+                root.path().join("all").display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let settings = SystemSettings {
+            controls: crate::system_controls::SystemControls::fixture(root.path()),
+            demo: false,
+            writes_allowed: true,
+            enzimos: std::sync::Arc::new(tokio::sync::OnceCell::new_with(Some(None))),
+        };
+        let bt = settings.bluetooth().await;
+        assert!(bt.adapter.as_ref().is_some_and(|a| a.powered));
+        assert_eq!(bt.devices.len(), 20);
+        assert_eq!(bt.devices[0].address, "AA:BB:CC:DD:EE:14");
+        assert!(bt.devices[0].connected && bt.devices[0].paired);
+        assert_eq!(bt.nearby.len(), 12);
+        assert!(
+            bt.nearby
+                .iter()
+                .all(|d| !d.paired && !bt.devices.iter().any(|p| p.address == d.address))
+        );
     }
 }

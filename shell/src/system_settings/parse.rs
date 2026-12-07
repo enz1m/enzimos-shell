@@ -413,25 +413,24 @@ pub(super) fn adapter(text: &str) -> Option<Adapter> {
     found.then_some(adapter)
 }
 
+pub(super) fn valid_bluetooth_address(address: &str) -> bool {
+    address.len() == 17 && address.bytes().all(|b| b.is_ascii_hexdigit() || b == b':')
+}
+
 pub(super) fn device_lines(text: &str) -> Vec<(String, String)> {
+    let mut seen = std::collections::HashSet::new();
     text.lines()
         .filter_map(|line| {
             let rest = line.trim().strip_prefix("Device ")?;
             let (address, name) = rest.split_once(' ').unwrap_or((rest, ""));
-            (address.len() == 17 && address.bytes().all(|b| b.is_ascii_hexdigit() || b == b':'))
+            (valid_bluetooth_address(address) && seen.insert(address.to_owned()))
                 .then(|| (address.to_owned(), name.trim().chars().take(64).collect()))
         })
-        .take(32)
         .collect()
 }
 
-pub(super) fn device_icon(info: &str) -> DeviceKind {
-    let icon = info
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("Icon:"))
-        .map(str::trim)
-        .unwrap_or_default();
-    match icon {
+pub(super) fn device_icon_name(icon: &str) -> DeviceKind {
+    match icon.trim() {
         i if i.starts_with("audio-head") => DeviceKind::Headphones,
         i if i.starts_with("audio") => DeviceKind::Speaker,
         "input-keyboard" => DeviceKind::Keyboard,
@@ -441,6 +440,14 @@ pub(super) fn device_icon(info: &str) -> DeviceKind {
         "computer" => DeviceKind::Computer,
         _ => DeviceKind::Other,
     }
+}
+
+pub(super) fn device_icon(info: &str) -> DeviceKind {
+    let icon = info
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("Icon:"))
+        .unwrap_or_default();
+    device_icon_name(icon)
 }
 
 pub(super) fn upower_battery(text: &str) -> Option<BatteryState> {
@@ -868,5 +875,16 @@ mod playback_tests {
         let (quick, quick_hidden) = network.visible_access_points(5, None);
         assert_eq!(quick.len(), 8);
         assert_eq!(quick_hidden, 55);
+    }
+
+    #[test]
+    fn device_lines_do_not_truncate_at_thirty_two() {
+        let mut text = String::new();
+        for i in 1..=40 {
+            text.push_str(&format!("Device AA:BB:CC:DD:EE:{i:02X} Device {i:02}\n"));
+        }
+        let parsed = super::device_lines(&text);
+        assert_eq!(parsed.len(), 40);
+        assert_eq!(parsed[39].1, "Device 40");
     }
 }

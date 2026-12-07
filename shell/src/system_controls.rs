@@ -172,6 +172,9 @@ impl SystemControls {
     pub(crate) fn uses_bus(&self) -> bool {
         self.bus
     }
+    pub(crate) fn sysfs(&self) -> &Path {
+        &self.sysfs
+    }
     pub fn from_environment() -> Self {
         Self {
             tools: std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())

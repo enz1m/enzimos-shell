@@ -345,8 +345,10 @@ pub struct BluetoothDevice {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bluetooth {
-    /// `None` when no adapter is present.
+    /// `None` when no adapter is present or the Bluetooth service is not running.
     pub adapter: Option<Adapter>,
+    /// An adapter is present in sysfs, but BlueZ did not answer.
+    pub service_unavailable: bool,
     pub devices: Vec<BluetoothDevice>,
     /// Unpaired devices seen by the last search.
     pub nearby: Vec<BluetoothDevice>,

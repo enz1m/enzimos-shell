@@ -6423,3 +6423,5 @@ shell-more-networks-in-settings = Więcej sieci w Ustawieniach
 shell-service-not-running = Usługa nie działa
 shell-network-service-not-running = Usługa sieciowa nie działa
 shell-network-service-not-running-detail = Ustawienia Wi-Fi, połączeń przewodowych, hotspotu i VPN wymagają usługi NetworkManager, która nie działa na tym komputerze.
+shell-bluetooth-service-not-running = Usługa Bluetooth nie działa
+shell-bluetooth-service-not-running-detail = Ustawienia Bluetooth wymagają usługi Bluetooth (BlueZ), która nie działa na tym komputerze.

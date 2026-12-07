@@ -160,6 +160,13 @@ fn primary(shell: &Shell, action: QuickAction) -> Message {
             }
         }
         QuickAction::Network | QuickAction::Brightness => Message::ControlDetails(Some(action)),
+        QuickAction::Bluetooth if shell.system.bluetooth_service_unavailable => {
+            if control_tile::has_disclosure(shell.desired_settings.controls.shape(action)) {
+                Message::ControlDetails(Some(action))
+            } else {
+                Message::SettingsPage("bluetooth/devices")
+            }
+        }
         QuickAction::Bluetooth => {
             Message::SystemAction(Action::Bluetooth(shell.system.bluetooth != Some(true)))
         }
@@ -276,7 +283,7 @@ pub(super) fn info(shell: &Shell, action: QuickAction) -> Info {
     ) {
         info.enabled &= !shell.system_action_busy;
     }
-    if action == QuickAction::Bluetooth
+    if (action == QuickAction::Bluetooth && !shell.system.bluetooth_service_unavailable)
         || (action == QuickAction::Network && shell.system.network.wifi_present)
     {
         info.primary_enabled = connections::radio_toggle_allowed(shell);

@@ -437,7 +437,10 @@ impl SystemSettings {
             .ok()
             .and_then(|t| parse::adapter(&t))
         else {
-            return Bluetooth::default();
+            return Bluetooth {
+                service_unavailable: true,
+                ..Bluetooth::default()
+            };
         };
         let (paired, connected, all) = tokio::join!(
             run.run("bluetoothctl", &["devices", "Paired"]),
@@ -498,6 +501,7 @@ impl SystemSettings {
         nearby.truncate(NEARBY_LIMIT);
         Bluetooth {
             adapter: Some(adapter),
+            service_unavailable: false,
             devices,
             nearby,
         }
@@ -1122,6 +1126,7 @@ async fn bluez_bus(system: &zbus::Connection, nearby_limit: usize) -> Option<Blu
     nearby.truncate(nearby_limit);
     Some(Bluetooth {
         adapter: Some(adapter),
+        service_unavailable: false,
         devices,
         nearby,
     })
@@ -1215,5 +1220,29 @@ esac
                 .iter()
                 .all(|d| !d.paired && !bt.devices.iter().any(|p| p.address == d.address))
         );
+    }
+
+    #[tokio::test]
+    async fn bluetooth_distinguishes_stopped_bluez_from_missing_adapter() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let settings = SystemSettings {
+            controls: crate::system_controls::SystemControls::fixture(root.path()),
+            demo: false,
+            writes_allowed: true,
+            enzimos: std::sync::Arc::new(tokio::sync::OnceCell::new_with(Some(None))),
+        };
+        let absent = settings.bluetooth().await;
+        assert!(absent.adapter.is_none());
+        assert!(!absent.service_unavailable);
+
+        std::fs::create_dir_all(root.path().join("class/bluetooth/hci0")).unwrap();
+        let script = root.path().join("bluetoothctl");
+        std::fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let stopped = settings.bluetooth().await;
+        assert!(stopped.adapter.is_none());
+        assert!(stopped.service_unavailable);
     }
 }

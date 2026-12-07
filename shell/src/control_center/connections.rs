@@ -690,6 +690,17 @@ pub(super) fn bluetooth(shell: &Shell) -> Element<'_, Message> {
                     small_button(tr("shell-refresh"), Event::Refresh(false), !busy)
                 },
             );
+        } else if devices.service_unavailable {
+            content = content
+                .push(section_label(
+                    shell,
+                    tr("shell-bluetooth-service-not-running"),
+                ))
+                .push(note(shell, tr("shell-bluetooth-service-not-running-detail")));
+            actions.insert(
+                0,
+                small_button(tr("shell-refresh"), Event::Refresh(false), !busy),
+            );
         } else {
             let key = if devices.adapter.is_some() {
                 "shell-turn-bluetooth-on-to-add-devices"

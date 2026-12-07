@@ -64,6 +64,8 @@ pub struct SystemSnapshot {
     pub microphone: Option<Audio>,
     pub network: Network,
     pub bluetooth: Option<bool>,
+    /// A Bluetooth adapter is present in sysfs, but BlueZ did not answer.
+    pub bluetooth_service_unavailable: bool,
     pub phone: Option<crate::phone_link::Presence>,
     pub brightness: Option<Brightness>,
     pub battery: Option<Battery>,
@@ -93,7 +95,7 @@ impl SystemSnapshot {
                     || self.network.wifi_present
                     || self.network.service_unavailable
             }
-            QuickAction::Bluetooth => self.bluetooth.is_some(),
+            QuickAction::Bluetooth => self.bluetooth.is_some() || self.bluetooth_service_unavailable,
             QuickAction::Phone => self.phone.is_some() || crate::phone_link::available(),
             QuickAction::Volume => self.audio.is_some(),
             QuickAction::Brightness => self.brightness.is_some(),
@@ -448,23 +450,27 @@ impl SystemControls {
             }
         };
         let bluetooth = async {
-            let mut entries = tokio::fs::read_dir(self.sysfs.join("class/bluetooth"))
-                .await
-                .map_err(|_| tr("shell-no-bluetooth-adapter"))?;
-            if entries
-                .next_entry()
-                .await
-                .map_err(|_| tr("shell-cannot-inspect-bluetooth-adapters"))?
-                .is_none()
-            {
-                return Err(tr("shell-no-bluetooth-adapter").to_owned());
+            let Ok(mut entries) = tokio::fs::read_dir(self.sysfs.join("class/bluetooth")).await
+            else {
+                return (None, false);
+            };
+            if entries.next_entry().await.ok().flatten().is_none() {
+                return (None, false);
             }
             if self.bus
                 && let Some(powered) = bluetooth_powered().await
             {
-                return Ok(format!("Powered: {}", if powered { "yes" } else { "no" }));
+                return (Some(powered), false);
             }
-            self.run("bluetoothctl", &["--timeout", "1", "show"]).await
+            match self
+                .run("bluetoothctl", &["--timeout", "1", "show"])
+                .await
+                .ok()
+                .and_then(|s| parse_bluetooth(&s))
+            {
+                Some(powered) => (Some(powered), false),
+                None => (None, true),
+            }
         };
         // Prefer the bus to avoid spawning a process per read.
         let network = async {
@@ -492,7 +498,7 @@ impl SystemControls {
             });
             (network, false)
         };
-        let (audio, microphone, (mut network, nm_failed), bluetooth) = tokio::join!(
+        let (audio, microphone, (mut network, nm_failed), (bluetooth, bluetooth_service_unavailable)) = tokio::join!(
             volume(crate::audio_devices::Kind::Output),
             volume(crate::audio_devices::Kind::Input),
             network,
@@ -546,7 +552,8 @@ impl SystemControls {
             audio,
             microphone,
             network,
-            bluetooth: bluetooth.ok().and_then(|s| parse_bluetooth(&s)),
+            bluetooth,
+            bluetooth_service_unavailable,
             brightness: self.brightness().await,
             battery,
             battery_warning_level,
@@ -750,6 +757,9 @@ impl SystemControls {
                 .await?;
             }
             Action::Bluetooth(value) => {
+                if self.snapshot().await.bluetooth_service_unavailable {
+                    return Err(tr("shell-bluetooth-service-not-running").into());
+                }
                 self.run(
                     "bluetoothctl",
                     &["power", if *value { "on" } else { "off" }],
@@ -1254,5 +1264,36 @@ esac"#,
         assert!(info.toggle.is_none());
         let error = b.apply(&Action::Wifi(true)).await.unwrap_err();
         assert_eq!(error, tr("shell-network-service-not-running"));
+    }
+
+    #[tokio::test]
+    async fn stopped_bluez_keeps_the_bluetooth_tile_with_service_state() {
+        let temp = tempfile::tempdir().unwrap();
+        let b = backend(temp.path());
+        let absent = b.snapshot().await;
+        assert!(absent.bluetooth.is_none());
+        assert!(!absent.bluetooth_service_unavailable);
+        assert!(!absent.available(crate::settings::QuickAction::Bluetooth));
+
+        std::fs::create_dir_all(temp.path().join("class/bluetooth/hci0")).unwrap();
+        script(temp.path(), "bluetoothctl", "exit 1");
+        let stopped = b.snapshot().await;
+        assert!(stopped.bluetooth.is_none());
+        assert!(stopped.bluetooth_service_unavailable);
+        assert!(stopped.available(crate::settings::QuickAction::Bluetooth));
+        let info = crate::control_tile::Info::read(
+            crate::settings::QuickAction::Bluetooth,
+            &crate::settings::Settings::default(),
+            &stopped,
+            false,
+            true,
+        );
+        assert_eq!(info.detail, tr("shell-not-running"));
+        assert_eq!(info.medium, tr("shell-service-not-running"));
+        assert_eq!(info.extra, tr("shell-bluetooth-service-not-running"));
+        assert!(info.enabled);
+        assert!(info.toggle.is_none());
+        let error = b.apply(&Action::Bluetooth(true)).await.unwrap_err();
+        assert_eq!(error, tr("shell-bluetooth-service-not-running"));
     }
 }

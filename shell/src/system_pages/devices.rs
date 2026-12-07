@@ -91,6 +91,34 @@ impl SettingsApp {
             Some(Reading::Bluetooth(b)) => Some(b),
             _ => None,
         };
+        if bluetooth.as_ref().is_some_and(|b| b.service_unavailable) {
+            let checking = self.system.in_flight == Some(Panel::Bluetooth);
+            let row = crate::settings_app::settings_row(tr("shell-bluetooth-service-not-running"))
+                .icon("bluetooth-off")
+                .subtitle(tr("shell-bluetooth-service-not-running-detail"))
+                .subtitle_wrap(true)
+                .control(
+                    enz_button(
+                        if checking {
+                            tr("shell-checking")
+                        } else {
+                            tr("shell-check-again")
+                        },
+                        Parent::System(Message::RefreshPanel),
+                    )
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .id("bluetooth-service-refresh".into())
+                    .enabled(!checking)
+                    .into_element(),
+                )
+                .into_element();
+            return body.push(
+                self.section_card_for("bluetooth/power", self.mark_setting("bluetooth/power", row))
+                    .title(tr("shell-bluetooth"))
+                    .into_element(),
+            );
+        }
         let power: Element<'a, Parent> = match &bluetooth {
             None => self.loading_row(),
             Some(Bluetooth { adapter: None, .. }) => self.info_row(

@@ -93,6 +93,13 @@ impl Info {
                 system.network.ethernet_present,
                 true,
             ),
+            Bluetooth if system.bluetooth_service_unavailable => (
+                "bluetooth-off",
+                tr("shell-not-running").into(),
+                None,
+                true,
+                true,
+            ),
             Bluetooth => (
                 "bluetooth",
                 match system.bluetooth {
@@ -352,6 +359,9 @@ impl Info {
         };
         let medium = match action {
             Network if system.network.service_unavailable => tr("shell-service-not-running").into(),
+            Bluetooth if system.bluetooth_service_unavailable => {
+                tr("shell-service-not-running").into()
+            }
             NightLight if settings.night_light.enabled => {
                 let night = &settings.night_light;
                 if !night.scheduled || night.active_at(crate::night_light::local_minutes()) {
@@ -365,6 +375,9 @@ impl Info {
         let extra = match action {
             Network if system.network.service_unavailable => {
                 tr("shell-network-service-not-running").into()
+            }
+            Bluetooth if system.bluetooth_service_unavailable => {
+                tr("shell-bluetooth-service-not-running").into()
             }
             NightLight => night_light_extra(settings.night_light),
             PowerMode => system

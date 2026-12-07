@@ -175,6 +175,7 @@ fn initial() -> State {
                 powered: true,
                 discoverable: false,
             }),
+            service_unavailable: false,
             devices: vec![
                 paired(
                     "AC:80:0A:11:22:33",

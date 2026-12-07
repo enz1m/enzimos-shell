@@ -6376,3 +6376,5 @@ shell-more-networks-in-settings = További hálózatok a Beállításokban
 shell-service-not-running = A szolgáltatás nem fut
 shell-network-service-not-running = A hálózati szolgáltatás nem fut
 shell-network-service-not-running-detail = A Wi-Fi-, vezetékes, hotspot- és VPN-beállításokhoz a NetworkManager szükséges, amely nem fut ezen a számítógépen.
+shell-bluetooth-service-not-running = A Bluetooth-szolgáltatás nem fut
+shell-bluetooth-service-not-running-detail = A Bluetooth-beállításokhoz a Bluetooth-szolgáltatás (BlueZ) szükséges, amely nem fut ezen a számítógépen.

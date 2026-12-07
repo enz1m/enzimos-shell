@@ -1277,6 +1277,8 @@ impl Shell {
                     }
                     Some(enzui_shell::settings::QuickAction::Bluetooth) => {
                         self.system.bluetooth != snapshot.bluetooth
+                            || self.system.bluetooth_service_unavailable
+                                != snapshot.bluetooth_service_unavailable
                             || matches!(action, Some(Action::Bluetooth(_)))
                     }
                     _ => false,

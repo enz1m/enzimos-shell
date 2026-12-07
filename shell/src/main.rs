@@ -1324,6 +1324,14 @@ fn main() -> iced::Result {
         enzui_shell::polkit_agent::supervise(consent);
     }
     enzui_shell::desktop_control::start(compositor.clone(), root.clone());
+    // A shell that died while recording left its encoder and sound mix behind.
+    let _ = std::thread::Builder::new()
+        .name("recording-recovery".into())
+        .spawn(|| {
+            enzui_shell::recording::recover_orphans(
+                &enzui_shell::system_controls::SystemControls::from_environment(),
+            );
+        });
     let result = enzui_widgets::app_setup::run_with_services(
         iced::daemon(
             move || Shell::new(compositor.clone(), root.clone()),

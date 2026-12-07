@@ -6371,3 +6371,5 @@ ai-unit-cpu = Processador (CPU)
 ai-unit-gpu = Gráficos (GPU)
 ai-unit-npu = Acelerador de IA (NPU)
 ai-component-error-title = A aceleração não foi alterada
+shell-show-all-networks-more = Mostrar todas as redes (mais { $arg0 })
+shell-more-networks-in-settings = Mais redes em Configurações

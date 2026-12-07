@@ -6371,3 +6371,5 @@ ai-unit-cpu = Prozessor (CPU)
 ai-unit-gpu = Grafik (GPU)
 ai-unit-npu = KI-Beschleuniger (NPU)
 ai-component-error-title = Beschleunigung wurde nicht geändert
+shell-show-all-networks-more = Alle Netzwerke anzeigen ({ $arg0 } weitere)
+shell-more-networks-in-settings = Weitere Netzwerke in Einstellungen

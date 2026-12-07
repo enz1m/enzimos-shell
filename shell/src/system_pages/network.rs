@@ -594,7 +594,22 @@ impl SettingsApp {
                             tr("shell-networks-in-range-will-be-listed-here"),
                         ));
                     }
-                    for point in &network.access_points {
+                    const WIFI_INITIAL_OTHER: usize = 8;
+                    let joining_ssid = self
+                        .system
+                        .forms
+                        .join
+                        .as_ref()
+                        .filter(|j| !j.hidden)
+                        .map(|j| j.ssid.as_str());
+                    let (compact, hidden) =
+                        network.visible_access_points(WIFI_INITIAL_OTHER, joining_ssid);
+                    let visible: Vec<&AccessPoint> = if self.system.all_wifi {
+                        network.access_points.iter().collect()
+                    } else {
+                        compact
+                    };
+                    for point in visible {
                         rows = rows.push(self.network_row(point));
                         let joining_here = self
                             .system
@@ -615,6 +630,20 @@ impl SettingsApp {
                                 rows = rows.push(self.connection_panel(interface, true));
                             }
                         }
+                    }
+                    if hidden > 0 {
+                        let expand = !self.system.all_wifi;
+                        rows = rows.push(
+                            crate::settings_app::settings_row(if expand {
+                                tr!("shell-show-all-networks-more", "arg0" => format!("{hidden}"))
+                            } else {
+                                tr("shell-show-fewer").to_owned()
+                            })
+                            .icon(if expand { "chevron-down" } else { "chevron-up" })
+                            .action("", Parent::System(Message::ShowAllWifi(expand)))
+                            .id(format!("wifi-show-all-{expand}").into())
+                            .into_element(),
+                        );
                     }
                     if self.system.forms.join.as_ref().is_some_and(|j| j.hidden) {
                         rows = rows.push(self.join_form());

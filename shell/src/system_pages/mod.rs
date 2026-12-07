@@ -53,6 +53,7 @@ pub(super) struct State {
     drafts: Vec<Request>,
     layouts: Option<Layouts>,
     layouts_loading: bool,
+    all_wifi: bool,
     all_vpns: bool,
     pub(super) layout_query: Option<String>,
     display_selected: Option<String>,
@@ -137,6 +138,7 @@ impl State {
             drafts: Vec::new(),
             layouts: None,
             layouts_loading: false,
+            all_wifi: false,
             all_vpns: false,
             layout_query: None,
             display_selected: None,
@@ -194,6 +196,7 @@ pub(super) enum Message {
     Request(Request),
     Applied(Result<(), String>),
     Layouts(Vec<(String, String)>, Option<String>),
+    ShowAllWifi(bool),
     ShowAllVpns(bool),
     Controllers(Vec<enzui_shell::controllers::Controller>),
     TestController(Option<String>),
@@ -1103,6 +1106,10 @@ impl SettingsApp {
             Message::Phone(message) => self.phone_message(message),
             Message::ScreenReader(message) => self.screen_reader_message(message),
             Message::Backups(message) => self.backups_message(message),
+            Message::ShowAllWifi(all) => {
+                self.system.all_wifi = all;
+                Task::none()
+            }
             Message::ShowAllVpns(all) => {
                 self.system.all_vpns = all;
                 Task::none()

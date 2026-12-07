@@ -169,6 +169,9 @@ pub(super) fn access_points(text: &str, saved: &[String]) -> Vec<AccessPoint> {
         match points.iter_mut().find(|p| p.ssid == point.ssid) {
             Some(existing) => {
                 existing.active |= point.active;
+                existing.saved |= point.saved;
+                existing.secure |= point.secure;
+                existing.enterprise |= point.enterprise;
                 existing.signal = existing.signal.max(point.signal);
             }
             None => points.push(point),
@@ -179,8 +182,8 @@ pub(super) fn access_points(text: &str, saved: &[String]) -> Vec<AccessPoint> {
             .cmp(&a.active)
             .then(b.saved.cmp(&a.saved))
             .then(b.signal.cmp(&a.signal))
+            .then_with(|| natural_key(&a.ssid).cmp(&natural_key(&b.ssid)))
     });
-    points.truncate(24);
     points
 }
 
@@ -829,5 +832,41 @@ mod playback_tests {
             (rows[1].index, rows[1].client, rows[1].name.as_str()),
             (4, 13, "PipeWire player")
         );
+    }
+
+    #[test]
+    fn access_points_keep_all_networks_and_prioritize_active_and_saved() {
+        let mut lines = String::new();
+        for i in 1..=60 {
+            let signal = 30 + (i % 65);
+            lines.push_str(&format!(" :Net-{i:02}:{signal}:WPA2\n"));
+        }
+        lines.push_str("*:ActiveWeak:12:WPA2\n");
+        lines.push_str(" :SavedWeak:8:WPA2\n");
+        lines.push_str(" :SavedOther:15:WPA2\n");
+        let saved = vec!["SavedWeak".to_owned(), "SavedOther".to_owned()];
+        let points = super::access_points(&lines, &saved);
+        assert_eq!(points.len(), 63);
+        assert_eq!(points[0].ssid, "ActiveWeak");
+        assert!(points[0].active);
+        assert_eq!(points[1].ssid, "SavedOther");
+        assert!(points[1].saved);
+        assert_eq!(points[2].ssid, "SavedWeak");
+        assert!(points[2].saved);
+        assert!(points[3].signal >= points[4].signal);
+
+        let network = super::Network {
+            access_points: points,
+            ..super::Network::default()
+        };
+        let (visible, hidden) = network.visible_access_points(8, None);
+        assert_eq!(visible.len(), 11);
+        assert_eq!(hidden, 52);
+        assert_eq!(visible[0].ssid, "ActiveWeak");
+        assert_eq!(visible[1].ssid, "SavedOther");
+        assert_eq!(visible[2].ssid, "SavedWeak");
+        let (quick, quick_hidden) = network.visible_access_points(5, None);
+        assert_eq!(quick.len(), 8);
+        assert_eq!(quick_hidden, 55);
     }
 }

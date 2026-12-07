@@ -516,10 +516,13 @@ pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
                 content = content.push(section_label(shell, tr("shell-wi-fi")));
                 match network.wifi_radio {
                     Some(true) => {
+                        const QUICK_WIFI_OTHER: usize = 5;
                         if network.access_points.is_empty() && !busy {
                             content = content.push(note(shell, tr("shell-no-networks-found")));
                         }
-                        for point in &network.access_points {
+                        let (visible, hidden) =
+                            network.visible_access_points(QUICK_WIFI_OTHER, None);
+                        for point in visible {
                             let label = if point.active {
                                 "shell-connected"
                             } else if point.saved {
@@ -554,6 +557,21 @@ pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
                             } else {
                                 content.push(item)
                             };
+                        }
+                        if hidden > 0 {
+                            content = content.push(option_row(
+                                shell,
+                                "quick-wifi-more".into(),
+                                "settings",
+                                tr("shell-more-networks-in-settings").into(),
+                                Some(enzui_shell::tr!(
+                                    "shell-show-more-2",
+                                    "arg0" => format!("{hidden}")
+                                )),
+                                false,
+                                !shell.control_placing,
+                                Message::SettingsPage("network/wifi"),
+                            ));
                         }
                         actions.insert(
                             0,

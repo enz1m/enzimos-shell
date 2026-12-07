@@ -273,6 +273,35 @@ impl Network {
             .iter()
             .any(|i| i.kind == InterfaceKind::Wifi)
     }
+    /// Returns the connected and saved networks plus up to `strongest` other
+    /// networks in signal order, along with the count of omitted networks.
+    pub fn visible_access_points<'a>(
+        &'a self,
+        strongest: usize,
+        pinned_ssid: Option<&str>,
+    ) -> (Vec<&'a AccessPoint>, usize) {
+        let pinned = |point: &AccessPoint| {
+            point.active || point.saved || pinned_ssid == Some(point.ssid.as_str())
+        };
+        let mut visible = Vec::new();
+        for point in &self.access_points {
+            if pinned(point) {
+                visible.push(point);
+            }
+        }
+        let mut extra = 0usize;
+        for point in &self.access_points {
+            if pinned(point) {
+                continue;
+            }
+            if extra < strongest {
+                visible.push(point);
+                extra += 1;
+            }
+        }
+        let hidden = self.access_points.len().saturating_sub(visible.len());
+        (visible, hidden)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

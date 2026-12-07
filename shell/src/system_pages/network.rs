@@ -639,8 +639,7 @@ impl SettingsApp {
                             } else {
                                 tr("shell-show-fewer").to_owned()
                             })
-                            .icon(if expand { "chevron-down" } else { "chevron-up" })
-                            .action("", Parent::System(Message::ShowAllWifi(expand)))
+                            .disclosure(!expand, Parent::System(Message::ShowAllWifi(expand)))
                             .id(format!("wifi-show-all-{expand}").into())
                             .into_element(),
                         );
@@ -928,12 +927,7 @@ impl SettingsApp {
                         } else {
                             tr("shell-show-fewer").to_owned()
                         })
-                        .icon(if hidden > 0 {
-                            "chevron-down"
-                        } else {
-                            "chevron-up"
-                        })
-                        .action("", Parent::System(Message::ShowAllVpns(hidden > 0)))
+                        .disclosure(hidden == 0, Parent::System(Message::ShowAllVpns(hidden > 0)))
                         .id(format!("vpn-show-all-{}", hidden > 0).into())
                         .into_element(),
                     );

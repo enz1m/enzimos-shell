@@ -11,6 +11,7 @@ use enzui_theme::{EnzTheme, EnzThemeMode};
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     icon::enz_icon,
+    text::{TextTone, enz_text},
     text_field::enz_text_field,
 };
 use iced::{Element, Subscription, Task, widget::Space, window};
@@ -28,6 +29,7 @@ const CURRENT: &str = "keyring-current";
 const PASSWORD: &str = "keyring-password";
 const CONFIRM: &str = "keyring-confirm";
 const MAX_SECRET: usize = 4096;
+const APP_ID: &str = "dev.enzui.KeyringPrompt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Field {
@@ -48,6 +50,20 @@ enum Message {
     Shown(window::Id),
     Armed,
     Theme(Box<ThemeEvent>),
+    /// Asks whether to replace a Login keyring whose password is unknown.
+    StartOver,
+    KeepKeyring,
+    ConfirmStartOver,
+    StartedOver(Result<(), String>),
+}
+
+/// Where starting the Login keyring over stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Recovery {
+    Offered,
+    Confirming,
+    Working,
+    Failed,
 }
 
 struct Dialog {
@@ -62,8 +78,12 @@ struct Dialog {
     confirm: SecretText,
     revealed: bool,
     retry: bool,
+    /// A password was refused at least once.
+    refused: bool,
+    recovery: Option<Recovery>,
     checking: bool,
     gate: ArmGate,
+    height: f32,
 }
 
 impl Dialog {
@@ -80,9 +100,17 @@ impl Dialog {
             confirm: SecretText::new(String::new()),
             revealed: false,
             retry: false,
+            refused: false,
+            recovery: None,
             checking: false,
             gate: ArmGate::default(),
+            height: 320.0,
         }
+    }
+    /// After a refused password, the Login keyring may still use a password from before an
+    /// administrator reset; offer the previous password or a fresh keyring.
+    fn offers_start_over(&self) -> bool {
+        self.login && self.kind == Kind::Unlock && self.refused
     }
     fn needs_current(&self) -> bool {
         matches!(
@@ -138,6 +166,9 @@ impl Dialog {
     fn description(&self) -> String {
         let keyring = self.label.clone();
         match self.kind {
+            Kind::Unlock if self.offers_start_over() => {
+                tr("shell-keyring-unlock-login-previous-password").to_owned()
+            }
             Kind::Unlock if self.login => tr("shell-keyring-unlock-login-description").to_owned(),
             Kind::Unlock => {
                 enzui_shell::tr!("shell-keyring-unlock-description", "keyring" => keyring)
@@ -219,7 +250,8 @@ impl App {
         self.themes.set_mode_override(Some(mode(light())));
         let mut dialog = Dialog::new(id, kind, label, login, app);
         let height = system_dialog::height(self.measured(&dialog), 320.0);
-        let settings = system_dialog::window_settings("dev.enzui.KeyringPrompt", height);
+        dialog.height = height;
+        let settings = system_dialog::window_settings(APP_ID, height);
         let (window, open) = match activation {
             Some(token) => window::open_with_activation(
                 settings,
@@ -237,6 +269,35 @@ impl App {
         open.map(Message::Shown)
             .chain(iced::widget::operation::focus(first))
             .chain(Task::future(center_over(asker)).discard())
+    }
+    /// Fits the window to changed content: the compositor keeps a mapped prompt's size, so
+    /// taller content reopens it and shorter content shrinks it in place.
+    fn refit(&mut self) -> Task<Message> {
+        let Some(d) = self.current.as_ref() else {
+            return Task::none();
+        };
+        let needed = system_dialog::height(self.measured(d), d.height);
+        let Some(d) = self.current.as_mut() else {
+            return Task::none();
+        };
+        match system_dialog::refit(needed, d.height) {
+            system_dialog::Refit::Keep => Task::none(),
+            system_dialog::Refit::Shrink(height) => {
+                d.height = height;
+                system_dialog::shrink(APP_ID, height)
+            }
+            system_dialog::Refit::Reopen(height) => {
+                d.height = height;
+                d.gate = ArmGate::default();
+                let close = window::close(d.window);
+                let (window, open) = window::open(system_dialog::window_settings(APP_ID, height));
+                d.window = window;
+                let first = d.first_field();
+                close
+                    .chain(open.map(Message::Shown))
+                    .chain(iced::widget::operation::focus(first))
+            }
+        }
     }
     fn update(&mut self, message: Message) -> Task<Message> {
         // Typing aimed at another window must not reach a dialog that just took focus.
@@ -264,7 +325,12 @@ impl App {
                     d.clear();
                     d.checking = false;
                     d.retry = true;
-                    return iced::widget::operation::focus(d.first_field());
+                    d.refused = true;
+                    if d.offers_start_over() && d.recovery.is_none() {
+                        d.recovery = Some(Recovery::Offered);
+                    }
+                    let focus = iced::widget::operation::focus(d.first_field());
+                    return focus.chain(self.refit());
                 }
             }
             Message::Service(Event::Done { id }) => {
@@ -339,6 +405,57 @@ impl App {
                 }
             }
             Message::Armed => {}
+            Message::StartOver => {
+                if let Some(d) = self
+                    .current
+                    .as_mut()
+                    .filter(|d| !d.checking && d.recovery == Some(Recovery::Offered))
+                {
+                    d.recovery = Some(Recovery::Confirming);
+                    return self.refit();
+                }
+            }
+            Message::KeepKeyring => {
+                if let Some(d) = self
+                    .current
+                    .as_mut()
+                    .filter(|d| d.recovery != Some(Recovery::Working))
+                {
+                    d.recovery = Some(Recovery::Offered);
+                    let focus = iced::widget::operation::focus(d.first_field());
+                    return self.refit().chain(focus);
+                }
+            }
+            Message::ConfirmStartOver => {
+                if let Some(d) = self.current.as_mut().filter(|d| {
+                    d.gate.armed()
+                        && matches!(d.recovery, Some(Recovery::Confirming | Recovery::Failed))
+                }) {
+                    d.recovery = Some(Recovery::Working);
+                    return Task::perform(
+                        async {
+                            enzui_shell::keyring_reset::start_over()
+                                .await
+                                .map(|_| ())
+                                .inspect_err(|error| eprintln!("enzui-keyring-prompt: {error}"))
+                        },
+                        Message::StartedOver,
+                    );
+                }
+            }
+            Message::StartedOver(result) => {
+                let Some(d) = self.current.as_mut() else {
+                    return Task::none();
+                };
+                if result.is_err() {
+                    d.recovery = Some(Recovery::Failed);
+                    return self.refit();
+                }
+                // The restarted service no longer holds this request; close it here.
+                let id = d.id;
+                send(Command::Cancel { id });
+                return self.update(Message::Service(Event::Done { id }));
+            }
             // Restore field focus when the compositor returns focus to the dialog.
             Message::Focused(window) => {
                 if let Some(d) = self.current.as_mut().filter(|d| d.window == window) {
@@ -397,6 +514,51 @@ impl App {
         };
         system_dialog::surface(self.measured(d), &self.tokens().palette)
     }
+    fn start_over_body<'a>(
+        &'a self,
+        d: &'a Dialog,
+        symbol: Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        let palette = &self.tokens().palette;
+        let working = d.recovery == Some(Recovery::Working);
+        let mut sections = vec![
+            system_dialog::header_with(symbol, tr("shell-keyring-start-over-title"), None),
+            system_dialog::message(tr("shell-keyring-start-over-description"), palette),
+        ];
+        if d.recovery == Some(Recovery::Failed) {
+            sections.push(
+                enz_text(tr("shell-keyring-start-over-failed"))
+                    .tone_on(TextTone::Danger, palette.surface)
+                    .width(iced::Length::Fill)
+                    .into_element(),
+            );
+        }
+        system_dialog::body(
+            sections,
+            system_dialog::actions(
+                None,
+                [
+                    enz_button(tr("shell-keyring-keep-keyring"), Message::KeepKeyring)
+                        .kind(ButtonKind::Secondary)
+                        .enabled(!working)
+                        .id("keyring-keep".into())
+                        .into_element(),
+                    enz_button(
+                        if working {
+                            tr("shell-keyring-starting-over")
+                        } else {
+                            tr("shell-keyring-start-over-action")
+                        },
+                        Message::ConfirmStartOver,
+                    )
+                    .kind(ButtonKind::Destructive)
+                    .enabled(!working)
+                    .id("keyring-start-over-confirm".into())
+                    .into_element(),
+                ],
+            ),
+        )
+    }
     fn body<'a>(&'a self, d: &'a Dialog) -> Element<'a, Message> {
         let palette = &self.tokens().palette;
         // The asking application's own icon, when it has one.
@@ -404,6 +566,12 @@ impl App {
             Some(path) => enzui_shell::icon_theme::source(path).into_app_element(24.0),
             None => enz_icon("key-round").size(20.0).into_element(),
         };
+        if matches!(
+            d.recovery,
+            Some(Recovery::Confirming | Recovery::Working | Recovery::Failed)
+        ) {
+            return self.start_over_body(d, symbol);
+        }
         let mut sections = vec![
             system_dialog::header_with(symbol, d.title(), None),
             system_dialog::message(d.description(), palette),
@@ -451,6 +619,16 @@ impl App {
         .selected(d.revealed)
         .id("keyring-reveal".into())
         .into_element();
+        if d.recovery.is_some() {
+            sections.push(
+                enz_button(tr("shell-keyring-start-over"), Message::StartOver)
+                    .kind(ButtonKind::Plain)
+                    .icon("rotate-ccw")
+                    .enabled(!d.checking)
+                    .id("keyring-start-over".into())
+                    .into_element(),
+            );
+        }
         system_dialog::body(
             sections,
             system_dialog::actions(
@@ -594,6 +772,15 @@ mod tests {
             .shown(Instant::now().checked_sub(ARM_DELAY).unwrap());
     }
 
+    // A refit can reopen the window, which disarms it until it is shown again.
+    fn arm(app: &mut App) {
+        app.current
+            .as_mut()
+            .unwrap()
+            .gate
+            .shown(Instant::now().checked_sub(ARM_DELAY).unwrap());
+    }
+
     fn type_into(app: &mut App, field: Field, text: &str) {
         let _ = app.update(Message::Input(field, SecretText::new(text.into())));
     }
@@ -613,6 +800,60 @@ mod tests {
         let _ = app.update(Message::Service(Event::Retry { id: 3 }));
         let dialog = app.current.as_ref().unwrap();
         assert!(dialog.retry && !dialog.checking && dialog.password.is_empty());
+    }
+
+    #[test]
+    fn a_refused_login_password_offers_a_fresh_keyring() {
+        let mut app = app();
+        begin(&mut app, Kind::Unlock);
+        let dialog = app.current.as_ref().unwrap();
+        assert!(!dialog.offers_start_over() && dialog.recovery.is_none());
+        let first = dialog.description();
+        type_into(&mut app, Field::Password, "new-account-password");
+        let _ = app.update(Message::Submit);
+        let _ = app.update(Message::Service(Event::Retry { id: 3 }));
+        let dialog = app.current.as_ref().unwrap();
+        assert_eq!(dialog.recovery, Some(Recovery::Offered));
+        assert_ne!(dialog.description(), first);
+        let _ = app.update(Message::StartOver);
+        assert_eq!(
+            app.current.as_ref().unwrap().recovery,
+            Some(Recovery::Confirming)
+        );
+        let _ = app.update(Message::KeepKeyring);
+        assert_eq!(
+            app.current.as_ref().unwrap().recovery,
+            Some(Recovery::Offered)
+        );
+        let _ = app.update(Message::StartOver);
+        arm(&mut app);
+        let _ = app.update(Message::ConfirmStartOver);
+        assert_eq!(
+            app.current.as_ref().unwrap().recovery,
+            Some(Recovery::Working)
+        );
+        let _ = app.update(Message::StartedOver(Err("stopped".into())));
+        assert_eq!(
+            app.current.as_ref().unwrap().recovery,
+            Some(Recovery::Failed)
+        );
+        let _ = app.update(Message::StartedOver(Ok(())));
+        assert!(app.current.is_none());
+    }
+
+    #[test]
+    fn other_keyrings_never_offer_to_start_over() {
+        let mut app = app();
+        begin(&mut app, Kind::Unlock);
+        app.current.as_mut().unwrap().login = false;
+        let _ = app.update(Message::Service(Event::Retry { id: 3 }));
+        assert!(app.current.as_ref().unwrap().recovery.is_none());
+        let _ = app.update(Message::StartOver);
+        let _ = app.update(Message::ConfirmStartOver);
+        assert_ne!(
+            app.current.as_ref().unwrap().recovery,
+            Some(Recovery::Working)
+        );
     }
 
     #[test]

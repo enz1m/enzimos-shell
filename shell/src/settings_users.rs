@@ -893,6 +893,14 @@ impl SettingsApp {
             );
             controls = controls.push(rows);
             if let Some((_, fields)) = u.password.as_ref().filter(|(uid, _)| *uid == account.uid) {
+                // A reset without the previous password cannot re-encrypt the saved passwords.
+                if account.uid != data.current {
+                    controls = controls.push(
+                        enz_banner(tr("shell-password-reset-keyring-warning"))
+                            .tone(BannerTone::Warning)
+                            .into_element(),
+                    );
+                }
                 controls = controls.push(self.password_fields(fields, false)).push(
                     row![
                         iced::widget::Space::new().width(Length::Fill),

@@ -198,7 +198,7 @@ impl SettingsApp {
                 if self.system.sign_in_busy {
                     tr("shell-sign-in-layouts-saving")
                 } else {
-                    tr("shell-use-at-sign-in")
+                    tr("shell-use-these-layouts")
                 },
                 Parent::System(Message::UseLayoutsAtSignIn),
             )

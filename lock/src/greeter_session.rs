@@ -286,10 +286,13 @@ pub(super) fn greeter_event(
             ui.phase = ui::Phase::Idle;
             ui.password.clear();
             let message = match failure {
-                greetd::Failure::Password => "shell-incorrect-password-try-again",
-                greetd::Failure::AccountRefused => "shell-this-account-can-t-sign-in-right-now",
+                greetd::Failure::Password => tr("shell-incorrect-password-try-again").into(),
+                greetd::Failure::AccountRefused => {
+                    tr("shell-this-account-can-t-sign-in-right-now").into()
+                }
+                greetd::Failure::LockedOut(lockout) => crate::faillock::message(lockout),
             };
-            ui.error = Some((tr(message).into(), Instant::now()));
+            ui.error = Some((message, Instant::now()));
             if let Some(greeter) = ui.greeter.as_mut() {
                 greeter.fingerprint_waiting = false;
                 greeter.prompt = None;
@@ -403,6 +406,21 @@ mod tests {
             &mut launching,
         );
         assert_eq!(ui.status(), "Incorrect password. Try again.");
+        for (minutes, expected) in [
+            (Some(10), "Too many attempts. Try again in 10 minutes."),
+            (Some(1), "Too many attempts. Try again in 1 minute."),
+            (None, "Too many attempts. Try again later."),
+        ] {
+            greeter_event(
+                &mut ui,
+                greetd::Event::Failed(greetd::Failure::LockedOut(crate::faillock::Lockout {
+                    minutes,
+                })),
+                &requests,
+                &mut launching,
+            );
+            assert_eq!(ui.status().replace(['\u{2068}', '\u{2069}'], ""), expected);
+        }
     }
 
     #[test]

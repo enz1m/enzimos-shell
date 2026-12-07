@@ -3712,6 +3712,11 @@ shell-the-compositor-does-not-support-secure-session-locking = Der Compositor un
 shell-graphics-initialization-panicked = Die Grafikinitialisierung ist abgestürzt
 shell-incorrect-password-try-again = Falsches Passwort. Versuchen Sie es erneut.
 shell-this-account-can-t-sign-in-right-now = Dieses Konto kann sich derzeit nicht anmelden.
+shell-too-many-attempts-try-again-in = { $minutes ->
+    [one] Zu viele Versuche. Versuchen Sie es in 1 Minute erneut.
+   *[other] Zu viele Versuche. Versuchen Sie es in { $minutes } Minuten erneut.
+}
+shell-too-many-attempts-try-again-later = Zu viele Versuche. Versuchen Sie es später erneut.
 shell-lock-surface-renderer-was-not-prepared = Der Renderer der Sperroberfläche wurde nicht vorbereitet
 shell-no-shared-memory-rendering-support = Keine Unterstützung für Rendering mit gemeinsamem Speicher
 shell-the-compositor-ended-the-lock = Der Compositor hat die Sperre beendet

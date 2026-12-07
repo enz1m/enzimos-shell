@@ -3716,6 +3716,13 @@ shell-the-compositor-does-not-support-secure-session-locking = Kompozytor nie ob
 shell-graphics-initialization-panicked = Panika podczas inicjalizacji grafiki
 shell-incorrect-password-try-again = Nieprawidłowe hasło. Spróbuj ponownie.
 shell-this-account-can-t-sign-in-right-now = To konto nie może się teraz zalogować.
+shell-too-many-attempts-try-again-in = { $minutes ->
+    [one] Zbyt wiele prób. Spróbuj ponownie za 1 minutę.
+    [few] Zbyt wiele prób. Spróbuj ponownie za { $minutes } minuty.
+    [many] Zbyt wiele prób. Spróbuj ponownie za { $minutes } minut.
+   *[other] Zbyt wiele prób. Spróbuj ponownie za { $minutes } minuty.
+}
+shell-too-many-attempts-try-again-later = Zbyt wiele prób. Spróbuj ponownie później.
 shell-lock-surface-renderer-was-not-prepared = Renderer powierzchni blokady nie został przygotowany
 shell-no-shared-memory-rendering-support = Brak obsługi renderowania w pamięci współdzielonej
 shell-the-compositor-ended-the-lock = Kompozytor zakończył blokadę

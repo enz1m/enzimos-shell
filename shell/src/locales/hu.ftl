@@ -3712,6 +3712,11 @@ shell-the-compositor-does-not-support-secure-session-locking = A kompozitor nem 
 shell-graphics-initialization-panicked = A grafika inicializálása összeomlott
 shell-incorrect-password-try-again = Helytelen jelszó. Próbálja újra.
 shell-this-account-can-t-sign-in-right-now = Ezzel a fiókkal jelenleg nem lehet bejelentkezni.
+shell-too-many-attempts-try-again-in = { $minutes ->
+    [one] Túl sok próbálkozás. Próbálja újra { $minutes } perc múlva.
+   *[other] Túl sok próbálkozás. Próbálja újra { $minutes } perc múlva.
+}
+shell-too-many-attempts-try-again-later = Túl sok próbálkozás. Próbálja újra később.
 shell-lock-surface-renderer-was-not-prepared = A zárolási felület megjelenítője nem lett előkészítve
 shell-no-shared-memory-rendering-support = Nincs megosztott memóriás megjelenítési támogatás
 shell-the-compositor-ended-the-lock = A kompozitor befejezte a zárolást

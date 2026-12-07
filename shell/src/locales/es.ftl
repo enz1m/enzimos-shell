@@ -3712,6 +3712,11 @@ shell-the-compositor-does-not-support-secure-session-locking = El compositor no 
 shell-graphics-initialization-panicked = Error grave al inicializar los gráficos
 shell-incorrect-password-try-again = Contraseña incorrecta. Inténtalo de nuevo.
 shell-this-account-can-t-sign-in-right-now = Esta cuenta no puede iniciar sesión en este momento.
+shell-too-many-attempts-try-again-in = { $minutes ->
+    [one] Demasiados intentos. Inténtalo de nuevo en 1 minuto.
+   *[other] Demasiados intentos. Inténtalo de nuevo en { $minutes } minutos.
+}
+shell-too-many-attempts-try-again-later = Demasiados intentos. Inténtalo de nuevo más tarde.
 shell-lock-surface-renderer-was-not-prepared = El renderizador de la superficie de bloqueo no está preparado
 shell-no-shared-memory-rendering-support = No se admite la representación con memoria compartida
 shell-the-compositor-ended-the-lock = El compositor ha finalizado el bloqueo

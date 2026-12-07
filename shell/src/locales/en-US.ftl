@@ -3725,6 +3725,11 @@ shell-the-compositor-does-not-support-secure-session-locking = The compositor do
 shell-graphics-initialization-panicked = Graphics initialization panicked
 shell-incorrect-password-try-again = Incorrect password. Try again.
 shell-this-account-can-t-sign-in-right-now = This account can't sign in right now.
+shell-too-many-attempts-try-again-in = { $minutes ->
+    [one] Too many attempts. Try again in 1 minute.
+   *[other] Too many attempts. Try again in { $minutes } minutes.
+}
+shell-too-many-attempts-try-again-later = Too many attempts. Try again later.
 shell-lock-surface-renderer-was-not-prepared = Lock surface renderer was not prepared
 shell-no-shared-memory-rendering-support = No shared-memory rendering support
 shell-the-compositor-ended-the-lock = The compositor ended the lock

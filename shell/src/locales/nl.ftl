@@ -3712,6 +3712,11 @@ shell-the-compositor-does-not-support-secure-session-locking = De compositor ond
 shell-graphics-initialization-panicked = Grafische initialisatie is vastgelopen
 shell-incorrect-password-try-again = Onjuist wachtwoord. Probeer het opnieuw.
 shell-this-account-can-t-sign-in-right-now = Dit account kan zich op dit moment niet aanmelden.
+shell-too-many-attempts-try-again-in = { $minutes ->
+    [one] Te veel pogingen. Probeer het over 1 minuut opnieuw.
+   *[other] Te veel pogingen. Probeer het over { $minutes } minuten opnieuw.
+}
+shell-too-many-attempts-try-again-later = Te veel pogingen. Probeer het later opnieuw.
 shell-lock-surface-renderer-was-not-prepared = Renderer voor vergrendeloppervlak is niet voorbereid
 shell-no-shared-memory-rendering-support = Geen ondersteuning voor weergave via gedeeld geheugen
 shell-the-compositor-ended-the-lock = De compositor heeft de vergrendeling beëindigd

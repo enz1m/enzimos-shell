@@ -59,6 +59,11 @@ impl Preview {
                     Ok("power") => {
                         ui.local(ui::Message::TogglePower);
                     }
+                    Ok("locked-out") => {
+                        ui.last_input = Some(Instant::now());
+                        let lockout = crate::faillock::Lockout { minutes: Some(10) };
+                        ui.error = Some((crate::faillock::message(lockout), Instant::now()));
+                    }
                     _ => {}
                 }
                 ui

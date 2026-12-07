@@ -48,8 +48,13 @@ unsafe extern "C" {
     fn pam_end(handle: *mut c_void, status: c_int) -> c_int;
 }
 
-// Answers every prompt with the typed password; PAM frees the responses,
-// so they are allocated with the C allocator.
+struct Conversation {
+    password: CString,
+    notices: std::cell::RefCell<crate::faillock::Notices>,
+}
+
+// Answers every prompt with the typed password and notes PAM's notices; PAM frees the
+// responses, so they are allocated with the C allocator.
 extern "C" fn conversation(
     count: c_int,
     messages: *mut *const PamMessage,
@@ -59,8 +64,9 @@ extern "C" fn conversation(
     if count <= 0 || count > 32 || messages.is_null() || out.is_null() || data.is_null() {
         return PAM_CONV_ERR;
     }
-    // SAFETY: pam_start receives a live CString as appdata for this synchronous conversation.
-    let password = unsafe { &*(data as *const CString) };
+    // SAFETY: pam_start receives a live Conversation as appdata for this synchronous call.
+    let data = unsafe { &*(data as *const Conversation) };
+    let password = &data.password;
     // SAFETY: count is bounded and calloc returns a PAM-compatible, zeroed response array.
     let responses = unsafe { libc::calloc(count as usize, std::mem::size_of::<PamResponse>()) }
         as *mut PamResponse;
@@ -74,7 +80,12 @@ extern "C" fn conversation(
             continue;
         }
         // SAFETY: the non-null message belongs to PAM for the duration of the callback.
-        let style = unsafe { (*message).msg_style };
+        let (style, text) = unsafe { ((*message).msg_style, (*message).msg) };
+        if (style == PAM_TEXT_INFO || style == PAM_ERROR_MSG) && !text.is_null() {
+            // SAFETY: PAM message text is NUL-terminated for the callback's duration.
+            let text = unsafe { CStr::from_ptr(text) }.to_string_lossy();
+            data.notices.borrow_mut().note(&text);
+        }
         if style == PAM_PROMPT_ECHO_OFF || style == PAM_PROMPT_ECHO_ON {
             // SAFETY: password is NUL-terminated; PAM owns each successfully returned allocation.
             let copy = unsafe { libc::strdup(password.as_ptr()) };
@@ -152,30 +163,47 @@ fn service() -> &'static CStr {
     }
 }
 
+/// How a password check ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Check {
+    Accepted,
+    Refused,
+    /// Too many failed attempts; PAM refuses every password until the lockout ends.
+    LockedOut(crate::faillock::Lockout),
+}
+
 // Checks the current user's password. Blocking; run it off the UI thread.
-pub(crate) fn check(password: &str) -> bool {
+pub(crate) fn check(password: &str) -> Check {
     // Mock credentials are inert outside an explicitly enabled nested preview.
     #[cfg(feature = "greeter-preview")]
     if std::env::var("ENZUI_SHELL_PLATFORM_PREVIEW").as_deref() == Ok("1")
         && let Ok(expected) = std::env::var("ENZUI_LOCK_TEST_PASSWORD")
     {
-        return !expected.is_empty() && expected == password;
+        return if !expected.is_empty() && expected == password {
+            Check::Accepted
+        } else {
+            Check::Refused
+        };
     }
     let Some((user, _)) = account() else {
-        return false;
+        return Check::Refused;
     };
-    let Ok(secret) = CString::new(password) else {
-        return false;
+    let Ok(password) = CString::new(password) else {
+        return Check::Refused;
+    };
+    let data = Conversation {
+        password,
+        notices: Default::default(),
     };
     let conv = PamConv {
         conv: conversation,
-        appdata_ptr: &secret as *const CString as *mut c_void,
+        appdata_ptr: &data as *const Conversation as *mut c_void,
     };
     let mut handle = std::ptr::null_mut();
-    // SAFETY: user, secret, conv and handle storage outlive this synchronous PAM transaction.
+    // SAFETY: user, data, conv and handle storage outlive this synchronous PAM transaction.
     let started = unsafe { pam_start(service().as_ptr(), user.as_ptr(), &conv, &mut handle) };
     if started != PAM_SUCCESS || handle.is_null() {
-        return false;
+        return Check::Refused;
     }
     // This user-run PAM service authenticates only; account expiry and lockout checks belong to
     // login.
@@ -195,11 +223,16 @@ pub(crate) fn check(password: &str) -> bool {
     }
     // SAFETY: this is the sole end call for the successfully started transaction.
     unsafe { pam_end(handle, status) };
+    let lockout = data.notices.borrow().lockout();
     // Best effort: the password bytes do not outlive the check.
-    let mut bytes = secret.into_bytes_with_nul();
+    let mut bytes = data.password.into_bytes_with_nul();
     bytes.iter_mut().for_each(|b| *b = 0);
     std::hint::black_box(&bytes);
-    status == PAM_SUCCESS
+    match (status == PAM_SUCCESS, lockout) {
+        (true, _) => Check::Accepted,
+        (false, Some(lockout)) => Check::LockedOut(lockout),
+        (false, None) => Check::Refused,
+    }
 }
 
 /// How a fingerprint attempt ended.

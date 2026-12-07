@@ -186,13 +186,19 @@ pub(crate) enum Failure {
     Password,
     /// The password was accepted but PAM account management refused the account.
     AccountRefused,
+    /// Too many failed attempts: PAM refuses every password until the lockout ends.
+    LockedOut(crate::faillock::Lockout),
 }
 
 impl Failure {
     // greetd reports every PAM failure as `auth_error`; only its description names the PAM
     // step, as "pam_acct_mgmt: <code>" with an optional "abort error: " style prefix.
-    fn from_description(description: &str) -> Self {
-        if description.split(": ").any(|step| step == "pam_acct_mgmt") {
+    fn from_description(description: &str, notices: &crate::faillock::Notices) -> Self {
+        // The lockout notice comes before the password is checked, so it reveals nothing
+        // about the password.
+        if let Some(lockout) = notices.lockout() {
+            Self::LockedOut(lockout)
+        } else if description.split(": ").any(|step| step == "pam_acct_mgmt") {
             Self::AccountRefused
         } else {
             Self::Password
@@ -328,6 +334,7 @@ fn conversation_worker(
 ) {
     let mut user: Option<String> = None;
     let mut active = false;
+    let mut notices = crate::faillock::Notices::default();
     let epoch_now = || {
         control
             .lock()
@@ -366,6 +373,7 @@ fn conversation_worker(
                     backend.call(json!({"type": "post_auth_message_response", "response": secret}))
                 } else if let Some(name) = user.as_ref() {
                     active = true;
+                    notices = crate::faillock::Notices::default();
                     // A blank initial submit starts PAM; it must not answer a
                     // new-password challenge before the user has seen it.
                     first_answer = (!secret.is_empty()).then_some(secret);
@@ -379,6 +387,7 @@ fn conversation_worker(
                     continue;
                 };
                 active = true;
+                notices = crate::faillock::Notices::default();
                 backend.call(json!({"type": "create_session_fingerprint", "username": name}))
             }
             Request::Launch { command, env } => {
@@ -425,6 +434,7 @@ fn conversation_worker(
                     break;
                 }
                 Ok(Reply::Info(text)) => {
+                    notices.note(&text);
                     let _ = events.send(Event::Notice(text));
                     reply = backend
                         .call(json!({"type": "post_auth_message_response", "response": null}));
@@ -434,8 +444,8 @@ fn conversation_worker(
                     break;
                 }
                 Ok(Reply::AuthFailed(text)) => {
-                    if fingerprint_attempt && Failure::from_description(&text) == Failure::Password
-                    {
+                    let failure = Failure::from_description(&text, &notices);
+                    if fingerprint_attempt && failure == Failure::Password {
                         let _ = backend.call(json!({"type": "cancel_session"}));
                         active = false;
                         let _ = events.send(Event::FingerprintUnavailable);
@@ -448,7 +458,7 @@ fn conversation_worker(
                         user = None;
                         break;
                     }
-                    let _ = events.send(Event::Failed(Failure::from_description(&text)));
+                    let _ = events.send(Event::Failed(failure));
                     let _ = backend.call(json!({"type": "cancel_session"}));
                     active = false;
                     break;
@@ -698,6 +708,83 @@ mod tests {
             worker.join().unwrap();
         }
         {
+            // A locked-out account fails even with the right password; PAM announced why.
+            let (client, mut server) = UnixStream::pair().unwrap();
+            let (tx, rx) = mpsc::channel();
+            let (events, replies) = mpsc::channel();
+            let worker = std::thread::spawn(move || {
+                conversation(
+                    Backend::Greetd(Client {
+                        stream: client,
+                        path: None,
+                        control: None,
+                        epoch: 0,
+                        broken: false,
+                    }),
+                    rx,
+                    events,
+                );
+            });
+            let request = |server: &mut UnixStream| {
+                let mut header = [0; 4];
+                server.read_exact(&mut header).unwrap();
+                let mut body = vec![0; u32::from_ne_bytes(header) as usize];
+                server.read_exact(&mut body).unwrap();
+                serde_json::from_slice::<Value>(&body).unwrap()
+            };
+            let reply = |server: &mut UnixStream, value: Value| {
+                let bytes = value.to_string().into_bytes();
+                server
+                    .write_all(&(bytes.len() as u32).to_ne_bytes())
+                    .unwrap();
+                server.write_all(&bytes).unwrap();
+            };
+            tx.send(Request::Begin("locked".into())).unwrap();
+            for (minutes, expected) in [
+                (
+                    true,
+                    Failure::LockedOut(crate::faillock::Lockout { minutes: Some(10) }),
+                ),
+                (false, Failure::Password),
+            ] {
+                tx.send(Request::Answer("right".into())).unwrap();
+                assert_eq!(request(&mut server)["type"], "create_session");
+                if minutes {
+                    for text in [
+                        "The account is locked due to 3 failed logins.",
+                        "(10 minutes left to unlock)",
+                    ] {
+                        reply(
+                            &mut server,
+                            json!({"type":"auth_message","auth_message_type":"error","auth_message":text}),
+                        );
+                        assert_eq!(request(&mut server)["response"], Value::Null);
+                        assert!(matches!(
+                            replies.recv_timeout(Duration::from_secs(1)).unwrap(),
+                            Event::Notice(_)
+                        ));
+                    }
+                }
+                reply(
+                    &mut server,
+                    json!({"type":"auth_message","auth_message_type":"secret","auth_message":"Password:"}),
+                );
+                assert_eq!(request(&mut server)["response"], "right");
+                reply(
+                    &mut server,
+                    json!({"type":"error","error_type":"auth_error","description":"pam_authenticate: AUTH_ERR"}),
+                );
+                assert_eq!(
+                    replies.recv_timeout(Duration::from_secs(2)).unwrap(),
+                    Event::Failed(expected)
+                );
+                assert_eq!(request(&mut server)["type"], "cancel_session");
+                reply(&mut server, json!({"type":"success"}));
+            }
+            drop(tx);
+            worker.join().unwrap();
+        }
+        {
             assert_eq!(
                 parse(
                     &json!({"type": "auth_message", "auth_message_type": "secret", "auth_message": "Password: "})
@@ -729,7 +816,7 @@ mod tests {
                 "new auth token required: pam_acct_mgmt: NEW_AUTHTOK_REQD",
             ] {
                 assert_eq!(
-                    Failure::from_description(description),
+                    Failure::from_description(description, &Default::default()),
                     Failure::AccountRefused,
                     "{description}"
                 );
@@ -741,7 +828,7 @@ mod tests {
                 "bad",
             ] {
                 assert_eq!(
-                    Failure::from_description(description),
+                    Failure::from_description(description, &Default::default()),
                     Failure::Password,
                     "{description}"
                 );

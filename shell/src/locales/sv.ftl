@@ -3712,6 +3712,11 @@ shell-the-compositor-does-not-support-secure-session-locking = Kompositorn stöd
 shell-graphics-initialization-panicked = Grafikinitieringen fick panik
 shell-incorrect-password-try-again = Fel lösenord. Försök igen.
 shell-this-account-can-t-sign-in-right-now = Det här kontot kan inte logga in just nu.
+shell-too-many-attempts-try-again-in = { $minutes ->
+    [one] För många försök. Försök igen om 1 minut.
+   *[other] För många försök. Försök igen om { $minutes } minuter.
+}
+shell-too-many-attempts-try-again-later = För många försök. Försök igen senare.
 shell-lock-surface-renderer-was-not-prepared = Renderaren för låsytan förbereddes inte
 shell-no-shared-memory-rendering-support = Inget stöd för rendering i delat minne
 shell-the-compositor-ended-the-lock = Kompositorn avslutade låset

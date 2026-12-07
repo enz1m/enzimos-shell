@@ -15,6 +15,7 @@ mod avatars;
 mod background;
 mod clock_widgets;
 mod exec;
+mod faillock;
 mod fingerprint;
 mod gpu;
 mod greetd;
@@ -836,7 +837,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
     } else {
         reveal_from + Duration::from_secs(3600)
     };
-    let (auth_tx, auth_rx) = mpsc::channel::<bool>();
+    let (auth_tx, auth_rx) = mpsc::channel::<auth::Check>();
     let (finger_tx, finger_rx) = mpsc::channel::<fingerprint::Report>();
     let waiting_for_password = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut finger_wake = (mode == Mode::Lock
@@ -1103,8 +1104,8 @@ pub fn run(mode: Mode) -> Result<(), String> {
             changed = true;
         }
         let answered = auth_rx.try_recv();
-        if let Ok(ok) = answered {
-            if ok {
+        if let Ok(checked) = answered {
+            if checked == auth::Check::Accepted {
                 if waiting_for_password.load(std::sync::atomic::Ordering::Acquire) {
                     fingerprint::password_used_for_keyring();
                 }
@@ -1113,10 +1114,11 @@ pub fn run(mode: Mode) -> Result<(), String> {
             } else if !matches!(ui.phase, ui::Phase::Leaving(_)) {
                 ui.phase = ui::Phase::Idle;
                 ui.password.clear();
-                ui.error = Some((
-                    tr("shell-incorrect-password-try-again").into(),
-                    Instant::now(),
-                ));
+                let message = match checked {
+                    auth::Check::LockedOut(lockout) => faillock::message(lockout),
+                    _ => tr("shell-incorrect-password-try-again").into(),
+                };
+                ui.error = Some((message, Instant::now()));
             }
         }
         let now = Instant::now();
@@ -1477,7 +1479,8 @@ pub fn run(mode: Mode) -> Result<(), String> {
             std::thread::spawn(move || {
                 // A failed attempt answers no sooner than 0.8 s, like login.
                 let started = Instant::now();
-                let ok = auth::check(&password);
+                let checked = auth::check(&password);
+                let ok = checked == auth::Check::Accepted;
                 if ok && auth::fingerprint_offered() {
                     enzui_shell::fingerprint::record_password(&password);
                 }
@@ -1487,7 +1490,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                         Duration::from_millis(800).saturating_sub(started.elapsed()),
                     );
                 }
-                let _ = tx.send(ok);
+                let _ = tx.send(checked);
             });
         }
         if ui.outro_done(Instant::now())

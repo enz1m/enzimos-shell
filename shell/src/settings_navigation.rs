@@ -12,6 +12,18 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 const MAX_HISTORY: usize = 64;
+pub(super) const BACK_BUTTON: &str = "settings-navigation-back";
+pub(super) const FORWARD_BUTTON: &str = "settings-navigation-forward";
+
+/// The titlebar button that should take focus after one of the pair spends
+/// its last entry and disables under focus.
+fn partner_focus(forward: bool, can_go_back: bool, can_go_forward: bool) -> Option<&'static str> {
+    match forward {
+        false if !can_go_back && can_go_forward => Some(FORWARD_BUTTON),
+        true if !can_go_forward && can_go_back => Some(BACK_BUTTON),
+        _ => None,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct HistoryEntry {
@@ -217,6 +229,19 @@ impl SettingsApp {
         self.navigation.push_back(from);
     }
 
+    /// Activates a titlebar history button. Keyboard traversal continues from
+    /// its partner when the pressed button disables itself.
+    pub(super) fn history_button(&mut self, forward: bool) -> Task<Message> {
+        let task = self.navigate_history(forward);
+        match partner_focus(
+            forward,
+            self.navigation.can_go_back(),
+            self.navigation.can_go_forward(),
+        ) {
+            Some(partner) => Task::batch([task, iced::widget::operation::focus(partner)]),
+            None => task,
+        }
+    }
     pub(super) fn navigate_history(&mut self, forward: bool) -> Task<Message> {
         if self.closing || self.shortcuts.capturing() {
             return Task::none();
@@ -876,5 +901,21 @@ mod last_view_tests {
         assert_eq!(parse_window_size("820\n100\n"), None);
         assert_eq!(parse_window_size("20000\n610\n"), None);
         assert_eq!(parse_window_size("820\n"), None);
+    }
+}
+
+#[cfg(test)]
+mod history_button_tests {
+    use super::*;
+
+    #[test]
+    fn spent_history_button_hands_focus_to_its_partner() {
+        assert_eq!(partner_focus(false, false, true), Some(FORWARD_BUTTON));
+        assert_eq!(partner_focus(true, true, false), Some(BACK_BUTTON));
+        // The pressed button stays enabled, so it keeps focus.
+        assert_eq!(partner_focus(false, true, true), None);
+        assert_eq!(partner_focus(true, true, true), None);
+        // Nothing left to focus in the pair.
+        assert_eq!(partner_focus(false, false, false), None);
     }
 }

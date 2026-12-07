@@ -332,22 +332,20 @@ impl SettingsApp {
                     .leading(
                         enzui_widgets::toolbar_icon::enz_toolbar_icon(
                             "navigation.back",
-                            Message::NavigateBack,
+                            Message::HistoryButton(false),
                         )
-                        .aria_label(tr("shell-back"))
-                        .tooltip(tr("shell-back"))
-                        .id("settings-navigation-back".into())
+                        .label(tr("shell-back"))
+                        .id(navigation::BACK_BUTTON.into())
                         .enabled(self.navigation.can_go_back() && !self.closing)
                         .into_element(),
                     )
                     .leading(
                         enzui_widgets::toolbar_icon::enz_toolbar_icon(
                             "navigation.forward",
-                            Message::NavigateForward,
+                            Message::HistoryButton(true),
                         )
-                        .aria_label(tr("shell-forward"))
-                        .tooltip(tr("shell-forward"))
-                        .id("settings-navigation-forward".into())
+                        .label(tr("shell-forward"))
+                        .id(navigation::FORWARD_BUTTON.into())
                         .enabled(self.navigation.can_go_forward() && !self.closing)
                         .into_element(),
                     )

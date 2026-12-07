@@ -530,6 +530,7 @@ impl SettingsApp {
             Message::Page(page) if self.route_refused(page.page()) => Task::none(),
             Message::NavigateBack => self.navigate_history(false),
             Message::NavigateForward => self.navigate_history(true),
+            Message::HistoryButton(forward) => self.history_button(forward),
             Message::Page(page) => {
                 self.record_history(page, None);
                 self.prewarm = None;

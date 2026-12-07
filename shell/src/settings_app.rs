@@ -137,6 +137,8 @@ enum Message {
     Page(Page),
     NavigateBack,
     NavigateForward,
+    /// A titlebar history button; `true` is Forward.
+    HistoryButton(bool),
     Prewarm(Page),
     Category(enzui_shell::settings_catalog::Category, bool),
     Collapse,

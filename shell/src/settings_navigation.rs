@@ -8,7 +8,17 @@ use iced::{
     },
     window,
 };
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+
+const MAX_HISTORY: usize = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct HistoryEntry {
+    pub page: Category,
+    pub section: Option<&'static str>,
+    pub scroll_y: f32,
+}
 
 impl SettingsApp {
     pub(super) fn traverse_focus(
@@ -82,6 +92,7 @@ impl SettingsApp {
         if !self.section_available(section) {
             return Task::none();
         }
+        self.record_history(section.category, Some(section.route));
         self.file_chooser_leave();
         self.startup.close();
         self.backup_setup_leave();
@@ -179,14 +190,139 @@ impl SettingsApp {
             .is_none_or(|route| self.route_ready(route))
     }
 
+    pub(super) fn current_location(&self) -> HistoryEntry {
+        HistoryEntry {
+            page: self.page,
+            section: self.navigation.selected,
+            scroll_y: self.navigation.scroll.get().y,
+        }
+    }
+
+    pub(super) fn record_history(
+        &mut self,
+        target_page: Category,
+        target_section: Option<&'static str>,
+    ) {
+        let from = self
+            .navigation
+            .pre_filter
+            .take()
+            .unwrap_or_else(|| self.current_location());
+        if from.page == target_page
+            && (target_section.is_none() || from.section == target_section)
+            && from.scroll_y <= 2.0
+        {
+            return;
+        }
+        self.navigation.push_back(from);
+    }
+
+    pub(super) fn navigate_history(&mut self, forward: bool) -> Task<Message> {
+        if self.closing || self.shortcuts.capturing() {
+            return Task::none();
+        }
+        let target = loop {
+            let next = if forward {
+                self.navigation.forward.pop()
+            } else {
+                self.navigation.back.pop_back()
+            };
+            let Some(entry) = next else {
+                return Task::none();
+            };
+            if self.category_available(entry.page) && !self.route_refused(entry.page.page()) {
+                break entry;
+            }
+        };
+        let current = self
+            .navigation
+            .pre_filter
+            .take()
+            .unwrap_or_else(|| self.current_location());
+        if forward {
+            if self.navigation.back.len() >= MAX_HISTORY {
+                self.navigation.back.pop_front();
+            }
+            self.navigation.back.push_back(current);
+        } else {
+            if self.navigation.forward.len() >= MAX_HISTORY {
+                self.navigation.forward.remove(0);
+            }
+            self.navigation.forward.push(current);
+        }
+        self.prewarm = None;
+        self.file_chooser_leave();
+        self.startup.close();
+        self.sandbox_leave();
+        self.developer_leave();
+        self.remote_leave();
+        self.phone_leave();
+        self.dev_tools_launch.cancel(false);
+        if target.page != Category::Backups {
+            self.backup_setup_leave();
+        }
+        self.navigation.reset_scroll();
+        self.navigation.cancel();
+        self.controls.navigation();
+        self.numeric.cancel();
+        self.nav.dismiss_overlay();
+        self.picker = None;
+        if !self.wallpaper.busy {
+            self.image_purpose = super::ImagePurpose::Desktop;
+        }
+        self.system.layout_query = None;
+        if target.page != Category::Users {
+            self.users_leave();
+        }
+        if target.page != Category::PrivacySecurity {
+            self.disk_unlock_leave();
+        }
+        self.page = target.page;
+        self.navigation.expanded = Some(target.page);
+        self.filter.clear();
+        self.menu = None;
+        self.highlighted = None;
+        self.controls.focus_pending = None;
+        let selected = target
+            .section
+            .filter(|route| {
+                enzui_shell::settings_catalog::find_section(route)
+                    .is_some_and(|section| section.category == target.page && self.section_available(section))
+            })
+            .or_else(|| self.sections(target.page).first().map(|section| section.route));
+        self.navigation.selected = selected;
+        if target.scroll_y.is_finite() && target.scroll_y > 0.0 {
+            self.restore_view = Some((selected, target.scroll_y));
+            self.reveal_pending = true;
+        } else {
+            self.restore_view = None;
+            self.reveal_pending = false;
+        }
+        let ai = if target.page == Category::Ai {
+            self.local_ai_read()
+        } else {
+            Task::none()
+        };
+        Task::batch([
+            self.read_controls(),
+            self.read_wallpaper_gallery(),
+            self.warm_wallpaper_preview(),
+            self.read_system(true),
+            self.read_users(),
+            ai,
+        ])
+    }
+
     pub(super) fn take_restored_scroll(&mut self) -> Option<f32> {
         // Some sections are only visible after their data loads.
         let (route, offset) = self.restore_view.take()?;
-        let section = enzui_shell::settings_catalog::find_section(route)?;
-        if section.category != self.page || !self.section_available(section) {
-            return None;
+        if let Some(route) = route {
+            let section = enzui_shell::settings_catalog::find_section(route)?;
+            if section.category != self.page || !self.section_available(section) {
+                return None;
+            }
+            self.navigation.selected = Some(route);
         }
-        self.navigation.selected = Some(route);
         Some(offset)
     }
 }
@@ -205,8 +341,24 @@ pub(super) struct Navigation {
     // Hold a jump target until scrolling moves away; short final sections cannot reach the
     // viewport top.
     held: Option<(&'static str, Option<f32>)>,
+    pub(super) back: VecDeque<HistoryEntry>,
+    pub(super) forward: Vec<HistoryEntry>,
+    pub(super) pre_filter: Option<HistoryEntry>,
 }
 impl Navigation {
+    pub(super) fn can_go_back(&self) -> bool {
+        !self.back.is_empty()
+    }
+    pub(super) fn can_go_forward(&self) -> bool {
+        !self.forward.is_empty()
+    }
+    pub(super) fn push_back(&mut self, entry: HistoryEntry) {
+        if self.back.len() >= MAX_HISTORY {
+            self.back.pop_front();
+        }
+        self.back.push_back(entry);
+        self.forward.clear();
+    }
     pub(super) fn reset_scroll(&mut self) {
         self.scroll = Default::default();
         self.scroll_generation = self.scroll_generation.wrapping_add(1);

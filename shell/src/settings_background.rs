@@ -473,6 +473,11 @@ mod tests {
             )]));
             assert_eq!(settings.page, expected_page, "{route}");
             assert_eq!(settings.navigation.selected, Some(route), "{route}");
+            // A forwarded link is a step in history, and Back leaves it.
+            let _ = settings.update(Message::NavigateBack);
+            assert_eq!(settings.page, Page::Appearance, "{route} back");
+            let _ = settings.update(Message::NavigateForward);
+            assert_eq!(settings.page, expected_page, "{route} forward");
         }
     }
 

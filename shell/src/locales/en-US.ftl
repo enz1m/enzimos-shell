@@ -6482,3 +6482,4 @@ shell-capture-could-not-be-restored = The file could not be restored
 shell-primary-display-keywords = primary main monitor screen default display multiple displays
 shell-bar-on-all-displays-keywords = top bar panel all displays monitors screens multiple displays
 shell-screen-brightness-keywords = screen display brightness backlight dim monitor light level
+shell-forward = Forward

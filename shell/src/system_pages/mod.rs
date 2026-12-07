@@ -338,7 +338,7 @@ impl SettingsApp {
         self.highlighted.is_none_or(|route| self.route_ready(route))
             && self
                 .restore_view
-                .is_none_or(|(route, _)| self.route_ready(route))
+                .is_none_or(|(route, _)| route.is_none_or(|route| self.route_ready(route)))
     }
 
     pub(super) fn route_ready(&self, route: &str) -> bool {

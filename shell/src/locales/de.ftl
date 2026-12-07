@@ -6433,3 +6433,4 @@ shell-capture-could-not-be-restored = Die Datei konnte nicht wiederhergestellt w
 shell-primary-display-keywords = Hauptbildschirm primär Monitor Bildschirm Standardanzeige mehrere Bildschirme
 shell-bar-on-all-displays-keywords = Leiste obere Leiste alle Bildschirme Monitore mehrere Bildschirme
 shell-screen-brightness-keywords = Bildschirm Anzeige Helligkeit Hintergrundbeleuchtung abdunkeln Monitor Licht
+shell-forward = Vorwärts

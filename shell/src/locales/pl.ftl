@@ -6484,3 +6484,4 @@ shell-capture-could-not-be-restored = Nie można przywrócić pliku
 shell-primary-display-keywords = ekran główny podstawowy monitor domyślny wiele ekranów
 shell-bar-on-all-displays-keywords = górny pasek panel wszystkie ekrany monitory wiele ekranów
 shell-screen-brightness-keywords = ekran wyświetlacz jasność podświetlenie przyciemnianie monitor światło
+shell-forward = Dalej

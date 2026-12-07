@@ -220,3 +220,54 @@ fn settings_window_size_restores_user_geometry_within_work_area() {
     let _ = app.update(Message::WindowResized(id, size(900.0, 640.0)));
     assert_eq!(app.window_size, Some(size(900.0, 640.0)));
 }
+
+#[test]
+fn navigation_history_tracks_pages_sections_search_and_scroll_offsets() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::at(directory.path().join("settings.json")).unwrap();
+    let mut app = SettingsApp::model_with_initial_view(store, true, Some("network".into()), None);
+    app.system.platform = Some(enzui_shell::platform::Platform::everything());
+    assert_eq!(app.page, Page::Network);
+    assert!(!app.navigation.can_go_back());
+    assert!(!app.navigation.can_go_forward());
+
+    app.navigation.scroll.set(iced::Vector::new(0.0, 240.0));
+    let _ = app.update(Message::Filter("display".into()));
+    let _ = app.update(Message::Page(Page::Display));
+    assert_eq!(app.page, Page::Display);
+    assert!(app.navigation.can_go_back());
+    assert!(!app.navigation.can_go_forward());
+
+    let _ = app.update(Message::NavigateBack);
+    assert_eq!(app.page, Page::Network);
+    assert!(app.navigation.can_go_forward());
+    assert!(!app.navigation.can_go_back());
+    assert_eq!(app.take_restored_scroll(), Some(240.0));
+
+    let _ = app.update(Message::NavigateForward);
+    assert_eq!(app.page, Page::Display);
+    assert!(app.navigation.can_go_back());
+    assert!(!app.navigation.can_go_forward());
+
+    let _ = app.update(Message::Reveal("sound/output"));
+    assert_eq!(app.page, Page::Sound);
+    let _ = app.update(Message::NavigateBack);
+    assert_eq!(app.page, Page::Display);
+    assert!(app.navigation.can_go_forward());
+
+    // Navigating to a new page drops the forward branch.
+    let _ = app.update(Message::Page(Page::Appearance));
+    assert_eq!(app.page, Page::Appearance);
+    assert!(!app.navigation.can_go_forward());
+
+    // History is bounded when many pages are visited.
+    for index in 0..80 {
+        let next = if index % 2 == 0 {
+            Page::Display
+        } else {
+            Page::Sound
+        };
+        let _ = app.update(Message::Page(next));
+    }
+    assert!(app.navigation.back.len() <= 64);
+}

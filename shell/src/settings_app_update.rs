@@ -267,6 +267,11 @@ impl SettingsApp {
                 Task::none()
             }
             Message::Filter(value) => {
+                if self.filter.trim().is_empty() && !value.trim().is_empty() {
+                    self.navigation.pre_filter = Some(self.current_location());
+                } else if value.trim().is_empty() {
+                    self.navigation.pre_filter = None;
+                }
                 self.users_leave();
                 self.sandbox_leave();
                 self.developer_leave();
@@ -308,6 +313,7 @@ impl SettingsApp {
                 if let Some(entry) = enzui_shell::settings_catalog::find(route)
                     .filter(|entry| !self.route_refused(entry.route))
                 {
+                    self.record_history(entry.category(), Some(entry.route));
                     self.sandbox_leave();
                     self.developer_leave();
                     self.remote_leave();
@@ -522,7 +528,10 @@ impl SettingsApp {
             }
             Message::Page(Page::Notifications) if !self.layout_preview => Task::none(),
             Message::Page(page) if self.route_refused(page.page()) => Task::none(),
+            Message::NavigateBack => self.navigate_history(false),
+            Message::NavigateForward => self.navigate_history(true),
             Message::Page(page) => {
+                self.record_history(page, None);
                 self.prewarm = None;
                 self.file_chooser_leave();
                 self.startup.close();

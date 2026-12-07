@@ -33,6 +33,11 @@ pub(super) struct State {
     draft: Option<(String, CustomShortcut)>,
     confirm_reset: bool,
 }
+impl State {
+    pub(super) fn capturing(&self) -> bool {
+        self.armed.is_some()
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(super) enum Message {

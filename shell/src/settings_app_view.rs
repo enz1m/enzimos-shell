@@ -91,10 +91,32 @@ impl SettingsApp {
                     {
                         return Some(Message::Traverse(direction, window));
                     }
+                    use iced::keyboard::{Event, Key, Modifiers, key::Named};
+                    // Handle navigation shortcuts before Captured because focused text inputs
+                    // capture Alt+Arrow keys on Linux even when empty.
+                    if let iced::Event::Keyboard(Event::KeyPressed {
+                        key: Key::Named(named),
+                        modifiers,
+                        ..
+                    }) = &event
+                    {
+                        if *modifiers == Modifiers::ALT {
+                            match named {
+                                Named::ArrowLeft => return Some(Message::NavigateBack),
+                                Named::ArrowRight => return Some(Message::NavigateForward),
+                                _ => {}
+                            }
+                        } else if modifiers.is_empty() {
+                            match named {
+                                Named::BrowserBack => return Some(Message::NavigateBack),
+                                Named::BrowserForward => return Some(Message::NavigateForward),
+                                _ => {}
+                            }
+                        }
+                    }
                     if status == iced::event::Status::Captured {
                         return None;
                     }
-                    use iced::keyboard::Event;
                     let iced::Event::Keyboard(Event::KeyPressed {
                         key,
                         physical_key,
@@ -104,11 +126,28 @@ impl SettingsApp {
                     else {
                         return None;
                     };
-                    (modifiers == iced::keyboard::Modifiers::CTRL
+                    (modifiers == Modifiers::CTRL
                         && key
                             .to_latin(physical_key)
                             .is_some_and(|c| c.eq_ignore_ascii_case(&'f')))
                     .then_some(Message::FindSetting)
+                },
+            ),
+            iced::event::listen_with_interest(
+                iced::event::Interest::POINTER,
+                |event, status, _| {
+                    if status == iced::event::Status::Captured {
+                        return None;
+                    }
+                    match event {
+                        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                            iced::mouse::Button::Back,
+                        )) => Some(Message::NavigateBack),
+                        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                            iced::mouse::Button::Forward,
+                        )) => Some(Message::NavigateForward),
+                        _ => None,
+                    }
                 },
             ),
             numeric::subscription(),
@@ -290,6 +329,28 @@ impl SettingsApp {
             .fullscreen(self.chrome.fullscreen())
             .titlebar(|| {
                 enz_title_bar()
+                    .leading(
+                        enzui_widgets::toolbar_icon::enz_toolbar_icon(
+                            "navigation.back",
+                            Message::NavigateBack,
+                        )
+                        .aria_label(tr("shell-back"))
+                        .tooltip(tr("shell-back"))
+                        .id("settings-navigation-back".into())
+                        .enabled(self.navigation.can_go_back() && !self.closing)
+                        .into_element(),
+                    )
+                    .leading(
+                        enzui_widgets::toolbar_icon::enz_toolbar_icon(
+                            "navigation.forward",
+                            Message::NavigateForward,
+                        )
+                        .aria_label(tr("shell-forward"))
+                        .tooltip(tr("shell-forward"))
+                        .id("settings-navigation-forward".into())
+                        .enabled(self.navigation.can_go_forward() && !self.closing)
+                        .into_element(),
+                    )
                     .center(
                         {
                             let field = enzui_widgets::search_field::enz_titlebar_search(

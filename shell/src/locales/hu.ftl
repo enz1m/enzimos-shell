@@ -6433,3 +6433,4 @@ shell-capture-could-not-be-restored = A fájlt nem sikerült visszaállítani
 shell-primary-display-keywords = elsődleges fő kijelző monitor alapértelmezett több kijelző
 shell-bar-on-all-displays-keywords = felső sáv panel minden kijelző monitor több kijelző
 shell-screen-brightness-keywords = képernyő kijelző fényerő háttérvilágítás halványítás monitor fény
+shell-forward = Előre

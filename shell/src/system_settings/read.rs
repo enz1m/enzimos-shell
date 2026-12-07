@@ -107,12 +107,38 @@ impl SystemSettings {
                 hotspot::Status::default()
             }
         };
-        let (overview, trust, connectivity, proxy, hotspot) = tokio::join!(
+        // Read without asking firewalld: its D-Bus reads can need an
+        // administrator on locked-down systems, and a page must never prompt.
+        let firewall_read = async {
+            match run.tool("firewall-cmd") {
+                None => None,
+                Some(_) => {
+                    let running = run
+                        .run("systemctl", &["is-active", "firewalld.service"])
+                        .await
+                        .is_ok_and(|t| t.trim() == "active");
+                    let config = std::fs::read_to_string("/etc/firewalld/firewalld.conf")
+                        .unwrap_or_default();
+                    let default_zone = config
+                        .lines()
+                        .find_map(|l| l.trim().strip_prefix("DefaultZone="))
+                        .map(|z| z.trim().chars().take(64).collect())
+                        .filter(|z: &String| !z.is_empty())
+                        .unwrap_or_else(|| "public".to_owned());
+                    Some(Firewall {
+                        running,
+                        default_zone,
+                    })
+                }
+            }
+        };
+        let (overview, trust, connectivity, proxy, hotspot, firewall) = tokio::join!(
             self.network_overview(),
             trust,
             self.connectivity(),
             crate::network_proxy::read(run),
             hotspot_read,
+            firewall_read,
         );
         let Some(nm_bus::Overview {
             networking,
@@ -121,7 +147,12 @@ impl SystemSettings {
             connections: mut saved,
         }) = overview
         else {
-            return Network { proxy, hotspot, ..Network::default() };
+            return Network {
+                proxy,
+                hotspot,
+                firewall,
+                ..Network::default()
+            };
         };
         let detailed: Vec<_> = interfaces
             .iter()
@@ -222,29 +253,6 @@ impl SystemSettings {
         } else {
             Vec::new()
         };
-        // Read without asking firewalld: its D-Bus reads can need an
-        // administrator on locked-down systems, and a page must never prompt.
-        let firewall = match run.tool("firewall-cmd") {
-            None => None,
-            Some(_) => {
-                let running = run
-                    .run("systemctl", &["is-active", "firewalld.service"])
-                    .await
-                    .is_ok_and(|t| t.trim() == "active");
-                let config =
-                    std::fs::read_to_string("/etc/firewalld/firewalld.conf").unwrap_or_default();
-                let default_zone = config
-                    .lines()
-                    .find_map(|l| l.trim().strip_prefix("DefaultZone="))
-                    .map(|z| z.trim().chars().take(64).collect())
-                    .filter(|z: &String| !z.is_empty())
-                    .unwrap_or_else(|| "public".to_owned());
-                Some(Firewall {
-                    running,
-                    default_zone,
-                })
-            }
-        };
         Network {
             proxy,
             hotspot,
@@ -336,15 +344,15 @@ impl SystemSettings {
 
     /// Read the links and access points used by the Control Center.
     pub async fn control_network(&self, rescan: bool) -> Result<Network, String> {
-        let nm_bus::Overview {
+        let Some(nm_bus::Overview {
             networking,
             wifi_radio,
             interfaces,
             connections,
-        } = self
-            .network_overview()
-            .await
-            .ok_or_else(|| tr("shell-network-settings-are-unavailable").to_owned())?;
+        }) = self.network_overview().await
+        else {
+            return Ok(Network::default());
+        };
         let access_points = if wifi_radio == Some(true)
             && interfaces
                 .iter()

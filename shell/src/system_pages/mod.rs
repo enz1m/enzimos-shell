@@ -196,6 +196,7 @@ pub(super) enum Message {
     Request(Request),
     Applied(Result<(), String>),
     Layouts(Vec<(String, String)>, Option<String>),
+    RefreshPanel,
     ShowAllWifi(bool),
     ShowAllVpns(bool),
     Controllers(Vec<enzui_shell::controllers::Controller>),
@@ -1106,6 +1107,7 @@ impl SettingsApp {
             Message::Phone(message) => self.phone_message(message),
             Message::ScreenReader(message) => self.screen_reader_message(message),
             Message::Backups(message) => self.backups_message(message),
+            Message::RefreshPanel => self.read_panel(true),
             Message::ShowAllWifi(all) => {
                 self.system.all_wifi = all;
                 Task::none()

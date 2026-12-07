@@ -1271,6 +1271,8 @@ impl Shell {
                 let radio_changed = match self.control_details {
                     Some(enzui_shell::settings::QuickAction::Network) => {
                         self.system.network.wifi_enabled != snapshot.network.wifi_enabled
+                            || self.system.network.service_unavailable
+                                != snapshot.network.service_unavailable
                             || matches!(action, Some(Action::Wifi(_)))
                     }
                     Some(enzui_shell::settings::QuickAction::Bluetooth) => {

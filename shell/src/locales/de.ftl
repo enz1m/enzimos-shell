@@ -6373,3 +6373,6 @@ ai-unit-npu = KI-Beschleuniger (NPU)
 ai-component-error-title = Beschleunigung wurde nicht geändert
 shell-show-all-networks-more = Alle Netzwerke anzeigen ({ $arg0 } weitere)
 shell-more-networks-in-settings = Weitere Netzwerke in Einstellungen
+shell-service-not-running = Dienst läuft nicht
+shell-network-service-not-running = Netzwerkdienst läuft nicht
+shell-network-service-not-running-detail = Wi‑Fi, Kabelverbindungen, Hotspot und VPN-Einstellungen benötigen NetworkManager, der auf diesem Computer nicht läuft.

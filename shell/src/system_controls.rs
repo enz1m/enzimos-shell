@@ -21,6 +21,8 @@ pub struct Network {
     pub wifi_present: bool,
     pub wifi_connected: bool,
     pub wifi_enabled: Option<bool>,
+    /// NetworkManager is expected on this computer, but is not running.
+    pub service_unavailable: bool,
     /// NetworkManager's internet check, kept by the shell as it changes.
     pub connectivity: crate::network_connectivity::State,
 }
@@ -86,7 +88,11 @@ impl SystemSnapshot {
     pub fn available(&self, action: crate::settings::QuickAction) -> bool {
         use crate::settings::QuickAction;
         match action {
-            QuickAction::Network => self.network.ethernet_present || self.network.wifi_present,
+            QuickAction::Network => {
+                self.network.ethernet_present
+                    || self.network.wifi_present
+                    || self.network.service_unavailable
+            }
             QuickAction::Bluetooth => self.bluetooth.is_some(),
             QuickAction::Phone => self.phone.is_some() || crate::phone_link::available(),
             QuickAction::Volume => self.audio.is_some(),
@@ -463,27 +469,30 @@ impl SystemControls {
         // Prefer the bus to avoid spawning a process per read.
         let network = async {
             if !read_network {
-                return Network::default();
+                return (Network::default(), false);
             }
             if self.bus
                 && let Some(system) = crate::bus::system().await
                 && let Some(devices) = crate::network_connectivity::devices(&system).await
             {
-                return Network::from(devices);
+                return (Network::from(devices), false);
             }
             let (devices, radio) = tokio::join!(
                 self.run("nmcli", &["-t", "-f", "TYPE,STATE", "device", "status"]),
                 self.run("nmcli", &["-t", "-f", "WIFI", "radio"]),
             );
-            let mut network = parse_network(devices.as_deref().unwrap_or_default());
+            let Ok(devices) = devices else {
+                return (Network::default(), true);
+            };
+            let mut network = parse_network(&devices);
             network.wifi_enabled = radio.ok().and_then(|v| match v.trim() {
                 "enabled" => Some(true),
                 "disabled" => Some(false),
                 _ => None,
             });
-            network
+            (network, false)
         };
-        let (audio, microphone, network, bluetooth) = tokio::join!(
+        let (audio, microphone, (mut network, nm_failed), bluetooth) = tokio::join!(
             volume(crate::audio_devices::Kind::Output),
             volume(crate::audio_devices::Kind::Input),
             network,
@@ -502,6 +511,18 @@ impl SystemControls {
             crate::game_mode::read(),
             platform
         );
+        if nm_failed {
+            let nm_expected = platform
+                .as_ref()
+                .is_some_and(crate::platform::Platform::is_enzimos)
+                || (self.tool("nmcli").is_some()
+                    && platform
+                        .as_ref()
+                        .is_none_or(|p| p.network_services.is_empty()));
+            if nm_expected {
+                network.service_unavailable = true;
+            }
+        }
         let phone = tokio::time::timeout(Duration::from_millis(300), crate::phone_link::presence())
             .await
             .ok()
@@ -716,6 +737,9 @@ impl SystemControls {
             }
             Action::Wifi(value) => {
                 let snapshot = self.snapshot().await;
+                if snapshot.network.service_unavailable {
+                    return Err(tr("shell-network-service-not-running").into());
+                }
                 if !snapshot.network.wifi_present || snapshot.network.wifi_enabled.is_none() {
                     return Err(tr("shell-no-wi-fi-radio-is-available").into());
                 }
@@ -932,6 +956,7 @@ impl From<crate::network_connectivity::Devices> for Network {
             wifi_present: devices.wifi_present,
             wifi_connected: devices.wifi_connected,
             wifi_enabled: devices.wifi_enabled,
+            service_unavailable: false,
             connectivity: crate::network_connectivity::State::default(),
         }
     }
@@ -1199,5 +1224,35 @@ esac"#,
             assert!(!power("0", "Discharging").await);
             assert!(!power("0", "Unknown").await);
         }
+    }
+
+    #[tokio::test]
+    async fn stopped_network_manager_keeps_the_network_tile_with_service_state() {
+        let temp = tempfile::tempdir().unwrap();
+        let b = backend(temp.path());
+        script(
+            temp.path(),
+            "nmcli",
+            "echo 'Error: NetworkManager is not running.' >&2; exit 8",
+        );
+        let snapshot = b.snapshot().await;
+        assert!(snapshot.network.service_unavailable);
+        assert!(!snapshot.network.ethernet_present);
+        assert!(!snapshot.network.wifi_present);
+        assert!(snapshot.available(crate::settings::QuickAction::Network));
+        let info = crate::control_tile::Info::read(
+            crate::settings::QuickAction::Network,
+            &crate::settings::Settings::default(),
+            &snapshot,
+            false,
+            true,
+        );
+        assert_eq!(info.detail, tr("shell-not-running"));
+        assert_eq!(info.medium, tr("shell-service-not-running"));
+        assert_eq!(info.extra, tr("shell-network-service-not-running"));
+        assert!(info.enabled);
+        assert!(info.toggle.is_none());
+        let error = b.apply(&Action::Wifi(true)).await.unwrap_err();
+        assert_eq!(error, tr("shell-network-service-not-running"));
     }
 }

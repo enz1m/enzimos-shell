@@ -193,6 +193,11 @@ pub fn subscription() -> iced::Subscription<Connectivity> {
                 loop {
                     let watched = async {
                         let system = zbus::Connection::system().await.ok()?;
+                        let dbus = zbus::fdo::DBusProxy::new(&system).await.ok()?;
+                        let mut owners = dbus
+                            .receive_name_owner_changed_with_args(&[(0, SERVICE)])
+                            .await
+                            .ok()?;
                         let proxy = zbus::Proxy::new(&system, SERVICE, PATH, SERVICE)
                             .await
                             .ok()?;
@@ -212,6 +217,7 @@ pub fn subscription() -> iced::Subscription<Connectivity> {
                             tokio::select! {
                                 signal = changed.next() => { signal?; }
                                 signal = changes.next() => { signal?; }
+                                signal = owners.next() => { signal?; }
                             }
                             // A connection change sends several updates at once.
                             tokio::time::sleep(Duration::from_millis(300)).await;

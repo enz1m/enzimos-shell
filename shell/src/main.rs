@@ -806,7 +806,8 @@ impl Shell {
                     let network: enzui_shell::system_controls::Network = devices.into();
                     let changed = network.wifi_enabled != self.system.network.wifi_enabled
                         || network.wifi_connected != self.system.network.wifi_connected
-                        || network.ethernet != self.system.network.ethernet;
+                        || network.ethernet != self.system.network.ethernet
+                        || network.service_unavailable != self.system.network.service_unavailable;
                     if network.wifi_enabled == Some(false)
                         && self.control_details == Some(enzui_shell::settings::QuickAction::Network)
                     {
@@ -816,6 +817,17 @@ impl Shell {
                     self.network_watched = true;
                     changed
                         && self.control_details_open
+                        && self.control_details == Some(enzui_shell::settings::QuickAction::Network)
+                } else if self.network_watched {
+                    self.network_watched = false;
+                    self.system.network = enzui_shell::system_controls::Network {
+                        service_unavailable: true,
+                        ..enzui_shell::system_controls::Network::default()
+                    };
+                    if self.control_details == Some(enzui_shell::settings::QuickAction::Network) {
+                        self.control_connections.clear_forms();
+                    }
+                    self.control_details_open
                         && self.control_details == Some(enzui_shell::settings::QuickAction::Network)
                 } else {
                     false

@@ -80,7 +80,9 @@ pub(crate) fn status_button(shell: &Shell) -> Element<'_, Message> {
     }
     if s.available(QuickAction::Network) {
         icons = icons.push(
-            enz_icon(if s.network.ethernet {
+            enz_icon(if s.network.service_unavailable {
+                "wifi-off"
+            } else if s.network.ethernet {
                 "ethernet-port"
             } else if s.network.wifi_connected {
                 "wifi"
@@ -131,7 +133,9 @@ fn battery_summary(battery: &enzui_shell::system_controls::Battery) -> String {
     }
 }
 fn network_label(shell: &Shell) -> &'static str {
-    if shell.system.network.ethernet {
+    if shell.system.network.service_unavailable {
+        tr("shell-network-service-not-running")
+    } else if shell.system.network.ethernet {
         tr("shell-ethernet-connected")
     } else if shell.system.network.wifi_connected {
         tr("shell-wi-fi-connected")
@@ -141,6 +145,13 @@ fn network_label(shell: &Shell) -> &'static str {
 }
 fn primary(shell: &Shell, action: QuickAction) -> Message {
     match action {
+        QuickAction::Network if shell.system.network.service_unavailable => {
+            if control_tile::has_disclosure(shell.desired_settings.controls.shape(action)) {
+                Message::ControlDetails(Some(action))
+            } else {
+                Message::SettingsPage("network/wifi")
+            }
+        }
         QuickAction::Network if shell.system.network.wifi_present => {
             if shell.system.network.wifi_enabled == Some(true) {
                 Message::Confirm(Action::Wifi(false))

@@ -555,8 +555,8 @@ impl SettingsApp {
                     route,
                     self.info_row(
                         "wifi-off",
-                        tr("shell-network-settings-are-unavailable"),
-                        tr("shell-they-need-networkmanager-which-is-not-running-on-this-computer"),
+                        tr("shell-network-service-not-running"),
+                        tr("shell-network-service-not-running-detail"),
                     ),
                 ));
             }
@@ -678,6 +678,15 @@ impl SettingsApp {
         let mut rows = column![].spacing(2);
         if network.is_none() {
             rows = rows.push(self.mark_setting(route, self.loading_row()));
+        } else if network.is_some_and(|n| n.networking.is_none()) {
+            rows = rows.push(self.mark_setting(
+                route,
+                self.info_row(
+                    "wifi-off",
+                    tr("shell-network-service-not-running"),
+                    tr("shell-network-service-not-running-detail"),
+                ),
+            ));
         } else if wired.is_empty() {
             rows = rows.push(self.mark_setting(
                 route,
@@ -756,6 +765,16 @@ impl SettingsApp {
         let writes = self.system_writes();
         match network {
             None => rows = rows.push(self.mark_setting(route, self.loading_row())),
+            Some(network) if network.networking.is_none() => {
+                rows = rows.push(self.mark_setting(
+                    route,
+                    self.info_row(
+                        "wifi-off",
+                        tr("shell-network-service-not-running"),
+                        tr("shell-network-service-not-running-detail"),
+                    ),
+                ));
+            }
             Some(network) => {
                 if network.vpns.is_empty() && tunnels.is_empty() {
                     rows = rows.push(self.mark_setting(
@@ -1134,6 +1153,16 @@ impl SettingsApp {
         let writes = self.system_writes();
         match network {
             None => rows = rows.push(self.mark_setting(route, self.loading_row())),
+            Some(network) if network.networking.is_none() => {
+                rows = rows.push(self.mark_setting(
+                    route,
+                    self.info_row(
+                        "wifi-off",
+                        tr("shell-network-service-not-running"),
+                        tr("shell-network-service-not-running-detail"),
+                    ),
+                ));
+            }
             Some(network) => {
                 let connectivity = &network.connectivity;
                 let checking = self.busy_with(|r| matches!(r, Request::ConnectivityCheck));
@@ -1293,6 +1322,32 @@ impl SettingsApp {
         };
         self.mark_setting(route, content)
     }
+    fn network_service_unavailable_card<'a>(&'a self) -> Element<'a, Parent> {
+        let checking = self.system.in_flight == Some(Panel::Network);
+        let row = crate::settings_app::settings_row(tr("shell-network-service-not-running"))
+            .icon("wifi-off")
+            .subtitle(tr("shell-network-service-not-running-detail"))
+            .subtitle_wrap(true)
+            .control(
+                enz_button(
+                    if checking {
+                        tr("shell-checking")
+                    } else {
+                        tr("shell-check-again")
+                    },
+                    Parent::System(Message::RefreshPanel),
+                )
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Sm)
+                .id("network-service-refresh".into())
+                .enabled(!checking)
+                .into_element(),
+            )
+            .into_element();
+        self.section_card_for("network/wifi", self.mark_setting("network/wifi", row))
+            .title(tr("shell-network"))
+            .into_element()
+    }
     pub(super) fn network_page<'a>(
         &'a self,
         body: iced::widget::Column<'a, Parent>,
@@ -1301,13 +1356,17 @@ impl SettingsApp {
             Some(Reading::Network(network)) => Some(network),
             _ => None,
         };
-        let body = body
-            .push(self.internet_card(network.as_ref()))
-            .push(self.wifi_card(network.as_ref()))
-            .push(self.hotspot_card(network.as_ref()))
-            .push(self.wired_card(network.as_ref()))
-            .push(self.proxy_card(network.as_ref()))
-            .push(self.vpn_card(network.as_ref()));
+        let body = if network.as_ref().is_some_and(|n| n.networking.is_none()) {
+            body.push(self.network_service_unavailable_card())
+                .push(self.proxy_card(network.as_ref()))
+        } else {
+            body.push(self.internet_card(network.as_ref()))
+                .push(self.wifi_card(network.as_ref()))
+                .push(self.hotspot_card(network.as_ref()))
+                .push(self.wired_card(network.as_ref()))
+                .push(self.proxy_card(network.as_ref()))
+                .push(self.vpn_card(network.as_ref()))
+        };
         if self.offers(enzui_shell::platform::Feature::FirewallSwitch) {
             body.push(self.firewall_card(network.as_ref()))
         } else {

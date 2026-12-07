@@ -54,6 +54,13 @@ impl Info {
     ) -> Self {
         use QuickAction::*;
         let (icon, detail, toggle, enabled, disclosure) = match action {
+            Network if system.network.service_unavailable => (
+                "wifi-off",
+                tr("shell-not-running").into(),
+                None,
+                true,
+                true,
+            ),
             Network if system.network.wifi_present => (
                 if system.network.wifi_enabled == Some(false) {
                     "wifi-off"
@@ -344,6 +351,7 @@ impl Info {
             },
         };
         let medium = match action {
+            Network if system.network.service_unavailable => tr("shell-service-not-running").into(),
             NightLight if settings.night_light.enabled => {
                 let night = &settings.night_light;
                 if !night.scheduled || night.active_at(crate::night_light::local_minutes()) {
@@ -355,6 +363,9 @@ impl Info {
             _ => String::new(),
         };
         let extra = match action {
+            Network if system.network.service_unavailable => {
+                tr("shell-network-service-not-running").into()
+            }
             NightLight => night_light_extra(settings.night_light),
             PowerMode => system
                 .power_mode

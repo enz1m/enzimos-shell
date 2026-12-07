@@ -178,6 +178,11 @@ impl SettingsApp {
         let title = tr("shell-hotspot");
         let content = match network {
             None => self.loading_row(),
+            Some(network) if network.networking.is_none() => self.info_row(
+                "wifi-off",
+                tr("shell-network-service-not-running"),
+                tr("shell-network-service-not-running-detail"),
+            ),
             Some(network) => {
                 let status = &network.hotspot;
                 if let Some(active) = &status.active {

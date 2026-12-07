@@ -226,8 +226,13 @@ fn finished(
     state.error = result.err();
     match reading {
         Ok(reading) => state.reading = Some(reading),
-        Err(error) if state.error.is_none() => state.error = Some(error),
-        Err(_) => {}
+        Err(error) => {
+            state.reading = None;
+            state.join = None;
+            if state.error.is_none() {
+                state.error = Some(error);
+            }
+        }
     }
     Task::none()
 }
@@ -490,6 +495,14 @@ pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
                 small_button(tr("shell-cancel"), Event::CancelJoin, !busy),
                 small_button(tr("shell-connect"), Event::Join, writes && join.ready()),
             ];
+        } else if network.networking.is_none() {
+            content = content
+                .push(section_label(shell, tr("shell-network-service-not-running")))
+                .push(note(shell, tr("shell-network-service-not-running-detail")));
+            actions.insert(
+                0,
+                small_button(tr("shell-refresh"), Event::Refresh(false), !busy),
+            );
         } else {
             for link in network
                 .interfaces

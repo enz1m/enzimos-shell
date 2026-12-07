@@ -63,21 +63,33 @@ impl SettingsApp {
             })
             .collect()
     }
+    pub(super) fn section_available(&self, section: Section) -> bool {
+        if !self.category_available(section.category) || self.route_refused(section.route) {
+            return false;
+        }
+        if SECTIONS.iter().any(|known| known.route == section.route) {
+            self.sections(section.category)
+                .iter()
+                .any(|known| known.route == section.route)
+        } else {
+            true
+        }
+    }
     pub(super) fn section(&mut self, route: &'static str) -> Task<Message> {
-        let Some(section) = SECTIONS.iter().find(|s| s.route == route).copied() else {
+        let Some(section) = enzui_shell::settings_catalog::find_section(route) else {
             return Task::none();
         };
-        if !self.category_available(section.category)
-            || !self
-                .sections(section.category)
-                .iter()
-                .any(|s| s.route == route)
-        {
+        if !self.section_available(section) {
             return Task::none();
         }
+        self.file_chooser_leave();
+        self.startup.close();
         self.backup_setup_leave();
         if section.category != Category::Phone {
             self.phone_leave();
+        }
+        if section.category != Category::Users {
+            self.users_leave();
         }
         if section.category != Category::PrivacySecurity {
             self.disk_unlock_leave();
@@ -91,7 +103,8 @@ impl SettingsApp {
         self.highlighted = None;
         self.reveal_pending = false;
         self.restore_view = None;
-        if self.page != section.category {
+        let entering = self.page != section.category;
+        if entering {
             self.navigation.reset_scroll();
         }
         self.page = section.category;
@@ -106,6 +119,12 @@ impl SettingsApp {
             self.read_controls(),
             self.read_wallpaper_gallery(),
             self.warm_wallpaper_preview(),
+            if entering {
+                self.read_system(true)
+            } else {
+                Task::none()
+            },
+            self.read_users(),
             ai,
         ])
     }
@@ -163,11 +182,8 @@ impl SettingsApp {
     pub(super) fn take_restored_scroll(&mut self) -> Option<f32> {
         // Some sections are only visible after their data loads.
         let (route, offset) = self.restore_view.take()?;
-        if !self
-            .sections(self.page)
-            .iter()
-            .any(|section| section.route == route)
-        {
+        let section = enzui_shell::settings_catalog::find_section(route)?;
+        if section.category != self.page || !self.section_available(section) {
             return None;
         }
         self.navigation.selected = Some(route);
@@ -600,7 +616,7 @@ pub(super) fn parse_last_view(text: &str) -> Option<(&'static str, f32)> {
     let mut lines = text.lines();
     let route = lines.next()?;
     let offset = lines.next()?.parse::<f32>().ok()?;
-    let section = SECTIONS.iter().find(|section| section.route == route)?;
+    let section = enzui_shell::settings_catalog::find_section(route)?;
     (offset.is_finite() && offset >= 0.0).then_some((section.route, offset))
 }
 

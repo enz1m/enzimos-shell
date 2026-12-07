@@ -11,10 +11,13 @@ pub enum SearchDestination {
     Section(&'static str),
 }
 
+pub fn find_section(route: &str) -> Option<Section> {
+    sections().find(|section| section.route == route)
+}
+
 impl SearchDestination {
     pub fn section(id: &str) -> Option<Section> {
-        let route = id.strip_prefix("section/")?;
-        sections().find(|section| section.route == route)
+        find_section(id.strip_prefix("section/")?)
     }
 
     pub fn from_id(id: &str) -> Option<Self> {

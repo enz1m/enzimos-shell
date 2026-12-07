@@ -882,6 +882,7 @@ impl Shell {
             enz_text(elapsed.clone())
                 .size_px(f32::from(self.metrics.text))
                 .weight_rung(enzui_theme::WeightRung::Medium)
+                .tabular_figures(true)
                 .into_element()
         ]
         .spacing(6)

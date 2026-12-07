@@ -149,7 +149,8 @@ impl SettingsApp {
         } else {
             "user-password"
         };
-        row![
+        let fields_value = fields.value.expose_secret();
+        let fields_row = row![
             container(
                 enz_secure_field(
                     fields.value.expose_secret(),
@@ -179,8 +180,21 @@ impl SettingsApp {
             )
             .width(Length::Fill),
         ]
-        .spacing(12)
-        .into()
+        .spacing(12);
+        // The fields keep their place in the tree when the hint appears, so typing keeps
+        // its cursor.
+        let mut fields = column![fields_row].spacing(6);
+        if let Some((text, tone)) = strength_hint(fields_value) {
+            fields = fields.push(
+                if tone == enzui_widgets::text::TextTone::Muted {
+                    enz_text(text).tone(tone)
+                } else {
+                    enz_text(text).tone_on(tone, self.tokens().palette.background)
+                }
+                .into_element(),
+            );
+        }
+        fields.into()
     }
     pub(super) fn users_pending(&self) -> bool {
         self.users.pending.is_some()
@@ -1239,9 +1253,39 @@ fn simulate(mut data: Accounts, action: Action) -> Result<Accounts, String> {
     Ok(data)
 }
 
+/// The line under a new password: how easy it is to guess, once it is long enough to judge.
+fn strength_hint(value: &str) -> Option<(&'static str, enzui_widgets::text::TextTone)> {
+    use enzui_widgets::text::TextTone;
+    use user_accounts::Strength;
+    if value.chars().count() < 8 {
+        return None;
+    }
+    Some(match user_accounts::password_strength(value) {
+        Strength::TooEasy => (tr("shell-password-too-easy"), TextTone::Danger),
+        Strength::Fair => (tr("shell-password-strength-fair"), TextTone::Warning),
+        Strength::Good => (tr("shell-password-strength-good"), TextTone::Muted),
+        Strength::Strong => (tr("shell-password-strength-strong"), TextTone::Success),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_new_password_shows_how_easy_it_is_to_guess() {
+        assert!(strength_hint("short").is_none());
+        let easy = strength_hint("password1").unwrap();
+        assert_eq!(easy.1, enzui_widgets::text::TextTone::Danger);
+        assert!(easy.0.contains("easy to guess"));
+        assert_eq!(
+            strength_hint("tram7Lantern").unwrap().1,
+            enzui_widgets::text::TextTone::Success
+        );
+        let mut fields = PasswordFields::default();
+        fields.edit(false, SecretText::new("12345678".into()));
+        fields.edit(true, SecretText::new("12345678".into()));
+        assert!(!fields.valid());
+    }
     fn exits(task: Task<Parent>) -> bool {
         use iced::futures::StreamExt;
         iced::futures::executor::block_on(async {

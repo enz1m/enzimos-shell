@@ -1,8 +1,10 @@
 use enzui_shell::i18n::tr;
 mod password;
+mod strength;
 pub use enzui_core::form::SecretText;
 pub use password::{PasswordChange, change_own_password, valid_current_password};
 use std::collections::HashMap;
+pub use strength::{Strength, strength as password_strength};
 use zbus::{
     Connection, Proxy,
     zvariant::{OwnedObjectPath, Value},
@@ -50,10 +52,21 @@ fn clean(s: String) -> String {
 }
 pub const MAX_PASSWORD_BYTES: usize = 511;
 pub fn valid_password(value: &str) -> bool {
-    value.len() <= MAX_PASSWORD_BYTES
-        && value.chars().count() >= 8
-        && !value.chars().all(char::is_whitespace)
-        && !value.chars().any(char::is_control)
+    password_problem(value).is_none()
+}
+/// Why `value` cannot become an account password, as a message key.
+pub fn password_problem(value: &str) -> Option<&'static str> {
+    if value.len() > MAX_PASSWORD_BYTES
+        || value.chars().count() < 8
+        || value.chars().all(char::is_whitespace)
+        || value.chars().any(char::is_control)
+    {
+        Some("shell-use-a-password-with-at-least-8-characters-and-no-control-characters-up-to-51")
+    } else if strength::strength(value) == Strength::TooEasy {
+        Some("shell-password-too-easy")
+    } else {
+        None
+    }
 }
 pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
@@ -257,8 +270,8 @@ impl Accounts {
                 )
                 .into());
             }
-            if !valid_password(password.expose_secret()) {
-                return Err(tr("shell-use-a-password-with-at-least-8-characters-and-no-control-characters-up-to-51").into());
+            if let Some(problem) = password_problem(password.expose_secret()) {
+                return Err(tr(problem).into());
             }
             if self.users.iter().any(|u| u.name == *name) {
                 return Err(tr("shell-this-username-is-already-in-use").into());
@@ -309,7 +322,9 @@ impl Accounts {
             Action::Locked(_, true) if own => {
                 Err(tr("shell-you-cannot-disable-your-own-active-account").into())
             }
-            Action::Password(_, value) if !valid_password(value.expose_secret()) => Err(tr("shell-use-a-password-with-at-least-8-characters-and-no-control-characters-up-to-51").into()),
+            Action::Password(_, value) if !valid_password(value.expose_secret()) => {
+                Err(tr(password_problem(value.expose_secret()).unwrap_or("shell-password-too-easy")).into())
+            }
             Action::Remove(_) if !self.removable(uid) => Err(
                 tr("shell-sign-this-user-out-first-keep-your-own-account-and-an-unlocked-administrator")
                     .into(),
@@ -470,9 +485,21 @@ mod tests {
     fn user_accounts_behaviour() {
         {
             assert!(valid_password("test-only-initial-password"));
-            for value in ["short", "        ", "password\n", "password\0"] {
+            for value in [
+                "short",
+                "        ",
+                "password\n",
+                "password\0",
+                "password",
+                "12345678",
+            ] {
                 assert!(!valid_password(value));
             }
+            assert_eq!(
+                password_problem("password1"),
+                Some("shell-password-too-easy")
+            );
+            assert_eq!(password_problem("tram7Lantern"), None);
             assert!(!valid_password(&"x".repeat(MAX_PASSWORD_BYTES + 1)));
             let action =
                 Action::Password(1001, SecretText::new("test-only-private-password".into()));

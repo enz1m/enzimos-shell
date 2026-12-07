@@ -4844,6 +4844,7 @@ processor-thread-count = { $count ->
 shell-key-play = Afspelen
 shell-key-shift = Shift
 shell-key-space = Spatie
+shell-keyboard-layout-press-to-switch = Toetsenbordindeling: { $layout }. Druk om naar de volgende te wisselen
 shell-key-backspace = Backspace
 shell-key-symbols = Symbolen
 shell-places = Locaties

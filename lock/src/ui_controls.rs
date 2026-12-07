@@ -255,16 +255,20 @@ pub(super) fn frosted<'a>(
 }
 
 /// The active keyboard layout inside the password field; a press moves to
-/// the next layout.
-pub(super) fn layout_badge<'a>(code: String, alpha: f32) -> Element<'a, Message> {
+/// the next layout. It matches the field's other 30-pixel controls.
+pub(super) fn layout_badge<'a>(code: String, focused: bool, alpha: f32) -> Element<'a, Message> {
     button(
         container(
             text(code)
-                .size(12)
-                .color(Color::from_rgba(1.0, 1.0, 1.0, 0.86 * alpha)),
+                .size(13)
+                .font(iced::Font {
+                    weight: iced::font::Weight::Semibold,
+                    ..iced::Font::DEFAULT
+                })
+                .color(Color::from_rgba(1.0, 1.0, 1.0, 0.95 * alpha)),
         )
-        .padding([0, 8])
-        .center_y(26),
+        .center_x(44)
+        .center_y(30),
     )
     .padding(0)
     .on_press(Message::NextLayout)
@@ -275,16 +279,13 @@ pub(super) fn layout_badge<'a>(code: String, alpha: f32) -> Element<'a, Message>
                 1.0,
                 1.0,
                 match status {
-                    button::Status::Hovered | button::Status::Pressed => 0.24,
-                    _ => 0.12,
+                    button::Status::Hovered | button::Status::Pressed => 0.28,
+                    _ => 0.16,
                 } * alpha,
             )
             .into(),
         ),
-        border: Border {
-            radius: 8.0.into(),
-            ..Default::default()
-        },
+        border: ring(focused, 15.0, alpha),
         ..Default::default()
     })
     .into()

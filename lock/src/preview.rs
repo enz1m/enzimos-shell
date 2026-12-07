@@ -43,17 +43,24 @@ struct Preview {
     flat_backdrop: usize,
     flat_images: Option<[ui::Images; 2]>,
     /// Configured layouts from ENZUI_GREETER_PREVIEW_LAYOUTS, and the active one.
-    layouts: Vec<(String, std::sync::Arc<enzui_shell::osk_letters::OskLetters>)>,
+    layouts: Layouts,
     layout: usize,
 }
 
-fn preview_layouts() -> Vec<(String, std::sync::Arc<enzui_shell::osk_letters::OskLetters>)> {
-    let layouts = std::env::var("ENZUI_GREETER_PREVIEW_LAYOUTS").unwrap_or_default();
-    enzui_shell::shortcut_map::KeyLabels::for_layouts(&layouts, "")
+/// Each layout's short code, name and on-screen letter keys.
+type Layouts = Vec<(
+    String,
+    String,
+    std::sync::Arc<enzui_shell::osk_letters::OskLetters>,
+)>;
+
+fn preview_layouts(layouts: &str) -> Layouts {
+    enzui_shell::shortcut_map::KeyLabels::for_layouts(layouts, "")
         .into_iter()
         .map(|(name, labels)| {
             (
                 enzui_shell::osk_letters::badge(&name),
+                name,
                 std::sync::Arc::new(enzui_shell::osk_letters::OskLetters::from_labels(&labels)),
             )
         })
@@ -90,7 +97,9 @@ impl Preview {
                 }
                 ui
             },
-            layouts: preview_layouts(),
+            layouts: preview_layouts(
+                &std::env::var("ENZUI_GREETER_PREVIEW_LAYOUTS").unwrap_or_default(),
+            ),
             layout: 0,
             images: ui::Images {
                 desktop: None,
@@ -131,8 +140,8 @@ impl Preview {
         let active = self.layouts.get(self.layout);
         self.ui.layout_badge = active
             .filter(|_| self.layouts.len() > 1)
-            .map(|(code, _)| code.clone());
-        self.ui.letters = active.map(|(_, letters)| std::sync::Arc::clone(letters));
+            .map(|(code, name, _)| (code.clone(), name.clone()));
+        self.ui.letters = active.map(|(_, _, letters)| std::sync::Arc::clone(letters));
     }
 
     fn control(&mut self, action: ui::Message) {
@@ -760,5 +769,18 @@ mod tests {
         preview.control(ui::Message::Submit);
         let _ = preview.update(Message::Tick(Instant::now() + Duration::from_secs(2)));
         assert!(matches!(preview.ui.phase, ui::Phase::Leaving(_)));
+    }
+
+    #[test]
+    fn layout_badge_takes_focus_and_switches_with_enter() {
+        let mut preview = Preview::new();
+        preview.layouts = preview_layouts("us,de");
+        preview.layout = 0;
+        preview.show_layout();
+        preview.ui.move_focus(true);
+        assert_eq!(preview.ui.target, ui::Target::Layout);
+        preview.control(preview.ui.target.message());
+        let (code, _) = preview.ui.layout_badge.clone().unwrap();
+        assert_eq!(code, "DE");
     }
 }

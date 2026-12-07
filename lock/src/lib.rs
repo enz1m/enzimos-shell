@@ -1148,9 +1148,15 @@ pub fn run(mode: Mode) -> Result<(), String> {
             .as_ref()
             .is_some_and(keys::Keyboard::caps_lock);
         if let Some(keyboard) = state.keyboard.as_ref()
-            && ui.layout_badge.as_deref() != keyboard.layout_badge()
+            && ui
+                .layout_badge
+                .as_ref()
+                .map(|(code, name)| (code.as_str(), name.as_str()))
+                != keyboard.layout_badge()
         {
-            ui.layout_badge = keyboard.layout_badge().map(str::to_owned);
+            ui.layout_badge = keyboard
+                .layout_badge()
+                .map(|(code, name)| (code.to_owned(), name.to_owned()));
             redraw = true;
         }
         ui.letters = state.keyboard.as_ref().and_then(keys::Keyboard::letters);

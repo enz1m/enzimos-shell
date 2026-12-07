@@ -23,6 +23,7 @@ fn node_of(target: Target) -> NodeId {
     match target {
         Target::Field => FIELD,
         Target::Fingerprint => NodeId(19),
+        Target::Layout => NodeId(20),
         Target::PreviousUser => NodeId(10),
         Target::NextUser => NodeId(11),
         Target::Keyboard => NodeId(12),
@@ -59,6 +60,7 @@ impl Snapshot {
                     Target::PreviousUser => tr("shell-previous-account").to_owned(),
                     Target::Fingerprint if ui.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting) => tr("shell-fingerprint-use-password").to_owned(),
                     Target::Fingerprint => tr("shell-fingerprint-use-sign-in-action").to_owned(),
+                    Target::Layout => tr!("shell-keyboard-layout-press-to-switch", "layout" => ui.layout_badge.as_ref().map_or_else(String::new, |(_, name)| name.clone())),
                     Target::NextUser => tr("shell-next-account").to_owned(),
                     Target::Keyboard if ui.keyboard => tr("shell-hide-on-screen-keyboard").to_owned(),
                     Target::Keyboard => tr("shell-show-on-screen-keyboard").to_owned(),

@@ -43,6 +43,7 @@ pub(crate) enum Osk {
 pub(crate) enum Target {
     Field,
     Fingerprint,
+    Layout,
     PreviousUser,
     NextUser,
     Keyboard,
@@ -59,6 +60,7 @@ impl Target {
         match self {
             Self::Field => Message::Submit,
             Self::Fingerprint => Message::Fingerprint,
+            Self::Layout => Message::NextLayout,
             Self::PreviousUser => Message::PreviousUser,
             Self::NextUser => Message::NextUser,
             Self::Keyboard => Message::ToggleKeyboard,
@@ -153,8 +155,8 @@ pub(crate) struct Ui {
     pub clock: enzui_shell::session_preferences::LockClock,
     pub shift: bool,
     pub symbols: bool,
-    /// The active keyboard layout's code, shown when there are several.
-    pub layout_badge: Option<String>,
+    /// The active keyboard layout's code and name, shown when there are several.
+    pub layout_badge: Option<(String, String)>,
     /// The active layout's letter keys for the on-screen keyboard.
     pub letters: Option<std::sync::Arc<enzui_shell::osk_letters::OskLetters>>,
     /// The OS can open a greeter for another user (lock screen only).
@@ -269,6 +271,9 @@ impl Ui {
             .is_some_and(Greeter::offers_fingerprint)
         {
             targets.push(Target::Fingerprint);
+        }
+        if self.layout_badge.is_some() {
+            targets.push(Target::Layout);
         }
         if self.greeter.as_ref().is_some_and(|g| g.users.len() > 1) {
             targets.extend([Target::PreviousUser, Target::NextUser]);
@@ -833,8 +838,8 @@ impl Ui {
                 .width(Length::Fill)
                 .center_y(Length::Fill),
         );
-        if let Some(code) = &self.layout_badge {
-            field_row = field_row.push(layout_badge(code.clone(), alpha));
+        if let Some((code, _)) = &self.layout_badge {
+            field_row = field_row.push(layout_badge(code.clone(), ring(Target::Layout), alpha));
         }
         field_row = field_row.push(arrow);
         let pill = frosted(

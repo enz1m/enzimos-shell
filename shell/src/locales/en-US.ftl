@@ -4858,6 +4858,7 @@ processor-thread-count = { $count ->
 shell-key-play = Play
 shell-key-shift = Shift
 shell-key-space = Space
+shell-keyboard-layout-press-to-switch = Keyboard layout: { $layout }. Press to switch to the next one
 shell-key-backspace = Backspace
 shell-key-symbols = Symbols
 shell-places = Places

@@ -42,8 +42,8 @@ pub(crate) struct Keyboard {
     state: *mut xkb_state,
     compose: Option<Compose>,
     group: u32,
-    /// Each layout's short code and on-screen letter keys, in group order.
-    layouts: Vec<(String, Arc<OskLetters>)>,
+    /// Each layout's short code, name and on-screen letter keys, in group order.
+    layouts: Vec<(String, String, Arc<OskLetters>)>,
 }
 
 impl Keyboard {
@@ -105,22 +105,25 @@ impl Keyboard {
             .map(KeyLabels::from_keymap_text)
             .unwrap_or_default()
             .into_iter()
-            .map(|(name, labels)| (badge(&name), Arc::new(OskLetters::from_labels(&labels))))
+            .map(|(name, labels)| {
+                let letters = Arc::new(OskLetters::from_labels(&labels));
+                (badge(&name), name, letters)
+            })
             .collect();
         true
     }
-    /// The active layout's short code, when there is more than one layout.
-    pub(crate) fn layout_badge(&self) -> Option<&str> {
+    /// The active layout's short code and name, when there is more than one layout.
+    pub(crate) fn layout_badge(&self) -> Option<(&str, &str)> {
         (self.layouts.len() > 1)
             .then(|| self.layouts.get(self.group as usize))
             .flatten()
-            .map(|(code, _)| code.as_str())
+            .map(|(code, name, _)| (code.as_str(), name.as_str()))
     }
     /// The active layout's letter keys for the on-screen keyboard.
     pub(crate) fn letters(&self) -> Option<Arc<OskLetters>> {
         self.layouts
             .get(self.group as usize)
-            .map(|(_, letters)| Arc::clone(letters))
+            .map(|(_, _, letters)| Arc::clone(letters))
     }
     pub(crate) fn modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) {
         if self.group != group {

@@ -635,7 +635,7 @@ impl SettingsApp {
                         let expand = !self.system.all_wifi;
                         rows = rows.push(
                             crate::settings_app::settings_row(if expand {
-                                tr!("shell-show-all-networks-more", "arg0" => format!("{hidden}"))
+                                tr!("shell-show-more-2", "arg0" => format!("{hidden}"))
                             } else {
                                 tr("shell-show-fewer").to_owned()
                             })

@@ -6371,7 +6371,6 @@ ai-unit-cpu = Processor (CPU)
 ai-unit-gpu = Grafik (GPU)
 ai-unit-npu = AI-accelerator (NPU)
 ai-component-error-title = Accelerationen ändrades inte
-shell-show-all-networks-more = Visa alla nätverk ({ $arg0 } fler)
 shell-more-networks-in-settings = Fler nätverk i Inställningar
 shell-service-not-running = Tjänsten körs inte
 shell-network-service-not-running = Nätverkstjänsten körs inte

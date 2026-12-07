@@ -6370,7 +6370,6 @@ ai-unit-cpu = Procesador (CPU)
 ai-unit-gpu = Gráficos (GPU)
 ai-unit-npu = Acelerador de IA (NPU)
 ai-component-error-title = No se cambió la aceleración
-shell-show-all-networks-more = Mostrar todas las redes ({ $arg0 } más)
 shell-more-networks-in-settings = Más redes en Ajustes
 shell-service-not-running = Servicio detenido
 shell-network-service-not-running = El servicio de red no está en ejecución

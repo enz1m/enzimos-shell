@@ -6420,7 +6420,6 @@ ai-unit-cpu = Processor (CPU)
 ai-unit-gpu = Graphics (GPU)
 ai-unit-npu = AI accelerator (NPU)
 ai-component-error-title = Acceleration wasn't changed
-shell-show-all-networks-more = Show all networks ({ $arg0 } more)
 shell-more-networks-in-settings = More networks in Settings
 shell-service-not-running = Service not running
 shell-network-service-not-running = Network service isn't running

@@ -1147,6 +1147,13 @@ pub fn run(mode: Mode) -> Result<(), String> {
             .keyboard
             .as_ref()
             .is_some_and(keys::Keyboard::caps_lock);
+        if let Some(keyboard) = state.keyboard.as_ref()
+            && ui.layout_badge.as_deref() != keyboard.layout_badge()
+        {
+            ui.layout_badge = keyboard.layout_badge().map(str::to_owned);
+            redraw = true;
+        }
+        ui.letters = state.keyboard.as_ref().and_then(keys::Keyboard::letters);
         let mut submit = false;
         let mut dirty = !state.keys.is_empty() || std::mem::take(&mut redraw);
         for key in std::mem::take(&mut state.keys) {
@@ -1436,6 +1443,10 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 Some(other) => forwarded.push(other),
                 None => {}
             }
+        }
+        if forwarded.contains(&ui::Message::NextLayout) {
+            forwarded.retain(|action| *action != ui::Message::NextLayout);
+            keys::next_layout();
         }
         if let Some((requests, ..)) = &greeter {
             for action in forwarded {

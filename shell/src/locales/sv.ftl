@@ -4832,6 +4832,7 @@ processor-thread-count = { $count ->
     }
 shell-key-play = Spela
 shell-key-shift = Skift
+shell-key-space = Mellanslag
 shell-key-backspace = Backsteg
 shell-key-symbols = Symboler
 shell-places = Platser

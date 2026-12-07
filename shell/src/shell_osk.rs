@@ -1,6 +1,8 @@
 use super::{Message, Shell, window_settings};
 use enzui_shell::compositor::ControlGeometry;
 use enzui_shell::i18n::tr;
+use enzui_shell::osk_letters::{OskLetters, shifted};
+use enzui_shell::shortcut_map::KeyLabels;
 use enzui_shell::virtual_keyboard::Named;
 use enzui_widgets::text::enz_text;
 use iced::widget::{column, container, row};
@@ -8,8 +10,42 @@ use iced::{Element, Length, Task, window};
 
 const WIDTH: f32 = 644.0;
 const HEIGHT: f32 = 268.0;
-const LETTERS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"];
+const KEY: f32 = 52.0;
+const GAP: f32 = 6.0;
+// Shift and Backspace beside the last letter row, with their gaps.
+const WIDE_KEYS: f32 = 2.0 * (72.0 + GAP);
+// Room the glass leaves around the keys.
+const INSET: f32 = 16.0;
 const SYMBOLS: [&str; 4] = ["!@#$%^&*()", "-_=+[]{}\\|", ";:'\",.<>/?", "`~€£¥§°"];
+
+/// The window width that fits a layout's longest row at full key size.
+fn width_for(letters: &OskLetters) -> f32 {
+    letters
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| row_width(row.len(), index == 3, KEY))
+        .fold(WIDTH, f32::max)
+        .min(2.0 * WIDTH)
+}
+
+fn row_width(keys: usize, wide: bool, key: f32) -> f32 {
+    let keys = keys as f32;
+    keys * key + (keys - 1.0).max(0.0) * GAP + if wide { WIDE_KEYS } else { 0.0 } + INSET
+}
+
+/// The character key width that fits every row of the page in `width`.
+fn key_width(rows: &[Vec<String>; 4], width: f32) -> f32 {
+    rows.iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let keys = row.len().max(1) as f32;
+            let fixed = (keys - 1.0) * GAP + if index == 3 { WIDE_KEYS } else { 0.0 } + INSET;
+            (width - fixed) / keys
+        })
+        .fold(KEY, f32::min)
+        .max(24.0)
+}
 
 // Non-focusing keyboard overlay targeting the previously focused application.
 #[derive(Clone, Debug, Default)]
@@ -18,11 +54,15 @@ pub(crate) struct Osk {
     placing: bool,
     shift: bool,
     symbols: bool,
+    /// The active layout's letter keys, refreshed when the layout changes.
+    letters: OskLetters,
+    width: f32,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) enum OskMessage {
-    Placed(Result<ControlGeometry, String>),
+    Placed(Result<ControlGeometry, String>, OskLetters, f32),
+    Layout(KeyLabels),
     Text(String),
     Key(Named),
     Shift,
@@ -50,11 +90,14 @@ impl Shell {
         let (metrics, bar) = (self.metrics, self.bar);
         Task::perform(
             async move {
-                compositor
-                    .prepare_overlay("dev.enzui.Keyboard", WIDTH, HEIGHT, false, metrics, bar)
-                    .await
+                let letters = OskLetters::from_labels(&KeyLabels::read(&compositor).await);
+                let width = width_for(&letters);
+                let placed = compositor
+                    .prepare_overlay("dev.enzui.Keyboard", width, HEIGHT, false, metrics, bar)
+                    .await;
+                (placed, letters, width)
             },
-            |result| Message::Osk(OskMessage::Placed(result)),
+            |(placed, letters, width)| Message::Osk(OskMessage::Placed(placed, letters, width)),
         )
     }
 
@@ -75,7 +118,7 @@ impl Shell {
             )
         };
         match message {
-            OskMessage::Placed(result) => {
+            OskMessage::Placed(result, letters, width) => {
                 if !std::mem::replace(&mut self.osk.placing, false) || self.osk.window.is_some() {
                     return Task::none();
                 }
@@ -83,9 +126,15 @@ impl Shell {
                     self.notice = Some(error);
                     return Task::none();
                 }
-                let (id, open) = window::open(window_settings("dev.enzui.Keyboard", WIDTH, HEIGHT));
+                let (id, open) = window::open(window_settings("dev.enzui.Keyboard", width, HEIGHT));
                 self.osk.window = Some(id);
+                self.osk.letters = letters;
+                self.osk.width = width;
                 open.map(Message::Opened)
+            }
+            OskMessage::Layout(labels) => {
+                self.osk.letters = OskLetters::from_labels(&labels);
+                Task::none()
             }
             OskMessage::Text(text) => {
                 // Shift applies to one key, as on a phone.
@@ -168,10 +217,15 @@ impl Shell {
                 .id(format!("osk-{name}").into())
                 .into_element()
         };
-        let rows = if self.osk.symbols { SYMBOLS } else { LETTERS };
-        let mut keys = column![].spacing(6).align_x(iced::Alignment::Center);
+        let rows = if self.osk.symbols {
+            SYMBOLS.map(|line| line.chars().map(String::from).collect())
+        } else {
+            self.osk.letters.rows.clone()
+        };
+        let width = key_width(&rows, self.osk.width.max(WIDTH));
+        let mut keys = column![].spacing(GAP).align_x(iced::Alignment::Center);
         for (index, line) in rows.iter().enumerate() {
-            let mut keyrow = row![].spacing(6);
+            let mut keyrow = row![].spacing(GAP);
             if index == 3 && !self.osk.symbols {
                 keyrow = keyrow.push(key(
                     "⇧".into(),
@@ -181,16 +235,16 @@ impl Shell {
                     enzui_shell::i18n::tr("shell-key-shift"),
                 ));
             }
-            for c in line.chars() {
-                let label: String = if self.osk.shift {
-                    c.to_uppercase().collect()
+            for c in line {
+                let label = if self.osk.shift {
+                    shifted(c)
                 } else {
-                    c.to_string()
+                    c.clone()
                 };
                 keyrow = keyrow.push(key(
                     label.clone(),
                     OskMessage::Text(label.clone()),
-                    52.0,
+                    width,
                     false,
                     &label,
                 ));
@@ -231,7 +285,7 @@ impl Shell {
                     OskMessage::Text(" ".into()),
                     232.0,
                     false,
-                    enzui_shell::i18n::tr("shell-space")
+                    enzui_shell::i18n::tr("shell-key-space")
                 ),
                 key(
                     "←".into(),

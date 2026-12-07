@@ -26,6 +26,7 @@ pub(crate) enum Message {
     ToggleKeyboard,
     Osk(Osk),
     SwitchUser,
+    NextLayout,
 }
 
 /// A key of the on-screen keyboard.
@@ -152,6 +153,10 @@ pub(crate) struct Ui {
     pub clock: enzui_shell::session_preferences::LockClock,
     pub shift: bool,
     pub symbols: bool,
+    /// The active keyboard layout's code, shown when there are several.
+    pub layout_badge: Option<String>,
+    /// The active layout's letter keys for the on-screen keyboard.
+    pub letters: Option<std::sync::Arc<enzui_shell::osk_letters::OskLetters>>,
     /// The OS can open a greeter for another user (lock screen only).
     pub can_switch: bool,
 }
@@ -243,6 +248,8 @@ impl Ui {
             clock: Default::default(),
             shift: false,
             symbols: false,
+            layout_badge: None,
+            letters: None,
             can_switch: false,
         }
     }
@@ -633,7 +640,7 @@ impl Ui {
             );
         }
         if primary {
-            let keys = OskSize::fitting(size);
+            let keys = OskSize::fitting(size, self.letters.as_deref());
             let bottom = if compact { 72.0 } else { size.height * 0.09 };
             let reveal = ease_out(((self.focus - 0.40) / 0.60).clamp(0.0, 1.0)) * (1.0 - outro);
             let side = size.width >= 680.0 && !compact;
@@ -820,14 +827,16 @@ impl Ui {
         if let Some(glyph) = glyph {
             field_row = field_row.push(glyph);
         }
-        field_row = field_row
-            .push(
-                container(field_text)
-                    .padding([0, if has_glyph { 0 } else { 6 }])
-                    .width(Length::Fill)
-                    .center_y(Length::Fill),
-            )
-            .push(arrow);
+        field_row = field_row.push(
+            container(field_text)
+                .padding([0, if has_glyph { 0 } else { 6 }])
+                .width(Length::Fill)
+                .center_y(Length::Fill),
+        );
+        if let Some(code) = &self.layout_badge {
+            field_row = field_row.push(layout_badge(code.clone(), alpha));
+        }
+        field_row = field_row.push(arrow);
         let pill = frosted(
             self.clock.material(),
             container(field_row)

@@ -5,10 +5,13 @@
     reason = "libxkbcommon uses owned opaque pointers behind its C ABI."
 )]
 
+use enzui_shell::osk_letters::{OskLetters, badge};
+use enzui_shell::shortcut_map::KeyLabels;
 use std::ffi::{CStr, CString, c_char};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStringExt;
 use std::ptr::NonNull;
+use std::sync::Arc;
 use xkbcommon_dl::{
     XkbCommon, XkbCommonCompose, keysyms, xkb_compose_compile_flags, xkb_compose_state,
     xkb_compose_state_flags, xkb_compose_status, xkb_context, xkb_context_flags, xkb_keymap,
@@ -39,6 +42,8 @@ pub(crate) struct Keyboard {
     state: *mut xkb_state,
     compose: Option<Compose>,
     group: u32,
+    /// Each layout's short code and on-screen letter keys, in group order.
+    layouts: Vec<(String, Arc<OskLetters>)>,
 }
 
 impl Keyboard {
@@ -56,6 +61,7 @@ impl Keyboard {
             state: std::ptr::null_mut(),
             compose: Compose::new(context, &compose_locale()),
             group: 0,
+            layouts: Vec::new(),
         })
     }
     pub(crate) fn load(&mut self, fd: OwnedFd, size: u32) -> bool {
@@ -95,7 +101,26 @@ impl Keyboard {
         self.keymap = keymap;
         self.state = state;
         self.reset_compose();
+        self.layouts = std::str::from_utf8(&text[..text.len() - 1])
+            .map(KeyLabels::from_keymap_text)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(name, labels)| (badge(&name), Arc::new(OskLetters::from_labels(&labels))))
+            .collect();
         true
+    }
+    /// The active layout's short code, when there is more than one layout.
+    pub(crate) fn layout_badge(&self) -> Option<&str> {
+        (self.layouts.len() > 1)
+            .then(|| self.layouts.get(self.group as usize))
+            .flatten()
+            .map(|(code, _)| code.as_str())
+    }
+    /// The active layout's letter keys for the on-screen keyboard.
+    pub(crate) fn letters(&self) -> Option<Arc<OskLetters>> {
+        self.layouts
+            .get(self.group as usize)
+            .map(|(_, letters)| Arc::clone(letters))
     }
     pub(crate) fn modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) {
         if self.group != group {
@@ -211,6 +236,31 @@ impl Keyboard {
         self.keymap = std::ptr::null_mut();
     }
 }
+/// Asks the compositor to move every keyboard to its next layout. The new
+/// group then arrives as a modifiers event, like a layout-switch shortcut.
+pub(crate) fn next_layout() {
+    let programs: Vec<std::ffi::OsString> = std::env::var_os("ENZUI_HYPR_CONTROL_BIN")
+        .into_iter()
+        .chain(["enz-hyprctl".into(), "hyprctl".into()])
+        .collect();
+    std::thread::spawn(move || {
+        for program in programs {
+            match std::process::Command::new(&program)
+                .args(["switchxkblayout", "all", "next"])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+            {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => eprintln!("enzui-lock: switching layouts failed: {error}"),
+                Ok(_) => {}
+            }
+            return;
+        }
+    });
+}
+
 impl Drop for Keyboard {
     fn drop(&mut self) {
         self.release();

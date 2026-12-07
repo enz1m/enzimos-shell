@@ -33,6 +33,12 @@ impl Shell {
             } else {
                 Subscription::none()
             },
+            if self.osk.shown() {
+                enzui_shell::shortcut_map::key_labels_subscription()
+                    .map(|keys| Message::Osk(crate::shell_osk::OskMessage::Layout(keys)))
+            } else {
+                Subscription::none()
+            },
             if self.control_frames > 0 {
                 iced::event::listen_raw(|event, _, id| match event {
                     iced::Event::Window(window::Event::RedrawRequested(_)) => {

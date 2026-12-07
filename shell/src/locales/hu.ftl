@@ -4832,6 +4832,7 @@ processor-thread-count = { $count ->
     }
 shell-key-play = Lejátszás
 shell-key-shift = Shift
+shell-key-space = Szóköz
 shell-key-backspace = Backspace
 shell-key-symbols = Szimbólumok
 shell-places = Helyek

@@ -1,4 +1,5 @@
 use super::*;
+use enzui_shell::osk_letters::{OskLetters, shifted};
 use iced::widget::{column, row, stack};
 
 impl Ui {
@@ -17,12 +18,16 @@ impl Ui {
                 active,
             )
         };
-        const LETTERS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"];
         const SYMBOLS: [&str; 4] = ["!@#$%^&*()", "-_=+[]{}\\|", ";:'\",.<>/?", "`~€£¥§°"];
-        let rows = if self.symbols { SYMBOLS } else { LETTERS };
+        let us = OskLetters::default();
+        let rows = if self.symbols {
+            SYMBOLS.map(|line| line.chars().map(String::from).collect())
+        } else {
+            self.letters.as_deref().unwrap_or(&us).rows.clone()
+        };
         let gap = 6.0 * size.width;
         let mut keys = column![].spacing(gap).align_x(Alignment::Center);
-        for (index, line) in rows.iter().enumerate() {
+        for (index, line) in rows.into_iter().enumerate() {
             let mut row = row![].spacing(gap);
             if index == 3 {
                 row = row.push(key(
@@ -40,12 +45,8 @@ impl Ui {
                     self.shift,
                 ));
             }
-            for c in line.chars() {
-                let label: String = if self.shift {
-                    c.to_uppercase().collect()
-                } else {
-                    c.to_string()
-                };
+            for c in line {
+                let label = if self.shift { shifted(&c) } else { c };
                 row = row.push(key(
                     label.clone(),
                     Some(Message::Osk(Osk::Text(label))),
@@ -76,7 +77,7 @@ impl Ui {
                     true
                 ),
                 key(
-                    enzui_shell::i18n::tr("shell-space").into(),
+                    enzui_shell::i18n::tr("shell-key-space").into(),
                     Some(Message::Osk(Osk::Text(" ".into()))),
                     314.0,
                     false
@@ -106,8 +107,21 @@ pub(super) struct OskSize {
 }
 
 impl OskSize {
-    pub(super) fn fitting(output: iced::Size) -> Self {
-        let width = ((output.width - 48.0) / 474.0)
+    /// Scales the keyboard to the output; `letters` widens it for layouts
+    /// with more than ten keys in a row.
+    pub(super) fn fitting(output: iced::Size, letters: Option<&OskLetters>) -> Self {
+        let wide = letters.map_or(0.0, |letters| {
+            letters
+                .rows
+                .iter()
+                .enumerate()
+                .map(|(index, row)| {
+                    let keys = row.len() as f32;
+                    keys * 46.0 - 6.0 + 20.0 + if index == 3 { 138.0 } else { 0.0 }
+                })
+                .fold(0.0, f32::max)
+        });
+        let width = ((output.width - 48.0) / wide.max(474.0))
             .min((output.height - 200.0) / 244.0)
             .clamp(0.4, 1.2);
         Self {
@@ -238,6 +252,42 @@ pub(super) fn frosted<'a>(
         .radius(radius)
         .elevation(0)
         .into()
+}
+
+/// The active keyboard layout inside the password field; a press moves to
+/// the next layout.
+pub(super) fn layout_badge<'a>(code: String, alpha: f32) -> Element<'a, Message> {
+    button(
+        container(
+            text(code)
+                .size(12)
+                .color(Color::from_rgba(1.0, 1.0, 1.0, 0.86 * alpha)),
+        )
+        .padding([0, 8])
+        .center_y(26),
+    )
+    .padding(0)
+    .on_press(Message::NextLayout)
+    .style(move |_, status| button::Style {
+        background: Some(
+            Color::from_rgba(
+                1.0,
+                1.0,
+                1.0,
+                match status {
+                    button::Status::Hovered | button::Status::Pressed => 0.24,
+                    _ => 0.12,
+                } * alpha,
+            )
+            .into(),
+        ),
+        border: Border {
+            radius: 8.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+    .into()
 }
 
 pub(super) fn chevron<'a>(

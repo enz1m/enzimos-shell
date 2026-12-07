@@ -42,10 +42,32 @@ struct Preview {
     test_images: Option<ui::Images>,
     flat_backdrop: usize,
     flat_images: Option<[ui::Images; 2]>,
+    /// Configured layouts from ENZUI_GREETER_PREVIEW_LAYOUTS, and the active one.
+    layouts: Vec<(String, std::sync::Arc<enzui_shell::osk_letters::OskLetters>)>,
+    layout: usize,
+}
+
+fn preview_layouts() -> Vec<(String, std::sync::Arc<enzui_shell::osk_letters::OskLetters>)> {
+    let layouts = std::env::var("ENZUI_GREETER_PREVIEW_LAYOUTS").unwrap_or_default();
+    enzui_shell::shortcut_map::KeyLabels::for_layouts(&layouts, "")
+        .into_iter()
+        .map(|(name, labels)| {
+            (
+                enzui_shell::osk_letters::badge(&name),
+                std::sync::Arc::new(enzui_shell::osk_letters::OskLetters::from_labels(&labels)),
+            )
+        })
+        .collect()
 }
 
 impl Preview {
     fn new() -> Self {
+        let mut preview = Self::build();
+        preview.show_layout();
+        preview
+    }
+
+    fn build() -> Self {
         let backdrop = background::load(&Default::default(), 1366, 768);
         Self {
             ui: {
@@ -68,6 +90,8 @@ impl Preview {
                 }
                 ui
             },
+            layouts: preview_layouts(),
+            layout: 0,
             images: ui::Images {
                 desktop: None,
                 wallpaper: handle(backdrop.sharp),
@@ -103,12 +127,24 @@ impl Preview {
         }
     }
 
+    fn show_layout(&mut self) {
+        let active = self.layouts.get(self.layout);
+        self.ui.layout_badge = active
+            .filter(|_| self.layouts.len() > 1)
+            .map(|(code, _)| code.clone());
+        self.ui.letters = active.map(|(_, letters)| std::sync::Arc::clone(letters));
+    }
+
     fn control(&mut self, action: ui::Message) {
         let Some(action) = self.ui.local(action) else {
             return;
         };
         let now = Instant::now();
         match action {
+            ui::Message::NextLayout if !self.layouts.is_empty() => {
+                self.layout = (self.layout + 1) % self.layouts.len();
+                self.show_layout();
+            }
             ui::Message::Submit if self.ui.phase == ui::Phase::Idle => {
                 self.accepted = self.ui.password == "preview";
                 self.ui.password.clear();

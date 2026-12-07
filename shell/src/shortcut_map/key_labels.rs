@@ -78,6 +78,9 @@ struct Key {
     label: String,
 }
 
+// XKB allows at most four groups.
+const MAX_GROUPS: u32 = 4;
+
 /// Display labels for physical shortcuts in one keyboard layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeyLabels(Arc<BTreeMap<u32, Key>>);
@@ -109,6 +112,10 @@ impl KeyLabels {
         ) else {
             return Self::default();
         };
+        Self::from_keymap(&keymap, group)
+    }
+
+    fn from_keymap(keymap: &xkb::Keymap, group: u32) -> Self {
         Self(Arc::new(
             POSITIONS
                 .iter()
@@ -147,6 +154,61 @@ impl KeyLabels {
         ))
     }
 
+    /// Labels for each layout of a compositor-supplied keymap, with the
+    /// layout's XKB name, in group order.
+    pub fn from_keymap_text(text: &str) -> Vec<(String, Self)> {
+        if text.contains('\0') {
+            return Vec::new();
+        }
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let Some(keymap) = xkb::Keymap::new_from_string(
+            &context,
+            text.to_owned(),
+            xkb::KEYMAP_FORMAT_TEXT_V1,
+            xkb::KEYMAP_COMPILE_NO_FLAGS,
+        ) else {
+            return Vec::new();
+        };
+        Self::each_layout(&keymap)
+    }
+
+    /// Labels for each of up to four comma-separated layouts, with each
+    /// layout's XKB name, as a compositor would compile them.
+    pub fn for_layouts(layouts: &str, variants: &str) -> Vec<(String, Self)> {
+        if [layouts, variants].iter().any(|s| s.contains('\0')) {
+            return Vec::new();
+        }
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let Some(keymap) = xkb::Keymap::new_from_names(
+            &context,
+            "",
+            "",
+            layouts,
+            variants,
+            None,
+            xkb::KEYMAP_COMPILE_NO_FLAGS,
+        ) else {
+            return Vec::new();
+        };
+        Self::each_layout(&keymap)
+    }
+
+    fn each_layout(keymap: &xkb::Keymap) -> Vec<(String, Self)> {
+        (0..keymap.num_layouts().min(MAX_GROUPS))
+            .map(|group| {
+                (
+                    keymap.layout_get_name(group).to_owned(),
+                    Self::from_keymap(keymap, group),
+                )
+            })
+            .collect()
+    }
+
+    /// The unshifted text a key types in this layout, by XKB keycode.
+    pub fn text(&self, code: u32) -> Option<&str> {
+        self.0.get(&code).map(|key| key.label.as_str())
+    }
+
     pub(crate) fn configured(layouts: &str, variants: &str, options: &str) -> Self {
         thread_local! {
             static CONFIGURED: RefCell<Option<([String; 3], KeyLabels)>> = const { RefCell::new(None) };
@@ -183,7 +245,7 @@ impl KeyLabels {
         ))
     }
 
-    pub(super) async fn read(compositor: &Compositor) -> Self {
+    pub async fn read(compositor: &Compositor) -> Self {
         compositor
             .request(&["-j", "devices"])
             .await

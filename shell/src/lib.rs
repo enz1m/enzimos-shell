@@ -93,6 +93,7 @@ pub mod network_proxy;
 pub mod network_secrets;
 pub mod night_light;
 pub mod notifications;
+pub mod osk_letters;
 mod panel_geometry;
 pub mod panel_style;
 pub mod parental;

@@ -15,11 +15,23 @@ use iced::{
     widget::{column, row},
 };
 
+type ProviderList = Vec<(String, String, bool)>;
+
 #[derive(Default)]
 pub(super) struct State {
     checking: bool,
-    providers: std::cell::OnceCell<Vec<(String, String, bool)>>,
+    providers: std::cell::RefCell<Option<(String, ProviderList)>>,
     providers_open: bool,
+}
+impl State {
+    fn current_providers(&self) -> ProviderList {
+        let locale = enzui_shell::i18n::current().locale().to_string();
+        let mut cache = self.providers.borrow_mut();
+        if cache.as_ref().is_none_or(|(cached, _)| *cached != locale) {
+            *cache = Some((locale, provider_apps()));
+        }
+        cache.as_ref().expect("provider cache populated").1.clone()
+    }
 }
 
 // More apps than this are chosen in a dialog instead of on the page.
@@ -58,8 +70,11 @@ fn change(value: Change) -> ParentMessage {
 }
 impl SettingsApp {
     pub(super) fn search_providers_dialog(&self) -> Option<Element<'_, ParentMessage>> {
-        let apps = self.search.providers.get()?;
-        if !self.search.providers_open || apps.len() <= INLINE_PROVIDERS {
+        if !self.search.providers_open {
+            return None;
+        }
+        let apps = self.search.current_providers();
+        if apps.len() <= INLINE_PROVIDERS {
             return None;
         }
         let p = &self.settings.quick_search;
@@ -301,7 +316,7 @@ impl SettingsApp {
                 .title(tr("shell-sources"))
                 .into_element(),
         );
-        let apps = self.search.providers.get_or_init(provider_apps);
+        let apps = self.search.current_providers();
         let mut providers = column![].spacing(2);
         let in_dialog = apps.len() > INLINE_PROVIDERS;
         if in_dialog {

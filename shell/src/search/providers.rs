@@ -606,29 +606,22 @@ pub fn app_name(desktop_id: &str, data_dirs: &[PathBuf]) -> Option<String> {
         return None;
     }
     let text = std::fs::read_to_string(&path).ok()?;
-    let mut inside = false;
-    let mut name = None;
-    let (mut only, mut not) = (None, None);
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            inside = line == "[Desktop Entry]";
-            continue;
-        }
-        match line.split_once('=').filter(|_| inside) {
-            Some(("Hidden" | "NoDisplay", value)) if value.trim() == "true" => return None,
-            Some(("Name", value)) if name.is_none() => name = Some(clip(value, 80)),
-            Some(("OnlyShowIn", value)) => only = Some(value.trim().to_owned()),
-            Some(("NotShowIn", value)) => not = Some(value.trim().to_owned()),
-            _ => {}
-        }
+    let fields = crate::search::catalogue::desktop_fields(&text, "[Desktop Entry]");
+    if fields.get("Hidden") == Some(&"true") || fields.get("NoDisplay") == Some(&"true") {
+        return None;
     }
     // Another desktop's own tools (GNOME's Settings) are not offered here,
     // as Search's app list leaves them out.
     let current = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "enzUI".into());
-    if !crate::search::catalogue::shown_in(only.as_deref(), not.as_deref(), &current) {
+    if !crate::search::catalogue::shown_in(
+        fields.get("OnlyShowIn").copied(),
+        fields.get("NotShowIn").copied(),
+        &current,
+    ) {
         return None;
     }
-    name.filter(|n| !n.is_empty())
+    let name = clip(crate::i18n::desktop_text(&fields, "Name")?, 80);
+    (!name.is_empty()).then_some(name)
 }
 
 /// The declaration file a path names, for the probe tool.

@@ -223,3 +223,61 @@ async fn providers_async_behaviour() {
         assert!(started.elapsed() < DEADLINE + Duration::from_millis(500));
     }
 }
+
+#[test]
+fn provider_app_name_follows_active_locale_and_visibility() {
+    use enzui_core::localization::{Locale, Localizer};
+
+    let dir = tempfile::tempdir().unwrap();
+    let apps = dir.path().join("applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    std::fs::write(
+        apps.join("org.example.Provider.desktop"),
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name=Mail Search\n\
+         Name[de]=Postsuche\n\
+         Name[fr]=Recherche courrier\n\
+         Name[pt_BR]=Busca de e-mail\n\
+         Exec=/bin/true\n",
+    )
+    .unwrap();
+    std::fs::write(
+        apps.join("org.example.Hidden.desktop"),
+        "[Desktop Entry]\nType=Application\nNoDisplay=true\nName=Hidden\nName[de]=Versteckt\n",
+    )
+    .unwrap();
+    std::fs::write(
+        apps.join("org.example.Foreign.desktop"),
+        "[Desktop Entry]\nType=Application\nOnlyShowIn=NoSuchDesktop;\nName=Other Desktop Tool\n",
+    )
+    .unwrap();
+
+    let dirs = vec![dir.path().to_path_buf()];
+    for (tag, expected) in [
+        ("en-US", "Mail Search"),
+        ("de", "Postsuche"),
+        ("fr", "Recherche courrier"),
+        ("pt-BR", "Busca de e-mail"),
+        ("es", "Mail Search"),
+    ] {
+        let localizer = Localizer::new(
+            crate::i18n::catalog(),
+            vec![tag.parse::<Locale>().unwrap()],
+            Locale::default(),
+        );
+        localizer.scope(|| {
+            assert_eq!(
+                app_name("org.example.Provider.desktop", &dirs).as_deref(),
+                Some(expected),
+                "{tag}"
+            );
+            assert_eq!(app_name("org.example.Hidden.desktop", &dirs), None, "{tag}");
+            assert_eq!(
+                app_name("org.example.Foreign.desktop", &dirs),
+                None,
+                "{tag}"
+            );
+        });
+    }
+}

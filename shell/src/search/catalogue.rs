@@ -295,7 +295,7 @@ fn desktop_actions(
         .collect()
 }
 
-fn desktop_fields<'a>(text: &'a str, header: &str) -> BTreeMap<&'a str, &'a str> {
+pub(crate) fn desktop_fields<'a>(text: &'a str, header: &str) -> BTreeMap<&'a str, &'a str> {
     let mut fields = BTreeMap::new();
     let mut active = false;
     for line in text.lines().map(str::trim) {

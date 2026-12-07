@@ -130,6 +130,9 @@ impl JobState {
     }
 }
 impl State {
+    pub(super) fn is_demo(&self) -> bool {
+        self.backend.demo
+    }
     pub(super) fn for_environment() -> Self {
         let backend = SystemSettings::from_environment();
         Self {
@@ -409,7 +412,8 @@ impl SettingsApp {
     pub(super) fn route_shown(&self, entry: enzui_shell::settings_catalog::Entry) -> bool {
         self.category_available(entry.category())
             && self.local_ai_route_shown(entry.route)
-            && enzui_shell::platform::shows(self.system.platform.as_ref(), entry.route)
+            && ((entry.route == "display/brightness" && self.system.is_demo())
+                || enzui_shell::platform::shows(self.system.platform.as_ref(), entry.route))
     }
     /// Whether a launch request or search choice for `route` is refused:
     /// only once the platform is known to lack it, so a request that

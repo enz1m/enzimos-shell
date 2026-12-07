@@ -6432,3 +6432,4 @@ shell-capture-could-not-be-moved-to-the-trash = Het bestand kan niet naar de Pru
 shell-capture-could-not-be-restored = Het bestand kan niet worden hersteld
 shell-primary-display-keywords = hoofdscherm primair monitor standaard beeldscherm meerdere schermen
 shell-bar-on-all-displays-keywords = bovenste balk paneel alle schermen monitoren meerdere schermen
+shell-screen-brightness-keywords = scherm beeldscherm helderheid achtergrondverlichting dimmen monitor licht

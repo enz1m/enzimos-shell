@@ -107,6 +107,14 @@ impl Output {
         )
     }
 
+    /// Whether this is a panel built into the computer, the only kind a
+    /// backlight belongs to.
+    pub fn is_built_in(&self) -> bool {
+        ["eDP", "LVDS", "DSI"]
+            .iter()
+            .any(|prefix| self.name.starts_with(prefix))
+    }
+
     pub fn title(&self) -> String {
         let product = format!("{} {}", self.make.trim(), self.model.trim());
         let product = product.trim();
@@ -990,6 +998,20 @@ fn restore_with_retries(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn built_in_panels_are_recognized_by_connector() {
+        let output = |name: &str| super::Output {
+            name: name.into(),
+            ..Default::default()
+        };
+        assert!(output("eDP-1").is_built_in());
+        assert!(output("LVDS-1").is_built_in());
+        assert!(output("DSI-1").is_built_in());
+        assert!(!output("HDMI-A-1").is_built_in());
+        assert!(!output("DP-2").is_built_in());
+        assert!(!output("Virtual-1").is_built_in());
+    }
 
     #[test]
     fn display_behaviour() {

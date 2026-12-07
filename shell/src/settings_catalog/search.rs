@@ -548,4 +548,37 @@ mod tests {
             });
         }
     }
+
+    #[test]
+    fn brightness_search_leads_to_display_brightness_in_every_locale() {
+        use enzui_core::localization::{Locale, Localizer};
+
+        let localizer = Localizer::new(
+            crate::i18n::catalog(),
+            vec![Locale::default()],
+            Locale::default(),
+        );
+        for language in crate::i18n::Language::ALL.into_iter().skip(1) {
+            let locale: Locale = language.key().parse().expect("catalog locale");
+            localizer.select(vec![locale]);
+            localizer.scope(|| {
+                let query = crate::i18n::tr("shell-brightness");
+                let groups = search_groups(query, |category, _| category != Category::Googlebook);
+                let first = groups.first().expect("brightness search returns results");
+                assert_eq!(
+                    first.category,
+                    Category::Display,
+                    "{}: query {query:?} led to {:?} instead of Display",
+                    language.key(),
+                    first.category
+                );
+                assert_eq!(
+                    first.controls.first().map(|entry| entry.route),
+                    Some("display/brightness"),
+                    "{}: query {query:?} did not prioritize display/brightness",
+                    language.key()
+                );
+            });
+        }
+    }
 }

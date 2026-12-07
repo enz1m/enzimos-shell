@@ -936,6 +936,15 @@ fn external_power(adapters_online: &[bool], status: Option<&str>) -> bool {
             _ => adapters_online.is_empty(),
         }
 }
+/// Whether `sysfs` lists a backlight that brightness changes can reach.
+pub fn backlight_present(sysfs: &Path) -> bool {
+    std::fs::read_dir(sysfs.join("class/backlight")).is_ok_and(|entries| {
+        entries
+            .take(16)
+            .flatten()
+            .any(|entry| entry.file_name().to_str().is_some_and(device_name))
+    })
+}
 fn device_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128
@@ -1034,6 +1043,18 @@ pub fn screenshot_directory() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_backlight_is_present_only_with_a_usable_device() {
+        let temp = tempfile::tempdir().unwrap();
+        assert!(!backlight_present(temp.path()));
+        std::fs::create_dir_all(temp.path().join("class/backlight")).unwrap();
+        assert!(!backlight_present(temp.path()));
+        std::fs::create_dir_all(temp.path().join("class/backlight/bad name")).unwrap();
+        assert!(!backlight_present(temp.path()));
+        std::fs::create_dir_all(temp.path().join("class/backlight/intel_backlight")).unwrap();
+        assert!(backlight_present(temp.path()));
+    }
     fn backend(root: &Path) -> SystemControls {
         SystemControls::fixture(root)
     }

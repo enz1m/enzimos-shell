@@ -190,6 +190,9 @@ pub fn shows(platform: Option<&Platform>, route: &str) -> bool {
     if route == "googlebook" || route.starts_with("googlebook/") {
         return crate::googlebook_light_bar::googlebook();
     }
+    if route == "display/brightness" {
+        return crate::system_controls::backlight_present(std::path::Path::new("/sys"));
+    }
     features(route).iter().all(|feature| match platform {
         Some(platform) => platform.offers(*feature),
         None => !matches!(*feature, Feature::SystemService | Feature::Updates),

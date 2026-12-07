@@ -1257,6 +1257,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Display,
+        "display/brightness",
+        "shell-brightness",
+        "shell-display-settings",
+        "shell-screen-brightness-keywords"
+    ),
+    entry!(
+        Display,
         "display/enabled",
         "shell-use-this-display",
         "shell-display-settings",

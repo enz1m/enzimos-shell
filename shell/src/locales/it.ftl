@@ -6432,3 +6432,4 @@ shell-capture-could-not-be-moved-to-the-trash = Impossibile spostare il file nel
 shell-capture-could-not-be-restored = Impossibile ripristinare il file
 shell-primary-display-keywords = schermo principale monitor predefinito più schermi
 shell-bar-on-all-displays-keywords = barra superiore pannello tutti gli schermi monitor più schermi
+shell-screen-brightness-keywords = schermo luminosità retroilluminazione attenuare monitor luce livello

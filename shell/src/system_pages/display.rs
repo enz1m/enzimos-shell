@@ -305,6 +305,61 @@ impl SettingsApp {
         }
         arrangement.into()
     }
+    /// The backlight belongs to the built-in panel, so an external display
+    /// does not offer it unless it is the only one.
+    fn brightness_row<'a>(&self, output: &Output, displays: &Displays) -> Element<'a, Parent> {
+        let row = match brightness_row_kind(
+            output.is_built_in(),
+            displays.outputs.len(),
+            self.display_brightness(),
+            self.controls_read(),
+        ) {
+            BrightnessRow::Hidden => {
+                return self.mark_control_anchor("display/brightness", Space::new());
+            }
+            BrightnessRow::Slider(percent) => {
+                let slider = enzui_widgets::slider::enz_slider(
+                    5.0..=100.0,
+                    f32::from(percent),
+                    |value| {
+                        Parent::Controls(crate::settings_app::control_editor::Message::SetBrightness(
+                            value.round() as u8,
+                        ))
+                    },
+                )
+                .step(1.0)
+                .step_marks(false)
+                .show_value(false)
+                .aria_label(tr("shell-brightness"))
+                .id("control-display/brightness".into())
+                .enabled(self.controls_live())
+                .into_element();
+                let readout = container(
+                    enz_text(format!("{percent}%"))
+                        .size_px(self.text_px(12.0))
+                        .muted_on(self.tokens().palette.surface)
+                        .into_element(),
+                )
+                .width(44.0)
+                .align_x(iced::alignment::Horizontal::Right);
+                crate::settings_app::settings_row(tr("shell-brightness"))
+                    .icon("sun")
+                    .control(
+                        iced::widget::row![container(slider).width(240.0), readout]
+                            .spacing(10)
+                            .align_y(Alignment::Center),
+                    )
+                    .into_element()
+            }
+            BrightnessRow::Unavailable => crate::settings_app::settings_row(tr("shell-brightness"))
+                .icon("sun")
+                .subtitle(tr("shell-no-controllable-backlight-is-available"))
+                .subtitle_wrap(true)
+                .enabled(false)
+                .into_element(),
+        };
+        self.mark_setting("display/brightness", row)
+    }
     fn display_rows<'a>(&self, output: &Output, displays: &Displays) -> Element<'a, Parent> {
         let enabled = displays.outputs.iter().filter(|o| o.enabled).count();
         let mut rows = column![].spacing(2);
@@ -413,6 +468,7 @@ impl SettingsApp {
                 .push(self.mark_control_anchor("display/bar-all-displays", Space::new()))
                 .push(self.mark_control_anchor("display/enabled", Space::new()));
         }
+        rows = rows.push(self.brightness_row(output, displays));
         let (Some(current), true) = (output.current_mode(), output.enabled) else {
             return rows
                 .push(self.info_row(
@@ -628,6 +684,7 @@ impl SettingsApp {
                     self.mark_setting("display/color", Space::new()),
                     self.mark_setting("display/primary", Space::new()),
                     self.mark_setting("display/bar-all-displays", Space::new()),
+                    self.mark_setting("display/brightness", Space::new()),
                     self.mark_setting("display/enabled", Space::new()),
                     self.mark_setting("display/position", Space::new()),
                     self.mark_setting("display/mirror", Space::new()),
@@ -652,6 +709,7 @@ impl SettingsApp {
                     self.mark_setting("display/color", Space::new()),
                     self.mark_setting("display/primary", Space::new()),
                     self.mark_setting("display/bar-all-displays", Space::new()),
+                    self.mark_setting("display/brightness", Space::new()),
                     self.mark_setting("display/enabled", Space::new()),
                     self.mark_setting("display/position", Space::new()),
                     self.mark_setting("display/mirror", Space::new()),
@@ -856,10 +914,49 @@ impl SettingsApp {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum BrightnessRow {
+    Hidden,
+    Slider(u8),
+    Unavailable,
+}
+
+/// The backlight belongs to the built-in panel, so an external display does
+/// not offer it unless it is the only one. A panel without a backlight says
+/// so once the first reading has arrived.
+fn brightness_row_kind(
+    built_in: bool,
+    outputs: usize,
+    percent: Option<u8>,
+    read: bool,
+) -> BrightnessRow {
+    match percent {
+        _ if !built_in && outputs > 1 => BrightnessRow::Hidden,
+        Some(percent) => BrightnessRow::Slider(percent),
+        None if built_in && read => BrightnessRow::Unavailable,
+        None => BrightnessRow::Hidden,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn brightness_follows_the_built_in_panel() {
+        use BrightnessRow::{Hidden, Slider, Unavailable};
+        assert_eq!(brightness_row_kind(true, 1, Some(40), true), Slider(40));
+        assert_eq!(brightness_row_kind(true, 2, Some(40), true), Slider(40));
+        // The only display can be an external one on a laptop with its lid closed.
+        assert_eq!(brightness_row_kind(false, 1, Some(40), true), Slider(40));
+        assert_eq!(brightness_row_kind(false, 2, Some(40), true), Hidden);
+        // Without a backlight, only the built-in panel explains why.
+        assert_eq!(brightness_row_kind(true, 1, None, true), Unavailable);
+        assert_eq!(brightness_row_kind(false, 1, None, true), Hidden);
+        // Nothing is claimed before the first reading arrives.
+        assert_eq!(brightness_row_kind(true, 1, None, false), Hidden);
+    }
 
     #[derive(Clone, Default)]
     struct Input(Arc<Mutex<Vec<u8>>>);

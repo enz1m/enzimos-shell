@@ -29,6 +29,9 @@ pub(super) struct State {
     selected: Option<QuickAction>,
     details: Option<QuickAction>,
     details_open: bool,
+    brightness_draft: Option<u8>,
+    brightness_busy: bool,
+    brightness_queued: Option<u8>,
     pub focus_pending: Option<String>,
 }
 impl State {
@@ -48,6 +51,8 @@ pub(super) enum Message {
     Move(QuickAction, i32, Arc<Layout>),
     Visible(QuickAction, bool, u32),
     Reset(Arc<Layout>),
+    SetBrightness(u8),
+    BrightnessApplied(u8, Result<(), String>),
 }
 fn shape_choices() -> &'static [RadioChoice<'static, Shape>] {
     const LANGUAGES: usize = enzui_shell::i18n::LABEL_LANGUAGES;
@@ -78,8 +83,24 @@ impl SettingsApp {
             visible.get(index + 1).copied(),
         )
     }
+    pub(super) fn display_brightness(&self) -> Option<u8> {
+        if let Some(draft) = self.controls.brightness_draft {
+            return Some(draft);
+        }
+        if let Some(brightness) = &self.controls.system.brightness {
+            return Some(brightness.percent);
+        }
+        self.system.is_demo().then_some(75)
+    }
+    /// Whether the first reading of the quick controls has arrived.
+    pub(super) fn controls_read(&self) -> bool {
+        self.controls.loaded
+    }
     pub(super) fn read_controls(&mut self) -> Task<Parent> {
-        if self.page != Page::Shell || self.controls.reading || self.closing {
+        if !matches!(self.page, Page::Shell | Page::Display)
+            || self.controls.reading
+            || self.closing
+        {
             return Task::none();
         }
         if self.controls.loaded
@@ -102,6 +123,60 @@ impl SettingsApp {
             self.controls.system = *system;
             self.controls.reading = false;
             self.controls.loaded = true;
+            return Task::none();
+        }
+        if let Message::SetBrightness(percent) = message {
+            if self.closing || self.page != Page::Display || !self.filter.trim().is_empty() {
+                return Task::none();
+            }
+            let percent = percent.clamp(5, 100);
+            self.controls.brightness_draft = Some(percent);
+            if self.system.is_demo() {
+                return Task::none();
+            }
+            if self.controls.brightness_busy {
+                self.controls.brightness_queued = Some(percent);
+                return Task::none();
+            }
+            self.controls.brightness_busy = true;
+            let system = SystemControls::from_environment();
+            return Task::perform(
+                async move {
+                    system
+                        .apply(&enzui_shell::system_controls::Action::Brightness(percent))
+                        .await
+                },
+                move |result| Parent::Controls(Message::BrightnessApplied(percent, result)),
+            );
+        }
+        if let Message::BrightnessApplied(applied, result) = message {
+            self.controls.brightness_busy = false;
+            if let Some(next) = self.controls.brightness_queued.take() {
+                self.controls.brightness_busy = true;
+                let system = SystemControls::from_environment();
+                return Task::perform(
+                    async move {
+                        system
+                            .apply(&enzui_shell::system_controls::Action::Brightness(next))
+                            .await
+                    },
+                    move |result| Parent::Controls(Message::BrightnessApplied(next, result)),
+                );
+            }
+            match result {
+                Ok(()) => {
+                    if let Some(brightness) = &mut self.controls.system.brightness {
+                        brightness.percent = applied;
+                    }
+                    if self.controls.brightness_draft == Some(applied) {
+                        self.controls.brightness_draft = None;
+                    }
+                }
+                Err(error) => {
+                    self.controls.brightness_draft = None;
+                    self.error = Some(error);
+                }
+            }
             return Task::none();
         }
         if self.closing || self.page != Page::Shell || !self.filter.trim().is_empty() {

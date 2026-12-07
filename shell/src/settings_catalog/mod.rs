@@ -244,6 +244,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "datetime/clock_24h" => "clock-3",
         "datetime/language" => "languages",
         "display/primary" | "display/bar-all-displays" => "monitor",
+        "display/brightness" => "sun",
         "display/enabled" => "power",
         "display/color" => "palette",
         "display/resolution" => "maximize-2",

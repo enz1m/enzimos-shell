@@ -6432,3 +6432,4 @@ shell-capture-could-not-be-moved-to-the-trash = Filen kunde inte flyttas till Pa
 shell-capture-could-not-be-restored = Filen kunde inte återställas
 shell-primary-display-keywords = huvudskärm primär skärm bildskärm standard flera skärmar
 shell-bar-on-all-displays-keywords = översta panelen rad alla skärmar bildskärmar flera skärmar
+shell-screen-brightness-keywords = skärm bildskärm ljusstyrka bakgrundsbelysning dämpa monitor ljus

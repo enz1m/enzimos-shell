@@ -6371,7 +6371,10 @@ ai-unit-cpu = Processeur (CPU)
 ai-unit-gpu = Graphique (GPU)
 ai-unit-npu = Accélérateur d’IA (NPU)
 ai-component-error-title = L’accélération n’a pas été modifiée
-shell-more-networks-in-settings = Plus de réseaux dans Paramètres
+shell-more-networks-count = { $count ->
+    [one] { $count } autre réseau
+   *[other] { $count } autres réseaux
+    }
 shell-service-not-running = Service arrêté
 shell-network-service-not-running = Le service réseau n'est pas en cours d'exécution
 shell-network-service-not-running-detail = Les paramètres Wi-Fi, filaires, de point d'accès et de VPN nécessitent NetworkManager, qui ne fonctionne pas sur cet ordinateur.

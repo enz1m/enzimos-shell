@@ -6371,7 +6371,10 @@ ai-unit-cpu = Processzor (CPU)
 ai-unit-gpu = Grafika (GPU)
 ai-unit-npu = MI-gyorsító (NPU)
 ai-component-error-title = A gyorsítás nem módosult
-shell-more-networks-in-settings = További hálózatok a Beállításokban
+shell-more-networks-count = { $count ->
+    [one] Még 1 hálózat
+   *[other] Még { $count } hálózat
+    }
 shell-service-not-running = A szolgáltatás nem fut
 shell-network-service-not-running = A hálózati szolgáltatás nem fut
 shell-network-service-not-running-detail = A Wi-Fi-, vezetékes, hotspot- és VPN-beállításokhoz a NetworkManager szükséges, amely nem fut ezen a számítógépen.

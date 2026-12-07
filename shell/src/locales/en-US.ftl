@@ -6420,7 +6420,10 @@ ai-unit-cpu = Processor (CPU)
 ai-unit-gpu = Graphics (GPU)
 ai-unit-npu = AI accelerator (NPU)
 ai-component-error-title = Acceleration wasn't changed
-shell-more-networks-in-settings = More networks in Settings
+shell-more-networks-count = { $count ->
+    [one] 1 more network
+   *[other] { $count } more networks
+    }
 shell-service-not-running = Service not running
 shell-network-service-not-running = Network service isn't running
 shell-network-service-not-running-detail = Wi-Fi, wired connections, hotspot and VPN settings need NetworkManager, which is not running on this computer.

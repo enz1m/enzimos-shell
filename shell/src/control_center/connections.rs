@@ -576,11 +576,11 @@ pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
                                 shell,
                                 "quick-wifi-more".into(),
                                 "settings",
-                                tr("shell-more-networks-in-settings").into(),
-                                Some(enzui_shell::tr!(
-                                    "shell-show-more-2",
-                                    "arg0" => format!("{hidden}")
-                                )),
+                                enzui_shell::i18n::count(
+                                    "shell-more-networks-count",
+                                    hidden as u64,
+                                ),
+                                Some(tr("shell-open-settings").into()),
                                 false,
                                 !shell.control_placing,
                                 Message::SettingsPage("network/wifi"),

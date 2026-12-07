@@ -6371,7 +6371,10 @@ ai-unit-cpu = Prozessor (CPU)
 ai-unit-gpu = Grafik (GPU)
 ai-unit-npu = KI-Beschleuniger (NPU)
 ai-component-error-title = Beschleunigung wurde nicht geändert
-shell-more-networks-in-settings = Weitere Netzwerke in Einstellungen
+shell-more-networks-count = { $count ->
+    [one] 1 weiteres Netzwerk
+   *[other] { $count } weitere Netzwerke
+    }
 shell-service-not-running = Dienst läuft nicht
 shell-network-service-not-running = Netzwerkdienst läuft nicht
 shell-network-service-not-running-detail = Wi‑Fi, Kabelverbindungen, Hotspot und VPN-Einstellungen benötigen NetworkManager, der auf diesem Computer nicht läuft.

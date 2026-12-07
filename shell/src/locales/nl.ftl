@@ -6371,7 +6371,10 @@ ai-unit-cpu = Processor (CPU)
 ai-unit-gpu = Grafisch (GPU)
 ai-unit-npu = AI-versneller (NPU)
 ai-component-error-title = Versnelling is niet gewijzigd
-shell-more-networks-in-settings = Meer netwerken in Instellingen
+shell-more-networks-count = { $count ->
+    [one] Nog 1 netwerk
+   *[other] Nog { $count } netwerken
+    }
 shell-service-not-running = Service gestopt
 shell-network-service-not-running = De netwerkservice wordt niet uitgevoerd
 shell-network-service-not-running-detail = Instellingen voor Wi-Fi, bekabelde verbindingen, hotspot en VPN vereisen NetworkManager, maar deze wordt niet uitgevoerd op deze computer.

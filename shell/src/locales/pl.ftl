@@ -6418,7 +6418,12 @@ ai-unit-cpu = Procesor (CPU)
 ai-unit-gpu = Grafika (GPU)
 ai-unit-npu = Akcelerator AI (NPU)
 ai-component-error-title = Nie zmieniono akceleracji
-shell-more-networks-in-settings = Więcej sieci w Ustawieniach
+shell-more-networks-count = { $count ->
+    [one] Jeszcze 1 sieć
+    [few] Jeszcze { $count } sieci
+    [many] Jeszcze { $count } sieci
+   *[other] Jeszcze { $count } sieci
+    }
 shell-service-not-running = Usługa nie działa
 shell-network-service-not-running = Usługa sieciowa nie działa
 shell-network-service-not-running-detail = Ustawienia Wi-Fi, połączeń przewodowych, hotspotu i VPN wymagają usługi NetworkManager, która nie działa na tym komputerze.

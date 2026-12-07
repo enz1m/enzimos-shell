@@ -6371,7 +6371,10 @@ ai-unit-cpu = Processador (CPU)
 ai-unit-gpu = Gráficos (GPU)
 ai-unit-npu = Acelerador de IA (NPU)
 ai-component-error-title = A aceleração não foi alterada
-shell-more-networks-in-settings = Mais redes em Configurações
+shell-more-networks-count = { $count ->
+    [one] Mais 1 rede
+   *[other] Mais { $count } redes
+    }
 shell-service-not-running = Serviço parado
 shell-network-service-not-running = O serviço de rede não está em execução
 shell-network-service-not-running-detail = As configurações de Wi-Fi, conexões cabeadas, ponto de acesso e VPN precisam do NetworkManager, que não está em execução neste computador.

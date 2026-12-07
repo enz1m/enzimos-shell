@@ -526,6 +526,7 @@ impl Reading {
                     p.printers.push(Printer {
                         name,
                         state: PrinterState::Idle,
+                        alert: None,
                         default: p.printers.is_empty(),
                     });
                 }

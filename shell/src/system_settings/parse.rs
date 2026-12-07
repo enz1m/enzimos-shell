@@ -526,10 +526,11 @@ pub(super) fn printers(status: &str, default: &str) -> Vec<Printer> {
         .map(|name| name.trim().to_owned());
     crate::cups_admin::queues(status)
         .into_iter()
-        .map(|(name, state)| Printer {
-            default: default.as_deref() == Some(name.as_str()),
-            name,
-            state: match state {
+        .map(|queue| Printer {
+            default: default.as_deref() == Some(queue.name.as_str()),
+            name: queue.name,
+            alert: queue.alert,
+            state: match queue.state {
                 QueueState::Idle => PrinterState::Idle,
                 QueueState::Printing => PrinterState::Printing,
                 QueueState::Pausing => PrinterState::Pausing,

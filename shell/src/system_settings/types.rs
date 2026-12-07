@@ -502,6 +502,7 @@ pub enum PrinterState {
 pub struct Printer {
     pub name: String,
     pub state: PrinterState,
+    pub alert: Option<crate::cups_admin::Alert>,
     pub default: bool,
 }
 /// What the MCP Center broker reports; `available` is false when this

@@ -341,11 +341,13 @@ fn initial() -> State {
                 Printer {
                     name: "Studio_LaserJet".into(),
                     state: PrinterState::Idle,
+                    alert: None,
                     default: true,
                 },
                 Printer {
                     name: "Photo_Inkjet".into(),
                     state: PrinterState::Offline,
+                    alert: None,
                     default: false,
                 },
             ],

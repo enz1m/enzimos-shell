@@ -307,6 +307,11 @@ impl SettingsApp {
                             tr("shell-stopped-by-an-error-on-the-printer").to_owned()
                         }
                     };
+                    let state = enzui_shell::cups_admin::status_line(
+                        state,
+                        matches!(printer.state, PrinterState::Idle | PrinterState::Printing),
+                        printer.alert,
+                    );
                     let paused =
                         matches!(printer.state, PrinterState::Pausing | PrinterState::Paused);
                     let main: Element<'a, Parent> = if printer.default {

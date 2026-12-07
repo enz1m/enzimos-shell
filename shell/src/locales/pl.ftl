@@ -6460,6 +6460,7 @@ shell-printer-supply-empty = Skończył się tusz lub toner. Wymień kasetę
 shell-printer-paper-low = Kończy się papier
 shell-printer-supply-low = Kończy się tusz lub toner
 shell-printer-connecting = Łączenie z drukarką…
+shell-capture-delete = Usuń
 shell-capture-moved-to-trash = Przeniesiono do Kosza
 shell-undo = Cofnij
 shell-capture-could-not-be-copied = Nie można skopiować pliku

@@ -6409,6 +6409,7 @@ shell-printer-supply-empty = Kifogyott a tinta vagy a festék. Cserélje ki a pa
 shell-printer-paper-low = Fogyóban van a papír
 shell-printer-supply-low = Fogyóban van a tinta vagy a festék
 shell-printer-connecting = Csatlakozás a nyomtatóhoz…
+shell-capture-delete = Törlés
 shell-capture-moved-to-trash = Áthelyezve a Lomtárba
 shell-undo = Visszavonás
 shell-capture-could-not-be-copied = A fájlt nem sikerült másolni

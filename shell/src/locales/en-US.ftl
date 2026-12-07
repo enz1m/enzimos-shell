@@ -6458,6 +6458,7 @@ shell-printer-supply-empty = Ink or toner is empty. Replace the cartridge
 shell-printer-paper-low = Paper is running low
 shell-printer-supply-low = Ink or toner is low
 shell-printer-connecting = Connecting to the printer…
+shell-capture-delete = Delete
 shell-capture-moved-to-trash = Moved to Trash
 shell-undo = Undo
 shell-capture-could-not-be-copied = The file could not be copied

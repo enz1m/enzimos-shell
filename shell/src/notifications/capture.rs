@@ -118,7 +118,7 @@ impl CaptureNotice {
                 ("default", "shell-open"),
                 ("open", "shell-open"),
                 (COPY, "shell-copy"),
-                (DELETE, "shell-delete"),
+                (DELETE, "shell-capture-delete"),
             ],
         };
         let actions = actions

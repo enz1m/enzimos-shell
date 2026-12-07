@@ -6409,6 +6409,7 @@ shell-printer-supply-empty = Inkt of toner is op. Vervang de cartridge
 shell-printer-paper-low = Het papier raakt op
 shell-printer-supply-low = Inkt of toner raakt op
 shell-printer-connecting = Verbinden met de printer…
+shell-capture-delete = Verwijderen
 shell-capture-moved-to-trash = Verplaatst naar de Prullenbak
 shell-undo = Ongedaan maken
 shell-capture-could-not-be-copied = Het bestand kan niet worden gekopieerd

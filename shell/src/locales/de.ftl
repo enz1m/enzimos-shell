@@ -6409,6 +6409,7 @@ shell-printer-supply-empty = Tinte oder Toner ist leer. Ersetzen Sie die Patrone
 shell-printer-paper-low = Das Papier geht zur Neige
 shell-printer-supply-low = Tinte oder Toner ist fast leer
 shell-printer-connecting = Verbindung zum Drucker wird hergestellt…
+shell-capture-delete = Löschen
 shell-capture-moved-to-trash = In den Papierkorb verschoben
 shell-undo = Rückgängig
 shell-capture-could-not-be-copied = Die Datei konnte nicht kopiert werden

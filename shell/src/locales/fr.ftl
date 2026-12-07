@@ -6409,6 +6409,7 @@ shell-printer-supply-empty = L’encre ou le toner est épuisé. Remplacez la ca
 shell-printer-paper-low = Le papier est presque épuisé
 shell-printer-supply-low = Niveau d’encre ou de toner bas
 shell-printer-connecting = Connexion à l’imprimante…
+shell-capture-delete = Supprimer
 shell-capture-moved-to-trash = Déplacé dans la Corbeille
 shell-undo = Annuler
 shell-capture-could-not-be-copied = Impossible de copier le fichier

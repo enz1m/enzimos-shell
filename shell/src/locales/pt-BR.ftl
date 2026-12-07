@@ -6409,6 +6409,7 @@ shell-printer-supply-empty = A tinta ou o toner acabou. Substitua o cartucho
 shell-printer-paper-low = O papel está acabando
 shell-printer-supply-low = A tinta ou o toner está acabando
 shell-printer-connecting = Conectando à impressora…
+shell-capture-delete = Excluir
 shell-capture-moved-to-trash = Movido para a Lixeira
 shell-undo = Desfazer
 shell-capture-could-not-be-copied = Não foi possível copiar o arquivo

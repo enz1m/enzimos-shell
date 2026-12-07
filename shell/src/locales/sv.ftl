@@ -6409,6 +6409,7 @@ shell-printer-supply-empty = Bläck eller toner är slut. Byt kassett
 shell-printer-paper-low = Papperet håller på att ta slut
 shell-printer-supply-low = Bläck eller toner håller på att ta slut
 shell-printer-connecting = Ansluter till skrivaren…
+shell-capture-delete = Ta bort
 shell-capture-moved-to-trash = Flyttad till Papperskorgen
 shell-undo = Ångra
 shell-capture-could-not-be-copied = Filen kunde inte kopieras

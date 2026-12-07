@@ -112,6 +112,11 @@ function enzui_dock_update(owner,output,rectangles,menu,side,amount,body,overlap
         for _,name in ipairs({"window.open","window.close","window.destroy","window.move_to_workspace","window.fullscreen","window.minimize","workspace.active","monitor.layout_changed"}) do
             table.insert(watch.events,hl.on(name,function() check() end))
         end
+        -- Return to the normal interval as soon as an output wakes, not after the long one.
+        local woke,wake=pcall(hl.on,"monitor.dpms_changed",function(m)
+            if m and m.dpms_status then watch.slow:set_timeout(2000);check() end
+        end)
+        if woke then table.insert(watch.events,wake) end
         local ok,pointer=pcall(hl.on,"enzui.pointer_button",function(_,state)
             if state==1 and not watch.fast then
                 watch.fast=hl.timer(check,{timeout=160,type="repeat"})

@@ -64,6 +64,12 @@ app.at={x=10,y=310};monitor.dpms_status=false;count=#dispatched;timer.callback()
 assert(#dispatched==count and timer.next==30000 and not enzui_dock_shape.overlapped)
 monitor.dpms_status=true;timer.next=nil;timer.callback();assert(enzui_dock_shape.overlapped and timer.next==nil)
 app.at={x=100,y=100};timer.callback();assert(not enzui_dock_shape.overlapped)
+-- Waking an output restores the normal interval and checks at once instead of after 30 s.
+app.at={x=10,y=310};monitor.dpms_status=false;timer.callback();assert(timer.next==30000 and not enzui_dock_shape.overlapped)
+handlers["monitor.dpms_changed"].callback({name="QA",dpms_status=false});assert(timer.next==30000 and not enzui_dock_shape.overlapped)
+monitor.dpms_status=true;handlers["monitor.dpms_changed"].callback(monitor)
+assert(timer.next==2000 and enzui_dock_shape.overlapped)
+timer.next=nil;app.at={x=100,y=100};timer.callback();assert(not enzui_dock_shape.overlapped)
 local previous=timer
 enzui_dock_update(7,"QA",{},false,"left",0,{8,300,66,240},false);assert(not previous.enabled and enzui_dock_watch==nil and monitor.reserved.left==12)
 for _,b in pairs(handlers)do assert(not b.live)end;assert(not live(2000) and not live(160))

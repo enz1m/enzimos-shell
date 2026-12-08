@@ -152,7 +152,9 @@ impl SettingsApp {
         unit: &str,
         on_change: impl Fn(i32) -> Message + 'a,
     ) -> Element<'a, Message> {
-        let entry = enzui_shell::settings_catalog::find(key).expect("Registered numeric setting");
+        let Some(entry) = enzui_shell::settings_catalog::find(key) else {
+            return iced::widget::space().into();
+        };
         if matches!(key, "quick-search/rows" | "notifications/count") {
             return self.mark_setting(
                 key,
@@ -172,7 +174,7 @@ impl SettingsApp {
             );
         }
         let Message::Change(template) = on_change(value) else {
-            unreachable!("Numeric settings use typed preference changes");
+            return iced::widget::space().into();
         };
         let spec = super::numeric::Spec {
             key: key.into(),
@@ -183,6 +185,9 @@ impl SettingsApp {
             unit: unit.into(),
             template,
         };
+        if spec.current(&self.settings).is_none() || spec.change(min).is_err() {
+            return iced::widget::space().into();
+        }
         self.mark_setting(key, self.numeric_view(spec, entry.title()))
     }
     pub(super) fn action_setting<'a>(

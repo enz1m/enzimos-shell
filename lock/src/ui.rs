@@ -654,10 +654,19 @@ impl Ui {
                 LockLayout::Corner if side => size.width * (0.5 + 0.22 * focus),
                 _ => size.width * 0.5,
             };
+            // Near a screen edge the column narrows on both sides so the prompt stays
+            // centred on its layout's point.
+            let column = if side {
+                PROMPT_WIDTH
+                    .min(2.0 * center)
+                    .min(2.0 * (size.width - center))
+            } else {
+                size.width
+            };
             let prompt = container(self.prompt(reveal, content, now, compact, keys, images.light))
-                .center_x(if side { PROMPT_WIDTH } else { size.width });
+                .center_x(column);
             let prompt = container(prompt).padding(iced::Padding::ZERO.left(if side {
-                (center - PROMPT_WIDTH * 0.5).max(0.0)
+                (center - column * 0.5).max(0.0)
             } else {
                 0.0
             }));

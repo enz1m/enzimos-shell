@@ -889,6 +889,30 @@ impl Shell {
         permissions.into()
     }
 
+    // The approval label is the composer's only long translated text, so it takes
+    // its own line rather than being cut short beside the fixed-width controls.
+    fn assistant_approval_needs_row(&self, stop_shown: bool) -> bool {
+        let state = &self.assistant;
+        let size = enzui_theme::text_scale::effective().apply_px(12.0);
+        let label = state.approval_mode.label().chars().count() as f32 * size * 0.62 + 24.0;
+        let (left, right) = state
+            .panel
+            .as_ref()
+            .map(|pane| pane.geometry.attachment)
+            .unwrap_or_default()
+            .insets(f32::from(self.metrics.radius));
+        let toolbar = self.assistant_body_width() - 2.0 * PANEL_INSET - left - right - 16.0;
+        let camera = if state.screenshots == Screenshots::Off {
+            0.0
+        } else {
+            19.0
+        };
+        let stop = if stop_shown { 31.0 } else { 0.0 };
+        // Attach, model picker and send, with the spacing between them.
+        let fixed = 31.0 + 135.0 + 35.0 + camera + stop;
+        label > toolbar - fixed
+    }
+
     fn assistant_composer(&self, palette: &Palette) -> Element<'_, ShellMessage> {
         let state = &self.assistant;
         let running = state.running.is_some();
@@ -929,33 +953,60 @@ impl Shell {
         .enabled(stop || can_send)
         .into_element();
 
-        let mut options = row![
-            enz_button(
-                state.approval_mode.label(),
-                message(Message::ShowApprovals(!state.choosing_approval))
+        let full_send = state.approval_mode == ApprovalMode::FullSend;
+        let approval_label = state.approval_mode.label();
+        let approval_message = message(Message::ShowApprovals(!state.choosing_approval));
+        let approval_enabled = !running && !state.approval_busy;
+        let (approval_row, approval) = if self.assistant_approval_needs_row(running && !stop) {
+            let label = container(
+                enz_text(approval_label)
+                    .size_px(12.0)
+                    .weight(Weight::Semibold)
+                    .wrap(true)
+                    .into_element(),
             )
-            .id("assistant-approval-policy".into())
-            .kind(if state.approval_mode == ApprovalMode::FullSend {
-                ButtonKind::Secondary
-            } else {
-                ButtonKind::Quiet
-            })
-            .size(ButtonSize::Sm)
-            .enabled(!running && !state.approval_busy)
-            .into_element(),
-            enz_toolbar_icon(
-                "paperclip",
-                message(Message::Attachments(attachments::Message::Pick))
+            .padding([4, 8]);
+            let wrapped = enz_pressable(label.into(), approval_message)
+                .width(Length::Shrink)
+                .id("assistant-approval-policy".into())
+                .aria_label(approval_label)
+                .style(if full_send {
+                    PressableStyle::Chip
+                } else {
+                    PressableStyle::Plain
+                })
+                .enabled(approval_enabled)
+                .into_element();
+            (Some(wrapped), None)
+        } else {
+            let button = enz_button(approval_label, approval_message)
+                .id("assistant-approval-policy".into())
+                .kind(if full_send {
+                    ButtonKind::Secondary
+                } else {
+                    ButtonKind::Quiet
+                })
+                .size(ButtonSize::Sm)
+                .enabled(approval_enabled)
+                .into_element();
+            (None, Some(button))
+        };
+        let mut options = row![]
+            .push(approval)
+            .push(
+                enz_toolbar_icon(
+                    "paperclip",
+                    message(Message::Attachments(attachments::Message::Pick))
+                )
+                .tokens(self.icon_tokens())
+                .id("assistant-attach".into())
+                .aria_label(tr("shell-assistant-attach-files"))
+                .tooltip(tr("shell-assistant-attachment-limits"))
+                .enabled(state.attachments_available())
+                .into_element(),
             )
-            .tokens(self.icon_tokens())
-            .id("assistant-attach".into())
-            .aria_label(tr("shell-assistant-attach-files"))
-            .tooltip(tr("shell-assistant-attachment-limits"))
-            .enabled(state.attachments_available())
-            .into_element(),
-        ]
-        .spacing(3)
-        .align_y(Alignment::Center);
+            .spacing(3)
+            .align_y(Alignment::Center);
         if state.screenshots != Screenshots::Off {
             options = options.push(enz_icon("camera").size(13.0).tint(muted).into_element());
         }
@@ -1017,7 +1068,12 @@ impl Shell {
             })
             .into_element();
         let radius = (f32::from(self.metrics.radius) - PANEL_INSET).max(0.0);
-        let card = container(column![input, options.push(send)].spacing(2))
+        let card = container(
+            column![input]
+                .push(approval_row)
+                .push(options.push(send))
+                .spacing(2),
+        )
             .padding([5, 7])
             .width(Length::Fill)
             .style(move |theme| {

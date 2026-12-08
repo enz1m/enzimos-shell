@@ -1064,8 +1064,13 @@ pub fn run(mode: Mode) -> Result<(), String> {
             while let Ok(event) = events.try_recv() {
                 changed = true;
                 if greeter_event(&mut ui, event, requests, &mut launching) {
-                    lock.unlock_and_destroy();
-                    let _ = queue.roundtrip(&mut state);
+                    if std::env::var("AQ_DRM_RETAIN_SCANOUT").as_deref() != Ok("1")
+                        || !hyprland_request(b"/dispatch hl.dsp.exit()")
+                            .is_some_and(|reply| reply == b"ok")
+                    {
+                        lock.unlock_and_destroy();
+                        let _ = queue.roundtrip(&mut state);
+                    }
                     return Ok(());
                 }
             }
@@ -1645,34 +1650,32 @@ pub fn run(mode: Mode) -> Result<(), String> {
 
 use greeter_session::{greeter_action, greeter_event, launch, start_greeter};
 
-fn hyprland_xray() -> bool {
+fn hyprland_request(request: &[u8]) -> Option<Vec<u8>> {
     use std::io::{Read, Write};
-    let (Some(runtime), Some(instance)) = (
-        std::env::var_os("XDG_RUNTIME_DIR"),
-        std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE"),
-    ) else {
-        return false;
-    };
-    let instance = instance.to_string_lossy();
+
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
+    let instance = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok()?;
     if instance.is_empty() || instance.contains('/') {
-        return false;
+        return None;
     }
     let path = std::path::Path::new(&runtime)
         .join("hypr")
-        .join(&*instance)
+        .join(instance)
         .join(".socket.sock");
-    let Ok(mut socket) = std::os::unix::net::UnixStream::connect(path) else {
+    let mut socket = std::os::unix::net::UnixStream::connect(path).ok()?;
+    socket
+        .set_read_timeout(Some(Duration::from_millis(500)))
+        .ok()?;
+    socket.write_all(request).ok()?;
+    let mut reply = Vec::new();
+    socket.take(4096).read_to_end(&mut reply).ok()?;
+    Some(reply)
+}
+
+fn hyprland_xray() -> bool {
+    let Some(reply) = hyprland_request(b"j/getoption misc:session_lock_xray") else {
         return false;
     };
-    let _ = socket.set_read_timeout(Some(Duration::from_millis(500)));
-    if socket
-        .write_all(b"j/getoption misc:session_lock_xray")
-        .is_err()
-    {
-        return false;
-    }
-    let mut reply = Vec::new();
-    let _ = socket.take(4096).read_to_end(&mut reply);
     serde_json::from_slice::<serde_json::Value>(&reply).is_ok_and(|v| {
         v.get("bool") == Some(&serde_json::Value::Bool(true))
             || v.get("int").and_then(serde_json::Value::as_i64) == Some(1)

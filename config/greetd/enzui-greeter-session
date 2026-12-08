@@ -1,5 +1,5 @@
 #!/bin/sh
 export ENZUI_DESKTOP_ROOT="${ENZUI_DESKTOP_ROOT:-/usr/share/enzui}"
 export ENZUI_SHELL_SETTINGS="${ENZUI_SHELL_SETTINGS:-/etc/enzui/greeter.json}"
-export XDG_SESSION_TYPE=wayland
+export XDG_SESSION_TYPE=wayland ENZUI_PLYMOUTH_HANDOFF=1 AQ_DRM_RETAIN_SCANOUT=1
 exec Hyprland --config "${ENZUI_GREETER_CONFIG:-/usr/share/enzui/greeter/hyprland.lua}"

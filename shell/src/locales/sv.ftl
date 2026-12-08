@@ -126,6 +126,7 @@ shell-using-a-tool = Använder ett verktyg
 shell-waiting-for-your-approval = Väntar på ditt godkännande
 shell-writing = Skriver
 shell-working = Arbetar
+shell-loading-model = Läser in modellen
 shell-open-the-assistant = Öppna assistenten
 shell-new-chat = Ny chatt
 shell-back-to-the-chat = Tillbaka till chatten

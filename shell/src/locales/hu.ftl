@@ -126,6 +126,7 @@ shell-using-a-tool = Eszköz használata
 shell-waiting-for-your-approval = Várakozás az Ön jóváhagyására
 shell-writing = Írás
 shell-working = Feldolgozás
+shell-loading-model = Modell betöltése
 shell-open-the-assistant = Asszisztens megnyitása
 shell-new-chat = Új csevegés
 shell-back-to-the-chat = Vissza a csevegéshez

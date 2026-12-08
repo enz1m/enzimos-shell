@@ -126,6 +126,7 @@ shell-using-a-tool = Tool wird verwendet
 shell-waiting-for-your-approval = Warten auf Ihre Zustimmung
 shell-writing = Schreibt
 shell-working = Arbeitet
+shell-loading-model = Modell wird geladen
 shell-open-the-assistant = Assistenten öffnen
 shell-new-chat = Neuer Chat
 shell-back-to-the-chat = Zurück zum Chat

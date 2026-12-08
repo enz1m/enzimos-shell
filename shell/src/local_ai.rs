@@ -629,6 +629,29 @@ pub fn parse_gateway(preferences: &Value, providers: &Value) -> Option<Gateway> 
     })
 }
 
+/// Whether the inference service reports the requested text model as resident.
+pub fn text_model_resident(model: &str) -> Option<bool> {
+    let (200, status) = exchange_with_timeout(
+        Service::Inference,
+        "GET",
+        "/status",
+        None,
+        Duration::from_millis(350),
+    )
+    .ok()?
+    else {
+        return None;
+    };
+    let loaded = status.get("loaded_model")?;
+    if loaded.is_null() {
+        Some(false)
+    } else {
+        loaded
+            .as_str()
+            .map(|loaded| model.is_empty() || loaded == model)
+    }
+}
+
 /// Reads one service's status and preferences.
 pub fn read_inference() -> Result<Inference, Failure> {
     let get = |path: &str| match exchange(Service::Inference, "GET", path, None)? {

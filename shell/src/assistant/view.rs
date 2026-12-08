@@ -1157,7 +1157,12 @@ impl Shell {
             let phase = frame_clock_phase();
             let read = std::rc::Rc::clone(&phase);
             let base = palette.text;
-            let label = enz_text(format!("{}…", state.transcript.activity()))
+            let activity = if running.loading_model {
+                tr("shell-loading-model")
+            } else {
+                state.transcript.activity()
+            };
+            let label = enz_text(format!("{activity}…"))
                 .size_px(SMALL)
                 .color_resolved(move |_| {
                     let pulse = (read.get() * std::f32::consts::TAU / 1.6).sin() * 0.22 + 0.72;

@@ -45,7 +45,7 @@ pub(super) async fn open(
     mode: ApprovalMode,
     screenshots: Screenshots,
     choice: Option<Choice>,
-) -> Result<String, String> {
+) -> Result<(String, Option<String>), String> {
     let mut fields = if socket() == agent_harness::socket_path() {
         let choice = choice.clone();
         tokio::task::spawn_blocking(move || {
@@ -82,6 +82,8 @@ pub(super) async fn open(
         mode.wire()
     });
     fields["screenshots"] = json!(screenshots.wire());
+    let local_model = (fields["provider"] == "local")
+        .then(|| fields["model"].as_str().unwrap_or_default().to_owned());
     let created = request("session.create", fields).await?;
     let id = created["session_id"]
         .as_str()
@@ -94,7 +96,7 @@ pub(super) async fn open(
         let _ = request("session.close", json!({"session_id": id})).await;
         return Err(error);
     }
-    Ok(id)
+    Ok((id, local_model))
 }
 
 pub(super) async fn set_approval_mode(id: &str, mode: ApprovalMode) -> Result<(), String> {

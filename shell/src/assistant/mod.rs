@@ -67,7 +67,8 @@ pub(crate) enum Message {
     Close,
     Sessions(Result<Vec<SessionRow>, String>),
     Loaded(String, Result<Value, String>),
-    Created(String, Result<String, String>),
+    Created(String, Result<(String, Option<String>), String>),
+    ModelResident(u64, Option<bool>),
     Turn(u64, client::TurnEvent),
     Answered(String, Result<Value, String>),
     Steered(String, Result<Value, String>),
@@ -145,6 +146,8 @@ enum TurnRequest {
 pub(crate) struct Running {
     pub serial: u64,
     pub since: Instant,
+    pub loading_model: bool,
+    checking_model: bool,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     previous: Option<Transcript>,
     request: TurnRequest,
@@ -174,6 +177,7 @@ pub(crate) struct State {
     /// The model the service answers with, for the composer.
     pub model: String,
     pub sessions: Vec<SessionRow>,
+    local_model: Option<String>,
     pub session: Option<String>,
     pub approval_mode: ApprovalMode,
     pub screenshots: Screenshots,
@@ -234,6 +238,7 @@ impl State {
         self.interrupted = false;
         self.last_files.clear();
         self.session = next;
+        self.local_model = None;
     }
 
     fn cancel_edit(&mut self) {
@@ -338,6 +343,18 @@ fn list() -> Task<ShellMessage> {
 
 fn warmup(session: Option<String>) -> Task<ShellMessage> {
     Task::future(client::warmup(session)).discard()
+}
+
+fn model_residency(serial: u64, model: String, delay: Duration) -> Task<ShellMessage> {
+    perform(async move {
+        tokio::time::sleep(delay).await;
+        let resident =
+            tokio::task::spawn_blocking(move || enzui_shell::local_ai::text_model_resident(&model))
+                .await
+                .ok()
+                .flatten();
+        Message::ModelResident(serial, resident)
+    })
 }
 
 fn export(id: String) -> Task<ShellMessage> {
@@ -810,6 +827,8 @@ impl Shell {
                             .as_str()
                             .unwrap_or_default()
                             .clone_into(&mut self.assistant.model);
+                        self.assistant.local_model =
+                            (value["provider"] == "local").then(|| self.assistant.model.clone());
                         self.assistant.completed = value["last_turn_revision"].as_u64();
                         self.assistant.interrupted = value["interrupted"] == true;
                         self.assistant
@@ -840,8 +859,9 @@ impl Shell {
             Message::Created(prompt, result) => {
                 self.assistant.approval_busy = false;
                 match result {
-                    Ok(id) => {
+                    Ok((id, local_model)) => {
                         self.assistant.session = Some(id.clone());
+                        self.assistant.local_model = local_model;
                         self.assistant.clear_sent_draft(&prompt);
                         let files = std::mem::take(&mut self.assistant.files);
                         self.assistant_start(id, prompt, files, TurnRequest::New)
@@ -851,6 +871,24 @@ impl Shell {
                         iced::widget::operation::focus(COMPOSER)
                     }
                 }
+            }
+            Message::ModelResident(serial, resident) => {
+                let Some(run) = self
+                    .assistant
+                    .running
+                    .as_mut()
+                    .filter(|run| run.serial == serial && run.checking_model)
+                else {
+                    return Task::none();
+                };
+                run.loading_model = resident == Some(false);
+                run.checking_model = run.loading_model;
+                if run.checking_model
+                    && let Some(model) = self.assistant.local_model.clone()
+                {
+                    return model_residency(serial, model, Duration::from_millis(250));
+                }
+                Task::none()
             }
             Message::Turn(serial, event) => {
                 if self
@@ -868,6 +906,22 @@ impl Shell {
                         Task::none()
                     }
                     client::TurnEvent::Event(event) => {
+                        if matches!(
+                            event["type"].as_str(),
+                            Some(
+                                "reasoning.delta"
+                                    | "message.delta"
+                                    | "message.completed"
+                                    | "tool.started"
+                                    | "approval.requested"
+                                    | "turn.completed"
+                            )
+                        ) && let Some(run) = self.assistant.running.as_mut()
+                        {
+                            run.loading_model = false;
+                            run.checking_model = false;
+                        }
+
                         if event["type"] == "turn.started" {
                             if let Some(model) = event["model"].as_str() {
                                 model.clone_into(&mut self.assistant.model);
@@ -1444,6 +1498,8 @@ impl Shell {
         self.assistant.running = Some(Running {
             serial,
             since: Instant::now(),
+            loading_model: false,
+            checking_model: self.assistant.local_model.is_some(),
             stop: Some(stop),
             previous,
             request,
@@ -1486,6 +1542,12 @@ impl Shell {
             Task::run(client::turn(method, payload, cancelled), move |event| {
                 message(Message::Turn(serial, event))
             }),
+            self.assistant
+                .local_model
+                .clone()
+                .map_or_else(Task::none, |model| {
+                    model_residency(serial, model, Duration::ZERO)
+                }),
             iced::widget::operation::focus(COMPOSER),
             iced::widget::operation::snap_to(
                 TRANSCRIPT,

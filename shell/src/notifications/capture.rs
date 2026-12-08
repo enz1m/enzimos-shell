@@ -19,6 +19,8 @@ pub struct CaptureNotice {
     transient: bool,
     image: Option<Image>,
     file: Option<SavedFile>,
+    // A screenshot already on the clipboard needs no Copy action.
+    copied: bool,
 }
 
 impl std::fmt::Debug for CaptureNotice {
@@ -39,6 +41,7 @@ impl CaptureNotice {
             None
         };
         let retained = saved.path.is_some();
+        let copied = saved.copied;
         let file = saved.path.zip(saved.identity).map(|(path, identity)| {
             SavedFile::new(path, identity, tr("shell-screenshot-could-not-be-opened"))
         });
@@ -58,6 +61,7 @@ impl CaptureNotice {
             transient: !retained,
             image,
             file,
+            copied,
         }
     }
 
@@ -79,6 +83,7 @@ impl CaptureNotice {
             transient: file.is_none(),
             image: None,
             file,
+            copied: false,
         }
     }
 
@@ -112,6 +117,7 @@ impl CaptureNotice {
             transient: false,
             image: None,
             file: Some(file),
+            copied: false,
         }
         .into_draft();
         draft.replaces = replaces;
@@ -131,6 +137,7 @@ impl CaptureNotice {
         };
         let actions = actions
             .iter()
+            .filter(|(key, _)| !(self.copied && *key == COPY))
             .map(|(key, label)| Action {
                 key: (*key).into(),
                 label: tr(label).into(),
@@ -486,7 +493,7 @@ mod tests {
         )
         .unwrap();
         let path = saved.path.clone().unwrap();
-        let draft = CaptureNotice::screenshot(saved, &picture, true).into_draft();
+        let draft = CaptureNotice::screenshot(saved.clone(), &picture, true).into_draft();
         let preview = draft.image.as_ref().unwrap();
         assert!(preview.preview());
         let (_, width, height) = preview.pixels();
@@ -494,6 +501,16 @@ mod tests {
         assert!(draft.body.is_empty());
         assert!(draft.permits_action("default"));
         assert!(draft.permits_action("open"));
+        assert!(draft.permits_action(COPY));
+        let copied = Saved {
+            copied: true,
+            ..saved
+        };
+        assert!(
+            !CaptureNotice::screenshot(copied, &picture, false)
+                .into_draft()
+                .permits_action(COPY)
+        );
         let action = draft.saved_file.clone().unwrap();
         action.verify().unwrap();
 

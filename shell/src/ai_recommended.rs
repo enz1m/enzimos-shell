@@ -209,7 +209,8 @@ pub fn size(bytes: u64) -> String {
     if mb < 1000 {
         format!("{mb} MB")
     } else {
-        format!("{:.1} GB", mb as f64 / 1000.0)
+        let gb = crate::i18n::number(format!("{:.1}", mb as f64 / 1000.0));
+        format!("{gb} GB")
     }
 }
 

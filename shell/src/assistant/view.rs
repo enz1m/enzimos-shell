@@ -741,6 +741,7 @@ impl Shell {
     fn assistant_transcript(&self, palette: &Palette) -> Element<'_, ShellMessage> {
         let state = &self.assistant;
         let palette = palette.clone();
+        let elevated = palette.surface_elevated;
         let running = state.running.is_some();
         let can_revise = state.can_revise();
         let last = state.transcript.rows.len() as u64;
@@ -787,6 +788,19 @@ impl Shell {
             .aria_label(tr("shell-jump-to-the-latest-message"))
             .width(Length::Shrink)
             .into_element();
+            let pill = container(pill).style(move |_| container::Style {
+                background: Some(elevated.into()),
+                border: iced::Border {
+                    radius: 6.0.into(),
+                    ..Default::default()
+                },
+                shadow: iced::Shadow {
+                    color: Color::from_rgba(0.0, 0.0, 0.0, 0.3),
+                    offset: iced::Vector::new(0.0, 2.0),
+                    blur_radius: 8.0,
+                },
+                ..Default::default()
+            });
             content = content.push(container(pill).center_x(Length::Fill));
         }
         content.width(Length::Fill).height(Length::Fill).into()

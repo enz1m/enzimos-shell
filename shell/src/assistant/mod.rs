@@ -1237,11 +1237,15 @@ impl Shell {
             }
             Message::Latest => {
                 self.assistant.away = false;
-                iced::widget::operation::snap_to(
-                    TRANSCRIPT,
-                    iced::widget::scrollable::RelativeOffset::END,
-                    iced::widget::operation::Animation::Instant,
-                )
+                // Latest disappears at the end, so keyboard focus would otherwise be lost.
+                Task::batch([
+                    iced::widget::operation::snap_to(
+                        TRANSCRIPT,
+                        iced::widget::scrollable::RelativeOffset::END,
+                        iced::widget::operation::Animation::Instant,
+                    ),
+                    iced::widget::operation::focus(COMPOSER),
+                ])
             }
             Message::Placed(result) => {
                 if let Err(error) = result {

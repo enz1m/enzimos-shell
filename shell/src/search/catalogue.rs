@@ -67,7 +67,10 @@ struct SeenEditions {
 }
 
 enum EntryPurpose<'a> {
-    Launcher(&'a mut BTreeMap<String, SeenEditions>),
+    Catalogue {
+        seen: &'a mut BTreeMap<String, SeenEditions>,
+        search: bool,
+    },
     Identity,
 }
 
@@ -79,6 +82,15 @@ fn exec_accepts_files(exec: &str) -> bool {
         }
     }
     false
+}
+
+fn launcher_excluded(id: &str, fields: &BTreeMap<&str, &str>) -> bool {
+    matches!(
+        id,
+        "dev.enzui.Welcome.desktop"
+            | "dev.enzui.Welcome.autostart.desktop"
+            | "org.enzimos.Recovery.desktop"
+    ) || fields.get("Terminal") == Some(&"true")
 }
 
 fn desktop_entry(
@@ -105,7 +117,7 @@ fn desktop_entry(
     let text = std::str::from_utf8(&bytes).ok()?;
     let fields = desktop_fields(text, "[Desktop Entry]");
     let flatpak = fields.contains_key("X-Flatpak");
-    let launcher = if let EntryPurpose::Launcher(seen) = purpose {
+    let (catalogue, search) = if let EntryPurpose::Catalogue { seen, search } = purpose {
         // A hidden entry masks later entries of its own edition.
         let editions = seen.entry(id.to_owned()).or_default();
         let seen = if flatpak {
@@ -116,13 +128,14 @@ fn desktop_entry(
         if std::mem::replace(seen, true) {
             return None;
         }
-        true
+        (true, search)
     } else {
-        false
+        (false, false)
     };
     if fields.get("Type") != Some(&"Application")
         || fields.get("Hidden") == Some(&"true")
-        || (launcher && fields.get("NoDisplay") == Some(&"true"))
+        || (catalogue && fields.get("NoDisplay") == Some(&"true"))
+        || (search && launcher_excluded(id, &fields))
         || (!fields.contains_key("Exec") && fields.get("DBusActivatable") != Some(&"true"))
         || !shown_in(
             fields.get("OnlyShowIn").copied(),
@@ -234,7 +247,15 @@ pub fn refresh_dock_action(action: super::EntryAction) -> Result<super::EntryAct
 
 fn read_dock_entry(path: &Path) -> Option<Item> {
     let id = path.file_name()?.to_str()?;
-    desktop_entry(path, id, EntryPurpose::Launcher(&mut BTreeMap::new())).map(|(item, ..)| item)
+    desktop_entry(
+        path,
+        id,
+        EntryPurpose::Catalogue {
+            seen: &mut BTreeMap::new(),
+            search: false,
+        },
+    )
+    .map(|(item, ..)| item)
 }
 
 /// The actions an entry lists in `Actions`, each with a name in its own section.
@@ -419,16 +440,26 @@ fn exec_words(exec: &str) -> Option<Vec<String>> {
 }
 
 pub fn scan(root: &Path, directories: &[PathBuf]) -> Vec<Item> {
-    scan_cancellable(
+    scan_catalogue(
         root,
         directories,
         &std::sync::atomic::AtomicBool::new(false),
+        false,
     )
 }
 pub fn scan_cancellable(
     root: &Path,
     directories: &[PathBuf],
     cancel: &std::sync::atomic::AtomicBool,
+) -> Vec<Item> {
+    scan_catalogue(root, directories, cancel, true)
+}
+
+fn scan_catalogue(
+    root: &Path,
+    directories: &[PathBuf],
+    cancel: &std::sync::atomic::AtomicBool,
+    search: bool,
 ) -> Vec<Item> {
     crate::icon_theme::refresh();
     let mut result = Vec::new();
@@ -501,9 +532,14 @@ pub fn scan_cancellable(
             else {
                 continue;
             };
-            let Some((mut item, program, flatpak)) =
-                desktop_entry(&path, id, EntryPurpose::Launcher(&mut seen))
-            else {
+            let Some((mut item, program, flatpak)) = desktop_entry(
+                &path,
+                id,
+                EntryPurpose::Catalogue {
+                    seen: &mut seen,
+                    search,
+                },
+            ) else {
                 continue;
             };
             if flatpak && twins.contains(id) {
@@ -1007,7 +1043,23 @@ mod tests {
             fs::write(&background, "fixture executable identity").unwrap();
             let background_entry = user.join("background.desktop");
             fs::write(&background_entry, format!("[Desktop Entry]\nType=Application\nNoDisplay=true\nName=Background service\nExec={} settings\n", background.display())).unwrap();
-            let items = scan(root.path(), &[user.clone(), system.clone()]);
+            for (id, flags) in [
+                ("dev.enzui.Welcome.desktop", ""),
+                ("org.enzimos.Recovery.desktop", ""),
+                ("htop.desktop", "Terminal=true"),
+                ("other-desktop.desktop", "OnlyShowIn=OtherDesktop;"),
+            ] {
+                fs::write(
+                    system.join(id),
+                    format!("[Desktop Entry]\nType=Application\nName=Excluded\nExec=false\n{flags}\n"),
+                )
+                .unwrap();
+            }
+            let items = scan_cancellable(
+                root.path(),
+                &[user.clone(), system.clone()],
+                &std::sync::atomic::AtomicBool::new(false),
+            );
             let external: Vec<_> = items
                 .iter()
                 .filter(|i| i.id.starts_with("app:desktop/"))

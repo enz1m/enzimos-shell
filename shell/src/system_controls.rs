@@ -822,11 +822,14 @@ impl SystemControls {
             Action::PowerOff | Action::Restart if self.allow_power => {
                 self.run(
                     "systemctl",
-                    &[if *action == Action::PowerOff {
-                        "poweroff"
-                    } else {
-                        "reboot"
-                    }],
+                    &[
+                        if *action == Action::PowerOff {
+                            "poweroff"
+                        } else {
+                            "reboot"
+                        },
+                        "--no-wall",
+                    ],
                 )
                 .await?;
             }
@@ -836,7 +839,7 @@ impl SystemControls {
                 } else {
                     "reboot"
                 };
-                self.run("systemctl", &[verb, "--check-inhibitors=no"])
+                self.run("systemctl", &[verb, "--check-inhibitors=no", "--no-wall"])
                     .await?;
             }
             Action::PowerOff | Action::Restart | Action::PowerOffAnyway | Action::RestartAnyway => {
@@ -1117,9 +1120,18 @@ mod tests {
             b.apply(&Action::LogOut).await.unwrap();
             b.apply(&Action::PowerOff).await.unwrap();
             b.apply(&Action::Restart).await.unwrap();
+            b.apply(&Action::PowerOffAnyway).await.unwrap();
+            b.apply(&Action::RestartAnyway).await.unwrap();
             assert_eq!(
                 std::fs::read_to_string(&log).unwrap(),
-                "brightnessctl\n--device intel_backlight set 42%\nnmcli\nradio wifi off\nswaylock\n--daemonize --color 202124\nenz-hyprctl\n-i logout-fixture dispatch hl.dsp.exit()\nsystemctl\npoweroff\nsystemctl\nreboot\n"
+                concat!(
+                    "brightnessctl\n--device intel_backlight set 42%\n",
+                    "nmcli\nradio wifi off\nswaylock\n--daemonize --color 202124\n",
+                    "enz-hyprctl\n-i logout-fixture dispatch hl.dsp.exit()\n",
+                    "systemctl\npoweroff --no-wall\nsystemctl\nreboot --no-wall\n",
+                    "systemctl\npoweroff --check-inhibitors=no --no-wall\n",
+                    "systemctl\nreboot --check-inhibitors=no --no-wall\n",
+                )
             );
             std::fs::remove_file(temp.path().join("brightnessctl")).unwrap();
             assert_eq!(b.brightness().await.unwrap().percent, 30);

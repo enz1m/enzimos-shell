@@ -603,7 +603,15 @@ impl Service {
                 self.setup_recovery |=
                     work.is_some_and(crate::system_settings::SetupWork::is_recovery);
                 let mut draft = setup_work_draft(work, self.setup_recovery);
-                draft.replaces = active.unwrap_or(0);
+                // Steps update the notice in place; the finished notice is new
+                // news, so it replaces the progress without taking its age or
+                // leaving it in history.
+                let mut closed = Vec::new();
+                match (work, active) {
+                    (Some(_), Some(id)) => draft.replaces = id,
+                    (None, Some(id)) => closed.extend(self.model.withdraw(id, wall_ms())),
+                    _ => {}
+                }
                 let posted = match Origin::internal("system-software-install") {
                     Ok(origin) => self.post(origin, draft).await,
                     Err(error) => Err(error),
@@ -611,7 +619,8 @@ impl Service {
                 let result = match posted {
                     Ok(posted) => {
                         self.setup_notice = Some(posted.id);
-                        close_signals(&self.connection, posted.closed).await
+                        closed.extend(posted.closed);
+                        close_signals(&self.connection, closed).await
                     }
                     Err(error) => Err(error),
                 };

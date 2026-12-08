@@ -431,6 +431,10 @@ impl Model {
         self.get(key)?;
         self.remove(key.id, CloseReason::Dismissed, wall_ms, true)
     }
+    /// Closes a notification its sender has superseded, without keeping it in history.
+    pub fn withdraw(&mut self, id: u32, wall_ms: u64) -> Option<Closed> {
+        self.remove(id, CloseReason::Application, wall_ms, false)
+    }
     pub fn close_from_app(
         &mut self,
         origin: &Origin,
@@ -560,6 +564,16 @@ mod tests {
             -1,
         ))
         .unwrap()
+    }
+    #[test]
+    fn withdrawn_notifications_stay_out_of_history() {
+        let mut model = Model::new(1, Policy::default()).unwrap();
+        let posted = model
+            .post(origin(1), draft(), Instant::now(), 1, false)
+            .unwrap();
+        assert!(model.withdraw(posted.id, 2).is_some());
+        assert!(!model.is_active(posted.id));
+        assert!(model.history().is_empty());
     }
     #[test]
     fn model_behaviour() {

@@ -101,6 +101,7 @@ pub struct Item {
     pub actions: Vec<EntryAction>,
     normalized: Arc<String>,
     normalized_title: Arc<String>,
+    fuzzy_terms: Option<Arc<str>>,
     settings_rank: Option<SearchRank>,
 }
 impl Item {
@@ -121,6 +122,7 @@ impl Item {
             normalized: Arc::new(palette::normalize(&format!("{title} {subtitle}"))),
             normalized_title: Arc::new(palette::normalize(&title)),
             settings_rank: None,
+            fuzzy_terms: None,
             title,
             subtitle,
             verb,
@@ -177,6 +179,11 @@ impl Item {
         )));
         self
     }
+    fn with_app_search_terms(mut self, terms: &str) -> Self {
+        self.fuzzy_terms = Some(Arc::from(palette::normalize(terms)));
+        self.search_terms(terms)
+    }
+
     #[must_use]
     pub fn with_settings_rank(mut self, rank: SearchRank) -> Self {
         self.settings_rank = Some(rank);
@@ -434,6 +441,33 @@ fn subsequence_chars(text: &[char], token: &[char]) -> bool {
         })
 }
 
+fn one_edit_apart(query: &str, word: &str) -> bool {
+    if query.len().abs_diff(word.len()) > 4 {
+        return false;
+    }
+    let mut left = query.chars();
+    let mut right = word.chars();
+    loop {
+        match (left.next(), right.next()) {
+            (Some(a), Some(b)) if a == b => {}
+            (Some(a), Some(b)) => {
+                let left = left.as_str();
+                let right = right.as_str();
+                return left == right
+                    || left.strip_prefix(b) == Some(right)
+                    || right.strip_prefix(a) == Some(left)
+                    || left
+                        .strip_prefix(b)
+                        .zip(right.strip_prefix(a))
+                        .is_some_and(|(left, right)| left == right);
+            }
+            (Some(_), None) => return left.as_str().is_empty(),
+            (None, Some(_)) => return right.as_str().is_empty(),
+            (None, None) => return false,
+        }
+    }
+}
+
 struct PreparedToken<'a> {
     raw: &'a str,
     chars: Vec<char>,
@@ -495,6 +529,8 @@ fn rank_bounded<'a>(
     let can_subsequence =
         !prepared_tokens.is_empty() && prepared_tokens.iter().all(|token| token.chars.len() >= 2);
     let query_first = query.chars().next();
+    let can_typo_match =
+        !prepared_tokens.is_empty() && prepared_tokens.iter().any(|token| token.chars.len() >= 5);
     let mut text_chars = Vec::new();
     let alias = preferences.aliases.get(&query);
     let mut scored = Vec::new();
@@ -523,12 +559,30 @@ fn rank_bounded<'a>(
                 Some(MatchQuality::Word) => 3,
                 _ => 4,
             }
+        } else if item.is_installed_app()
+            && can_typo_match
+            && prepared_tokens.iter().all(|token| {
+                item.normalized_title
+                    .split(|c: char| !c.is_alphanumeric())
+                    .chain(
+                        item.fuzzy_terms
+                            .as_deref()
+                            .unwrap_or_default()
+                            .split(|c: char| !c.is_alphanumeric()),
+                    )
+                    .any(|word| {
+                        word == token.raw
+                            || (token.chars.len() >= 5 && one_edit_apart(token.raw, word))
+                    })
+            })
+        {
+            6
         } else if can_subsequence
             && prepared_tokens
                 .iter()
                 .all(|token| token.matches(&item.normalized_title, &mut text_chars))
         {
-            5 + usize::from(item.normalized_title.chars().next() != query_first)
+            7 + usize::from(item.normalized_title.chars().next() != query_first)
         } else {
             continue;
         };
@@ -545,6 +599,7 @@ fn rank_bounded<'a>(
         };
         scored.push((
             (
+                score >= 6,
                 !query.is_empty() && !item.is_installed_app(),
                 score,
                 item.target.is_none(),
@@ -827,6 +882,22 @@ mod tests {
             assert_eq!(found("lw"), ["LibreOffice Writer"]);
             assert_eq!(found("nhr"), ["Notification history retention"]);
             assert!(found("lw w").is_empty());
+            let items = [
+                item("app:calculator", "Calculator"),
+                item("app:settings", "Settings"),
+                item("app:localized", "Rechner").with_app_search_terms("ordinateur calculatrice"),
+                item("app:prefix", "Claculator Notes"),
+            ];
+            let result = |query| {
+                rank(items.iter(), query, None, &Preferences::default())
+                    .into_iter()
+                    .map(|item| item.title)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(result("claculator"), ["Claculator Notes", "Calculator"]);
+            assert_eq!(result("setings"), ["Settings"]);
+            assert_eq!(result("calculatrıce"), ["Rechner"]);
+            assert!(result("cluculater").is_empty());
         }
         {
             let items = [

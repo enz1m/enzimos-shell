@@ -168,19 +168,69 @@ fn main() -> Result<()> {
     let start = Instant::now();
     let items: Vec<_> = (0..options.items)
         .map(|index| {
+            let id = format!("fixture-{index:04}");
             Item::new(
-                format!("app:fixture-{index:04}"),
+                format!("app:{id}"),
                 Category::Apps,
                 format!("Fixture report {index:05}"),
                 "Synthetic editor application",
                 "Open",
                 "app-window",
-                Some(Target::Copy("never activated".into())),
+                Some(Target::App(search::AppTarget::Prepared(id))),
             )
         })
         .collect();
     let preparation_ns = start.elapsed().as_nanos();
     let app_rank = rank_cases(&items, Category::Apps, options.samples, &preferences);
+    let mut desktop_items = items;
+    for (name, id) in [("Calculator", "calculator"), ("Settings", "enzui-settings")] {
+        desktop_items.push(Item::new(
+            format!("app:{id}"),
+            Category::Apps,
+            name,
+            "Application",
+            "Open",
+            "app-window",
+            Some(Target::App(search::AppTarget::Prepared(id.into()))),
+        ));
+    }
+    let desktop_rank: Vec<_> = ["claculator", "setings", "display", "no-matching-token"]
+        .into_iter()
+        .map(|query| {
+            let settings = || {
+                enzui_shell::settings_catalog::search_groups(query, |_, _| true)
+                    .into_iter()
+                    .take(enzui_shell::settings_catalog::DESKTOP_GROUP_LIMIT)
+                    .map(|group| {
+                        Item::new(
+                            group.destination.id(),
+                            Category::Actions,
+                            group.title,
+                            group.category.title(),
+                            "Open",
+                            group.category.icon(),
+                            None,
+                        )
+                        .with_settings_rank(group.rank)
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let settings_results = settings().len();
+            let timing = measure(
+                || {
+                    let settings = settings();
+                    black_box(search::rank(
+                        desktop_items.iter().chain(&settings),
+                        black_box(query),
+                        None,
+                        &preferences,
+                    ));
+                },
+                options.samples,
+            );
+            json!({"query": query, "settings_results": settings_results, "wall_time": timing})
+        })
+        .collect();
     let mut calculations = Vec::new();
     for (query, expected) in [
         ("2+3*4", "14"),
@@ -219,7 +269,7 @@ fn main() -> Result<()> {
         serde_json::to_string_pretty(
             &json!({"synthetic_only": true, "debug_assertions": cfg!(debug_assertions),
         "architecture": std::env::consts::ARCH, "app_items": options.items, "corpus_preparation_ns": preparation_ns,
-        "app_rank": app_rank, "calculator": calculations, "file_index": index, "process_peak_rss_kib": peak_kib,
+        "app_rank": app_rank, "desktop_rank": desktop_rank, "calculator": calculations, "file_index": index, "process_peak_rss_kib": peak_kib,
         "fixture_removed": true, "native_ui_latency_claim": false, "physical_latency_claim": false})
         )?
     );

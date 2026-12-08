@@ -170,9 +170,18 @@ fn desktop_entry(
             .unwrap_or_else(|| tr("shell-installed-application")),
         256,
     );
-    let keywords = crate::i18n::desktop_text(&fields, "Keywords")
-        .map(|value| display_text(&value.replace(';', " "), 512))
-        .unwrap_or_default();
+    let search_terms = [
+        crate::i18n::desktop_text(&fields, "Keywords"),
+        fields.get("Keywords").copied(),
+        crate::i18n::desktop_text(&fields, "GenericName"),
+        fields.get("Name").copied(),
+    ];
+    let search_terms = search_terms
+        .into_iter()
+        .flatten()
+        .map(|term| display_text(&unescape_value(term), 512))
+        .collect::<Vec<_>>()
+        .join(" ");
     let image = fields
         .get("Icon")
         .and_then(|icon| crate::icon_theme::lookup(icon, 48));
@@ -199,8 +208,8 @@ fn desktop_entry(
         })),
     )
     .with_image(image);
-    if !keywords.is_empty() {
-        item = item.search_terms(&keywords);
+    if !search_terms.trim().is_empty() {
+        item = item.with_app_search_terms(&search_terms);
     }
     item.theme_icon = fields.get("Icon").map(|icon| (*icon).to_owned());
     item.actions = actions;
@@ -1051,7 +1060,9 @@ mod tests {
             ] {
                 fs::write(
                     system.join(id),
-                    format!("[Desktop Entry]\nType=Application\nName=Excluded\nExec=false\n{flags}\n"),
+                    format!(
+                        "[Desktop Entry]\nType=Application\nName=Excluded\nExec=false\n{flags}\n"
+                    ),
                 )
                 .unwrap();
             }
@@ -1263,8 +1274,10 @@ mod tests {
                 let items = scan(root.path(), std::slice::from_ref(&apps));
                 let ranked = super::super::rank(&items, keyword, None, &prefs);
                 assert!(
-                    ranked.iter().any(|item| item.id == "app:desktop/studio-paint.desktop"
-                        && item.title == expected_title),
+                    ranked
+                        .iter()
+                        .any(|item| item.id == "app:desktop/studio-paint.desktop"
+                            && item.title == expected_title),
                     "{tag}: keyword {keyword} did not match {expected_title}"
                 );
             });

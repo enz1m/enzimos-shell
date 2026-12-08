@@ -25,9 +25,16 @@ if not enzui_edge_reveal then
     local function sample(x, y, touch)
         if assistant then
             local ax, ay, w, h = monitor_at(assistant.output, x, y)
-            local hit = ax ~= nil
-                and (assistant.right and ax >= w - 4 or not assistant.right and ax < 4)
-                and (assistant.bottom and ay >= h - 4 or not assistant.bottom and ay < 4)
+            local hit = false
+            if ax ~= nil then
+                local dx = assistant.right and w - 1 - ax or ax
+                local dy = assistant.bottom and h - 1 - ay or ay
+                if touch then
+                    hit = dx < 4 and dy < 4
+                else
+                    hit = math.min(dx, dy) < 6 and math.max(dx, dy) < 14
+                end
+            end
             update("assistant", hit, touch)
         end
         if dock then

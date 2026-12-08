@@ -8,9 +8,9 @@ use iced::{Rectangle, Size};
 
 const PANEL_HEIGHT: f32 = 720.0;
 /// The islands button's diameter.
-pub const ISLAND_BUTTON: f32 = 44.0;
+pub const ISLAND_BUTTON: f32 = 52.0;
 /// The frame tab's body, before its join into the frame.
-pub const FRAME_TAB: Size = Size::new(48.0, 34.0);
+pub const FRAME_TAB: Size = Size::new(56.0, 40.0);
 
 /// Where the corner trigger's window sits and what it holds, in the
 /// window's own coordinates.

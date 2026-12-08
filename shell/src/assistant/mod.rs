@@ -59,6 +59,7 @@ pub(crate) enum Message {
     TriggerPlaced(u64, Result<(String, TriggerLayout), String>),
     Hover(bool),
     Corner(enzui_shell::commands::EdgeContact),
+    ShowCornerDue(u64),
     HideDue(u64),
     Toggle,
     PanelPrepared(u64, Result<ControlGeometry, String>),
@@ -162,6 +163,7 @@ pub(crate) struct State {
     pub shown: bool,
     hover: bool,
     corner_hover: bool,
+    corner_serial: u64,
     hide_serial: u64,
     pub panel: Option<Pane>,
     panel_serial: u64,
@@ -669,11 +671,30 @@ impl Shell {
                     return Task::none();
                 }
                 match contact {
-                    EdgeContact::Enter => self.assistant.corner_hover = true,
-                    EdgeContact::Leave => self.assistant.corner_hover = false,
-                    EdgeContact::Tap => {}
+                    EdgeContact::Enter => {
+                        self.assistant.corner_hover = true;
+                        self.assistant.corner_serial = self.assistant.corner_serial.wrapping_add(1);
+                        let serial = self.assistant.corner_serial;
+                        perform(async move {
+                            tokio::time::sleep(Duration::from_millis(140)).await;
+                            Message::ShowCornerDue(serial)
+                        })
+                    }
+                    EdgeContact::Leave => {
+                        self.assistant.corner_hover = false;
+                        self.assistant_reveal(false)
+                    }
+                    EdgeContact::Tap => self.assistant_reveal(true),
                 }
-                self.assistant_reveal(contact == EdgeContact::Tap)
+            }
+            Message::ShowCornerDue(serial) => {
+                if self.desired_settings.assistant_enabled
+                    && self.assistant.corner_hover
+                    && self.assistant.corner_serial == serial
+                {
+                    return self.assistant_reveal(false);
+                }
+                Task::none()
             }
             Message::HideDue(serial) => {
                 if serial == self.assistant.hide_serial

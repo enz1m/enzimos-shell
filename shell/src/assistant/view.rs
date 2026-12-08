@@ -741,7 +741,6 @@ impl Shell {
     fn assistant_transcript(&self, palette: &Palette) -> Element<'_, ShellMessage> {
         let state = &self.assistant;
         let palette = palette.clone();
-        let elevated = palette.surface_elevated;
         let running = state.running.is_some();
         let can_revise = state.can_revise();
         let last = state.transcript.rows.len() as u64;
@@ -768,8 +767,8 @@ impl Shell {
             .id(TRANSCRIPT.into())
             .overscan(4)
             .into_element();
-        let list = enz_tail_follow(list);
-        let mut layers = stack![list];
+        let list = container(enz_tail_follow(list)).height(Length::Fill);
+        let mut content = column![list].spacing(4);
         if state.away {
             let pill = enz_pressable(
                 row![
@@ -788,30 +787,9 @@ impl Shell {
             .aria_label(tr("shell-jump-to-the-latest-message"))
             .width(Length::Shrink)
             .into_element();
-            let pill = container(pill).style(move |_| container::Style {
-                background: Some(elevated.into()),
-                border: iced::Border {
-                    radius: 6.0.into(),
-                    ..Default::default()
-                },
-                shadow: iced::Shadow {
-                    color: Color::from_rgba(0.0, 0.0, 0.0, 0.3),
-                    offset: iced::Vector::new(0.0, 2.0),
-                    blur_radius: 8.0,
-                },
-                ..Default::default()
-            });
-            layers = layers.push(
-                container(pill)
-                    .center_x(Length::Fill)
-                    .align_bottom(Length::Fill)
-                    .padding(Padding {
-                        bottom: 8.0,
-                        ..Padding::ZERO
-                    }),
-            );
+            content = content.push(container(pill).center_x(Length::Fill));
         }
-        layers.width(Length::Fill).height(Length::Fill).into()
+        content.width(Length::Fill).height(Length::Fill).into()
     }
 
     fn assistant_approvals(&self, palette: &Palette) -> Element<'_, ShellMessage> {

@@ -4434,6 +4434,7 @@ shell-cannot-encode-settings-shortcut = No se puede codificar el atajo de Ajuste
 shell-muted = Silenciado
 shell-waiting-2 = Esperando
 shell-back = Atrás
+shell-navigation-back = Atrás
 shell-deny = Denegar
 shell-ready = Listo
 shell-kept-in-dock = { " " }· fijada en el Dock

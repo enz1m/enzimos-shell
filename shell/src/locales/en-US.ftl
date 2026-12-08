@@ -4448,6 +4448,7 @@ shell-cannot-encode-settings-shortcut = Cannot encode Settings shortcut
 shell-muted = Muted
 shell-waiting-2 = Waiting
 shell-back = Back
+shell-navigation-back = Back
 shell-deny = Deny
 shell-ready = Ready
 shell-kept-in-dock = { " " }· kept in dock

@@ -4434,6 +4434,7 @@ shell-cannot-encode-settings-shortcut = Det går inte att koda kortkommandot fö
 shell-muted = Ljud av
 shell-waiting-2 = Väntar
 shell-back = Tillbaka
+shell-navigation-back = Tillbaka
 shell-deny = Neka
 shell-ready = Redo
 shell-kept-in-dock = { " " }· behålls i dockan

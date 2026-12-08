@@ -4434,6 +4434,7 @@ shell-cannot-encode-settings-shortcut = Einstellungskürzel kann nicht kodiert w
 shell-muted = Stummgeschaltet
 shell-waiting-2 = Wartet
 shell-back = Zurück
+shell-navigation-back = Zurück
 shell-deny = Ablehnen
 shell-ready = Bereit
 shell-kept-in-dock = { " " }· im Dock behalten

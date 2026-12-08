@@ -4434,6 +4434,7 @@ shell-cannot-encode-settings-shortcut = Não é possível codificar o atalho de 
 shell-muted = Silenciado
 shell-waiting-2 = Aguardando
 shell-back = Voltar
+shell-navigation-back = Voltar
 shell-deny = Negar
 shell-ready = Pronto
 shell-kept-in-dock = { " " }· mantido no Dock

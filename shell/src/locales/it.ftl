@@ -4434,6 +4434,7 @@ shell-cannot-encode-settings-shortcut = Impossibile codificare la scorciatoia di
 shell-muted = Silenziato
 shell-waiting-2 = In attesa
 shell-back = Indietro
+shell-navigation-back = Indietro
 shell-deny = Nega
 shell-ready = Pronto
 shell-kept-in-dock = { " " }· mantenuta nel dock

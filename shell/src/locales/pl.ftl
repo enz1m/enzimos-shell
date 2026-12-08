@@ -4440,6 +4440,7 @@ shell-cannot-encode-settings-shortcut = Nie można zakodować skrótu Ustawień
 shell-muted = Wyciszone
 shell-waiting-2 = Oczekiwanie
 shell-back = Wstecz
+shell-navigation-back = Wstecz
 shell-deny = Odmów
 shell-ready = Gotowe
 shell-kept-in-dock = { " " }· zachowana w doku

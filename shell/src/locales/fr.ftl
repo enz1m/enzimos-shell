@@ -4434,6 +4434,7 @@ shell-cannot-encode-settings-shortcut = Impossible d’encoder le raccourci des 
 shell-muted = En sourdine
 shell-waiting-2 = En attente
 shell-back = Retour
+shell-navigation-back = Précédent
 shell-deny = Refuser
 shell-ready = Prêt
 shell-kept-in-dock = { " " }· gardée dans le Dock

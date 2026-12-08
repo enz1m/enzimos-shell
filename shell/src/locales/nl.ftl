@@ -4434,6 +4434,7 @@ shell-cannot-encode-settings-shortcut = Kan sneltoets voor Instellingen niet cod
 shell-muted = Gedempt
 shell-waiting-2 = Wachten
 shell-back = Terug
+shell-navigation-back = Terug
 shell-deny = Weigeren
 shell-ready = Gereed
 shell-kept-in-dock = { " " }· in dock gehouden

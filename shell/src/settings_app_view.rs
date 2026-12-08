@@ -334,7 +334,7 @@ impl SettingsApp {
                             "navigation.back",
                             Message::HistoryButton(false),
                         )
-                        .label(tr("shell-back"))
+                        .label(tr("shell-navigation-back"))
                         .id(navigation::BACK_BUTTON.into())
                         .enabled(self.navigation.can_go_back() && !self.closing)
                         .into_element(),

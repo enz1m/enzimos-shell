@@ -4434,6 +4434,7 @@ shell-cannot-encode-settings-shortcut = A Beállítások billentyűparancsa nem 
 shell-muted = Némítva
 shell-waiting-2 = Várakozik
 shell-back = Vissza
+shell-navigation-back = Vissza
 shell-deny = Elutasítás
 shell-ready = Kész
 shell-kept-in-dock = { " " }· megtartva a dokkban

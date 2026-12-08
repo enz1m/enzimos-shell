@@ -115,12 +115,7 @@ pub(super) fn configure(
     } else {
         wgpu::CompositeAlphaMode::Opaque
     };
-    let format = caps
-        .formats
-        .iter()
-        .copied()
-        .find(|f| !f.is_srgb())
-        .unwrap_or(caps.formats[0]);
+    let format = surface_format(&caps.formats);
     surface.configure(
         &gpu.device,
         &wgpu::SurfaceConfiguration {
@@ -137,4 +132,39 @@ pub(super) fn configure(
         },
     );
     format
+}
+
+fn surface_format(formats: &[wgpu::TextureFormat]) -> wgpu::TextureFormat {
+    use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba8UnormSrgb};
+
+    // The material renderer can sample its backdrop only in 8-bit RGBA or BGRA.
+    formats
+        .iter()
+        .copied()
+        .min_by_key(|format| match format {
+            Bgra8Unorm | Rgba8Unorm => 0,
+            Bgra8UnormSrgb | Rgba8UnormSrgb => 1,
+            other if !other.is_srgb() => 2,
+            _ => 3,
+        })
+        .unwrap_or(Bgra8Unorm)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgb10a2Unorm, Rgba16Float};
+
+    #[test]
+    fn lock_prefers_a_surface_format_that_supports_materials() {
+        assert_eq!(
+            surface_format(&[Rgba16Float, Rgb10a2Unorm, Bgra8UnormSrgb, Bgra8Unorm]),
+            Bgra8Unorm
+        );
+        assert_eq!(
+            surface_format(&[Rgba16Float, Bgra8UnormSrgb]),
+            Bgra8UnormSrgb
+        );
+        assert_eq!(surface_format(&[Rgba16Float, Rgb10a2Unorm]), Rgba16Float);
+    }
 }

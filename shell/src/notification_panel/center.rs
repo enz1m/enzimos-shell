@@ -827,6 +827,10 @@ impl Shell {
                 }
                 Task::none()
             }
+            Message::SetupWork(work) => {
+                self.notification.send(Command::SetupWork(work));
+                Task::none()
+            }
             Message::Runtime(event) if event.run != self.notification.run => Task::none(),
             Message::Runtime(event) => match event.update {
                 Update::Ready {
@@ -843,9 +847,17 @@ impl Shell {
                         self.notification.send(Command::Policy(policy.clone()));
                     }
                     self.post_desktop_update();
-                    Task::perform(enzui_shell::ai_components::notice(), |component| {
-                        message(Message::AiComponent(component))
-                    })
+                    let setup = if std::mem::replace(&mut self.notification.setup_watched, true) {
+                        Task::none()
+                    } else {
+                        Task::run(setup_work_changes(), |work| message(Message::SetupWork(work)))
+                    };
+                    Task::batch([
+                        setup,
+                        Task::perform(enzui_shell::ai_components::notice(), |component| {
+                            message(Message::AiComponent(component))
+                        }),
+                    ])
                 }
                 Update::Snapshot(snapshot) => {
                     if self.notification.epoch != Some(snapshot.epoch) {
@@ -893,7 +905,8 @@ impl Shell {
                     server::Event::Policy(result)
                     | server::Event::PostedCapture(result)
                     | server::Event::PostedDesktopUpdate(result)
-                    | server::Event::PostedAiComponent(result),
+                    | server::Event::PostedAiComponent(result)
+                    | server::Event::PostedSetupWork(result),
                 ) => {
                     if let Err(error) = result {
                         self.notification.error = Some(error);
@@ -1587,4 +1600,35 @@ impl Shell {
 enum TaskKind {
     Opened,
     Resized,
+}
+
+// Yields each change in first-boot setup work, ending with `None` once it
+// finishes; yields nothing when no setup work is pending.
+fn setup_work_changes()
+-> impl iced::futures::Stream<Item = Option<enzui_shell::system_settings::SetupWork>> {
+    use enzui_shell::desktop_session::{Mode, mode, remote};
+
+    let installed = mode() == Mode::Installed && !remote();
+    iced::futures::stream::unfold(
+        (installed, None),
+        |(watching, shown): (bool, Option<enzui_shell::system_settings::SetupWork>)| async move {
+            if !watching {
+                return None;
+            }
+            loop {
+                if shown.is_some() {
+                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                }
+                let work = enzui_shell::system_settings::setup_work().await;
+                match (shown, work) {
+                    (None, None) => return None,
+                    (Some(_), None) => return Some((None, (false, None))),
+                    (_, Some(work)) if shown != Some(work) => {
+                        return Some((Some(work), (true, Some(work))));
+                    }
+                    _ => {}
+                }
+            }
+        },
+    )
 }

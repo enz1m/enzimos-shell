@@ -208,6 +208,9 @@ impl Model {
     pub fn policy(&self) -> &Policy {
         &self.policy
     }
+    pub fn is_active(&self, id: u32) -> bool {
+        self.active.contains_key(&id)
+    }
     pub fn get(&self, key: Key) -> Option<&Arc<Notification>> {
         self.active
             .get(&key.id)

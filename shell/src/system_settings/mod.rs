@@ -774,7 +774,53 @@ async fn recovery_job() -> Option<enzimos::RecoveryJob> {
     .flatten()
 }
 
+/// Work that finishes setting up a new installation in the background.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupWork {
+    RecoveryImage,
+    RecoveryEnvironment,
+    Acceleration,
+}
+
+const AI_FIRST_BOOT: &str = "enzimos-ai-first-boot.service";
+
+/// The setup work that is running or still scheduled, recovery first.
+pub async fn setup_work() -> Option<SetupWork> {
+    match recovery_job().await {
+        Some(enzimos::RecoveryJob::BuildImage) => return Some(SetupWork::RecoveryImage),
+        Some(_) => return Some(SetupWork::RecoveryEnvironment),
+        None => {}
+    }
+    crate::bus::bounded(async {
+        let bus = crate::bus::system().await?;
+        let reply = bus
+            .call_method(
+                Some("org.freedesktop.systemd1"),
+                "/org/freedesktop/systemd1",
+                Some("org.freedesktop.systemd1.Manager"),
+                "ListJobs",
+                &(),
+            )
+            .await
+            .ok()?;
+        let jobs: Vec<SystemdJob> = reply.body().deserialize().ok()?;
+        let queued = jobs.iter().any(|(_, unit, ..)| unit == AI_FIRST_BOOT);
+        // The timer waits until shortly after boot before it queues the service.
+        let scheduled = unit_property(&bus, "enzimos-ai-first-boot.timer", "SubState")
+            .await
+            .is_ok_and(|state| state == "waiting");
+        let running = unit_state(&bus, AI_FIRST_BOOT).await.is_ok_and(|state| state == "activating");
+        (queued || scheduled || running).then_some(SetupWork::Acceleration)
+    })
+    .await
+    .flatten()
+}
+
 async fn unit_state(bus: &zbus::Connection, unit: &str) -> zbus::Result<String> {
+    unit_property(bus, unit, "ActiveState").await
+}
+
+async fn unit_property(bus: &zbus::Connection, unit: &str, property: &str) -> zbus::Result<String> {
     let manager = zbus::Proxy::new(
         bus,
         "org.freedesktop.systemd1",
@@ -785,7 +831,7 @@ async fn unit_state(bus: &zbus::Connection, unit: &str) -> zbus::Result<String> 
     let path: zbus::zvariant::OwnedObjectPath = manager.call("GetUnit", &(unit,)).await?;
     zbus::Proxy::new(bus, "org.freedesktop.systemd1", path, "org.freedesktop.systemd1.Unit")
         .await?
-        .get_property("ActiveState")
+        .get_property(property)
         .await
 }
 

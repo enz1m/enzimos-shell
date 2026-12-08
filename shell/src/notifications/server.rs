@@ -69,6 +69,8 @@ pub enum Command {
     PostCapture(CaptureNotice),
     PostDesktopUpdate,
     PostAiComponent(crate::ai_components::Component),
+    /// Shows the setup work still running, or resolves the notice with `None`.
+    SetupWork(Option<crate::system_settings::SetupWork>),
     /// `token` is an XDG activation token from the click, handed to the app
     /// first (`ActivationToken`) so it may raise its window.
     Action {
@@ -88,6 +90,7 @@ pub enum Event {
     PostedCapture(Result<(), String>),
     PostedDesktopUpdate(Result<(), String>),
     PostedAiComponent(Result<(), String>),
+    PostedSetupWork(Result<(), String>),
     OpenAiComponents,
     LogOut,
     Action {
@@ -188,6 +191,7 @@ struct Service {
     sender_gate: Gate,
     app_gate: Gate,
     portal_notifications: BTreeMap<u32, portal_notification::Delivery>,
+    setup_notice: Option<u32>,
 }
 impl Service {
     async fn post(&mut self, origin: Origin, draft: Draft) -> Result<Posted, String> {
@@ -586,6 +590,32 @@ impl Service {
                     .try_send(Event::PostedAiComponent(result))
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
+            Command::SetupWork(work) => {
+                // Once dismissed, the notice stays away until setup ends.
+                let active = self.setup_notice.filter(|id| self.model.is_active(*id));
+                if self.setup_notice.is_some() && active.is_none() {
+                    return Ok(());
+                }
+                if work.is_none() && active.is_none() {
+                    return Ok(());
+                }
+                let mut draft = setup_work_draft(work);
+                draft.replaces = active.unwrap_or(0);
+                let posted = match Origin::internal("system-software-install") {
+                    Ok(origin) => self.post(origin, draft).await,
+                    Err(error) => Err(error),
+                };
+                let result = match posted {
+                    Ok(posted) => {
+                        self.setup_notice = Some(posted.id);
+                        close_signals(&self.connection, posted.closed).await
+                    }
+                    Err(error) => Err(error),
+                };
+                events
+                    .try_send(Event::PostedSetupWork(result))
+                    .map_err(|_| "Notification consumer is unavailable or busy")?;
+            }
             Command::Action { key, action, token } => {
                 let result = match self.model.authorize(key, action) {
                     Err(error) => Err(error),
@@ -859,6 +889,7 @@ pub async fn run_initialized(
         sender_gate: Gate::default(),
         app_gate: Gate::default(),
         portal_notifications: BTreeMap::new(),
+        setup_notice: None,
     };
     events
         .try_send(Event::Ready(epoch))
@@ -952,6 +983,34 @@ fn desktop_update_draft() -> Draft {
         value: None,
         saved_file: None,
     }
+}
+
+fn setup_work_draft(work: Option<crate::system_settings::SetupWork>) -> Draft {
+    use crate::system_settings::SetupWork;
+
+    let mut draft = desktop_update_draft();
+    draft.actions.clear();
+    draft.suppress_sound = true;
+    let (summary, body) = match work {
+        Some(SetupWork::RecoveryImage) => (
+            "shell-recovery-image-is-being-prepared",
+            "shell-updates-wait-until-it-is-ready",
+        ),
+        Some(SetupWork::RecoveryEnvironment) => (
+            "shell-recovery-environment-is-being-published",
+            "shell-updates-wait-until-it-is-ready",
+        ),
+        Some(SetupWork::Acceleration) => ("shell-setup-acceleration", "shell-setup-background"),
+        None => {
+            draft.transient = true;
+            draft.timeout_ms = 5000;
+            ("shell-setup-finished", "shell-setup-finished-detail")
+        }
+    };
+    draft.summary = tr(summary).into();
+    draft.body = tr(body).into();
+    draft.resident = work.is_some();
+    draft
 }
 
 fn ai_component_draft(component: &crate::ai_components::Component) -> Draft {

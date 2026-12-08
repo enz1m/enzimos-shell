@@ -47,8 +47,10 @@ pub fn targets() -> Vec<Target> {
     let known = crate::catalog::APPS
         .iter()
         .filter_map(|app| crate::catalog::desktop_id(app.id).map(|id| (app.name, id)));
-    std::iter::once(SETTINGS)
-        .chain(known.chain(extra).filter_map(|(name, id)| {
+    let mut installed: Vec<Target> = known
+        .chain(extra)
+        .filter(|(_, id)| *id != SETTINGS.id)
+        .filter_map(|(name, id)| {
             let entry = crate::search::catalogue::installed_entry(id)?;
             let desktop = std::fs::read_to_string(entry).ok()?;
             let fields = crate::search::catalogue::desktop_fields(&desktop, "[Desktop Entry]");
@@ -57,8 +59,11 @@ pub fn targets() -> Vec<Target> {
                 id,
                 flatpak: fields.get("X-Flatpak") == Some(&id),
             })
-        }))
-        .collect()
+        })
+        .collect();
+    installed.sort_by_cached_key(|target| crate::i18n::label(target.name).to_lowercase());
+    installed.dedup_by_key(|target| target.id);
+    std::iter::once(SETTINGS).chain(installed).collect()
 }
 
 #[derive(Debug, Clone)]

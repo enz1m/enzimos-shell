@@ -1,7 +1,7 @@
 {
   "hyprland": {
     "url": "https://github.com/enz1m/enzim-hyprland.git",
-    "revision": "40111097cdcbdb67b00d086f960e32a38d77a892",
+    "revision": "18424a963d9d36d67a6415d70b9887dc27859711",
     "destination": "vendor/Hyprland",
     "variants": {
       "scoped-eis": "173de69ebc7dc3fd3743257482bc416d0e2d8caf",
@@ -15,7 +15,7 @@
   },
   "aquamarine": {
     "url": "https://github.com/enz1m/enzim-aquamarine.git",
-    "revision": "97a072a1eb874428d826f2940cae44943214c575",
+    "revision": "9c250008760bb2000e6d1169043f0dc2d2ac3579",
     "destination": "vendor/aquamarine",
     "variants": {
       "headless-render-node": "e0eaba6cde8d1ae7c74a50677b629fa401128990"

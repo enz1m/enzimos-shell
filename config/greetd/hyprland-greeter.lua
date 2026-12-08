@@ -2,6 +2,15 @@
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
+local tone = "000000"
+do
+    local cmdline <close> = io.open("/proc/cmdline", "r")
+    if cmdline and (" " .. cmdline:read("*l") .. " "):find(" fbcon=vc:2-63,nodefer ", 1, true) then
+        tone = "202224"
+        hl.env("AQ_DRM_START_COLOR", tone)
+        hl.env("ENZUI_KEEP_INITIAL_SCANOUT", "1")
+    end
+end
 hl.config({
     animations = { enabled = false },
     misc = {
@@ -10,7 +19,7 @@ hl.config({
         disable_hyprland_logo = true, disable_splash_rendering = true, force_default_wallpaper = 0,
         -- The desktop supervises its compositor itself and ships no Hyprland dialogs.
         disable_watchdog_warning = true, disable_hyprland_guiutils_check = true, disable_xdg_env_checks = true,
-        background_color = 0xff000000,
+        background_color = tonumber("ff" .. tone, 16),
         disable_autoreload = true,
     },
     ecosystem = { no_update_news = true, no_donation_nag = true },

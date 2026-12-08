@@ -13,6 +13,16 @@ hl.monitor({ output = "", mode = "1440x900@60", position = "0x0", scale = 1, res
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
 hl.env("ENZUI_LOCK_XRAY", "1")
+if os.getenv("ENZUI_DESKTOP_SESSION") == "installed" then
+    local cmdline <close> = io.open("/proc/cmdline", "r")
+    if cmdline and (" " .. cmdline:read("*l") .. " "):find(" fbcon=vc:2-63,nodefer ", 1, true) then
+        local tone = "202224"
+        hl.config({ misc = { background_color = tonumber("ff" .. tone, 16) } })
+        hl.env("AQ_DRM_START_COLOR", tone)
+        hl.env("AQ_DRM_EXIT_COLOR", tone)
+        hl.env("ENZUI_KEEP_INITIAL_SCANOUT", "1")
+    end
+end
 hl.config({
     general = {
         gaps_in = 6, gaps_out = 12, float_gaps = 12, border_size = 2, resize_on_border = true,

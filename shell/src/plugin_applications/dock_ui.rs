@@ -590,7 +590,7 @@ fn model(group: &Group, p: &dock::Preferences, snapshot: &Snapshot) -> MenuModel
     }
     if !group.windows.is_empty() {
         rows.push(MenuEntryModel::command("close", tr("shell-close-all-windows")).icon("x"));
-        rows.push(MenuEntryModel::command("force-close", tr("shell-force-close")).icon("x"));
+        rows.push(MenuEntryModel::command("force-close", tr("shell-force-close")).icon("octagon-x"));
     }
     if group.pinned || (group.app.is_some() && p.pins.len() < 32) {
         if !rows.is_empty() {

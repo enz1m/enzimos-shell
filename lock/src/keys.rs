@@ -5,7 +5,7 @@
     reason = "libxkbcommon uses owned opaque pointers behind its C ABI."
 )]
 
-use enzui_shell::osk_letters::{OskLetters, badge};
+use enzui_shell::osk_letters::{OskLetters, badges_for_names};
 use enzui_shell::shortcut_map::KeyLabels;
 use std::ffi::{CStr, CString, c_char};
 use std::os::fd::OwnedFd;
@@ -101,13 +101,15 @@ impl Keyboard {
         self.keymap = keymap;
         self.state = state;
         self.reset_compose();
-        self.layouts = std::str::from_utf8(&text[..text.len() - 1])
+        let layouts = std::str::from_utf8(&text[..text.len() - 1])
             .map(KeyLabels::from_keymap_text)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let badges = badges_for_names(layouts.iter().map(|(name, _)| name.as_str()));
+        self.layouts = layouts
             .into_iter()
-            .map(|(name, labels)| {
-                let letters = Arc::new(OskLetters::from_labels(&labels));
-                (badge(&name), name, letters)
+            .zip(badges)
+            .map(|((name, labels), badge)| {
+                (badge, name, Arc::new(OskLetters::from_labels(&labels)))
             })
             .collect();
         true

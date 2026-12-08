@@ -123,9 +123,12 @@ fn layout_translations(roots: &[&std::path::Path], tag: &str) -> HashMap<String,
     translations
 }
 
-/// A short code for an XKB layout name such as "German (no dead keys)", as
-/// shown on the bar: "DE". Names come from the compositor's keymap.
-pub fn badge(name: &str) -> String {
+/// Short badge labels for keymap descriptions, in keyboard group order.
+pub fn badges_for_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    layout_badges(names.into_iter().map(layout_code_for_name))
+}
+
+fn layout_code_for_name(name: &str) -> &str {
     static CODES: OnceLock<HashMap<String, String>> = OnceLock::new();
     let codes = CODES.get_or_init(|| {
         [
@@ -137,15 +140,38 @@ pub fn badge(name: &str) -> String {
         .map(|text| layout_codes(&text))
         .unwrap_or_default()
     });
-    let code = codes.get(name).map_or_else(
+    codes.get(name).map_or_else(
         || {
             name.split(|c: char| !c.is_alphanumeric())
                 .next()
                 .unwrap_or(name)
         },
         String::as_str,
-    );
-    code.chars().take(3).collect::<String>().to_uppercase()
+    )
+}
+
+/// Short badge labels for XKB layout codes in keyboard group order.
+pub fn layout_badges<'a>(codes: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    const SUBSCRIPTS: [char; 10] = ['₀', '₁', '₂', '₃', '₄', '₅', '₆', '₇', '₈', '₉'];
+    let mut counts = HashMap::new();
+    codes
+        .into_iter()
+        .map(|code| {
+            let mut code = code.chars().take(3).collect::<String>().to_uppercase();
+            let count = counts.entry(code.clone()).or_insert(0_u32);
+            *count += 1;
+            if *count == 1 {
+                return code;
+            }
+            code.extend(
+                count
+                    .to_string()
+                    .chars()
+                    .filter_map(|c| c.to_digit(10).map(|digit| SUBSCRIPTS[digit as usize])),
+            );
+            code
+        })
+        .collect()
 }
 
 // Maps each layout and variant description in an XKB rules list to its layout code.

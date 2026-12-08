@@ -55,13 +55,28 @@ type Layouts = Vec<(
 )>;
 
 fn preview_layouts(layouts: &str) -> Layouts {
-    enzui_shell::shortcut_map::KeyLabels::for_layouts(layouts, "")
+    use enzui_shell::{
+        osk_letters::{OskLetters, badges_for_names},
+        shortcut_map::KeyLabels,
+    };
+
+    let (codes, variants): (Vec<_>, Vec<_>) = layouts
+        .split(',')
+        .map(|entry| {
+            let (code, variant) = enzui_shell::system_settings::split_layout_entry(entry);
+            (code, variant.unwrap_or_default())
+        })
+        .unzip();
+    let layouts = KeyLabels::for_layouts(&codes.join(","), &variants.join(","));
+    let badges = badges_for_names(layouts.iter().map(|(name, _)| name.as_str()));
+    layouts
         .into_iter()
-        .map(|(name, labels)| {
+        .zip(badges)
+        .map(|((name, labels), badge)| {
             (
-                enzui_shell::osk_letters::badge(&name),
+                badge,
                 name,
-                std::sync::Arc::new(enzui_shell::osk_letters::OskLetters::from_labels(&labels)),
+                std::sync::Arc::new(OskLetters::from_labels(&labels)),
             )
         })
         .collect()
@@ -774,13 +789,16 @@ mod tests {
     #[test]
     fn layout_badge_takes_focus_and_switches_with_enter() {
         let mut preview = Preview::new();
-        preview.layouts = preview_layouts("us,de");
+        preview.layouts = preview_layouts("us,us(intl),de");
         preview.layout = 0;
         preview.show_layout();
         preview.ui.move_focus(true);
         assert_eq!(preview.ui.target, ui::Target::Layout);
         preview.control(preview.ui.target.message());
-        let (code, _) = preview.ui.layout_badge.clone().unwrap();
+        let (code, _) = preview.ui.layout_badge.as_ref().unwrap();
+        assert_eq!(code, "US₂");
+        preview.control(preview.ui.target.message());
+        let (code, _) = preview.ui.layout_badge.as_ref().unwrap();
         assert_eq!(code, "DE");
     }
 }

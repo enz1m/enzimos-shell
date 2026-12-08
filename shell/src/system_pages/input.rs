@@ -1,7 +1,8 @@
 use super::*;
 use enzui_shell::i18n::tr;
-use enzui_shell::osk_letters::layout_name_translator;
+use enzui_shell::osk_letters::{layout_badges, layout_name_translator};
 use enzui_shell::settings::Change;
+use enzui_shell::system_settings::split_layout_entry;
 use enzui_shell::tr;
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
@@ -9,11 +10,8 @@ use enzui_widgets::{
 };
 use iced::widget::{column, row};
 
-/// The bar's short code for a layout entry: `us(intl)` reads "US".
 fn badge(entry: &str) -> String {
-    enzui_shell::system_settings::split_layout_entry(entry)
-        .0
-        .to_uppercase()
+    split_layout_entry(entry).0.to_uppercase()
 }
 
 impl SettingsApp {
@@ -101,7 +99,8 @@ impl SettingsApp {
                 ),
             );
         }
-        for (index, code) in current.iter().enumerate() {
+        let badges = layout_badges(current.iter().map(|entry| split_layout_entry(entry).0));
+        for (index, (code, badge)) in current.iter().zip(badges).enumerate() {
             let mut controls = row![].spacing(6).align_y(iced::Alignment::Center);
             if index > 0 {
                 let mut reordered = current.clone();
@@ -136,7 +135,7 @@ impl SettingsApp {
                 .subtitle(if index == 0 {
                     tr("shell-default").to_owned()
                 } else {
-                    badge(code)
+                    badge
                 })
                 .icon("keyboard")
                 .control(controls)

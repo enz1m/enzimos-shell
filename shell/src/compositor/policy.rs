@@ -285,9 +285,12 @@ pub(super) fn parse_keyboard_layout(response: &str) -> Option<String> {
     }
     let index = usize::try_from(keyboard["active_layout_index"].as_u64()?).ok()?;
     let code = layouts.get(index)?;
-    code.bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        .then(|| code.chars().take(3).collect::<String>().to_uppercase())
+    if !code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return None;
+    }
+    crate::osk_letters::layout_badges(layouts)
+        .into_iter()
+        .nth(index)
 }
 
 pub(super) fn parse_keyboard(response: &str) -> Option<super::types::Keyboard> {
@@ -325,4 +328,27 @@ pub(super) fn parse_keyboard(response: &str) -> Option<super::types::Keyboard> {
         active,
         keymap,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_keyboard_layout;
+
+    #[test]
+    fn bar_distinguishes_variants_of_the_same_layout() {
+        let response = |index| {
+            serde_json::json!({
+                "keyboards": [{
+                    "main": true,
+                    "layout": "us,us,de",
+                    "variant": ",intl,",
+                    "active_layout_index": index,
+                }]
+            })
+            .to_string()
+        };
+        assert_eq!(parse_keyboard_layout(&response(0)).as_deref(), Some("US"));
+        assert_eq!(parse_keyboard_layout(&response(1)).as_deref(), Some("US₂"));
+        assert_eq!(parse_keyboard_layout(&response(2)).as_deref(), Some("DE"));
+    }
 }

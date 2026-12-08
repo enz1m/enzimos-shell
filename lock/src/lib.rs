@@ -1088,7 +1088,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     ui.reader = Some(ui::Reader::Mismatch);
                     ui.fingerprint = Some(tr("shell-fingerprint-try-again").into());
                     ui.fingerprint_mismatch = Some(Instant::now());
-                    ui.last_input = Some(Instant::now());
+                    ui.reveal_prompt(Instant::now());
                 }
                 fingerprint::Report::Matched => {
                     ui.reader = Some(ui::Reader::Matched);
@@ -1099,7 +1099,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     ui.reader = Some(ui::Reader::Off);
                     ui.fingerprint = Some(tr("shell-fingerprint-not-recognized").into());
                     ui.fingerprint_mismatch = Some(Instant::now());
-                    ui.last_input = Some(Instant::now());
+                    ui.reveal_prompt(Instant::now());
                 }
             }
             changed = true;
@@ -1133,16 +1133,20 @@ pub fn run(mode: Mode) -> Result<(), String> {
         }
         if std::mem::take(&mut state.input) && matches!(ui.phase, ui::Phase::Idle) {
             let resting = !ui.prompt_wanted(now);
-            if resting || !state.keys.is_empty() {
-                enzui_shell::power_boost::request();
-            }
-            if take_wake_key(mode, resting, &mut state.keys) && state.keys.is_empty() {
-                state.held = None;
-                if let Some(keyboard) = &mut state.keyboard {
-                    keyboard.reset_compose();
+            let dismissing =
+                mode == Mode::Lock && matches!(state.keys.first(), Some(keys::Key::Escape));
+            if !dismissing {
+                if resting || !state.keys.is_empty() {
+                    enzui_shell::power_boost::request();
                 }
+                if take_wake_key(mode, resting, &mut state.keys) && state.keys.is_empty() {
+                    state.held = None;
+                    if let Some(keyboard) = &mut state.keyboard {
+                        keyboard.reset_compose();
+                    }
+                }
+                ui.reveal_prompt(now);
             }
-            ui.last_input = Some(now);
         }
         ui.caps_lock = state
             .keyboard
@@ -1201,12 +1205,16 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     ui.target = ui::Target::PowerMenu;
                 }
                 keys::Key::Escape => {
-                    ui.password.clear();
-                    ui.power_menu = false;
-                    ui.error = None;
-                    ui.last_input = None;
-                    ui.target = ui::Target::Field;
-                    ui.keyboard = false;
+                    ui.dismiss_prompt();
+                    state.pointer_origin = state
+                        .pointer_surface
+                        .and_then(|index| state.surfaces.get(index))
+                        .and_then(|surface| surface.cursor.position())
+                        .map(|point| (f64::from(point.x), f64::from(point.y)));
+                    state.held = None;
+                    if let Some(keyboard) = &mut state.keyboard {
+                        keyboard.reset_compose();
+                    }
                 }
                 keys::Key::Enter => submit = true,
                 keys::Key::Up | keys::Key::Left if ui.power_menu => ui.move_focus(false),
@@ -1648,6 +1656,21 @@ mod wake_tests {
             &mut space,
         ));
         assert!(matches!(space.as_slice(), [Key::Text(text)] if text == " "));
+    }
+
+    #[test]
+    fn lock_prompt_can_be_dismissed_and_reopened() {
+        let now = std::time::Instant::now();
+        let mut prompt = super::ui::Ui::new("Fixture".into(), true);
+        assert!(prompt.prompt_wanted(now));
+
+        prompt.password.push('a');
+        prompt.dismiss_prompt();
+        assert!(prompt.password.is_empty());
+        assert!(!prompt.prompt_wanted(now));
+
+        prompt.reveal_prompt(now);
+        assert!(prompt.prompt_wanted(now + std::time::Duration::from_secs(60)));
     }
 
     #[test]

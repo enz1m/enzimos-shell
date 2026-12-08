@@ -343,12 +343,7 @@ impl Preview {
                 self.ui.target = ui::Target::PowerMenu;
             }
             keyboard::Key::Named(Named::Escape) => {
-                self.ui.password.clear();
-                self.ui.power_menu = false;
-                self.ui.error = None;
-                self.ui.last_input = None;
-                self.ui.target = ui::Target::Field;
-                self.ui.keyboard = false;
+                self.ui.dismiss_prompt();
             }
             keyboard::Key::Named(Named::ArrowUp) if self.ui.password.is_empty() => {
                 self.control(ui::Message::PreviousUser);

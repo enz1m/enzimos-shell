@@ -135,6 +135,7 @@ pub(crate) struct Ui {
     pub caps_lock: bool,
     focus: f32,
     pub last_input: Option<Instant>,
+    prompt_dismissed: bool,
     pub name: String,
     pub clock_24h: bool,
     pub reduced_motion: bool,
@@ -239,6 +240,7 @@ impl Ui {
             caps_lock: false,
             focus: 0.0,
             last_input: None,
+            prompt_dismissed: false,
             name,
             clock_24h,
             reduced_motion: false,
@@ -434,8 +436,23 @@ impl Ui {
             .and_then(|g| g.users.get(g.user))
             .map_or(self.name.as_str(), |u| u.display.as_str())
     }
+    pub(crate) fn reveal_prompt(&mut self, now: Instant) {
+        self.last_input = Some(now);
+        self.prompt_dismissed = false;
+    }
+
+    pub(crate) fn dismiss_prompt(&mut self) {
+        self.prompt_dismissed = true;
+        self.password.clear();
+        self.error = None;
+        self.last_input = None;
+        self.target = Target::Field;
+        self.focus_visible = false;
+        self.keyboard = false;
+    }
+
     pub(crate) fn prompt_wanted(&self, now: Instant) -> bool {
-        self.greeter.is_none()
+        (self.greeter.is_none() && !self.prompt_dismissed)
             || !self.password.is_empty()
             || self.keyboard
             || self.power_menu

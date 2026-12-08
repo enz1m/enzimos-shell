@@ -4116,7 +4116,10 @@ shell-caps-lock-key = Tecla Caps Lock
 shell-caps-lock-escape-control-remap = caps lock escape control remapear remap
 shell-compose-key = Tecla Compose
 shell-compose-key-altgr-note = Em layouts com AltGr, escolher Alt direito para Compose desativa o AltGr para caracteres como @ e €.
-shell-compose-key-altgr-note-some = Escolher Alt direito para Compose desativa os caracteres de AltGr como @ e € nestes layouts: { $layouts }. Seus outros layouts mantêm o AltGr.
+shell-compose-key-altgr-note-some = Escolher Alt direito para Compose desativa os caracteres de AltGr como @ e € { $count ->
+    [one] neste layout
+   *[other] nestes layouts
+    }: { $layouts }. Seus outros layouts mantêm o AltGr.
 shell-compose-key-accents-special-characters = tecla compose teclas mortas acentos caracteres especiais compose key dead keys accents
 shell-compose-key-none = Nenhuma
 shell-compose-key-right-alt = Alt direito

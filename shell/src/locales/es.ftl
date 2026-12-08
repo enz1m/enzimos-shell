@@ -4116,7 +4116,10 @@ shell-caps-lock-key = Tecla Bloq Mayús
 shell-caps-lock-escape-control-remap = bloq mayús caps lock escape control reasignar
 shell-compose-key = Tecla de composición
 shell-compose-key-altgr-note = En las distribuciones con AltGr, elegir Alt derecha para Compose desactiva AltGr para caracteres como @ y €.
-shell-compose-key-altgr-note-some = Elegir Alt derecha para Compose desactiva los caracteres de AltGr como @ y € en estas distribuciones: { $layouts }. Sus otras distribuciones conservan AltGr.
+shell-compose-key-altgr-note-some = Elegir Alt derecha para Compose desactiva los caracteres de AltGr como @ y € { $count ->
+    [one] en esta distribución
+   *[other] en estas distribuciones
+    }: { $layouts }. Sus otras distribuciones conservan AltGr.
 shell-compose-key-accents-special-characters = tecla de composición teclas muertas acentos caracteres especiales compose key dead keys accents
 shell-compose-key-none = Ninguna
 shell-compose-key-right-alt = Alt derecha

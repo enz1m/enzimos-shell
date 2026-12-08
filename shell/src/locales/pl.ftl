@@ -4122,7 +4122,10 @@ shell-caps-lock-key = Klawisz Caps Lock
 shell-caps-lock-escape-control-remap = caps lock escape control przemapuj remap
 shell-compose-key = Klawisz Compose
 shell-compose-key-altgr-note = W układach z AltGr wybranie opcji „Prawy Alt” jako klawisza Compose wyłącza AltGr dla znaków takich jak @ i €.
-shell-compose-key-altgr-note-some = Wybranie opcji „Prawy Alt” jako klawisza Compose wyłącza znaki AltGr, takie jak @ i €, w tych układach: { $layouts }. Pozostałe układy zachowują AltGr.
+shell-compose-key-altgr-note-some = Wybranie opcji „Prawy Alt” jako klawisza Compose wyłącza znaki AltGr, takie jak @ i €, { $count ->
+    [one] w tym układzie
+   *[other] w tych układach
+    }: { $layouts }. Pozostałe układy zachowują AltGr.
 shell-compose-key-accents-special-characters = klawisz compose martwe klawisze akcenty znaki specjalne compose key dead keys accents
 shell-compose-key-none = Brak
 shell-compose-key-right-alt = Prawy Alt

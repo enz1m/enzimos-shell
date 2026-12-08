@@ -4116,7 +4116,10 @@ shell-caps-lock-key = Caps Lock-tangent
 shell-caps-lock-escape-control-remap = caps lock escape ctrl ändra mappning control remap
 shell-compose-key = Compose-tangent
 shell-compose-key-altgr-note = I layouter med AltGr inaktiverar Höger Alt som Compose-tangent AltGr för tecken som @ och €.
-shell-compose-key-altgr-note-some = Höger Alt som Compose-tangent inaktiverar AltGr-tecken som @ och € i dessa layouter: { $layouts }. Dina andra layouter behåller AltGr.
+shell-compose-key-altgr-note-some = Höger Alt som Compose-tangent inaktiverar AltGr-tecken som @ och € { $count ->
+    [one] i den här layouten
+   *[other] i dessa layouter
+    }: { $layouts }. Dina andra layouter behåller AltGr.
 shell-compose-key-accents-special-characters = compose-tangent döda tangenter accenter specialtecken compose key dead keys accents
 shell-compose-key-none = Ingen
 shell-compose-key-right-alt = Höger Alt

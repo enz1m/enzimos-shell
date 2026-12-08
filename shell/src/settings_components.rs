@@ -274,7 +274,14 @@ impl SettingsApp {
             .map(|entry| self.system.layout_label(entry))
             .collect::<Vec<_>>()
             .join(", ");
-        Some(tr!("shell-compose-key-altgr-note-some", "layouts" => layouts).into())
+        Some(
+            tr!(
+                "shell-compose-key-altgr-note-some",
+                "count" => loss.lost.len(),
+                "layouts" => layouts
+            )
+            .into(),
+        )
     }
     fn row_note(&self, key: &str) -> Option<&'static str> {
         Some(match key {

@@ -4116,7 +4116,10 @@ shell-caps-lock-key = Caps Lock-toets
 shell-caps-lock-escape-control-remap = caps lock escape control opnieuw toewijzen remap
 shell-compose-key = Compose-toets
 shell-compose-key-altgr-note = Bij indelingen met AltGr schakelt Rechter Alt als Compose-toets AltGr uit voor tekens als @ en €.
-shell-compose-key-altgr-note-some = Rechter Alt als Compose-toets schakelt AltGr-tekens als @ en € uit in deze indelingen: { $layouts }. Uw andere indelingen behouden AltGr.
+shell-compose-key-altgr-note-some = Rechter Alt als Compose-toets schakelt AltGr-tekens als @ en € uit { $count ->
+    [one] in deze indeling
+   *[other] in deze indelingen
+    }: { $layouts }. Uw andere indelingen behouden AltGr.
 shell-compose-key-accents-special-characters = compose-toets dode toetsen accenten speciale tekens compose key dead keys accents
 shell-compose-key-none = Geen
 shell-compose-key-right-alt = Rechter Alt

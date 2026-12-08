@@ -4116,7 +4116,10 @@ shell-caps-lock-key = Feststelltaste
 shell-caps-lock-escape-control-remap = feststelltaste esc strg umbelegen caps lock escape control remap
 shell-compose-key = Compose-Taste
 shell-compose-key-altgr-note = Bei Layouts mit AltGr gilt: Wenn Sie „Alt rechts“ wählen, entfällt die AltGr-Eingabe für Zeichen wie @ und €.
-shell-compose-key-altgr-note-some = Wenn Sie „Alt rechts“ für Compose wählen, entfallen AltGr-Zeichen wie @ und € in diesen Layouts: { $layouts }. Ihre anderen Layouts behalten AltGr.
+shell-compose-key-altgr-note-some = Wenn Sie „Alt rechts“ für Compose wählen, entfallen AltGr-Zeichen wie @ und € { $count ->
+    [one] in diesem Layout
+   *[other] in diesen Layouts
+    }: { $layouts }. Ihre anderen Layouts behalten AltGr.
 shell-compose-key-accents-special-characters = compose-taste tottasten akzente sonderzeichen compose key dead keys accents special characters
 shell-compose-key-none = Keine
 shell-compose-key-right-alt = Alt rechts

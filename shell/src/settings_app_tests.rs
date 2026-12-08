@@ -135,7 +135,11 @@ fn compose_key_warns_only_when_right_alt_replaces_altgr() {
     .unwrap();
     let size = Size::new(900.0, 250.0);
     let all = enzui_shell::i18n::tr("shell-compose-key-altgr-note").to_owned();
-    let german_only = enzui_shell::tr!("shell-compose-key-altgr-note-some", "layouts" => "DE");
+    let german_only = enzui_shell::tr!(
+        "shell-compose-key-altgr-note-some",
+        "count" => 1,
+        "layouts" => "DE"
+    );
     for (layouts, compose, expected) in [
         (&["de"][..], Default, None),
         (&["de"][..], Menu, None),

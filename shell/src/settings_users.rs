@@ -651,28 +651,18 @@ impl SettingsApp {
         Task::none()
     }
     fn avatar<'a>(&self, account: &Account) -> Element<'a, Parent> {
-        account
+        let picture = account
             .icon
             .as_deref()
-            .and_then(|path| enzui_shell::profile_image::avatar(std::path::Path::new(path)))
-            .map_or_else(
-                || {
-                    iced::widget::svg(iced::widget::svg::Handle::from_memory(
-                        enzui_shell::lock_fonts::monogram(&account.display).into_bytes(),
-                    ))
-                    .width(64)
-                    .height(64)
-                    .into()
-                },
-                |handle| {
-                    iced::widget::image(handle)
-                        .width(64)
-                        .height(64)
-                        .border_radius(32.0)
-                        .content_fit(iced::ContentFit::Cover)
-                        .into()
-                },
-            )
+            .and_then(|path| enzui_shell::profile_image::avatar(std::path::Path::new(path)));
+        enzui_shell::default_avatar::element(
+            &account.name,
+            &account.display,
+            picture,
+            self.tokens().palette.is_dark(),
+            64.0,
+            1.0,
+        )
     }
     /// Picture, name and the actions that change them, side by side.
     fn identity_editor<'a>(

@@ -12,7 +12,7 @@ use enzui_widgets::{
     text::{TextSize, enz_text},
     text_field::enz_text_field,
 };
-use iced::widget::{Space, column, container, row};
+use iced::widget::{Space, column, row};
 use iced::{Alignment, Element, Length, Subscription, Task, window};
 use std::collections::VecDeque;
 use std::sync::OnceLock;
@@ -267,26 +267,15 @@ impl App {
             || tr("shell-administrator").to_owned(),
             |p| p.display.clone(),
         );
-        let initial: String = name
-            .chars()
-            .next()
-            .map(|c| c.to_uppercase().collect())
-            .unwrap_or_default();
-        let avatar = container(
-            enz_text(initial)
-                .weight_rung(enzui_theme::WeightRung::Semibold)
-                .into_element(),
-        )
-        .center_x(32)
-        .center_y(32)
-        .style(move |_| container::Style {
-            background: Some(palette.accent_soft.into()),
-            border: iced::Border {
-                radius: 16.0.into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        });
+        let login = person.map_or("", |p| p.name.as_str());
+        let avatar = enzui_shell::default_avatar::element(
+            login,
+            &name,
+            enzui_shell::default_avatar::account_picture(login),
+            palette.is_dark(),
+            32.0,
+            1.0,
+        );
         let mut names = column![
             enz_text(name.clone())
                 .weight_rung(enzui_theme::WeightRung::Semibold)

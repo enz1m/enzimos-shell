@@ -1,44 +1,35 @@
-use iced::widget::image::Handle;
-use std::{collections::HashMap, path::Path, sync::Mutex};
+use iced::Element;
+use iced::widget::image;
+use std::{collections::HashMap, sync::Mutex};
 
-pub(crate) fn get(username: Option<&str>, display: &str) -> Handle {
-    static CACHE: Mutex<Option<HashMap<String, Handle>>> = Mutex::new(None);
-    let key = format!("{}/{display}", username.unwrap_or(""));
+/// The account's picture, or its default picture for the backdrop's tone.
+pub(crate) fn view<'a, Message: 'a>(
+    username: Option<&str>,
+    display: &str,
+    light: bool,
+    side: f32,
+    alpha: f32,
+) -> Element<'a, Message> {
+    // The lock screen has no greeter list; it shows the account that is signed in.
+    let login = match username {
+        Some(name) => name,
+        None => crate::auth::login_name(),
+    };
+    enzui_shell::default_avatar::element(login, display, picture(login), !light, side, alpha)
+}
+
+// The lock redraws every frame, so look the picture up once per account.
+fn picture(login: &str) -> Option<image::Handle> {
+    static CACHE: Mutex<Option<HashMap<String, Option<image::Handle>>>> = Mutex::new(None);
     let mut cache = CACHE.lock().expect("avatar cache");
     let cache = cache.get_or_insert_with(HashMap::new);
-    if let Some(handle) = cache.get(&key) {
+    if let Some(handle) = cache.get(login) {
         return handle.clone();
     }
-    let picture = username
-        .filter(|name| {
-            !name.is_empty()
-                && !matches!(*name, "." | "..")
-                && name
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-        })
-        .and_then(|name| {
-            enzui_shell::profile_image::avatar(
-                &Path::new("/var/lib/AccountsService/icons").join(name),
-            )
-        });
-    let handle = if let Some(handle) = picture {
-        handle
-    } else {
-        let svg = enzui_shell::lock_fonts::monogram(display);
-        let tree = resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default())
-            .expect("avatar vector");
-        let mut pix = resvg::tiny_skia::Pixmap::new(192, 192).expect("avatar texture");
-        resvg::render(
-            &tree,
-            resvg::tiny_skia::Transform::from_scale(2.0, 2.0),
-            &mut pix.as_mut(),
-        );
-        Handle::from_rgba(192, 192, pix.take())
-    };
+    let handle = enzui_shell::default_avatar::account_picture(login);
     if cache.len() >= 64 {
         cache.clear();
     }
-    cache.insert(key, handle.clone());
+    cache.insert(login.to_owned(), handle.clone());
     handle
 }

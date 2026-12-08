@@ -8,7 +8,7 @@ use enzui_theme::{EnzTheme, WeightRung};
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     checkbox::enz_checkbox,
-    icon::{IconSource, enz_icon},
+    icon::IconSource,
     search_field::enz_search_field,
     sidebar_row::enz_sidebar_row,
     text::enz_text,
@@ -296,7 +296,16 @@ impl Prompt {
                     tr!("shell-portal-account-requester", "app" => self.request.app.clone())
                 };
                 let account = row![
-                    picture(avatar.as_deref(), 64.0, "circle-user-round"),
+                    picture(avatar.as_deref(), 64.0).unwrap_or_else(|| {
+                        enzui_shell::default_avatar::element(
+                            user,
+                            name,
+                            None,
+                            palette.is_dark(),
+                            64.0,
+                            1.0,
+                        )
+                    }),
                     column![
                         enz_text(name.clone())
                             .weight_rung(WeightRung::Semibold)
@@ -405,18 +414,18 @@ impl Prompt {
     }
 }
 
-fn picture<'a>(path: Option<&Path>, size: f32, fallback: &str) -> Element<'a, Message> {
-    match path {
-        Some(path) if path.extension().is_some_and(|extension| extension == "svg") => {
-            svg(svg::Handle::from_path(path))
-                .width(size)
-                .height(size)
-                .into()
-        }
-        Some(path) => image(image::Handle::from_path(path))
+fn picture<'a>(path: Option<&Path>, size: f32) -> Option<Element<'a, Message>> {
+    let path = path?;
+    let picture = if path.extension().is_some_and(|extension| extension == "svg") {
+        svg(svg::Handle::from_path(path))
             .width(size)
             .height(size)
-            .into(),
-        None => enz_icon(fallback).size(size).into_element(),
-    }
+            .into()
+    } else {
+        image(image::Handle::from_path(path))
+            .width(size)
+            .height(size)
+            .into()
+    };
+    Some(picture)
 }

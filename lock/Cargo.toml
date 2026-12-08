@@ -31,7 +31,7 @@ enzui-core = { git = "https://github.com/enz1m/enzui.git", rev = "94af73003ad05f
 enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "94af73003ad05fafdbc2eb7dc76458b07deafddc" }
 enzui-shell = { path = "../shell" }
 enzui-widgets = { git = "https://github.com/enz1m/enzui.git", rev = "94af73003ad05fafdbc2eb7dc76458b07deafddc" }
-iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "9c7cbedb3654ffc3f2253ba2f0e875bf6eb679df", features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "tokio", "advanced", "image-without-codecs"], default-features = false }
+iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "9c7cbedb3654ffc3f2253ba2f0e875bf6eb679df", features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "tokio", "advanced", "image-without-codecs", "svg"], default-features = false }
 iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "9c7cbedb3654ffc3f2253ba2f0e875bf6eb679df" }
 iced_wgpu = { git = "https://github.com/enz1m/enzim-iced.git", rev = "9c7cbedb3654ffc3f2253ba2f0e875bf6eb679df" }
 iced_tiny_skia = { git = "https://github.com/enz1m/enzim-iced.git", rev = "9c7cbedb3654ffc3f2253ba2f0e875bf6eb679df", features = ["image"] }

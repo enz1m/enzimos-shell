@@ -85,6 +85,7 @@ pub mod pinentry;
 pub mod launcher_badges;
 pub mod local_ai;
 pub mod location;
+pub mod default_avatar;
 pub mod lock_fonts;
 pub mod maximize_preview;
 pub mod media;

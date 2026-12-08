@@ -155,6 +155,14 @@ pub(crate) fn display_name() -> String {
     account().map_or_else(String::new, |(_, display)| display)
 }
 
+// Login name of the locked account, which seeds its default picture.
+pub(crate) fn login_name() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        account().map_or_else(String::new, |(name, _)| name.to_string_lossy().into_owned())
+    })
+}
+
 fn service() -> &'static CStr {
     if std::path::Path::new("/etc/pam.d/enzui-lock").is_file() {
         c"enzui-lock"

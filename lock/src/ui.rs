@@ -769,12 +769,7 @@ impl Ui {
             .as_ref()
             .and_then(|g| g.users.get(g.user))
             .map(|u| u.name.as_str());
-        let picture = image(crate::avatars::get(username, name))
-            .width(avatar_side)
-            .height(avatar_side)
-            .content_fit(iced::ContentFit::Cover)
-            .border_radius(avatar_side * 0.5)
-            .opacity(alpha);
+        let picture = crate::avatars::view(username, name, ink.light, avatar_side, alpha);
         // A pale rim parts the picture from a light backdrop.
         let avatar: Element<'a, Message> = if ink.light {
             stack![
@@ -793,7 +788,7 @@ impl Ui {
             ]
             .into()
         } else {
-            picture.into()
+            picture
         };
         let checking = self.phase == Phase::Checking;
         let (question, secret) = self.question();

@@ -660,6 +660,15 @@ impl Compositor {
         self.focus_owned_popup("dev.enzui.WorkspaceOverview", "overview")
             .await
     }
+    /// Lifts the desktop switcher's scrim as the switcher starts hiding, or
+    /// restores it when a hiding switcher is shown again.
+    pub async fn overview_backdrop(&self, shown: bool) -> Result<(), String> {
+        let lua = format!(
+            "local scene=hl.plugin and hl.plugin.enzui_sidebar_scene\nif scene and type(scene.overview_backdrop)==\"function\" then assert(scene.overview_backdrop({}, {shown}),\"Desktop switcher backdrop rejected\") end\nreturn {{ok=true}}",
+            std::process::id()
+        );
+        self.request(&["eval", &lua]).await.map(drop)
+    }
     pub async fn focus_plugin_panel(&self) -> Result<(), String> {
         self.focus_owned_popup("dev.enzui.PluginPanel", tr("shell-plugin-panel"))
             .await

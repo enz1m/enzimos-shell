@@ -185,11 +185,17 @@ impl Shell {
         if self.overview.is_none() && !self.overview_opening {
             return Task::none();
         }
-        self.overview_visible = false;
-        if self.overview_started {
-            Task::none()
-        } else {
+        let shown = std::mem::replace(&mut self.overview_visible, false);
+        if !self.overview_started {
             self.force_close_overview()
+        } else if shown {
+            let compositor = self.compositor.clone();
+            Task::perform(
+                async move { compositor.overview_backdrop(false).await },
+                Message::OverviewBackdrop,
+            )
+        } else {
+            Task::none()
         }
     }
 

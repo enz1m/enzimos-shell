@@ -184,6 +184,7 @@ pub(super) enum Message {
     ParentalFilter(Option<enzui_shell::parental::AppFilter>),
     ScreenTimeRecorded(Result<(), String>),
     FocusReturned(Result<(), String>),
+    OverviewBackdrop(Result<(), String>),
     CrashNotified(Result<(), String>),
     SwitchUser,
     SwitchedUser(Result<(), String>),

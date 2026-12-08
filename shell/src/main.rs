@@ -941,6 +941,12 @@ impl Shell {
                 }
                 Task::none()
             }
+            Message::OverviewBackdrop(result) => {
+                if let Err(error) = result {
+                    eprintln!("enzui-shell: desktop switcher backdrop: {error}");
+                }
+                Task::none()
+            }
             Message::ScreenTimeRecorded(result) => {
                 if let Err(error) = result {
                     eprintln!("enzui-shell: screen time: {error}");

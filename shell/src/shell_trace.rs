@@ -145,6 +145,7 @@ impl Message {
             Self::ParentalFilter(..) => "ParentalFilter",
             Self::ScreenTimeRecorded(..) => "ScreenTimeRecorded",
             Self::FocusReturned(..) => "FocusReturned",
+            Self::OverviewBackdrop(..) => "OverviewBackdrop",
             Self::CrashNotified(..) => "CrashNotified",
             Self::SwitchUser => "SwitchUser",
             Self::SwitchedUser(..) => "SwitchedUser",

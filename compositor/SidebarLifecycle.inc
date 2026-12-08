@@ -17,7 +17,7 @@ static void init(HANDLE handle) {
         throw std::runtime_error("Native sidebar requires an enzUI desktop launcher (ENZUI_DESKTOP_SESSION)");
     for (auto [name, fn] :
          {std::pair{"version", version}, std::pair{"configure", configure},
-          std::pair{"search_dim", setSearchDim}, std::pair{"motion", motion}, std::pair{"motion_state", motionState},
+          std::pair{"search_dim", setSearchDim}, std::pair{"overview_backdrop", setOverviewBackdrop}, std::pair{"motion", motion}, std::pair{"motion_state", motionState},
           std::pair{"supports_islands", islandsSupportedApi}, std::pair{"supports_dock", dockSupportedApi}, std::pair{"bar_mode", barMode},
           std::pair{"bar_regions", setBarRegions}, std::pair{"bar_regions_state", barRegionsState}, std::pair{"input_at", inputAt}, std::pair{"panel_frame", panelFrame}, std::pair{"rail_frames", railFrames}, std::pair{"chrome_accent", setChromeAccent},
           std::pair{"rail", setRail}, std::pair{"rail_state", railState},
@@ -390,7 +390,7 @@ static void exit(HANDLE handle) {
     g_pHyprRenderer->currentPass().removeAllOfType("EnzSidebarIconFeedback");
     g_pHyprRenderer->currentPass().removeAllOfType("EnzControlShape");
     for (const auto *name :
-         {"version", "configure", "search_dim", "motion", "motion_state", "supports_islands", "supports_dock", "bar_mode", "bar_regions", "bar_regions_state", "input_at", "panel_frame", "rail", "rail_state", "icon_drop", "cancel_icon_drop", "icon_feedback", "drag_active", "drag_drop", "drag_state", "tiling_mode", "place_tile", "fullscreen_area", "rail_context", "anchor_panel", "panel_state", "pocket", "pocket_state", "hold_pocket", "repin", "supports", "owner_alive", "prepare", "restore", "relocated",
+         {"version", "configure", "search_dim", "overview_backdrop", "motion", "motion_state", "supports_islands", "supports_dock", "bar_mode", "bar_regions", "bar_regions_state", "input_at", "panel_frame", "rail", "rail_state", "icon_drop", "cancel_icon_drop", "icon_feedback", "drag_active", "drag_drop", "drag_state", "tiling_mode", "place_tile", "fullscreen_area", "rail_context", "anchor_panel", "panel_state", "pocket", "pocket_state", "hold_pocket", "repin", "supports", "owner_alive", "prepare", "restore", "relocated",
           "show", "hide", "status", "size_limits", "window_conflict", "client_resize_disabled", "wallpaper_transition_state", "finish", "counters", "surface_state", "chrome_accent"})
         HyprlandAPI::removeLuaFunction(handle, "enzui_sidebar_scene", name);
     bar.reset();

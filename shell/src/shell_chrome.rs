@@ -266,7 +266,10 @@ impl Shell {
                         self.overview_visible = true;
                         let compositor = self.compositor.clone();
                         Task::perform(
-                            async move { compositor.focus_overview().await },
+                            async move {
+                                compositor.overview_backdrop(true).await?;
+                                compositor.focus_overview().await
+                            },
                             Message::FocusReturned,
                         )
                     }

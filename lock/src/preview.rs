@@ -23,6 +23,9 @@ struct Preview {
     images: ui::Images,
     fallback_images: Option<ui::Images>,
     backdrop_epoch: u64,
+    /// The epoch of the backdrop on screen and when it arrived; a capture
+    /// waits for the latest and for its textures to upload.
+    shown_epoch: (u64, Instant),
     last_tick: Instant,
     animating: bool,
     checking: Option<Instant>,
@@ -103,6 +106,10 @@ impl Preview {
                     Ok("power") => {
                         ui.local(ui::Message::TogglePower);
                     }
+                    Ok("caps-lock") => {
+                        ui.last_input = Some(Instant::now());
+                        ui.caps_lock = true;
+                    }
                     Ok("locked-out") => {
                         ui.last_input = Some(Instant::now());
                         let lockout = crate::faillock::Lockout { minutes: Some(10) };
@@ -127,6 +134,7 @@ impl Preview {
             },
             fallback_images: None,
             backdrop_epoch: 0,
+            shown_epoch: (0, Instant::now()),
             last_tick: Instant::now(),
             animating: true,
             checking: None,
@@ -140,9 +148,10 @@ impl Preview {
             live_updates: 0,
             dimensions: (1100, 700),
             live_size: (0, 0),
-            // The lens probe is a greeter-preview tool; a lock-mode capture shows
-            // the lock screen as it is.
-            lens_probe: std::env::var("ENZUI_GREETER_PREVIEW_MODE").as_deref() != Ok("lock"),
+            // The lens probe is a greeter-preview tool; the lock mode and
+            // captures show the screen as it is.
+            lens_probe: std::env::var("ENZUI_GREETER_PREVIEW_MODE").as_deref() != Ok("lock")
+                && std::env::var("ENZUI_GREETER_PREVIEW_CAPTURE").as_deref() != Ok("1"),
             test_backdrop: false,
             test_images: None,
             flat_backdrop: 0,
@@ -418,6 +427,7 @@ impl Preview {
                 if epoch == self.backdrop_epoch {
                     self.fallback_images = Some(images.clone());
                     self.images = images;
+                    self.shown_epoch = (epoch, Instant::now());
                     self.animating = true;
                 }
             }
@@ -529,6 +539,8 @@ impl Preview {
                     }
                 }
                 if self.capture_pending
+                    && self.shown_epoch.0 == self.backdrop_epoch
+                    && now.saturating_duration_since(self.shown_epoch.1) >= Duration::from_secs(1)
                     && now.duration_since(self.ui.started) >= Duration::from_secs(2)
                 {
                     self.capture_pending = false;
@@ -602,13 +614,16 @@ impl Preview {
                 }
                 _ => None,
             }),
-            iced::time::every(Duration::from_millis(if self.animating {
-                16
-            } else if self.live.is_some() {
-                66
-            } else {
-                1000
-            }))
+            // A pending capture keeps frames coming so uploaded textures are drawn.
+            iced::time::every(Duration::from_millis(
+                if self.animating || self.capture_pending {
+                    16
+                } else if self.live.is_some() {
+                    66
+                } else {
+                    1000
+                },
+            ))
             .map(Message::Tick),
             app_runtime::accessibility_wake_subscription(Message::Accessibility),
         ])

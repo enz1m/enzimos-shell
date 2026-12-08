@@ -782,6 +782,12 @@ pub enum SetupWork {
     Acceleration,
 }
 
+impl SetupWork {
+    pub fn is_recovery(self) -> bool {
+        matches!(self, Self::RecoveryImage | Self::RecoveryEnvironment)
+    }
+}
+
 const AI_FIRST_BOOT: &str = "enzimos-ai-first-boot.service";
 
 /// The setup work that is running or still scheduled, recovery first.

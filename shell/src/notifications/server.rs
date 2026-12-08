@@ -192,6 +192,7 @@ struct Service {
     app_gate: Gate,
     portal_notifications: BTreeMap<u32, portal_notification::Delivery>,
     setup_notice: Option<u32>,
+    setup_recovery: bool,
 }
 impl Service {
     async fn post(&mut self, origin: Origin, draft: Draft) -> Result<Posted, String> {
@@ -599,7 +600,9 @@ impl Service {
                 if work.is_none() && active.is_none() {
                     return Ok(());
                 }
-                let mut draft = setup_work_draft(work);
+                self.setup_recovery |=
+                    work.is_some_and(crate::system_settings::SetupWork::is_recovery);
+                let mut draft = setup_work_draft(work, self.setup_recovery);
                 draft.replaces = active.unwrap_or(0);
                 let posted = match Origin::internal("system-software-install") {
                     Ok(origin) => self.post(origin, draft).await,
@@ -890,6 +893,7 @@ pub async fn run_initialized(
         app_gate: Gate::default(),
         portal_notifications: BTreeMap::new(),
         setup_notice: None,
+        setup_recovery: false,
     };
     events
         .try_send(Event::Ready(epoch))
@@ -985,7 +989,8 @@ fn desktop_update_draft() -> Draft {
     }
 }
 
-fn setup_work_draft(work: Option<crate::system_settings::SetupWork>) -> Draft {
+// `recovery` says whether a recovery step was shown, which the finished notice confirms.
+fn setup_work_draft(work: Option<crate::system_settings::SetupWork>, recovery: bool) -> Draft {
     use crate::system_settings::SetupWork;
 
     let mut draft = desktop_update_draft();
@@ -994,21 +999,26 @@ fn setup_work_draft(work: Option<crate::system_settings::SetupWork>) -> Draft {
     let (summary, body) = match work {
         Some(SetupWork::RecoveryImage) => (
             "shell-recovery-image-is-being-prepared",
-            "shell-updates-wait-until-it-is-ready",
+            Some("shell-updates-wait-until-it-is-ready"),
         ),
         Some(SetupWork::RecoveryEnvironment) => (
             "shell-recovery-environment-is-being-published",
-            "shell-updates-wait-until-it-is-ready",
+            Some("shell-updates-wait-until-it-is-ready"),
         ),
-        Some(SetupWork::Acceleration) => ("shell-setup-acceleration", "shell-setup-background"),
+        Some(SetupWork::Acceleration) => {
+            ("shell-setup-acceleration", Some("shell-live-keep-working"))
+        }
         None => {
             draft.transient = true;
             draft.timeout_ms = 5000;
-            ("shell-setup-finished", "shell-setup-finished-detail")
+            (
+                "shell-setup-finished",
+                recovery.then_some("shell-setup-finished-detail"),
+            )
         }
     };
     draft.summary = tr(summary).into();
-    draft.body = tr(body).into();
+    draft.body = body.map(tr).unwrap_or_default().into();
     draft.resident = work.is_some();
     draft
 }
@@ -1027,4 +1037,20 @@ fn ai_component_draft(component: &crate::ai_components::Component) -> Draft {
         .collect();
     draft.suppress_sound = true;
     draft
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::system_settings::SetupWork;
+
+    #[test]
+    fn finished_setup_mentions_recovery_only_after_a_recovery_step() {
+        assert!(setup_work_draft(Some(SetupWork::Acceleration), false).resident);
+        let quiet = setup_work_draft(None, false);
+        assert!(quiet.transient && !quiet.resident);
+        assert!(quiet.body.is_empty());
+        let recovered = setup_work_draft(None, true);
+        assert_eq!(recovered.body, tr("shell-setup-finished-detail"));
+    }
 }

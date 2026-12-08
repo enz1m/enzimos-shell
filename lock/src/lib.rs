@@ -784,6 +784,19 @@ pub fn run(mode: Mode) -> Result<(), String> {
 
     // Backdrops are prepared off the main thread while the captured
     // desktop is already on screen.
+    let startup_color = if mode == Mode::Greeter
+        && std::env::var("ENZUI_KEEP_INITIAL_SCANOUT").as_deref() == Ok("1")
+    {
+        [0x20, 0x22, 0x24]
+    } else {
+        [0, 0, 0]
+    };
+    let [red, green, blue] = startup_color;
+    let surface_clear = if xray {
+        iced::Color::TRANSPARENT
+    } else {
+        iced::Color::from_rgb8(red, green, blue)
+    };
     let (backdrops_tx, backdrops) = mpsc::channel();
     let (backdrops, backdrop_wake) = greeter_session::ringing(backdrops);
     let mut sizes = Vec::new();
@@ -821,8 +834,9 @@ pub fn run(mode: Mode) -> Result<(), String> {
             .as_mut()
             .and_then(|c| c.done.take())
             .flatten();
-        let placeholder =
-            handle(desktop.unwrap_or_else(|| background::Picture::solid(width, height, [0, 0, 0])));
+        let placeholder = handle(
+            desktop.unwrap_or_else(|| background::Picture::solid(width, height, startup_color)),
+        );
         surface.images = Some(ui::Images {
             desktop: (mode == Mode::Lock && !xray && !opaque).then(|| placeholder.clone()),
             wallpaper: placeholder.clone(),
@@ -830,7 +844,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
             has_clock: !sleeping,
             has_date: !sleeping,
             light: false,
-            tone: legibility::Tone::uniform([0, 0, 0]),
+            tone: legibility::Tone::uniform(startup_color),
         });
     }
     let reveal_from = Instant::now();
@@ -901,15 +915,15 @@ pub fn run(mode: Mode) -> Result<(), String> {
             }
             let (width, height) = surface.physical(&state.outputs);
             surface.backdrop = Some((width, height));
-            let black = handle(background::Picture::solid(width, height, [0, 0, 0]));
+            let placeholder = handle(background::Picture::solid(width, height, startup_color));
             surface.images = Some(ui::Images {
                 desktop: None,
-                wallpaper: black.clone(),
-                soft: black,
+                wallpaper: placeholder.clone(),
+                soft: placeholder,
                 has_clock: true,
                 has_date: true,
                 light: false,
-                tone: legibility::Tone::uniform([0, 0, 0]),
+                tone: legibility::Tone::uniform(startup_color),
             });
             let (sender, wallpaper) = (late_backdrops.0.clone(), late_backdrops.1.clone());
             std::thread::spawn(move || {
@@ -1408,11 +1422,6 @@ pub fn run(mode: Mode) -> Result<(), String> {
                         let view = frame
                             .texture
                             .create_view(&wgpu::TextureViewDescriptor::default());
-                        let clear = if xray {
-                            iced::Color::TRANSPARENT
-                        } else {
-                            iced::Color::BLACK
-                        };
                         if let iced::Renderer::Primary(renderer) = &mut target.renderer {
                             if frame
                                 .texture
@@ -1420,13 +1429,18 @@ pub fn run(mode: Mode) -> Result<(), String> {
                                 .contains(wgpu::TextureUsages::COPY_DST)
                             {
                                 let _ = renderer.present_damaged(
-                                    clear,
+                                    surface_clear,
                                     &frame.texture,
                                     &viewport,
                                     false,
                                 );
                             } else {
-                                renderer.present(Some(clear), target.format, &view, &viewport);
+                                renderer.present(
+                                    Some(surface_clear),
+                                    target.format,
+                                    &view,
+                                    &viewport,
+                                );
                             }
                         }
                         gpu.queue.present(frame);
@@ -1458,7 +1472,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     &surface.surface,
                     &qh,
                     &viewport,
-                    xray,
+                    surface_clear,
                     index,
                 )?;
                 surface.software_pending += 1;

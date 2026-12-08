@@ -16,7 +16,7 @@ pub(super) fn present(
     surface: &wl_surface::WlSurface,
     qh: &QueueHandle<State>,
     viewport: &Viewport,
-    transparent: bool,
+    clear: iced::Color,
     index: usize,
 ) -> Result<(), String> {
     let size = viewport.physical_size();
@@ -29,11 +29,7 @@ pub(super) fn present(
         &mut mask,
         viewport,
         &[iced::Rectangle::with_size(viewport.logical_size())],
-        if transparent {
-            iced::Color::TRANSPARENT
-        } else {
-            iced::Color::BLACK
-        },
+        clear,
     );
     native_argb(pixels.data_mut());
     let bytes = pixels.data();

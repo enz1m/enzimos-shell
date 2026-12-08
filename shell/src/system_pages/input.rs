@@ -133,7 +133,7 @@ impl SettingsApp {
             }
             let row = crate::settings_app::settings_row(name(code))
                 .subtitle(if index == 0 {
-                    tr("shell-default").to_owned()
+                    format!("{badge} · {}", tr("shell-default"))
                 } else {
                     badge
                 })

@@ -134,17 +134,21 @@ struct EditLast {
     draft: text_editor::Content,
 }
 
-struct RevisionRun {
-    original: Transcript,
-    prompt: String,
-    started: bool,
+#[derive(Clone, Copy)]
+enum TurnRequest {
+    New,
+    Revise(u64),
+    RetryInterrupted,
 }
 
 pub(crate) struct Running {
     pub serial: u64,
     pub since: Instant,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
-    revision: Option<RevisionRun>,
+    previous: Option<Transcript>,
+    request: TurnRequest,
+    prompt: String,
+    started: bool,
     completed: Option<u64>,
 }
 
@@ -190,6 +194,7 @@ pub(crate) struct State {
     shortcut_editor: shortcuts::State,
     steering: bool,
     pub export_failed: bool,
+    interrupted: bool,
     pub running: Option<Running>,
     turn_serial: u64,
     pub history: bool,
@@ -224,6 +229,7 @@ impl State {
                 .insert(self.session.clone(), (previous, previous_files));
         }
         self.completed = None;
+        self.interrupted = false;
         self.last_files.clear();
         self.session = next;
     }
@@ -784,9 +790,13 @@ impl Shell {
                             .unwrap_or_default()
                             .clone_into(&mut self.assistant.model);
                         self.assistant.completed = value["last_turn_revision"].as_u64();
+                        self.assistant.interrupted = value["interrupted"] == true;
                         self.assistant
                             .transcript
                             .load(value["items"].as_array().map_or(&[][..], Vec::as_slice));
+                        if self.assistant.interrupted {
+                            self.assistant.transcript.interrupt();
+                        }
                         value["title"]
                             .as_str()
                             .filter(|title| !title.trim().is_empty())
@@ -813,7 +823,7 @@ impl Shell {
                         self.assistant.session = Some(id.clone());
                         self.assistant.clear_sent_draft(&prompt);
                         let files = std::mem::take(&mut self.assistant.files);
-                        self.assistant_start(id, prompt, files, None)
+                        self.assistant_start(id, prompt, files, TurnRequest::New)
                     }
                     Err(error) => {
                         self.assistant.error = Some(error);
@@ -831,22 +841,29 @@ impl Shell {
                     return Task::none();
                 }
                 match event {
+                    client::TurnEvent::Resumed(approval, screenshots) => {
+                        self.assistant.approval_mode = approval;
+                        self.assistant.screenshots = screenshots;
+                        Task::none()
+                    }
                     client::TurnEvent::Event(event) => {
-                        if event["type"] == "turn.started"
-                            && let Some(model) = event["model"].as_str()
-                        {
-                            model.clone_into(&mut self.assistant.model);
-                        }
-                        if event["type"] == "turn.started"
-                            && event["replacing"] == true
-                            && let Some(revision) = self
-                                .assistant
-                                .running
-                                .as_mut()
-                                .and_then(|run| run.revision.as_mut())
-                        {
-                            self.assistant.transcript.replace_last(&revision.prompt);
-                            revision.started = true;
+                        if event["type"] == "turn.started" {
+                            if let Some(model) = event["model"].as_str() {
+                                model.clone_into(&mut self.assistant.model);
+                            }
+                            if let Some(run) = self.assistant.running.as_mut() {
+                                run.started = !matches!(run.request, TurnRequest::Revise(_))
+                                    || event["replacing"] == true;
+                                match run.request {
+                                    TurnRequest::Revise(_) if run.started => {
+                                        self.assistant.transcript.replace_last(&run.prompt);
+                                    }
+                                    TurnRequest::RetryInterrupted => {
+                                        self.assistant.transcript.retry_interrupted(&run.prompt);
+                                    }
+                                    _ => {}
+                                }
+                            }
                         }
                         if event["type"] == "turn.completed"
                             && event["status"] == "completed"
@@ -862,14 +879,23 @@ impl Shell {
                     }
                     client::TurnEvent::Finished(result) => {
                         let run = self.assistant.running.take().expect("turn serial matched");
-                        let completed = matches!(&result, Ok(status) if status == "completed");
-                        if let Some(revision) = run.revision
-                            && (!completed || !revision.started)
+                        if matches!(result, Err(client::TurnError::Disconnected(_))) && run.started
                         {
-                            self.assistant.transcript = revision.original;
-                            self.assistant.error = result.err();
+                            self.assistant.interrupted = true;
+                            self.assistant.completed = None;
+                            self.assistant.cancel_edit();
+                            self.assistant.transcript.interrupt();
+                            return list();
+                        }
+                        let completed = matches!(&result, Ok(status) if status == "completed");
+                        if let Some(previous) = run.previous
+                            && (!completed || !run.started)
+                        {
+                            self.assistant.transcript = previous;
+                            self.assistant.error = result.err().map(client::TurnError::text);
                             return iced::widget::operation::focus(COMPOSER);
                         }
+                        self.assistant.interrupted = false;
                         self.assistant.completed = run.completed.filter(|_| completed);
                         if completed {
                             self.assistant.cancel_edit();
@@ -885,7 +911,24 @@ impl Shell {
                                 .transcript
                                 .fail(tr("shell-assistant-request-unavailable")),
                             Ok(_) => self.assistant.transcript.finish(None),
-                            Err(error) => self.assistant.transcript.fail(&error),
+                            Err(client::TurnError::PromptTooLong) => {
+                                self.assistant.transcript.discard_live();
+                                let draft = self.assistant.composer.text();
+                                let restored = if draft.trim().is_empty() {
+                                    run.prompt
+                                } else {
+                                    format!("{}\n{draft}", run.prompt)
+                                };
+                                if !prompt_too_long(&restored) {
+                                    self.assistant.error =
+                                        Some(client::TurnError::PromptTooLong.text());
+                                }
+                                self.assistant.composer =
+                                    text_editor::Content::with_text(&restored);
+                                self.assistant.files =
+                                    std::mem::take(&mut self.assistant.last_files);
+                            }
+                            Err(error) => self.assistant.transcript.fail(&error.text()),
                         }
                         Task::batch([list(), iced::widget::operation::focus(COMPOSER)])
                     }
@@ -945,7 +988,21 @@ impl Shell {
                         && !self.assistant.steering
                         && !self.assistant.export_failed =>
                 {
-                    self.assistant_start(session, prompt, self.assistant.last_files.clone(), None)
+                    if self.assistant.interrupted {
+                        self.assistant_start(
+                            session,
+                            prompt,
+                            Vec::new(),
+                            TurnRequest::RetryInterrupted,
+                        )
+                    } else {
+                        self.assistant_start(
+                            session,
+                            prompt,
+                            self.assistant.last_files.clone(),
+                            TurnRequest::New,
+                        )
+                    }
                 }
                 _ => Task::none(),
             },
@@ -1301,7 +1358,7 @@ impl Shell {
             Some(session) => {
                 self.assistant.clear_sent_draft(&text);
                 let files = std::mem::take(&mut self.assistant.files);
-                self.assistant_start(session, text, files, None)
+                self.assistant_start(session, text, files, TurnRequest::New)
             }
             None => {
                 self.assistant.transcript.clear();
@@ -1334,7 +1391,7 @@ impl Shell {
             return Task::none();
         };
         let prompt = edited.unwrap_or_else(|| last.to_owned());
-        self.assistant_start(session, prompt, Vec::new(), Some(expected))
+        self.assistant_start(session, prompt, Vec::new(), TurnRequest::Revise(expected))
     }
 
     fn assistant_start(
@@ -1342,17 +1399,15 @@ impl Shell {
         session: String,
         prompt: String,
         files: Vec<attachments::Attachment>,
-        expected: Option<u64>,
+        request: TurnRequest,
     ) -> Task<ShellMessage> {
         self.assistant.away = false;
         self.assistant.turn_serial += 1;
         let serial = self.assistant.turn_serial;
-        let revision = expected.as_ref().map(|_| RevisionRun {
-            original: self.assistant.transcript.clone(),
-            prompt: prompt.clone(),
-            started: false,
-        });
-        if revision.is_none() {
+        let previous =
+            (!matches!(request, TurnRequest::New)).then(|| self.assistant.transcript.clone());
+        if previous.is_none() {
+            self.assistant.interrupted = false;
             self.assistant.completed = None;
             self.assistant.transcript.begin(
                 &prompt,
@@ -1365,7 +1420,10 @@ impl Shell {
             serial,
             since: Instant::now(),
             stop: Some(stop),
-            revision,
+            previous,
+            request,
+            prompt: prompt.clone(),
+            started: false,
             completed: None,
         });
         self.assistant.now = Some(Instant::now());
@@ -1379,18 +1437,25 @@ impl Shell {
         }
         let mode = self.assistant.approval_mode;
         let screenshots = self.assistant.screenshots;
-        let (method, payload) = if let Some(expected) = expected {
-            (
-                "turn.revise",
-                json!({"session_id": session, "prompt": prompt, "expected_revision": expected,
-                "approval_mode": mode.wire(), "screenshots": screenshots.wire()}),
-            )
-        } else {
-            (
-                "turn.start",
-                json!({"session_id": session, "prompt": prompt, "attachments": files.iter().map(attachments::Attachment::wire).collect::<Vec<_>>(),
-                "approval_mode": mode.wire(), "screenshots": screenshots.wire()}),
-            )
+        let mut payload = json!({"session_id": session, "approval_mode": mode.wire(),
+            "screenshots": screenshots.wire()});
+        let method = match request {
+            TurnRequest::New => {
+                payload["prompt"] = json!(prompt);
+                payload["attachments"] = json!(
+                    files
+                        .iter()
+                        .map(attachments::Attachment::wire)
+                        .collect::<Vec<_>>()
+                );
+                "turn.start"
+            }
+            TurnRequest::Revise(expected) => {
+                payload["prompt"] = json!(prompt);
+                payload["expected_revision"] = json!(expected);
+                "turn.revise"
+            }
+            TurnRequest::RetryInterrupted => "turn.retry",
         };
         Task::batch([
             Task::run(client::turn(method, payload, cancelled), move |event| {
@@ -1660,7 +1725,6 @@ mod service_tests {
         assert!(!send(&mut shell, failed()));
     }
 }
-
 
 #[cfg(test)]
 mod prompt_tests {

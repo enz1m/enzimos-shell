@@ -114,6 +114,7 @@ shell-assistant-provider-timeout = A modell túl sokáig válaszolt. Próbálja 
 shell-assistant-request-unavailable = Az asszisztens nem tudta befejezni ezt a kérést. Próbálja újra. Ha továbbra is hibát jelez, ellenőrizze a kiválasztott szolgáltatót a Beállítások → Ügynökök részben.
 shell-assistant-prompt-too-long = Az üzenet túl hosszú. A küldéshez rövidítse le.
 shell-assistant-prompt-size = { $used } / { $limit } bájt
+shell-assistant-interrupted = A válasz megszakadt.
 shell-chat = Csevegés
 shell-a-new-chat-could-not-be-started = Nem sikerült új csevegést indítani
 shell-running-a-command = Parancs futtatása

@@ -114,6 +114,7 @@ shell-assistant-provider-timeout = Le modèle a mis trop de temps à répondre. 
 shell-assistant-request-unavailable = L’assistant n’a pas pu terminer cette requête. Réessayez. Si le problème persiste, vérifiez le fournisseur sélectionné dans Paramètres → Agents.
 shell-assistant-prompt-too-long = Le message est trop long. Raccourcissez-le pour l’envoyer.
 shell-assistant-prompt-size = { $used } / { $limit } octets
+shell-assistant-interrupted = La réponse a été interrompue.
 shell-chat = Conversation
 shell-a-new-chat-could-not-be-started = Impossible de démarrer une nouvelle conversation
 shell-running-a-command = Exécution d’une commande

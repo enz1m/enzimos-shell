@@ -800,6 +800,34 @@ impl Transcript {
             self.push("meta", Body::Meta { text, reply });
         }
     }
+    pub(crate) fn interrupt(&mut self) {
+        let text = tr("shell-assistant-interrupted");
+        if self.live.is_some() {
+            self.fail(text);
+        } else {
+            self.push(
+                "note",
+                Body::Note {
+                    text: text.to_owned(),
+                    error: true,
+                },
+            );
+        }
+    }
+
+    pub(crate) fn discard_live(&mut self) {
+        if let Some(index) = self
+            .rows
+            .iter()
+            .rposition(|row| matches!(row.body, Body::User { .. }))
+        {
+            self.rows.truncate(index);
+            self.heights.truncate(index);
+            self.geometry.take();
+        }
+        self.live = None;
+    }
+
     // The turn's connection ended without a final event.
     pub(crate) fn fail(&mut self, error: &str) {
         if self.live.is_some() {
@@ -865,15 +893,21 @@ impl Transcript {
     }
 
     pub(crate) fn replace_last(&mut self, prompt: &str) {
-        if let Some(index) = self
-            .rows
-            .iter()
-            .rposition(|row| matches!(row.body, Body::User { .. }))
-        {
-            let files = self
-                .last_user()
-                .map(|(_, files)| files.to_vec())
-                .unwrap_or_default();
+        self.replace_user(prompt, true);
+    }
+
+    pub(crate) fn retry_interrupted(&mut self, prompt: &str) {
+        self.replace_user(prompt, false);
+    }
+
+    fn replace_user(&mut self, prompt: &str, include_steers: bool) {
+        if let Some(index) = self.rows.iter().rposition(
+            |row| matches!(&row.body, Body::User { steering, .. } if include_steers || !steering),
+        ) {
+            let Body::User { attachments, .. } = &self.rows[index].body else {
+                return;
+            };
+            let files = attachments.clone();
             self.rows.truncate(index);
             self.heights.truncate(index);
             self.geometry.take();

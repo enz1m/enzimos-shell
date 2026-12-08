@@ -965,3 +965,4 @@ fn details_stay_keyboard_reachable_while_a_tile_cannot_toggle() {
         messages.as_slice(),
         [Message::ControlDetails(Some(QuickAction::Bluetooth))]
     ));
+}

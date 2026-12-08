@@ -362,7 +362,7 @@ def main():
                        f"{CLEAR_TERMINAL}"
                        f"export ENZUI_DESKTOP_ROOT={prefix}/share/enzui\n"
                        "export ENZUI_SHELL_SETTINGS=\"${ENZUI_SHELL_SETTINGS:-/etc/enzui/greeter.json}\"\n"
-                       "export XDG_SESSION_TYPE=wayland ENZUI_PLYMOUTH_HANDOFF=1 AQ_DRM_RETAIN_SCANOUT=1\n"
+                       "export XDG_SESSION_TYPE=wayland ENZUI_PLYMOUTH_HANDOFF=1\n"
                        "# The greeter user's own bus: screen readers and the greeter's AT-SPI tree meet there.\n"
                        "# Its user manager starts beside this script, so the socket may still be coming.\n"
                        "i=0; while [ ! -S \"${XDG_RUNTIME_DIR:-/nonexistent}/bus\" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done\n"

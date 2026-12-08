@@ -14,8 +14,8 @@ hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
 hl.env("ENZUI_LOCK_XRAY", "1")
 if os.getenv("ENZUI_DESKTOP_SESSION") == "installed" then
-    local cmdline <close> = io.open("/proc/cmdline", "r")
-    if cmdline and (" " .. cmdline:read("*l") .. " "):find(" fbcon=vc:2-63,nodefer ", 1, true) then
+    local handoff <close> = io.open("/run/enzimos-drm-handoff/active", "r")
+    if handoff then
         local tone = "202224"
         hl.config({ misc = { background_color = tonumber("ff" .. tone, 16) } })
         hl.env("AQ_DRM_START_COLOR", tone)

@@ -4,9 +4,10 @@ hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
 local tone = "000000"
 do
-    local cmdline <close> = io.open("/proc/cmdline", "r")
-    if cmdline and (" " .. cmdline:read("*l") .. " "):find(" fbcon=vc:2-63,nodefer ", 1, true) then
+    local handoff <close> = io.open("/run/enzimos-drm-handoff/active", "r")
+    if handoff then
         tone = "202224"
+        hl.env("AQ_DRM_RETAIN_SCANOUT", "1")
         hl.env("AQ_DRM_START_COLOR", tone)
         hl.env("ENZUI_KEEP_INITIAL_SCANOUT", "1")
     end

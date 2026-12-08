@@ -336,13 +336,7 @@ impl Shell {
             .map_or(1440.0, f32::from);
         let (panel, open) = window::open(window_settings("dev.enzui.Desktop", bar_width, 36.0));
         let settings_store = SettingsStore::from_environment();
-        if let Some(store) = &settings_store
-            && let Err(error) = enzui_shell::theme_store::seed_first_run(
-                store,
-                &enzui_core::theme_file::ThemePaths::from_env(),
-                Some(&root.join(enzui_shell::desktop_preferences::FIRST_RUN_WALLPAPER)),
-            )
-        {
+        if let Err(error) = seed_first_run(settings_store.as_ref(), &root) {
             eprintln!("enzui-shell: first-run theme: {error}");
         }
         let light = false;
@@ -1264,14 +1258,19 @@ impl Shell {
     }
 }
 
+fn seed_first_run(settings: Option<&SettingsStore>, root: &std::path::Path) -> Result<(), String> {
+    if let Some(settings) = settings {
+        enzui_shell::theme_store::seed_first_run(
+            settings,
+            &enzui_core::theme_file::ThemePaths::from_env(),
+            Some(&root.join(enzui_shell::desktop_preferences::FIRST_RUN_WALLPAPER)),
+        )?;
+    }
+    Ok(())
+}
+
 fn main() -> iced::Result {
     i18n::initialize();
-    #[cfg(feature = "frame-report")]
-    frame_report();
-    let compositor = Compositor::from_environment().unwrap_or_else(|error| {
-        eprintln!("enzui-shell: {error}");
-        std::process::exit(2);
-    });
     let root = std::env::var_os("ENZUI_DESKTOP_ROOT")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -1279,6 +1278,22 @@ fn main() -> iced::Result {
             eprintln!("enzui-shell: missing desktop installation root");
             std::process::exit(2);
         });
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == "--seed-first-run")
+    {
+        if let Err(error) = seed_first_run(SettingsStore::from_environment().as_ref(), &root) {
+            eprintln!("enzui-shell: first-run theme: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    #[cfg(feature = "frame-report")]
+    frame_report();
+    let compositor = Compositor::from_environment().unwrap_or_else(|error| {
+        eprintln!("enzui-shell: {error}");
+        std::process::exit(2);
+    });
     if enzui_shell::desktop_session::mode() == enzui_shell::desktop_session::Mode::Installed
         && let Err(error) = enzui_shell::default_apps::retire_assistant_default()
     {

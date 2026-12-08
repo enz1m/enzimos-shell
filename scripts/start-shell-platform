@@ -468,6 +468,13 @@ def desktop_update_files(config):
 
 def prepare_desktop(config):
     runtime = Path(config["runtime"])
+    binaries = Path(config.get("shell_bin_dir", str(ROOT / "target/debug")))
+    if not os.path.lexists(config["settings"]):
+        env = dict(os.environ, ENZUI_DESKTOP_ROOT=str(ROOT), ENZUI_SHELL_SETTINGS=config["settings"])
+        try:
+            command([str(binaries / "enzui-shell"), "--seed-first-run"], env=env)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print("Cannot initialize desktop preferences:", error, file=sys.stderr, flush=True)
     if (config.get("installed") and Path("/etc/arch-release").is_file()
             or os.environ.get("ENZUI_DESKTOP_UPDATE_LOCK")):
         config["desktop_update_files"] = desktop_update_files(config)
@@ -483,7 +490,6 @@ def prepare_desktop(config):
         publish(runtime / "headless-bootstrap.json", prepare_headless(config, identity))
     bind_activation_environment(config, identity)
     command([str(ROOT / "enzui-hypr"), "app", "wallpaper", "--", str(ROOT / "scripts/run-wallpaper")])
-    binaries = Path(config.get("shell_bin_dir", str(ROOT / "target/debug")))
     if config.get("installed"):
         # Enrollment may activate the broker on a first login; put the wallpaper up first.
         enroll_components(Path(config["profile"]).parent)

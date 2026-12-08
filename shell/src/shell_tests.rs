@@ -633,3 +633,52 @@ fn privacy_indicators_stay_on_a_bar_without_control_center() {
     shell.privacy.microphone.clear();
     assert!(!shown(&shell));
 }
+
+#[test]
+fn bar_offers_the_assistant_only_while_it_is_enabled() {
+    use enzui_shell::bar_layout::{BarLayout, Section};
+
+    let ids = |layout: &BarLayout| {
+        layout
+            .items(Section::End)
+            .iter()
+            .map(|item| item.id().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let layout = BarLayout::default().with_notifications().with_assistant();
+    assert_eq!(
+        ids(&layout),
+        [
+            "builtin.assistant",
+            "builtin.notifications",
+            "builtin.controls"
+        ]
+    );
+    let mut hidden = layout.clone();
+    hidden.set_enabled("builtin.assistant", false).unwrap();
+    assert_eq!(hidden.clone().with_assistant(), hidden);
+    let mut bare = BarLayout::default();
+    bare.move_before(&["builtin.controls"], Section::Start, None)
+        .unwrap();
+    assert_eq!(
+        bare.with_assistant().section_of("builtin.assistant"),
+        Some(Section::Start)
+    );
+
+    let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
+    let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
+    shell.desired_settings.layout = std::sync::Arc::new(layout);
+    let offered = |shell: &Shell| {
+        (
+            shell
+                .bar_island_keys()
+                .iter()
+                .any(|key| key == "builtin.assistant"),
+            shell.bar_item("builtin.assistant", true).is_some(),
+        )
+    };
+    shell.desired_settings.assistant_enabled = true;
+    assert_eq!(offered(&shell), (true, true));
+    shell.desired_settings.assistant_enabled = false;
+    assert_eq!(offered(&shell), (false, false));
+}

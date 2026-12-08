@@ -54,7 +54,7 @@ fn store_behaviour() {
             let mut value: Value =
                 serde_json::from_slice(fixture(&format!("fixture-{i}"), "1").bytes()).unwrap();
             value["elements"] = Value::Array(
-                (0..if i == 7 { 3 } else { 8 })
+                (0..if i == 7 { 2 } else { 8 })
                     .map(|n| json!({"id":format!("entry-{n}"),"section":"end","before":null}))
                     .collect(),
             );

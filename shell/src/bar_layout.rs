@@ -3,12 +3,13 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 pub const MAX_ELEMENTS: usize = 64;
-pub const BUILTINS: [&str; 5] = [
+pub const BUILTINS: [&str; 6] = [
     "builtin.applications",
     "builtin.desktops",
     "builtin.clock",
     "builtin.controls",
     "builtin.notifications",
+    "builtin.assistant",
 ];
 /// The retired dock item: still a valid identity and placement anchor so
 /// older layouts and plugins load, and removed by `without_legacy_dock`.
@@ -195,6 +196,19 @@ impl BarLayout {
             && let Some(section) = self.section_of(BUILTINS[3])
         {
             let _ = self.add_default(BUILTINS[4], section, Some(BUILTINS[3]));
+        }
+        self
+    }
+    /// Layouts lacking the Assistant item gain one before the notification item, or
+    /// before Control Center when there is none.
+    #[must_use]
+    pub fn with_assistant(mut self) -> Self {
+        if self.section_of(BUILTINS[5]).is_none()
+            && let Some((section, anchor)) = [BUILTINS[4], BUILTINS[3]]
+                .into_iter()
+                .find_map(|anchor| self.section_of(anchor).map(|section| (section, anchor)))
+        {
+            let _ = self.add_default(BUILTINS[5], section, Some(anchor));
         }
         self
     }

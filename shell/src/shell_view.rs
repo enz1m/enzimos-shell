@@ -998,6 +998,9 @@ impl Shell {
             .iter()
             .flat_map(|section| self.desired_settings.layout.items(*section))
             .filter(|item| item.enabled())
+            .filter(|item| {
+                item.id() != "builtin.assistant" || self.desired_settings.assistant_enabled
+            })
             .flat_map(|item| {
                 let menu = (item.id() == "builtin.controls"
                     && self.desired_settings.accessibility_menu)
@@ -1025,7 +1028,7 @@ impl Shell {
             .collect()
     }
 
-    fn bar_item(&self, id: &str, primary: bool) -> Option<Element<'_, Message>> {
+    pub(crate) fn bar_item(&self, id: &str, primary: bool) -> Option<Element<'_, Message>> {
         if self
             .dock
             .surface_element
@@ -1065,6 +1068,7 @@ impl Shell {
                 Some(self.notification_bell())
             }
             "builtin.notifications" => None,
+            "builtin.assistant" => self.assistant_bar_button(),
             "builtin.desktops" => Some(workspace_view::indicator(self)),
             "builtin.controls" => {
                 let mut corner = row![].spacing(8).align_y(iced::Alignment::Center);
@@ -1093,6 +1097,24 @@ impl Shell {
             ),
             _ => self.plugin_bar(id),
         }
+    }
+
+    /// The visible pointer entry to the Assistant beside the corner reveal.
+    fn assistant_bar_button(&self) -> Option<Element<'_, Message>> {
+        self.desired_settings.assistant_enabled.then(|| {
+            enzui_shell::bar_item::trigger(
+                enz_clickable(
+                    enz_icon("ai.assistant")
+                        .size(f32::from(self.metrics.icon))
+                        .into_element(),
+                    crate::assistant::message(crate::assistant::Message::Toggle),
+                ),
+                self.metrics,
+            )
+            .aria_label(tr("shell-open-the-assistant"))
+            .id("assistant-bar-trigger".into())
+            .into_element()
+        })
     }
 
     fn osk_item(&self) -> Element<'_, Message> {

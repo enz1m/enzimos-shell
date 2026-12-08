@@ -30,9 +30,9 @@ fn settings_behaviour() {
         std::fs::write(store.path(), r#"{"light":true,"future":42}"#).unwrap();
         assert_eq!(
             *store.load().unwrap().layout,
-            BarLayout::default().with_notifications()
+            BarLayout::default().with_notifications().with_assistant()
         );
-        let mut layout = BarLayout::default().with_notifications();
+        let mut layout = BarLayout::default().with_notifications().with_assistant();
         layout
             .move_before(&["builtin.clock"], Section::End, None)
             .unwrap();

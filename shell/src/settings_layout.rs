@@ -100,7 +100,7 @@ impl Action {
             Self::ToSection(id, section) => {
                 layout.move_before(&[&id], section, None)?;
             }
-            Self::Reset => *layout = BarLayout::default().with_notifications(),
+            Self::Reset => *layout = BarLayout::default().with_notifications().with_assistant(),
         }
         Ok(())
     }
@@ -112,6 +112,7 @@ pub fn label(id: &str) -> &str {
         "builtin.clock" => tr("shell-time"),
         "builtin.controls" => tr("shell-control-center-2"),
         "builtin.notifications" => tr("shell-notifications"),
+        "builtin.assistant" => tr("shell-assistant"),
         "plugin:clipboard/history" => tr("shell-clipboard"),
         _ => id,
     }
@@ -162,6 +163,7 @@ fn element<'a, Message: 'a>(
             )
         }),
         "builtin.notifications" => icon("bell"),
+        "builtin.assistant" => icon("ai.assistant"),
         "builtin.controls" => row![
             icon("volume-2"),
             icon("ethernet-port"),

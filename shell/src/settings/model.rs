@@ -139,7 +139,11 @@ impl Default for Settings {
                 .filter(|action| !matches!(action, QuickAction::Lock | QuickAction::Power))
                 .fold(0, |mask, action| mask | action.bit()),
             controls: Arc::default(),
-            layout: Arc::new(crate::bar_layout::BarLayout::default().with_notifications()),
+            layout: Arc::new(
+                crate::bar_layout::BarLayout::default()
+                    .with_notifications()
+                    .with_assistant(),
+            ),
             notifications: Arc::default(),
             quick_search: Arc::default(),
             compositor: Default::default(),
@@ -644,6 +648,7 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
                 .transpose()?
                 .unwrap_or_default()
                 .with_notifications()
+                .with_assistant()
                 .without_legacy_dock(),
         ),
     })

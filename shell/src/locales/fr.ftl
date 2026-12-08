@@ -4113,6 +4113,7 @@ shell-caps-lock-key = Touche Verr. Maj
 shell-caps-lock-escape-control-remap = verr maj verrouillage majuscules échap contrôle réaffecter caps lock escape control remap
 shell-compose-key = Touche Compose
 shell-compose-key-altgr-note = Sur les dispositions avec AltGr, choisir Alt droit pour Compose désactive AltGr pour les caractères comme @ et €.
+shell-compose-key-altgr-note-some = Choisir Alt droit pour Compose désactive les caractères AltGr comme @ et € sur ces dispositions : { $layouts }. Vos autres dispositions conservent AltGr.
 shell-compose-key-accents-special-characters = touche compose touches mortes accents caractères spéciaux compose key dead keys accents
 shell-compose-key-none = Aucune
 shell-compose-key-right-alt = Alt droite

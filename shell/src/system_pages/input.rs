@@ -71,13 +71,7 @@ impl SettingsApp {
         let Some((all, system)) = &self.system.layouts else {
             return self.mark_setting(route, self.loading_row());
         };
-        let localized_layout_name = layout_name_translator();
-        let name = |code: &str| {
-            all.iter().find(|(c, _)| c == code).map_or_else(
-                || code.to_uppercase(),
-                |(_, n)| localized_layout_name(n).to_owned(),
-            )
-        };
+        let name = |code: &str| self.system.layout_label(code);
         let current: Vec<String> = self
             .settings
             .compositor

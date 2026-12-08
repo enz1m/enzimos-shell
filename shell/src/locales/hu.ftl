@@ -4113,6 +4113,7 @@ shell-caps-lock-key = Caps Lock billentyű
 shell-caps-lock-escape-control-remap = caps lock escape control átállítás remap
 shell-compose-key = Compose billentyű
 shell-compose-key-altgr-note = Az AltGr-t használó kiosztásokon a Jobb Alt Compose billentyűként letiltja az AltGr-t az olyan jelekhez, mint a @ és az €.
+shell-compose-key-altgr-note-some = A Jobb Alt Compose billentyűként letiltja az AltGr-karaktereket, például a @ és az € jelet ezeken a kiosztásokon: { $layouts }. A többi kiosztás megtartja az AltGr-t.
 shell-compose-key-accents-special-characters = compose billentyű halott billentyűk ékezetek különleges karakterek compose key dead keys accents
 shell-compose-key-none = Nincs
 shell-compose-key-right-alt = Jobb Alt

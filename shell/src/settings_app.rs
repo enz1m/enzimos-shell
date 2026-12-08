@@ -236,7 +236,10 @@ struct SettingsApp {
     picker_read: Option<u64>,
     settings: Settings,
     compose_altgr: std::cell::RefCell<
-        Option<(enzui_shell::desktop_preferences::SystemKeyboard, bool)>,
+        Option<(
+            enzui_shell::desktop_preferences::SystemKeyboard,
+            enzui_shell::desktop_preferences::AltGrLoss,
+        )>,
     >,
     theme: enzui_shell::theme_store::Store,
     app_style: app_style_settings::State,

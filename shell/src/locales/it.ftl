@@ -4113,6 +4113,7 @@ shell-caps-lock-key = Tasto Bloc Maiusc
 shell-caps-lock-escape-control-remap = bloc maiusc esc ctrl rimappa caps lock escape control remap
 shell-compose-key = Tasto Componi
 shell-compose-key-altgr-note = Nei layout con AltGr, scegliere Alt destro per Compose disattiva AltGr per caratteri come @ e €.
+shell-compose-key-altgr-note-some = Scegliere Alt destro per Compose disattiva i caratteri AltGr come @ e € in questi layout: { $layouts }. Gli altri layout mantengono AltGr.
 shell-compose-key-accents-special-characters = tasto componi tasti morti accenti caratteri speciali compose key dead keys accents
 shell-compose-key-none = Nessuno
 shell-compose-key-right-alt = Alt destro

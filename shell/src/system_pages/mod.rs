@@ -130,6 +130,15 @@ impl JobState {
     }
 }
 impl State {
+    /// The localized name of a layout entry such as `de` or `us(intl)`.
+    pub(super) fn layout_label(&self, code: &str) -> String {
+        let localized = enzui_shell::osk_letters::layout_name_translator();
+        self.layouts
+            .iter()
+            .flat_map(|(all, _)| all)
+            .find(|(entry, _)| entry == code)
+            .map_or_else(|| code.to_uppercase(), |(_, name)| localized(name).to_owned())
+    }
     pub(super) fn is_demo(&self) -> bool {
         self.backend.demo
     }

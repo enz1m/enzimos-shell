@@ -4126,6 +4126,7 @@ shell-caps-lock-key = Caps Lock key
 shell-caps-lock-escape-control-remap = caps lock escape control remap
 shell-compose-key = Compose key
 shell-compose-key-altgr-note = On layouts with AltGr, choosing Right Alt for Compose disables AltGr for characters like @ and €.
+shell-compose-key-altgr-note-some = Choosing Right Alt for Compose disables AltGr characters like @ and € on these layouts: { $layouts }. Your other layouts keep AltGr.
 shell-compose-key-accents-special-characters = compose key dead keys accents special characters
 shell-compose-key-none = None
 shell-compose-key-right-alt = Right Alt

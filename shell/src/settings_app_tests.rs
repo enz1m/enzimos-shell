@@ -134,18 +134,22 @@ fn compose_key_warns_only_when_right_alt_replaces_altgr() {
     ))
     .unwrap();
     let size = Size::new(900.0, 250.0);
-    let warning = enzui_shell::i18n::tr("shell-compose-key-altgr-note");
+    let all = enzui_shell::i18n::tr("shell-compose-key-altgr-note").to_owned();
+    let german_only = enzui_shell::tr!("shell-compose-key-altgr-note-some", "layouts" => "DE");
     for (layouts, compose, expected) in [
-        (&["de"][..], Default, false),
-        (&["de"][..], Menu, false),
-        (&["de"][..], RightAlt, true),
-        (&["de"][..], RightCtrl, false),
-        (&["fr"][..], Menu, false),
-        (&["fr"][..], RightAlt, true),
-        (&["fr"][..], RightCtrl, false),
-        (&["us"][..], RightAlt, false),
-        (&["us", "de"][..], RightAlt, true),
-        (&["us(intl)"][..], RightAlt, true),
+        (&["de"][..], Default, None),
+        (&["de"][..], Menu, None),
+        (&["de"][..], RightAlt, Some(&all)),
+        (&["de"][..], RightCtrl, None),
+        (&["fr"][..], Menu, None),
+        (&["fr"][..], RightAlt, Some(&all)),
+        (&["fr"][..], RightCtrl, None),
+        (&["us"][..], RightAlt, None),
+        // Compose takes Right Alt from the first layout only.
+        (&["us", "de"][..], RightAlt, None),
+        (&["de", "us"][..], RightAlt, Some(&all)),
+        (&["de", "fr"][..], RightAlt, Some(&german_only)),
+        (&["us(intl)"][..], RightAlt, Some(&all)),
     ] {
         let layout_codes: Vec<String> = layouts.iter().map(|layout| (*layout).into()).collect();
         let compose_value = ComposeKey::ALL
@@ -169,16 +173,15 @@ fn compose_key_warns_only_when_right_alt_replaces_altgr() {
             &renderer,
             &mut semantics,
         );
-        let warns = semantics.collected().iter().any(|node| {
+        let notes = [&all, &german_only];
+        let shown = semantics.collected().iter().find_map(|node| {
             let text = &node.semantics;
-            [
-                text.label.as_deref(),
-                text.description.as_deref(),
-                text.value.as_deref(),
-            ]
-            .contains(&Some(warning))
+            [&text.label, &text.description, &text.value]
+                .into_iter()
+                .flatten()
+                .find_map(|value| notes.into_iter().find(|note| *note == value))
         });
-        assert_eq!(warns, expected, "layouts: {layouts:?}, compose: {compose:?}");
+        assert_eq!(shown, expected, "layouts: {layouts:?}, compose: {compose:?}");
     }
 }
 

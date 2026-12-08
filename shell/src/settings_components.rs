@@ -1,5 +1,6 @@
 use super::{Message, SettingsApp};
 use enzui_shell::i18n::tr;
+use enzui_shell::tr;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     stepper::enz_stepper,
@@ -226,7 +227,10 @@ impl SettingsApp {
             key,
             crate::settings_app::settings_row(entry.title())
                 .icon(enzui_shell::settings_catalog::icon(key).unwrap_or(""))
-                .subtitle(self.row_note(key).unwrap_or(""))
+                .subtitle(match key {
+                    "windows/compose_key" => self.compose_altgr_note().unwrap_or_default(),
+                    _ => self.row_note(key).unwrap_or("").into(),
+                })
                 .id_prefix(format!("control-{key}"))
                 .accessory_width(width)
                 .value_menu(
@@ -241,12 +245,12 @@ impl SettingsApp {
         )
     }
 
-    fn show_compose_altgr_warning(&self) -> bool {
+    fn compose_altgr_note(&self) -> Option<std::borrow::Cow<'static, str>> {
         use enzui_shell::desktop_preferences::ComposeKey;
 
         let preferences = &self.settings.compositor;
         if ComposeKey::from_value(preferences.compose_key.into()) != ComposeKey::RightAlt {
-            return false;
+            return None;
         }
         let keyboard = match &self.system.sign_in {
             Some(system) => preferences.keyboard_with_system(system),
@@ -254,11 +258,23 @@ impl SettingsApp {
         };
         let mut cached = self.compose_altgr.borrow_mut();
         let _ = cached.take_if(|(previous, _)| *previous != keyboard);
-        let (_, uses_altgr) = cached.get_or_insert_with(|| {
-            let uses_altgr = keyboard.right_alt_is_altgr();
-            (keyboard, uses_altgr)
+        let (_, loss) = cached.get_or_insert_with(|| {
+            let loss = keyboard.right_alt_compose_altgr_loss();
+            (keyboard, loss)
         });
-        *uses_altgr
+        if loss.lost.is_empty() {
+            return None;
+        }
+        if !loss.kept {
+            return Some(tr("shell-compose-key-altgr-note").into());
+        }
+        let layouts = loss
+            .lost
+            .iter()
+            .map(|entry| self.system.layout_label(entry))
+            .collect::<Vec<_>>()
+            .join(", ");
+        Some(tr!("shell-compose-key-altgr-note-some", "layouts" => layouts).into())
     }
     fn row_note(&self, key: &str) -> Option<&'static str> {
         Some(match key {
@@ -266,9 +282,6 @@ impl SettingsApp {
             "shell/chrome_color" => tr("shell-chrome-color-note"),
             "windows/focus_pointer" => tr("shell-moving-the-pointer-over-a-window-focuses-it"),
             "windows/super_key" => tr("shell-super-key-note"),
-            "windows/compose_key" if self.show_compose_altgr_warning() => {
-                tr("shell-compose-key-altgr-note")
-            }
             "windows/restore_apps" => {
                 tr("shell-reopens-the-apps-that-were-open-when-you-last-logged-out-or-shut-down-each-o")
             }

@@ -1072,6 +1072,15 @@ impl Wallpaper {
 }
 
 /// System-localed X11 keyboard configuration, shared with the greeter.
+/// Which configured layouts would stop typing AltGr characters.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AltGrLoss {
+    /// Layout entries, such as `de` or `us(intl)`, that lose AltGr.
+    pub lost: Vec<String>,
+    /// Whether another configured layout keeps AltGr.
+    pub kept: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SystemKeyboard {
     pub layout: String,
@@ -1081,8 +1090,33 @@ pub struct SystemKeyboard {
 }
 
 impl SystemKeyboard {
-    /// Whether Right Alt acts as AltGr before it is assigned to Compose.
-    pub fn right_alt_is_altgr(&self) -> bool {
+    /// The configured layouts whose AltGr Right Alt Compose replaces.
+    ///
+    /// XKB applies `compose:ralt` to the first layout group, so later layouts
+    /// with their own Right Alt definition keep AltGr.
+    pub fn right_alt_compose_altgr_loss(&self) -> AltGrLoss {
+        let before = self.right_alt_altgr_groups(false);
+        let after = self.right_alt_altgr_groups(true);
+        let mut loss = AltGrLoss::default();
+        for (index, (had, has)) in before.into_iter().zip(after).enumerate() {
+            match (had, has) {
+                (true, false) => loss.lost.push(self.layout_entry(index)),
+                (true, true) => loss.kept = true,
+                _ => {}
+            }
+        }
+        loss
+    }
+
+    fn layout_entry(&self, index: usize) -> String {
+        let layout = self.layout.split(',').nth(index).unwrap_or_default();
+        match self.variant.split(',').nth(index).unwrap_or_default() {
+            "" => layout.to_owned(),
+            variant => format!("{layout}({variant})"),
+        }
+    }
+
+    fn right_alt_altgr_groups(&self, compose: bool) -> Vec<bool> {
         use xkbcommon::xkb;
 
         let options = self
@@ -1090,8 +1124,10 @@ impl SystemKeyboard {
             .iter()
             .map(String::as_str)
             .filter(|option| *option != "compose:ralt")
+            .chain(compose.then_some("compose:ralt"))
             .collect::<Vec<_>>()
             .join(",");
+        let layouts = self.layout.split(',').count();
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
         let Some(keymap) = xkb::Keymap::new_from_names(
             &context,
@@ -1102,16 +1138,21 @@ impl SystemKeyboard {
             Some(options),
             xkb::KEYMAP_COMPILE_NO_FLAGS,
         ) else {
-            return false;
+            return vec![false; layouts];
         };
         let Some(right_alt) = keymap.key_by_name("RALT") else {
-            return false;
+            return vec![false; layouts];
         };
         let altgr = xkb::Keysym::new(xkb::keysyms::KEY_ISO_Level3_Shift);
-        (0..keymap.num_layouts_for_key(right_alt)).any(|group| {
-            (0..keymap.num_levels_for_key(right_alt, group))
-                .any(|level| keymap.key_get_syms_by_level(right_alt, group, level).contains(&altgr))
-        })
+        let groups = keymap.num_layouts_for_key(right_alt).max(1);
+        (0..layouts as u32)
+            .map(|layout| {
+                // A key with fewer groups than the keymap wraps to its first ones.
+                let group = layout % groups;
+                (0..keymap.num_levels_for_key(right_alt, group))
+                    .any(|level| keymap.key_get_syms_by_level(right_alt, group, level).contains(&altgr))
+            })
+            .collect()
     }
 
     /// Whether both type the same, whatever the order of their options.

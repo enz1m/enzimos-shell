@@ -5457,6 +5457,7 @@ shell-model-import-speech-folder-description = Válasszon ki egy Parakeet- vagy 
 shell-model-choose-download = Válasszon egy felkínált szöveges modellt, egy beszédmodellt vagy mindkettőt.
 shell-model-downloading = Modell letöltése…
 shell-model-downloading-percent = Modell letöltése… { $arg0 }%
+shell-model-downloading-all = MI-modellek letöltése…
 shell-model-verifying = Modell ellenőrzése és telepítése…
 shell-model-installed = Telepítve
 shell-model-download-interrupted = A modell letöltése megszakadt. Próbálja újra.
@@ -5872,7 +5873,6 @@ shell-assistant-browser-read-tool = Böngészőoldal olvasása
 shell-assistant-add-extension-tool = Asszisztensbővítmény hozzáadása
 shell-dictation-fallback-uses = A(z) { $arg0 } modellt használja, ha az Angol streamelés ki van kapcsolva vagy nem érhető el.
 shell-dictation-fallback-unavailable = Más nyelveken való diktáláshoz töltsön le beszédmodellt.
-welcome-streaming-english-included = Az Angol streamelés benne van. Ha más nyelveken is szeretne diktálni, válasszon tartalék beszédmodellt.
 shell-microphone-cleanup = Mikrofontisztítás
 shell-microphone-cleanup-note = Zúgás és háttérzaj csökkentése az alapértelmezett mikrofonon.
 shell-microphone-cleanup-search = mikrofon zajszűrés zajcsökkentés sercegés zúgás felvétel microphone denoise noise suppression static hum recording
@@ -6047,6 +6047,15 @@ ai-assistant-page-title = Asszisztens
 ai-assistant-page-summary = Mire képes az Asszisztens, a képességei, eszközei és engedélyei
 ai-services-title = MI-szolgáltatások
 ai-services-description = Minden MI-t használó funkció, az általa használt modell és hogy működik-e. Válasszon ki egyet a módosításához.
+ai-recommended-title = Ajánlott modellek
+ai-recommended-detail = { $count ->
+    [one] Egy funkciónak még nincs modellje · { $size }
+   *[other] { $count } funkciónak még nincs modellje · { $size }
+    }
+ai-recommended-download = Összes letöltése
+ai-recommended-downloading = Ajánlott modellek letöltése
+ai-recommended-progress = { $done } / { $total }
+ai-recommended-failed = Leállt: { $reason }
 ai-search-services = mi ai szolgáltatások modellek futtatókörnyezet runtime helyi eszközön letöltés modell hozzáadása modellfájl benchmark teljesítményteszt állapot
 ai-search-chat = csevegés chat asszisztens nyelvi modell llm szöveges modell kontextus
 ai-search-speech = szövegfelolvasás beszédszintézis tts felolvasás hang

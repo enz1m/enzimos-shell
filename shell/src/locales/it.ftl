@@ -5457,6 +5457,7 @@ shell-model-import-speech-folder-description = Seleziona una cartella Parakeet o
 shell-model-choose-download = Scegli un modello di testo proposto, un modello vocale o entrambi.
 shell-model-downloading = Download del modello…
 shell-model-downloading-percent = Download del modello… { $arg0 }%
+shell-model-downloading-all = Download dei modelli IA…
 shell-model-verifying = Controllo e installazione del modello…
 shell-model-installed = Installato
 shell-model-download-interrupted = Il download del modello è stato interrotto. Riprova.
@@ -5872,7 +5873,6 @@ shell-assistant-browser-read-tool = Leggi la pagina del browser
 shell-assistant-add-extension-tool = Aggiungi un’estensione dell’Assistente
 shell-dictation-fallback-uses = Usa { $arg0 } quando Inglese in streaming è disattivato o non disponibile.
 shell-dictation-fallback-unavailable = Scarica un modello vocale per dettare in altre lingue.
-welcome-streaming-english-included = Inglese in streaming è incluso. Scegli un modello vocale di riserva se vuoi dettare in altre lingue.
 shell-microphone-cleanup = Pulizia del microfono
 shell-microphone-cleanup-note = Riduci ronzio e rumore di fondo sul microfono predefinito.
 shell-microphone-cleanup-search = microfono riduzione rumore soppressione fruscio ronzio registrazione microphone denoise noise suppression static hum recording
@@ -6047,6 +6047,15 @@ ai-assistant-page-title = Assistente
 ai-assistant-page-summary = Cosa può fare l’Assistente, le sue skill, gli strumenti e i permessi
 ai-services-title = Servizi IA
 ai-services-description = Ogni funzione che usa l’IA, il modello che usa e se funziona. Selezionane una per modificarla.
+ai-recommended-title = Modelli consigliati
+ai-recommended-detail = { $count ->
+    [one] Una funzione non ha ancora un modello · { $size }
+   *[other] { $count } funzioni non hanno ancora un modello · { $size }
+    }
+ai-recommended-download = Scarica tutto
+ai-recommended-downloading = Download dei modelli consigliati
+ai-recommended-progress = { $done } di { $total }
+ai-recommended-failed = Interrotto: { $reason }
 ai-search-services = ia ai servizi modelli runtime locale sul dispositivo scaricare aggiungi modello file benchmark stato
 ai-search-chat = chat assistente modello linguistico llm modello di testo contesto
 ai-search-speech = sintesi vocale testo in voce tts leggi ad alta voce voce

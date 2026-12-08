@@ -5457,6 +5457,7 @@ shell-model-import-speech-folder-description = Wählen Sie einen Parakeet- oder 
 shell-model-choose-download = Wählen Sie ein angebotenes Textmodell, ein Sprachmodell oder beides.
 shell-model-downloading = Modell wird heruntergeladen …
 shell-model-downloading-percent = Modell wird heruntergeladen … { $arg0 } %
+shell-model-downloading-all = KI-Modelle werden heruntergeladen …
 shell-model-verifying = Modell wird geprüft und installiert …
 shell-model-installed = Installiert
 shell-model-download-interrupted = Der Modelldownload wurde unterbrochen. Versuchen Sie es erneut.
@@ -5872,7 +5873,6 @@ shell-assistant-browser-read-tool = Browserseite lesen
 shell-assistant-add-extension-tool = Erweiterung des Assistenten hinzufügen
 shell-dictation-fallback-uses = Verwendet { $arg0 }, wenn Englisch-Streaming aus oder nicht verfügbar ist.
 shell-dictation-fallback-unavailable = Laden Sie ein Sprachmodell herunter, um in anderen Sprachen zu diktieren.
-welcome-streaming-english-included = Englisch-Streaming ist enthalten. Wählen Sie ein Ersatz-Sprachmodell, wenn Sie in anderen Sprachen diktieren möchten.
 shell-microphone-cleanup = Mikrofonbereinigung
 shell-microphone-cleanup-note = Brummen und Hintergrundgeräusche beim Standardmikrofon reduzieren.
 shell-microphone-cleanup-search = mikrofon entrauschen rauschunterdrückung rauschen brummen aufnahme microphone denoise noise suppression static hum recording
@@ -6047,6 +6047,15 @@ ai-assistant-page-title = Assistent
 ai-assistant-page-summary = Was der Assistent kann, seine Skills, Tools und Berechtigungen
 ai-services-title = KI-Dienste
 ai-services-description = Jede Funktion, die KI nutzt, das verwendete Modell und ob sie funktioniert. Wählen Sie eine aus, um sie zu ändern.
+ai-recommended-title = Empfohlene Modelle
+ai-recommended-detail = { $count ->
+    [one] Eine Funktion hat noch kein Modell · { $size }
+   *[other] { $count } Funktionen haben noch kein Modell · { $size }
+    }
+ai-recommended-download = Alle herunterladen
+ai-recommended-downloading = Empfohlene Modelle werden heruntergeladen
+ai-recommended-progress = { $done } von { $total }
+ai-recommended-failed = Angehalten: { $reason }
 ai-search-services = ki ai dienste modelle laufzeit runtime lokal auf dem gerät herunterladen download modell hinzufügen modelldatei benchmark status
 ai-search-chat = chat assistent sprachmodell llm textmodell kontext
 ai-search-speech = sprachausgabe text zu sprache tts vorlesen stimme

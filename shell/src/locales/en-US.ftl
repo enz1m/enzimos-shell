@@ -5497,6 +5497,7 @@ shell-model-import-speech-folder-description = Select a Parakeet or Moonshine fo
 shell-model-choose-download = Choose one offered text model, one speech model, or both.
 shell-model-downloading = Downloading model…
 shell-model-downloading-percent = Downloading model… { $arg0 }%
+shell-model-downloading-all = Downloading AI models…
 shell-model-verifying = Checking and installing model…
 shell-model-installed = Installed
 shell-model-download-interrupted = The model download was interrupted. Try again.
@@ -5923,7 +5924,6 @@ shell-assistant-add-extension-tool = Add Assistant extension
 
 shell-dictation-fallback-uses = Uses { $arg0 } when Streaming English is off or unavailable.
 shell-dictation-fallback-unavailable = Download a speech model to dictate in other languages.
-welcome-streaming-english-included = Streaming English is included. Choose a fallback speech model if you want to dictate in other languages.
 shell-microphone-cleanup = Microphone Cleanup
 shell-microphone-cleanup-note = Reduce hum and background noise on the default microphone.
 shell-microphone-cleanup-search = microphone denoise noise suppression static hum recording
@@ -6096,6 +6096,15 @@ ai-assistant-page-title = Assistant
 ai-assistant-page-summary = What the Assistant can do, its skills, tools and permissions
 ai-services-title = AI services
 ai-services-description = Each feature that uses AI, the model it uses and whether it works. Select one to change it.
+ai-recommended-title = Recommended models
+ai-recommended-detail = { $count ->
+    [one] One feature doesn't have a model yet · { $size }
+   *[other] { $count } features don't have a model yet · { $size }
+    }
+ai-recommended-download = Download all
+ai-recommended-downloading = Downloading recommended models
+ai-recommended-progress = { $done } of { $total }
+ai-recommended-failed = Stopped: { $reason }
 ai-search-services = ai services models runtime local on-device download add model file benchmark status
 ai-search-chat = chat assistant language model llm text model context
 ai-search-speech = text to speech tts read aloud voice

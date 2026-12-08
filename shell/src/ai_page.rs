@@ -701,6 +701,9 @@ impl SettingsApp {
                 ),
             );
         }
+        if let Some(row) = self.recommended_row() {
+            rows = rows.push(row);
+        }
         match &state.inference {
             None => {
                 rows = rows.push(
@@ -759,6 +762,91 @@ impl SettingsApp {
             .title(tr("ai-services-title"))
             .description(tr("ai-services-description"))
             .into_element()
+    }
+
+    /// One download for every feature without a model. It appears when more
+    /// than a few features need one, and stays while that download runs or
+    /// after it stopped short.
+    fn recommended_row<'a>(&self) -> Option<Element<'a, ParentMessage>> {
+        use super::model_downloads::Phase;
+        use enzui_shell::ai_recommended::{self, BATCH};
+        let state = &self.local_ai;
+        if !state.enabled {
+            return None;
+        }
+        let plan = &state.recommended;
+        let batch = state
+            .downloads
+            .iter()
+            .find(|reading| reading.model == BATCH);
+        if let Some(reading) = batch.filter(|reading| reading.pending()) {
+            let (done, total) = match reading.phase {
+                Phase::Downloading { done, total } => (done, total),
+                _ => (0, plan.bytes()),
+            };
+            let progress = iced::widget::row![
+                iced::widget::container(
+                    enzui_widgets::progress_bar::enz_progress_bar(reading.fraction())
+                        .bar_height(4.0)
+                        .into_element(),
+                )
+                .width(140),
+                enz_button(
+                    tr("shell-cancel"),
+                    send(Message::CancelDownload(BATCH.to_owned())),
+                )
+                .id("ai-download-recommended".into())
+                .kind(ButtonKind::Secondary)
+                .enabled(self.controls_live())
+                .into_element(),
+            ]
+            .spacing(12)
+            .align_y(iced::Alignment::Center);
+            return Some(
+                settings_row(tr("ai-recommended-downloading"))
+                    .icon("download")
+                    .subtitle(tr!("ai-recommended-progress",
+                        "done" => ai_recommended::size(done),
+                        "total" => ai_recommended::size(total)))
+                    .control(progress)
+                    .into_element(),
+            );
+        }
+        let stopped =
+            batch.filter(|reading| matches!(reading.phase, Phase::Failed(_) | Phase::Cancelled));
+        if !plan.worth_offering() && (stopped.is_none() || plan.items.is_empty()) {
+            return None;
+        }
+        let detail = tr!("ai-recommended-detail",
+            "count" => plan.features().len(),
+            "size" => ai_recommended::size(plan.bytes()));
+        let subtitle = match stopped.map(|reading| &reading.phase) {
+            Some(Phase::Failed(reason)) => {
+                tr!("ai-recommended-failed", "reason" => reason.clone()) + "\n" + &detail
+            }
+            _ => detail,
+        };
+        Some(
+            settings_row(tr("ai-recommended-title"))
+                .icon("download")
+                .subtitle(subtitle)
+                .subtitle_wrap(true)
+                .control(
+                    enz_button(
+                        tr(if stopped.is_some() {
+                            "shell-retry"
+                        } else {
+                            "ai-recommended-download"
+                        }),
+                        send(Message::FetchRecommended),
+                    )
+                    .id("ai-download-recommended".into())
+                    .kind(ButtonKind::Accent)
+                    .enabled(!state.model_busy() && self.controls_live())
+                    .into_element(),
+                )
+                .into_element(),
+        )
     }
 
     fn loaded_row<'a>(&self, rows: Rows<'a>, inference: &Inference) -> Rows<'a> {
@@ -911,38 +999,40 @@ impl SettingsApp {
             && !self.local_ai.model_busy()
             && self.controls_live()
             && runtimes.len() > 1;
-        Some(self.choice(
-            "",
-            tr("ai-runtime"),
-            subtitle,
-            match service.id {
-                ServiceId::Writing => "ai-runtime-writing-tools",
-                ServiceId::Transcription => "ai-runtime-transcription",
-                ServiceId::Chat => "ai-runtime-chat",
-                _ => service.id.key(),
-            },
-            runtimes
-                .iter()
-                .map(|r| {
-                    if follows && r == "auto" {
-                        tr("ai-runtime-follows").to_owned()
-                    } else {
-                        runtime_title(r)
-                    }
-                })
-                .collect(),
-            runtimes.iter().position(|r| *r == service.runtime),
-            live,
-            move |index| {
-                runtimes.get(index).map(|runtime| {
-                    if use_control {
-                        Message::Control(ControlChange::Runtime(id, runtime.clone()))
-                    } else {
-                        Message::Set(Change::Backend(runtime.clone()))
-                    }
-                })
-            },
-        ))
+        Some(
+            self.choice(
+                "",
+                tr("ai-runtime"),
+                subtitle,
+                match service.id {
+                    ServiceId::Writing => "ai-runtime-writing-tools",
+                    ServiceId::Transcription => "ai-runtime-transcription",
+                    ServiceId::Chat => "ai-runtime-chat",
+                    _ => service.id.key(),
+                },
+                runtimes
+                    .iter()
+                    .map(|r| {
+                        if follows && r == "auto" {
+                            tr("ai-runtime-follows").to_owned()
+                        } else {
+                            runtime_title(r)
+                        }
+                    })
+                    .collect(),
+                runtimes.iter().position(|r| *r == service.runtime),
+                live,
+                move |index| {
+                    runtimes.get(index).map(|runtime| {
+                        if use_control {
+                            Message::Control(ControlChange::Runtime(id, runtime.clone()))
+                        } else {
+                            Message::Set(Change::Backend(runtime.clone()))
+                        }
+                    })
+                },
+            ),
+        )
     }
 
     fn service_unavailable_row<'a>(

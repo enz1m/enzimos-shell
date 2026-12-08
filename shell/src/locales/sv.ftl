@@ -5457,6 +5457,7 @@ shell-model-import-speech-folder-description = Välj en Parakeet- eller Moonshin
 shell-model-choose-download = Välj en erbjuden textmodell, en talmodell eller båda.
 shell-model-downloading = Hämtar modell…
 shell-model-downloading-percent = Hämtar modell… { $arg0 } %
+shell-model-downloading-all = Hämtar AI-modeller…
 shell-model-verifying = Kontrollerar och installerar modell…
 shell-model-installed = Installerad
 shell-model-download-interrupted = Hämtningen av modellen avbröts. Försök igen.
@@ -5872,7 +5873,6 @@ shell-assistant-browser-read-tool = Läs webbläsarsida
 shell-assistant-add-extension-tool = Lägg till tillägg för Assistenten
 shell-dictation-fallback-uses = Använder { $arg0 } när Strömmande engelska är av eller inte tillgänglig.
 shell-dictation-fallback-unavailable = Hämta en talmodell för att diktera på andra språk.
-welcome-streaming-english-included = Strömmande engelska ingår. Välj en reservtalmodell om du vill diktera på andra språk.
 shell-microphone-cleanup = Mikrofonrensning
 shell-microphone-cleanup-note = Minska brum och bakgrundsljud på standardmikrofonen.
 shell-microphone-cleanup-search = mikrofon brusreducering brusdämpning störningar brum inspelning microphone denoise noise suppression static hum recording
@@ -6047,6 +6047,15 @@ ai-assistant-page-title = Assistent
 ai-assistant-page-summary = Vad Assistenten kan göra, dess färdigheter, verktyg och behörigheter
 ai-services-title = AI-tjänster
 ai-services-description = Varje funktion som använder AI, vilken modell den använder och om den fungerar. Välj en för att ändra den.
+ai-recommended-title = Rekommenderade modeller
+ai-recommended-detail = { $count ->
+    [one] En funktion saknar modell · { $size }
+   *[other] { $count } funktioner saknar modell · { $size }
+    }
+ai-recommended-download = Hämta alla
+ai-recommended-downloading = Hämtar rekommenderade modeller
+ai-recommended-progress = { $done } av { $total }
+ai-recommended-failed = Stoppad: { $reason }
 ai-search-services = ai tjänster modeller körmiljö runtime lokal på enheten ladda ner lägg till modell modellfil benchmark prestandatest status
 ai-search-chat = chatt assistent språkmodell llm textmodell kontext
 ai-search-speech = text till tal tts läs upp högt röst

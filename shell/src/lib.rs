@@ -11,6 +11,7 @@ pub mod activity;
 pub mod agent_center;
 pub mod agent_harness;
 pub mod ai_components;
+pub mod ai_recommended;
 pub mod ai_services;
 pub mod agent_mock;
 pub mod app_permissions;

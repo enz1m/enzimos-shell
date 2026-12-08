@@ -10,6 +10,8 @@ mod theme_preview;
 use enzui_core::semantics::{Role, Semantics};
 use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_core::wizard::Wizard;
+use enzui_shell::ai_recommended::{self, Plan};
+use enzui_shell::ai_services::ServiceId;
 use enzui_shell::i18n::tr;
 use enzui_shell::local_ai::{self, Online, ProviderEdit};
 use enzui_shell::plugins::{
@@ -23,7 +25,7 @@ use enzui_shell::system_settings::display::{self, Displays, SCALES, supports_sca
 use enzui_shell::theme_palette::{self, PRESETS, Scheme, Seed, Style};
 use enzui_shell::theme_presets::Choices;
 use enzui_shell::tr;
-use enzui_shell::welcome::{self, Ai, Completion, Launch, ModelKind, ModelOffer};
+use enzui_shell::welcome::{self, Ai, Completion, Launch};
 use enzui_theme::EnzThemeMode;
 use enzui_widgets::{
     app_shell::{ShellLayout, enz_app_shell},
@@ -105,10 +107,8 @@ pub(crate) enum Message {
     Reveal,
     AddProvider,
     ProviderAdded(Result<String, String>),
-    CatalogRead(Vec<ModelOffer>, ModelDefaults),
-    CatalogRefreshed(Vec<ModelOffer>, ModelDefaults),
-    TextModel(Option<String>),
-    SpeechModel(Option<String>),
+    /// The suggested models still missing; `None` without a catalog.
+    PlanRead(Option<Plan>),
     Finished(Result<(), Failure>),
     CloseAnyway,
     CloseRequested,
@@ -142,80 +142,6 @@ impl From<PluginRecord> for DockSetting {
     }
 }
 
-#[derive(Clone, Debug, Default)]
-pub(crate) struct ModelDefaults {
-    text: Option<String>,
-    speech: Option<String>,
-}
-
-impl ModelDefaults {
-    fn read() -> Self {
-        if let Ok(profile) = local_ai::read_inference() {
-            let speech = profile
-                .voice_model()
-                .filter(|id| welcome::model_id(id))
-                .map(str::to_owned);
-            let text = profile.preferences.default_model;
-            return Self {
-                text: welcome::model_id(&text).then_some(text),
-                speech,
-            };
-        }
-        let output = std::process::Command::new(welcome::MODELS_TOOL)
-            .arg("list")
-            .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .output();
-        output
-            .ok()
-            .filter(|output| output.status.success())
-            .map_or_else(Self::default, |output| {
-                Self::from_registry(&String::from_utf8_lossy(&output.stdout))
-            })
-    }
-
-    fn from_registry(list: &str) -> Self {
-        let mut defaults = Self::default();
-        for line in list.lines() {
-            let mut fields = line.splitn(3, '\t');
-            let (Some(id), Some(kind), Some(path)) = (fields.next(), fields.next(), fields.next())
-            else {
-                continue;
-            };
-            if !welcome::model_id(id) || !path.ends_with(" (default)") {
-                continue;
-            }
-            match kind {
-                "llm" => defaults.text = Some(id.into()),
-                "speech" => defaults.speech = Some(id.into()),
-                _ => {}
-            }
-        }
-        defaults
-    }
-
-    fn initial_selection(&self, offers: &[ModelOffer], reopened: bool) -> Self {
-        let suggested_text = || {
-            if reopened {
-                return None;
-            }
-            offers
-                .iter()
-                .find(|offer| offer.kind == ModelKind::Text && offer.default)
-                .or_else(|| {
-                    offers
-                        .iter()
-                        .find(|offer| offer.id == welcome::DEFAULT_TEXT_MODEL)
-                })
-                .map(|offer| offer.id.clone())
-        };
-        Self {
-            text: self.text.clone().or_else(suggested_text),
-            speech: self.speech.clone(),
-        }
-    }
-}
-
 pub(crate) struct Welcome {
     themes: ThemeIntegration,
     wizard: Wizard,
@@ -238,13 +164,9 @@ pub(crate) struct Welcome {
     reveal: bool,
     adding: bool,
     added: Vec<String>,
-    catalog: Option<Vec<ModelOffer>>,
-    catalog_loading: bool,
+    plan: Option<Option<Plan>>,
+    plan_loading: bool,
     reopened: bool,
-    model_defaults: ModelDefaults,
-    model_choices_initialized: bool,
-    text_model: Option<String>,
-    speech_model: Option<String>,
     finishing: bool,
     finish_after_write: Option<bool>,
     error: Option<String>,
@@ -284,13 +206,9 @@ impl Welcome {
             reveal: false,
             adding: false,
             added: Vec::new(),
-            catalog: None,
-            catalog_loading: false,
+            plan: None,
+            plan_loading: false,
             reopened,
-            model_defaults: ModelDefaults::default(),
-            model_choices_initialized: false,
-            text_model: None,
-            speech_model: None,
             finishing: false,
             finish_after_write: None,
             error: None,
@@ -317,6 +235,7 @@ impl Welcome {
             ),
             Message::ThemeRead,
         );
+        let ai = app.ai;
         let session = welcome::Session::from_environment();
         let disk_unlock = if session.installed && !session.remote {
             disk_unlock::query().map(Message::DiskUnlock)
@@ -332,13 +251,8 @@ impl Welcome {
                 theme,
                 disk_unlock,
                 read_displays(),
-                Task::perform(
-                    blocking(
-                        || (welcome::read_catalog(), ModelDefaults::read()),
-                        (Vec::new(), ModelDefaults::default()),
-                    ),
-                    |(offers, defaults)| Message::CatalogRead(offers, defaults),
-                ),
+                // The catalogs are fetched only once the account chooses AI.
+                if ai { read_plan() } else { Task::none() },
             ]),
         )
     }
@@ -439,20 +353,6 @@ impl Welcome {
         )
     }
 
-    fn selected_models(&self) -> Vec<String> {
-        if !self.ai {
-            return Vec::new();
-        }
-        [
-            (&self.text_model, &self.model_defaults.text),
-            (&self.speech_model, &self.model_defaults.speech),
-        ]
-        .into_iter()
-        .filter(|(selected, default)| selected != default)
-        .filter_map(|(selected, _)| selected.clone())
-        .collect()
-    }
-
     fn finish_pending(&mut self) -> Task<Message> {
         if self.writing || !self.writes.is_empty() || self.dock_writing {
             return Task::none();
@@ -465,7 +365,7 @@ impl Welcome {
     }
 
     fn finish(&mut self, skip: bool) -> Task<Message> {
-        if self.finishing || self.changing_scale || (!skip && self.ai && self.catalog_loading) {
+        if self.finishing || self.changing_scale || (!skip && self.ai && self.plan_loading) {
             return Task::none();
         }
         self.finishing = true;
@@ -475,10 +375,9 @@ impl Welcome {
         }
         self.error = None;
         let revert = self.scale.take().map(|pending| pending.previous);
-        let queued = if skip {
-            Vec::new()
-        } else {
-            self.selected_models()
+        let queued = match &self.plan {
+            Some(Some(plan)) if !skip && self.ai => plan.ids(),
+            _ => Vec::new(),
         };
         let enrollment = if skip {
             None
@@ -502,37 +401,11 @@ impl Welcome {
                     if save_local_choice && session.installed && !session.remote {
                         local_ai::set_enabled(local_enabled).map_err(Failure::Ai)?;
                     }
-                    // Streaming English is Voice Typing's default engine; a
-                    // failed download leaves the fallback model in charge.
-                    let streaming = if local_enabled
-                        && local_ai::streaming_speech_installed()
-                        && local_ai::streaming_speech_enabled()
-                        && !local_ai::streaming_speech_ready()
-                    {
-                        local_ai::streaming_speech_missing().unwrap_or_else(|error| {
-                            eprintln!("enzui-welcome: Streaming English was not queued: {error}");
-                            Vec::new()
-                        })
-                    } else {
-                        Vec::new()
-                    };
-                    // Settings runs the downloads in their own unit and shows
-                    // their progress, so Welcome closes once they are queued.
-                    // That unit runs one job at a time, so the Voice Typing
-                    // files join the selected models' job.
+                    // Settings fetches them in its own unit and shows their
+                    // progress, so Welcome closes once they are queued.
                     if !queued.is_empty() {
-                        let mut downloads = queued.clone();
-                        downloads.extend(streaming.into_iter().filter(|id| !queued.contains(id)));
-                        welcome::queue_models(&welcome::settings_program(), &downloads)
+                        welcome::queue_recommended(&welcome::settings_program())
                             .map_err(Failure::Queue)?;
-                    } else if !streaming.is_empty()
-                        && let Err(error) = welcome::queue_models_with_default(
-                            &welcome::settings_program(),
-                            &streaming,
-                            false,
-                        )
-                    {
-                        eprintln!("enzui-welcome: Streaming English was not queued: {error}");
                     }
                     if let Some(enrollment) = &enrollment {
                         disk_unlock::spawn(enrollment).map_err(Failure::DiskUnlock)?;
@@ -770,23 +643,9 @@ impl Welcome {
             }
             Message::AiEnabled(enabled) => {
                 self.ai = enabled;
-                if enabled
-                    && self
-                        .catalog
-                        .as_ref()
-                        .is_none_or(|offers| offers.iter().all(|offer| offer.added))
-                {
-                    self.catalog_loading = true;
-                    return Task::perform(
-                        blocking(
-                            || {
-                                let _ = local_ai::refresh_model_catalog();
-                                (welcome::read_catalog(), ModelDefaults::read())
-                            },
-                            (Vec::new(), ModelDefaults::default()),
-                        ),
-                        |(offers, defaults)| Message::CatalogRefreshed(offers, defaults),
-                    );
+                if enabled && !self.plan_loading && !matches!(self.plan, Some(Some(_))) {
+                    self.plan_loading = true;
+                    return read_plan();
                 }
                 Task::none()
             }
@@ -836,30 +695,9 @@ impl Welcome {
                 }
                 Task::none()
             }
-            Message::CatalogRefreshed(offers, defaults) => {
-                self.catalog_loading = false;
-                self.update(Message::CatalogRead(offers, defaults))
-            }
-            Message::CatalogRead(offers, defaults) => {
-                if !self.model_choices_initialized {
-                    let chosen = defaults.initial_selection(&offers, self.reopened);
-                    self.model_choices_initialized =
-                        !offers.is_empty() || chosen.text.is_some() || chosen.speech.is_some();
-                    self.text_model = chosen.text;
-                    self.speech_model = chosen.speech;
-                    self.model_defaults = defaults;
-                }
-                self.catalog = Some(offers);
-                Task::none()
-            }
-            Message::TextModel(id) => {
-                self.model_choices_initialized = true;
-                self.text_model = id;
-                Task::none()
-            }
-            Message::SpeechModel(id) => {
-                self.model_choices_initialized = true;
-                self.speech_model = id;
+            Message::PlanRead(plan) => {
+                self.plan_loading = false;
+                self.plan = Some(plan);
                 Task::none()
             }
             Message::Finished(Ok(())) => iced::exit(),
@@ -997,7 +835,7 @@ impl Welcome {
                     self.live()
                         && self.scale.is_none()
                         && !self.adding
-                        && !(self.wizard.is_last() && self.ai && self.catalog_loading)
+                        && !(self.wizard.is_last() && self.ai && self.plan_loading)
                         && !(self.wizard.is_last()
                             && self
                                 .disk_unlock
@@ -1565,15 +1403,7 @@ impl Welcome {
             .into_element();
         let mut content = column![enable].spacing(24);
         if self.ai {
-            content = content
-                .push(self.models(ModelKind::Text))
-                .push(self.models(ModelKind::Speech))
-                .push(
-                    enz_text(tr("welcome-downloads-note"))
-                        .tone(TextTone::Muted)
-                        .wrap(true)
-                        .into_element(),
-                );
+            content = content.push(self.downloads());
         }
         content
             .push(self.section("welcome-provider", self.provider_setting()))
@@ -1646,95 +1476,114 @@ impl Welcome {
         body.into()
     }
 
-    fn models(&self, kind: ModelKind) -> Element<'_, Message> {
-        let (title, selected, on_choose): (_, _, fn(Option<String>) -> Message) = match kind {
-            ModelKind::Text => ("welcome-text-model", &self.text_model, Message::TextModel),
-            ModelKind::Speech => (
-                "welcome-voice-model",
-                &self.speech_model,
-                Message::SpeechModel,
-            ),
+    /// What enabling AI downloads: one row per group of features, its total
+    /// and where to change the choice later.
+    fn downloads(&self) -> Element<'_, Message> {
+        let note = |key: &'static str| {
+            enz_text(tr(key))
+                .tone(TextTone::Muted)
+                .wrap(true)
+                .into_element()
         };
-        let mut rows = column![].spacing(8);
-        if kind == ModelKind::Speech && local_ai::streaming_speech_ready() {
-            rows = rows.push(
-                enz_text(tr("welcome-streaming-english-included"))
-                    .tone(TextTone::Muted)
-                    .wrap(true)
-                    .into_element(),
-            );
-        }
-        let offers: Vec<&ModelOffer> = self
-            .catalog
-            .iter()
-            .flatten()
-            .filter(|offer| offer.kind == kind)
-            .collect();
-        if offers.is_empty() {
-            let note = if self.catalog.is_none() || self.catalog_loading {
-                "welcome-models-reading"
-            } else {
-                "welcome-models-unavailable"
-            };
-            rows = rows.push(
-                enz_text(tr(note))
-                    .tone(TextTone::Muted)
-                    .wrap(true)
-                    .into_element(),
-            );
-            if kind == ModelKind::Text && self.catalog.is_some() && !self.catalog_loading {
-                rows = rows
-                    .push(enz_button(tr("shell-retry"), Message::AiEnabled(true)).into_element());
+        let plan = match &self.plan {
+            None => return self.section("welcome-downloads-title", note("welcome-models-reading")),
+            Some(None) => {
+                return self.section(
+                    "welcome-downloads-title",
+                    column![
+                        note("welcome-models-unavailable"),
+                        enz_button(tr("shell-retry"), Message::AiEnabled(true))
+                            .enabled(!self.plan_loading)
+                            .into_element(),
+                    ]
+                    .spacing(8),
+                );
             }
-            return self.section(title, rows);
-        }
-        let prefix = match kind {
-            ModelKind::Text => "welcome-text-model",
-            ModelKind::Speech => "welcome-voice-model",
+            Some(Some(plan)) if plan.items.is_empty() => {
+                return self.section("welcome-downloads-title", note("welcome-downloads-none"));
+            }
+            Some(Some(plan)) => plan,
         };
-        rows = rows.push(self.card(
-            format!("{prefix}-none"),
-            tr("welcome-model-none").to_owned(),
-            selected.is_none(),
-            Self::model_caption(tr("welcome-model-none"), String::new()),
-            on_choose(None),
-        ));
-        for offer in offers {
-            let detail = if offer.added {
-                tr!("welcome-model-installed", "size" => offer.size.clone())
-            } else {
-                let minutes = offer
-                    .size
-                    .split_whitespace()
-                    .next()
-                    .and_then(|size| size.parse::<u64>().ok())
-                    .map_or(1, |mb| (mb * 8).div_ceil(25 * 60));
-                tr!("welcome-model-download-time", "size" => offer.size.clone(),
-                    "minutes" => minutes.to_string())
-            };
-            rows = rows.push(self.card(
-                format!("{prefix}-{}", offer.id),
-                format!("{}, {detail}", offer.title),
-                selected.as_deref() == Some(offer.id.as_str()),
-                Self::model_caption(&offer.title, detail),
-                on_choose(Some(offer.id.clone())),
-            ));
+        let mut rows = column![].spacing(2);
+        for group in download_groups(plan) {
+            rows = rows.push(
+                enz_preferences_row(tr(group.title))
+                    .subtitle(group.models)
+                    .subtitle_wrap(true)
+                    .icon(group.icon)
+                    .control(
+                        enz_text(ai_recommended::size(group.bytes))
+                            .tone(TextTone::Muted)
+                            .into_element(),
+                    )
+                    .into_element(),
+            );
         }
-        self.section(title, rows)
+        let mb = plan.bytes().div_ceil(1_000_000);
+        let total = tr!("welcome-downloads-total",
+            "size" => ai_recommended::size(plan.bytes()),
+            "minutes" => mb.saturating_mul(8).div_ceil(25 * 60).max(1).to_string());
+        self.section(
+            "welcome-downloads-title",
+            column![
+                rows,
+                enz_text(total)
+                    .weight_rung(enzui_theme::WeightRung::Semibold)
+                    .wrap(true)
+                    .into_element(),
+                note("welcome-downloads-note"),
+            ]
+            .spacing(10),
+        )
     }
+}
 
-    fn model_caption(title: &str, detail: String) -> Element<'static, Message> {
-        row![
-            enz_text(title.to_owned())
-                .weight_rung(enzui_theme::WeightRung::Semibold)
-                .into_element(),
-            iced::widget::space().width(Length::Fill),
-            enz_text(detail).tone(TextTone::Muted).into_element(),
-        ]
-        .spacing(12)
-        .align_y(Alignment::Center)
-        .into()
+/// A row of Welcome's download summary.
+struct DownloadGroup {
+    title: &'static str,
+    icon: &'static str,
+    models: String,
+    bytes: u64,
+}
+
+/// Chat, then speech, then every smaller service model in one row.
+fn download_groups(plan: &Plan) -> Vec<DownloadGroup> {
+    let mut groups: Vec<DownloadGroup> = Vec::new();
+    for item in &plan.items {
+        let (title, icon) = match item.service {
+            ServiceId::Chat | ServiceId::Writing => ("welcome-downloads-chat", "ai.assistant"),
+            ServiceId::Transcription => ("welcome-downloads-voice", "mic"),
+            _ => ("welcome-downloads-tools", "image"),
+        };
+        let group = match groups.iter_mut().position(|group| group.title == title) {
+            Some(index) => &mut groups[index],
+            None => {
+                groups.push(DownloadGroup {
+                    title,
+                    icon,
+                    models: String::new(),
+                    bytes: 0,
+                });
+                groups.last_mut().expect("just pushed")
+            }
+        };
+        group.bytes += item.bytes;
+        let name = match item.service {
+            service if title == "welcome-downloads-tools" => tr(service.title_key()).to_owned(),
+            // The voice detector only supports Streaming English.
+            _ if item.id == local_ai::STREAMING_ASSETS[1] => continue,
+            _ => item.title.clone(),
+        };
+        if !group.models.is_empty() {
+            group.models.push_str(", ");
+        }
+        group.models.push_str(&name);
     }
+    groups
+}
+
+fn read_plan() -> Task<Message> {
+    Task::perform(blocking(ai_recommended::read, None), Message::PlanRead)
 }
 
 /// The same position in a wizard with `steps` pages.
@@ -1850,35 +1699,41 @@ mod tests {
     use super::*;
     use iced::futures::StreamExt;
 
-    #[tokio::test]
-    async fn reopening_welcome_keeps_profile_models_even_after_a_catalog_refresh() {
-        let temp = tempfile::tempdir().unwrap();
-        let settings = Store::at(temp.path().join("settings.json")).unwrap();
-        let (mut welcome, _) = Welcome::new(settings);
-        welcome.ai = true;
-        welcome.reopened = true;
-
-        let default_text = "minicpm5-1b";
-        let default_speech = "whisper-base";
-        let offers = vec![ModelOffer {
-            id: welcome::DEFAULT_TEXT_MODEL.into(),
-            title: "LFM3".into(),
-            size: "1 GB".into(),
-            kind: ModelKind::Text,
-            added: false,
-            default: true,
-        }];
-        let defaults = ModelDefaults::from_registry(
-            "minicpm5-1b\tllm\t/models/chat.gguf (default)\nwhisper-base\tspeech\t/models/speech.bin (default)",
+    #[test]
+    fn downloads_group_chat_voice_and_the_smaller_services() {
+        use ai_recommended::{Item, Source};
+        let item = |id: &str, bytes: u64, service| Item {
+            id: id.into(),
+            title: format!("{id} title"),
+            bytes,
+            source: Source::Catalog,
+            service,
+        };
+        let plan = Plan {
+            items: vec![
+                item("lfm3-vl-2b", 1_100_000_000, ServiceId::Chat),
+                item("kroko-en-streaming", 156_000_000, ServiceId::Transcription),
+                item("silero-vad", 1_000_000, ServiceId::Transcription),
+                item("whisper-base", 60_000_000, ServiceId::Transcription),
+                item("ocr", 13_000_000, ServiceId::Ocr),
+                item("tts", 67_000_000, ServiceId::Speech),
+            ],
+        };
+        let groups = download_groups(&plan);
+        assert_eq!(
+            groups.iter().map(|group| group.title).collect::<Vec<_>>(),
+            [
+                "welcome-downloads-chat",
+                "welcome-downloads-voice",
+                "welcome-downloads-tools"
+            ]
         );
-        let _ = welcome.update(Message::CatalogRead(offers.clone(), defaults));
-        assert_eq!(welcome.text_model.as_deref(), Some(default_text));
-        assert_eq!(welcome.speech_model.as_deref(), Some(default_speech));
-        assert!(welcome.selected_models().is_empty());
-
-        let _ = welcome.update(Message::SpeechModel(Some("moonshine-base".into())));
-        let _ = welcome.update(Message::CatalogRefreshed(offers, ModelDefaults::default()));
-        assert_eq!(welcome.selected_models(), ["moonshine-base"]);
+        assert_eq!(
+            groups[1].models,
+            "kroko-en-streaming title, whisper-base title"
+        );
+        assert_eq!(groups[1].bytes, 217_000_000);
+        assert_eq!(groups[2].bytes, 80_000_000);
     }
 
     #[tokio::test]

@@ -1,4 +1,5 @@
 use enzui_activity::{Job, Outcome, Progress, Publisher, Status, Unit, Visibility};
+use enzui_shell::ai_recommended::{self, BATCH};
 use enzui_shell::{i18n::tr, local_ai};
 pub(super) use local_ai::download::{Phase, Reading, reading};
 use local_ai::download::{runtime_path, started};
@@ -44,6 +45,21 @@ fn check_choices(
 
 pub(super) fn queue(ids: &[String], make_default: bool) -> Result<(), String> {
     verify_choices(ids)?;
+    let mut args = Vec::new();
+    if make_default {
+        args.push("--default".to_owned());
+    }
+    args.extend_from_slice(ids);
+    start(&args, ids)
+}
+
+/// Fetches every missing suggested model in one job.
+pub(super) fn queue_recommended() -> Result<(), String> {
+    start(&["--recommended".to_owned()], &[BATCH.to_owned()])
+}
+
+/// Starts the worker unit with `args` and waits until it records `ids`.
+fn start(args: &[String], ids: &[String]) -> Result<(), String> {
     let prior: Vec<_> = ids
         .iter()
         .map(|id| reading(id).map(|state| (state.worker, state.start)))
@@ -63,11 +79,8 @@ pub(super) fn queue(ids: &[String], make_default: bool) -> Result<(), String> {
         ])
         .arg(exe)
         .arg("--model-download-worker");
-    if make_default {
-        command.arg("--default");
-    }
     let output = command
-        .args(ids)
+        .args(args)
         .stdin(Stdio::null())
         .output()
         .map_err(|error| error.to_string())?;
@@ -108,6 +121,13 @@ pub(super) fn cancel(id: &str) -> Result<(), String> {
     }) {
         state.phase = Phase::Cancelled;
         let _ = state.persist();
+    }
+    // A batch also leaves the models it had not finished.
+    for mut other in local_ai::download::readings() {
+        if other.worker == state.worker && other.start == state.start && other.pending() {
+            other.phase = Phase::Cancelled;
+            let _ = other.persist();
+        }
     }
     Ok(())
 }
@@ -153,7 +173,7 @@ fn fetch(
     model: &local_ai::ModelOffer,
     make_default: bool,
     state: &mut Reading,
-    job: Option<&Job>,
+    observe: &mut dyn FnMut(&Phase),
 ) -> Result<(), String> {
     let errors = tempfile::tempfile().map_err(|error| error.to_string())?;
     let mut command = Command::new(local_ai::MODELS_TOOL);
@@ -170,7 +190,7 @@ fn fetch(
     if let Some(stdout) = child.stdout.take() {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Some(phase) = report(&line) {
-                track(&phase, job, &model.title);
+                observe(&phase);
                 state.phase = phase;
                 let _ = state.persist();
             }
@@ -230,7 +250,9 @@ fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
                 )
                 .ok()
         });
-        let result = fetch(model, make_default, state, job.as_ref());
+        let result = fetch(model, make_default, state, &mut |phase| {
+            track(phase, job.as_ref(), &model.title);
+        });
         state.phase = match result {
             Ok(()) => Phase::Installed,
             Err(error) => {
@@ -250,14 +272,174 @@ fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
     failure.map_or(Ok(()), Err)
 }
 
+/// Installs one model through the AI service, reporting percent done. The
+/// service may still be starting when the job begins, so the first install
+/// waits for it; `reached` stays false when it never answered.
+fn install_service_model(
+    id: &str,
+    patient: bool,
+    reached: &mut bool,
+    observe: &mut dyn FnMut(u8),
+) -> Result<(), String> {
+    use super::local_ai_settings::control::Client;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?;
+    runtime.block_on(async {
+        let mut attempts = 0;
+        let client = loop {
+            match Client::connect().await {
+                Ok(client) => break client,
+                Err(_) if patient && attempts < 60 => {
+                    attempts += 1;
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                }
+                Err(_) => {
+                    return Err(local_ai::Failure::Unavailable.message(local_ai::Service::Inference));
+                }
+            }
+        };
+        *reached = true;
+        let (updates, mut progress) = tokio::sync::watch::channel(None);
+        let job = client.install(id, true, &updates);
+        tokio::pin!(job);
+        loop {
+            tokio::select! {
+                result = &mut job => return result.map_err(super::local_ai_settings::control::error_message),
+                Ok(()) = progress.changed() => {
+                    let percent = *progress.borrow_and_update();
+                    if let Some(percent) = percent {
+                        observe(percent);
+                    }
+                }
+            }
+        }
+    })
+}
+
+/// Fetches every suggested model the account is missing, catalog models
+/// first, as one job whose progress covers them all. A failed model does
+/// not stop the others.
+fn recommended_worker() -> Result<(), String> {
+    let plan =
+        ai_recommended::read().ok_or_else(|| tr("shell-model-catalog-network").to_owned())?;
+    let unavailable = || tr("shell-model-download-interrupted").to_owned();
+    let runtime = runtime_path().ok_or_else(unavailable)?;
+    let lock = std::fs::File::create(runtime.join("enzui-settings-model-download.lock"))
+        .map_err(|error| error.to_string())?;
+    lock.try_lock()
+        .map_err(|_| tr("shell-model-download-active").to_owned())?;
+    let worker = std::process::id();
+    let start = started(worker).ok_or_else(unavailable)?;
+    let reading = |model: &str| Reading {
+        model: model.to_owned(),
+        phase: Phase::Queued,
+        worker,
+        start,
+    };
+    let total = plan.bytes().max(1);
+    let mut batch = reading(BATCH);
+    batch.phase = Phase::Downloading { done: 0, total };
+    let _ = batch.persist();
+    let mut pending: Vec<Reading> = plan.items.iter().map(|item| reading(&item.id)).collect();
+    for state in &pending {
+        let _ = state.persist();
+    }
+    let job = Publisher::new("dev.enzui.Settings")
+        .ok()
+        .and_then(|publisher| {
+            publisher
+                .start_with_visibility(
+                    status(tr("shell-model-downloading-all"), ""),
+                    Visibility::Always,
+                )
+                .ok()
+        });
+    let catalog = local_ai::read_model_catalog();
+    let mut finished = 0u64;
+    let mut failure = None;
+    let mut reached = false;
+    let mut waited = false;
+    for (item, state) in plan.items.iter().zip(&mut pending) {
+        if let Some(job) = &job {
+            let _ = job.update(status(tr("shell-model-downloading-all"), &item.title));
+        }
+        let mut advance = |done: u64| {
+            let done = (finished + done.min(item.bytes)).min(total);
+            batch.phase = Phase::Downloading { done, total };
+            let _ = batch.persist();
+            if let Some(job) = &job {
+                let _ = job.set_progress(
+                    Some(Progress {
+                        done,
+                        total,
+                        unit: Unit::Bytes,
+                    }),
+                    None,
+                );
+            }
+        };
+        state.phase = Phase::Downloading { done: 0, total: 0 };
+        let _ = state.persist();
+        let result = match item.source {
+            ai_recommended::Source::Catalog => catalog
+                .iter()
+                .find(|offer| offer.id == item.id && !offer.needs_runtime)
+                .ok_or_else(|| tr("shell-model-catalog-network").to_owned())
+                .and_then(|offer| {
+                    let make_default = !offer.streaming;
+                    fetch(offer, make_default, state, &mut |phase| {
+                        if let Phase::Downloading { done, .. } = phase {
+                            advance(*done);
+                        }
+                    })
+                }),
+            ai_recommended::Source::Service => {
+                let patient = !std::mem::replace(&mut waited, true) || reached;
+                install_service_model(&item.id, patient, &mut reached, &mut |percent| {
+                    advance(item.bytes * u64::from(percent) / 100);
+                })
+            }
+        };
+        advance(item.bytes);
+        finished += item.bytes;
+        state.phase = match result {
+            Ok(()) => Phase::Installed,
+            Err(error) => {
+                failure.get_or_insert_with(|| error.clone());
+                Phase::Failed(error)
+            }
+        };
+        let _ = state.persist();
+    }
+    batch.phase = failure.clone().map_or(Phase::Installed, Phase::Failed);
+    let _ = batch.persist();
+    if let Some(job) = job {
+        let _ = job.finish(if failure.is_none() {
+            Outcome::Succeeded
+        } else {
+            Outcome::Failed
+        });
+    }
+    failure.map_or(Ok(()), Err)
+}
+
 pub(super) fn cli(args: &[OsString]) -> Option<ExitCode> {
     let command = args.first()?.to_str()?;
+    let rest = args.get(1..)?;
+    match (command, rest) {
+        ("--queue-recommended", []) => return Some(report_exit(queue_recommended())),
+        ("--model-download-worker", [flag]) if flag == "--recommended" => {
+            return Some(report_exit(recommended_worker()));
+        }
+        _ => {}
+    }
     let run = match command {
         "--queue-models" => queue,
         "--model-download-worker" => worker,
         _ => return None,
     };
-    let rest = args.get(1..)?;
     let make_default = if command == "--queue-models" {
         !rest.iter().any(|arg| arg == "--keep-default")
     } else {
@@ -268,18 +450,20 @@ pub(super) fn cli(args: &[OsString]) -> Option<ExitCode> {
         .filter(|arg| *arg != "--default" && *arg != "--keep-default")
         .map(|arg| arg.to_str().map(str::to_owned))
         .collect::<Option<Vec<_>>>();
-    Some(
-        match ids
-            .ok_or_else(|| tr("shell-model-choose-download").to_owned())
-            .and_then(|ids| run(&ids, make_default))
-        {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                let _ = writeln!(std::io::stderr(), "enzui-settings: {error}");
-                ExitCode::FAILURE
-            }
-        },
-    )
+    Some(report_exit(
+        ids.ok_or_else(|| tr("shell-model-choose-download").to_owned())
+            .and_then(|ids| run(&ids, make_default)),
+    ))
+}
+
+fn report_exit(result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            let _ = writeln!(std::io::stderr(), "enzui-settings: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 #[cfg(test)]

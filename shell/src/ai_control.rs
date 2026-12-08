@@ -169,17 +169,17 @@ pub(super) fn cancelled(error: &zbus::Error) -> bool {
     matches!(error, zbus::Error::Failure(message) if message == "AI job cancelled")
 }
 
-pub(super) fn error_message(error: zbus::Error) -> String {
+pub(in crate::settings_app) fn error_message(error: zbus::Error) -> String {
     match error {
         zbus::Error::MethodError(_, Some(message), _) if !message.is_empty() => message,
         error => error.to_string(),
     }
 }
 
-pub(super) struct Client(zbus::Connection);
+pub(in crate::settings_app) struct Client(zbus::Connection);
 
 impl Client {
-    pub(super) async fn connect() -> Result<Self> {
+    pub(in crate::settings_app) async fn connect() -> Result<Self> {
         let runtime = std::env::var_os("XDG_RUNTIME_DIR")
             .ok_or_else(|| zbus::Error::Failure("AI runtime directory is unavailable".into()))?;
         let socket = std::path::Path::new(&runtime).join("enzimos-ai/trusted.sock");
@@ -314,19 +314,21 @@ impl Client {
         self.call("RemoveModel", &(model,)).await
     }
 
-    pub(super) async fn install(
+    /// Installs `model`; `select` also makes it the service's model.
+    pub(in crate::settings_app) async fn install(
         &self,
         model: &str,
+        select: bool,
         progress: &tokio::sync::watch::Sender<Option<u8>>,
     ) -> Result<()> {
-        self.job(
-            "InstallModel",
-            &(model, Options::new()),
-            Some(progress),
-            None,
-        )
-        .await
-        .map(|_| ())
+        let options = if select {
+            Options::from([("select", Value::from(true))])
+        } else {
+            Options::new()
+        };
+        self.job("InstallModel", &(model, options), Some(progress), None)
+            .await
+            .map(|_| ())
     }
 
     pub(super) async fn benchmark(

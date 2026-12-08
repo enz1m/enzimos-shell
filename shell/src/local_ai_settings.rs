@@ -14,7 +14,7 @@ use std::sync::Arc;
 use tokio::sync::Notify;
 
 #[path = "ai_control.rs"]
-mod control;
+pub(super) mod control;
 #[path = "ai_page.rs"]
 mod page;
 
@@ -36,6 +36,8 @@ pub(super) struct State {
     chatgpt: Option<ChatGpt>,
     offers: Vec<ModelOffer>,
     downloads: Vec<model_downloads::Reading>,
+    /// Suggested models still missing; read while on-device AI is on.
+    recommended: enzui_shell::ai_recommended::Plan,
     hardware: enzui_shell::ai_services::Hardware,
     extensions: super::local_ai_extensions::State,
     translate: super::local_ai_translate::State,
@@ -71,6 +73,7 @@ type Readings = (
     enzui_shell::ai_services::Hardware,
     Option<control::Snapshot>,
     Option<enzui_shell::ai_components::Status>,
+    enzui_shell::ai_recommended::Plan,
 );
 
 #[derive(Clone, Debug)]
@@ -104,6 +107,8 @@ pub(super) enum Message {
     StreamingSpeech(bool),
     StreamingSpeechSet(Result<(), String>),
     Fetch(String),
+    /// Fetch every missing suggested model in one job.
+    FetchRecommended,
     CancelDownload(String),
     RemoveModel(String),
     Queued(Result<(), String>),
@@ -198,18 +203,27 @@ fn read() -> Task<ParentMessage> {
                 let catalog = local_ai::read_model_catalog();
                 let downloads = catalog
                     .iter()
-                    .filter_map(|offer| model_downloads::reading(&offer.id))
+                    .map(|offer| offer.id.as_str())
+                    .chain([enzui_shell::ai_recommended::BATCH])
+                    .filter_map(model_downloads::reading)
                     .collect();
+                let enabled = local_ai::enabled();
+                let recommended = if enabled && !catalog.is_empty() {
+                    enzui_shell::ai_recommended::read_with(&catalog)
+                } else {
+                    enzui_shell::ai_recommended::Plan::default()
+                };
                 (
                     local_ai::read_inference(),
                     gateway,
                     chatgpt,
                     catalog,
                     downloads,
-                    local_ai::enabled(),
+                    enabled,
                     local_ai::streaming_speech_enabled(),
                     writing_tools::Preferences::load(),
                     enzui_shell::ai_services::read_hardware(),
+                    recommended,
                 )
             });
             let components = tokio::time::timeout(
@@ -227,6 +241,7 @@ fn read() -> Task<ParentMessage> {
                 streaming,
                 writing,
                 hardware,
+                recommended,
             ) = legacy.unwrap_or_else(|_| {
                 (
                     Err(Failure::Unavailable),
@@ -236,6 +251,7 @@ fn read() -> Task<ParentMessage> {
                     Vec::new(),
                     false,
                     false,
+                    Default::default(),
                     Default::default(),
                     Default::default(),
                 )
@@ -252,6 +268,7 @@ fn read() -> Task<ParentMessage> {
                 hardware,
                 control,
                 components.ok().flatten(),
+                recommended,
             )
         },
         |readings| send(Message::Read(Box::new(readings))),
@@ -514,6 +531,7 @@ impl SettingsApp {
                     hardware,
                     control,
                     components,
+                    recommended,
                 ) = *readings;
                 let components_changed = state.update_components(components);
                 state.reading = false;
@@ -528,6 +546,7 @@ impl SettingsApp {
                     && state.writing == writing
                     && state.hardware == hardware
                     && state.control == control
+                    && state.recommended == recommended
                 {
                     return iced::window::invalidate(iced::window::Invalidation::none());
                 }
@@ -535,6 +554,7 @@ impl SettingsApp {
                 state.hardware = hardware;
                 state.control = control;
                 state.downloads = downloads;
+                state.recommended = recommended;
                 state.enabled = enabled;
                 state.streaming_enabled = streaming_enabled;
                 state.offers = offers;
@@ -829,7 +849,7 @@ impl SettingsApp {
                             let result = async {
                             let client = control::Client::connect().await?;
                             let (updates, mut progress) = tokio::sync::watch::channel(None);
-                            let job = client.install(&model, &updates);
+                            let job = client.install(&model, false, &updates);
                             tokio::pin!(job);
                             loop {
                                 tokio::select! {
@@ -1034,6 +1054,14 @@ impl SettingsApp {
                     move || model_downloads::queue(&[id], false),
                     Message::Queued,
                 );
+            }
+            Message::FetchRecommended => {
+                if state.model_busy() || !live {
+                    return Task::none();
+                }
+                state.busy = Some(Service::Inference);
+                state.notice = None;
+                return blocking(model_downloads::queue_recommended, Message::Queued);
             }
             Message::CancelDownload(id) => {
                 if !live {

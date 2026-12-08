@@ -147,47 +147,6 @@ pub fn record(path: &Path, completion: &Completion) -> std::io::Result<()> {
     written
 }
 
-/// What a catalog model does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ModelKind {
-    Text,
-    Speech,
-}
-
-/// A model `enzimos-inference-models catalog` offers.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ModelOffer {
-    pub id: String,
-    pub title: String,
-    /// As the tool prints it, such as `487 MB`.
-    pub size: String,
-    pub kind: ModelKind,
-    pub added: bool,
-    pub default: bool,
-}
-
-/// Reads the catalog: id, title, size, languages, `added` or `available`,
-/// then an optional `text` or `speech`; rows without the kind are speech.
-#[must_use]
-pub fn parse_catalog(text: &str) -> Vec<ModelOffer> {
-    crate::local_ai::parse_catalog(text)
-        .into_iter()
-        .filter(|offer| model_id(&offer.id) && !offer.needs_runtime && !offer.streaming)
-        .map(|offer| ModelOffer {
-            id: offer.id,
-            title: offer.title,
-            size: offer.size,
-            kind: if offer.speech {
-                ModelKind::Speech
-            } else {
-                ModelKind::Text
-            },
-            added: offer.added,
-            default: offer.default,
-        })
-        .collect()
-}
-
 /// Model ids Settings accepts on its command line: 1 to 64 of `a-z`, `0-9`,
 /// `.`, `_` and `-`, starting with a letter or digit.
 #[must_use]
@@ -199,25 +158,11 @@ pub fn model_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
 }
 
-/// The text model selected by the first-login model picker.
+/// The suggested on-device text model.
 pub const DEFAULT_TEXT_MODEL: &str = "lfm3-vl-2b";
 
 /// The model registry tool.
 pub const MODELS_TOOL: &str = crate::local_ai::MODELS_TOOL;
-
-/// Reads the catalog from the model tool; empty when it is not installed.
-#[must_use]
-pub fn read_catalog() -> Vec<ModelOffer> {
-    std::process::Command::new(MODELS_TOOL)
-        .arg("catalog")
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| parse_catalog(&String::from_utf8_lossy(&output.stdout)))
-        .unwrap_or_default()
-}
 
 /// The Settings executable beside this one, as installed or built.
 #[must_use]
@@ -259,6 +204,22 @@ pub fn queue_command(program: &Path, ids: &[String]) -> Option<std::process::Com
 /// The list is invalid, Settings could not start, or it refused the job.
 pub fn queue_models(program: &Path, ids: &[String]) -> Result<(), String> {
     let command = queue_command(program, ids).ok_or_else(|| "invalid model list".to_owned())?;
+    queue(command)
+}
+
+/// Asks Settings to fetch the suggested model of every AI feature that has
+/// none, as one job that reports its progress in the bar.
+///
+/// # Errors
+///
+/// Settings could not start, or it refused the job.
+pub fn queue_recommended(program: &Path) -> Result<(), String> {
+    let mut command = std::process::Command::new(program);
+    command
+        .arg("--queue-recommended")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped());
     queue(command)
 }
 

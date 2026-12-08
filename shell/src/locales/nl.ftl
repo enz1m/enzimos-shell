@@ -5457,6 +5457,7 @@ shell-model-import-speech-folder-description = Selecteer een Parakeet- of Moonsh
 shell-model-choose-download = Kies één aangeboden tekstmodel, één spraakmodel, of beide.
 shell-model-downloading = Model downloaden…
 shell-model-downloading-percent = Model downloaden… { $arg0 }%
+shell-model-downloading-all = AI-modellen downloaden…
 shell-model-verifying = Model controleren en installeren…
 shell-model-installed = Geïnstalleerd
 shell-model-download-interrupted = Het downloaden van het model is onderbroken. Probeer het opnieuw.
@@ -5872,7 +5873,6 @@ shell-assistant-browser-read-tool = Browserpagina lezen
 shell-assistant-add-extension-tool = Extensie voor Assistent toevoegen
 shell-dictation-fallback-uses = Gebruikt { $arg0 } wanneer Engels streamen uit staat of niet beschikbaar is.
 shell-dictation-fallback-unavailable = Download een spraakmodel om in andere talen te dicteren.
-welcome-streaming-english-included = Engels streamen is inbegrepen. Kies een terugvalmodel voor spraak als u in andere talen wilt dicteren.
 shell-microphone-cleanup = Microfoon opschonen
 shell-microphone-cleanup-note = Verminder brom en achtergrondgeluid op de standaardmicrofoon.
 shell-microphone-cleanup-search = microfoon ruisonderdrukking ruis brom opname microphone denoise noise suppression static hum recording
@@ -6047,6 +6047,15 @@ ai-assistant-page-title = Assistent
 ai-assistant-page-summary = Wat de Assistent kan, zijn vaardigheden, tools en machtigingen
 ai-services-title = AI-diensten
 ai-services-description = Elke functie die AI gebruikt, het model dat ze gebruikt en of ze werkt. Selecteer er een om die te wijzigen.
+ai-recommended-title = Aanbevolen modellen
+ai-recommended-detail = { $count ->
+    [one] Eén functie heeft nog geen model · { $size }
+   *[other] { $count } functies hebben nog geen model · { $size }
+    }
+ai-recommended-download = Alles downloaden
+ai-recommended-downloading = Aanbevolen modellen downloaden
+ai-recommended-progress = { $done } van { $total }
+ai-recommended-failed = Gestopt: { $reason }
 ai-search-services = ai diensten modellen runtime lokaal op het apparaat downloaden model toevoegen modelbestand benchmark status
 ai-search-chat = chat assistent taalmodel llm tekstmodel context
 ai-search-speech = tekst naar spraak tts voorlezen stem

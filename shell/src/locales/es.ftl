@@ -5457,6 +5457,7 @@ shell-model-import-speech-folder-description = Selecciona una carpeta de Parakee
 shell-model-choose-download = Elige un modelo de texto, uno de voz o ambos.
 shell-model-downloading = Descargando modelo…
 shell-model-downloading-percent = Descargando modelo… { $arg0 } %
+shell-model-downloading-all = Descargando modelos de IA…
 shell-model-verifying = Verificando e instalando el modelo…
 shell-model-installed = Instalado
 shell-model-download-interrupted = Se interrumpió la descarga del modelo. Inténtalo de nuevo.
@@ -5872,7 +5873,6 @@ shell-assistant-browser-read-tool = Leer una página del navegador
 shell-assistant-add-extension-tool = Añadir extensión del asistente
 shell-dictation-fallback-uses = Usa { $arg0 } cuando el inglés en tiempo real está desactivado o no está disponible.
 shell-dictation-fallback-unavailable = Descarga un modelo de voz para dictar en otros idiomas.
-welcome-streaming-english-included = El inglés en tiempo real está incluido. Elige un modelo de voz alternativo si quieres dictar en otros idiomas.
 shell-microphone-cleanup = Limpieza del micrófono
 shell-microphone-cleanup-note = Reduce el zumbido y el ruido de fondo del micrófono predeterminado.
 shell-microphone-cleanup-search = micrófono reducción de ruido zumbido grabación
@@ -6046,6 +6046,15 @@ ai-assistant-page-title = Asistente
 ai-assistant-page-summary = Lo que puede hacer el Asistente, sus habilidades, herramientas y permisos
 ai-services-title = Servicios de IA
 ai-services-description = Cada función que usa IA, el modelo que usa y si funciona. Selecciona una para cambiarla.
+ai-recommended-title = Modelos recomendados
+ai-recommended-detail = { $count ->
+    [one] Una función aún no tiene modelo · { $size }
+   *[other] { $count } funciones aún no tienen modelo · { $size }
+    }
+ai-recommended-download = Descargar todo
+ai-recommended-downloading = Descargando modelos recomendados
+ai-recommended-progress = { $done } de { $total }
+ai-recommended-failed = Detenido: { $reason }
 ai-search-services = ia ai servicios modelos entorno runtime local en el dispositivo descargar añadir modelo archivo benchmark rendimiento estado
 ai-search-chat = chat asistente modelo de lenguaje llm modelo de texto contexto
 ai-search-speech = texto a voz tts leer en voz alta voz

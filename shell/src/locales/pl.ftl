@@ -5493,6 +5493,7 @@ shell-model-import-speech-folder-description = Wybierz folder Parakeet lub Moons
 shell-model-choose-download = Wybierz jeden z oferowanych modeli tekstowych, jeden model mowy lub oba.
 shell-model-downloading = Pobieranie modelu…
 shell-model-downloading-percent = Pobieranie modelu… { $arg0 }%
+shell-model-downloading-all = Pobieranie modeli AI…
 shell-model-verifying = Sprawdzanie i instalowanie modelu…
 shell-model-installed = Zainstalowany
 shell-model-download-interrupted = Pobieranie modelu zostało przerwane. Spróbuj ponownie.
@@ -5910,7 +5911,6 @@ shell-assistant-browser-read-tool = Odczytaj stronę w Przeglądarce
 shell-assistant-add-extension-tool = Dodaj rozszerzenie Asystenta
 shell-dictation-fallback-uses = Używa { $arg0 }, gdy Strumieniowanie po angielsku jest wyłączone lub niedostępne.
 shell-dictation-fallback-unavailable = Pobierz model mowy, aby dyktować w innych językach.
-welcome-streaming-english-included = Strumieniowanie po angielsku jest dołączone. Wybierz zapasowy model mowy, jeśli chcesz dyktować w innych językach.
 shell-microphone-cleanup = Oczyszczanie mikrofonu
 shell-microphone-cleanup-note = Ogranicz buczenie i szumy tła w domyślnym mikrofonie.
 shell-microphone-cleanup-search = mikrofon odszumianie tłumienie szumów zakłócenia buczenie nagrywanie microphone denoise noise suppression static hum recording
@@ -6086,6 +6086,15 @@ ai-assistant-page-title = Asystent
 ai-assistant-page-summary = Co potrafi Asystent, jego umiejętności, narzędzia i uprawnienia
 ai-services-title = Usługi AI
 ai-services-description = Każda funkcja korzystająca z AI, używany przez nią model i informacja, czy działa. Wybierz jedną, aby ją zmienić.
+ai-recommended-title = Zalecane modele
+ai-recommended-detail = { $count ->
+    [one] Jedna funkcja nie ma jeszcze modelu · { $size }
+   *[other] Funkcje bez modelu: { $count } · { $size }
+    }
+ai-recommended-download = Pobierz wszystkie
+ai-recommended-downloading = Pobieranie zalecanych modeli
+ai-recommended-progress = { $done } z { $total }
+ai-recommended-failed = Zatrzymano: { $reason }
 ai-search-services = ai si usługi modele środowisko runtime lokalnie na urządzeniu pobierz dodaj model plik modelu benchmark test wydajności stan
 ai-search-chat = czat asystent model językowy llm model tekstowy kontekst
 ai-search-speech = zamiana tekstu na mowę tts czytanie na głos głos

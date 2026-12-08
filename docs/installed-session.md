@@ -73,6 +73,11 @@ bounded log excerpts, the latest abnormal Shell exit status and the head of
 any compositor crash report available for that session. Bundles are owner-only,
 stay on the device and only the newest five are kept. A full state volume can
 prevent diagnostics from being saved. Runtime cleanup still runs.
+When a compositor failure or a Shell crash loop ends the login, the launcher
+also leaves an owner-only `$XDG_STATE_HOME/enzui/session-ended.json` naming only
+the kind of ending. The next login's Shell shows one notification explaining
+that the session ended unexpectedly and that unsaved work may be lost, then
+removes the file.
 Normal previews preserve apps after shell exit; a review started with
 `--exit-with-shell` closes its own apps with the shell.
 

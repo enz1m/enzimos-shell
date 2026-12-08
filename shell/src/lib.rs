@@ -117,6 +117,7 @@ pub mod screen_time;
 pub mod screencast_grants;
 pub mod search;
 pub mod session_activity;
+pub mod session_end;
 pub mod session_lock;
 pub mod session_preferences;
 pub mod session_restore;

@@ -640,6 +640,22 @@ class PlatformTests(unittest.TestCase):
             platform.retain_failure_diagnostics(runtime, xdg, cache, parent, "compositor-crashed")
         self.assertEqual(len(list(parent.iterdir())), platform.FAILURE_BUNDLES)
 
+    def test_unexpected_endings_leave_a_private_notice_for_the_next_login(self):
+        state = self.root / "state"
+        runtime, xdg, cache = self.ended_desktop(report=True)
+        platform.save_desktop_diagnostics(runtime, xdg, cache, state, "compositor-exited", True)
+        notice = state / "session-ended.json"
+        self.assertEqual(json.loads(notice.read_text()), {"schema": 1, "failure": "compositor-crashed"})
+        self.assertEqual(notice.stat().st_mode & 0o777, 0o600)
+        notice.unlink()
+        (Path(cache) / "hyprlandCrashReport4242.txt").unlink()
+        (xdg / "hypr/sig_1_2/hyprland.lock").unlink()
+        platform.record_shell_exit(runtime, mock.Mock(pid=42, returncode=-signal.SIGABRT))
+        platform.save_desktop_diagnostics(runtime, xdg, cache, state, "compositor-exited", True)
+        self.assertFalse(notice.exists())
+        platform.save_desktop_diagnostics(runtime, xdg, cache, state, "shell-keeps-exiting", True)
+        self.assertEqual(json.loads(notice.read_text())["failure"], "shell-keeps-exiting")
+
     def test_failed_diagnostics_keep_the_previous_log_and_hide_incomplete_bundles(self):
         runtime, xdg, cache = self.ended_desktop()
         state = self.root / "state"

@@ -463,7 +463,13 @@ impl Shell {
                     && enzui_shell::desktop_session::mode()
                         == enzui_shell::desktop_session::Mode::Installed
                 {
-                    Task::perform(enzui_shell::crash_reports::read(), Message::Crashes)
+                    Task::batch([
+                        Task::perform(enzui_shell::crash_reports::read(), Message::Crashes),
+                        Task::perform(
+                            enzui_shell::session_end::explain_previous(),
+                            Message::CrashNotified,
+                        ),
+                    ])
                 } else {
                     Task::none()
                 };

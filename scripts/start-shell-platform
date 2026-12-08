@@ -1208,6 +1208,8 @@ def installed(args):
 FAILURE_EXCERPT_BYTES = 64 * 1024
 FAILURE_INTERNAL_LOG_BYTES = 128 * 1024
 FAILURE_BUNDLES = 5
+# Endings that took the user's open apps with them; the next login's Shell explains these once.
+UNEXPECTED_ENDINGS = ("shell-keeps-exiting", "compositor-crashed", "compositor-ended-abnormally")
 
 
 def ended_compositor(runtime, xdg):
@@ -1270,6 +1272,12 @@ def save_desktop_diagnostics(runtime, xdg, cache_home, state, reason, started):
     except OSError as error:
         print("Cannot save desktop startup log:", error, file=sys.stderr)
     failure = desktop_failure(runtime, xdg, cache_home, reason, started)
+    if failure in UNEXPECTED_ENDINGS:
+        try:
+            state.mkdir(mode=0o700, parents=True, exist_ok=True)
+            publish(state / "session-ended.json", {"schema": 1, "failure": failure})
+        except OSError as error:
+            print("Cannot record the unexpected desktop ending:", error, file=sys.stderr)
     if failure:
         try:
             kept = retain_failure_diagnostics(runtime, xdg, cache_home, state / "desktop-failures", failure)

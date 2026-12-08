@@ -900,10 +900,14 @@ impl Shell {
     fn assistant_composer(&self, palette: &Palette) -> Element<'_, ShellMessage> {
         let state = &self.assistant;
         let running = state.running.is_some();
-        let empty = state.composer.text().trim().is_empty();
+        let draft = state.composer.text();
+        let bytes = draft.trim().len();
+        let too_long = super::prompt_too_long(&draft);
+        let empty = bytes == 0;
         let muted = palette.text_muted;
         let can_send = (!empty
             || (!state.files.is_empty() && state.revision.is_none() && !running))
+            && !too_long
             && !state.approval_busy
             && !state.confirming_full_send
             && !state.steering
@@ -1126,6 +1130,28 @@ impl Shell {
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
+            );
+        }
+        if bytes >= super::PROMPT_COUNT_THRESHOLD {
+            let count = enzui_shell::tr!(
+                "shell-assistant-prompt-size",
+                "used" => enzui_shell::i18n::number(bytes.to_string()),
+                "limit" => enzui_shell::i18n::number(super::MAX_PROMPT_BYTES.to_string())
+            );
+            if too_long {
+                content = content.push(
+                    enz_text(tr("shell-assistant-prompt-too-long"))
+                        .size_px(SMALL)
+                        .color(palette.danger)
+                        .wrap(true)
+                        .into_element(),
+                );
+            }
+            content = content.push(
+                enz_text(count)
+                    .size_px(SMALL)
+                    .color(if too_long { palette.danger } else { muted })
+                    .into_element(),
             );
         }
         content.push(card).into()

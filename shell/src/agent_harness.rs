@@ -669,6 +669,7 @@ pub fn turn_error(code: &str) -> Option<&'static str> {
         "screenshot-vision-required" => "shell-assistant-screenshot-vision-required",
         "attachment-vision-required" => "shell-assistant-attachment-vision-required",
         "local-context-limit" => "shell-assistant-local-context-limit",
+        "prompt-too-long" => "shell-assistant-prompt-too-long",
         "stale-turn-revision" => "shell-assistant-stale-revision",
         _ => return None,
     };

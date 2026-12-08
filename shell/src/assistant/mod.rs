@@ -23,6 +23,12 @@ pub(crate) use transcript::Transcript;
 
 pub(crate) const TRANSCRIPT: &str = "assistant-transcript";
 pub(crate) const COMPOSER: &str = "assistant-composer";
+const MAX_PROMPT_BYTES: usize = 65_536;
+const PROMPT_COUNT_THRESHOLD: usize = MAX_PROMPT_BYTES * 9 / 10;
+
+fn prompt_too_long(text: &str) -> bool {
+    text.trim().len() > MAX_PROMPT_BYTES
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct SessionRow {
@@ -907,7 +913,11 @@ impl Shell {
                 Task::none()
             }
             Message::Send => {
-                let text = self.assistant.composer.text().trim().to_owned();
+                let text = self.assistant.composer.text();
+                if prompt_too_long(&text) {
+                    return Task::none();
+                }
+                let text = text.trim().to_owned();
                 if self.assistant.revision.is_some() {
                     return if text.is_empty() {
                         Task::none()
@@ -1648,5 +1658,18 @@ mod service_tests {
         assert!(send(&mut shell, client::Service::Ready(String::new())));
         assert!(!send(&mut shell, client::Service::Ready("Other".into())));
         assert!(!send(&mut shell, failed()));
+    }
+}
+
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::*;
+
+    #[test]
+    fn composer_limit_matches_the_submitted_utf8_payload() {
+        let prompt = "é".repeat(32_768);
+        assert!(!prompt_too_long(&format!("  {prompt}\n")));
+        assert!(prompt_too_long(&format!("{prompt}x")));
     }
 }

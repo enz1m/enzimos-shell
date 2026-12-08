@@ -204,7 +204,7 @@ pub(super) async fn request(method: &'static str, fields: Value) -> Result<Value
         .map_err(|_| tr("shell-the-assistant-service-did-not-answer"))??;
     match reply["ok"].as_bool() {
         Some(true) => Ok(reply["result"].clone()),
-        _ => Err(reply["error"].as_str().map_or_else(|| tr("shell-the-assistant-refused-the-request").to_owned(), |error| tr!("shell-the-assistant-refused", "arg0" => error.chars().take(160).collect::<String>()))),
+        _ => Err(reply["error"].as_str().map_or_else(|| tr("shell-the-assistant-refused-the-request").to_owned(), |error| agent_harness::turn_error(error).map_or_else(|| tr!("shell-the-assistant-refused", "arg0" => error.chars().take(160).collect::<String>()), str::to_owned))),
     }
 }
 

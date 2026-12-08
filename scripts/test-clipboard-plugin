@@ -14,7 +14,7 @@ class ClipboardTest(unittest.TestCase):
     def setUp(self):
         self.messages = []
         self.now = 0
-        self.config = {'collect': True, 'retention_minutes': 1, 'max_mb': 1}
+        self.config = {'collect': True, 'show_preview': True, 'retention_minutes': 1, 'max_mb': 1}
         self.clipboard = MODULE.Clipboard(dict(self.config), self.messages.append, lambda: self.now)
 
     def entry(self, index, size=100, image=False):
@@ -113,6 +113,41 @@ class ClipboardTest(unittest.TestCase):
         self.actions('clear')
         self.assertFalse(self.clipboard.pending)
         self.assertFalse(self.clipboard.entries)
+
+    def test_bar_preview_shows_the_newest_entry_on_one_line(self):
+        self.entry(1)
+        self.entry(2)
+        self.clipboard.entries[f'{2:032x}']['preview'] = '  fn main() {\n\t  println!("hi");\n}  '
+        self.clipboard.snapshot()
+        preview = self.messages[-1]['elements'][0]['preview']
+        self.assertEqual(preview, {'text': 'fn main() { println!("hi"); }', 'item': f'{2:032x}'})
+        self.actions(f'{1:032x}')
+        request = [m for m in self.messages if m.get('request', {}).get('operation') == 'clipboard.restore'][-1]
+        self.clipboard.handle({'type': 'response', 'id': request['id'], 'result': {'ok': True, 'error': ''}})
+        self.assertEqual(self.messages[-1]['elements'][0]['preview']['item'], f'{1:032x}')
+        self.clipboard.entries[f'{1:032x}']['preview'] = '日本語' * 100
+        self.clipboard.snapshot()
+        self.assertLessEqual(len(self.messages[-1]['elements'][0]['preview']['text'].encode()), 120)
+
+    def test_bar_preview_is_absent_when_empty_paused_or_turned_off(self):
+        self.assertNotIn('preview', self.messages[-1]['elements'][0])
+        self.entry(1)
+        self.assertIn('preview', self.messages[-1]['elements'][0])
+        self.clipboard.handle({'type': 'config', 'config': {**self.config, 'show_preview': False}})
+        self.assertNotIn('preview', self.messages[-1]['elements'][0])
+        self.clipboard.handle({'type': 'config', 'config': {**self.config, 'show_preview': True}})
+        self.assertIn('preview', self.messages[-1]['elements'][0])
+        self.actions('collect', False)
+        self.assertNotIn('preview', self.messages[-1]['elements'][0])
+        self.actions('collect', True)
+        self.actions('clear')
+        self.assertNotIn('preview', self.messages[-1]['elements'][0])
+
+    def test_every_entry_asks_the_host_for_its_visual(self):
+        self.entry(1)
+        self.entry(2, image=True)
+        nodes = self.messages[-1]['elements'][0]['panel']['nodes']
+        self.assertEqual([n['thumbnail'] for n in nodes], [f'{2:032x}', f'{1:032x}'])
 
     def test_bar_label_never_shows_copied_content(self):
         self.entry(1)

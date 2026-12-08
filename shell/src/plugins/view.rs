@@ -6,6 +6,7 @@ use enzui_theme::EnzTheme;
 use enzui_widgets::{
     clickable::enz_clickable,
     divider::enz_divider,
+    file_icon::{FileIconQuery, enz_file_icon},
     icon::enz_icon,
     image::{EnzImageFit, enz_image_handle},
     keyed_row::{keyed_column, keyed_row},
@@ -42,14 +43,57 @@ pub struct ChromeActions<Message> {
     pub inspect: Message,
     pub scroll: Message,
 }
-type ImageResolver<'a> = Rc<dyn Fn(&str) -> Option<Handle> + 'a>;
+/// How the host draws a resource a plugin refers to.
+#[derive(Clone)]
+pub enum Visual {
+    Image(Handle),
+    File(FileIconQuery),
+    Glyph(&'static str),
+}
+impl Visual {
+    fn image(self) -> Option<Handle> {
+        match self {
+            Self::Image(handle) => Some(handle),
+            _ => None,
+        }
+    }
+    /// The visual in a square `size` slot; pictures are cropped to it with
+    /// rounded corners and glyphs take the subtle ink over `backdrop`.
+    fn element<'a, Message: 'a>(
+        self,
+        size: f32,
+        alt: String,
+        backdrop: iced::Color,
+    ) -> Element<'a, Message> {
+        match self {
+            Self::Image(handle) => enz_image_handle(handle)
+                .fit(EnzImageFit::Cover)
+                .radius((size / 5.0).round())
+                .alt_text(alt)
+                .width(Length::Fixed(size))
+                .height(Length::Fixed(size))
+                .into_element(),
+            Self::File(query) => enz_file_icon(query).size(size).into_element(),
+            // Line glyphs fill their box, so they sit smaller to match the weight of artwork.
+            Self::Glyph(name) => container(
+                enz_icon(name)
+                    .size((size * 0.75).round())
+                    .tint_theme_subtle_on(backdrop)
+                    .into_element(),
+            )
+            .center(Length::Fixed(size))
+            .into(),
+        }
+    }
+}
+type VisualResolver<'a> = Rc<dyn Fn(&str) -> Option<Visual> + 'a>;
 #[derive(Clone)]
 struct Context<'a, Message> {
     prefix: String,
     theme: EnzTheme,
     metrics: Metrics,
     action: Rc<dyn Fn(Interaction) -> Message + 'a>,
-    image: ImageResolver<'a>,
+    image: VisualResolver<'a>,
     /// In a footer a labelled switch keeps its label beside it instead of
     /// spreading across the panel.
     inline: bool,
@@ -60,6 +104,7 @@ pub fn bar<'a, Message: Clone + 'a>(
     plugin_name: &str,
     widget_id: String,
     metrics: Metrics,
+    preview: Option<(&'a str, Option<Visual>, f32)>,
     open: Message,
 ) -> Element<'a, Message> {
     let mut content = row![
@@ -69,20 +114,42 @@ pub fn bar<'a, Message: Clone + 'a>(
     ]
     .spacing(7)
     .align_y(iced::Alignment::Center);
+    let copied = preview.as_ref().map(|(text, _, _)| *text);
+    let (label, width) = match preview {
+        Some((text, visual, budget)) => {
+            let mut width = budget;
+            if let Some(visual) = visual {
+                // The picture or file icon sits a step larger than the glyph so it reads at bar size.
+                let size = f32::from(metrics.icon) + 4.0;
+                content =
+                    content.push(visual.element(size, text.to_owned(), iced::Color::TRANSPARENT));
+                width -= size + 7.0;
+            }
+            // Too short an excerpt says nothing; the picture or icon then stands alone.
+            (if width < 40.0 { "" } else { text }, width)
+        }
+        None => (label, 180.0),
+    };
     if !label.is_empty() {
         content = content.push(
             enz_text(label)
                 .size_px(f32::from(metrics.text))
                 .wrapping(Wrapping::None)
                 .ellipsis(Ellipsis::End)
-                .width(Length::Shrink.max(180.0))
+                .width(Length::Shrink.max(width))
                 .into_element(),
         );
     }
+    let description = match copied {
+        Some(text) => format!(
+            "{} {}",
+            view.tooltip,
+            tr!("shell-clipboard-copied", "arg0" => text.to_owned())
+        ),
+        None => view.tooltip.clone(),
+    };
     crate::bar_item::trigger(enz_clickable(content, open), metrics)
-        .aria_label(
-            tr!("shell-plugin-2", "arg0" => plugin_name.to_owned(), "arg1" => view.tooltip.clone()),
-        )
+        .aria_label(tr!("shell-plugin-2", "arg0" => plugin_name.to_owned(), "arg1" => description))
         .id(widget_id.into())
         .into_element()
 }
@@ -92,7 +159,7 @@ pub fn panel<'a, Message: Clone + 'a>(
     prefix: String,
     appearance: Appearance,
     action: impl Fn(Interaction) -> Message + 'a,
-    image: impl Fn(&str) -> Option<Handle> + 'a,
+    image: impl Fn(&str) -> Option<Visual> + 'a,
     chrome: ChromeActions<Message>,
 ) -> Element<'a, Message> {
     let ChromeActions {
@@ -413,7 +480,11 @@ fn node<'a, Message: Clone + 'a>(
                 .into_element();
             }
             let mut content = row![].spacing(10).align_y(iced::Alignment::Center);
-            if let Some(handle) = thumbnail.as_deref().and_then(|id| (context.image)(id)) {
+            if let Some(handle) = thumbnail
+                .as_deref()
+                .and_then(|id| (context.image)(id))
+                .and_then(Visual::image)
+            {
                 content = content.push(
                     enz_image_handle(handle)
                         .fit(EnzImageFit::Contain)
@@ -511,19 +582,12 @@ fn node<'a, Message: Clone + 'a>(
                     value,
                 })
             };
-            let mut content = row![].spacing(6).align_y(iced::Alignment::Center);
+            let mut content = row![].spacing(8).align_y(iced::Alignment::Center);
             if *pinned {
                 content = content.push(enz_icon("pin").size(12.0).into_element());
             }
-            if let Some(handle) = thumbnail.as_deref().and_then(|id| (context.image)(id)) {
-                content = content.push(
-                    enz_image_handle(handle)
-                        .alt_text(label.clone())
-                        .fit(EnzImageFit::Contain)
-                        .width(Length::Fixed(24.0))
-                        .height(Length::Fixed(24.0))
-                        .into_element(),
-                );
+            if let Some(visual) = thumbnail.as_deref().and_then(|id| (context.image)(id)) {
+                content = content.push(visual.element(24.0, label.clone(), p.surface));
             }
             content = content.push(
                 enz_text(label)
@@ -627,7 +691,7 @@ fn node<'a, Message: Clone + 'a>(
             width,
             height,
         } => {
-            if let Some(handle) = (context.image)(blob) {
+            if let Some(handle) = (context.image)(blob).and_then(Visual::image) {
                 enz_image_handle(handle)
                     .fit(EnzImageFit::Contain)
                     .alt_text(alt.clone())

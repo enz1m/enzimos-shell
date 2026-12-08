@@ -18,6 +18,14 @@ pub struct Element {
     pub label: String,
     pub tooltip: String,
     pub panel: Option<Panel>,
+    /// What the bar shows in place of `label` while the screen is not shared.
+    pub preview: Option<Preview>,
+}
+#[derive(Clone)]
+pub struct Preview {
+    pub text: String,
+    /// A host resource drawn beside the text, such as a clipboard entry.
+    pub item: Option<String>,
 }
 #[derive(Clone)]
 pub struct Panel {
@@ -436,7 +444,14 @@ fn snapshot(
         if !grants.contains(&Permission::Bar) {
             return Err(tr("shell-plugin-bar-permission-is-not-granted").into());
         }
-        fields(element, &["id", "icon", "label", "tooltip", "panel"])?;
+        if element.get("preview").is_some() {
+            fields(
+                element,
+                &["id", "icon", "label", "tooltip", "panel", "preview"],
+            )?;
+        } else {
+            fields(element, &["id", "icon", "label", "tooltip", "panel"])?;
+        }
         let local = element["id"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-plugin-element-identity"))?;
@@ -520,6 +535,13 @@ fn snapshot(
             label: text(&element["label"], 80, false)?,
             tooltip: text(&element["tooltip"], 240, false)?,
             panel,
+            preview: optional(&element["preview"], |v| {
+                fields(v, &["text", "item"])?;
+                Ok(Preview {
+                    text: text(&v["text"], 120, false)?,
+                    item: optional(&v["item"], opaque)?,
+                })
+            })?,
         });
     }
     Ok(Snapshot { revision, elements })
@@ -724,6 +746,33 @@ mod tests {
         let panel = &mut v["elements"][0]["panel"];
         panel["footer"][0]["label"] = json!("");
         assert!(decode(&v, &manifest, &grants).is_err());
+    }
+
+    #[test]
+    fn bar_previews_carry_bounded_text_and_only_host_references() {
+        let manifest = manifest();
+        let grants = BTreeSet::from([Permission::Bar, Permission::Panels]);
+        let mut v = ui();
+        v["elements"][0]["preview"] =
+            json!({"text": "Quarterly report.pdf", "item": "a".repeat(32)});
+        let Output::Snapshot(snapshot) = decode(&v, &manifest, &grants).unwrap() else {
+            panic!("expected preview snapshot");
+        };
+        let preview = snapshot.elements[0].preview.as_ref().unwrap();
+        assert_eq!(preview.text, "Quarterly report.pdf");
+        assert_eq!(preview.item.as_deref(), Some("a".repeat(32).as_str()));
+        v["elements"][0]["preview"] = json!({"text": "Copied", "item": null});
+        assert!(decode(&v, &manifest, &grants).is_ok());
+        for invalid in [
+            json!({"text": "Copied", "item": "/home/private.png"}),
+            json!({"text": "Two\nlines", "item": null}),
+            json!({"text": "x".repeat(121), "item": null}),
+            json!({"text": "Copied"}),
+            json!("Copied"),
+        ] {
+            v["elements"][0]["preview"] = invalid;
+            assert!(decode(&v, &manifest, &grants).is_err());
+        }
     }
 
     #[test]

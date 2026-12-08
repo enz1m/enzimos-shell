@@ -401,3 +401,37 @@ fn search_opt_in_persists_the_pin_and_activation_together() {
             .is_err()
     );
 }
+
+#[test]
+fn clipboard_upgrade_turns_on_the_bar_preview_and_keeps_existing_settings() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::at(temp.path().join("plugins")).unwrap();
+    let mut value: Value = serde_json::from_str(include_str!(
+        "../../../../examples/plugins/clipboard/manifest.json"
+    ))
+    .unwrap();
+    value["program"] = json!("pass");
+    let bundled = Package::parse(&serde_json::to_vec(&value).unwrap()).unwrap();
+    let mut previous = value.clone();
+    previous["version"] = json!("1.3.6");
+    previous["settings"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|spec| spec["key"] != "show_preview");
+    let previous = Package::parse(&serde_json::to_vec(&previous).unwrap()).unwrap();
+    let grants = previous.manifest().permissions.clone();
+    let old = store.install(&previous, None, grants, true).unwrap();
+    assert!(old.config.get("show_preview").is_none());
+    store
+        .configure(old.id(), old.digest(), "collect", json!(false))
+        .unwrap();
+    store
+        .configure(old.id(), old.digest(), "retention_minutes", json!(30))
+        .unwrap();
+    assert!(store.refresh_bundled(&bundled).unwrap());
+    let record = store.registry().unwrap().entries[0].clone();
+    assert_eq!(record.config["show_preview"], true);
+    assert_eq!(record.config["collect"], false);
+    assert_eq!(record.config["retention_minutes"], 30);
+    assert!(record.enabled);
+}

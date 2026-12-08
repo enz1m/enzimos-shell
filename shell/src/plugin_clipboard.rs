@@ -1,13 +1,16 @@
 use crate::{Message as ShellMessage, Shell, plugin_panel};
 use enzui_shell::i18n::tr;
+use enzui_shell::plugins::view::Visual;
 use enzui_shell::{
     clipboard::{
+        content::Kind,
         history::History,
         session::Target,
         transport::{self, Authority, Command, CommandSender, Event},
     },
     plugins::service::{Command as PluginCommand, Owner},
 };
+use enzui_widgets::file_icon::FileIconQuery;
 use iced::{
     Subscription, Task,
     futures::{SinkExt, Stream},
@@ -250,17 +253,42 @@ impl Shell {
         self.plugin_reply(owner, id, true, "");
         Task::none()
     }
-    pub(super) fn clipboard_image(
-        &self,
-        owner: &Owner,
-        handle: &str,
-    ) -> Option<iced::widget::image::Handle> {
-        self.plugin
+    /// How the bar and panel draw `owner`'s history entry `handle`.
+    pub(super) fn clipboard_visual(&self, owner: &Owner, handle: &str) -> Option<Visual> {
+        let content = self
+            .plugin
             .clipboard
             .history
-            .get(owner, handle, Instant::now())?
-            .image
-            .clone()
+            .get(owner, handle, Instant::now())?;
+        Some(match &content.kind {
+            Kind::Text => Visual::Glyph("type"),
+            Kind::Link => Visual::Glyph("link"),
+            Kind::Image => Visual::Image(content.image.clone()?),
+            Kind::Files {
+                name,
+                folder,
+                count,
+                ..
+            } if *count == 1 => Visual::File(if *folder {
+                FileIconQuery::directory()
+            } else {
+                FileIconQuery::file_name(name.clone())
+            }),
+            Kind::Files { count, folders, .. } => {
+                Visual::Glyph(if folders == count { "folders" } else { "files" })
+            }
+        })
+    }
+    /// The bar's picture or file icon for an entry; text needs none beside the clipboard glyph.
+    pub(super) fn clipboard_bar_visual(&self, owner: &Owner, handle: &str) -> Option<Visual> {
+        let content = self
+            .plugin
+            .clipboard
+            .history
+            .get(owner, handle, Instant::now())?;
+        matches!(content.kind, Kind::Image | Kind::Files { .. })
+            .then(|| self.clipboard_visual(owner, handle))
+            .flatten()
     }
     pub(super) fn clipboard_revoke(&mut self, owner: &Owner) {
         let state = &mut self.plugin.clipboard;

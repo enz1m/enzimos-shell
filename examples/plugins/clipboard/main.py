@@ -62,14 +62,13 @@ class Clipboard:
         if self.error:
             nodes.append({'type': 'text', 'key': 'error', 'text': self.error[:512], 'tone': 'danger'})
         for key, item in ordered:
-            label = ' '.join(item['preview'].split()).encode('utf-8')[:96].decode('utf-8', errors='ignore') or '(Whitespace)'
-            nodes.append({'type': 'entry', 'key': key, 'label': label,
-                          'thumbnail': key if item['image'] else None,
+            nodes.append({'type': 'entry', 'key': key, 'label': self.label(item, 96),
+                          'thumbnail': key,
                           'copy': key, 'delete': 'delete/' + key, 'pin': 'pin/' + key,
                           'pinned': item['pinned']})
         if not self.entries:
             nodes.append({'type': 'text', 'key': 'empty',
-                          'text': ('Copy text or a PNG image to begin.' if self.collecting else
+                          'text': ('Copy text, an image or files to begin.' if self.collecting else
                                    'Nothing is collected while paused.'), 'tone': 'muted'})
         footer = []
         if self.error:
@@ -79,15 +78,24 @@ class Clipboard:
         header = [action('clear', 'Clear history', 'trash-2', bool(self.entries))]
         height = max(180, 128 + max(1, min(8, len(ordered))) * 40 +
                      (64 if self.error else 0))
-        # Keep copied content out of the bar so it stays private during screen sharing.
-        label = 'Clipboard'
-        self.send({'type': 'snapshot', 'revision': self.revision, 'elements': [{
-            'id': 'history', 'icon': 'clipboard', 'label': label,
+        element = {
+            'id': 'history', 'icon': 'clipboard', 'label': 'Clipboard',
             'tooltip': f"Clipboard history · {len(self.entries)} items" +
                        ('' if self.collecting else ' · paused'),
             'panel': {'title': 'Clipboard history', 'width': 400, 'height': height,
                       'nodes': nodes, 'header': header, 'footer': footer, 'entry_list': True},
-        }]})
+        }
+        # The newest entry; the Shell hides it while the screen is captured or shared.
+        if self.config.get('show_preview', True) and self.collecting and self.entries:
+            key, item = next(iter(self.entries.items()))
+            element['preview'] = {'text': self.label(item, 120), 'item': key}
+        self.send({'type': 'snapshot', 'revision': self.revision, 'elements': [element]})
+
+    @staticmethod
+    def label(item, limit):
+        """The entry's preview on one line with whitespace collapsed, at most `limit` UTF-8 bytes."""
+        text = ' '.join(item['preview'].split())
+        return text.encode('utf-8')[:limit].decode('utf-8', errors='ignore') or '(Whitespace)'
 
     def handle(self, message):
         changed = self.trim()

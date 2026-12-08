@@ -14,6 +14,12 @@ use enzui_shell::{
 };
 use iced::{Element, Length, Task, window};
 
+// The width a bar preview may use for its picture and text: the end section holds about half
+// the bar beside the centered clock and the status controls, so narrow bars keep a short excerpt.
+fn preview_width(bar: f32) -> f32 {
+    (bar / 2.0 - 338.0).clamp(56.0, 200.0)
+}
+
 impl Shell {
     pub(crate) fn plugin_subscription(&self) -> iced::Subscription<ShellMessage> {
         if !enzui_shell::desktop_session::mode().managed() {
@@ -48,12 +54,29 @@ impl Shell {
             ("clipboard", "history", "Clipboard") => enzui_shell::i18n::tr("shell-clipboard"),
             _ => &view.label,
         };
+        // Copied content stays out of the bar while the screen is captured or shared.
+        let preview = view
+            .preview
+            .as_ref()
+            .filter(|_| self.privacy.screen.is_empty() && self.remote_sharing.is_none())
+            .map(|preview| {
+                let visual = preview
+                    .item
+                    .as_deref()
+                    .and_then(|item| self.clipboard_bar_visual(&live.owner, item));
+                (
+                    preview.text.as_str(),
+                    visual,
+                    preview_width(self.bar_size.width),
+                )
+            });
         Some(view::bar(
             view,
             label,
             &live.manifest.name,
             widget_id(qualified),
             self.metrics,
+            preview,
             message(Message::Toggle(qualified.to_owned())),
         ))
     }
@@ -227,7 +250,7 @@ impl Shell {
                     interaction,
                 })
             },
-            move |handle| self.clipboard_image(&image_owner, handle),
+            move |handle| self.clipboard_visual(&image_owner, handle),
             view::ChromeActions {
                 close: message(Message::Close),
                 inspect: message(Message::Inspect(id)),
@@ -304,5 +327,15 @@ impl Shell {
                 glass: self.panel_glass(),
             },
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn bar_previews_shrink_on_narrow_bars() {
+        assert_eq!(super::preview_width(1920.0), 200.0);
+        assert_eq!(super::preview_width(800.0), 62.0);
+        assert_eq!(super::preview_width(480.0), 56.0);
     }
 }

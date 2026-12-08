@@ -597,6 +597,7 @@ pub fn action_tile<'a, Message: Clone + 'a>(
         enabled,
         16.0.into(),
         iced::Padding::from([8.0, 8.0]),
+        false,
     )
 }
 
@@ -614,11 +615,13 @@ fn button<'a, Message: Clone + 'a>(
     enabled: bool,
     radius: iced::border::Radius,
     padding: iced::Padding,
+    focusable: bool,
 ) -> Element<'a, Message> {
     let p = theme.palette.clone();
     let bg = tile_background(theme, active);
     let ink = if enabled { p.text } else { p.text_muted_on(bg) };
     focus_button_maybe(content, enabled.then_some(message))
+        .focusable_without_activation(focusable)
         .id(id.into())
         .semantics(semantics)
         .width(Length::Fill)
@@ -864,6 +867,8 @@ pub fn view<'a, Message: Clone + 'a>(
         } else {
             iced::Padding::from([5.0, 12.0])
         },
+        // Keeps details without a chevron reachable from the keyboard while the toggle is unavailable.
+        !preview && info.enabled && info.disclosure && disclosure.is_none(),
     );
     let main = if compact {
         enzui_widgets::tooltip::enz_tooltip(

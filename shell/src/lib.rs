@@ -116,6 +116,7 @@ pub mod sandbox_policy;
 pub mod screen_time;
 pub mod screencast_grants;
 pub mod search;
+pub mod secondary_press;
 pub mod session_activity;
 pub mod session_end;
 pub mod session_lock;

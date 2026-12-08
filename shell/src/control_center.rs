@@ -322,13 +322,22 @@ pub(super) fn info(shell: &Shell, action: QuickAction) -> Info {
     }
     info
 }
-fn can_disclose(shell: &Shell, action: QuickAction, disclosure: bool) -> bool {
-    let shape = shell.desired_settings.controls.shape(action);
+// A tile whose inline slider already is its detail has nothing further to open.
+fn details_reachable(shell: &Shell, action: QuickAction, disclosure: bool) -> bool {
     disclosure
-        && control_tile::has_disclosure(shape)
         && (action == QuickAction::Volume
-            || !control_tile::inline_value(shape)
+            || !control_tile::inline_value(shell.desired_settings.controls.shape(action))
             || value(shell, action).is_none())
+}
+/// Whether the tile's details open from a secondary press at its current size.
+pub(super) fn has_details(shell: &Shell, action: QuickAction) -> bool {
+    details_reachable(shell, action, info(shell, action).disclosure)
+}
+// Held presses belong to the tile's slider when it shows one.
+fn holds_open_details(shell: &Shell, action: QuickAction) -> bool {
+    action != QuickAction::Volume
+        && !(control_tile::inline_value(shell.desired_settings.controls.shape(action))
+            && value(shell, action).is_some())
 }
 
 pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
@@ -346,7 +355,10 @@ pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
         let mut info = info(shell, action);
         info.primary_enabled &= !disclosure_only;
         let shape = shell.desired_settings.controls.shape(action);
-        let disclosure = can_disclose(shell, action, info.disclosure);
+        let details = details_reachable(shell, action, info.disclosure);
+        let disclosure = details && control_tile::has_disclosure(shape);
+        let secondary_enabled = info.enabled;
+        let tile_theme = theme.clone();
         let theme = theme.clone();
         let child = responsive(move |size| {
             control_tile::view(
@@ -363,14 +375,39 @@ pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
                 shell.control_details == Some(action) && shell.control_details_open,
             )
         });
-        let child: Element<'_, Message> = if TileMenu::rows(shell, action).is_some() {
-            enzui_widgets::enz_context_target(child, move |at| Message::ControlMenuOpen(action, at))
-                .enabled(!disclosure_only)
+        let menu = TileMenu::rows(shell, action).is_some() && !disclosure_only;
+        let open = move |at| {
+            if details {
+                Message::ControlDetails(Some(action))
+            } else {
+                Message::ControlMenuOpen(action, at)
+            }
+        };
+        let child = enzui_shell::secondary_press::secondary_press(
+            child,
+            ((details || menu) && secondary_enabled).then_some(open),
+        )
+        .hold(holds_open_details(shell, action))
+        .feedback(
+            tile_theme.palette.text,
+            enzui_shell::control_layout::row_height(font) / 2.0,
+        )
+        .reduced_motion(tile_theme.motion.reduced_motion);
+        let child: Element<'_, Message> = if details || menu {
+            enzui_widgets::enz_context_target(child, open)
+                .enabled((details || menu) && secondary_enabled)
+                .id(format!("control-{}-secondary", action.key()))
+                .label(if details {
+                    let shown = shell.control_details == Some(action) && shell.control_details_open;
+                    tr!("shell-details-2", "arg0" => (if shown { tr("shell-hide") } else { tr("shell-show") }).to_owned(), "arg1" => action.label().to_owned())
+                } else {
+                    tr("shell-control-options").to_owned()
+                })
                 .into()
         } else {
             child.into()
         };
-        items.push((action, disclosure, child));
+        items.push((action, details, child));
     }
     if items.is_empty() {
         return enz_text(tr(

@@ -682,3 +682,286 @@ fn bar_offers_the_assistant_only_while_it_is_enabled() {
     shell.desired_settings.assistant_enabled = false;
     assert_eq!(offered(&shell), (false, false));
 }
+
+#[test]
+fn secondary_presses_open_details_on_tiles_without_a_disclosure() {
+    use enzui_core::collect::SemanticsCollector;
+    use enzui_shell::{
+        control_layout,
+        settings::{Change, QuickAction},
+    };
+    use iced::advanced::{
+        layout::{Limits, Measure as _},
+        renderer,
+        shell::{Bus, Shell as EventShell, Waker},
+        widget::{Id, Tree, operation::focusable},
+    };
+    use iced::{Event, Point, Rectangle, Size, Vector, keyboard, mouse, touch};
+    use std::{sync::Arc, time::Instant};
+
+    let mut shell = controls_shell();
+    shell.control_visible = true;
+    shell.system.bluetooth = Some(true);
+    shell.system.system_writes = true;
+    shell.desired_settings.quick_actions = 0;
+    let mut controls = control_layout::Layout::default();
+    for action in [QuickAction::Bluetooth, QuickAction::Dnd] {
+        shell
+            .desired_settings
+            .preview(Change::QuickAction(action, true))
+            .unwrap();
+    }
+    controls.set_shape(QuickAction::Bluetooth, control_layout::Shape::Pill);
+    controls.set_shape(QuickAction::Dnd, control_layout::Shape::Compact);
+    shell.desired_settings.controls = Arc::new(controls);
+    assert!(control_center::has_details(&shell, QuickAction::Bluetooth));
+    assert!(!control_center::has_details(&shell, QuickAction::Dnd));
+
+    let renderer = iced::futures::executor::block_on(<iced::Renderer as renderer::Headless>::new(
+        renderer::Settings::default(),
+        Some("tiny-skia"),
+    ))
+    .unwrap();
+    let size = Size::new(260.0, 800.0);
+    let viewport = Rectangle::with_size(size);
+    let mut controls = control_center::controls(&shell);
+    let widget = controls.as_widget_mut();
+    let mut tree = Tree::new(&*widget);
+    tree.diff(&mut *widget);
+    let node = widget.measure_snapshot(&mut tree, &renderer, &Limits::new(Size::ZERO, size));
+    let layout = iced::advanced::Layout::of(&node);
+    let mut semantics = SemanticsCollector::new();
+    widget.operate(&mut tree, layout, &viewport, &renderer, &mut semantics);
+    let node = |id: &str| {
+        let id = Id::from(id.to_owned());
+        semantics
+            .collected()
+            .iter()
+            .find(|node| node.id.as_ref() == Some(&id))
+            .cloned()
+    };
+    let bluetooth = node("control-bluetooth-primary").unwrap().bounds.center();
+    let dnd = node("control-dnd-primary").unwrap().bounds.center();
+    assert!(node("control-bluetooth-details").is_none());
+    let secondary = node("control-bluetooth-secondary").unwrap();
+    assert!(secondary.semantics.supports_context_menu);
+    assert!(node("control-dnd-secondary").is_none());
+
+    type Tile<'a> = dyn iced::advanced::Widget<Message, iced::Theme, iced::Renderer> + 'a;
+    let send = |widget: &mut Tile<'_>, tree: &mut Tree, events: &[Event], point: Point| {
+        let mut bus = Bus::new();
+        let window = window::Headless;
+        for event in events {
+            widget.update(
+                tree,
+                event,
+                layout,
+                mouse::Cursor::Available(point),
+                &renderer,
+                &mut EventShell::new(&window, Waker::noop(), &mut bus),
+                &viewport,
+            );
+        }
+        bus.drain_messages().collect::<Vec<_>>()
+    };
+    let opens_details = |messages: &[Message]| {
+        matches!(
+            messages,
+            [Message::ControlDetails(Some(QuickAction::Bluetooth))]
+        )
+    };
+    let later = || {
+        Event::Window(window::Event::RedrawRequested(
+            Instant::now()
+                + enzui_shell::secondary_press::HOLD
+                + std::time::Duration::from_millis(50),
+        ))
+    };
+    let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    let finger = touch::Finger(7);
+
+    let right = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right));
+    assert!(opens_details(&send(
+        widget,
+        &mut tree,
+        std::slice::from_ref(&right),
+        bluetooth
+    )));
+    assert!(send(widget, &mut tree, &[right], dnd).is_empty());
+
+    let held = send(
+        widget,
+        &mut tree,
+        &[press.clone(), later(), release.clone()],
+        bluetooth,
+    );
+    assert!(
+        opens_details(&held),
+        "{:?}",
+        held.iter().map(|m| format!("{m:?}")).collect::<Vec<_>>()
+    );
+    let tap = send(
+        widget,
+        &mut tree,
+        &[press.clone(), release.clone()],
+        bluetooth,
+    );
+    assert!(!tap.is_empty() && !opens_details(&tap));
+    let held_dnd = send(widget, &mut tree, &[press, later(), release], dnd);
+    assert!(
+        !held_dnd
+            .iter()
+            .any(|message| matches!(message, Message::ControlDetails(_)))
+    );
+
+    let lifted = Event::Touch(touch::Event::FingerLifted {
+        id: finger,
+        position: bluetooth,
+    });
+    assert!(opens_details(&send(
+        widget,
+        &mut tree,
+        &[
+            Event::Touch(touch::Event::FingerPressed {
+                id: finger,
+                position: bluetooth,
+            }),
+            later(),
+            lifted.clone(),
+        ],
+        bluetooth,
+    )));
+    let moved = bluetooth + Vector::new(enzui_shell::secondary_press::MOVE_TOLERANCE + 4.0, 0.0);
+    let scrolled = send(
+        widget,
+        &mut tree,
+        &[
+            Event::Touch(touch::Event::FingerPressed {
+                id: finger,
+                position: bluetooth,
+            }),
+            Event::Touch(touch::Event::FingerMoved {
+                id: finger,
+                position: moved,
+            }),
+            later(),
+            lifted,
+        ],
+        bluetooth,
+    );
+    assert!(!opens_details(&scrolled));
+
+    let shift_f10 = Event::Keyboard(keyboard::Event::KeyPressed {
+        key: keyboard::Key::Named(keyboard::key::Named::F10),
+        modified_key: keyboard::Key::Named(keyboard::key::Named::F10),
+        physical_key: keyboard::key::Physical::Code(keyboard::key::Code::F10),
+        location: keyboard::Location::Standard,
+        modifiers: keyboard::Modifiers::SHIFT,
+        text: None,
+        repeat: false,
+    });
+    assert!(
+        send(
+            widget,
+            &mut tree,
+            std::slice::from_ref(&shift_f10),
+            bluetooth
+        )
+        .is_empty()
+    );
+    let mut focus = focusable::focus::<()>(Id::from("control-bluetooth-primary".to_owned()));
+    widget.operate(&mut tree, layout, &viewport, &renderer, &mut focus);
+    assert!(opens_details(&send(
+        widget,
+        &mut tree,
+        &[shift_f10],
+        bluetooth
+    )));
+    drop(controls);
+
+    let _ = shell.update_chrome(Message::ControlDetails(Some(QuickAction::Bluetooth)));
+    assert_eq!(shell.control_details, Some(QuickAction::Bluetooth));
+    assert!(shell.control_details_open);
+    let _ = shell.update_chrome(Message::ControlDetails(Some(QuickAction::Dnd)));
+    assert_eq!(shell.control_details, Some(QuickAction::Bluetooth));
+}
+
+#[test]
+fn details_stay_keyboard_reachable_while_a_tile_cannot_toggle() {
+    use enzui_core::collect::SemanticsCollector;
+    use enzui_shell::{
+        control_layout,
+        settings::{Change, QuickAction},
+    };
+    use iced::advanced::{
+        layout::{Limits, Measure as _},
+        renderer,
+        shell::{Bus, Shell as EventShell, Waker},
+        widget::{Id, Tree, operation::focusable},
+    };
+    use iced::{Event, Rectangle, Size, keyboard, mouse};
+    use std::sync::Arc;
+
+    let mut shell = controls_shell();
+    shell.control_visible = true;
+    shell.system.bluetooth = Some(true);
+    shell.system.system_writes = false;
+    shell.desired_settings.quick_actions = 0;
+    shell
+        .desired_settings
+        .preview(Change::QuickAction(QuickAction::Bluetooth, true))
+        .unwrap();
+    let mut controls = control_layout::Layout::default();
+    controls.set_shape(QuickAction::Bluetooth, control_layout::Shape::Compact);
+    shell.desired_settings.controls = Arc::new(controls);
+
+    let renderer = iced::futures::executor::block_on(<iced::Renderer as renderer::Headless>::new(
+        renderer::Settings::default(),
+        Some("tiny-skia"),
+    ))
+    .unwrap();
+    let size = Size::new(260.0, 800.0);
+    let viewport = Rectangle::with_size(size);
+    let mut controls = control_center::controls(&shell);
+    let widget = controls.as_widget_mut();
+    let mut tree = Tree::new(&*widget);
+    tree.diff(&mut *widget);
+    let node = widget.measure_snapshot(&mut tree, &renderer, &Limits::new(Size::ZERO, size));
+    let layout = iced::advanced::Layout::of(&node);
+    let mut semantics = SemanticsCollector::new();
+    widget.operate(&mut tree, layout, &viewport, &renderer, &mut semantics);
+    let id = Id::from("control-bluetooth-primary".to_owned());
+    let primary = semantics
+        .collected()
+        .iter()
+        .find(|node| node.id.as_ref() == Some(&id))
+        .unwrap();
+    assert!(primary.semantics.disabled);
+
+    let mut focus = focusable::focus::<()>(id);
+    widget.operate(&mut tree, layout, &viewport, &renderer, &mut focus);
+    let mut bus = Bus::new();
+    let window = window::Headless;
+    widget.update(
+        &mut tree,
+        &Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::ContextMenu),
+            modified_key: keyboard::Key::Named(keyboard::key::Named::ContextMenu),
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::ContextMenu),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        }),
+        layout,
+        mouse::Cursor::Unavailable,
+        &renderer,
+        &mut EventShell::new(&window, Waker::noop(), &mut bus),
+        &viewport,
+    );
+    let messages: Vec<_> = bus.drain_messages().collect();
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::ControlDetails(Some(QuickAction::Bluetooth))]
+    ));

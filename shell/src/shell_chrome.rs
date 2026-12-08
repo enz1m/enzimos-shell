@@ -1168,9 +1168,7 @@ impl Shell {
             Message::ControlDetails(action) => {
                 if action.is_some_and(|action| {
                     !self.system.available(action)
-                        || !enzui_shell::control_tile::has_disclosure(
-                            self.desired_settings.controls.shape(action),
-                        )
+                        || !super::control_center::has_details(self, action)
                 }) {
                     return Task::none();
                 }

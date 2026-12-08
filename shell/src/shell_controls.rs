@@ -251,11 +251,7 @@ impl Shell {
             .actions
             .iter()
             .copied()
-            .filter(|&action| {
-                enzui_shell::control_tile::has_disclosure(
-                    self.desired_settings.controls.shape(action),
-                ) && super::control_center::info(self, action).disclosure
-            })
+            .filter(|&action| super::control_center::has_details(self, action))
             .collect();
         enzui_shell::compositor::ControlContent {
             grid,

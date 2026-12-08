@@ -551,6 +551,11 @@ def main():
     copy(ROOT / "config/pipewire/enzui-microphone-cleanup.conf", cleanup_config, 0o644)
     track(cleanup_config, "session")
 
+    microphone_volume = at(prefix / "share/wireplumber/wireplumber.conf.d/60-enzui-microphone-volume.conf")
+    microphone_volume.parent.mkdir(parents=True, exist_ok=True)
+    copy(ROOT / "config/wireplumber/60-enzui-microphone-volume.conf", microphone_volume, 0o644)
+    track(microphone_volume, "session")
+
     notices = at(prefix / "share/licenses/enzui-desktop")
     notices.mkdir(parents=True, exist_ok=True)
     copy(xwayland_notice, notices / "Xwayland-COPYING", 0o644)

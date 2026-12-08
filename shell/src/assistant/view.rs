@@ -771,12 +771,11 @@ impl Shell {
         let list = container(enz_tail_follow(list)).height(Length::Fill);
         let mut content = column![list].spacing(4);
         if state.away {
+            let label = tr("shell-jump-to-the-latest-message");
             let pill = enz_pressable(
                 row![
                     enz_icon("arrow-down").size(13.0).into_element(),
-                    enz_text(enzui_shell::i18n::tr("shell-latest"))
-                        .size_px(SMALL)
-                        .into_element()
+                    enz_text(label).size_px(SMALL).into_element()
                 ]
                 .spacing(5)
                 .align_y(Alignment::Center)
@@ -785,7 +784,8 @@ impl Shell {
             )
             .style(PressableStyle::Chip)
             .id("assistant-latest".into())
-            .aria_label(tr("shell-jump-to-the-latest-message"))
+            .aria_label(label)
+            .padding([3, 8])
             .width(Length::Shrink)
             .into_element();
             let pill = container(pill).style(move |_| container::Style {

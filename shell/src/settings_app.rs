@@ -67,8 +67,6 @@ mod theme_preview;
 mod theme_settings;
 #[path = "settings_users.rs"]
 mod users;
-#[path = "wallpaper_picker.rs"]
-mod wallpaper_picker;
 mod wallpaper_settings;
 
 thread_local! {
@@ -102,7 +100,7 @@ use enzui_widgets::{
 use iced::{Element, Subscription, Task, window};
 use std::{collections::VecDeque, time::Duration};
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum ImagePurpose {
     #[default]
     Desktop,
@@ -122,7 +120,6 @@ enum Message {
     Wallpaper(wallpaper_settings::Message),
     System(system_pages::Message),
     WallpaperFrame,
-    WallpaperPicker(wallpaper_picker::Message),
     PreviewNotification,
     PreviewAlertSound,
     PreviewNotificationSent(Result<(), String>),
@@ -221,7 +218,6 @@ struct SettingsApp {
     system: system_pages::State,
     agent: settings_app_center::Agent,
     process: enzui_agent_app::AgentProcess<Message>,
-    picker: Option<wallpaper_picker::State>,
     file_chooser: settings_file_chooser::State,
     startup: settings_startup::State,
     image_purpose: ImagePurpose,
@@ -232,8 +228,6 @@ struct SettingsApp {
     // Bind wallpaper colour reads to their source so newer selections win.
     theme_wallpaper: (Option<String>, u64),
     renderer_font: Option<iced::Font>,
-    picker_generation: u64,
-    picker_read: Option<u64>,
     settings: Settings,
     compose_altgr: std::cell::RefCell<
         Option<(
@@ -347,7 +341,6 @@ impl SettingsApp {
             system: system_pages::State::for_environment(),
             agent: settings_app_center::Agent::start(),
             process: enzui_agent_app::AgentProcess::desktop(None),
-            picker: None,
             file_chooser: settings_file_chooser::State::default(),
             startup: settings_startup::State::default(),
             image_purpose: ImagePurpose::Desktop,
@@ -357,8 +350,6 @@ impl SettingsApp {
             theme_custom: None,
             theme_wallpaper: (None, 0),
             renderer_font: None,
-            picker_generation: 0,
-            picker_read: None,
             settings: Settings::default(),
             compose_altgr: Default::default(),
             desktop_status: None,

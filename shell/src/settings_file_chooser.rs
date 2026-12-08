@@ -1,4 +1,4 @@
-use super::{Message as Parent, SettingsApp};
+use super::{ImagePurpose, Message as Parent, SettingsApp};
 use enzui_shell::i18n::tr;
 use enzui_widgets::file_chooser::{
     self, CancelReason, ChooserOptions, DbusBackend, FallbackBackend, FileFilter, FileRequest,
@@ -23,15 +23,21 @@ enum Purpose {
     ModelFolder,
     Phone,
     SearchFolder(bool),
+    Image(ImagePurpose),
 }
 impl Purpose {
-    fn page(self) -> super::Page {
-        match self {
+    fn allowed_on(self, page: super::Page) -> bool {
+        page == match self {
             Self::Vpn => super::Page::Network,
             Self::SshKey => super::Page::Remote,
             Self::Model | Self::ModelFolder => super::Page::Ai,
             Self::Phone => super::Page::Phone,
             Self::SearchFolder(_) => super::Page::Search,
+            Self::Image(ImagePurpose::Avatar(_)) => super::Page::Users,
+            Self::Image(ImagePurpose::Desktop) => super::Page::Appearance,
+            Self::Image(ImagePurpose::Lock) => {
+                return matches!(page, super::Page::Appearance | super::Page::DateTime);
+            }
         }
     }
 }
@@ -43,11 +49,16 @@ pub(super) enum Message {
     OpenModelFolder,
     OpenPhoneFiles,
     OpenSearchFolder(bool),
+    OpenImage(ImagePurpose),
     Wake,
     Selected(u64, PortalOutcome<FileResult>),
     Fallback(u64, file_chooser::fallback::FallbackEvent),
 }
 impl State {
+    pub(super) fn pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
     fn cancel(&mut self, reason: CancelReason) {
         self.generation = self.generation.saturating_add(1);
         if let Some(mut pending) = self.pending.take() {
@@ -85,6 +96,14 @@ impl Drop for State {
     }
 }
 impl SettingsApp {
+    pub(super) fn start_image_picker(&mut self, purpose: ImagePurpose) -> Task<Parent> {
+        if self.wallpaper.busy || (!self.wallpaper.supported && purpose == ImagePurpose::Desktop) {
+            return Task::none();
+        }
+        self.menu = None;
+        self.file_chooser_message(Message::OpenImage(purpose))
+    }
+
     pub(super) fn file_chooser_leave(&mut self) {
         self.file_chooser.cancel(CancelReason::Application);
     }
@@ -108,17 +127,19 @@ impl SettingsApp {
             | Message::OpenModel
             | Message::OpenModelFolder
             | Message::OpenPhoneFiles
-            | Message::OpenSearchFolder(_) => {
+            | Message::OpenSearchFolder(_)
+            | Message::OpenImage(_) => {
                 let purpose = match message {
                     Message::OpenSshKey => Purpose::SshKey,
                     Message::OpenModel => Purpose::Model,
                     Message::OpenModelFolder => Purpose::ModelFolder,
                     Message::OpenPhoneFiles => Purpose::Phone,
                     Message::OpenSearchFolder(excluded) => Purpose::SearchFolder(excluded),
+                    Message::OpenImage(image) => Purpose::Image(image),
                     _ => Purpose::Vpn,
                 };
                 if self.closing
-                    || self.page != purpose.page()
+                    || !purpose.allowed_on(self.page)
                     || (matches!(purpose, Purpose::Vpn | Purpose::SshKey)
                         && !self.system_writes_allowed())
                     || self.file_chooser.pending.is_some()
@@ -148,6 +169,18 @@ impl SettingsApp {
                         Some(home) => options.current_folder(home),
                         None => options,
                     }
+                } else if let Purpose::Image(image) = purpose {
+                    let title = match image {
+                        ImagePurpose::Desktop => tr("shell-choose-wallpaper-image"),
+                        ImagePurpose::Lock => tr("shell-choose-login-background"),
+                        ImagePurpose::Avatar(_) => tr("shell-choose-profile-picture"),
+                    };
+                    ChooserOptions::new()
+                        .title(title)
+                        .filter(FileFilter::extensions(
+                            tr("shell-image-2"),
+                            ["png", "jpg", "jpeg", "webp"],
+                        ))
                 } else if purpose == Purpose::Phone {
                     ChooserOptions::new().title(tr("shell-phone-send-files"))
                 } else if purpose == Purpose::SshKey {
@@ -205,7 +238,7 @@ impl SettingsApp {
             Message::Selected(generation, outcome) => {
                 if generation != self.file_chooser.generation
                     || self.closing
-                    || self.page != self.file_chooser.purpose.page()
+                    || !self.file_chooser.purpose.allowed_on(self.page)
                 {
                     return Task::none();
                 }
@@ -239,6 +272,21 @@ impl SettingsApp {
                                             path.to_owned(),
                                         ),
                                     );
+                                }
+                                Purpose::Image(image) => {
+                                    let Some(path) = path.to_str() else {
+                                        self.error =
+                                            Some(tr("shell-file-chooser-local-file").into());
+                                        return Task::none();
+                                    };
+                                    if self.wallpaper.busy {
+                                        return Task::none();
+                                    }
+                                    self.image_purpose = image;
+                                    path.clone_into(&mut self.wallpaper.path);
+                                    self.wallpaper.expected_digest = None;
+                                    self.wallpaper.import_choice = None;
+                                    return self.wallpaper_import();
                                 }
                                 Purpose::Vpn | Purpose::Phone => {}
                             }

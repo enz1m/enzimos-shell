@@ -654,11 +654,7 @@ impl SettingsApp {
         }).to_owned())
     }
     pub(super) fn page_view(&self) -> Element<'_, Message> {
-        let page = if self.picker.is_some() {
-            self.wallpaper_picker_view()
-        } else {
-            self.settings_page()
-        };
+        let page = self.settings_page();
         iced::widget::prewarm::prewarm(page)
             .ahead(self.prewarm.and_then(|page| self.prewarmed_page(page)))
             .into()

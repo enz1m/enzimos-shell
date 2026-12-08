@@ -272,6 +272,7 @@ impl SettingsApp {
                 } else if value.trim().is_empty() {
                     self.navigation.pre_filter = None;
                 }
+                self.file_chooser_leave();
                 self.users_leave();
                 self.sandbox_leave();
                 self.developer_leave();
@@ -285,7 +286,6 @@ impl SettingsApp {
                 self.controls.navigation();
                 self.numeric.cancel();
                 self.nav.dismiss_overlay();
-                self.picker = None;
                 if !self.wallpaper.busy {
                     self.image_purpose = super::ImagePurpose::Desktop;
                 }
@@ -450,7 +450,6 @@ impl SettingsApp {
                 self.wallpaper.settle_preview();
                 Task::none()
             }
-            Message::WallpaperPicker(message) => self.wallpaper_picker_message(message),
             Message::PreviewAlertSound => {
                 if self.controls_live() && !self.layout_preview {
                     let alerts = self.settings.notifications.policy.alerts;
@@ -553,7 +552,6 @@ impl SettingsApp {
                 self.controls.navigation();
                 self.numeric.cancel();
                 self.nav.dismiss_overlay();
-                self.picker = None;
                 if !self.wallpaper.busy {
                     self.image_purpose = super::ImagePurpose::Desktop;
                 }
@@ -861,7 +859,6 @@ impl SettingsApp {
                     .flush(&self.settings)
                     .map_or_else(Task::none, |change| self.update(Message::Change(change)));
                 self.numeric.close();
-                self.picker = None;
                 if !self.wallpaper.busy {
                     self.image_purpose = super::ImagePurpose::Desktop;
                 }

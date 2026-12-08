@@ -1000,7 +1000,6 @@ impl SettingsApp {
     /// previews are worth the extra layout.
     pub(super) fn prewarmed_page(&self, page: Category) -> Option<Element<'_, Message>> {
         if page == self.page
-            || self.picker.is_some()
             || !self.filter.trim().is_empty()
             || !matches!(
                 page,

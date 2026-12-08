@@ -30,7 +30,7 @@ impl SettingsApp {
             .into_element();
         }
         let p = &self.settings.wallpaper;
-        let enabled = !self.closing && !self.wallpaper.busy && self.picker_read.is_none();
+        let enabled = !self.closing && !self.wallpaper.busy && !self.file_chooser.pending();
         let palette = self.tokens().palette;
         let kind = self
             .wallpaper
@@ -345,7 +345,7 @@ impl SettingsApp {
                 .border_width(2.0)
                 .width(Length::Fill)
                 // Keep tiles in Tab order during import; generation guards reject stale choices.
-                .enabled(!self.closing && self.picker_read.is_none())
+                .enabled(!self.closing && !self.file_chooser.pending())
                 .into_element()
             }) as CellFn<'a, AppMessage>,
         )
@@ -413,7 +413,7 @@ impl SettingsApp {
         }
         let choosable = self
             .wallpaper
-            .can_choose_source(self.closing, self.picker_read.is_some());
+            .can_choose_source(self.closing, self.file_chooser.pending());
         let header = row![
             container(
                 self.section_heading(tr("shell-your-pictures"), tr("shell-pictures-wallpapers"),)

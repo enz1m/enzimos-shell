@@ -120,7 +120,6 @@ impl SettingsApp {
         self.controls.navigation();
         self.numeric.cancel();
         self.nav.dismiss_overlay();
-        self.picker = None;
         self.menu = None;
         self.filter.clear();
         self.highlighted = None;
@@ -291,7 +290,6 @@ impl SettingsApp {
         self.controls.navigation();
         self.numeric.cancel();
         self.nav.dismiss_overlay();
-        self.picker = None;
         if !self.wallpaper.busy {
             self.image_purpose = super::ImagePurpose::Desktop;
         }

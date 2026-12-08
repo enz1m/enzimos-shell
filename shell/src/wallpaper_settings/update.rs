@@ -269,7 +269,7 @@ impl SettingsApp {
                     apply = Some(WallpaperChange::Solid(self.wallpaper.color.clone()));
                 }
             }
-            Message::Browse => return self.start_wallpaper_picker(),
+            Message::Browse => return self.start_image_picker(super::super::ImagePurpose::Desktop),
             Message::Retry if !self.closing => {
                 self.wallpaper.preview_failed = None;
                 self.wallpaper.live_preview.forget();
@@ -533,10 +533,6 @@ impl SettingsApp {
         preview
     }
     pub(crate) fn sync_wallpaper_drafts(&mut self) {
-        let theme = self.tokens();
-        if let Some(picker) = &mut self.picker {
-            picker.theme = theme;
-        }
         if self.settings.wallpaper.color == self.wallpaper.color {
             self.wallpaper.color_dirty = false;
         }

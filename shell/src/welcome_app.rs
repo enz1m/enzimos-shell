@@ -485,7 +485,8 @@ impl Welcome {
         } else {
             self.disk_unlock.as_mut().and_then(disk_unlock::Setup::take)
         };
-        let local_enabled = self.ai;
+        let local_enabled = !skip && self.ai;
+        let save_local_choice = !skip || !self.reopened;
         let session = welcome::Session::from_environment();
         let ai = if !skip && (self.ai || !self.added.is_empty()) {
             Ai::Configured
@@ -498,13 +499,12 @@ impl Welcome {
                     if let Some(previous) = revert {
                         let _ = display::apply(&previous);
                     }
-                    if !skip && session.installed && !session.remote {
+                    if save_local_choice && session.installed && !session.remote {
                         local_ai::set_enabled(local_enabled).map_err(Failure::Ai)?;
                     }
                     // Streaming English is Voice Typing's default engine; a
                     // failed download leaves the fallback model in charge.
-                    let streaming = if !skip
-                        && local_enabled
+                    let streaming = if local_enabled
                         && local_ai::streaming_speech_installed()
                         && local_ai::streaming_speech_enabled()
                         && !local_ai::streaming_speech_ready()

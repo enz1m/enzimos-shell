@@ -6,6 +6,8 @@ use crate::{
 use serde::Deserialize;
 use std::{path::PathBuf, time::Duration};
 
+pub(crate) const HARDWARE_SETUP_UNIT: &str = "enzimos-ai-hardware-setup.service";
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Status {
     pub available: bool,
@@ -177,7 +179,7 @@ async fn status_after_setup() -> Option<Status> {
         return read().await.filter(|status| status.available);
     };
     let changes = manager
-        .receive_signal_with_args("JobRemoved", &[(2, "enzimos-ai-first-boot.service")])
+        .receive_signal_with_args("JobRemoved", &[(2, HARDWARE_SETUP_UNIT)])
         .await;
     let subscribed = manager.call::<_, _, ()>("Subscribe", &()).await.is_ok();
     let status = read().await?;

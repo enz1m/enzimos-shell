@@ -782,9 +782,9 @@ pub fn enabled() -> bool {
     disabled_path().is_none_or(|path| !path.exists())
 }
 
-fn write_disabled_marker(path: &std::path::Path, enabled: bool) -> std::io::Result<()> {
+fn set_marker(path: &std::path::Path, present: bool) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
-    if enabled {
+    if !present {
         match std::fs::remove_file(path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -892,43 +892,76 @@ pub fn streaming_speech_enabled() -> bool {
 pub fn set_streaming_speech_enabled(enabled: bool) -> Result<(), String> {
     let path = streaming_speech_marker()
         .ok_or_else(|| tr("shell-model-configuration-unavailable").to_owned())?;
-    write_disabled_marker(&path, enabled).map_err(|error| error.to_string())
+    set_marker(&path, !enabled).map_err(|error| error.to_string())
 }
 
 pub fn set_enabled(enabled: bool) -> Result<(), String> {
     let path =
         disabled_path().ok_or_else(|| tr("shell-model-configuration-unavailable").to_owned())?;
+    let opt_in = path.with_file_name("local-ai-enabled");
     let was_enabled = !path.exists();
-    write_disabled_marker(&path, enabled).map_err(|error| error.to_string())?;
+    let had_opted_in = opt_in.exists();
+    set_marker(&path, !enabled).map_err(|error| error.to_string())?;
+    if enabled && let Err(error) = set_marker(&opt_in, true) {
+        let _ = set_marker(&path, !was_enabled);
+        return Err(error.to_string());
+    }
+
     let units = [
+        "enzimos-ai-setup.service",
         "enzimos-inference.service",
         "enzimos-dictation.service",
         "enzimos-streaming-speech.service",
     ]
     .into_iter()
+    .chain(enabled.then_some("enzimos-ai-gateway.service"))
     .filter(|unit| {
         std::path::Path::new("/usr/lib/systemd/user")
             .join(unit)
             .is_file()
     })
     .collect::<Vec<_>>();
-    if units.is_empty() {
-        return Ok(());
+    if !units.is_empty() {
+        let result = std::process::Command::new("/usr/bin/systemctl")
+            .args([
+                "--user",
+                "--no-block",
+                if enabled { "start" } else { "stop" },
+            ])
+            .args(units)
+            .stdin(std::process::Stdio::null())
+            .output();
+        if !result.is_ok_and(|output| output.status.success()) {
+            let _ = set_marker(&path, !was_enabled);
+            if enabled && !had_opted_in {
+                let _ = set_marker(&opt_in, false);
+            }
+            return Err(tr("shell-model-service-change-failed").into());
+        }
     }
-    let result = std::process::Command::new("/usr/bin/systemctl")
-        .args([
-            "--user",
-            "--no-block",
-            if enabled { "start" } else { "stop" },
-        ])
-        .args(units)
-        .stdin(std::process::Stdio::null())
-        .output();
-    if result.as_ref().is_ok_and(|output| output.status.success()) {
-        return Ok(());
+
+    let session = crate::welcome::Session::from_environment();
+    let unit = crate::ai_components::HARDWARE_SETUP_UNIT;
+    if enabled
+        && session.installed
+        && !session.remote
+        && std::path::Path::new("/usr/lib/systemd/system")
+            .join(unit)
+            .is_file()
+    {
+        match std::process::Command::new("/usr/bin/systemctl")
+            .args(["--system", "--no-block", "--no-ask-password", "start", unit])
+            .output()
+        {
+            Ok(output) if output.status.success() => {}
+            Ok(output) => eprintln!(
+                "Could not queue AI hardware setup: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+            Err(error) => eprintln!("Could not queue AI hardware setup: {error}"),
+        }
     }
-    let _ = write_disabled_marker(&path, was_enabled);
-    Err(tr("shell-model-service-change-failed").into())
+    Ok(())
 }
 
 /// The gateway's provider configuration: `~/.config/enzimos/ai-providers.json`.
@@ -1165,17 +1198,16 @@ pub fn change_providers(edit: &ProviderEdit) -> Result<(), String> {
                 harness["default_provider"] = json!("local");
             }
             crate::agent_harness::save(&harness)?;
-            restart("enzimos-agent-harness.service");
+            user_service_action("try-restart", "enzimos-agent-harness.service");
         }
     }
-    restart("enzimos-ai-gateway.service");
+    user_service_action("restart", "enzimos-ai-gateway.service");
     Ok(())
 }
 
-/// Restarts a user service if it runs; a stopped one reads the change when it starts.
-fn restart(unit: &str) {
+fn user_service_action(action: &str, unit: &str) {
     let _ = std::process::Command::new("systemctl")
-        .args(["--user", "try-restart", unit])
+        .args(["--user", action, unit])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status();

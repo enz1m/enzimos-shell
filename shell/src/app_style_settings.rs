@@ -3,7 +3,7 @@
 
 use super::{Message, SettingsApp};
 use enzui_core::theme_file::ModePreference;
-use enzui_shell::app_theme::{Change, File, Target, targets};
+use enzui_shell::app_theme::{Change, File, SETTINGS, Target, targets};
 use enzui_shell::i18n::tr;
 use enzui_shell::theme_palette::{self, PRESETS};
 use enzui_shell::theme_presets::Corners;
@@ -30,21 +30,33 @@ pub(super) enum Action {
 pub(super) struct State {
     app: Target,
     file: File,
+    targets: Vec<Target>,
 }
 
 impl State {
+    pub(super) fn discover(&mut self) {
+        self.targets = targets();
+        let target = self.targets.iter().find(|target| target.id == self.app.id);
+        let target = target.copied().unwrap_or(SETTINGS);
+        if target != self.app {
+            self.app = target;
+            self.refresh();
+        }
+    }
+
     /// Read the application's file again, after a theme file changed.
     pub(super) fn refresh(&mut self) {
-        self.file = File::read(&super::theme_paths(), self.app.id);
+        self.file = File::read(&super::theme_paths(), self.app);
     }
 }
 
 impl Default for State {
     fn default() -> Self {
-        let app = targets()[0];
+        let app = SETTINGS;
         Self {
             app,
-            file: File::read(&super::theme_paths(), app.id),
+            file: File::read(&super::theme_paths(), app),
+            targets: targets(),
         }
     }
 }
@@ -73,8 +85,9 @@ impl SettingsApp {
         let app = self.choice_setting(
             "appearance/app_style",
             enzui_shell::i18n::label(state.app.name),
-            targets()
-                .into_iter()
+            state
+                .targets
+                .iter()
                 .map(|target| {
                     (
                         enzui_shell::i18n::label(target.name).to_owned(),
@@ -174,15 +187,13 @@ impl SettingsApp {
         let paths = super::theme_paths();
         match action {
             Action::Select(id) => {
-                if let Some(app) = targets().into_iter().find(|target| target.id == id) {
-                    self.app_style = State {
-                        app,
-                        file: File::read(&paths, app.id),
-                    };
+                if let Some(app) = self.app_style.targets.iter().find(|target| target.id == id) {
+                    self.app_style.app = *app;
+                    self.app_style.file = File::read(&paths, *app);
                 }
             }
             Action::Change(change) => {
-                self.app_style.file = File::read(&paths, self.app_style.app.id);
+                self.app_style.file = File::read(&paths, self.app_style.app);
                 if self.app_style.file.apply(change) {
                     if let Err(error) = self.app_style.file.save() {
                         self.error = Some(error);

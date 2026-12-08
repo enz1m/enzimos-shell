@@ -301,6 +301,9 @@ impl SettingsApp {
                 if open && self.menu.as_ref() == Some(&key) {
                     self.menu = None;
                 } else if open {
+                    if key == "appearance/app_style" {
+                        self.app_style.discover();
+                    }
                     self.menu = Some(key);
                 } else if self.menu.as_ref() == Some(&key) {
                     self.menu = None;

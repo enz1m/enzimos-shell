@@ -10,6 +10,8 @@ do
         hl.env("AQ_DRM_RETAIN_SCANOUT", "1")
         hl.env("AQ_DRM_START_COLOR", tone)
         hl.env("ENZUI_KEEP_INITIAL_SCANOUT", "1")
+        -- If this compositor dies, the escrow replaces its frame with the tone.
+        hl.env("AQ_DRM_SCANOUT_ESCROW", "/run/enzimos-drm-handoff/escrow")
     end
 end
 hl.config({

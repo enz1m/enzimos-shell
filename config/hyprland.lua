@@ -21,6 +21,8 @@ if os.getenv("ENZUI_DESKTOP_SESSION") == "installed" then
         hl.env("AQ_DRM_START_COLOR", tone)
         hl.env("AQ_DRM_EXIT_COLOR", tone)
         hl.env("ENZUI_KEEP_INITIAL_SCANOUT", "1")
+        -- If this compositor dies, the escrow replaces its frame with the tone.
+        hl.env("AQ_DRM_SCANOUT_ESCROW", "/run/enzimos-drm-handoff/escrow")
     end
 end
 hl.config({

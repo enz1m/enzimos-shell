@@ -790,6 +790,7 @@ impl SettingsApp {
                             .enabled(self.system_writes() && *can_ntp)
                             .into_element(),
                     ),
+                    self.manual_clock(*ntp == Some(true), now),
                 ]
             }
         }
@@ -1211,5 +1212,92 @@ impl SettingsApp {
                     .description(tr("shell-apps-that-quit-unexpectedly-in-the-last-day-reports-stay-on-this-computer-no"))
                     .into_element(),
             )
+    }
+}
+
+impl SettingsApp {
+    // timedated refuses a manual time while network time is on, so the row
+    // stays visible but inert then.
+    fn manual_clock<'a>(&'a self, automatic: bool, now: String) -> Element<'a, Parent> {
+        use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
+        let writes = self.system_writes() && !automatic;
+        let edit = self.system.forms.clock.as_ref().filter(|_| writes);
+        let mut row = crate::settings_app::settings_row(tr("shell-date-and-time"))
+            .subtitle(now)
+            .icon("calendar");
+        if edit.is_none() {
+            row = row.control(
+                enz_button(
+                    tr("shell-change"),
+                    Self::clock_form(super::forms::Form::Clock(true)),
+                )
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Sm)
+                .id("datetime-manual-change".into())
+                .enabled(writes)
+                .into_element(),
+            );
+        }
+        let Some(edit) = edit else {
+            return self.mark_setting("datetime/manual", row.into_element());
+        };
+        let saving = self.busy_with(|r| matches!(r, Request::SetTime(_)));
+        let mut time = enzui_widgets::time_field::enz_time_field(&edit.draft, edit.time, |event| {
+            Self::clock_form(super::forms::Form::ClockTime(event))
+        })
+        .format(self.clock_format())
+        .label(tr("shell-time"))
+        .id("datetime-manual-time");
+        if edit.error {
+            time = time.error(tr("shell-type-a-time-like-20-00"));
+        }
+        let editor = iced::widget::row![
+            iced::widget::container(
+                enzui_widgets::date_picker::enz_date_picker(
+                    Some(edit.date),
+                    &edit.picker,
+                    |event| { Self::clock_form(super::forms::Form::ClockDate(event)) }
+                )
+                .label(tr("shell-date"))
+                .width(Length::Fill)
+            )
+            .width(200),
+            iced::widget::container(time.into_element()).width(130),
+            iced::widget::Space::new().width(Length::Fill),
+            enz_button(
+                tr("shell-cancel"),
+                Self::clock_form(super::forms::Form::Clock(false))
+            )
+            .kind(ButtonKind::Plain)
+            .id("datetime-manual-cancel".into())
+            .into_element(),
+            enz_button(
+                tr("shell-apply"),
+                Self::clock_form(super::forms::Form::ClockSave)
+            )
+            .kind(ButtonKind::Accent)
+            .id("datetime-manual-apply".into())
+            .enabled(!saving && !edit.error)
+            .into_element(),
+        ]
+        .spacing(10)
+        .align_y(iced::Alignment::End);
+        // The fields line up with the row's title, past its icon.
+        self.mark_setting(
+            "datetime/manual",
+            iced::widget::column![
+                row.into_element(),
+                iced::widget::container(editor).padding(iced::Padding {
+                    top: 2.0,
+                    right: 12.0,
+                    bottom: 10.0,
+                    left: 44.0,
+                }),
+            ],
+        )
+    }
+
+    fn clock_form(form: super::forms::Form) -> Parent {
+        Parent::System(Message::Form(form))
     }
 }

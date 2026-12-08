@@ -1774,6 +1774,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-ntp-network-time-sync-clock-automatic"
     ),
     entry!(
+        DateTime,
+        "datetime/manual",
+        "shell-date-and-time",
+        "shell-time",
+        "shell-set-date-time-manually-keywords"
+    ),
+    entry!(
         Users,
         "users/fingerprint",
         "shell-fingerprint",

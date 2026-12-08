@@ -29,9 +29,51 @@ pub(super) struct Forms {
     /// The search for a world clock's time zone, while adding one.
     pub clock_query: Option<String>,
     pub hostname: Option<String>,
+    pub clock: Option<ClockEdit>,
     // Questions from the pairing agent, oldest first.
     pub pair_prompts: Vec<enzui_shell::system_settings::pairing::Prompt>,
     pub pin: String,
+}
+
+/// A date and time being chosen for the system clock.
+pub(super) struct ClockEdit {
+    pub date: enzui_core::civil_date::Date,
+    pub picker: enzui_widgets::date_picker::DatePickerState,
+    pub time: enzui_core::time_of_day::TimeOfDay,
+    pub draft: String,
+    pub error: bool,
+}
+
+impl ClockEdit {
+    pub(super) fn new(
+        now: chrono::NaiveDateTime,
+        format: &enzui_core::time_of_day::TimeFormat,
+    ) -> Option<Self> {
+        use chrono::{Datelike, Timelike};
+        let date = enzui_core::civil_date::Date::new(now.year(), now.month(), now.day())?;
+        let time = enzui_core::time_of_day::TimeOfDay::hm(now.hour(), now.minute())?;
+        Some(Self {
+            date,
+            picker: enzui_widgets::date_picker::DatePickerState::new(
+                date,
+                enzui_core::localization::current()
+                    .locale_for(enzui_core::localization::LocaleCategory::Time)
+                    .first_weekday()
+                    .unwrap_or(enzui_core::civil_date::Weekday::Monday),
+                enzui_core::civil_date::DateBounds::unbounded(),
+            ),
+            time,
+            draft: format.format(time),
+            error: false,
+        })
+    }
+
+    /// The chosen local date and time, at the start of its minute.
+    pub(super) fn at(&self) -> Option<chrono::NaiveDateTime> {
+        let seconds = self.time.seconds_since_midnight();
+        chrono::NaiveDate::from_ymd_opt(self.date.year(), self.date.month(), self.date.day())?
+            .and_hms_opt(seconds / 3600, seconds / 60 % 60, 0)
+    }
 }
 
 pub(super) struct HotspotEdit {
@@ -149,6 +191,11 @@ pub(crate) enum Form {
     Hostname(Option<String>),
     HostnameSave,
     Pin(String),
+    /// Opens (`true`) or closes the manual date and time editor.
+    Clock(bool),
+    ClockDate(enzui_widgets::date_picker::DatePickerEvent),
+    ClockTime(enzui_widgets::time_field::TimeFieldEvent),
+    ClockSave,
 }
 
 impl SettingsApp {
@@ -158,6 +205,7 @@ impl SettingsApp {
             _ => None,
         };
         let network_writes = self.system_writes();
+        let clock_format = self.clock_format();
         let forms = &mut self.system.forms;
         match form {
             Form::ProxyEdit(open) => {
@@ -635,6 +683,60 @@ impl SettingsApp {
                 return self
                     .system_message(Message::Request(Request::Hostname(name.trim().to_owned())));
             }
+            Form::Clock(open) => {
+                forms.clock = open
+                    .then(|| ClockEdit::new(chrono::Local::now().naive_local(), &clock_format))
+                    .flatten();
+            }
+            Form::ClockDate(event) => {
+                use enzui_widgets::date_picker::DatePickerEvent;
+                let Some(edit) = forms.clock.as_mut() else {
+                    return Task::none();
+                };
+                let focus = match event {
+                    DatePickerEvent::TriggerPressed => edit
+                        .picker
+                        .toggle(Some(edit.date), Some(edit.picker.trigger_id())),
+                    DatePickerEvent::Calendar(event) => {
+                        let (selected, focus) = edit.picker.apply_calendar_event_and_close(event);
+                        if let Some(date) = selected {
+                            edit.date = date;
+                        }
+                        focus
+                    }
+                    DatePickerEvent::Dismissed => edit.picker.close(),
+                };
+                return focus.map_or_else(Task::none, iced::widget::operation::focus);
+            }
+            Form::ClockTime(event) => {
+                use enzui_widgets::time_field::TimeFieldEvent;
+                let Some(edit) = forms.clock.as_mut() else {
+                    return Task::none();
+                };
+                match event {
+                    TimeFieldEvent::Drafted(draft) => {
+                        edit.draft = draft;
+                        edit.error = false;
+                    }
+                    TimeFieldEvent::Committed(time) => {
+                        edit.time = time;
+                        edit.draft = clock_format.format(time);
+                        edit.error = false;
+                    }
+                    TimeFieldEvent::Refused(_) => edit.error = true,
+                }
+            }
+            Form::ClockSave => {
+                let Some(at) = forms
+                    .clock
+                    .as_ref()
+                    .filter(|edit| !edit.error)
+                    .and_then(ClockEdit::at)
+                else {
+                    return Task::none();
+                };
+                return self.system_message(Message::Request(Request::SetTime(at)));
+            }
         }
         Task::none()
     }
@@ -716,6 +818,10 @@ impl SettingsApp {
                 forms.hostname = None;
                 false
             }
+            (Request::SetTime(_), Ok(())) => {
+                forms.clock = None;
+                false
+            }
             (Request::Timezone(_), Ok(())) => {
                 forms.zone_query = None;
                 false
@@ -740,5 +846,21 @@ impl SettingsApp {
     }
     pub(super) fn busy_with(&self, matches: impl Fn(&Request) -> bool) -> bool {
         self.system.current.as_ref().is_some_and(&matches) || self.system.queue.iter().any(matches)
+    }
+}
+
+impl SettingsApp {
+    pub(super) fn clock_format(&self) -> enzui_core::time_of_day::TimeFormat {
+        use enzui_core::time_of_day::{DayPeriodLabels, HourCycle, TimeFormat};
+        let localizer = enzui_shell::i18n::current();
+        TimeFormat::new(if self.settings.session.clock_24h {
+            HourCycle::H23
+        } else {
+            HourCycle::H12
+        })
+        .with_day_period_labels(DayPeriodLabels::new(
+            localizer.text("enzui-time-am"),
+            localizer.text("enzui-time-pm"),
+        ))
     }
 }

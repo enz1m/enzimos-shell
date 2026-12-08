@@ -866,6 +866,11 @@ impl SystemSettings {
                 )
                 .await
             }
+            Request::SetTime(at) => {
+                let at = at.format("%Y-%m-%d %H:%M:%S").to_string();
+                self.tool("timedatectl", &["set-time", &at], ADMIN_SECONDS)
+                    .await
+            }
         }
     }
     async fn add_printer(&self, printer: &Discovered) -> Result<(), String> {

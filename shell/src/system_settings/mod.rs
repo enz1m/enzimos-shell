@@ -142,6 +142,8 @@ pub enum Request {
     /// Cancels one of this account's own jobs (`queue-id`).
     JobCancel(String),
     Ntp(bool),
+    /// Sets the clock to a local date and time while network time is off.
+    SetTime(chrono::NaiveDateTime),
     Timezone(String),
     Hostname(String),
     HomeHistory(bool),
@@ -277,6 +279,7 @@ impl Request {
                 | Self::PowerProfile(_)
                 | Self::DefaultPrinter(_)
                 | Self::Ntp(_)
+                | Self::SetTime(_)
                 | Self::Timezone(_)
                 | Self::Hostname(_)
                 | Self::HomeHistory(_)
@@ -1732,6 +1735,27 @@ esac"#,
         assert_eq!(
             settings.apply(&request).await.unwrap_err(),
             tr("shell-could-not-check-existing-print-queues")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_manual_time_is_set_through_timedated() {
+        let root = tempfile::tempdir().unwrap();
+        let settings = fixture(root.path());
+        let log = root.path().join("log");
+        script(
+            root.path(),
+            "timedatectl",
+            &format!("printf '%s|' \"$@\" >> '{}'", log.display()),
+        );
+        let at = chrono::NaiveDate::from_ymd_opt(2026, 3, 4)
+            .unwrap()
+            .and_hms_opt(5, 6, 0)
+            .unwrap();
+        settings.apply(&Request::SetTime(at)).await.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            "set-time|2026-03-04 05:06:00|"
         );
     }
 

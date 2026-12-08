@@ -54,6 +54,7 @@ pub(crate) enum Message {
     SaveHistoryAction,
     HistoryActionDone(HistoryAction, Result<Value, String>),
     ModelSettings,
+    OpenSettings(&'static str),
     Pin(bool),
     Shortcuts(bool),
     TriggerPlaced(u64, Result<(String, TriggerLayout), String>),
@@ -585,6 +586,7 @@ impl Shell {
                 list()
             }
             Message::ModelSettings => Task::done(ShellMessage::SettingsPage("agents/assistant")),
+            Message::OpenSettings(page) => Task::done(ShellMessage::SettingsPage(page)),
             Message::Pin(pinned) => self.save_setting(Change::AssistantPinned(pinned)),
             Message::Regenerate => self.assistant_revise(None),
             Message::EditLast => {

@@ -662,6 +662,9 @@ pub fn turn_error(code: &str) -> Option<&'static str> {
     let key = match code {
         "gateway-unavailable" => "shell-assistant-gateway-unavailable",
         "local-models-unavailable" => "shell-assistant-local-models-unavailable",
+        "local-model-missing" => "shell-assistant-local-model-missing",
+        "local-model-busy" => "shell-assistant-local-model-busy",
+        "local-model-out-of-memory" => "shell-assistant-local-model-out-of-memory",
         "provider-timeout" => "shell-assistant-provider-timeout",
         "request-unavailable" => "shell-assistant-request-unavailable",
         "invalid-attachments" => "shell-assistant-invalid-attachments",
@@ -674,6 +677,22 @@ pub fn turn_error(code: &str) -> Option<&'static str> {
         _ => return None,
     };
     Some(tr(key))
+}
+
+/// The Settings page that resolves a turn failure shown as `text`: the
+/// failures whose guidance points at Local AI. A busy model clears on its
+/// own, so Try again stays its only action.
+#[must_use]
+pub fn turn_error_settings(text: &str) -> Option<&'static str> {
+    [
+        "shell-assistant-local-models-unavailable",
+        "shell-assistant-local-model-missing",
+        "shell-assistant-local-model-out-of-memory",
+        "shell-assistant-provider-timeout",
+    ]
+    .into_iter()
+    .any(|key| tr(key) == text)
+    .then_some("ai/chat")
 }
 
 /// The `turn.start` request line, with the skills chosen for this turn as
@@ -876,6 +895,20 @@ pub fn models(gateway: &str, provider: &str) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_model_failures_get_their_own_guidance() {
+        let missing = turn_error("local-model-missing").unwrap();
+        let busy = turn_error("local-model-busy").unwrap();
+        let memory = turn_error("local-model-out-of-memory").unwrap();
+        let generic = turn_error("request-unavailable").unwrap();
+        let distinct: std::collections::BTreeSet<_> = [missing, busy, memory, generic].into();
+        assert_eq!(distinct.len(), 4);
+        assert_eq!(turn_error_settings(missing), Some("ai/chat"));
+        assert_eq!(turn_error_settings(memory), Some("ai/chat"));
+        assert_eq!(turn_error_settings(busy), None);
+        assert_eq!(turn_error_settings(generic), None);
+    }
 
     #[test]
     fn agent_harness_behaviour() {

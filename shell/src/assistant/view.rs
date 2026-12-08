@@ -1770,20 +1770,32 @@ fn assistant_row<'a>(
             .align_y(Alignment::Center);
             let mut column = column![line].spacing(6);
             if *error && !running && last {
-                column = column.push(
-                    container(
-                        enz_button(tr("shell-try-again"), message(Message::Retry))
-                            .id("assistant-retry".into())
-                            .kind(ButtonKind::Secondary)
-                            .size(ButtonSize::Sm)
-                            .icon("rotate-ccw")
-                            .into_element(),
-                    )
-                    .padding(Padding {
-                        left: 20.0,
-                        ..Padding::ZERO
-                    }),
-                );
+                let mut actions = row![
+                    enz_button(tr("shell-try-again"), message(Message::Retry))
+                        .id("assistant-retry".into())
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .icon("rotate-ccw")
+                        .into_element()
+                ]
+                .spacing(6);
+                if let Some(page) = enzui_shell::agent_harness::turn_error_settings(text) {
+                    actions = actions.push(
+                        enz_button(
+                            tr("shell-assistant-open-local-ai"),
+                            message(Message::OpenSettings(page)),
+                        )
+                        .id("assistant-open-local-ai".into())
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .icon("settings")
+                        .into_element(),
+                    );
+                }
+                column = column.push(container(actions).padding(Padding {
+                    left: 20.0,
+                    ..Padding::ZERO
+                }));
             }
             container(column)
                 .padding(Padding {

@@ -608,6 +608,21 @@ impl SystemSettings {
                 )
                 .await
             }
+            Request::Metered {
+                connection,
+                metered,
+            } => {
+                let (by, key) = self.known_connection(connection).await?;
+                // "no" rather than "unknown": NetworkManager would otherwise
+                // guess again and could keep a phone tether metered.
+                let value = if *metered { "yes" } else { "no" };
+                self.tool(
+                    "nmcli",
+                    &["connection", "modify", by, &key, "connection.metered", value],
+                    10,
+                )
+                .await
+            }
             Request::Dns {
                 connection,
                 servers,

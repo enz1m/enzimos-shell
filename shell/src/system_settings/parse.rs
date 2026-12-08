@@ -685,6 +685,7 @@ pub(super) fn profile(text: &str) -> Profile {
         };
         let value = value.trim();
         match key {
+            "connection.metered" => profile.metered = matches!(value, "yes" | "guess-yes"),
             "connection.zone" => profile.trusted = trusted_zone(value),
             "802-11-wireless.ssid" if !value.is_empty() && value != "--" => {
                 profile.ssid = terse_fields(line).get(1).cloned();

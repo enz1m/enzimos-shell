@@ -131,6 +131,8 @@ pub struct Profile {
     pub dns: Vec<String>,
     /// A fixed IPv4 address; `None` gets one from the network (DHCP).
     pub ipv4: Option<ManualIpv4>,
+    /// Apps and updates treat the link as data-capped.
+    pub metered: bool,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ManualIpv4 {

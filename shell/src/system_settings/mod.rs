@@ -117,6 +117,11 @@ pub enum Request {
         connection: String,
         manual: Option<ManualIpv4>,
     },
+    /// Marks a Wi-Fi or wired connection as data-capped.
+    Metered {
+        connection: String,
+        metered: bool,
+    },
     VpnImport(String),
     /// A VPN added by hand from the Settings form.
     VpnAdd(Box<crate::vpn_manual::Spec>),
@@ -255,7 +260,8 @@ impl Request {
             ) => a == b && x == y,
             (Self::Trust { connection: a, .. }, Self::Trust { connection: b, .. })
             | (Self::Dns { connection: a, .. }, Self::Dns { connection: b, .. })
-            | (Self::Ipv4 { connection: a, .. }, Self::Ipv4 { connection: b, .. }) => a == b,
+            | (Self::Ipv4 { connection: a, .. }, Self::Ipv4 { connection: b, .. })
+            | (Self::Metered { connection: a, .. }, Self::Metered { connection: b, .. }) => a == b,
             (
                 Self::Display(_)
                 | Self::OutputVolume(_)
@@ -494,6 +500,21 @@ impl Reading {
                     .filter(|i| i.connection == *connection)
                 {
                     i.profile.get_or_insert_default().ipv4.clone_from(manual);
+                }
+            }
+            (
+                Self::Network(n),
+                Request::Metered {
+                    connection,
+                    metered,
+                },
+            ) => {
+                for i in n
+                    .interfaces
+                    .iter_mut()
+                    .filter(|i| i.connection == *connection)
+                {
+                    i.profile.get_or_insert_default().metered = *metered;
                 }
             }
             (Self::Network(n), Request::Firewall(on)) => {
@@ -1377,6 +1398,7 @@ IP4.DNS[1]:192.168.2.1
 IP4.DNS[2]:fd00::1
 ';;
 *"connection show id Home") printf 'connection.zone:--
+connection.metered:yes
 ipv4.dns:
 ipv6.dns:
 ipv4.method:auto
@@ -1402,6 +1424,11 @@ esac"#,
                     retained = retained.display(),
                     log = log.display()
                 ),
+            );
+            assert!(
+                settings.network().await.interfaces.iter().any(
+                    |i| i.connection == "Home" && i.profile.as_ref().is_some_and(|p| p.metered)
+                )
             );
             let network = settings.control_network(false).await.unwrap();
             assert!(network.access_points.iter().any(|point| {
@@ -1459,9 +1486,20 @@ esac"#,
                 })
                 .await
                 .unwrap();
+            settings
+                .apply(&Request::Metered {
+                    connection: "Home".into(),
+                    metered: false,
+                })
+                .await
+                .unwrap();
             let log = std::fs::read_to_string(&log).unwrap();
             let lines: Vec<&str> = log.lines().filter(|l| !l.starts_with("-t ")).collect();
             let log = lines.join("\n");
+            assert!(
+                lines.contains(&"connection modify id Home connection.metered no"),
+                "{log}"
+            );
             assert!(lines.contains(&"connection delete uuid aaaa-wifi"), "{log}");
             assert_eq!(
                 lines

@@ -111,6 +111,7 @@ fn initial() -> State {
                         ssid: Some("Harbour Studio".into()),
                         dns: Vec::new(),
                         ipv4: None,
+                        metered: false,
                     }),
                     details: Some(Details {
                         hardware: Some("3C:A9:F4:12:7E:0B".into()),

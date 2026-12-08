@@ -129,6 +129,20 @@ impl SettingsApp {
             }
         };
         let ipv4 = self.ipv4_editor(&connection, &profile, writes);
+        let metered = {
+            let name = connection.clone();
+            crate::settings_app::settings_row(tr("shell-metered-connection"))
+                .subtitle(tr("shell-apps-avoid-large-downloads-while-it-is-connected"))
+                .id_prefix(format!("control-network-metered-{connection}"))
+                .switch(profile.metered, move |metered| {
+                    Self::request(Request::Metered {
+                        connection: name.clone(),
+                        metered,
+                    })
+                })
+                .enabled(writes)
+                .into_element()
+        };
         let mut actions = row![iced::widget::Space::new().width(Length::Fill)].spacing(8);
         if interface.kind == InterfaceKind::Wifi {
             actions = actions.push(
@@ -161,7 +175,7 @@ impl SettingsApp {
         if self.offers(enzui_shell::platform::Feature::NetworkTrust) {
             panel = panel.push(trust);
         }
-        let mut panel = panel.push(dns).push(ipv4);
+        let mut panel = panel.push(metered).push(dns).push(ipv4);
         if let Some(details) = interface.details.as_ref() {
             panel = panel.push(self.details_rows(details));
         }

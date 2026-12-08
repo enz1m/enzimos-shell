@@ -190,9 +190,9 @@ impl SystemSettings {
                     ("uuid", interface.connection_uuid.as_str())
                 };
                 let fields = if interface.kind == InterfaceKind::Wifi {
-                    "connection.zone,ipv4.dns,ipv6.dns,ipv4.method,ipv4.addresses,ipv4.gateway,802-11-wireless.ssid"
+                    "connection.zone,connection.metered,ipv4.dns,ipv6.dns,ipv4.method,ipv4.addresses,ipv4.gateway,802-11-wireless.ssid"
                 } else {
-                    "connection.zone,ipv4.dns,ipv6.dns,ipv4.method,ipv4.addresses,ipv4.gateway"
+                    "connection.zone,connection.metered,ipv4.dns,ipv6.dns,ipv4.method,ipv4.addresses,ipv4.gateway"
                 };
                 run.run("nmcli", &["-t", "-f", fields, "connection", "show", by, key])
                     .await.ok().map(|text| parse::profile(&text))

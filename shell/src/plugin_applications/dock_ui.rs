@@ -590,6 +590,7 @@ fn model(group: &Group, p: &dock::Preferences, snapshot: &Snapshot) -> MenuModel
     }
     if !group.windows.is_empty() {
         rows.push(MenuEntryModel::command("close", tr("shell-close-all-windows")).icon("x"));
+        rows.push(MenuEntryModel::command("force-close", tr("shell-force-close")).icon("x"));
     }
     if group.pinned || (group.app.is_some() && p.pins.len() < 32) {
         if !rows.is_empty() {
@@ -1878,6 +1879,12 @@ impl Shell {
         let compositor = self.compositor.clone();
         Task::perform(
             async move {
+                if action == "force-close" {
+                    if !authority.is_active() {
+                        return Err(tr("shell-plugin-authority-changed").into());
+                    }
+                    return compositor.dock_force_close(windows).await;
+                }
                 let mut result = Ok(());
                 for window in windows {
                     if !authority.is_active() {
@@ -1928,6 +1935,10 @@ impl Shell {
             "close" => self.dock_windows(
                 group.windows.iter().map(|w| w.target.clone()).collect(),
                 "close",
+            ),
+            "force-close" => self.dock_windows(
+                group.windows.iter().map(|w| w.target.clone()).collect(),
+                "force-close",
             ),
             "minimize" => self.dock_windows(
                 group

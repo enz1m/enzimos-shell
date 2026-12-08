@@ -1341,6 +1341,7 @@ shell-minimized = Kis méretre állítva
 shell-show-window = Ablak megjelenítése
 shell-minimize-windows = Ablakok kis méretre állítása
 shell-close-all-windows = Minden ablak bezárása
+shell-force-close = Kényszerített bezárás
 shell-remove-from-dock = Eltávolítás a dokkból
 shell-dock-progress = { " · " }{ $percent }% kész
 shell-dock-more-windows = További ablakok

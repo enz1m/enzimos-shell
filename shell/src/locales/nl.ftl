@@ -1341,6 +1341,7 @@ shell-minimized = Geminimaliseerd
 shell-show-window = Venster tonen
 shell-minimize-windows = Vensters minimaliseren
 shell-close-all-windows = Alle vensters sluiten
+shell-force-close = Sluiten forceren
 shell-remove-from-dock = Uit dock verwijderen
 shell-dock-progress = { " · " }{ $percent }% voltooid
 shell-dock-more-windows = Meer vensters

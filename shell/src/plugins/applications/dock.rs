@@ -1179,6 +1179,106 @@ impl crate::compositor::Compositor {
             .is_ok_and(|value| value.trim() == "true")
     }
 
+    pub async fn dock_force_close(&self, windows: Vec<WindowTarget>) -> Result<(), String> {
+        use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
+        use std::{collections::BTreeMap, fs::File, os::fd::AsRawFd, time::Duration};
+
+        let mut processes = BTreeMap::new();
+        let mut scopes = BTreeMap::new();
+        for window in windows {
+            let Some(pid) = i32::try_from(window.pid).ok().and_then(Pid::from_raw) else {
+                continue;
+            };
+            if window.pid <= 1 || window.pid == std::process::id() {
+                continue;
+            }
+            let Ok(handle) = pidfd_open(pid, PidfdFlags::empty()) else {
+                continue;
+            };
+            let lua = format!(
+                "{}\nreturn enzui_dock_target({}, {}, {})~=nil",
+                include_str!("../../../../config/dock-policy.lua"),
+                serde_json::to_string(&window.address).expect("serializing a string cannot fail"),
+                window.pid,
+                serde_json::to_string(&window.stable_id).expect("serializing a string cannot fail"),
+            );
+            if self.request(&["repl", &lua]).await?.trim() != "true"
+                || std::fs::read_to_string(format!("/proc/{}/stat", window.pid))
+                    .ok()
+                    .as_deref()
+                    .and_then(crate::window_feed::start_ticks)
+                    != Some(window.start)
+            {
+                continue;
+            }
+            processes.insert(window.pid, handle);
+            let Ok(cgroup) = std::fs::read_to_string(format!("/proc/{}/cgroup", window.pid)) else {
+                continue;
+            };
+            let Some(path) = cgroup.lines().find_map(|line| line.strip_prefix("0::")) else {
+                continue;
+            };
+            if crate::window_feed::unit_of(&cgroup).is_some()
+                && path.ends_with(".scope")
+                && !scopes.contains_key(path)
+                && let Ok(directory) = File::open(format!("/sys/fs/cgroup{path}"))
+            {
+                scopes.insert(path.to_owned(), directory);
+            }
+        }
+        if processes.is_empty() {
+            return Err(tr("shell-window-owner-changed").into());
+        }
+
+        let scope_processes = || {
+            let mut members = BTreeMap::new();
+            for (path, directory) in &scopes {
+                let Ok(list) = std::fs::read_to_string(format!(
+                    "/proc/self/fd/{}/cgroup.procs",
+                    directory.as_raw_fd()
+                )) else {
+                    continue;
+                };
+                for pid in list.lines().filter_map(|line| line.parse::<u32>().ok()) {
+                    if pid <= 1 || pid == std::process::id() {
+                        continue;
+                    }
+                    if let Some(raw) = i32::try_from(pid).ok().and_then(Pid::from_raw)
+                        && let Ok(handle) = pidfd_open(raw, PidfdFlags::empty())
+                        && std::fs::read_to_string(format!("/proc/{pid}/cgroup")).is_ok_and(
+                            |cgroup| {
+                                cgroup
+                                    .lines()
+                                    .any(|line| line.strip_prefix("0::") == Some(path.as_str()))
+                            },
+                        )
+                    {
+                        members.insert(pid, handle);
+                    }
+                }
+            }
+            members
+        };
+        let mut result = Ok(());
+        let mut send = |handle: &std::os::fd::OwnedFd, signal| {
+            if let Err(error) = pidfd_send_signal(handle, signal)
+                && error != rustix::io::Errno::SRCH
+            {
+                result = Err(tr("shell-dock-window-action-rejected").into());
+            }
+        };
+        processes.extend(scope_processes());
+        for handle in processes.values() {
+            send(handle, Signal::TERM);
+        }
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        // A scope member can fork while handling SIGTERM.
+        for handle in processes.values().chain(scope_processes().values()) {
+            send(handle, Signal::KILL);
+        }
+        result
+    }
+
     pub async fn dock_window_action(
         &self,
         target: WindowTarget,

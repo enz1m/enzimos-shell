@@ -1341,6 +1341,7 @@ shell-minimized = Ridotta a icona
 shell-show-window = Mostra la finestra
 shell-minimize-windows = Riduci a icona le finestre
 shell-close-all-windows = Chiudi tutte le finestre
+shell-force-close = Forza chiusura
 shell-remove-from-dock = Rimuovi dal dock
 shell-dock-progress = { " · " }{ $percent }% completato
 shell-dock-more-windows = Altre finestre

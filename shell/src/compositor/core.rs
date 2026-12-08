@@ -479,6 +479,7 @@ impl Compositor {
             page,
             plugin,
         );
+        let running = self.running_settings_window(&executable).await;
         let output = self.desktop_output().await?;
         let name = output["name"]
             .as_str()
@@ -498,8 +499,37 @@ impl Compositor {
         if self.request(&["eval", &lua]).await?.trim() != "ok" {
             return Err(tr("shell-settings-launch-was-rejected").into());
         }
+        if let Some(window) = running {
+            self.dock_window_action(window, "focus").await?;
+        }
         Ok(())
     }
+
+    async fn running_settings_window(
+        &self,
+        executable: &std::path::Path,
+    ) -> Option<crate::search::WindowTarget> {
+        use std::os::unix::fs::MetadataExt as _;
+
+        let executable = std::fs::metadata(executable).ok()?;
+        let windows = self.windows().await.ok()?;
+        windows
+            .iter()
+            .filter(|window| {
+                crate::search::compositor::local_client(window)
+                    && window["mapped"] == true
+                    && window["class"] == "dev.enzui.Settings"
+            })
+            .filter_map(|window| {
+                let target = crate::search::compositor::target(window)?;
+                let running = std::fs::metadata(format!("/proc/{}/exe", target.pid)).ok()?;
+                (running.dev() == executable.dev() && running.ino() == executable.ino())
+                    .then_some((window["focusHistoryID"].as_i64().unwrap_or(i64::MAX), target))
+            })
+            .min_by_key(|(history, _)| *history)
+            .map(|(_, target)| target)
+    }
+
     pub async fn install_drag_maximize(&self, accent: [u8; 3], radius: u16) -> Result<(), String> {
         let executable = std::env::current_exe()
             .map_err(|_| tr("shell-cannot-locate-the-maximize-preview-helper"))?

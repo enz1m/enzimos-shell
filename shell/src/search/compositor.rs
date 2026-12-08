@@ -54,7 +54,7 @@ pub struct Windows {
     pub items: Vec<Item>,
     pub focused: Option<WindowTarget>,
 }
-fn local_client(value: &serde_json::Value) -> bool {
+pub(crate) fn local_client(value: &serde_json::Value) -> bool {
     value["monitor"]
         .as_i64()
         .is_some_and(|monitor| monitor >= 0)

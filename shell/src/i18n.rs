@@ -322,6 +322,10 @@ pub(crate) fn label_index(locale: &str) -> usize {
         .unwrap_or(0)
 }
 
+pub(crate) fn label_locale(index: usize) -> &'static str {
+    LABEL_LOCALES[index]
+}
+
 /// The [`LABEL_LOCALES`] index of the current language.
 pub fn current_label_index() -> usize {
     let locale = current().locale().to_string();

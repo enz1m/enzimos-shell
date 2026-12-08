@@ -75,6 +75,54 @@ pub fn shifted(key: &str) -> String {
     }
 }
 
+/// Translates XKB descriptions in the Shell's currently selected language.
+pub fn layout_name_translator() -> impl for<'a> Fn(&'a str) -> &'a str {
+    static CATALOGS: [OnceLock<HashMap<String, String>>; crate::i18n::LABEL_LANGUAGES] =
+        [const { OnceLock::new() }; crate::i18n::LABEL_LANGUAGES];
+    use std::path::Path;
+
+    let index = crate::i18n::current_label_index();
+    let translations = CATALOGS[index].get_or_init(|| {
+        layout_translations(
+            &[
+                Path::new("/usr/share/locale-langpack"),
+                Path::new("/usr/share/locale"),
+            ],
+            crate::i18n::label_locale(index),
+        )
+    });
+    move |description| {
+        translations
+            .get(description)
+            .map_or(description, String::as_str)
+    }
+}
+
+fn layout_translations(roots: &[&std::path::Path], tag: &str) -> HashMap<String, String> {
+    let (language, territory) = tag.split_once('-').unwrap_or((tag, ""));
+    if language == "en" {
+        return HashMap::new();
+    }
+    let mut translations = HashMap::new();
+    let regional = (!territory.is_empty()).then(|| format!("{language}_{territory}"));
+    for locale in std::iter::once(language).chain(regional.as_deref()) {
+        for root in roots {
+            for domain in ["xkeyboard-config.mo", "xkeyboard-config-2.mo"] {
+                let path = root.join(locale).join("LC_MESSAGES").join(domain);
+                let Ok(bytes) = std::fs::read(path) else {
+                    continue;
+                };
+                for (id, forms) in crate::gettext::catalog(&bytes) {
+                    if let Some(text) = forms.into_iter().next().filter(|text| !text.is_empty()) {
+                        translations.insert(id, text);
+                    }
+                }
+            }
+        }
+    }
+    translations
+}
+
 /// A short code for an XKB layout name such as "German (no dead keys)", as
 /// shown on the bar: "DE". Names come from the compositor's keymap.
 pub fn badge(name: &str) -> String {
@@ -189,6 +237,24 @@ mod tests {
             "qwertzuiopü"
         );
         assert!(KeyLabels::from_keymap_text("xkb_keymap {").is_empty());
+    }
+
+    #[test]
+    fn layout_names_load_the_selected_xkb_catalog() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("de/LC_MESSAGES");
+        std::fs::create_dir_all(&directory).unwrap();
+        let mut bytes: Vec<u8> = [0x9504_12de_u32, 0, 1, 28, 36, 0, 0, 6, 44, 7, 51]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        bytes.extend_from_slice(b"German\0Deutsch\0");
+        std::fs::write(directory.join("xkeyboard-config-2.mo"), bytes).unwrap();
+
+        let german = layout_translations(&[root.path()], "de-DE");
+        assert_eq!(german.get("German").map(String::as_str), Some("Deutsch"));
+        assert!(!german.contains_key("English (US)"));
+        assert!(layout_translations(&[root.path()], "fr").is_empty());
     }
 
     #[test]

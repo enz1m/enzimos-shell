@@ -1,5 +1,6 @@
 use super::*;
 use enzui_shell::i18n::tr;
+use enzui_shell::osk_letters::layout_name_translator;
 use enzui_shell::settings::Change;
 use enzui_shell::tr;
 use enzui_widgets::{
@@ -72,10 +73,12 @@ impl SettingsApp {
         let Some((all, system)) = &self.system.layouts else {
             return self.mark_setting(route, self.loading_row());
         };
+        let localized_layout_name = layout_name_translator();
         let name = |code: &str| {
-            all.iter()
-                .find(|(c, _)| c == code)
-                .map_or_else(|| code.to_uppercase(), |(_, n)| n.clone())
+            all.iter().find(|(c, _)| c == code).map_or_else(
+                || code.to_uppercase(),
+                |(_, n)| localized_layout_name(n).to_owned(),
+            )
         };
         let current: Vec<String> = self
             .settings
@@ -213,18 +216,23 @@ impl SettingsApp {
         base: &[String],
         query: &'a str,
     ) -> Element<'a, Parent> {
+        let localized_layout_name = layout_name_translator();
         let needle = query.trim().to_lowercase();
-        let matches: Vec<&(String, String)> = all
+        let mut matches: Vec<(&String, &str)> = all
             .iter()
             .filter(|(code, label)| {
                 code != "custom"
                     && !base.contains(code)
                     && (needle.is_empty()
+                        || localized_layout_name(label)
+                            .to_lowercase()
+                            .contains(&needle)
                         || label.to_lowercase().contains(&needle)
                         || *code == needle)
             })
-            .take(6)
+            .map(|(code, label)| (code, localized_layout_name(label)))
             .collect();
+        matches.sort_by(|a, b| a.1.cmp(b.1));
         let mut picker = column![
             row![
                 enzui_widgets::search_field::enz_search_field(query, |q| Parent::System(
@@ -248,11 +256,11 @@ impl SettingsApp {
         if matches.is_empty() {
             picker = picker.push(self.caption(tr("shell-no-layouts-match")));
         }
-        for (code, label) in matches {
+        for (code, label) in matches.into_iter().take(6) {
             let mut next = base.to_vec();
             next.push(code.clone());
             picker = picker.push(
-                crate::settings_app::settings_row(label.clone())
+                crate::settings_app::settings_row(label.to_owned())
                     .subtitle(badge(code))
                     .action(tr("shell-add-2"), Parent::System(Message::SetLayouts(next)))
                     .id(format!("keyboard-layout-add-{code}").into())

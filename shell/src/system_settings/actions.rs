@@ -481,9 +481,13 @@ impl SystemSettings {
                     .await
                     .map(|v| enzimos::trust_rows(&v))
                     .map_err(|r| r.message())?;
-                let row = rows
-                    .iter()
-                    .find(|r| r.name == *connection)
+                let row = rows.iter().find(|r| r.connection == *connection);
+                let mut by_name = rows.iter().filter(|r| r.active && r.name == *connection);
+                let row = row
+                    .or_else(|| {
+                        let found = by_name.next()?;
+                        by_name.next().is_none().then_some(found)
+                    })
                     .ok_or_else(|| tr("shell-that-connection-is-no-longer-known"))?;
                 let selection =
                     serde_json::json!({"connection": row.connection, "trusted": trusted});

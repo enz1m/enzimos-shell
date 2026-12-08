@@ -165,12 +165,23 @@ impl SystemSettings {
             let args = [
                 "-t",
                 "-f",
-                "GENERAL.HWADDR,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS",
+                "GENERAL.CON-UUID,GENERAL.HWADDR,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS",
                 "device",
                 "show",
                 &interface.device,
             ];
-            let profile = async {
+            let details = run.run("nmcli", &args).await.ok();
+            if interface.connection_uuid.is_empty()
+                && let Some(uuid) = details.as_deref().and_then(|details| {
+                    details.lines()
+                        .find_map(|line| line.strip_prefix("GENERAL.CON-UUID:"))
+                        .filter(|uuid| !uuid.is_empty() && *uuid != "--")
+                })
+            {
+                interface.connection_uuid = uuid.to_owned();
+            }
+            interface.details = details.map(|text| parse::details(&text));
+            interface.profile = async {
                 if interface.connection.is_empty() { return None; }
                 // By UUID when known: another profile may share the name.
                 let (by, key) = if interface.connection_uuid.is_empty() {
@@ -178,14 +189,14 @@ impl SystemSettings {
                 } else {
                     ("uuid", interface.connection_uuid.as_str())
                 };
-                run.run("nmcli", &[
-                    "-t", "-f", "connection.zone,ipv4.dns,ipv6.dns,ipv4.method,ipv4.addresses,ipv4.gateway",
-                    "connection", "show", by, key,
-                ]).await.ok().map(|text| parse::profile(&text))
-            };
-            let (details, profile) = tokio::join!(run.run("nmcli", &args), profile);
-            interface.details = details.ok().map(|text| parse::details(&text));
-            interface.profile = profile;
+                let fields = if interface.kind == InterfaceKind::Wifi {
+                    "connection.zone,ipv4.dns,ipv6.dns,ipv4.method,ipv4.addresses,ipv4.gateway,802-11-wireless.ssid"
+                } else {
+                    "connection.zone,ipv4.dns,ipv6.dns,ipv4.method,ipv4.addresses,ipv4.gateway"
+                };
+                run.run("nmcli", &["-t", "-f", fields, "connection", "show", by, key])
+                    .await.ok().map(|text| parse::profile(&text))
+            }.await;
             (index, interface)
         })).buffer_unordered(4).collect::<Vec<_>>().await;
         for (index, interface) in detailed {
@@ -195,7 +206,9 @@ impl SystemSettings {
         for interface in &mut interfaces {
             if let (Some(profile), Some(row)) = (
                 interface.profile.as_mut(),
-                trust.iter().find(|row| row.name == interface.connection),
+                trust
+                    .iter()
+                    .find(|row| row.connection == interface.connection_uuid),
             ) {
                 profile.trusted = row.trusted;
             }

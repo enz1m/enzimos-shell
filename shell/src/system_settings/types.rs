@@ -125,6 +125,8 @@ pub struct Interface {
 pub struct Profile {
     /// Trusted (home/work) networks get the firewall's local-network allowance.
     pub trusted: bool,
+    /// The Wi-Fi network name reported by NetworkManager.
+    pub ssid: Option<String>,
     /// Custom DNS servers; empty uses the ones the network provides.
     pub dns: Vec<String>,
     /// A fixed IPv4 address; `None` gets one from the network (DHCP).

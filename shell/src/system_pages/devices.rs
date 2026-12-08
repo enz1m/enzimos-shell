@@ -573,21 +573,49 @@ impl SettingsApp {
                 // On a public network the firewall drops the printers'
                 // answers: offer to trust the network this computer is on.
                 let public = match self.reading(Panel::Network) {
-                    Some(Reading::Network(network)) => network
-                        .interfaces
-                        .into_iter()
-                        .find(|i| {
-                            i.state == enzui_shell::system_settings::LinkState::Connected
-                                && i.profile.as_ref().is_some_and(|p| !p.trusted)
-                        })
-                        .map(|i| i.connection),
+                    Some(Reading::Network(network)) => {
+                        use enzui_shell::system_settings::{InterfaceKind, LinkState};
+                        network
+                            .interfaces
+                            .iter()
+                            .filter(|interface| {
+                                matches!(
+                                    interface.kind,
+                                    InterfaceKind::Wifi | InterfaceKind::Ethernet
+                                ) && interface.state == LinkState::Connected
+                            })
+                            .min_by_key(|interface| {
+                                !interface
+                                    .details
+                                    .as_ref()
+                                    .is_some_and(|details| details.gateway.is_some())
+                            })
+                            .filter(|interface| {
+                                !interface.connection_uuid.is_empty()
+                                    && interface
+                                        .profile
+                                        .as_ref()
+                                        .is_some_and(|profile| !profile.trusted)
+                            })
+                            .map(|interface| {
+                                let name = interface.profile.as_ref()
+                                    .and_then(|profile| profile.ssid.as_ref())
+                                    .or_else(|| {
+                                        network.wifi.iter()
+                                            .find(|profile| profile.uuid == interface.connection_uuid)
+                                            .and_then(|profile| profile.ssid.as_ref())
+                                    })
+                                    .unwrap_or(&interface.connection);
+                                (interface.connection_uuid.clone(), name.clone())
+                            })
+                    }
                     _ => None,
                 };
-                if let Some(connection) = public {
+                if let Some((connection, name)) = public {
                     rows = rows.push(
                         crate::settings_app::settings_row(tr!(
                             "shell-trust-network-to-find-printers",
-                            "arg0" => connection.clone()
+                            "arg0" => name
                         ))
                         .subtitle(tr("shell-printers-cannot-answer-on-a-public-network"))
                         .subtitle_wrap(true)

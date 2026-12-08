@@ -467,7 +467,7 @@ impl Reading {
                 for i in n
                     .interfaces
                     .iter_mut()
-                    .filter(|i| i.connection == *connection)
+                    .filter(|i| i.connection_uuid == *connection)
                 {
                     i.profile.get_or_insert_default().trusted = *trusted;
                 }

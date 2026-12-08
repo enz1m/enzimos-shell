@@ -108,6 +108,7 @@ fn initial() -> State {
                     connection_uuid: String::new(),
                     profile: Some(Profile {
                         trusted: true,
+                        ssid: Some("Harbour Studio".into()),
                         dns: Vec::new(),
                         ipv4: None,
                     }),

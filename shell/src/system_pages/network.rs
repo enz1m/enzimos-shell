@@ -63,10 +63,10 @@ impl SettingsApp {
         let profile = interface.profile.clone().unwrap_or_default();
         let writes = self.system_writes();
         let trust = {
-            let name = connection.clone();
+            let uuid = interface.connection_uuid.clone();
             let choice = |trusted: bool| {
                 Self::request(Request::Trust {
-                    connection: name.clone(),
+                    connection: uuid.clone(),
                     trusted,
                 })
             };
@@ -91,7 +91,7 @@ impl SettingsApp {
                         (enzui_shell::i18n::tr("shell-public").into(), choice(false)),
                     ],
                 )
-                .enabled(writes)
+                .enabled(writes && !uuid.is_empty())
                 .into_element()
         };
         let dns: Element<'a, Parent> = match &self.system.forms.dns {

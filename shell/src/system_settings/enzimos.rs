@@ -1159,6 +1159,7 @@ impl Safety {
 pub struct TrustRow {
     pub connection: String,
     pub name: String,
+    pub active: bool,
     pub trusted: bool,
 }
 pub fn trust_rows(value: &Value) -> Vec<TrustRow> {
@@ -1172,6 +1173,7 @@ pub fn trust_rows(value: &Value) -> Vec<TrustRow> {
                     Some(TrustRow {
                         connection: row.get("connection")?.as_str()?.to_owned(),
                         name: row.get("name").map(text).unwrap_or_default(),
+                        active: row.get("active").and_then(Value::as_bool).unwrap_or(false),
                         trusted: row.get("trusted").and_then(Value::as_bool).unwrap_or(false),
                     })
                 })

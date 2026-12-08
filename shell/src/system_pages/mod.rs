@@ -1236,6 +1236,9 @@ impl SettingsApp {
                 if result.is_ok() && matches!(&request, Some(Request::PrinterAdd(_))) {
                     self.system.forms.printer_address = None;
                 }
+                let printer_search = result.is_ok()
+                    && matches!(&request, Some(Request::Trust { trusted: true, .. }))
+                    && self.page == Category::Printers;
                 if let Err(error) = result {
                     // Only a failed display change ends its own confirmation; another
                     // request failing meanwhile must leave the countdown and its revert.
@@ -1252,11 +1255,16 @@ impl SettingsApp {
                         .retain(|queued| !display && matches!(queued, Request::Display(_)));
                     self.system.drafts.clear();
                 }
-                if self.system.queue.is_empty() {
+                let next = if self.system.queue.is_empty() {
                     self.system.reread |= self.system.in_flight.is_some();
                     self.read_system(true)
                 } else {
                     self.apply_next_system()
+                };
+                if printer_search {
+                    Task::batch([next, self.form_message(forms::Form::SearchPrinters)])
+                } else {
+                    next
                 }
             }
         }

@@ -140,7 +140,7 @@ pub(crate) enum Form {
     PortalDismiss,
     Trust(bool),
     SearchPrinters,
-    PrintersFound(Vec<Discovered>),
+    PrintersFound(Vec<Discovered>, Box<Reading>),
     ManualPrinter(bool),
     PrinterAddress(bool, String),
     AddManualPrinter,
@@ -525,17 +525,18 @@ impl SettingsApp {
                     return Task::none();
                 };
                 // A new network starts untrusted, which requires no authorization.
-                let already = network.as_ref().and_then(|n| {
-                    n.interfaces
+                let active = network.as_ref().and_then(|n| {
+                    n.wifi
                         .iter()
-                        .find(|i| i.connection == connection)?
-                        .profile
-                        .as_ref()
-                        .map(|p| p.trusted)
+                        .find(|p| p.active && p.ssid.as_deref() == Some(&connection))
+                        .and_then(|p| n.interfaces.iter().find(|i| i.connection_uuid == p.uuid))
                 });
-                if already == Some(trusted) {
+                if active.and_then(|i| i.profile.as_ref()).map(|p| p.trusted) == Some(trusted) {
                     return Task::none();
                 }
+                let connection = active
+                    .map(|interface| interface.connection_uuid.clone())
+                    .unwrap_or(connection);
                 return self.system_message(Message::Request(Request::Trust {
                     connection,
                     trusted,
@@ -548,22 +549,24 @@ impl SettingsApp {
                 forms.printer_search = true;
                 forms.printers_nearby.get_or_insert_default();
                 let backend = self.system.backend.clone();
-                let network = self.system.backend.clone();
-                // The network's trust decides whether printers can answer at
-                // all, so it is read alongside, for the empty result to offer.
-                return Task::batch([
-                    Task::perform(async move { backend.printers_nearby().await }, |found| {
-                        Parent::System(Message::Form(Form::PrintersFound(found)))
-                    }),
-                    Task::perform(
-                        async move { network.read(Panel::Network).await },
-                        |reading| Parent::System(Message::Loaded(Box::new(reading))),
-                    ),
-                ]);
+                return Task::perform(
+                    async move {
+                        let network = tokio::time::timeout(
+                            read_limit(Panel::Network),
+                            backend.read(Panel::Network),
+                        );
+                        tokio::join!(backend.printers_nearby(), network)
+                    },
+                    |(found, reading)| {
+                        let reading = reading.unwrap_or_else(|_| Reading::Network(Default::default()));
+                        Parent::System(Message::Form(Form::PrintersFound(found, Box::new(reading))))
+                    },
+                );
             }
-            Form::PrintersFound(found) => {
+            Form::PrintersFound(found, reading) => {
                 forms.printer_search = false;
                 forms.printers_nearby = Some(found);
+                self.store_system_reading(*reading);
             }
             Form::ManualPrinter(open) => {
                 forms.printer_address = open.then(|| (String::new(), String::new()));

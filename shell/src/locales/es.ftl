@@ -4112,6 +4112,7 @@ shell-key-repeat-rate-speed-hold = tecla repetición velocidad mantener pulsada 
 shell-caps-lock-key = Tecla Bloq Mayús
 shell-caps-lock-escape-control-remap = bloq mayús caps lock escape control reasignar
 shell-compose-key = Tecla de composición
+shell-compose-key-altgr-note = Usar Alt derecho como tecla Compose sustituye AltGr en las distribuciones que lo usan para escribir caracteres como @ y €.
 shell-compose-key-accents-special-characters = tecla de composición teclas muertas acentos caracteres especiales compose key dead keys accents
 shell-compose-key-none = Ninguna
 shell-compose-key-right-alt = Alt derecha

@@ -4112,6 +4112,7 @@ shell-key-repeat-rate-speed-hold = velocità ripetizione tasti tieni premuto key
 shell-caps-lock-key = Tasto Bloc Maiusc
 shell-caps-lock-escape-control-remap = bloc maiusc esc ctrl rimappa caps lock escape control remap
 shell-compose-key = Tasto Componi
+shell-compose-key-altgr-note = Usare Alt destro come tasto Componi sostituisce AltGr nelle disposizioni che lo usano per digitare caratteri come @ ed €.
 shell-compose-key-accents-special-characters = tasto componi tasti morti accenti caratteri speciali compose key dead keys accents
 shell-compose-key-none = Nessuno
 shell-compose-key-right-alt = Alt destro

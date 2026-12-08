@@ -4112,6 +4112,7 @@ shell-key-repeat-rate-speed-hold = toetsherhaling snelheid ingedrukt houden key 
 shell-caps-lock-key = Caps Lock-toets
 shell-caps-lock-escape-control-remap = caps lock escape control opnieuw toewijzen remap
 shell-compose-key = Compose-toets
+shell-compose-key-altgr-note = Als u rechter Alt als Compose-toets gebruikt, vervangt die AltGr op indelingen die AltGr gebruiken voor tekens als @ en €.
 shell-compose-key-accents-special-characters = compose-toets dode toetsen accenten speciale tekens compose key dead keys accents
 shell-compose-key-none = Geen
 shell-compose-key-right-alt = Rechter Alt

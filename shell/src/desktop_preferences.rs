@@ -1081,6 +1081,39 @@ pub struct SystemKeyboard {
 }
 
 impl SystemKeyboard {
+    /// Whether Right Alt acts as AltGr before it is assigned to Compose.
+    pub fn right_alt_is_altgr(&self) -> bool {
+        use xkbcommon::xkb;
+
+        let options = self
+            .options
+            .iter()
+            .map(String::as_str)
+            .filter(|option| *option != "compose:ralt")
+            .collect::<Vec<_>>()
+            .join(",");
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let Some(keymap) = xkb::Keymap::new_from_names(
+            &context,
+            "evdev",
+            self.model.as_str(),
+            self.layout.as_str(),
+            self.variant.as_str(),
+            Some(options),
+            xkb::KEYMAP_COMPILE_NO_FLAGS,
+        ) else {
+            return false;
+        };
+        let Some(right_alt) = keymap.key_by_name("RALT") else {
+            return false;
+        };
+        let altgr = xkb::Keysym::new(xkb::keysyms::KEY_ISO_Level3_Shift);
+        (0..keymap.num_layouts_for_key(right_alt)).any(|group| {
+            (0..keymap.num_levels_for_key(right_alt, group))
+                .any(|level| keymap.key_get_syms_by_level(right_alt, group, level).contains(&altgr))
+        })
+    }
+
     /// Whether both type the same, whatever the order of their options.
     pub fn same_as(&self, other: &Self) -> bool {
         let sorted = |options: &[String]| {
@@ -1264,11 +1297,15 @@ impl CompositorPreferences {
     /// The XKB layouts, variants and options this account types with, as
     /// the sign-in screen would read them from the system configuration.
     pub fn sign_in_keyboard(&self) -> SystemKeyboard {
-        let system = system_keyboard();
-        let (layout, variant, options) = keyboard(self, &system);
+        self.keyboard_with_system(&system_keyboard())
+    }
+
+    /// Resolve this account's XKB settings against the system keyboard configuration.
+    pub fn keyboard_with_system(&self, system: &SystemKeyboard) -> SystemKeyboard {
+        let (layout, variant, options) = keyboard(self, system);
         SystemKeyboard {
             layout,
-            model: system.model,
+            model: system.model.clone(),
             variant,
             options: options
                 .split(',')
@@ -1592,6 +1629,33 @@ fn animation_readback(value: &serde_json::Value, rate: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn right_alt_compose_replaces_german_altgr() {
+        use xkbcommon::xkb;
+
+        let character = |choice: ComposeKey| {
+            let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+            let keymap = xkb::Keymap::new_from_names(
+                &context,
+                "evdev",
+                "pc105",
+                "de",
+                "",
+                Some(choice.xkb_option().to_owned()),
+                xkb::KEYMAP_COMPILE_NO_FLAGS,
+            )
+            .unwrap();
+            let mut state = xkb::State::new(&keymap);
+            let right_alt = keymap.key_by_name("RALT").unwrap();
+            let q = keymap.key_by_name("AD01").unwrap();
+            state.update_key(right_alt, xkb::KeyDirection::Down);
+            state.key_get_utf8(q)
+        };
+        assert_eq!(character(ComposeKey::Default), "@");
+        assert_eq!(character(ComposeKey::RightAlt), "q");
+        assert_eq!(character(ComposeKey::Menu), "@");
+    }
 
     #[test]
     fn keyboard_entries_carry_variants_and_compose() {

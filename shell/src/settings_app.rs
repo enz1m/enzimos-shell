@@ -235,6 +235,9 @@ struct SettingsApp {
     picker_generation: u64,
     picker_read: Option<u64>,
     settings: Settings,
+    compose_altgr: std::cell::RefCell<
+        Option<(enzui_shell::desktop_preferences::SystemKeyboard, bool)>,
+    >,
     theme: enzui_shell::theme_store::Store,
     app_style: app_style_settings::State,
     themes: Option<enzui_core::theme_file::integration::ThemeIntegration>,
@@ -354,6 +357,7 @@ impl SettingsApp {
             picker_generation: 0,
             picker_read: None,
             settings: Settings::default(),
+            compose_altgr: Default::default(),
             desktop_status: None,
             desktop_status_busy: false,
             polls: std::collections::HashMap::new(),

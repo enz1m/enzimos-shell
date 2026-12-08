@@ -121,7 +121,7 @@ impl SettingsApp {
         value: bool,
         on_change: impl Fn(bool) -> Message + 'a,
     ) -> Element<'a, Message> {
-        self.switch_setting_noted(key, value, row_note(key).unwrap_or(""), on_change)
+        self.switch_setting_noted(key, value, self.row_note(key).unwrap_or(""), on_change)
     }
     pub(super) fn switch_setting_noted<'a>(
         &self,
@@ -226,7 +226,7 @@ impl SettingsApp {
             key,
             crate::settings_app::settings_row(entry.title())
                 .icon(enzui_shell::settings_catalog::icon(key).unwrap_or(""))
-                .subtitle(row_note(key).unwrap_or(""))
+                .subtitle(self.row_note(key).unwrap_or(""))
                 .id_prefix(format!("control-{key}"))
                 .accessory_width(width)
                 .value_menu(
@@ -240,6 +240,47 @@ impl SettingsApp {
                 .into_element(),
         )
     }
+
+    fn show_compose_altgr_warning(&self) -> bool {
+        use enzui_shell::desktop_preferences::ComposeKey;
+
+        let preferences = &self.settings.compositor;
+        if ComposeKey::from_value(preferences.compose_key.into()) != ComposeKey::RightAlt {
+            return false;
+        }
+        let keyboard = match &self.system.sign_in {
+            Some(system) => preferences.keyboard_with_system(system),
+            None => preferences.sign_in_keyboard(),
+        };
+        let mut cached = self.compose_altgr.borrow_mut();
+        let _ = cached.take_if(|(previous, _)| *previous != keyboard);
+        let (_, uses_altgr) = cached.get_or_insert_with(|| {
+            let uses_altgr = keyboard.right_alt_is_altgr();
+            (keyboard, uses_altgr)
+        });
+        *uses_altgr
+    }
+    fn row_note(&self, key: &str) -> Option<&'static str> {
+        Some(match key {
+            "shell/material" => tr("shell-material-description"),
+            "shell/chrome_color" => tr("shell-chrome-color-note"),
+            "windows/focus_pointer" => tr("shell-moving-the-pointer-over-a-window-focuses-it"),
+            "windows/super_key" => tr("shell-super-key-note"),
+            "windows/compose_key" if self.show_compose_altgr_warning() => {
+                tr("shell-compose-key-altgr-note")
+            }
+            "windows/restore_apps" => {
+                tr("shell-reopens-the-apps-that-were-open-when-you-last-logged-out-or-shut-down-each-o")
+            }
+            "wallpaper/pause_idle" => {
+                tr("shell-a-live-wallpaper-dims-and-stops-moving-after-five-minutes-without-input-to-s")
+            }
+            "accessibility/reduce_motion" => {
+                tr("shell-turns-off-window-animations-and-asks-every-enzui-app-to-keep-still")
+            }
+            _ => return None,
+        })
+    }
 }
 
 /// Room for the longest choice, so a value such as "Same as the desktop" is
@@ -252,23 +293,4 @@ pub(super) fn value_menu_width<'a>(labels: impl IntoIterator<Item = &'a str>) ->
         .max()
         .unwrap_or(0);
     (longest as f32 * size * 0.56 + 36.0).clamp(160.0, 300.0)
-}
-
-fn row_note(key: &str) -> Option<&'static str> {
-    Some(match key {
-        "shell/material" => tr("shell-material-description"),
-        "shell/chrome_color" => tr("shell-chrome-color-note"),
-        "windows/focus_pointer" => tr("shell-moving-the-pointer-over-a-window-focuses-it"),
-        "windows/super_key" => tr("shell-super-key-note"),
-        "windows/restore_apps" => {
-            tr("shell-reopens-the-apps-that-were-open-when-you-last-logged-out-or-shut-down-each-o")
-        }
-        "wallpaper/pause_idle" => {
-            tr("shell-a-live-wallpaper-dims-and-stops-moving-after-five-minutes-without-input-to-s")
-        }
-        "accessibility/reduce_motion" => {
-            tr("shell-turns-off-window-animations-and-asks-every-enzui-app-to-keep-still")
-        }
-        _ => return None,
-    })
 }

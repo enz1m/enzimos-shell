@@ -4125,6 +4125,7 @@ shell-key-repeat-rate-speed-hold = key repeat rate speed hold
 shell-caps-lock-key = Caps Lock key
 shell-caps-lock-escape-control-remap = caps lock escape control remap
 shell-compose-key = Compose key
+shell-compose-key-altgr-note = Using Right Alt for Compose replaces AltGr on layouts that use it for characters such as @ and €.
 shell-compose-key-accents-special-characters = compose key dead keys accents special characters
 shell-compose-key-none = None
 shell-compose-key-right-alt = Right Alt

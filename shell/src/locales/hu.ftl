@@ -4112,6 +4112,7 @@ shell-key-repeat-rate-speed-hold = billentyűismétlés gyakoriság sebesség ny
 shell-caps-lock-key = Caps Lock billentyű
 shell-caps-lock-escape-control-remap = caps lock escape control átállítás remap
 shell-compose-key = Compose billentyű
+shell-compose-key-altgr-note = Ha a jobb Alt a Compose billentyű, átveszi az AltGr helyét azokon a kiosztásokon, ahol az AltGr olyan karakterek beírására szolgál, mint a @ és az €.
 shell-compose-key-accents-special-characters = compose billentyű halott billentyűk ékezetek különleges karakterek compose key dead keys accents
 shell-compose-key-none = Nincs
 shell-compose-key-right-alt = Jobb Alt

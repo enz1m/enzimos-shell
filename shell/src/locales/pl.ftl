@@ -4118,6 +4118,7 @@ shell-key-repeat-rate-speed-hold = powtarzanie klawiszy szybkość przytrzymanie
 shell-caps-lock-key = Klawisz Caps Lock
 shell-caps-lock-escape-control-remap = caps lock escape control przemapuj remap
 shell-compose-key = Klawisz Compose
+shell-compose-key-altgr-note = Użycie prawego Alt jako klawisza Compose zastępuje AltGr w układach, które używają go do wpisywania znaków takich jak @ i €.
 shell-compose-key-accents-special-characters = klawisz compose martwe klawisze akcenty znaki specjalne compose key dead keys accents
 shell-compose-key-none = Brak
 shell-compose-key-right-alt = Prawy Alt

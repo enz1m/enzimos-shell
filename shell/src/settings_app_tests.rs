@@ -109,6 +109,80 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
 }
 
 #[test]
+fn compose_key_warns_only_when_right_alt_replaces_altgr() {
+    use enzui_core::collect::SemanticsCollector;
+    use enzui_shell::desktop_preferences::{ComposeKey, OptionKey, SystemKeyboard};
+    use iced::advanced::{
+        layout::{Limits, Measure as _},
+        renderer,
+        widget::Tree,
+    };
+    use iced::{Rectangle, Size};
+    use ComposeKey::{Default, Menu, RightAlt, RightCtrl};
+
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::at(directory.path().join("settings.json")).unwrap();
+    let mut app = SettingsApp::model(store);
+    app.system.sign_in = Some(SystemKeyboard {
+        layout: "us".into(),
+        model: "pc105".into(),
+        ..SystemKeyboard::default()
+    });
+    let renderer = iced::futures::executor::block_on(<iced::Renderer as renderer::Headless>::new(
+        renderer::Settings::default(),
+        Some("tiny-skia"),
+    ))
+    .unwrap();
+    let size = Size::new(900.0, 250.0);
+    let warning = enzui_shell::i18n::tr("shell-compose-key-altgr-note");
+    for (layouts, compose, expected) in [
+        (&["de"][..], Default, false),
+        (&["de"][..], Menu, false),
+        (&["de"][..], RightAlt, true),
+        (&["de"][..], RightCtrl, false),
+        (&["fr"][..], Menu, false),
+        (&["fr"][..], RightAlt, true),
+        (&["fr"][..], RightCtrl, false),
+        (&["us"][..], RightAlt, false),
+        (&["us", "de"][..], RightAlt, true),
+        (&["us(intl)"][..], RightAlt, true),
+    ] {
+        let layout_codes: Vec<String> = layouts.iter().map(|layout| (*layout).into()).collect();
+        let compose_value = ComposeKey::ALL
+            .iter()
+            .position(|&key| key == compose)
+            .unwrap();
+        let preferences = &mut app.settings.compositor;
+        preferences.set_layouts(&layout_codes).unwrap();
+        preferences
+            .set(OptionKey::ComposeKey, compose_value as i32)
+            .unwrap();
+        let mut row = app.compositor_row(OptionKey::ComposeKey);
+        let widget = row.as_widget_mut();
+        let mut tree = Tree::new(&*widget);
+        let node = widget.measure_snapshot(&mut tree, &renderer, &Limits::new(Size::ZERO, size));
+        let mut semantics = SemanticsCollector::new();
+        widget.operate(
+            &mut tree,
+            iced::advanced::Layout::of(&node),
+            &Rectangle::with_size(size),
+            &renderer,
+            &mut semantics,
+        );
+        let warns = semantics.collected().iter().any(|node| {
+            let text = &node.semantics;
+            [
+                text.label.as_deref(),
+                text.description.as_deref(),
+                text.value.as_deref(),
+            ]
+            .contains(&Some(warning))
+        });
+        assert_eq!(warns, expected, "layouts: {layouts:?}, compose: {compose:?}");
+    }
+}
+
+#[test]
 fn settings_pages_publish_routable_controls() {
     use enzui_core::collect::SemanticsCollector;
     use iced::advanced::{

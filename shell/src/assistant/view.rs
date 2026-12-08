@@ -141,7 +141,7 @@ impl Shell {
         let palette = tokens.palette.clone();
         let on_glass = self.chrome_glass().is_some();
         let icon = enz_icon("ai.assistant")
-            .size(if layout.joined { 18.0 } else { 20.0 })
+            .size(if layout.joined { 20.0 } else { 22.0 })
             .tint(palette.text)
             .into_element();
         // The tab and the round button are their own shape; a hover tint

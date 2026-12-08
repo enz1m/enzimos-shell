@@ -725,11 +725,16 @@ impl Compositor {
         // Hyprland denies pointer input to no-focus windows; the keyboard instead skips focus
         // on mapping.
         let focus = match class {
-            "dev.enzui.EmojiPicker"
-            | "dev.enzui.WritingTools"
-            | "dev.enzui.DictationPermission" => "",
+            "dev.enzui.EmojiPicker" | "dev.enzui.WritingTools" => "",
+            "dev.enzui.DictationPermission" => "stay_focused=true,",
             "dev.enzui.Keyboard" => "no_initial_focus=true,",
             _ => "no_initial_focus=true,no_focus=true,",
+        };
+        // The dictation permission matches the desktop's other permission prompts.
+        let frame = if class == "dev.enzui.DictationPermission" {
+            "rounding=16,dim_around=true,"
+        } else {
+            "rounding=0,no_anim=true,no_shadow=true,"
         };
         if !(width.is_finite()
             && height.is_finite()
@@ -850,7 +855,7 @@ impl Compositor {
             .to_lowercase();
         let pattern = format!("^{}$", class.replace('.', "[.]"));
         let lua = format!(
-            "hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},move={},size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,{focus}no_xdg_drags=true}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end",
+            "hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},move={},size={size},min_size={size},max_size={size},border_size=0,{frame}decorate=false,{focus}no_xdg_drags=true}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end",
             serde_json::to_string(&rule).expect("serializing a string cannot fail"),
             serde_json::to_string(&pattern).expect("serializing a string cannot fail"),
             serde_json::to_string(name).expect("serializing a string cannot fail"),

@@ -74,7 +74,7 @@ impl Shell {
             Message::Escape(id) | Message::Window(id, window::Event::CloseRequested)
                 if self.dictation.permission(id) =>
             {
-                self.dictation_message(crate::shell_dictation::Event::Permission(false))
+                self.dictation_message(crate::shell_dictation::Event::Dismiss(id))
             }
             Message::Opened(id)
                 if self.owns_osd(id) || self.owns_switcher(id) || self.osk.owns(id) =>

@@ -2,9 +2,10 @@ use super::{Message, Shell, window_settings};
 use enzui_core::live_region::Announcement;
 use enzui_shell::{
     compositor::ControlGeometry, i18n::tr, local_ai, reveal::Attachment, settings::BarEdge,
+    system_dialog,
 };
 use enzui_widgets::{
-    button::enz_button,
+    button::{ButtonKind, enz_button},
     frame_clock::{FrameClockPhase, enz_frame_clock},
     icon::enz_icon,
     progress_bar::enz_progress_bar,
@@ -14,7 +15,7 @@ use enzui_widgets::{
 };
 use iced::advanced::{Layout, Renderer as _, Widget, layout, renderer, widget::Tree};
 use iced::futures::SinkExt as _;
-use iced::widget::{column, container, row};
+use iced::widget::{container, row};
 use iced::{Alignment, Color, Element, Length, Rectangle, Size, Subscription, Task, mouse, window};
 use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
@@ -120,6 +121,7 @@ pub(super) enum Event {
     Hidden(window::Id),
     Permission(bool),
     PermissionSent,
+    Dismiss(window::Id),
     DownloadSpeech,
     DownloadQueued(Result<(), String>),
     DownloadTick,
@@ -315,7 +317,11 @@ impl Shell {
                 self.dictation.indicator = None;
                 window::close(id)
             }
-            Event::DismissDownload(id) => window::close(id),
+            Event::DismissDownload(id) if self.dictation.permission(id) => window::close(id),
+            Event::Dismiss(id) if self.dictation.status == Status::DownloadSpeech => {
+                self.dictation_message(Event::DismissDownload(id))
+            }
+            Event::Dismiss(_) => self.dictation_message(Event::Permission(false)),
             Event::DownloadSpeech if self.dictation.status == Status::DownloadSpeech => {
                 self.dictation.download_queuing = true;
                 self.dictation.download_error = None;
@@ -407,10 +413,15 @@ impl Shell {
         }
         self.dictation.placing = true;
         let (metrics, bar, compositor) = (self.metrics, self.bar, self.compositor.clone());
-        let scale = metrics.text_scale().max(1.0);
         let (width, height) = match kind {
-            Surface::Indicator => (156.0 * scale, 34.0 * scale),
-            Surface::Permission => (350.0 * scale, 146.0 * scale),
+            Surface::Indicator => {
+                let scale = metrics.text_scale().max(1.0);
+                (156.0 * scale, 34.0 * scale)
+            }
+            Surface::Permission => (
+                system_dialog::WIDTH,
+                system_dialog::height(self.dictation_prompt_body(window::Id::unique()), 180.0),
+            ),
         };
         Task::perform(
             async move {
@@ -451,11 +462,10 @@ impl Shell {
 
     pub(super) fn dictation_view(&self, id: window::Id) -> Option<Element<'_, Message>> {
         if self.dictation.permission(id) {
-            return Some(if self.dictation.status == Status::DownloadSpeech {
-                self.dictation_download_view(id)
-            } else {
-                self.dictation_permission_view()
-            });
+            return Some(system_dialog::surface(
+                self.dictation_prompt_body(id),
+                &self.tokens().palette,
+            ));
         }
         let (window, bar, attachment) = self.dictation.indicator?;
         if window != id {
@@ -547,8 +557,36 @@ impl Shell {
             .into_element()
     }
 
-    fn dictation_download_view(&self, id: window::Id) -> Element<'_, Message> {
+    /// The permission and model download prompts, laid out like the desktop's
+    /// other system prompts.
+    fn dictation_prompt_body(&self, id: window::Id) -> Element<'_, Message> {
         let palette = self.tokens().palette;
+        if self.dictation.status != Status::DownloadSpeech {
+            return system_dialog::body(
+                [
+                    system_dialog::header("mic", tr("shell-dictation-permission")),
+                    system_dialog::message(tr("shell-dictation-permission-detail"), &palette),
+                ],
+                system_dialog::actions(
+                    None,
+                    [
+                        enz_button(
+                            tr("shell-dictation-deny"),
+                            Message::Dictation(Event::Permission(false)),
+                        )
+                        .kind(ButtonKind::Secondary)
+                        .id("dictation-permission-deny".into())
+                        .into_element(),
+                        enz_button(
+                            tr("shell-dictation-allow"),
+                            Message::Dictation(Event::Permission(true)),
+                        )
+                        .id("dictation-permission-allow".into())
+                        .into_element(),
+                    ],
+                ),
+            );
+        }
         let running = self
             .dictation
             .download_progress
@@ -570,78 +608,45 @@ impl Shell {
             tr("shell-close"),
             Message::Dictation(Event::DismissDownload(id)),
         )
+        .kind(ButtonKind::Secondary)
         .into_element();
-        let content = column![
-            enz_text(tr("shell-dictation-streaming-english")).into_element(),
-            enz_text(message)
-                .size(TextSize::Caption)
-                .wrap(true)
-                .into_element(),
-            if let Some(progress) = running {
-                enz_progress_bar(progress.fraction())
-                    .bar_height(4.0)
-                    .label(&progress.label())
-                    .into_element()
-            } else {
-                row![
+        // The progress bar takes the Download button's place, so the prompt keeps its height.
+        let actions = if let Some(progress) = running {
+            row![
+                container(
+                    enz_progress_bar(progress.fraction())
+                        .bar_height(4.0)
+                        .label(&progress.label())
+                        .into_element()
+                )
+                .width(Length::Fill),
+                close,
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            system_dialog::actions(
+                None,
+                [
                     close,
                     enz_button(
                         tr("shell-download"),
-                        Message::Dictation(Event::DownloadSpeech)
+                        Message::Dictation(Event::DownloadSpeech),
                     )
                     .enabled(!self.dictation.download_queuing)
                     .id("dictation-download-speech".into())
                     .into_element(),
-                ]
-                .spacing(8)
-                .into()
-            },
-        ]
-        .spacing(10);
-        container(content)
-            .padding(18)
-            .center(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(palette.surface.into()),
-                text_color: Some(palette.text),
-                ..Default::default()
-            })
-            .into()
-    }
-
-    fn dictation_permission_view(&self) -> Element<'_, Message> {
-        let palette = self.tokens().palette;
-        let content = column![
-            enz_text(tr("shell-dictation-permission")).into_element(),
-            enz_text(tr("shell-dictation-permission-detail"))
-                .size(TextSize::Caption)
-                .into_element(),
-            row![
-                enz_button(
-                    tr("shell-dictation-deny"),
-                    Message::Dictation(Event::Permission(false))
-                )
-                .id("dictation-permission-deny".into())
-                .into_element(),
-                enz_button(
-                    tr("shell-dictation-allow"),
-                    Message::Dictation(Event::Permission(true))
-                )
-                .id("dictation-permission-allow".into())
-                .into_element(),
-            ]
-            .spacing(8),
-        ]
-        .spacing(10);
-        container(content)
-            .padding(18)
-            .center(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(palette.surface.into()),
-                text_color: Some(palette.text),
-                ..Default::default()
-            })
-            .into()
+                ],
+            )
+        };
+        system_dialog::body(
+            [
+                system_dialog::header("download", tr("shell-dictation-streaming-english")),
+                system_dialog::message(message, &palette),
+            ],
+            actions,
+        )
     }
 }
 

@@ -444,8 +444,9 @@ impl Preview {
                             &settings.session.lock_clock,
                             settings.light,
                         );
-                        let (theme, reduced) = crate::appearance::theme();
+                        let (theme, light_theme, reduced) = crate::appearance::theme();
                         self.theme = theme;
+                        self.ui.light_theme = light_theme;
                         self.ui.reduced_motion = reduced || !settings.compositor.animations;
                         self.ui.high_contrast = crate::appearance::high_contrast(&settings);
                         let policy = (

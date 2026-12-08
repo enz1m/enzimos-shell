@@ -66,11 +66,26 @@ pub(crate) fn view(
             Color::from_rgb8(246, 244, 250)
         };
         let clock: Element<'static, Message> = if let Some(preset) = glass_preset(style) {
-            enz_adaptive_glass(std::sync::Arc::clone(&graphic.silhouette), preset)
+            let glass = enz_adaptive_glass(std::sync::Arc::clone(&graphic.silhouette), preset)
                 .width(width)
                 .alpha(alpha)
-                .fallback_color(fill)
+                .fallback_color(fill);
+            if light {
+                // Clear glass over a pale picture bends almost nothing into
+                // view; a faint slate cast under the lens gives the digits a
+                // body the glass refracts towards its rims.
+                iced::widget::stack![
+                    image(graphic.simple_image(true))
+                        .width(width)
+                        .height(width / graphic.silhouette.aspect_ratio())
+                        .content_fit(iced::ContentFit::Fill)
+                        .opacity(alpha * 0.20),
+                    glass
+                ]
                 .into()
+            } else {
+                glass.into()
+            }
         } else {
             image(graphic.simple_image(light))
                 .width(width)

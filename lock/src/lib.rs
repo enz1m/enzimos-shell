@@ -768,7 +768,8 @@ pub fn run(mode: Mode) -> Result<(), String> {
     };
     let mut ui = ui::Ui::new(auth::display_name(), settings.session.clock_24h);
     ui.clock = settings.session.lock_clock.clone();
-    let (theme, reduced) = appearance::theme();
+    let (theme, light_theme, reduced) = appearance::theme();
+    ui.light_theme = light_theme;
     ui.reduced_motion = reduced || !settings.compositor.animations;
     ui.high_contrast = appearance::high_contrast(&settings);
     let mut access = access::Access::new();

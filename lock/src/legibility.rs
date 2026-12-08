@@ -9,7 +9,7 @@ const COLS: usize = 32;
 const ROWS: usize = 18;
 /// WCAG AA for body text; the hint is 14 px.
 const TARGET: f32 = 4.5;
-const DARK: [f32; 3] = [0.086, 0.118, 0.180];
+pub(crate) const DARK: [f32; 3] = [0.086, 0.118, 0.180];
 const LIGHT: [f32; 3] = [0.980, 0.973, 0.988];
 
 /// The light and dark extremes of the backdrop in a coarse grid, as
@@ -114,11 +114,12 @@ pub(crate) struct Etch {
 
 impl Etch {
     /// Ink for text over `area` (fractions of the output) of `tone`, under a
-    /// black dim of opacity `dim`, faded in by `alpha`.
+    /// dim of opacity `dim`, black or `white`, faded in by `alpha`.
     pub(crate) fn over(
         tone: &Tone,
         area: Rectangle,
         dim: f32,
+        white: bool,
         high_contrast: bool,
         alpha: f32,
     ) -> Self {
@@ -126,8 +127,15 @@ impl Etch {
         // The dim may blend in linear light or in sRGB; assume whichever
         // leaves the text less contrast.
         let dim = dim.clamp(0.0, 1.0);
-        let darkest = lo * (1.0 - dim).powf(2.2);
-        let lightest = hi * (1.0 - dim);
+        let (darkest, lightest) = if white {
+            let lift = |l: f32| l.powf(1.0 / 2.2) * (1.0 - dim) + dim;
+            (
+                (lo * (1.0 - dim) + dim).min(lift(lo).powf(2.2)),
+                (hi * (1.0 - dim) + dim).max(lift(hi).powf(2.2)),
+            )
+        } else {
+            (lo * (1.0 - dim).powf(2.2), hi * (1.0 - dim))
+        };
         let dark_ink = luminance(DARK.map(|c| (c * 255.0) as u8));
         let light_ink = luminance(LIGHT.map(|c| (c * 255.0) as u8));
         let light = contrast(light_ink, lightest) > contrast(dark_ink, darkest);
@@ -243,7 +251,7 @@ mod tests {
     #[test]
     fn ink_reads_on_very_light_and_very_dark_backdrops() {
         for rgb in [[247, 247, 245], [5, 6, 8], [214, 220, 228], [40, 52, 70]] {
-            let etch = Etch::over(&Tone::uniform(rgb), area(), 0.0, false, 1.0);
+            let etch = Etch::over(&Tone::uniform(rgb), area(), 0.0, false, false, 1.0);
             assert!(reads(etch, rgb) >= TARGET, "{rgb:?}: {etch:?}");
             assert!(etch.fill.a < 1.0, "{rgb:?} needs no solid ink");
         }
@@ -251,14 +259,38 @@ mod tests {
 
     #[test]
     fn light_backdrops_take_dark_ink_and_dark_ones_light_ink() {
-        let light = Etch::over(&Tone::uniform([235, 238, 242]), area(), 0.0, false, 1.0);
-        let dark = Etch::over(&Tone::uniform([18, 22, 30]), area(), 0.0, false, 1.0);
+        let light = Etch::over(
+            &Tone::uniform([235, 238, 242]),
+            area(),
+            0.0,
+            false,
+            false,
+            1.0,
+        );
+        let dark = Etch::over(&Tone::uniform([18, 22, 30]), area(), 0.0, false, false, 1.0);
         assert!(light.fill.r < 0.2 && dark.fill.r > 0.9);
     }
 
     #[test]
+    fn a_white_veil_keeps_dark_ink_on_light_backdrops_readable() {
+        for rgb in [[200, 196, 188], [150, 160, 175]] {
+            let etch = Etch::over(&Tone::uniform(rgb), area(), 0.3, true, false, 1.0);
+            let veiled = rgb.map(|c| (f32::from(c) * 0.7 + 255.0 * 0.3) as u8);
+            assert!(etch.fill.r < 0.2, "{rgb:?}: {etch:?}");
+            assert!(reads(etch, veiled) >= TARGET, "{rgb:?}: {etch:?}");
+        }
+    }
+
+    #[test]
     fn high_contrast_ink_is_solid_and_outlined() {
-        let etch = Etch::over(&Tone::uniform([128, 128, 128]), area(), 0.0, true, 1.0);
+        let etch = Etch::over(
+            &Tone::uniform([128, 128, 128]),
+            area(),
+            0.0,
+            false,
+            true,
+            1.0,
+        );
         assert_eq!(etch.fill.a, 1.0);
         assert!(etch.outline && etch.bevel.a == 1.0);
     }

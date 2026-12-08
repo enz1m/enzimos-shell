@@ -178,7 +178,7 @@ impl SettingsApp {
                     ChooserOptions::new()
                         .title(title)
                         .filter(FileFilter::extensions(
-                            tr("shell-image-2"),
+                            tr("shell-images"),
                             ["png", "jpg", "jpeg", "webp"],
                         ))
                 } else if purpose == Purpose::Phone {

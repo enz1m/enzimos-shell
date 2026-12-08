@@ -1130,20 +1130,26 @@ impl Shell {
                 "used" => enzui_shell::i18n::number(bytes.to_string()),
                 "limit" => enzui_shell::i18n::number(super::MAX_PROMPT_BYTES.to_string())
             );
-            if too_long {
-                content = content.push(
-                    enz_text(tr("shell-assistant-prompt-too-long"))
-                        .size_px(SMALL)
-                        .color(palette.danger)
-                        .wrap(true)
-                        .into_element(),
-                );
-            }
-            content = content.push(
-                enz_text(count)
+            let notice: Element<'_, ShellMessage> = if too_long {
+                enz_text(tr("shell-assistant-prompt-too-long"))
                     .size_px(SMALL)
-                    .color(if too_long { palette.danger } else { muted })
-                    .into_element(),
+                    .color(palette.danger)
+                    .wrap(true)
+                    .width(Length::Fill)
+                    .into_element()
+            } else {
+                space().width(Length::Fill).into()
+            };
+            content = content.push(
+                row![
+                    notice,
+                    enz_text(count)
+                        .size_px(SMALL)
+                        .color(if too_long { palette.danger } else { muted })
+                        .into_element(),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Start),
             );
         }
         content.push(card).into()

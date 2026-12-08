@@ -11,6 +11,8 @@ use zbus::zvariant::{OwnedValue, Value};
 
 const AGENT_PATH: &str = "/dev/enzui/PolicyKit1/AuthenticationAgent";
 const AUTHORITY: &str = "org.freedesktop.PolicyKit1";
+const REREGISTER_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
+const REREGISTER_ATTEMPTS: u32 = 5;
 const HELPER_SOCKET: &str = "/run/polkit/agent-helper.socket";
 const HELPERS: [&str; 2] = [
     "/usr/lib/polkit-1/polkit-agent-helper-1",
@@ -488,18 +490,64 @@ async fn session_id(system: &zbus::Connection) -> Result<String, String> {
         .map_err(|_| tr("shell-logind-is-not-available").into())
 }
 
+async fn register(system: &zbus::Connection, session: &str) -> Result<(), String> {
+    let subject: (&str, HashMap<&str, Value>) = (
+        "unix-session",
+        HashMap::from([("session-id", Value::from(session))]),
+    );
+    let locale = std::env::var("LANG").unwrap_or_else(|_| "C.UTF-8".into());
+    system
+        .call_method(
+            Some(AUTHORITY),
+            "/org/freedesktop/PolicyKit1/Authority",
+            Some("org.freedesktop.PolicyKit1.Authority"),
+            "RegisterAuthenticationAgent",
+            &(subject, locale.as_str(), AGENT_PATH),
+        )
+        .await
+        .map(drop)
+        .map_err(|error| match error {
+            zbus::Error::MethodError(_, Some(message), _) => message,
+            _ => tr("shell-polkit-refused-the-agent").into(),
+        })
+}
+
+async fn register_with_retries(system: &zbus::Connection, session: &str) {
+    for attempt in 1..=REREGISTER_ATTEMPTS {
+        match register(system, session).await {
+            Ok(()) => return,
+            Err(error) if attempt == REREGISTER_ATTEMPTS => {
+                eprintln!("enzui-polkit-agent: {error}");
+            }
+            Err(_) => tokio::time::sleep(REREGISTER_DELAY * attempt).await,
+        }
+    }
+}
+
 /// Registers the agent for this login session and serves it until the
-/// command channel closes.
+/// command channel closes, registering again whenever polkitd restarts.
 pub async fn run(
     events: mpsc::UnboundedSender<Event>,
-    mut commands: mpsc::UnboundedReceiver<Command>,
+    commands: mpsc::UnboundedReceiver<Command>,
 ) -> Result<(), String> {
     let system = zbus::Connection::system()
         .await
         .map_err(|_| tr("shell-no-system-bus"))?;
+    let session = session_id(&system).await?;
+    serve(&system, &session, events, commands).await
+}
+
+async fn serve(
+    system: &zbus::Connection,
+    session: &str,
+    events: mpsc::UnboundedSender<Event>,
+    mut commands: mpsc::UnboundedReceiver<Command>,
+) -> Result<(), String> {
+    use iced::futures::StreamExt;
+
     let pending: Pending = Arc::default();
     let agent = Agent {
-        events: events.clone(),
+        events,
         pending: std::sync::Arc::clone(&pending),
         next: Mutex::new(0),
     };
@@ -508,42 +556,45 @@ pub async fn run(
         .at(AGENT_PATH, agent)
         .await
         .map_err(|_| tr("shell-could-not-publish-the-agent"))?;
-    let session = session_id(&system).await?;
-    let authority = zbus::Proxy::new(
-        &system,
-        AUTHORITY,
-        "/org/freedesktop/PolicyKit1/Authority",
-        "org.freedesktop.PolicyKit1.Authority",
-    )
-    .await
-    .map_err(|_| tr("shell-polkit-is-not-available"))?;
-    let subject: (&str, HashMap<&str, Value>) = (
-        "unix-session",
-        HashMap::from([("session-id", Value::from(session.as_str()))]),
-    );
-    let locale = std::env::var("LANG").unwrap_or_else(|_| "C.UTF-8".into());
-    authority
-        .call::<_, _, ()>(
-            "RegisterAuthenticationAgent",
-            &(subject, locale.as_str(), AGENT_PATH),
-        )
+    let bus = zbus::fdo::DBusProxy::new(system)
         .await
-        .map_err(|error| match error {
-            zbus::Error::MethodError(_, Some(message), _) => message,
-            _ => tr("shell-polkit-refused-the-agent").into(),
-        })?;
-    while let Some(command) = commands.recv().await {
-        let id = match &command {
-            Command::Answer { id, .. } | Command::Identity { id, .. } | Command::Cancel { id } => {
-                *id
+        .map_err(|_| tr("shell-polkit-is-not-available"))?;
+    let mut owners = bus
+        .receive_name_owner_changed_with_args(&[(0, AUTHORITY)])
+        .await
+        .map_err(|_| tr("shell-polkit-is-not-available"))?;
+    register(system, session).await?;
+    loop {
+        tokio::select! {
+            command = commands.recv() => {
+                let Some(command) = command else { break };
+                let id = match &command {
+                    Command::Answer { id, .. }
+                    | Command::Identity { id, .. }
+                    | Command::Cancel { id } => *id,
+                };
+                if let Some((_, tx)) = pending
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .get(&id)
+                {
+                    let _ = tx.send(command);
+                }
             }
-        };
-        if let Some((_, tx)) = pending
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&id)
-        {
-            let _ = tx.send(command);
+            Some(change) = owners.next() => {
+                // polkitd keeps agent registrations in memory, so a new owner
+                // of the authority name has none.
+                if change.args().is_ok_and(|args| args.new_owner().is_some()) {
+                    register_with_retries(system, session).await;
+                } else {
+                    // A stopped polkitd is bus-activated; starting it here lets
+                    // the agent register before the next authorization check.
+                    tokio::time::sleep(REREGISTER_DELAY).await;
+                    let authority =
+                        zbus::names::WellKnownName::from_static_str_unchecked(AUTHORITY);
+                    let _ = bus.start_service_by_name(authority, 0).await;
+                }
+            }
         }
     }
     Ok(())
@@ -682,5 +733,72 @@ mod tests {
         cancel(&authority).await;
         assert_eq!(commands.try_recv().unwrap(), Command::Cancel { id: 7 });
         assert!(shown.try_recv().is_err(), "no dialog opened");
+    }
+
+    #[derive(Clone, Default)]
+    struct Authority {
+        registrations: Arc<Mutex<Vec<String>>>,
+    }
+
+    #[zbus::interface(name = "org.freedesktop.PolicyKit1.Authority")]
+    impl Authority {
+        fn register_authentication_agent(
+            &self,
+            subject: (String, HashMap<String, OwnedValue>),
+            _locale: String,
+            object_path: String,
+        ) {
+            let session = subject
+                .1
+                .get("session-id")
+                .and_then(|value| String::try_from(value.try_clone().ok()?).ok())
+                .unwrap_or_default();
+            self.registrations
+                .lock()
+                .unwrap()
+                .push(format!("{session} {object_path}"));
+        }
+    }
+
+    #[tokio::test]
+    async fn agent_registers_again_when_polkitd_restarts() {
+        let bus = crate::test_bus::Bus::start();
+        let first = Authority::default();
+        let registrations = Arc::clone(&first.registrations);
+        let authority = bus
+            .serve(AUTHORITY, "/org/freedesktop/PolicyKit1/Authority", first)
+            .await;
+        let system = bus.client().await;
+        let (events, _shown) = mpsc::unbounded_channel();
+        let (_commands, receiver) = mpsc::unbounded_channel();
+        let agent = tokio::spawn(async move { serve(&system, "c7", events, receiver).await });
+        let wait_for = async |count: usize| {
+            for _ in 0..200 {
+                if registrations.lock().unwrap().len() >= count {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+            panic!("expected {count} registrations");
+        };
+        wait_for(1).await;
+        drop(authority);
+        let restarted = Authority {
+            registrations: Arc::clone(&registrations),
+        };
+        let _authority = bus
+            .serve(
+                AUTHORITY,
+                "/org/freedesktop/PolicyKit1/Authority",
+                restarted,
+            )
+            .await;
+        wait_for(2).await;
+        tokio::time::sleep(REREGISTER_DELAY * 2).await;
+        assert_eq!(
+            *registrations.lock().unwrap(),
+            [format!("c7 {AGENT_PATH}"), format!("c7 {AGENT_PATH}")]
+        );
+        assert!(!agent.is_finished());
     }
 }

@@ -436,6 +436,61 @@ fn can_disconnect_wifi(network: &Network) -> bool {
         == 1
 }
 
+const QUICK_WIFI_OTHER: usize = 5;
+
+/// The network details' height for the rows they show, up to the fixed maximum.
+pub(super) fn network_detail_height(shell: &Shell) -> f32 {
+    let maximum = enzui_shell::control_tile::detail_height(QuickAction::Network);
+    let state = &shell.control_connections;
+    let font = f32::from(shell.metrics.text);
+    let small = (font - 2.0).max(10.0);
+    let line = |size: f32| size * 1.4;
+    let option = 12.0 + 1.0 + line(font) + line(small);
+    let note = 8.0 + line(small);
+    let label = 8.0 + line(enzui_theme::text_scale::effective().apply_px(11.0));
+    let mut rows = Vec::new();
+    if state.error.is_some() {
+        rows.push(note);
+    }
+    if state.busy() {
+        rows.push(note);
+    }
+    if let Some(Snapshot::Network(network)) = &state.reading {
+        if state.join.is_some() {
+            return maximum;
+        }
+        if network.networking.is_none() {
+            rows.extend([label, note]);
+        } else {
+            let wired = network
+                .interfaces
+                .iter()
+                .filter(|link| link.kind == InterfaceKind::Ethernet)
+                .count();
+            rows.extend(std::iter::repeat_n(option, wired));
+            if network.has_wifi() {
+                rows.push(label);
+                if network.wifi_radio == Some(true) {
+                    if network.access_points.is_empty() && !state.busy() {
+                        rows.push(note);
+                    }
+                    let (visible, hidden) = network.visible_access_points(QUICK_WIFI_OTHER, None);
+                    rows.extend(std::iter::repeat_n(
+                        option,
+                        visible.len() + usize::from(hidden > 0),
+                    ));
+                } else {
+                    rows.push(note);
+                }
+            }
+        }
+    }
+    let content = rows.iter().sum::<f32>() + 4.0 * rows.len().saturating_sub(1) as f32;
+    // Panel padding, then the action buttons below the list.
+    let height = 24.0 + content.max(note) + 8.0 + 32.0;
+    height.min(maximum)
+}
+
 pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
     let state = &shell.control_connections;
     let busy = state.busy();
@@ -529,7 +584,6 @@ pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
                 content = content.push(section_label(shell, tr("shell-wi-fi")));
                 match network.wifi_radio {
                     Some(true) => {
-                        const QUICK_WIFI_OTHER: usize = 5;
                         if network.access_points.is_empty() && !busy {
                             content = content.push(note(shell, tr("shell-no-networks-found")));
                         }

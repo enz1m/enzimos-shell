@@ -392,10 +392,10 @@ pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
         .detail(detail.map(|action| Detail {
             action,
             open: shell.control_details_open,
-            height: if action == QuickAction::Volume {
-                audio_detail_height(shell)
-            } else {
-                control_tile::detail_height(action)
+            height: match action {
+                QuickAction::Volume => audio_detail_height(shell),
+                QuickAction::Network => connections::network_detail_height(shell),
+                _ => control_tile::detail_height(action),
             },
             header_color: if info(shell, action).active {
                 theme.palette.accent

@@ -367,17 +367,23 @@ impl SettingsApp {
         let joining = self.busy_with(|r| matches!(r, Request::WifiJoin { .. }));
         let mut fields = column![].spacing(8);
         if join.hidden {
-            fields = fields.push(
-                enz_text_field(
-                    enzui_shell::i18n::current().text("shell-network-name"),
-                    enzui_shell::i18n::current().text("shell-exact-name-including-capitals"),
-                    &join.ssid,
-                    |t| form(Form::JoinSsid(t)),
-                )
-                .id("network-join-ssid".into())
-                .enabled(!joining)
-                .into_element(),
-            );
+            let mut name = enz_text_field(
+                enzui_shell::i18n::current().text("shell-network-name"),
+                enzui_shell::i18n::current().text("shell-exact-name-including-capitals"),
+                &join.ssid,
+                |t| form(Form::JoinSsid(t)),
+            )
+            .id("network-join-ssid".into())
+            .enabled(!joining);
+            // An open network has no password field, so its name field takes
+            // Enter and shows why joining failed.
+            if join.security == Security::Open {
+                name = name.on_submit(form(Form::JoinSubmit));
+                if let Some(error) = &join.error {
+                    name = name.error(error.clone());
+                }
+            }
+            fields = fields.push(name.into_element());
             let menu = "network/join-security";
             // The row lines up with the text fields around it.
             let mut tokens = crate::settings_app::settings_row_tokens();

@@ -337,6 +337,7 @@ impl SettingsApp {
             Form::JoinSsid(ssid) => {
                 if let Some(join) = forms.join.as_mut() {
                     join.ssid = ssid.chars().take(32).collect();
+                    join.error = None;
                 }
             }
             Form::JoinSecurity(security) => {

@@ -32,6 +32,7 @@ stage (then recorded in the manifest). Layout:
                                Settings' on-demand agent worker (config/agent)
   PREFIX/share/applications/dev.enzui.Welcome.desktop, etc/xdg/autostart/dev.enzui.Welcome.desktop
                                Welcome and its first-login start (config/welcome)
+  etc/xdg/enzui-mimeapps.list  desktop default applications (config/defaults)
   PREFIX/lib/systemd/system/, PREFIX/share/dbus-1/system-services/, PREFIX/share/dbus-1/system.d/,
   PREFIX/share/polkit-1/actions/
                                the bus-activated power boost helper (power-boost/packaging)
@@ -493,6 +494,11 @@ def main():
         path.write_text(source.read_text().replace("/usr/lib/enzui/bin/", f"{prefix}/lib/enzui/bin/"))
         path.chmod(0o644)
         track(path, "welcome")
+
+    # Desktop-specific system defaults, ahead of the installer's own list.
+    path = at(Path("/etc/xdg/enzui-mimeapps.list"))
+    copy(ROOT / "config/defaults/enzui-mimeapps.list", path, 0o644)
+    track(path, "session")
 
     path = at(Path("/etc/pinentry/preexec"))
     path.parent.mkdir(parents=True, exist_ok=True)

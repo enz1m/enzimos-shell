@@ -68,7 +68,7 @@ impl Kind {
                 "audio/x-wav",
                 "audio/mp4",
             ],
-            Self::Video => &["video/mp4", "video/webm", "video/x-matroska", "video/ogg"],
+            Self::Video => VIDEO_TYPES,
             Self::Photos => &["image/jpeg", "image/png", "image/gif", "image/webp"],
             Self::Files => &["inode/directory"],
             Self::Text => &["text/plain", "text/markdown"],
@@ -77,6 +77,28 @@ impl Kind {
         }
     }
 }
+
+// Every video type the shipped system list defaults to Video, the most common first.
+const VIDEO_TYPES: &[&str] = &[
+    "video/mp4",
+    "video/webm",
+    "video/x-matroska",
+    "video/ogg",
+    "video/3gpp",
+    "video/3gpp2",
+    "video/matroska",
+    "video/mp2t",
+    "video/mpeg",
+    "video/quicktime",
+    "video/vnd.avi",
+    "video/x-flv",
+    "video/x-m4v",
+    "video/x-ms-wmv",
+    "video/x-msvideo",
+];
+
+// Older Settings releases wrote a video player choice for these types only.
+const EARLIER_VIDEO_TYPES: [&str; 4] = ["video/mp4", "video/webm", "video/x-matroska", "video/ogg"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct App {
@@ -764,6 +786,73 @@ fn retired_association(id: &str) -> bool {
     id.trim() == RETIRED_ASSISTANT_DESKTOP_ID
 }
 
+/// Extends a video player chosen in Settings for only the four common video
+/// types to every other video type (blocking), so the system list cannot open
+/// those in Video instead. Types the user set elsewhere stay as they are.
+pub fn widen_video_choice() -> std::io::Result<()> {
+    own_list().map_or(Ok(()), |path| {
+        let user = path.with_file_name("mimeapps.list");
+        widen_video_choice_in(&path, &user)
+    })
+}
+
+fn widen_video_choice_in(path: &std::path::Path, user: &std::path::Path) -> std::io::Result<()> {
+    use enzui_core::atomic_state::{StateLock, save_atomic_raw};
+    use std::{fs, io::ErrorKind};
+
+    match fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() => return Ok(()),
+        Ok(_) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    }
+    let _lock = StateLock::try_acquire(path)?.ok_or(ErrorKind::WouldBlock)?;
+    let current = fs::read_to_string(path)?;
+    let chosen = default_entries(&current);
+    let mut earlier = EARLIER_VIDEO_TYPES.iter().map(|mime| chosen.get(*mime));
+    let Some(Some(id)) = earlier.next() else {
+        return Ok(());
+    };
+    if id.is_empty() || !earlier.all(|other| other == Some(id)) {
+        return Ok(());
+    }
+    let elsewhere = match fs::read_to_string(user) {
+        Ok(text) => default_entries(&text),
+        Err(error) if error.kind() == ErrorKind::NotFound => BTreeMap::new(),
+        Err(error) => return Err(error),
+    };
+    let missing: Vec<&str> = VIDEO_TYPES
+        .iter()
+        .copied()
+        .filter(|mime| !chosen.contains_key(*mime) && !elsewhere.contains_key(*mime))
+        .collect();
+    if !missing.is_empty() {
+        save_atomic_raw(path, with_defaults(&current, &missing, id).as_bytes())?;
+    }
+    Ok(())
+}
+
+// The `[Default Applications]` entries of an association list, each with
+// its first-listed application.
+fn default_entries(text: &str) -> BTreeMap<String, String> {
+    let mut entries = BTreeMap::new();
+    let mut defaults = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            defaults = line == "[Default Applications]";
+        } else if defaults
+            && !line.starts_with('#')
+            && let Some((mime, ids)) = line.split_once('=')
+        {
+            let first = ids.split(';').map(str::trim).find(|id| !id.is_empty());
+            entries
+                .entry(mime.trim().to_owned())
+                .or_insert_with(|| first.unwrap_or_default().to_owned());
+        }
+    }
+    entries
+}
+
 fn write_defaults(types: &[&str], id: &str) -> std::io::Result<()> {
     let path = own_list().ok_or_else(|| std::io::Error::other("no configuration folder"))?;
     update_defaults(&path, types, id)
@@ -861,6 +950,204 @@ mod tests {
         retire_assistant_from(&path).unwrap();
         retire_assistant_from(&path).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+    }
+
+    const VIDEO: &str = "io.github.enzui.Video.desktop";
+    const PHOTOS: &str = "org.enzimos.Photos.desktop";
+    const MPV: &str = "mpv.desktop";
+
+    // An installed session: the installer's system list, the shipped
+    // desktop list, and Photos and mpv installed.
+    struct Session {
+        root: tempfile::TempDir,
+    }
+
+    impl Session {
+        fn new(installer_default: &str) -> Self {
+            let root = tempfile::tempdir().unwrap();
+            let etc = root.path().join("etc/xdg");
+            std::fs::create_dir_all(&etc).unwrap();
+            let installer: String = std::iter::once("[Default Applications]\n".to_owned())
+                .chain(
+                    VIDEO_TYPES
+                        .iter()
+                        .map(|t| format!("{t}={installer_default}\n")),
+                )
+                .collect();
+            std::fs::write(etc.join("mimeapps.list"), installer).unwrap();
+            std::fs::write(
+                etc.join("enzui-mimeapps.list"),
+                include_str!("../../config/defaults/enzui-mimeapps.list"),
+            )
+            .unwrap();
+            std::fs::create_dir_all(root.path().join("home/.config")).unwrap();
+            let session = Self { root };
+            session.install("system", PHOTOS, "Photos", "image/png;");
+            session.install("system", MPV, "mpv", "");
+            session
+        }
+
+        fn install(&self, data: &str, id: &str, name: &str, extra: &str) {
+            let applications = self.root.path().join(data).join("applications");
+            std::fs::create_dir_all(&applications).unwrap();
+            std::fs::write(
+                applications.join(id),
+                format!(
+                    "[Desktop Entry]\nType=Application\nName={name}\nExec={name} %U\nMimeType={extra}{};\n",
+                    VIDEO_TYPES.join(";")
+                ),
+            )
+            .unwrap();
+        }
+
+        fn uninstall(&self, data: &str, id: &str) {
+            std::fs::remove_file(self.root.path().join(data).join("applications").join(id))
+                .unwrap();
+        }
+
+        fn config(&self) -> std::path::PathBuf {
+            self.root.path().join("home/.config")
+        }
+
+        fn defaults(&self) -> Vec<(String, String)> {
+            use enzui_services::mime_apps::{MimeApps, MimeContext};
+            let apps = MimeApps::new(MimeContext {
+                config_home: self.config(),
+                config_dirs: vec![self.root.path().join("etc/xdg")],
+                data_home: self.root.path().join("flatpak-user"),
+                data_dirs: vec![self.root.path().join("system")],
+                desktops: vec!["enzui".into(), "hyprland".into()],
+            });
+            VIDEO_TYPES
+                .iter()
+                .map(|mime| {
+                    let app = apps
+                        .default_for(mime, &enzui_core::cancellation::CancelToken::new())
+                        .unwrap()
+                        .unwrap();
+                    ((*mime).to_owned(), app.app.id)
+                })
+                .collect()
+        }
+
+        fn assert_all(&self, id: &str) {
+            for (mime, chosen) in self.defaults() {
+                assert_eq!(chosen, id, "{mime}");
+            }
+        }
+    }
+
+    #[test]
+    fn shipped_list_prefers_video_for_every_video_type() {
+        let shipped = default_entries(include_str!("../../config/defaults/enzui-mimeapps.list"));
+        assert_eq!(shipped.keys().map(String::as_str).collect::<Vec<_>>(), {
+            let mut types = VIDEO_TYPES.to_vec();
+            types.sort_unstable();
+            types
+        });
+        assert!(shipped.values().all(|id| id == VIDEO));
+        assert!(EARLIER_VIDEO_TYPES.iter().all(|t| VIDEO_TYPES.contains(t)));
+    }
+
+    #[test]
+    fn video_opens_films_once_installed_and_photos_otherwise() {
+        // An install from before Video shipped by default.
+        let session = Session::new(PHOTOS);
+        session.assert_all(PHOTOS);
+        session.install("system", VIDEO, "Video", "");
+        session.assert_all(VIDEO);
+        session.uninstall("system", VIDEO);
+        session.assert_all(PHOTOS);
+        // A per-user Store installation counts the same.
+        session.install("flatpak-user", VIDEO, "Video", "");
+        session.assert_all(VIDEO);
+
+        // An install whose installer already chose Video, which is removed.
+        let session = Session::new(VIDEO);
+        session.install("system", VIDEO, "Video", "");
+        session.assert_all(VIDEO);
+        session.uninstall("system", VIDEO);
+        session.assert_all(PHOTOS);
+    }
+
+    #[test]
+    fn an_explicit_choice_outlasts_installing_video() {
+        let session = Session::new(PHOTOS);
+        update_defaults(
+            &session.config().join("enzui-mimeapps.list"),
+            Kind::Video.types(),
+            PHOTOS,
+        )
+        .unwrap();
+        session.install("system", VIDEO, "Video", "");
+        session.assert_all(PHOTOS);
+
+        // A default set in Files, for one type.
+        let session = Session::new(PHOTOS);
+        std::fs::write(
+            session.config().join("mimeapps.list"),
+            "[Default Applications]\nvideo/quicktime=mpv.desktop\n",
+        )
+        .unwrap();
+        session.install("system", VIDEO, "Video", "");
+        for (mime, id) in session.defaults() {
+            assert_eq!(
+                id,
+                if mime == "video/quicktime" {
+                    MPV
+                } else {
+                    VIDEO
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn an_earlier_settings_choice_is_widened_to_every_video_type() {
+        let session = Session::new(PHOTOS);
+        let own = session.config().join("enzui-mimeapps.list");
+        let user = session.config().join("mimeapps.list");
+        std::fs::write(
+            &own,
+            "[Default Applications]\ntext/plain=io.github.enzui.Text.desktop\n\
+             video/mp4=mpv.desktop\nvideo/webm=mpv.desktop\n\
+             video/x-matroska=mpv.desktop\nvideo/ogg=mpv.desktop\n\
+             [Added Associations]\nvideo/mp4=mpv.desktop;\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &user,
+            "[Default Applications]\nvideo/mpeg=org.enzimos.Photos.desktop\n",
+        )
+        .unwrap();
+        session.install("system", VIDEO, "Video", "");
+        widen_video_choice_in(&own, &user).unwrap();
+        let widened = std::fs::read_to_string(&own).unwrap();
+        widen_video_choice_in(&own, &user).unwrap();
+        assert_eq!(std::fs::read_to_string(&own).unwrap(), widened);
+        assert!(widened.contains("text/plain=io.github.enzui.Text.desktop\n"));
+        assert!(widened.ends_with("[Added Associations]\nvideo/mp4=mpv.desktop;\n"));
+        for (mime, id) in session.defaults() {
+            assert_eq!(
+                id,
+                if mime == "video/mpeg" { PHOTOS } else { MPV },
+                "{mime}"
+            );
+        }
+
+        // A list without one player for all four earlier types is left alone.
+        for list in [
+            "[Default Applications]\nvideo/mp4=mpv.desktop\n",
+            "[Default Applications]\nvideo/mp4=mpv.desktop\nvideo/webm=mpv.desktop\n\
+             video/x-matroska=mpv.desktop\nvideo/ogg=vlc.desktop\n",
+        ] {
+            std::fs::write(&own, list).unwrap();
+            widen_video_choice_in(&own, &user).unwrap();
+            assert_eq!(std::fs::read_to_string(&own).unwrap(), list);
+        }
+        std::fs::remove_file(&own).unwrap();
+        widen_video_choice_in(&own, &user).unwrap();
+        assert!(!own.exists());
     }
 
     #[test]

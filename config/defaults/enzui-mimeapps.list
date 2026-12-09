@@ -1,0 +1,18 @@
+# Video opens films once it is installed, and Photos otherwise. A default
+# chosen in Settings or Files takes precedence over this list.
+[Default Applications]
+video/3gpp=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;
+video/3gpp2=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;
+video/matroska=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;
+video/mp2t=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;
+video/mp4=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;
+video/mpeg=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;
+video/ogg=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;
+video/quicktime=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;
+video/vnd.avi=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;
+video/webm=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;
+video/x-flv=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;
+video/x-m4v=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;
+video/x-matroska=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;
+video/x-ms-wmv=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;
+video/x-msvideo=io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;

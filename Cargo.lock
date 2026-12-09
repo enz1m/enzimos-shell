@@ -1188,6 +1188,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "enzui-services"
+version = "0.3.0-alpha.1"
+source = "git+https://github.com/enz1m/enzui.git?rev=778f7361f77fdb1d8c78f3d9d9ad023c93d7326f#778f7361f77fdb1d8c78f3d9d9ad023c93d7326f"
+dependencies = [
+ "cc",
+ "enzui-core",
+ "enzui-security",
+ "iced_futures",
+ "libc",
+ "log",
+ "pkg-config",
+ "rustix 1.1.4",
+]
+
+[[package]]
 name = "enzui-shell"
 version = "0.2.18"
 dependencies = [
@@ -1204,6 +1219,7 @@ dependencies = [
  "enzui-core",
  "enzui-icons",
  "enzui-security",
+ "enzui-services",
  "enzui-theme",
  "enzui-widgets",
  "evdev",

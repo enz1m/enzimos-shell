@@ -158,5 +158,8 @@ resvg = { version = "=0.48.1", default-features = false }
 
 tempfile = "3"
 
+[dev-dependencies]
+enzui-services = { git = "https://github.com/enz1m/enzui.git", rev = "778f7361f77fdb1d8c78f3d9d9ad023c93d7326f" }
+
 [lints]
 workspace = true

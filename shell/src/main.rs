@@ -1328,6 +1328,11 @@ fn main() -> iced::Result {
     {
         eprintln!("enzui-shell: could not retire the Assistant default: {error}");
     }
+    if enzui_shell::desktop_session::mode() == enzui_shell::desktop_session::Mode::Installed
+        && let Err(error) = enzui_shell::default_apps::widen_video_choice()
+    {
+        eprintln!("enzui-shell: could not extend the video player choice: {error}");
+    }
     // Nested previews leave the host session's polkit agent in control.
     if !enzui_shell::desktop_session::mode().nested()
         && let Some(agent) = std::env::var_os("ENZUI_SHELL_BIN_DIR")

@@ -111,6 +111,7 @@ shell-the-turn-failed = El turno falló
 shell-assistant-gateway-unavailable = La pasarela de IA no está disponible. Revisa IA local en Ajustes y vuelve a intentarlo.
 shell-assistant-local-models-unavailable = No hay ningún modelo local disponible. Instala o activa un modelo en Ajustes › IA local y vuelve a intentarlo.
 shell-assistant-provider-timeout = El modelo tardó demasiado en responder. Vuelve a intentarlo o elige un modelo más pequeño en Ajustes › IA local.
+shell-assistant-online-provider-timeout = El proveedor seleccionado tardó demasiado en responder. Vuelve a intentarlo en un momento.
 shell-assistant-request-unavailable = El asistente no pudo completar esta solicitud. Vuelve a intentarlo. Si sigue fallando, revisa el proveedor seleccionado en Ajustes › Agentes.
 shell-assistant-local-model-missing = El modelo seleccionado no está descargado. Descárgalo en Ajustes › IA local y vuelve a intentarlo.
 shell-assistant-local-model-busy = El modelo local está ocupado con otra solicitud. Vuelve a intentarlo en un momento.

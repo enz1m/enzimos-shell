@@ -111,6 +111,7 @@ shell-the-turn-failed = Tura nie powiodła się
 shell-assistant-gateway-unavailable = Brama AI jest offline. Sprawdź Lokalną AI w Ustawieniach i spróbuj ponownie.
 shell-assistant-local-models-unavailable = Brak dostępnego modelu lokalnego. Zainstaluj lub włącz model w Ustawienia → Lokalna AI i spróbuj ponownie.
 shell-assistant-provider-timeout = Model odpowiadał zbyt długo. Spróbuj ponownie lub wybierz mniejszy model w Ustawienia → Lokalna AI.
+shell-assistant-online-provider-timeout = Wybrany dostawca odpowiadał zbyt długo. Spróbuj ponownie za chwilę.
 shell-assistant-request-unavailable = Asystent nie mógł ukończyć tego żądania. Spróbuj ponownie. Jeśli błąd się powtarza, sprawdź wybranego dostawcę w Ustawienia → Agenci.
 shell-assistant-local-model-missing = Wybrany model nie jest pobrany. Pobierz go w Ustawienia → Lokalna AI i spróbuj ponownie.
 shell-assistant-local-model-busy = Model lokalny obsługuje inne żądanie. Spróbuj ponownie za chwilę.

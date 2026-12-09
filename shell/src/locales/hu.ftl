@@ -111,6 +111,7 @@ shell-the-turn-failed = A kör sikertelen
 shell-assistant-gateway-unavailable = Az MI-átjáró offline. Ellenőrizze a Helyi MI beállítást a Beállításokban, majd próbálja újra.
 shell-assistant-local-models-unavailable = Nincs elérhető helyi modell. Telepítsen vagy engedélyezzen egy modellt a Beállítások → Helyi MI részben, majd próbálja újra.
 shell-assistant-provider-timeout = A modell túl sokáig válaszolt. Próbálja újra, vagy válasszon kisebb modellt a Beállítások → Helyi MI részben.
+shell-assistant-online-provider-timeout = A kiválasztott szolgáltató túl sokáig válaszolt. Próbálja újra egy kis idő múlva.
 shell-assistant-request-unavailable = Az asszisztens nem tudta befejezni ezt a kérést. Próbálja újra. Ha továbbra is hibát jelez, ellenőrizze a kiválasztott szolgáltatót a Beállítások → Ügynökök részben.
 shell-assistant-local-model-missing = A kiválasztott modell nincs letöltve. Töltse le a Beállítások → Helyi MI részben, majd próbálja újra.
 shell-assistant-local-model-busy = A helyi modell egy másik kérést dolgoz fel. Próbálja újra egy kis idő múlva.

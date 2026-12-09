@@ -111,6 +111,7 @@ shell-the-turn-failed = Turen misslyckades
 shell-assistant-gateway-unavailable = AI-gatewayen är offline. Kontrollera Lokal AI i Inställningar och försök igen.
 shell-assistant-local-models-unavailable = Ingen lokal modell är tillgänglig. Installera eller aktivera en modell i Inställningar → Lokal AI och försök igen.
 shell-assistant-provider-timeout = Modellen tog för lång tid att svara. Försök igen eller välj en mindre modell i Inställningar → Lokal AI.
+shell-assistant-online-provider-timeout = Den valda leverantören tog för lång tid att svara. Försök igen om en stund.
 shell-assistant-request-unavailable = Assistenten kunde inte slutföra begäran. Försök igen. Om det fortsätter att misslyckas, kontrollera den valda leverantören i Inställningar → Agenter.
 shell-assistant-local-model-missing = Den valda modellen är inte nedladdad. Ladda ned den i Inställningar → Lokal AI och försök igen.
 shell-assistant-local-model-busy = Den lokala modellen är upptagen med en annan begäran. Försök igen om en stund.

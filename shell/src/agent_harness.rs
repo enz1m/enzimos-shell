@@ -666,6 +666,7 @@ pub fn turn_error(code: &str) -> Option<&'static str> {
         "local-model-busy" => "shell-assistant-local-model-busy",
         "local-model-out-of-memory" => "shell-assistant-local-model-out-of-memory",
         "provider-timeout" => "shell-assistant-provider-timeout",
+        "online-provider-timeout" => "shell-assistant-online-provider-timeout",
         "request-unavailable" => "shell-assistant-request-unavailable",
         "invalid-attachments" => "shell-assistant-invalid-attachments",
         "screenshot-access-off" => "shell-assistant-screenshot-access-off",
@@ -902,8 +903,12 @@ mod tests {
         let busy = turn_error("local-model-busy").unwrap();
         let memory = turn_error("local-model-out-of-memory").unwrap();
         let generic = turn_error("request-unavailable").unwrap();
-        let distinct: std::collections::BTreeSet<_> = [missing, busy, memory, generic].into();
-        assert_eq!(distinct.len(), 4);
+        let online_timeout = turn_error("online-provider-timeout").unwrap();
+        let distinct: std::collections::BTreeSet<_> =
+            [missing, busy, memory, generic, online_timeout].into();
+        assert_eq!(distinct.len(), 5);
+        assert!(!online_timeout.contains("Local AI"), "{online_timeout}");
+        assert_eq!(turn_error_settings(online_timeout), None);
         assert_eq!(turn_error_settings(missing), Some("ai/chat"));
         assert_eq!(turn_error_settings(memory), Some("ai/chat"));
         assert_eq!(turn_error_settings(busy), None);

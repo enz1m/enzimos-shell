@@ -111,6 +111,7 @@ shell-the-turn-failed = Der Durchgang ist fehlgeschlagen
 shell-assistant-gateway-unavailable = Das KI-Gateway ist offline. Prüfen Sie „Lokale KI“ in den Einstellungen und versuchen Sie es erneut.
 shell-assistant-local-models-unavailable = Kein lokales Modell verfügbar. Installieren oder aktivieren Sie ein Modell unter Einstellungen → Lokale KI und versuchen Sie es erneut.
 shell-assistant-provider-timeout = Das Modell hat zu lange für die Antwort gebraucht. Versuchen Sie es erneut oder wählen Sie unter Einstellungen → Lokale KI ein kleineres Modell.
+shell-assistant-online-provider-timeout = Der ausgewählte Anbieter hat zu lange für die Antwort gebraucht. Versuchen Sie es gleich noch einmal.
 shell-assistant-request-unavailable = Der Assistent konnte diese Anfrage nicht abschließen. Versuchen Sie es erneut. Wenn der Fehler weiterhin auftritt, prüfen Sie den ausgewählten Anbieter unter Einstellungen → Agenten.
 shell-assistant-local-model-missing = Das ausgewählte Modell ist nicht heruntergeladen. Laden Sie es unter Einstellungen → Lokale KI herunter und versuchen Sie es erneut.
 shell-assistant-local-model-busy = Das lokale Modell bearbeitet gerade eine andere Anfrage. Versuchen Sie es gleich noch einmal.

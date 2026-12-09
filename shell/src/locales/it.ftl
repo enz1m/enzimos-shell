@@ -111,6 +111,7 @@ shell-the-turn-failed = Il turno non è riuscito
 shell-assistant-gateway-unavailable = Il gateway IA è offline. Controlla IA locale in Impostazioni, poi riprova.
 shell-assistant-local-models-unavailable = Nessun modello locale disponibile. Installa o attiva un modello in Impostazioni → IA locale, poi riprova.
 shell-assistant-provider-timeout = Il modello ha impiegato troppo tempo a rispondere. Riprova o scegli un modello più piccolo in Impostazioni → IA locale.
+shell-assistant-online-provider-timeout = Il provider selezionato ha impiegato troppo tempo a rispondere. Riprova tra un momento.
 shell-assistant-request-unavailable = L’assistente non è riuscito a completare la richiesta. Riprova. Se continua a non riuscire, controlla il provider selezionato in Impostazioni → Agenti.
 shell-assistant-local-model-missing = Il modello selezionato non è scaricato. Scaricalo in Impostazioni → IA locale, poi riprova.
 shell-assistant-local-model-busy = Il modello locale è occupato con un’altra richiesta. Riprova tra un momento.

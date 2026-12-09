@@ -153,6 +153,15 @@ fn text<'a>(props: &'a serde_json::Map<String, serde_json::Value>, key: &str) ->
         .filter(|value| !value.is_empty())
 }
 
+/// A boolean property, which PipeWire may report as a JSON boolean or a string.
+fn flag(props: &serde_json::Map<String, serde_json::Value>, key: &str) -> bool {
+    match props.get(key) {
+        Some(Value::Bool(value)) => *value,
+        Some(Value::String(value)) => value == "true",
+        _ => false,
+    }
+}
+
 fn running(object: &serde_json::Value) -> bool {
     object
         .get("info")
@@ -362,6 +371,20 @@ pub fn usage(objects: &Objects) -> Usage {
             .as_ref()
             .and_then(|devices| devices.output),
     );
+    // The capture side of a virtual microphone (the cleanup filter, an echo
+    // canceller, a loopback source) shares its link group with the source it
+    // feeds. Apps recording through that source have streams of their own.
+    let virtual_source_groups: BTreeSet<&str> = nodes
+        .values()
+        .filter_map(|node| props(node))
+        .filter(|props| text(props, "media.class") == Some("Audio/Source"))
+        .filter_map(|props| text(props, "node.link-group"))
+        .collect();
+    let feeds_virtual_source = |props: &serde_json::Map<String, Value>| {
+        flag(props, "enzui.system-filter")
+            || text(props, "node.link-group")
+                .is_some_and(|group| virtual_source_groups.contains(group))
+    };
     let reader_names = |source: u64| -> Vec<String> {
         readers
             .get(&source)
@@ -383,8 +406,7 @@ pub fn usage(objects: &Objects) -> Usage {
         match text(props, "media.class") {
             // A recorder of what the speakers play is not the microphone.
             Some("Stream/Input/Audio")
-                if text(props, "stream.capture.sink") != Some("true")
-                    && props.get("stream.capture.sink") != Some(&serde_json::Value::Bool(true)) =>
+                if !flag(props, "stream.capture.sink") && !feeds_virtual_source(props) =>
             {
                 found.microphone.insert(app_name(props));
             }
@@ -699,5 +721,59 @@ mod screen_tests {
         assert!(!usage.screen_offered);
         assert!(usage.screen.is_empty());
         assert_eq!(usage.camera.len(), 1);
+    }
+
+    #[test]
+    fn a_virtual_microphone_filter_is_not_an_app_but_its_recorders_are() {
+        // The cleanup filter's nodes and a recorder reading from it.
+        let objects = BTreeMap::from([
+            node(
+                36,
+                "running",
+                serde_json::json!({
+                    "media.class":"Audio/Source/Virtual","node.name":"mic"
+                }),
+            ),
+            node(
+                44,
+                "running",
+                serde_json::json!({
+                    "media.class":"Stream/Input/Audio","node.name":"enzui_microphone_cleanup.capture",
+                    "application.process.binary":"pipewire","node.link-group":"filter-chain-1-7",
+                    "node.passive":true
+                }),
+            ),
+            node(
+                45,
+                "running",
+                serde_json::json!({
+                    "media.class":"Audio/Source","node.name":"enzui_microphone_cleanup",
+                    "node.link-group":"filter-chain-1-7"
+                }),
+            ),
+            node(
+                51,
+                "running",
+                serde_json::json!({
+                    "media.class":"Stream/Input/Audio","node.name":"pw-record",
+                    "application.name":"Recorder"
+                }),
+            ),
+        ]);
+        assert_eq!(
+            usage(&objects).microphone,
+            BTreeSet::from(["Recorder".to_owned()])
+        );
+
+        // The filter's own marker hides it even without a link group.
+        let marked = BTreeMap::from([node(
+            44,
+            "running",
+            serde_json::json!({
+                "media.class":"Stream/Input/Audio","application.process.binary":"pipewire",
+                "enzui.system-filter":"true"
+            }),
+        )]);
+        assert!(usage(&marked).microphone.is_empty());
     }
 }

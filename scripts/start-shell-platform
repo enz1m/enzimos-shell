@@ -1071,14 +1071,14 @@ def stop_session_target():
 # enzUI's own variables in the user manager's activation environment. The manager can
 # outlive the session (lingering, another login), and another desktop started there
 # must not see an installed enzUI session.
-SESSION_ENVIRONMENT = ("ENZUI_DESKTOP_SESSION", "ENZUI_PLUGIN_ISOLATION", "ENZUI_ALLOW_SYSTEM_POWER",
+ENZUI_ACTIVATION_ENVIRONMENT = ("ENZUI_DESKTOP_SESSION", "ENZUI_PLUGIN_ISOLATION", "ENZUI_ALLOW_SYSTEM_POWER",
                        "ENZUI_HYPR_RUNROOT", "ENZUI_SHELL_SETTINGS", "ENZUI_SHELL_BIN_DIR", "ENZUI_LOCALE",
                        "ENZUI_DESKTOP_ROOT", "ENZUI_HYPR_CONTROL_BIN")
 
 
 def retire_session_environment():
     try:
-        subprocess.run(["systemctl", "--user", "unset-environment", *SESSION_ENVIRONMENT], capture_output=True, timeout=10)
+        subprocess.run(["systemctl", "--user", "unset-environment", *ENZUI_ACTIVATION_ENVIRONMENT], capture_output=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         pass
 

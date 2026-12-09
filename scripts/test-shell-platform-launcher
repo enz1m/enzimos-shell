@@ -83,7 +83,10 @@ class PlatformTests(unittest.TestCase):
         source = SCRIPT.read_text()
         published = set(re.findall(r'"(ENZUI_[A-Z_]+)": ', source[source.index("def bind_activation_environment"):source.index("def launcher_pidfd_supported")]))
         published |= {"ENZUI_LOCALE"}
-        self.assertEqual(published, set(platform.SESSION_ENVIRONMENT))
+        self.assertEqual(published, set(platform.ENZUI_ACTIVATION_ENVIRONMENT))
+        # The installed session's own environment is a separate list.
+        self.assertIn("HOME", platform.SESSION_ENVIRONMENT)
+        self.assertIn("PATH", platform.SESSION_ENVIRONMENT)
 
     def test_autostart_starts_through_the_ready_target(self):
         calls = []

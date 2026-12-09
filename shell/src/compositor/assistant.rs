@@ -16,6 +16,9 @@ pub const FRAME_TAB: Size = Size::new(56.0, 40.0);
 pub(super) const CORNER_REACH: f32 = 32.0;
 /// The same reach for a touch, kept small so swipes from the corner still work.
 pub(super) const CORNER_TOUCH_REACH: f32 = 12.0;
+/// The pointer reach on the bar's own edge, where the bar's end item sits inside
+/// the wider reach and resting on it would reveal the trigger beside it.
+pub(super) const CORNER_BAR_REACH: f32 = 12.0;
 
 /// Where the corner trigger's window sits and what it holds, in the
 /// window's own coordinates.
@@ -219,10 +222,19 @@ pub fn panel_layout(
 }
 
 /// The Lua call that arms the corner hover on `output`, or clears it.
-pub(super) fn corner_zone_call(output: Option<&str>, corner: AssistantCorner) -> String {
+pub(super) fn corner_zone_call(
+    output: Option<&str>,
+    bar: BarEdge,
+    corner: AssistantCorner,
+) -> String {
+    let reach = if bar_on_edge(bar, corner) {
+        CORNER_BAR_REACH
+    } else {
+        CORNER_REACH
+    };
     match output {
         Some(output) => format!(
-            "enzui_edge_assistant({}, {}, {}, {CORNER_REACH}, {CORNER_TOUCH_REACH});",
+            "enzui_edge_assistant({}, {}, {}, {reach}, {CORNER_TOUCH_REACH});",
             serde_json::to_string(output).expect("serializing a string cannot fail"),
             corner.right(),
             corner.bottom(),
@@ -314,7 +326,7 @@ impl Compositor {
                 "{}\n{}\n{} return \"ok\"",
                 include_str!("../../../config/output-size.lua"),
                 include_str!("../../../config/edge-reveal.lua"),
-                corner_zone_call(hot_zone.then_some(name.as_str()), corner),
+                corner_zone_call(hot_zone.then_some(name.as_str()), bar, corner),
             );
             if self.request(&["eval", &lua]).await?.trim() != "ok" {
                 return Err(tr("shell-assistant-placement-was-rejected").into());

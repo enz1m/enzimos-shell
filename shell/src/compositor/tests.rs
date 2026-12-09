@@ -153,7 +153,7 @@ hl = {
 
 #[test]
 fn assistant_corner_reveals_within_a_quarter_disc_in_logical_pixels() {
-    use crate::settings::AssistantCorner;
+    use crate::settings::{AssistantCorner, BarEdge};
     let reach = f64::from(super::assistant::CORNER_REACH);
     let touch = f64::from(super::assistant::CORNER_TOUCH_REACH);
     let near = (reach * reach / 2.0).sqrt().floor();
@@ -182,21 +182,38 @@ fn assistant_corner_reveals_within_a_quarter_disc_in_logical_pixels() {
         none.clone(),
         none,
     ];
-    let armed = super::assistant::corner_zone_call(Some("eDP-1"), AssistantCorner::BottomRight);
+    let armed = super::assistant::corner_zone_call(Some("eDP-1"), BarEdge::Top, AssistantCorner::BottomRight);
     let Some(contacts) = corner_contacts(&armed, &samples) else {
         return;
     };
     assert_eq!(contacts, expected);
 
     // The same reach in logical pixels on a 1.5× output beside it.
-    let armed = super::assistant::corner_zone_call(Some("DP-1"), AssistantCorner::BottomRight);
+    let armed = super::assistant::corner_zone_call(Some("DP-1"), BarEdge::Top, AssistantCorner::BottomRight);
     let samples = samples.map(|(_, dx, dy, touch)| ("DP-1", dx, dy, touch));
     assert_eq!(corner_contacts(&armed, &samples).unwrap(), expected);
+
+    // On the bar's edge the pointer reach stays clear of the bar's end item.
+    let bar_reach = f64::from(super::assistant::CORNER_BAR_REACH);
+    let armed_on_bar = super::assistant::corner_zone_call(
+        Some("eDP-1"),
+        BarEdge::Bottom,
+        AssistantCorner::BottomRight,
+    );
+    let on_bar = [
+        ("eDP-1", bar_reach - 1.0, 0.0, false),
+        ("eDP-1", bar_reach, 0.0, false),
+        ("eDP-1", touch - 1.0, 0.0, true),
+    ];
+    assert_eq!(
+        corner_contacts(&armed_on_bar, &on_bar).unwrap(),
+        ["enzui-edge:assistant:enter", "", "enzui-edge:assistant:tap"]
+    );
 
     // Clearing the zone stops every contact.
     let cleared = format!(
         "{armed}\n{}",
-        super::assistant::corner_zone_call(None, AssistantCorner::BottomRight)
+        super::assistant::corner_zone_call(None, BarEdge::Top, AssistantCorner::BottomRight)
     );
     assert!(
         corner_contacts(&cleared, &samples)

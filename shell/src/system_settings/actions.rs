@@ -367,7 +367,23 @@ impl SystemSettings {
                 hidden,
                 enterprise: None,
                 wpa3: true,
-            } => self.join_wpa3(ssid, password.as_ref(), *hidden).await,
+            } => {
+                self.join_chosen(ssid, password.as_ref(), *hidden, Some("sae"))
+                    .await
+            }
+            // A hidden network's security is the one the person chose, never
+            // one read from a saved profile.
+            Request::WifiJoin {
+                ssid,
+                password,
+                hidden: true,
+                enterprise: None,
+                wpa3: false,
+            } => {
+                let security = password.as_ref().map(|_| "wpa-psk");
+                self.join_chosen(ssid, password.as_ref(), true, security)
+                    .await
+            }
             Request::WifiJoin {
                 ssid,
                 password,
@@ -1255,35 +1271,43 @@ impl SystemSettings {
         }
         Ok(result)
     }
-    /// WPA3 Personal uses SAE, which nmcli's `device wifi connect` cannot
-    /// choose for a network missing from the scan.
-    async fn join_wpa3(
+    /// Joins with the security the person chose (`None` for an open
+    /// network) through a new profile, so a saved profile for the same name
+    /// with other security is never activated in its place. nmcli's `device
+    /// wifi connect` reuses saved profiles and cannot choose SAE for a network
+    /// missing from the scan.
+    async fn join_chosen(
         &self,
         ssid: &str,
         password: Option<&Secret>,
         hidden: bool,
+        key_mgmt: Option<&str>,
     ) -> Result<(), String> {
         if ssid.is_empty() || ssid.len() > 32 {
             return Err(tr("shell-network-names-are-1-to-32-characters").into());
         }
-        let password = password
-            .filter(|p| p.0.chars().count() >= 8)
-            .ok_or_else(|| tr("shell-at-least-8-characters"))?;
-        if password.0.chars().any(char::is_control) {
-            return Err(tr("shell-the-password-cannot-contain-line-breaks").into());
+        let mut settings = Vec::new();
+        let mut input = String::new();
+        if let Some(key_mgmt) = key_mgmt {
+            let password = password
+                .filter(|p| p.0.chars().count() >= 8)
+                .ok_or_else(|| tr("shell-at-least-8-characters"))?;
+            if password.0.chars().any(char::is_control) {
+                return Err(tr("shell-the-password-cannot-contain-line-breaks").into());
+            }
+            settings.push(("wifi-sec.key-mgmt", key_mgmt.to_owned()));
+            input = format!("802-11-wireless-security.psk:{}\n", password.0);
         }
         let network = self.network().await;
         if !hidden && !network.access_points.iter().any(|p| p.ssid == ssid) {
             return Err(tr("shell-that-network-is-out-of-range").into());
         }
-        let settings = [("wifi-sec.key-mgmt", "sae".to_owned())];
-        let input = format!("802-11-wireless-security.psk:{}\n", password.0);
         match self
             .add_and_activate(&network, ssid, hidden, &settings, &input)
             .await?
         {
             Ok(_) => Ok(()),
-            Err(Failure::Rejected(line)) if bad_wifi_credentials(&line) => {
+            Err(Failure::Rejected(line)) if key_mgmt.is_some() && bad_wifi_credentials(&line) => {
                 Err(tr("shell-the-password-is-incorrect-or-the-network-did-not-answer").into())
             }
             Err(failure) => Err(wifi_join_error(failure)),

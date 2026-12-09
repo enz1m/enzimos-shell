@@ -1737,6 +1737,58 @@ esac"#,
                 "802-11-wireless-security.psk:correct horse\n802-1x.identity:alice\n802-1x.password:secret\n"
             );
         }
+        for (password, security) in [(None, None), (Some("correct horse"), Some("wpa-psk"))] {
+            // A saved profile for the same name with other security is
+            // replaced only after the chosen security connects, never used.
+            let root = tempfile::tempdir().unwrap();
+            let settings = fixture(root.path());
+            let log = root.path().join("log");
+            script(
+                root.path(),
+                "nmcli",
+                &format!(
+                    r#"case "$*" in
+"-t -f NETWORKING general") echo enabled;;
+"-t -f WIFI radio") echo enabled;;
+"-t -f DEVICE,TYPE,STATE,CONNECTION device status") echo 'wlan0:wifi:disconnected:';;
+"-t -f NAME,UUID,TYPE,ACTIVE connection show") echo 'Lab:aaaa-saved:802-11-wireless:no';;
+-t*) ;;
+*"connection up"*) cat > /dev/null; echo "$*" >> '{log}';;
+*) echo "$*" >> '{log}';;
+esac"#,
+                    log = log.display(),
+                ),
+            );
+            settings
+                .apply(&Request::WifiJoin {
+                    ssid: "Lab".into(),
+                    password: password.map(|p| Secret(p.into())),
+                    hidden: true,
+                    enterprise: None,
+                    wpa3: false,
+                })
+                .await
+                .unwrap();
+            let log = std::fs::read_to_string(&log).unwrap();
+            let lines: Vec<&str> = log.lines().collect();
+            let [add, up, delete] = lines[..] else {
+                panic!("{log}");
+            };
+            assert!(add.starts_with("connection add type wifi"), "{log}");
+            assert!(add.ends_with("802-11-wireless.hidden yes"), "{log}");
+            match security {
+                Some(key_mgmt) => assert!(
+                    add.contains(&format!("wifi-sec.key-mgmt {key_mgmt}")),
+                    "{log}"
+                ),
+                None => assert!(!add.contains("wifi-sec"), "{log}"),
+            }
+            assert!(
+                up.contains("connection up uuid") && !up.contains("aaaa-saved"),
+                "{log}"
+            );
+            assert_eq!(delete, "connection delete uuid aaaa-saved", "{log}");
+        }
         {
             let root = tempfile::tempdir().unwrap();
             let settings = fixture(root.path());

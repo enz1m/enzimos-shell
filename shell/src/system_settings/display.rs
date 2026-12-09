@@ -779,16 +779,11 @@ fn settle_current(output: &mut Output, running: Option<Mode>) {
         }
         return;
     };
-    let same = |m: &&Mode| (m.width, m.height) == (running.width, running.height);
-    // The two protocols can round the refresh rate differently.
-    let listed = output
-        .modes
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| same(m))
-        .min_by_key(|(_, m)| (m.refresh_mhz - running.refresh_mhz).abs())
-        .filter(|(_, m)| (m.refresh_mhz - running.refresh_mhz).abs() <= 500)
-        .map(|(index, _)| index);
+    // A listed mode only counts with the same refresh rate: 59.94 Hz beside
+    // a listed 60 Hz is a different mode.
+    let listed = output.modes.iter().position(|m| {
+        (m.width, m.height, m.refresh_mhz) == (running.width, running.height, running.refresh_mhz)
+    });
     output.current = Some(listed.unwrap_or_else(|| {
         output.modes.push(Mode {
             custom: true,
@@ -1600,9 +1595,19 @@ mod tests {
         );
 
         let mut listed_mode = panel();
-        settle_current(&mut listed_mode, Some(running(1920, 1080, 59_999)));
+        settle_current(&mut listed_mode, Some(running(1920, 1080, 60_000)));
         assert_eq!(listed_mode.current, Some(0));
         assert_eq!(listed_mode.modes.len(), 1);
+
+        let mut near = panel();
+        settle_current(&mut near, Some(running(1920, 1080, 59_940)));
+        assert_eq!(
+            Change::of(&near).unwrap().mode,
+            Mode {
+                custom: true,
+                ..running(1920, 1080, 59_940)
+            }
+        );
 
         let mut unknown = panel();
         settle_current(&mut unknown, None);

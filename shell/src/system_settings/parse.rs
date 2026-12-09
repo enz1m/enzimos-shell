@@ -136,6 +136,14 @@ pub(super) fn details(text: &str) -> Details {
         }
         match key {
             "GENERAL.HWADDR" => details.hardware = Some(value),
+            // "yes", "no", or either with " (guessed)".
+            "GENERAL.METERED" => {
+                details.metered = match value.split(' ').next() {
+                    Some("yes") => Some(true),
+                    Some("no") => Some(false),
+                    _ => None,
+                };
+            }
             "IP4.ADDRESS" if details.ipv4.is_none() => details.ipv4 = Some(value),
             "IP4.GATEWAY" => details.gateway = Some(value),
             "IP4.DNS" if details.dns.len() < 3 => details.dns.push(value),
@@ -685,7 +693,10 @@ pub(super) fn profile(text: &str) -> Profile {
         };
         let value = value.trim();
         match key {
-            "connection.metered" => profile.metered = matches!(value, "yes" | "guess-yes"),
+            "connection.metered" => {
+                profile.metered = value == "yes";
+                profile.metered_automatic = !matches!(value, "yes" | "no");
+            }
             "connection.zone" => profile.trusted = trusted_zone(value),
             "802-11-wireless.ssid" if !value.is_empty() && value != "--" => {
                 profile.ssid = terse_fields(line).get(1).cloned();
@@ -897,5 +908,23 @@ mod playback_tests {
         let parsed = super::device_lines(&text);
         assert_eq!(parsed.len(), 40);
         assert_eq!(parsed[39].1, "Device 40");
+    }
+}
+
+#[cfg(test)]
+mod metered_tests {
+    #[test]
+    fn an_automatic_profile_keeps_the_device_guess_apart_from_an_explicit_choice() {
+        let automatic = super::profile("connection.metered:unknown\n");
+        assert!(automatic.metered_automatic && !automatic.metered);
+        let explicit = super::profile("connection.metered:no\n");
+        assert!(!explicit.metered_automatic && !explicit.metered);
+        assert!(super::profile("connection.metered:yes\n").metered);
+        assert_eq!(
+            super::details("GENERAL.METERED:yes (guessed)\n").metered,
+            Some(true)
+        );
+        assert_eq!(super::details("GENERAL.METERED:no\n").metered, Some(false));
+        assert_eq!(super::details("GENERAL.METERED:unknown\n").metered, None);
     }
 }

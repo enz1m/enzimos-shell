@@ -112,6 +112,7 @@ fn initial() -> State {
                         dns: Vec::new(),
                         ipv4: None,
                         metered: false,
+                        metered_automatic: true,
                     }),
                     details: Some(Details {
                         hardware: Some("3C:A9:F4:12:7E:0B".into()),
@@ -119,6 +120,7 @@ fn initial() -> State {
                         ipv6: None,
                         gateway: Some("10.0.4.1".into()),
                         dns: vec!["10.0.4.1".into()],
+                        metered: Some(false),
                     }),
                 },
                 Interface {

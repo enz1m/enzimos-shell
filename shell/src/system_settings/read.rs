@@ -165,7 +165,7 @@ impl SystemSettings {
             let args = [
                 "-t",
                 "-f",
-                "GENERAL.CON-UUID,GENERAL.HWADDR,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS",
+                "GENERAL.CON-UUID,GENERAL.HWADDR,GENERAL.METERED,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS",
                 "device",
                 "show",
                 &interface.device,

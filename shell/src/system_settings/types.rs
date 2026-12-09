@@ -106,6 +106,8 @@ pub struct Details {
     pub ipv6: Option<String>,
     pub gateway: Option<String>,
     pub dns: Vec<String>,
+    /// Whether NetworkManager treats the link as metered right now, including its own guess.
+    pub metered: Option<bool>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Interface {
@@ -133,6 +135,8 @@ pub struct Profile {
     pub ipv4: Option<ManualIpv4>,
     /// Apps and updates treat the link as data-capped.
     pub metered: bool,
+    /// The profile leaves metering to NetworkManager's detection.
+    pub metered_automatic: bool,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ManualIpv4 {

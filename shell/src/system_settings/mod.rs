@@ -517,7 +517,9 @@ impl Reading {
                     .iter_mut()
                     .filter(|i| i.connection == *connection)
                 {
-                    i.profile.get_or_insert_default().metered = *metered;
+                    let profile = i.profile.get_or_insert_default();
+                    profile.metered = *metered;
+                    profile.metered_automatic = false;
                 }
             }
             (Self::Network(n), Request::Firewall(on)) => {

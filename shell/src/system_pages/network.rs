@@ -131,10 +131,21 @@ impl SettingsApp {
         let ipv4 = self.ipv4_editor(&connection, &profile, writes);
         let metered = {
             let name = connection.clone();
+            // An automatic profile shows NetworkManager's current decision; a
+            // switch change makes the choice explicit.
+            let guessed = interface.details.as_ref().and_then(|d| d.metered);
+            let (on, subtitle) = match (profile.metered_automatic, guessed) {
+                (true, Some(true)) => (true, tr("shell-metered-automatic-currently-metered")),
+                (true, _) => (false, tr("shell-metered-automatic-currently-not-metered")),
+                (false, _) => (
+                    profile.metered,
+                    tr("shell-apps-avoid-large-downloads-while-it-is-connected"),
+                ),
+            };
             crate::settings_app::settings_row(tr("shell-metered-connection"))
-                .subtitle(tr("shell-apps-avoid-large-downloads-while-it-is-connected"))
+                .subtitle(subtitle)
                 .id_prefix(format!("control-network-metered-{connection}"))
-                .switch(profile.metered, move |metered| {
+                .switch(on, move |metered| {
                     Self::request(Request::Metered {
                         connection: name.clone(),
                         metered,

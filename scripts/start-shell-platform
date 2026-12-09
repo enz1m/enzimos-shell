@@ -1067,6 +1067,21 @@ def stop_session_target():
     except (OSError, subprocess.SubprocessError):
         pass
 
+
+# enzUI's own variables in the user manager's activation environment. The manager can
+# outlive the session (lingering, another login), and another desktop started there
+# must not see an installed enzUI session.
+SESSION_ENVIRONMENT = ("ENZUI_DESKTOP_SESSION", "ENZUI_PLUGIN_ISOLATION", "ENZUI_ALLOW_SYSTEM_POWER",
+                       "ENZUI_HYPR_RUNROOT", "ENZUI_SHELL_SETTINGS", "ENZUI_SHELL_BIN_DIR", "ENZUI_LOCALE",
+                       "ENZUI_DESKTOP_ROOT", "ENZUI_HYPR_CONTROL_BIN")
+
+
+def retire_session_environment():
+    try:
+        subprocess.run(["systemctl", "--user", "unset-environment", *SESSION_ENVIRONMENT], capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
 def installed_waiter(unit):
     """A sleep for wait_installed_unit that wakes early when the unit's main
     process exits or a signal arrives, and the interval it can afford while
@@ -1199,6 +1214,7 @@ def installed(args):
             subprocess.run(["systemctl", "--user", "stop", unit], capture_output=True)
             subprocess.run(["systemctl", "--user", "stop", *INPUT_METHOD_UNITS], capture_output=True)
             stop_session_target()
+            retire_session_environment()
             (xdg / "enzui-proxy-portal.env").unlink(missing_ok=True)
         ended = runtime / "ended.json"
         reason = json.loads(read_private(ended)).get("reason") if ended.exists() else None

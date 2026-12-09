@@ -120,6 +120,15 @@ impl Output {
         built_in(&self.name)
     }
 
+    /// Whether this output is a screen someone can see. The compositor's
+    /// fallback output (shown while no display is on) and headless outputs
+    /// are not.
+    pub fn is_display(&self) -> bool {
+        !(self.name == "FALLBACK"
+            || self.name.starts_with("HEADLESS-")
+            || self.name.starts_with("ENZREMOTE-"))
+    }
+
     pub fn title(&self) -> String {
         let product = format!("{} {}", self.make.trim(), self.model.trim());
         let product = product.trim();
@@ -971,7 +980,7 @@ pub fn docking(displays: &Displays, lid_closed: bool, parked: &[Change]) -> Dock
     let other_on = displays
         .outputs
         .iter()
-        .any(|output| output.enabled && !output.is_built_in());
+        .any(|output| output.enabled && !output.is_built_in() && output.is_display());
     if lid_closed && other_on {
         let panels: Vec<Change> = displays
             .outputs
@@ -1520,11 +1529,27 @@ mod tests {
             Docking::Unpark(panels.clone())
         );
         alone.outputs.truncate(1);
-        assert_eq!(docking(&alone, true, &panels), Docking::Unpark(panels));
+        assert_eq!(
+            docking(&alone, true, &panels),
+            Docking::Unpark(panels.clone())
+        );
 
         let mut laptop = displays;
         laptop.outputs.truncate(1);
         assert_eq!(docking(&laptop, true, &[]), Docking::Keep);
+
+        // The compositor's fallback and headless outputs are no display to
+        // move to: the panel stays on, or comes back if it was parked.
+        for name in ["FALLBACK", "HEADLESS-2"] {
+            let mut stand_in = two();
+            stand_in.outputs[1].name = name.into();
+            assert_eq!(docking(&stand_in, true, &[]), Docking::Keep);
+            stand_in.outputs[0].enabled = false;
+            assert_eq!(
+                docking(&stand_in, true, &panels),
+                Docking::Unpark(panels.clone())
+            );
+        }
     }
 
     #[test]

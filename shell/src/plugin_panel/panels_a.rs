@@ -21,6 +21,20 @@ fn preview_width(bar: f32) -> f32 {
 }
 
 impl Shell {
+    /// Whether the screen may be captured or seen remotely. Each source is known before the
+    /// first frame where it can be: a portal stream exists before its app connects, and the
+    /// Shell's own recording counts from the request. Other capture clients are known only
+    /// from the compositor, after their first frame.
+    pub(crate) fn screen_may_be_seen(&self) -> bool {
+        self.privacy.screen_offered
+            || !self.privacy.screen.is_empty()
+            || self.compositor_capture
+            || self.recording.is_some()
+            || self.recording_start.is_some()
+            || self.remote_sharing.is_some()
+            || enzui_shell::desktop_session::remote()
+    }
+
     pub(crate) fn plugin_subscription(&self) -> iced::Subscription<ShellMessage> {
         if !enzui_shell::desktop_session::mode().managed() {
             return iced::Subscription::none();
@@ -58,7 +72,7 @@ impl Shell {
         let preview = view
             .preview
             .as_ref()
-            .filter(|_| self.privacy.screen.is_empty() && self.remote_sharing.is_none())
+            .filter(|_| !self.screen_may_be_seen())
             .map(|preview| {
                 let visual = preview
                     .item

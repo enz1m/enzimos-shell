@@ -110,6 +110,8 @@ struct Shell {
     battery_warnings: enzui_shell::battery_warnings::Warnings,
     input_method: Option<bool>,
     privacy: enzui_shell::privacy::Usage,
+    /// Whether the compositor reports a screen or window capture.
+    compositor_capture: bool,
     remote_sharing: Option<enzui_shell::remote_access::SharingGrant>,
     recording: Option<enzui_shell::recording::Recording>,
     recording_start: Option<bool>,
@@ -392,6 +394,7 @@ impl Shell {
             battery_warnings: Default::default(),
             input_method: None,
             privacy: Default::default(),
+            compositor_capture: false,
             remote_sharing: Self::read_sharing_grant(),
             recording: None,
             recording_start: None,
@@ -1036,6 +1039,10 @@ impl Shell {
                 } else {
                     Task::none()
                 }
+            }
+            Message::CompositorCapture(capturing) => {
+                self.compositor_capture = capturing;
+                Task::none()
             }
             Message::InputMethodApplied(result) => {
                 if let Err(error) = result {

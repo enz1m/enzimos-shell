@@ -12,6 +12,9 @@ pub struct Usage {
     pub microphone: BTreeSet<String>,
     pub camera: BTreeSet<String>,
     pub screen: BTreeSet<String>,
+    /// Whether a screen or window stream exists, even before its first frame:
+    /// a portal creates it before the app connects and frames start flowing.
+    pub screen_offered: bool,
     /// The default output's level and mute, as `wpctl` reports them;
     /// `None` until PipeWire names one.
     pub output: Option<crate::system_controls::Audio>,
@@ -284,6 +287,19 @@ fn playback_output(
         .or_else(|| sinks.first().copied())
 }
 
+/// Whether a video source carries a screen or window. Portal backends name their streams
+/// `xdph-…` or `xdpw-…`, which PipeWire keeps as the media name while naming the node after
+/// the backend itself (`xdg-desktop-portal-…`); a backend creates no other video sources.
+fn screen_stream(props: &serde_json::Map<String, serde_json::Value>) -> bool {
+    let starts = |key, prefixes: &[&str]| {
+        text(props, key).is_some_and(|name| prefixes.iter().any(|p| name.starts_with(p)))
+    };
+    starts("node.name", &["xdph", "xdpw", "xdg-desktop-portal"])
+        || starts("media.name", &["xdph", "xdpw"])
+        || starts("application.process.binary", &["xdg-desktop-portal"])
+        || text(props, "media.role") == Some("Screen")
+}
+
 /// Which apps are capturing what, from the merged graph.
 #[must_use]
 pub fn usage(objects: &Objects) -> Usage {
@@ -358,6 +374,9 @@ pub fn usage(objects: &Objects) -> Usage {
     };
     for (id, node) in &nodes {
         let Some(props) = props(node) else { continue };
+        if text(props, "media.class") == Some("Video/Source") && screen_stream(props) {
+            found.screen_offered = true;
+        }
         if !running(node) {
             continue;
         }
@@ -370,9 +389,7 @@ pub fn usage(objects: &Objects) -> Usage {
                 found.microphone.insert(app_name(props));
             }
             Some("Video/Source") => {
-                let screen = text(props, "node.name")
-                    .is_some_and(|n| n.starts_with("xdph") || n.starts_with("xdpw"))
-                    || text(props, "media.role") == Some("Screen");
+                let screen = screen_stream(props);
                 let camera = text(props, "device.api")
                     .is_some_and(|api| matches!(api, "v4l2" | "libcamera"));
                 let mut apps = reader_names(*id);
@@ -644,5 +661,43 @@ mod app_audio_tests {
         assert_eq!(apps[1].nodes, [40, 41]);
         assert_eq!(apps[1].percent, 50);
         assert!(!apps[1].muted);
+    }
+}
+
+#[cfg(test)]
+mod screen_tests {
+    use super::*;
+
+    fn node(id: u64, state: &str, props: Value) -> (u64, Value) {
+        (
+            id,
+            serde_json::json!({"id":id,"type":"PipeWire:Interface:Node","info":{"state":state,"props":props}}),
+        )
+    }
+
+    #[test]
+    fn a_portal_screen_stream_counts_before_its_first_frame() {
+        // The properties a portal backend's stream has in a real cast.
+        let cast = serde_json::json!({
+            "media.class":"Video/Source","media.name":"xdph-streaming-430180",
+            "node.name":"xdg-desktop-portal-enzui-remote"
+        });
+        for state in ["suspended", "idle", "running"] {
+            let usage = usage(&BTreeMap::from([node(44, state, cast.clone())]));
+            assert!(usage.screen_offered, "{state}");
+            assert_eq!(usage.screen.is_empty(), state != "running", "{state}");
+        }
+        assert!(!usage(&BTreeMap::new()).screen_offered);
+    }
+
+    #[test]
+    fn cameras_are_not_screens() {
+        let camera = serde_json::json!({
+            "media.class":"Video/Source","node.name":"v4l2_input.pci-0000_00_14.0","device.api":"v4l2"
+        });
+        let usage = usage(&BTreeMap::from([node(50, "running", camera)]));
+        assert!(!usage.screen_offered);
+        assert!(usage.screen.is_empty());
+        assert_eq!(usage.camera.len(), 1);
     }
 }

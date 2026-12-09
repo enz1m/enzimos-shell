@@ -43,6 +43,7 @@ impl Message {
             Self::InputMethodApplied(..) => "InputMethodApplied",
             Self::Drive(..) => "Drive",
             Self::Privacy(..) => "Privacy",
+            Self::CompositorCapture(..) => "CompositorCapture",
             Self::RecordingTick => "RecordingTick",
             Self::RecordOutput(..) => "RecordOutput",
             Self::StopRecording => "StopRecording",

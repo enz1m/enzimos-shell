@@ -966,3 +966,27 @@ fn details_stay_keyboard_reachable_while_a_tile_cannot_toggle() {
         [Message::ControlDetails(Some(QuickAction::Bluetooth))]
     ));
 }
+
+#[test]
+fn every_capture_source_hides_the_clipboard_preview() {
+    let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
+    let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
+    shell.remote_sharing = None;
+    assert!(!shell.screen_may_be_seen());
+    // A portal stream before its app connects, then while frames flow.
+    shell.privacy.screen_offered = true;
+    assert!(shell.screen_may_be_seen());
+    shell.privacy.screen_offered = false;
+    shell.privacy.screen.insert("Browser".into());
+    assert!(shell.screen_may_be_seen());
+    shell.privacy.screen.clear();
+    // The Shell's own recording, from the request until it ends.
+    shell.recording_start = Some(false);
+    assert!(shell.screen_may_be_seen());
+    shell.recording_start = None;
+    shell.compositor_capture = true;
+    assert!(shell.screen_may_be_seen());
+    shell.compositor_capture = false;
+    shell.remote_sharing = Some(enzui_shell::remote_access::SharingGrant::ViewOnly);
+    assert!(shell.screen_may_be_seen());
+}

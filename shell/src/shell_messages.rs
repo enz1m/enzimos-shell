@@ -65,6 +65,7 @@ pub(super) enum Message {
     InputMethodApplied(Result<(), String>),
     Drive(enzui_shell::drives::Event),
     Privacy(enzui_shell::privacy::Usage),
+    CompositorCapture(bool),
     RecordingTick,
     RecordOutput(Result<String, String>),
     StopRecording,

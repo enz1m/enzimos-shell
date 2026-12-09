@@ -124,6 +124,8 @@ impl Shell {
             self.dock_subscription(),
             enzui_shell::workspaces::config_reloads(self.compositor.event_socket())
                 .map(|()| Message::CompositorConfigReloaded),
+            enzui_shell::screen_capture::subscription(self.compositor.event_socket())
+                .map(Message::CompositorCapture),
             self.compositor
                 .desktop_changes()
                 .map(|()| Message::DesktopChanged),

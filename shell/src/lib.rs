@@ -115,6 +115,7 @@ pub mod recording;
 pub mod remote_access;
 pub mod reveal;
 pub mod sandbox_policy;
+pub mod screen_capture;
 pub mod screen_time;
 pub mod screencast_grants;
 pub mod search;

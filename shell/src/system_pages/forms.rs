@@ -91,8 +91,7 @@ pub(super) struct Join {
     pub revealed: bool,
     /// A network that does not broadcast its name; the SSID is typed in.
     pub hidden: bool,
-    /// WPA Enterprise: a username as well as a password.
-    pub enterprise: bool,
+    pub security: Security,
     pub identity: String,
     /// The domain the sign-in server's certificate names.
     pub domain: String,
@@ -103,7 +102,31 @@ pub(super) struct Join {
     pub error: Option<String>,
 }
 
+/// How a network checks who joins it. A scan shows this for visible
+/// networks; for a hidden one the user chooses it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Security {
+    Open,
+    #[default]
+    Personal,
+    Wpa3Personal,
+    /// WPA Enterprise: a username as well as a password.
+    Enterprise,
+}
+
+impl Security {
+    pub(super) const ALL: [Self; 4] = [
+        Self::Open,
+        Self::Personal,
+        Self::Wpa3Personal,
+        Self::Enterprise,
+    ];
+}
+
 impl Join {
+    pub(super) fn enterprise(&self) -> bool {
+        self.security == Security::Enterprise
+    }
     pub(super) fn server_check(&self) -> ServerCheck {
         if self.unchecked {
             ServerCheck::Unchecked
@@ -143,6 +166,7 @@ pub(crate) enum VpnField {
 pub(crate) enum Form {
     Join(Option<(String, bool)>),
     JoinSsid(String),
+    JoinSecurity(Security),
     JoinPassword(String),
     JoinIdentity(String),
     JoinDomain(String),
@@ -291,13 +315,17 @@ impl SettingsApp {
                     Join {
                         ssid,
                         hidden,
-                        enterprise,
+                        security: if enterprise {
+                            Security::Enterprise
+                        } else {
+                            Security::Personal
+                        },
                         ..Join::default()
                     }
                 });
                 let focus = match forms.join.as_ref() {
                     Some(j) if j.hidden => "network-join-ssid",
-                    Some(j) if j.enterprise => "network-join-identity",
+                    Some(j) if j.enterprise() => "network-join-identity",
                     _ => "network-join-password",
                 };
                 return if forms.join.is_some() {
@@ -311,12 +339,25 @@ impl SettingsApp {
                     join.ssid = ssid.chars().take(32).collect();
                 }
             }
+            Form::JoinSecurity(security) => {
+                self.menu = None;
+                if let Some(join) = forms.join.as_mut().filter(|join| join.hidden) {
+                    join.security = security;
+                    join.error = None;
+                    if !join.enterprise() {
+                        join.password = join.password.chars().take(63).collect();
+                    }
+                    if security == Security::Open {
+                        join.password.clear();
+                    }
+                }
+            }
             Form::JoinPassword(password) => {
                 if let Some(join) = forms.join.as_mut() {
                     // WPA keys stop at 63 characters; account passwords may be longer.
                     join.password = password
                         .chars()
-                        .take(if join.enterprise { 256 } else { 63 })
+                        .take(if join.enterprise() { 256 } else { 63 })
                         .collect();
                     join.error = None;
                 }
@@ -354,8 +395,9 @@ impl SettingsApp {
                 let Some(join) = forms.join.as_ref() else {
                     return Task::none();
                 };
-                let password = (!join.password.is_empty()).then(|| Secret(join.password.clone()));
-                let enterprise = join.enterprise.then(|| Enterprise {
+                let password = (join.security != Security::Open && !join.password.is_empty())
+                    .then(|| Secret(join.password.clone()));
+                let enterprise = join.enterprise().then(|| Enterprise {
                     identity: join.identity.trim().to_owned(),
                     server: join.server_check(),
                 });
@@ -364,6 +406,7 @@ impl SettingsApp {
                     password,
                     hidden: join.hidden,
                     enterprise,
+                    wpa3: join.security == Security::Wpa3Personal,
                 };
                 return self.system_message(Message::Request(request));
             }

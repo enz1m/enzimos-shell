@@ -356,6 +356,7 @@ impl SystemSettings {
                 password,
                 hidden,
                 enterprise: Some(enterprise),
+                ..
             } => {
                 self.join_enterprise(ssid, enterprise, password.as_ref(), *hidden)
                     .await
@@ -365,6 +366,14 @@ impl SystemSettings {
                 password,
                 hidden,
                 enterprise: None,
+                wpa3: true,
+            } => self.join_wpa3(ssid, password.as_ref(), *hidden).await,
+            Request::WifiJoin {
+                ssid,
+                password,
+                hidden,
+                enterprise: None,
+                wpa3: false,
             } => self.join(ssid, password.as_ref(), *hidden).await,
             Request::Ipv4 { connection, manual } => {
                 let (by, key) = self.known_connection(connection).await?;
@@ -1154,35 +1163,13 @@ impl SystemSettings {
         if !hidden && !network.access_points.iter().any(|p| p.ssid == ssid) {
             return Err(tr("shell-that-network-is-out-of-range").into());
         }
-        let replaced = wifi_profiles(&network, ssid);
-        let uuid = new_uuid().ok_or_else(|| tr("shell-the-network-could-not-be-added"))?;
-        let mut add = vec![
-            "connection",
-            "add",
-            "type",
-            "wifi",
-            "con-name",
-            ssid,
-            "ssid",
-            ssid,
-            "connection.uuid",
-            &uuid,
-            "wifi-sec.key-mgmt",
-            "wpa-eap",
-            "802-1x.eap",
-            "peap",
-            "802-1x.phase2-auth",
-            "mschapv2",
-            "802-1x.identity",
-            identity,
+        let mut settings = vec![
+            ("wifi-sec.key-mgmt", "wpa-eap".to_owned()),
+            ("802-1x.eap", "peap".to_owned()),
+            ("802-1x.phase2-auth", "mschapv2".to_owned()),
+            ("802-1x.identity", identity.to_owned()),
         ];
-        for (key, value) in &server {
-            add.extend([*key, value.as_str()]);
-        }
-        if hidden {
-            add.extend(["802-11-wireless.hidden", "yes"]);
-        }
-        self.tool("nmcli", &add, 10).await?;
+        settings.extend(server);
         // NetworkManager asks for the identity as a secret too. Both go in a
         // passwd-file read from standard input, never on the command line.
         let input = format!(
@@ -1190,30 +1177,8 @@ impl SystemSettings {
             password.0
         );
         let result = self
-            .controls
-            .run_with(
-                "nmcli",
-                &[
-                    "--wait",
-                    "45",
-                    "connection",
-                    "up",
-                    "uuid",
-                    &uuid,
-                    "passwd-file",
-                    "/dev/stdin",
-                ],
-                Some(&input),
-                Duration::from_secs(55),
-            )
-            .await;
-        // The network's old profiles go only once the new one has connected.
-        let leftover = if result.is_ok() { replaced } else { vec![uuid] };
-        for uuid in leftover {
-            let _ = self
-                .tool("nmcli", &["connection", "delete", "uuid", &uuid], 10)
-                .await;
-        }
+            .add_and_activate(&network, ssid, hidden, &settings, &input)
+            .await?;
         match result {
             Ok(_) => Ok(()),
             Err(Failure::Rejected(line))
@@ -1229,6 +1194,99 @@ impl SystemSettings {
                 "shell-the-username-or-password-is-incorrect-or-the-network-did-not-answer",
             )
             .into()),
+        }
+    }
+    /// Adds a profile for a network with the given security settings and
+    /// activates it with secrets read from standard input. The network's
+    /// older profiles go only once the new one has connected; a profile that
+    /// failed to connect is removed.
+    async fn add_and_activate(
+        &self,
+        network: &Network,
+        ssid: &str,
+        hidden: bool,
+        settings: &[(&str, String)],
+        secrets: &str,
+    ) -> Result<Result<String, Failure>, String> {
+        let replaced = wifi_profiles(network, ssid);
+        let uuid = new_uuid().ok_or_else(|| tr("shell-the-network-could-not-be-added"))?;
+        let mut add = vec![
+            "connection",
+            "add",
+            "type",
+            "wifi",
+            "con-name",
+            ssid,
+            "ssid",
+            ssid,
+            "connection.uuid",
+            &uuid,
+        ];
+        for (key, value) in settings {
+            add.extend([*key, value.as_str()]);
+        }
+        if hidden {
+            add.extend(["802-11-wireless.hidden", "yes"]);
+        }
+        self.tool("nmcli", &add, 10).await?;
+        let result = self
+            .controls
+            .run_with(
+                "nmcli",
+                &[
+                    "--wait",
+                    "45",
+                    "connection",
+                    "up",
+                    "uuid",
+                    &uuid,
+                    "passwd-file",
+                    "/dev/stdin",
+                ],
+                Some(secrets),
+                Duration::from_secs(55),
+            )
+            .await;
+        let leftover = if result.is_ok() { replaced } else { vec![uuid] };
+        for uuid in leftover {
+            let _ = self
+                .tool("nmcli", &["connection", "delete", "uuid", &uuid], 10)
+                .await;
+        }
+        Ok(result)
+    }
+    /// WPA3 Personal uses SAE, which nmcli's `device wifi connect` cannot
+    /// choose for a network missing from the scan.
+    async fn join_wpa3(
+        &self,
+        ssid: &str,
+        password: Option<&Secret>,
+        hidden: bool,
+    ) -> Result<(), String> {
+        if ssid.is_empty() || ssid.len() > 32 {
+            return Err(tr("shell-network-names-are-1-to-32-characters").into());
+        }
+        let password = password
+            .filter(|p| p.0.chars().count() >= 8)
+            .ok_or_else(|| tr("shell-at-least-8-characters"))?;
+        if password.0.chars().any(char::is_control) {
+            return Err(tr("shell-the-password-cannot-contain-line-breaks").into());
+        }
+        let network = self.network().await;
+        if !hidden && !network.access_points.iter().any(|p| p.ssid == ssid) {
+            return Err(tr("shell-that-network-is-out-of-range").into());
+        }
+        let settings = [("wifi-sec.key-mgmt", "sae".to_owned())];
+        let input = format!("802-11-wireless-security.psk:{}\n", password.0);
+        match self
+            .add_and_activate(&network, ssid, hidden, &settings, &input)
+            .await?
+        {
+            Ok(_) => Ok(()),
+            Err(Failure::Rejected(line)) if bad_wifi_credentials(&line) => {
+                Err(tr("shell-the-password-is-incorrect-or-the-network-did-not-answer").into())
+            }
+            Err(failure) => Err(wifi_join_error(failure)),
         }
     }
     /// Joins a network through NetworkManager's bus, for a name that

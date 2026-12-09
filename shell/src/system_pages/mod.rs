@@ -1646,4 +1646,68 @@ mod job_tests {
             Some(Request::WifiJoin { ssid, hidden: true, .. }) if ssid == " Office Café "
         ));
     }
+
+    #[test]
+    fn a_hidden_network_joins_with_the_chosen_security() {
+        use enzui_shell::system_settings::ServerCheck;
+        use forms::{Form, Security};
+
+        let join = |security: Security, fill: &[Form]| {
+            let (mut app, _directory) = app();
+            app.page = Category::Network;
+            app.system.backend.writes_allowed = true;
+            let _ = app.system_message(Message::Form(Form::Join(Some((String::new(), true)))));
+            let _ = app.system_message(Message::Form(Form::JoinSsid("Lab".into())));
+            let _ = app.system_message(Message::Form(Form::JoinPassword("correct horse".into())));
+            let _ = app.system_message(Message::Form(Form::JoinSecurity(security)));
+            for message in fill {
+                let _ = app.system_message(Message::Form(message.clone()));
+            }
+            let _ = app.system_message(Message::Form(Form::JoinSubmit));
+            app.system.current.take()
+        };
+
+        assert!(matches!(
+            join(Security::Open, &[]),
+            Some(Request::WifiJoin {
+                password: None,
+                enterprise: None,
+                wpa3: false,
+                hidden: true,
+                ..
+            })
+        ));
+        assert!(matches!(
+            join(Security::Personal, &[]),
+            Some(Request::WifiJoin {
+                password: Some(_),
+                enterprise: None,
+                wpa3: false,
+                ..
+            })
+        ));
+        assert!(matches!(
+            join(Security::Wpa3Personal, &[]),
+            Some(Request::WifiJoin {
+                password: Some(_),
+                enterprise: None,
+                wpa3: true,
+                ..
+            })
+        ));
+        let enterprise = join(
+            Security::Enterprise,
+            &[
+                Form::JoinIdentity("alice".into()),
+                Form::JoinDomain("radius.example.org".into()),
+            ],
+        );
+        assert!(matches!(
+            enterprise,
+            Some(Request::WifiJoin { ssid, hidden: true, wpa3: false, enterprise: Some(e), .. })
+                if ssid == "Lab"
+                    && e.identity == "alice"
+                    && e.server == ServerCheck::Domain("radius.example.org".into())
+        ));
+    }
 }

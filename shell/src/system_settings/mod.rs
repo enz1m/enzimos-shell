@@ -101,6 +101,9 @@ pub enum Request {
         password: Option<Secret>,
         hidden: bool,
         enterprise: Option<Enterprise>,
+        /// WPA3 Personal (SAE). A hidden network's security cannot be read
+        /// from a scan, so the user chooses it.
+        wpa3: bool,
     },
     Forget(String),
     WifiDisconnect,
@@ -1492,6 +1495,7 @@ esac"#,
                         password: Some(wrong),
                         hidden: false,
                         enterprise: None,
+                        wpa3: false,
                     })
                     .await
                     .is_err()
@@ -1503,6 +1507,7 @@ esac"#,
                     password: Some(Secret("valid-key".into())),
                     hidden: false,
                     enterprise: None,
+                    wpa3: false,
                 })
                 .await
                 .unwrap_err();
@@ -1513,6 +1518,7 @@ esac"#,
                     password: None,
                     hidden: false,
                     enterprise: None,
+                    wpa3: false,
                 })
                 .await
                 .unwrap();
@@ -1613,6 +1619,7 @@ esac"#,
                 ssid: "Campus".into(),
                 password: Some(Secret(password.into())),
                 hidden: false,
+                wpa3: false,
                 enterprise: Some(Enterprise {
                     identity: "alice".into(),
                     server,
@@ -1662,6 +1669,73 @@ esac"#,
                 "{log}"
             );
             assert!(old > connected, "{log}");
+        }
+        {
+            let root = tempfile::tempdir().unwrap();
+            let settings = fixture(root.path());
+            let log = root.path().join("log");
+            let secrets = root.path().join("secrets");
+            script(
+                root.path(),
+                "nmcli",
+                &format!(
+                    r#"case "$*" in
+"-t -f NETWORKING general") echo enabled;;
+"-t -f WIFI radio") echo enabled;;
+"-t -f DEVICE,TYPE,STATE,CONNECTION device status") echo 'wlan0:wifi:disconnected:';;
+-t*) ;;
+*"connection up"*) cat >> '{secrets}'; echo "$*" >> '{log}';;
+*) echo "$*" >> '{log}';;
+esac"#,
+                    log = log.display(),
+                    secrets = secrets.display(),
+                ),
+            );
+            let hidden =
+                |password: &str, wpa3: bool, enterprise: Option<Enterprise>| Request::WifiJoin {
+                    ssid: "Lab".into(),
+                    password: Some(Secret(password.into())),
+                    hidden: true,
+                    enterprise,
+                    wpa3,
+                };
+            assert!(settings.apply(&hidden("short", true, None)).await.is_err());
+            assert!(!log.exists(), "a refused form changed a profile");
+            settings
+                .apply(&hidden("correct horse", true, None))
+                .await
+                .unwrap();
+            settings
+                .apply(&hidden(
+                    "secret",
+                    false,
+                    Some(Enterprise {
+                        identity: "alice".into(),
+                        server: ServerCheck::Domain("radius.example.org".into()),
+                    }),
+                ))
+                .await
+                .unwrap();
+            let log = std::fs::read_to_string(&log).unwrap();
+            let adds: Vec<&str> = log
+                .lines()
+                .filter(|l| l.starts_with("connection add"))
+                .collect();
+            assert_eq!(adds.len(), 2, "{log}");
+            assert!(
+                adds[0].ends_with("wifi-sec.key-mgmt sae 802-11-wireless.hidden yes"),
+                "{log}"
+            );
+            assert!(!adds[0].contains("correct horse"), "{log}");
+            assert!(
+                adds[1].contains("wifi-sec.key-mgmt wpa-eap 802-1x.eap peap"),
+                "{log}"
+            );
+            assert!(adds[1].ends_with("802-11-wireless.hidden yes"), "{log}");
+            assert_eq!(
+                std::fs::read_to_string(&secrets).unwrap(),
+                "802-11-wireless-security.psk:correct horse\n802-1x.identity:alice\n802-1x.password:secret\n"
+            );
         }
         {
             let root = tempfile::tempdir().unwrap();

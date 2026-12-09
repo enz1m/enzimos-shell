@@ -330,6 +330,7 @@ pub(crate) fn update(shell: &mut Shell, event: Event) -> Task<Message> {
                                 password: None,
                                 enterprise: None,
                                 hidden: false,
+                                wpa3: false,
                             }),
                             false,
                         );
@@ -381,6 +382,7 @@ pub(crate) fn update(shell: &mut Shell, event: Event) -> Task<Message> {
                             server: ServerCheck::Domain(join.domain.clone()),
                         }),
                         hidden: false,
+                        wpa3: false,
                     };
                     start(shell, action, Some(request), false)
                 }

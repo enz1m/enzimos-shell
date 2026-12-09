@@ -1,4 +1,4 @@
-use super::forms::Form;
+use super::forms::{Form, Security};
 use super::*;
 use enzui_shell::i18n::tr;
 use enzui_shell::system_settings::{
@@ -22,6 +22,15 @@ fn signal_icon(signal: u8) -> &'static str {
         1..=33 => "wifi-low",
         0 => "wifi-zero",
     }
+}
+
+fn security_label(security: Security) -> &'static str {
+    tr(match security {
+        Security::Open => "shell-wi-fi-security-none",
+        Security::Personal => "shell-wi-fi-security-wpa2-personal",
+        Security::Wpa3Personal => "shell-wi-fi-security-wpa3-personal",
+        Security::Enterprise => "shell-wi-fi-security-enterprise",
+    })
 }
 
 fn form(message: Form) -> Parent {
@@ -369,8 +378,36 @@ impl SettingsApp {
                 .enabled(!joining)
                 .into_element(),
             );
+            let menu = "network/join-security";
+            // The row lines up with the text fields around it.
+            let mut tokens = crate::settings_app::settings_row_tokens();
+            tokens.padding_x = 0.0;
+            fields = fields.push(
+                crate::settings_app::settings_row(tr("shell-wi-fi-security"))
+                    .tokens(tokens)
+                    .id_prefix("network-join-security")
+                    .accessory_width(crate::settings_app::components::value_menu_width(
+                        Security::ALL.map(security_label),
+                    ))
+                    .value_menu(
+                        security_label(join.security),
+                        self.menu.as_deref() == Some(menu),
+                        Parent::Menu(menu.into(), true),
+                        Parent::Menu(menu.into(), false),
+                        Security::ALL
+                            .map(|security| {
+                                (
+                                    security_label(security).into(),
+                                    form(Form::JoinSecurity(security)),
+                                )
+                            })
+                            .into(),
+                    )
+                    .enabled(!joining)
+                    .into_element(),
+            );
         }
-        if join.enterprise {
+        if join.enterprise() {
             fields = fields.push(
                 enz_text_field(
                     enzui_shell::i18n::current().text("shell-username"),
@@ -383,12 +420,10 @@ impl SettingsApp {
                 .into_element(),
             );
         }
-        let placeholder = match (join.enterprise, join.hidden) {
-            (true, _) => enzui_shell::i18n::current().text("shell-your-account-password"),
-            (false, true) => {
-                enzui_shell::i18n::current().text("shell-leave-empty-for-an-open-network")
-            }
-            (false, false) => enzui_shell::i18n::current().text("shell-network-password"),
+        let placeholder = if join.enterprise() {
+            enzui_shell::i18n::current().text("shell-your-account-password")
+        } else {
+            enzui_shell::i18n::current().text("shell-network-password")
         };
         let mut password = enz_text_field(
             enzui_shell::i18n::current().text("shell-password"),
@@ -418,13 +453,19 @@ impl SettingsApp {
         }
         let ready = (1..=32).contains(&join.ssid.len())
             && !joining
-            && if join.enterprise {
-                !join.identity.trim().is_empty() && !join.password.is_empty() && join.server_named()
-            } else {
-                join.hidden || join.password.len() >= 8
+            && match join.security {
+                Security::Open => true,
+                Security::Enterprise => {
+                    !join.identity.trim().is_empty()
+                        && !join.password.is_empty()
+                        && join.server_named()
+                }
+                Security::Personal | Security::Wpa3Personal => join.password.chars().count() >= 8,
             };
-        fields = fields.push(password.into_element());
-        if join.enterprise {
+        if join.security != Security::Open {
+            fields = fields.push(password.into_element());
+        }
+        if join.enterprise() {
             fields = fields.push(self.join_server(join, joining));
         }
         fields = fields.push(
@@ -539,6 +580,7 @@ impl SettingsApp {
                     password: None,
                     hidden: false,
                     enterprise: None,
+                    wpa3: false,
                 })
             } else {
                 form(Form::Join(Some((point.ssid.clone(), false))))

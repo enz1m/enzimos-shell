@@ -110,9 +110,7 @@ impl Output {
     /// Whether this is a panel built into the computer, the only kind a
     /// backlight belongs to.
     pub fn is_built_in(&self) -> bool {
-        ["eDP", "LVDS", "DSI"]
-            .iter()
-            .any(|prefix| self.name.starts_with(prefix))
+        built_in(&self.name)
     }
 
     pub fn title(&self) -> String {
@@ -946,8 +944,11 @@ pub fn dock_with_lid(
             }
         }
     });
+    let record = parked_record();
+    // A restarted Shell picks up the panels it turned off before, so opening
+    // the lid still brings them back.
+    let mut parked = record.as_deref().map(load_parked).unwrap_or_default();
     let mut closed = false;
-    let mut parked: Vec<Change> = Vec::new();
     while let Ok(event) = events.recv() {
         if let DockEvent::LidClosed(now) = event {
             closed = now;
@@ -956,11 +957,28 @@ pub fn dock_with_lid(
         if !displays.supported {
             continue;
         }
+        // A panel turned back on some other way is no longer the Shell's to
+        // restore, so a later choice to turn it off stays.
+        let before = parked.len();
+        parked.retain(|panel| {
+            displays
+                .outputs
+                .iter()
+                .any(|output| output.name == panel.output && !output.enabled)
+        });
+        if parked.len() != before
+            && let Some(record) = &record
+        {
+            save_parked(record, &parked);
+        }
         match docking(&displays, closed, &parked) {
             Docking::Park { panels, layout } => {
                 if apply(&layout).is_ok() {
                     parked.retain(|old| panels.iter().all(|new| new.output != old.output));
                     parked.extend(panels);
+                    if let Some(record) = &record {
+                        save_parked(record, &parked);
+                    }
                 }
             }
             Docking::Unpark(panels) => {
@@ -970,10 +988,57 @@ pub fn dock_with_lid(
                 }
                 if apply(&layout).is_ok() {
                     parked.retain(|old| panels.iter().all(|new| new.output != old.output));
+                    if let Some(record) = &record {
+                        save_parked(record, &parked);
+                    }
                 }
             }
             Docking::Keep => {}
         }
+    }
+}
+
+fn built_in(output: &str) -> bool {
+    ["eDP", "LVDS", "DSI"]
+        .iter()
+        .any(|prefix| output.starts_with(prefix))
+}
+
+/// Where [`dock_with_lid`] keeps the panels it turned off. The runtime
+/// directory lasts as long as the login, like the display server's state.
+fn parked_record() -> Option<std::path::PathBuf> {
+    let runtime = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+    runtime
+        .is_absolute()
+        .then(|| runtime.join("enzui-shell-docked-panels.json"))
+}
+
+fn load_parked(path: &std::path::Path) -> Vec<Change> {
+    use std::io::Read;
+    let mut text = String::new();
+    let read =
+        std::fs::File::open(path).and_then(|file| file.take(64 << 10).read_to_string(&mut text));
+    if read.is_err() {
+        return Vec::new();
+    }
+    serde_json::from_str::<Vec<Change>>(&text)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|panel| built_in(&panel.output))
+        .collect()
+}
+
+fn save_parked(path: &std::path::Path, parked: &[Change]) {
+    if parked.is_empty() {
+        let _ = std::fs::remove_file(path);
+        return;
+    }
+    let Ok(json) = serde_json::to_vec(parked) else {
+        return;
+    };
+    let temporary = path.with_extension("new");
+    if std::fs::write(&temporary, json).is_err() || std::fs::rename(&temporary, path).is_err() {
+        let _ = std::fs::remove_file(&temporary);
     }
 }
 
@@ -1365,6 +1430,22 @@ mod tests {
         let mut laptop = displays;
         laptop.outputs.truncate(1);
         assert_eq!(docking(&laptop, true, &[]), Docking::Keep);
+    }
+
+    #[test]
+    fn parked_panels_outlast_a_restart() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("docked.json");
+        let displays = two();
+        let panels = vec![Change::of(&displays.outputs[0]).unwrap()];
+        save_parked(&path, &panels);
+        assert_eq!(load_parked(&path), panels);
+        // Only built-in panels are ever parked.
+        save_parked(&path, &[Change::of(&displays.outputs[1]).unwrap()]);
+        assert!(load_parked(&path).is_empty());
+        save_parked(&path, &[]);
+        assert!(!path.exists());
+        assert!(load_parked(&path).is_empty());
     }
 
     fn two() -> Displays {

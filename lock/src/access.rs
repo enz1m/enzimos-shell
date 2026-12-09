@@ -18,6 +18,7 @@ const CLOCK: NodeId = NodeId(2);
 const NAME: NodeId = NodeId(3);
 const FIELD: NodeId = NodeId(4);
 const STATUS: NodeId = NodeId(5);
+const MEDIA: NodeId = NodeId(24);
 
 fn node_of(target: Target) -> NodeId {
     match target {
@@ -49,6 +50,8 @@ struct Snapshot {
     status: String,
     focus: Target,
     controls: Vec<(Target, String)>,
+    /// The media card's track when no play button carries it.
+    media: String,
 }
 
 impl Snapshot {
@@ -86,6 +89,22 @@ impl Snapshot {
                 (target, label)
             })
             .collect();
+        // A player that can neither play nor pause has no play button, so
+        // the card names its track on its own.
+        let media = ui
+            .media
+            .as_ref()
+            .filter(|now| ui.greeter.is_none() && !now.player.can_play_pause)
+            .map(|now| {
+                let (title, subtitle) = now.lines();
+                [title]
+                    .into_iter()
+                    .chain(subtitle)
+                    .filter(|words| !words.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
         let now = chrono::Local::now();
         Self {
             greeter: ui.greeter.is_some(),
@@ -105,6 +124,7 @@ impl Snapshot {
             status: ui.accessible_status(),
             focus: ui.target,
             controls,
+            media,
         }
     }
 
@@ -149,6 +169,12 @@ impl Snapshot {
             (FIELD, field),
             (STATUS, status),
         ];
+        if !self.media.is_empty() {
+            let mut media = Node::new(Role::Label);
+            media.set_value(self.media.clone());
+            children.push(MEDIA);
+            nodes.push((MEDIA, media));
+        }
         for (target, label) in &self.controls {
             let mut button = Node::new(Role::Button);
             button.set_label(label.clone());
@@ -259,5 +285,33 @@ impl Access {
                 }
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MEDIA, Snapshot};
+    use crate::{media::NowPlaying, ui::Ui};
+    use enzui_shell::media::Player;
+
+    #[test]
+    fn a_track_without_a_play_button_keeps_an_accessible_label() {
+        let mut ui = Ui::new("Fixture".into(), true);
+        ui.media = Some(NowPlaying {
+            player: Player {
+                title: "Song".into(),
+                artist: "Band".into(),
+                can_play_pause: false,
+                ..Player::default()
+            },
+            art: None,
+        });
+        let tree = Snapshot::of(&ui).tree();
+        let label = tree.nodes.iter().find(|(id, _)| *id == MEDIA);
+        assert_eq!(label.and_then(|(_, node)| node.value()), Some("Song, Band"));
+
+        ui.media.as_mut().unwrap().player.can_play_pause = true;
+        let tree = Snapshot::of(&ui).tree();
+        assert!(tree.nodes.iter().all(|(id, _)| *id != MEDIA));
     }
 }

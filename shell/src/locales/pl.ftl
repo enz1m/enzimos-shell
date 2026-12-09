@@ -3104,7 +3104,7 @@ shell-the-default-layout-is-used-when-you-start-typing-the-shortcut-moves-to-the
 shell-typing = Pisanie
 shell-keys-repeat-when-held-and-what-caps-lock-does = Jak powtarzają się przytrzymane klawisze i co robi Caps Lock.
 shell-a-system-job-is-already-waiting-for-the-current-reading-wait-for-it-to-finis = Zadanie systemowe już czeka na bieżący odczyt. Zaczekaj, aż się zakończy.
-shell-type-a-time-like-20-00 = Wpisz godzinę, np. 20:00
+shell-type-a-time-like = Wpisz godzinę, np. { $arg0 }
 shell-apps-could-not-be-listed = Nie można wyświetlić listy aplikacji
 shell-read-only-in-this-preview = Tylko do odczytu w tym podglądzie
 shell-you-are-seeing-this-computer-s-real-settings-changes-to-them-are-turned-off = Widzisz rzeczywiste ustawienia tego komputera. Zmiany są wyłączone w zagnieżdżonym podglądzie, aby nie wpływać na system hosta.

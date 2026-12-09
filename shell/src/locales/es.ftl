@@ -3100,7 +3100,7 @@ shell-the-default-layout-is-used-when-you-start-typing-the-shortcut-moves-to-the
 shell-typing = Escritura
 shell-keys-repeat-when-held-and-what-caps-lock-does = Cómo se repiten las teclas al mantenerlas pulsadas y qué hace Bloq Mayús.
 shell-a-system-job-is-already-waiting-for-the-current-reading-wait-for-it-to-finis = Ya hay una tarea del sistema esperando la lectura actual. Espera a que termine.
-shell-type-a-time-like-20-00 = Escribe una hora, como 20:00
+shell-type-a-time-like = Escribe una hora, como { $arg0 }
 shell-apps-could-not-be-listed = No se pudieron enumerar las aplicaciones
 shell-read-only-in-this-preview = Solo lectura en esta vista previa
 shell-you-are-seeing-this-computer-s-real-settings-changes-to-them-are-turned-off = Estás viendo los ajustes reales de este equipo. Los cambios están desactivados en la vista previa anidada para que el anfitrión no se vea afectado.

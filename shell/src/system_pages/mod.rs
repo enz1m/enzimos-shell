@@ -756,7 +756,7 @@ impl SettingsApp {
                         )))
                     }
                     TimeFieldEvent::Refused(_) => {
-                        self.system.night_error = Some(tr("shell-type-a-time-like-20-00").into());
+                        self.system.night_error = Some(self.time_example_hint());
                         Task::none()
                     }
                 }
@@ -1618,6 +1618,16 @@ mod job_tests {
             app.system.jobs.get(&job),
             Some(&JobState::Done(Err("Review changed".into())))
         );
+    }
+
+    #[test]
+    fn a_refused_time_shows_an_example_in_the_chosen_clock() {
+        let (mut app, _directory) = app();
+        app.settings.session.clock_24h = true;
+        assert!(app.time_example_hint().contains("20:00"));
+        app.settings.session.clock_24h = false;
+        let hint = app.time_example_hint();
+        assert!(hint.contains("8:00") && !hint.contains("20:00"), "{hint}");
     }
 
     #[test]

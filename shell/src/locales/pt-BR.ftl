@@ -3100,7 +3100,7 @@ shell-the-default-layout-is-used-when-you-start-typing-the-shortcut-moves-to-the
 shell-typing = Digitação
 shell-keys-repeat-when-held-and-what-caps-lock-does = Como as teclas se repetem quando mantidas pressionadas e o que o Caps Lock faz.
 shell-a-system-job-is-already-waiting-for-the-current-reading-wait-for-it-to-finis = Uma tarefa do sistema já está aguardando a leitura atual. Aguarde até que ela termine.
-shell-type-a-time-like-20-00 = Digite um horário como 20:00
+shell-type-a-time-like = Digite um horário como { $arg0 }
 shell-apps-could-not-be-listed = Não foi possível listar os apps
 shell-read-only-in-this-preview = Somente leitura nesta prévia
 shell-you-are-seeing-this-computer-s-real-settings-changes-to-them-are-turned-off = Você está vendo as configurações reais deste computador. As alterações estão desativadas na prévia aninhada para que o host não seja afetado.

@@ -3100,7 +3100,7 @@ shell-the-default-layout-is-used-when-you-start-typing-the-shortcut-moves-to-the
 shell-typing = Tippen
 shell-keys-repeat-when-held-and-what-caps-lock-does = Wie Tasten sich wiederholen, wenn Sie sie gedrückt halten, und was die Feststelltaste tut.
 shell-a-system-job-is-already-waiting-for-the-current-reading-wait-for-it-to-finis = Ein Systemauftrag wartet bereits auf den aktuellen Lesevorgang. Warten Sie, bis er abgeschlossen ist.
-shell-type-a-time-like-20-00 = Geben Sie eine Uhrzeit wie 20:00 ein
+shell-type-a-time-like = Geben Sie eine Uhrzeit wie { $arg0 } ein
 shell-apps-could-not-be-listed = Apps konnten nicht aufgelistet werden
 shell-read-only-in-this-preview = In dieser Vorschau schreibgeschützt
 shell-you-are-seeing-this-computer-s-real-settings-changes-to-them-are-turned-off = Sie sehen die echten Einstellungen dieses Computers. Änderungen daran sind in der verschachtelten Vorschau deaktiviert, damit der Host nicht beeinflusst wird.

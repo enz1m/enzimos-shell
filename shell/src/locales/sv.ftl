@@ -3100,7 +3100,7 @@ shell-the-default-layout-is-used-when-you-start-typing-the-shortcut-moves-to-the
 shell-typing = Skrivning
 shell-keys-repeat-when-held-and-what-caps-lock-does = Hur tangenter upprepas när du håller ned dem och vad Caps Lock gör.
 shell-a-system-job-is-already-waiting-for-the-current-reading-wait-for-it-to-finis = Ett systemjobb väntar redan på den aktuella avläsningen. Vänta tills det är klart.
-shell-type-a-time-like-20-00 = Ange en tid som 20:00
+shell-type-a-time-like = Ange en tid som { $arg0 }
 shell-apps-could-not-be-listed = Apparna kunde inte listas
 shell-read-only-in-this-preview = Skrivskyddat i den här förhandsvisningen
 shell-you-are-seeing-this-computer-s-real-settings-changes-to-them-are-turned-off = Du ser datorns riktiga inställningar. Ändringar av dem är avstängda i den nästlade förhandsvisningen så att värden inte påverkas.

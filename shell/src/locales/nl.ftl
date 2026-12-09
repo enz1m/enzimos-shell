@@ -3100,7 +3100,7 @@ shell-the-default-layout-is-used-when-you-start-typing-the-shortcut-moves-to-the
 shell-typing = Typen
 shell-keys-repeat-when-held-and-what-caps-lock-does = Hoe toetsen herhalen wanneer u ze ingedrukt houdt, en wat Caps Lock doet.
 shell-a-system-job-is-already-waiting-for-the-current-reading-wait-for-it-to-finis = Er wacht al een systeemtaak op de huidige uitlezing. Wacht tot die klaar is.
-shell-type-a-time-like-20-00 = Typ een tijd zoals 20:00
+shell-type-a-time-like = Typ een tijd zoals { $arg0 }
 shell-apps-could-not-be-listed = Apps konden niet worden weergegeven
 shell-read-only-in-this-preview = Alleen-lezen in dit voorbeeld
 shell-you-are-seeing-this-computer-s-real-settings-changes-to-them-are-turned-off = U ziet de echte instellingen van deze computer. Wijzigingen zijn uitgeschakeld in het geneste voorbeeld, zodat de host niet wordt beïnvloed.

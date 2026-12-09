@@ -3113,7 +3113,7 @@ shell-the-default-layout-is-used-when-you-start-typing-the-shortcut-moves-to-the
 shell-typing = Typing
 shell-keys-repeat-when-held-and-what-caps-lock-does = How keys repeat when you hold them, and what Caps Lock does.
 shell-a-system-job-is-already-waiting-for-the-current-reading-wait-for-it-to-finis = A system job is already waiting for the current reading. Wait for it to finish.
-shell-type-a-time-like-20-00 = Type a time like 20:00
+shell-type-a-time-like = Type a time like { $arg0 }
 shell-apps-could-not-be-listed = Apps could not be listed
 shell-read-only-in-this-preview = Read-only in this preview
 shell-you-are-seeing-this-computer-s-real-settings-changes-to-them-are-turned-off = You are seeing this computer's real settings. Changes to them are turned off in the nested preview so the host is not affected.

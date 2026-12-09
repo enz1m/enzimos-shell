@@ -3100,7 +3100,7 @@ shell-the-default-layout-is-used-when-you-start-typing-the-shortcut-moves-to-the
 shell-typing = Gépelés
 shell-keys-repeat-when-held-and-what-caps-lock-does = Hogyan ismétlődnek a billentyűk lenyomva tartáskor, és mit csinál a Caps Lock.
 shell-a-system-job-is-already-waiting-for-the-current-reading-wait-for-it-to-finis = Egy rendszerfeladat már vár az aktuális beolvasásra. Várja meg, amíg befejeződik.
-shell-type-a-time-like-20-00 = Adjon meg időpontot, például 20:00
+shell-type-a-time-like = Adjon meg időpontot, például { $arg0 }
 shell-apps-could-not-be-listed = Az alkalmazások nem listázhatók
 shell-read-only-in-this-preview = Csak olvasható ebben az előnézetben
 shell-you-are-seeing-this-computer-s-real-settings-changes-to-them-are-turned-off = A számítógép valódi beállításait látja. A módosításuk ki van kapcsolva a beágyazott előnézetben, hogy a gazdagépet ne érintse.

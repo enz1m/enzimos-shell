@@ -860,6 +860,16 @@ impl SettingsApp {
 }
 
 impl SettingsApp {
+    /// The hint for a refused time, with an example in the chosen clock format.
+    pub(super) fn time_example_hint(&self) -> String {
+        let example = enzui_core::time_of_day::TimeOfDay::hm(20, 0)
+            .map(|time| self.clock_format().format(time))
+            .unwrap_or_default()
+            // "8:00 PM" stays on one line when the hint wraps.
+            .replace(' ', "\u{a0}");
+        enzui_shell::tr!("shell-type-a-time-like", "arg0" => example)
+    }
+
     pub(super) fn clock_format(&self) -> enzui_core::time_of_day::TimeFormat {
         use enzui_core::time_of_day::{DayPeriodLabels, HourCycle, TimeFormat};
         let localizer = enzui_shell::i18n::current();

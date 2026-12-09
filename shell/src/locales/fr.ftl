@@ -3100,7 +3100,7 @@ shell-the-default-layout-is-used-when-you-start-typing-the-shortcut-moves-to-the
 shell-typing = Saisie
 shell-keys-repeat-when-held-and-what-caps-lock-does = La répétition des touches maintenues enfoncées et le rôle de Verr. Maj.
 shell-a-system-job-is-already-waiting-for-the-current-reading-wait-for-it-to-finis = Une tâche système attend déjà la lecture en cours. Attendez qu’elle se termine.
-shell-type-a-time-like-20-00 = Saisissez une heure comme 20:00
+shell-type-a-time-like = Saisissez une heure comme { $arg0 }
 shell-apps-could-not-be-listed = Impossible de lister les applications
 shell-read-only-in-this-preview = Lecture seule dans cet aperçu
 shell-you-are-seeing-this-computer-s-real-settings-changes-to-them-are-turned-off = Vous voyez les paramètres réels de cet ordinateur. Leur modification est désactivée dans l’aperçu imbriqué afin que l’hôte ne soit pas affecté.

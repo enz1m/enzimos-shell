@@ -1250,7 +1250,7 @@ impl SettingsApp {
         .label(tr("shell-time"))
         .id("datetime-manual-time");
         if edit.error {
-            time = time.error(tr("shell-type-a-time-like-20-00"));
+            time = time.error(self.time_example_hint());
         }
         let editor = iced::widget::row![
             iced::widget::container(
@@ -1258,6 +1258,16 @@ impl SettingsApp {
                     Some(edit.date),
                     &edit.picker,
                     |event| { Self::clock_form(super::forms::Form::ClockDate(event)) }
+                )
+                // The row above spells the date in the regional format; the field matches it.
+                .value_text(
+                    chrono::NaiveDate::from_ymd_opt(
+                        edit.date.year(),
+                        edit.date.month(),
+                        edit.date.day()
+                    )
+                    .map(|date| i18n::date(date, false))
+                    .unwrap_or_default()
                 )
                 .label(tr("shell-date"))
                 .width(Length::Fill)

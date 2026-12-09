@@ -131,26 +131,34 @@ impl SettingsApp {
         let ipv4 = self.ipv4_editor(&connection, &profile, writes);
         let metered = {
             let name = connection.clone();
-            // An automatic profile shows NetworkManager's current decision; a
-            // switch change makes the choice explicit.
-            let guessed = interface.details.as_ref().and_then(|d| d.metered);
-            let (on, subtitle) = match (profile.metered_automatic, guessed) {
-                (true, Some(true)) => (true, tr("shell-metered-automatic-currently-metered")),
-                (true, _) => (false, tr("shell-metered-automatic-currently-not-metered")),
-                (false, _) => (
-                    profile.metered,
-                    tr("shell-apps-avoid-large-downloads-while-it-is-connected"),
-                ),
+            let choice = |metered: Option<bool>| {
+                Self::request(Request::Metered {
+                    connection: name.clone(),
+                    metered,
+                })
             };
+            let guessed = interface.details.as_ref().and_then(|d| d.metered);
+            let (current, subtitle) = metered_labels(&profile, guessed);
+            let (current, subtitle) = (tr(current), tr(subtitle));
+            let choices = vec![
+                (tr("shell-automatic").to_owned(), choice(None)),
+                (tr("shell-metered").to_owned(), choice(Some(true))),
+                (tr("shell-not-metered").to_owned(), choice(Some(false))),
+            ];
+            let width = crate::settings_app::components::value_menu_width(
+                choices.iter().map(|(label, _)| label.as_str()),
+            );
             crate::settings_app::settings_row(tr("shell-metered-connection"))
                 .subtitle(subtitle)
                 .id_prefix(format!("control-network-metered-{connection}"))
-                .switch(on, move |metered| {
-                    Self::request(Request::Metered {
-                        connection: name.clone(),
-                        metered,
-                    })
-                })
+                .accessory_width(width)
+                .value_menu(
+                    current,
+                    self.menu.as_deref() == Some("network/metered"),
+                    Parent::Menu("network/metered".into(), true),
+                    Parent::Menu("network/metered".into(), false),
+                    choices,
+                )
                 .enabled(writes)
                 .into_element()
         };
@@ -1391,5 +1399,67 @@ impl SettingsApp {
         } else {
             body
         }
+    }
+}
+
+/// The metered row's value and subtitle message keys. An automatic profile
+/// shows NetworkManager's current decision, and none while it has not made one.
+fn metered_labels(
+    profile: &enzui_shell::system_settings::Profile,
+    detected: Option<bool>,
+) -> (&'static str, &'static str) {
+    match (profile.metered_automatic, profile.metered, detected) {
+        (true, _, Some(true)) => (
+            "shell-automatic",
+            "shell-metered-automatic-currently-metered",
+        ),
+        (true, _, Some(false)) => (
+            "shell-automatic",
+            "shell-metered-automatic-currently-not-metered",
+        ),
+        (true, _, None) => ("shell-automatic", "shell-automatic"),
+        (false, true, _) => (
+            "shell-metered",
+            "shell-apps-avoid-large-downloads-while-it-is-connected",
+        ),
+        (false, false, _) => (
+            "shell-not-metered",
+            "shell-apps-download-normally-while-it-is-connected",
+        ),
+    }
+}
+
+#[cfg(test)]
+mod metered_tests {
+    use enzui_shell::system_settings::Profile;
+
+    #[test]
+    fn an_automatic_profile_states_only_a_detection_networkmanager_made() {
+        let automatic = Profile {
+            metered_automatic: true,
+            ..Profile::default()
+        };
+        let subtitle = |detected| super::metered_labels(&automatic, detected).1;
+        assert_eq!(
+            subtitle(Some(true)),
+            "shell-metered-automatic-currently-metered"
+        );
+        assert_eq!(
+            subtitle(Some(false)),
+            "shell-metered-automatic-currently-not-metered"
+        );
+        assert_eq!(subtitle(None), "shell-automatic");
+        let explicit = |metered| Profile {
+            metered,
+            ..Profile::default()
+        };
+        assert_eq!(
+            super::metered_labels(&explicit(true), Some(false)).0,
+            "shell-metered"
+        );
+        assert_eq!(
+            super::metered_labels(&explicit(false), Some(true)).0,
+            "shell-not-metered"
+        );
     }
 }

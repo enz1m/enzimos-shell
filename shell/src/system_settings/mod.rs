@@ -117,10 +117,11 @@ pub enum Request {
         connection: String,
         manual: Option<ManualIpv4>,
     },
-    /// Marks a Wi-Fi or wired connection as data-capped.
+    /// Marks a Wi-Fi or wired connection as data-capped, or with `None` leaves
+    /// that to NetworkManager's detection.
     Metered {
         connection: String,
-        metered: bool,
+        metered: Option<bool>,
     },
     VpnImport(String),
     /// A VPN added by hand from the Settings form.
@@ -518,8 +519,14 @@ impl Reading {
                     .filter(|i| i.connection == *connection)
                 {
                     let profile = i.profile.get_or_insert_default();
-                    profile.metered = *metered;
-                    profile.metered_automatic = false;
+                    profile.metered = *metered == Some(true);
+                    profile.metered_automatic = metered.is_none();
+                    // NetworkManager decides again; until it is read back, claim no decision.
+                    if metered.is_none()
+                        && let Some(details) = i.details.as_mut()
+                    {
+                        details.metered = None;
+                    }
                 }
             }
             (Self::Network(n), Request::Firewall(on)) => {
@@ -1316,6 +1323,34 @@ mod tests {
                 };
                 assert_eq!(network.wifi_radio, Some(false));
                 assert!(network.access_points.iter().all(|p| !p.active));
+                // The metered choice shows at once, including the way back to automatic.
+                let connection = network.interfaces[0].connection.clone();
+                let mut reading = Reading::Network(network);
+                let profile = |reading: &Reading| {
+                    let Reading::Network(network) = reading else {
+                        unreachable!()
+                    };
+                    let p = network.interfaces[0].profile.clone().unwrap();
+                    (p.metered_automatic, p.metered)
+                };
+                let detected = |reading: &Reading| {
+                    let Reading::Network(network) = reading else {
+                        unreachable!()
+                    };
+                    network.interfaces[0].details.as_ref().unwrap().metered
+                };
+                for (metered, expected) in [
+                    (Some(true), (false, true)),
+                    (Some(false), (false, false)),
+                    (None, (true, false)),
+                ] {
+                    reading.apply(&Request::Metered {
+                        connection: connection.clone(),
+                        metered,
+                    });
+                    assert_eq!(profile(&reading), expected, "{metered:?}");
+                }
+                assert_eq!(detected(&reading), None);
                 let mut sound = Reading::Sound(Sound::default());
                 sound.apply(&Request::OutputVolume(30));
                 assert!(matches!(
@@ -1491,20 +1526,24 @@ esac"#,
                 })
                 .await
                 .unwrap();
-            settings
-                .apply(&Request::Metered {
-                    connection: "Home".into(),
-                    metered: false,
-                })
-                .await
-                .unwrap();
+            for metered in [Some(false), Some(true), None] {
+                settings
+                    .apply(&Request::Metered {
+                        connection: "Home".into(),
+                        metered,
+                    })
+                    .await
+                    .unwrap();
+            }
             let log = std::fs::read_to_string(&log).unwrap();
             let lines: Vec<&str> = log.lines().filter(|l| !l.starts_with("-t ")).collect();
             let log = lines.join("\n");
-            assert!(
-                lines.contains(&"connection modify id Home connection.metered no"),
-                "{log}"
-            );
+            for value in ["no", "yes", "unknown"] {
+                assert!(
+                    lines.contains(&format!("connection modify id Home connection.metered {value}").as_str()),
+                    "{log}"
+                );
+            }
             assert!(lines.contains(&"connection delete uuid aaaa-wifi"), "{log}");
             assert_eq!(
                 lines

@@ -136,11 +136,11 @@ pub(super) fn details(text: &str) -> Details {
         }
         match key {
             "GENERAL.HWADDR" => details.hardware = Some(value),
-            // "yes", "no", or either with " (guessed)".
+            // "yes", "no", either with " (guessed)", or "unknown" before NetworkManager decides.
             "GENERAL.METERED" => {
                 details.metered = match value.split(' ').next() {
-                    Some("yes") => Some(true),
-                    Some("no") => Some(false),
+                    Some("yes" | "guess-yes") => Some(true),
+                    Some("no" | "guess-no") => Some(false),
                     _ => None,
                 };
             }
@@ -920,11 +920,23 @@ mod metered_tests {
         let explicit = super::profile("connection.metered:no\n");
         assert!(!explicit.metered_automatic && !explicit.metered);
         assert!(super::profile("connection.metered:yes\n").metered);
+        for guess in ["guess-yes", "guess-no"] {
+            let guessed = super::profile(&format!("connection.metered:{guess}\n"));
+            assert!(guessed.metered_automatic && !guessed.metered, "{guess}");
+        }
         assert_eq!(
             super::details("GENERAL.METERED:yes (guessed)\n").metered,
             Some(true)
         );
         assert_eq!(super::details("GENERAL.METERED:no\n").metered, Some(false));
+        assert_eq!(
+            super::details("GENERAL.METERED:no (guessed)\n").metered,
+            Some(false)
+        );
+        assert_eq!(
+            super::details("GENERAL.METERED:guess-yes\n").metered,
+            Some(true)
+        );
         assert_eq!(super::details("GENERAL.METERED:unknown\n").metered, None);
     }
 }

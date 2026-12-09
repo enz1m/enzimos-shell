@@ -613,9 +613,13 @@ impl SystemSettings {
                 metered,
             } => {
                 let (by, key) = self.known_connection(connection).await?;
-                // "no" rather than "unknown": NetworkManager would otherwise
-                // guess again and could keep a phone tether metered.
-                let value = if *metered { "yes" } else { "no" };
+                // Only "unknown" hands the decision back to NetworkManager; an
+                // explicit "no" keeps even a phone tether unmetered.
+                let value = match metered {
+                    None => "unknown",
+                    Some(true) => "yes",
+                    Some(false) => "no",
+                };
                 self.tool(
                     "nmcli",
                     &["connection", "modify", by, &key, "connection.metered", value],

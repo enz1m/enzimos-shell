@@ -309,6 +309,23 @@ fn screen_stream(props: &serde_json::Map<String, serde_json::Value>) -> bool {
         || text(props, "media.role") == Some("Screen")
 }
 
+/// A node's unsandboxed owning client and link group. PipeWire assigns a
+/// node's client itself, except on a lingering node, which keeps the client
+/// its creator claimed.
+fn owner<'a>(
+    props: &'a serde_json::Map<String, Value>,
+    unrestricted_clients: &BTreeSet<u64>,
+) -> Option<(u64, &'a str)> {
+    if flag(props, "object.linger") {
+        return None;
+    }
+    props
+        .get("client.id")
+        .and_then(Value::as_u64)
+        .filter(|client| unrestricted_clients.contains(client))
+        .zip(text(props, "node.link-group"))
+}
+
 /// Which apps are capturing what, from the merged graph.
 #[must_use]
 pub fn usage(objects: &Objects) -> Usage {
@@ -374,16 +391,28 @@ pub fn usage(objects: &Objects) -> Usage {
     // The capture side of a virtual microphone (the cleanup filter, an echo
     // canceller, a loopback source) shares its link group with the source it
     // feeds. Apps recording through that source have streams of their own.
-    let virtual_source_groups: BTreeSet<&str> = nodes
+    // Any client can name any link group, so only a source and capture stream
+    // created by the same unsandboxed client count.
+    let unrestricted_clients: BTreeSet<u64> = objects
+        .iter()
+        .filter(|(_, o)| o["type"] == "PipeWire:Interface:Client")
+        .filter(|(_, o)| {
+            props(o).is_some_and(|props| {
+                text(props, "pipewire.access") == Some("unrestricted")
+                    && text(props, "pipewire.access.effective")
+                        .is_none_or(|access| access == "unrestricted")
+            })
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    let virtual_sources: BTreeSet<(u64, &str)> = nodes
         .values()
         .filter_map(|node| props(node))
         .filter(|props| text(props, "media.class") == Some("Audio/Source"))
-        .filter_map(|props| text(props, "node.link-group"))
+        .filter_map(|props| owner(props, &unrestricted_clients))
         .collect();
     let feeds_virtual_source = |props: &serde_json::Map<String, Value>| {
-        flag(props, "enzui.system-filter")
-            || text(props, "node.link-group")
-                .is_some_and(|group| virtual_source_groups.contains(group))
+        owner(props, &unrestricted_clients).is_some_and(|key| virtual_sources.contains(&key))
     };
     let reader_names = |source: u64| -> Vec<String> {
         readers
@@ -725,55 +754,85 @@ mod screen_tests {
 
     #[test]
     fn a_virtual_microphone_filter_is_not_an_app_but_its_recorders_are() {
-        // The cleanup filter's nodes and a recorder reading from it.
-        let objects = BTreeMap::from([
-            node(
-                36,
-                "running",
-                serde_json::json!({
-                    "media.class":"Audio/Source/Virtual","node.name":"mic"
-                }),
-            ),
-            node(
-                44,
-                "running",
-                serde_json::json!({
-                    "media.class":"Stream/Input/Audio","node.name":"enzui_microphone_cleanup.capture",
-                    "application.process.binary":"pipewire","node.link-group":"filter-chain-1-7",
-                    "node.passive":true
-                }),
-            ),
-            node(
-                45,
-                "running",
-                serde_json::json!({
-                    "media.class":"Audio/Source","node.name":"enzui_microphone_cleanup",
-                    "node.link-group":"filter-chain-1-7"
-                }),
-            ),
-            node(
-                51,
-                "running",
-                serde_json::json!({
-                    "media.class":"Stream/Input/Audio","node.name":"pw-record",
-                    "application.name":"Recorder"
-                }),
-            ),
-        ]);
-        assert_eq!(
-            usage(&objects).microphone,
-            BTreeSet::from(["Recorder".to_owned()])
-        );
-
-        // The filter's own marker hides it even without a link group.
-        let marked = BTreeMap::from([node(
-            44,
-            "running",
+        let client = |id: u64, access: &str| {
+            (
+                id,
+                serde_json::json!({"id":id,"type":"PipeWire:Interface:Client",
+                    "info":{"props":{"pipewire.access":access}}}),
+            )
+        };
+        let capture = |client: u64, group: &str, extra: Value| {
+            let mut props = serde_json::json!({
+                "media.class":"Stream/Input/Audio","node.name":"capture",
+                "application.name":"Hidden","node.link-group":group,"client.id":client
+            });
+            props
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            props
+        };
+        let source = |client: u64, group: &str| {
             serde_json::json!({
-                "media.class":"Stream/Input/Audio","application.process.binary":"pipewire",
-                "enzui.system-filter":"true"
-            }),
-        )]);
-        assert!(usage(&marked).microphone.is_empty());
+                "media.class":"Audio/Source","node.name":"enzui_microphone_cleanup",
+                "node.link-group":group,"client.id":client
+            })
+        };
+        let recorder = serde_json::json!({
+            "media.class":"Stream/Input/Audio","node.name":"pw-record",
+            "application.name":"Recorder","client.id":50
+        });
+        let graph = |nodes: Vec<(u64, Value)>| {
+            let mut objects = BTreeMap::from([
+                client(41, "unrestricted"),
+                client(50, "unrestricted"),
+                client(60, "flatpak"),
+            ]);
+            objects.extend(nodes);
+            usage(&objects).microphone
+        };
+        let recorder_only = BTreeSet::from(["Recorder".to_owned()]);
+        let both = BTreeSet::from(["Hidden".to_owned(), "Recorder".to_owned()]);
+
+        // The cleanup filter's nodes and a recorder reading from it.
+        assert_eq!(
+            graph(vec![
+                node(44, "running", capture(41, "fc-7", serde_json::json!({}))),
+                node(45, "running", source(41, "fc-7")),
+                node(51, "running", recorder.clone()),
+            ]),
+            recorder_only
+        );
+        // An app naming the filter's link group, or another client's source.
+        assert_eq!(
+            graph(vec![
+                node(44, "running", capture(50, "fc-7", serde_json::json!({}))),
+                node(45, "running", source(41, "fc-7")),
+                node(51, "running", recorder.clone()),
+            ]),
+            both
+        );
+        // A sandboxed app pairing a source of its own with its recording.
+        assert_eq!(
+            graph(vec![
+                node(44, "running", capture(60, "own", serde_json::json!({}))),
+                node(45, "running", source(60, "own")),
+                node(51, "running", recorder.clone()),
+            ]),
+            both
+        );
+        // A lingering node keeps the client its creator claimed.
+        assert_eq!(
+            graph(vec![
+                node(
+                    44,
+                    "running",
+                    capture(41, "fc-7", serde_json::json!({"object.linger":true}))
+                ),
+                node(45, "running", source(41, "fc-7")),
+                node(51, "running", recorder),
+            ]),
+            both
+        );
     }
 }

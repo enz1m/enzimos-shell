@@ -5,6 +5,7 @@ local shell_helpers = {
     ["dev.enzui.AgentConsent"] = true,
     ["dev.enzui.AssistantTrigger"] = true,
     ["dev.enzui.Authentication"] = true,
+    ["dev.enzui.ClipboardPreview"] = true,
     ["dev.enzui.Desktop"] = true,
     ["dev.enzui.DriveUnlock"] = true,
     ["dev.enzui.Dock"] = true,

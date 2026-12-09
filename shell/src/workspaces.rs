@@ -289,6 +289,7 @@ const SHELL_CLASSES: &[&[u8]] = &[
     b"dev.enzui.AssistantPanel",
     b"dev.enzui.AssistantTrigger",
     b"dev.enzui.Capture",
+    b"dev.enzui.ClipboardPreview",
     b"dev.enzui.ControlCenter",
     b"dev.enzui.Dictation",
     b"dev.enzui.DictationPermission",

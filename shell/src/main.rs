@@ -37,6 +37,7 @@ mod shell_osd;
 mod shell_osk;
 mod shell_overview;
 mod shell_panels;
+mod shell_private_preview;
 mod shell_schedule;
 mod shell_settings_io;
 mod shell_settings_update;
@@ -113,6 +114,8 @@ struct Shell {
     /// Whether the compositor reports a screen or window capture.
     compositor_capture: bool,
     remote_sharing: Option<enzui_shell::remote_access::SharingGrant>,
+    /// The window that draws copied content over the bar, out of screen captures.
+    private_preview: shell_private_preview::State,
     recording: Option<enzui_shell::recording::Recording>,
     recording_start: Option<bool>,
     night_light: Option<enzui_shell::night_light::NightLight>,
@@ -396,6 +399,7 @@ impl Shell {
             privacy: Default::default(),
             compositor_capture: false,
             remote_sharing: Self::read_sharing_grant(),
+            private_preview: Default::default(),
             recording: None,
             recording_start: None,
             night_light: None,
@@ -667,7 +671,13 @@ impl Shell {
         }
         let task = self.update_message(message);
         let light_bar = self.light_bar_sync();
-        let task = Task::batch([task, light_bar, self.dock_sync(), self.dock_publish()]);
+        let task = Task::batch([
+            task,
+            light_bar,
+            self.dock_sync(),
+            self.dock_publish(),
+            self.private_preview_sync(),
+        ]);
         self.dock_sync_reveal();
         self.update_frame();
         let assistant = self.assistant_sync();
@@ -1039,6 +1049,12 @@ impl Shell {
                 } else {
                     Task::none()
                 }
+            }
+            Message::PrivatePreviewSlot(owner, room) => self.private_preview_slot(owner, room),
+            Message::PrivatePreviewPrepared(result) => self.private_preview_prepared(result),
+            Message::PrivatePreviewCheckFullscreen => self.private_preview_check_fullscreen(),
+            Message::PrivatePreviewFullscreen(fullscreen) => {
+                self.private_preview_fullscreen(fullscreen)
             }
             Message::CompositorCapture(capturing) => {
                 self.compositor_capture = capturing;

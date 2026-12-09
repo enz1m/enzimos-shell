@@ -76,6 +76,13 @@ hl.window_rule({
     min_size = "monitor_w 36", max_size = "monitor_w 36",
     border_size = 0, rounding = 0, decorate = false, no_shadow = true, no_anim = true, no_initial_focus = true,
 })
+-- Copied content shown on the bar: screen captures, screenshots and remote viewers never see it.
+hl.window_rule({
+    name = "desktop-clipboard-preview", match = { class = "^dev[.]enzui[.]ClipboardPreview$" },
+    float = true, pin = true, no_screen_share = true, border_size = 0, rounding = 6,
+    decorate = false, no_anim = true, no_shadow = true, no_blur = true,
+    no_initial_focus = true, no_focus = true,
+})
 hl.window_rule({
     name = "desktop-launcher", match = { class = "^dev[.]enzui[.]Launcher$" },
     float = true, center = true, size = "720 500", border_size = 0, rounding = 16,

@@ -126,6 +126,7 @@ impl Shell {
                 .map(|()| Message::CompositorConfigReloaded),
             enzui_shell::screen_capture::subscription(self.compositor.event_socket())
                 .map(Message::CompositorCapture),
+            self.private_preview_subscription(),
             self.compositor
                 .desktop_changes()
                 .map(|()| Message::DesktopChanged),
@@ -468,6 +469,9 @@ impl Shell {
             return view;
         }
         if let Some(view) = self.osd_view(id) {
+            return view;
+        }
+        if let Some(view) = self.private_preview_view(id) {
             return view;
         }
         if let Some(view) = self.switcher_view(id) {
@@ -1105,7 +1109,7 @@ impl Shell {
                 ])
                 .into(),
             ),
-            _ => self.plugin_bar(id),
+            _ => self.plugin_bar(id, primary),
         }
     }
 

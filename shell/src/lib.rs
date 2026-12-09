@@ -25,6 +25,7 @@ pub mod background_apps;
 pub mod backup_activity;
 pub mod backup_notices;
 pub mod bar_geometry;
+pub mod bounds_probe;
 pub mod bar_item;
 pub mod bar_layout;
 pub mod battery_estimate;

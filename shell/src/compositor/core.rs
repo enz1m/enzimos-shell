@@ -84,7 +84,7 @@ impl Compositor {
         }
     }
 
-    pub(crate) async fn desktop_fullscreen(&self) -> bool {
+    pub async fn desktop_fullscreen(&self) -> bool {
         let query = "repl return enzui_desktop_fullscreen and enzui_desktop_fullscreen()";
         self.request(&["--batch", query])
             .await
@@ -919,6 +919,44 @@ impl Compositor {
         let _ = self
             .request(&["dispatch", &event_call("enzui-command:output-rescaled")])
             .await;
+    }
+
+    /// Places the clipboard preview window over `room` on this process's bar, given in bar
+    /// coordinates, before the window maps.
+    pub async fn prepare_private_preview(&self, room: iced::Rectangle) -> Result<(), String> {
+        let lua = format!(
+            "for _,b in ipairs(hl.get_windows()) do if b.mapped and b.pid=={pid} and b.class=='dev.enzui.Desktop' then \
+             local m=b.monitor local s='{w} {h}' \
+             hl.window_rule({{name='desktop-clipboard-preview-place',match={{class='^dev[.]enzui[.]ClipboardPreview$'}},monitor=m.name,\
+             move=string.format('%d %d',b.at.x-m.x+{x},b.at.y-m.y+{y}),size=s,min_size=s,max_size=s}}) return 'ok' end end return 'no bar'",
+            pid = std::process::id(),
+            x = room.x.round(),
+            y = room.y.round(),
+            w = room.width.round(),
+            h = room.height.round(),
+        );
+        let reply = self.request(&["--batch", &format!("repl {lua}")]).await?;
+        if reply.trim() == "ok" {
+            Ok(())
+        } else {
+            Err(reply.trim().to_owned())
+        }
+    }
+
+    /// Moves the clipboard preview window over `room` on this process's bar.
+    pub async fn move_private_preview(&self, room: iced::Rectangle) {
+        let lua = format!(
+            "local bar,preview for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} then \
+             if w.class=='dev.enzui.Desktop' then bar=w elseif w.class=='dev.enzui.ClipboardPreview' then preview=w end end end \
+             if bar and preview then hl.dispatch(hl.dsp.window.resize({{window=preview,x={w},y={h}}})) \
+             hl.dispatch(hl.dsp.window.move({{window=preview,x=bar.at.x+{x},y=bar.at.y+{y}}})) end",
+            pid = std::process::id(),
+            x = room.x.round(),
+            y = room.y.round(),
+            w = room.width.round(),
+            h = room.height.round(),
+        );
+        let _ = self.request(&["eval", &lua]).await;
     }
 
     /// Answers [`Self::hide_chrome_for_rescale`]: the chrome is hidden.

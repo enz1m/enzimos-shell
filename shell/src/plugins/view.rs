@@ -98,13 +98,55 @@ struct Context<'a, Message> {
     /// spreading across the panel.
     inline: bool,
 }
+/// The copied-content preview a bar element shows: a picture or file icon and a one-line excerpt,
+/// at most `budget` wide. Without `ink` it takes the same room and draws nothing, so a separate
+/// surface that captures leave out can draw it in exactly that place.
+pub fn bar_preview<'a, Message: 'a>(
+    text: &'a str,
+    visual: Option<Visual>,
+    budget: f32,
+    metrics: Metrics,
+    ink: bool,
+) -> Element<'a, Message> {
+    let mut content = row![].spacing(7).align_y(iced::Alignment::Center);
+    let mut width = budget;
+    if let Some(visual) = visual {
+        // The picture or file icon sits a step larger than the glyph so it reads at bar size.
+        let size = f32::from(metrics.icon) + 4.0;
+        content = content.push(if ink {
+            visual.element(size, text.to_owned(), iced::Color::TRANSPARENT)
+        } else {
+            iced::widget::space()
+                .width(Length::Fixed(size))
+                .height(Length::Fixed(size))
+                .into()
+        });
+        width -= size + 7.0;
+    }
+    // Too short an excerpt says nothing; the picture or icon then stands alone.
+    if width >= 40.0 {
+        let mut excerpt = enz_text(text)
+            .size_px(f32::from(metrics.text))
+            .wrapping(Wrapping::None)
+            .ellipsis(Ellipsis::End)
+            .width(Length::Shrink.max(width));
+        if !ink {
+            excerpt = excerpt.color(iced::Color::TRANSPARENT);
+        }
+        content = content.push(excerpt.into_element());
+    }
+    content.into()
+}
+
+/// A plugin's bar element. `preview` replaces the label with copied content: its text for
+/// assistive technology and the element [`bar_preview`] built.
 pub fn bar<'a, Message: Clone + 'a>(
     view: &'a BarElement,
     label: &'a str,
     plugin_name: &str,
     widget_id: String,
     metrics: Metrics,
-    preview: Option<(&'a str, Option<Visual>, f32)>,
+    preview: Option<(&'a str, Element<'a, Message>)>,
     open: Message,
 ) -> Element<'a, Message> {
     let mut content = row![
@@ -114,31 +156,20 @@ pub fn bar<'a, Message: Clone + 'a>(
     ]
     .spacing(7)
     .align_y(iced::Alignment::Center);
-    let copied = preview.as_ref().map(|(text, _, _)| *text);
-    let (label, width) = match preview {
-        Some((text, visual, budget)) => {
-            let mut width = budget;
-            if let Some(visual) = visual {
-                // The picture or file icon sits a step larger than the glyph so it reads at bar size.
-                let size = f32::from(metrics.icon) + 4.0;
-                content =
-                    content.push(visual.element(size, text.to_owned(), iced::Color::TRANSPARENT));
-                width -= size + 7.0;
-            }
-            // Too short an excerpt says nothing; the picture or icon then stands alone.
-            (if width < 40.0 { "" } else { text }, width)
+    let copied = preview.as_ref().map(|(text, _)| *text);
+    match preview {
+        Some((_, element)) => content = content.push(element),
+        None if !label.is_empty() => {
+            content = content.push(
+                enz_text(label)
+                    .size_px(f32::from(metrics.text))
+                    .wrapping(Wrapping::None)
+                    .ellipsis(Ellipsis::End)
+                    .width(Length::Shrink.max(180.0))
+                    .into_element(),
+            );
         }
-        None => (label, 180.0),
-    };
-    if !label.is_empty() {
-        content = content.push(
-            enz_text(label)
-                .size_px(f32::from(metrics.text))
-                .wrapping(Wrapping::None)
-                .ellipsis(Ellipsis::End)
-                .width(Length::Shrink.max(width))
-                .into_element(),
-        );
+        None => {}
     }
     let description = match copied {
         Some(text) => format!(

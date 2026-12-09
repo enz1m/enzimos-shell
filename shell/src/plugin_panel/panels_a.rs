@@ -60,7 +60,35 @@ impl Shell {
             self.plugin_notification_subscription(),
         ])
     }
-    pub(crate) fn plugin_bar(&self, qualified: &str) -> Option<Element<'_, ShellMessage>> {
+    /// The copied content the primary bar shows for a plugin element, unless the screen may be
+    /// seen: its text, picture or file icon, and the width it may take.
+    pub(crate) fn plugin_bar_preview(
+        &self,
+        qualified: &str,
+    ) -> Option<(&str, Option<view::Visual>, f32)> {
+        let (plugin, element) = qualified.strip_prefix("plugin:")?.split_once('/')?;
+        let live = self.plugin.live.get(plugin)?;
+        let view = live.snapshot.elements.iter().find(|e| e.id == element)?;
+        // Copied content stays out of the bar while the screen is captured or shared.
+        let preview = view
+            .preview
+            .as_ref()
+            .filter(|_| !self.screen_may_be_seen())?;
+        let visual = preview
+            .item
+            .as_deref()
+            .and_then(|item| self.clipboard_bar_visual(&live.owner, item));
+        Some((
+            preview.text.as_str(),
+            visual,
+            preview_width(self.bar_size.width),
+        ))
+    }
+    pub(crate) fn plugin_bar(
+        &self,
+        qualified: &str,
+        primary: bool,
+    ) -> Option<Element<'_, ShellMessage>> {
         let (plugin, element) = qualified.strip_prefix("plugin:")?.split_once('/')?;
         let live = self.plugin.live.get(plugin)?;
         let view = live.snapshot.elements.iter().find(|e| e.id == element)?;
@@ -68,22 +96,21 @@ impl Shell {
             ("clipboard", "history", "Clipboard") => enzui_shell::i18n::tr("shell-clipboard"),
             _ => &view.label,
         };
-        // Copied content stays out of the bar while the screen is captured or shared.
-        let preview = view
-            .preview
-            .as_ref()
-            .filter(|_| !self.screen_may_be_seen())
-            .map(|preview| {
-                let visual = preview
-                    .item
-                    .as_deref()
-                    .and_then(|item| self.clipboard_bar_visual(&live.owner, item));
-                (
-                    preview.text.as_str(),
-                    visual,
-                    preview_width(self.bar_size.width),
-                )
-            });
+        // The bar only reserves the preview's room; a surface that screen captures leave out
+        // draws it there. Other bars keep the label.
+        let preview =
+            self.plugin_bar_preview(qualified)
+                .filter(|_| primary)
+                .map(|(text, visual, budget)| {
+                    let owner = qualified.to_owned();
+                    let room = view::bar_preview(text, visual, budget, self.metrics, false);
+                    (
+                        text,
+                        enzui_shell::bounds_probe::probe(room, move |bounds| {
+                            ShellMessage::PrivatePreviewSlot(owner.clone(), bounds)
+                        }),
+                    )
+                });
         Some(view::bar(
             view,
             label,

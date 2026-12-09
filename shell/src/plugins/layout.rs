@@ -15,7 +15,7 @@ impl Catalog {
     }
     pub(super) fn reconcile(&self, current: &BarLayout, reset: bool) -> Result<BarLayout, String> {
         let mut layout = if reset {
-            BarLayout::default()
+            current.reset_from()
         } else {
             current.clone()
         };

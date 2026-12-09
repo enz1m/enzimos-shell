@@ -168,6 +168,9 @@ impl Store {
                         .into();
                 }
                 Change::AssistantEnabled(enabled) => value["assistant_enabled"] = enabled.into(),
+                Change::AssistantCornerHover(enabled) => {
+                    value["assistant_corner_hover"] = enabled.into();
+                }
                 Change::AssistantCloseOnBlur(enabled) => {
                     value["assistant_close_on_blur"] = enabled.into();
                 }
@@ -407,7 +410,7 @@ impl Store {
                             tr("shell-bar-layout-changed-elsewhere-reload-and-retry").into()
                         );
                     }
-                    value["bar_layout"] = layout.to_json();
+                    write_bar_layout(value, &layout);
                 }
                 Change::ResetSizing => {
                     for metric in Metric::ALL {
@@ -516,7 +519,7 @@ impl Store {
             let current = parse(value)?.layout;
             let layout = transform(&current)?;
             if layout != *current {
-                value["bar_layout"] = layout.to_json();
+                write_bar_layout(value, &layout);
             }
             Ok(())
         })
@@ -581,4 +584,11 @@ impl Store {
             .map_err(|_| tr("shell-cannot-sync-shell-settings"))?;
         Ok(settings)
     }
+}
+
+/// A stored layout already carries the Assistant item's one-time addition, so a
+/// later removal is never undone.
+fn write_bar_layout(value: &mut serde_json::Value, layout: &crate::bar_layout::BarLayout) {
+    value["bar_layout"] = layout.to_json();
+    value[crate::bar_layout::ASSISTANT_ADDED] = true.into();
 }

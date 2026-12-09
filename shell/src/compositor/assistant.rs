@@ -11,6 +11,11 @@ const PANEL_HEIGHT: f32 = 720.0;
 pub const ISLAND_BUTTON: f32 = 52.0;
 /// The frame tab's body, before its join into the frame.
 pub const FRAME_TAB: Size = Size::new(56.0, 40.0);
+/// The radius, in logical pixels, of the quarter disc around the corner where a
+/// resting pointer reveals the trigger.
+pub(super) const CORNER_REACH: f32 = 32.0;
+/// The same reach for a touch, kept small so swipes from the corner still work.
+pub(super) const CORNER_TOUCH_REACH: f32 = 12.0;
 
 /// Where the corner trigger's window sits and what it holds, in the
 /// window's own coordinates.
@@ -213,6 +218,19 @@ pub fn panel_layout(
     Ok((rect, attachment))
 }
 
+/// The Lua call that arms the corner hover on `output`, or clears it.
+pub(super) fn corner_zone_call(output: Option<&str>, corner: AssistantCorner) -> String {
+    match output {
+        Some(output) => format!(
+            "enzui_edge_assistant({}, {}, {}, {CORNER_REACH}, {CORNER_TOUCH_REACH});",
+            serde_json::to_string(output).expect("serializing a string cannot fail"),
+            corner.right(),
+            corner.bottom(),
+        ),
+        None => "enzui_edge_assistant(nil);".to_owned(),
+    }
+}
+
 fn screen(output: &serde_json::Value) -> Result<(f32, f32, f64, f64), String> {
     let scale = output["scale"]
         .as_f64()
@@ -245,19 +263,21 @@ impl Compositor {
         bar: BarEdge,
         corner: AssistantCorner,
     ) -> Result<(String, TriggerLayout), String> {
-        self.place_assistant_trigger(metrics, bar, corner, false)
+        self.place_assistant_trigger(metrics, bar, corner, false, false)
             .await
     }
 
-    /// Moves the mapped tab to its corner; an error while it is not mapped
-    /// yet (a placement before mapping only sets up its rule).
+    /// Moves the mapped tab to its corner and arms the corner hover when
+    /// `hot_zone`; an error while it is not mapped yet (a placement before
+    /// mapping only sets up its rule).
     pub async fn move_assistant_trigger(
         &self,
         metrics: Metrics,
         bar: BarEdge,
         corner: AssistantCorner,
+        hot_zone: bool,
     ) -> Result<(), String> {
-        self.place_assistant_trigger(metrics, bar, corner, true)
+        self.place_assistant_trigger(metrics, bar, corner, true, hot_zone)
             .await
             .map(drop)
     }
@@ -268,6 +288,7 @@ impl Compositor {
         bar: BarEdge,
         corner: AssistantCorner,
         mapped: bool,
+        hot_zone: bool,
     ) -> Result<(String, TriggerLayout), String> {
         let output = self.desktop_output().await?;
         control_geometry(&output)?;
@@ -290,12 +311,10 @@ impl Compositor {
         .await?;
         if mapped {
             let lua = format!(
-                "{}\n{}\nenzui_edge_assistant({}, {}, {}); return \"ok\"",
+                "{}\n{}\n{} return \"ok\"",
                 include_str!("../../../config/output-size.lua"),
                 include_str!("../../../config/edge-reveal.lua"),
-                serde_json::to_string(&name).expect("serializing a string cannot fail"),
-                corner.right(),
-                corner.bottom(),
+                corner_zone_call(hot_zone.then_some(name.as_str()), corner),
             );
             if self.request(&["eval", &lua]).await?.trim() != "ok" {
                 return Err(tr("shell-assistant-placement-was-rejected").into());

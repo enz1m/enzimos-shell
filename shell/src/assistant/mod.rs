@@ -108,6 +108,7 @@ pub(crate) fn message(message: Message) -> ShellMessage {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Placement {
     enabled: bool,
+    corner_hover: bool,
     corner: AssistantCorner,
     metrics: Metrics,
     bar: BarEdge,
@@ -425,6 +426,7 @@ impl Shell {
     pub(crate) fn assistant_sync(&mut self) -> Task<ShellMessage> {
         let placement = Placement {
             enabled: self.desired_settings.assistant_enabled,
+            corner_hover: self.desired_settings.assistant_corner_hover,
             corner: self.desired_settings.assistant_corner,
             metrics: self.metrics,
             bar: self.bar,
@@ -686,7 +688,9 @@ impl Shell {
             }
             Message::Corner(contact) => {
                 use enzui_shell::commands::EdgeContact;
-                if !self.desired_settings.assistant_enabled {
+                if !self.desired_settings.assistant_enabled
+                    || !self.desired_settings.assistant_corner_hover
+                {
                     return Task::none();
                 }
                 match contact {
@@ -708,6 +712,7 @@ impl Shell {
             }
             Message::ShowCornerDue(serial) => {
                 if self.desired_settings.assistant_enabled
+                    && self.desired_settings.assistant_corner_hover
                     && self.assistant.corner_hover
                     && self.assistant.corner_serial == serial
                 {
@@ -1706,10 +1711,11 @@ impl Shell {
     // Place mapped windows explicitly because window rules use the reserved work-area origin.
     pub(crate) fn assistant_mapped(&mut self, id: window::Id) -> Task<ShellMessage> {
         let compositor = self.compositor.clone();
-        let (metrics, bar, corner) = (
+        let (metrics, bar, corner, hot_zone) = (
             self.metrics,
             self.bar,
             self.desired_settings.assistant_corner,
+            self.desired_settings.assistant_corner_hover,
         );
         let trigger = self.assistant.owns_trigger(id);
         let delays = if trigger {
@@ -1726,7 +1732,7 @@ impl Shell {
                     let mut result = Err(String::new());
                     for _ in 0..20 {
                         result = compositor
-                            .move_assistant_trigger(metrics, bar, corner)
+                            .move_assistant_trigger(metrics, bar, corner, hot_zone)
                             .await;
                         if result.is_ok() {
                             break;

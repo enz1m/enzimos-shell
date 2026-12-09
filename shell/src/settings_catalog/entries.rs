@@ -515,6 +515,20 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Shell,
+        "shell/assistant_bar_button",
+        "shell-show-button-in-the-bar",
+        "shell-ai-assistant",
+        "shell-ai-assistant-bar-button-top-bar-show-hide"
+    ),
+    entry!(
+        Shell,
+        "shell/assistant_corner_hover",
+        "shell-open-from-the-screen-corner",
+        "shell-ai-assistant",
+        "shell-ai-assistant-hot-corner-hover-pointer-reveal"
+    ),
+    entry!(
+        Shell,
         "shell/assistant_corner",
         "shell-assistant-button-corner",
         "shell-ai-assistant",

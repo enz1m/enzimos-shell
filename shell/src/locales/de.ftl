@@ -3879,6 +3879,10 @@ shell-autohide-fullscreen-overlap-dodge-windows-hover-reserve-space-always-show 
 shell-ai-chat-agent-assistant-button-corner-panel-copilot = ki chat agent assistent schaltfläche ecke panel copilot ai assistant button corner
 shell-assistant-button-corner = Ecke der Assistenten-Schaltfläche
 shell-ai-assistant-button-position-corner-bottom-right-left-top = ki assistent schaltfläche position ecke unten rechts links oben ai assistant button corner bottom right left top
+shell-show-button-in-the-bar = Schaltfläche in der Leiste zeigen
+shell-open-from-the-screen-corner = Über die Bildschirmecke öffnen
+shell-ai-assistant-bar-button-top-bar-show-hide = ki assistent leiste schaltfläche zeigen ausblenden ai assistant bar button
+shell-ai-assistant-hot-corner-hover-pointer-reveal = ki assistent aktive ecke zeiger hover einblenden ai assistant hot corner
 shell-bar-arrangement = Leistenanordnung
 shell-reorder-start-middle-end-visibility-items = neu anordnen anfang mitte ende sichtbarkeit elemente reorder start middle end visibility items
 shell-network-quick-control = Schnellsteuerung Netzwerk

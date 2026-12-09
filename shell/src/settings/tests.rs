@@ -399,3 +399,74 @@ fn assistant_focus_preferences_default_and_persist_independently() {
     assert!(!saved.assistant_pinned);
     assert!(saved.light);
 }
+
+#[test]
+fn assistant_bar_button_is_added_once_and_its_removal_sticks() {
+    use crate::bar_layout::{ASSISTANT, ASSISTANT_ADDED, BarLayout};
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::at(temp.path().join("settings.json")).unwrap();
+    let stored = BarLayout::default().with_notifications();
+    std::fs::write(
+        store.path(),
+        serde_json::to_vec(&serde_json::json!({"bar_layout": stored.to_json()})).unwrap(),
+    )
+    .unwrap();
+    // A layout saved before the button existed gains it on load.
+    let loaded = store.load().unwrap();
+    assert!(loaded.layout.shows_assistant());
+
+    // Turning the button off is stored with the one-time marker.
+    let hidden = (*loaded.layout).clone().with_assistant_shown(false);
+    store
+        .update(Change::Layout {
+            expected: loaded.layout,
+            value: Arc::new(hidden.clone()),
+        })
+        .unwrap();
+    assert_eq!(store.document().unwrap()[ASSISTANT_ADDED], true);
+    assert_eq!(*store.load().unwrap().layout, hidden);
+    store.update(Change::Light(true)).unwrap();
+    assert!(!store.load().unwrap().layout.shows_assistant());
+
+    // Resetting the arrangement keeps it off.
+    store
+        .transform_layout(|current| Ok(current.reset_from()))
+        .unwrap();
+    let reset = store.load().unwrap().layout;
+    assert!(!reset.shows_assistant());
+    assert_eq!(
+        *reset,
+        BarLayout::default()
+            .with_notifications()
+            .with_assistant()
+            .with_assistant_shown(false)
+    );
+
+    // An item dropped from a marked layout is not added back.
+    let mut document = store.document().unwrap();
+    document["bar_layout"] = stored.to_json();
+    std::fs::write(store.path(), serde_json::to_vec(&document).unwrap()).unwrap();
+    let loaded = store.load().unwrap();
+    assert_eq!(loaded.layout.section_of(ASSISTANT), None);
+    assert!(!loaded.layout.reset_from().shows_assistant());
+
+    // Turning it back on restores it beside the notifications.
+    let shown = (*loaded.layout).clone().with_assistant_shown(true);
+    assert_eq!(
+        shown,
+        BarLayout::default().with_notifications().with_assistant()
+    );
+    assert!(shown.reset_from().shows_assistant());
+}
+
+#[test]
+fn assistant_corner_hover_defaults_on_and_persists() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::at(temp.path().join("settings.json")).unwrap();
+    assert!(store.load().unwrap().assistant_corner_hover);
+    store.update(Change::AssistantCornerHover(false)).unwrap();
+    let saved = store.load().unwrap();
+    assert!(!saved.assistant_corner_hover);
+    assert!(saved.assistant_enabled);
+    assert!(saved.layout.shows_assistant());
+}

@@ -3879,6 +3879,10 @@ shell-autohide-fullscreen-overlap-dodge-windows-hover-reserve-space-always-show 
 shell-ai-chat-agent-assistant-button-corner-panel-copilot = ai chat agent assistent knop hoek paneel copilot assistant button corner panel
 shell-assistant-button-corner = Hoek van assistentknop
 shell-ai-assistant-button-position-corner-bottom-right-left-top = ai assistent knop positie hoek rechtsonder linksboven ai assistant button position corner bottom right left top
+shell-show-button-in-the-bar = Knop in de balk tonen
+shell-open-from-the-screen-corner = Openen vanuit de schermhoek
+shell-ai-assistant-bar-button-top-bar-show-hide = ai assistent balk knop tonen verbergen assistant bar button
+shell-ai-assistant-hot-corner-hover-pointer-reveal = ai assistent actieve hoek aanwijzer assistant hot corner
 shell-bar-arrangement = Balkindeling
 shell-reorder-start-middle-end-visibility-items = volgorde begin midden einde zichtbaarheid items reorder start middle end visibility
 shell-network-quick-control = Snelle bediening voor netwerk

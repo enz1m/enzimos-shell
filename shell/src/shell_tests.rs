@@ -990,3 +990,17 @@ fn every_capture_source_hides_the_clipboard_preview() {
     shell.remote_sharing = Some(enzui_shell::remote_access::SharingGrant::ViewOnly);
     assert!(shell.screen_may_be_seen());
 }
+
+#[test]
+fn assistant_corner_contacts_are_ignored_while_the_corner_is_off() {
+    use enzui_shell::commands::EdgeContact;
+    let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
+    let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
+    shell.desired_settings.assistant_enabled = true;
+    shell.desired_settings.assistant_corner_hover = false;
+    let _ = shell.assistant_message(assistant::Message::Corner(EdgeContact::Tap));
+    assert!(!shell.assistant.shown);
+    shell.desired_settings.assistant_corner_hover = true;
+    let _ = shell.assistant_message(assistant::Message::Corner(EdgeContact::Tap));
+    assert!(shell.assistant.shown);
+}

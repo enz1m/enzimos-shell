@@ -14,6 +14,11 @@ pub const BUILTINS: [&str; 6] = [
 /// The retired dock item: still a valid identity and placement anchor so
 /// older layouts and plugins load, and removed by `without_legacy_dock`.
 pub const LEGACY_DOCK: &str = "builtin.dock";
+/// The bar's Assistant button.
+pub const ASSISTANT: &str = BUILTINS[5];
+/// The settings key recording that a stored layout has had the Assistant item
+/// added once; layouts without it gain the item when read.
+pub const ASSISTANT_ADDED: &str = "bar_layout_assistant_added";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -211,6 +216,39 @@ impl BarLayout {
             let _ = self.add_default(BUILTINS[5], section, Some(anchor));
         }
         self
+    }
+    /// Adds the Assistant item unless a stored layout already had that
+    /// one-time addition (`done`), after which only the person decides.
+    #[must_use]
+    pub fn with_assistant_once(self, done: bool) -> Self {
+        if done { self } else { self.with_assistant() }
+    }
+    /// Whether the bar shows the Assistant button.
+    pub fn shows_assistant(&self) -> bool {
+        self.sections
+            .iter()
+            .flatten()
+            .any(|item| item.id == ASSISTANT && item.enabled)
+    }
+    /// Shows or hides the Assistant button, adding it at its default place
+    /// (or at the end) when the layout lacks it.
+    #[must_use]
+    pub fn with_assistant_shown(mut self, shown: bool) -> Self {
+        if shown && self.section_of(ASSISTANT).is_none() {
+            self = self.with_assistant();
+            if self.section_of(ASSISTANT).is_none() {
+                let _ = self.add_default(ASSISTANT, Section::End, None);
+            }
+        }
+        let _ = self.set_enabled(ASSISTANT, shown);
+        self
+    }
+    /// The default arrangement, keeping whether the Assistant button shows.
+    #[must_use]
+    pub fn reset_from(&self) -> Self {
+        let mut layout = Self::default().with_notifications().with_assistant();
+        let _ = layout.set_enabled(ASSISTANT, self.shows_assistant());
+        layout
     }
     pub fn add_default(
         &mut self,

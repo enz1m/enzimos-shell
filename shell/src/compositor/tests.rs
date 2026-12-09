@@ -87,3 +87,121 @@ fn notification_toast_heights_change_by_whole_pixels_about_the_centre() {
         assert_eq!(fitted_toasts(&heights, height), count);
     }
 }
+
+/// Runs the compositor's corner hit test under a stand-in `hl` and returns the
+/// contact each pointer or touch sample reports, starting from outside.
+fn corner_contacts(setup: &str, samples: &[(&str, f64, f64, bool)]) -> Option<Vec<String>> {
+    let mut script = String::from(
+        r#"
+local events, hook = {}, nil
+local monitors = {
+    ["eDP-1"] = {x=0, y=0, width=2560, height=1600, scale=2, transform=0, enabled=true},
+    ["DP-1"] = {x=1280, y=0, width=3840, height=2160, scale=1.5, transform=0, enabled=true},
+}
+hl = {
+    dsp = {event = function(e) return e end},
+    dispatch = function(e) events[#events + 1] = e end,
+    get_monitor = function(name) return monitors[name] end,
+    get_cursor_pos = function() return {x=600, y=400} end,
+    on = function(_, f) hook = f; return 1 end,
+}
+"#,
+    );
+    script.push_str(include_str!("../../../config/output-size.lua"));
+    script.push_str(include_str!("../../../config/edge-reveal.lua"));
+    script.push_str(setup);
+    script.push('\n');
+    for (output, dx, dy, touch) in samples {
+        // Distances are measured from the output's bottom-right pixel.
+        let (right, bottom) = match *output {
+            "eDP-1" => (1279.0, 799.0),
+            _ => (1280.0 + 2559.0, 1439.0),
+        };
+        use std::fmt::Write as _;
+        let _ = writeln!(
+            script,
+            "hook(600, 400, false); events = {{}}; hook({}, {}, {touch}); print(table.concat(events, ','))",
+            right - dx,
+            bottom - dy,
+        );
+    }
+    let Ok(mut child) = std::process::Command::new("lua")
+        .arg("-")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+    else {
+        eprintln!("skipping the corner hit test: no Lua interpreter");
+        return None;
+    };
+    use std::io::Write;
+    let mut stdin = child.stdin.take()?;
+    stdin
+        .write_all(script.as_bytes())
+        .expect("Lua reads the script");
+    drop(stdin);
+    let output = child.wait_with_output().expect("Lua exits");
+    assert!(output.status.success());
+    Some(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect(),
+    )
+}
+
+#[test]
+fn assistant_corner_reveals_within_a_quarter_disc_in_logical_pixels() {
+    use crate::settings::AssistantCorner;
+    let reach = f64::from(super::assistant::CORNER_REACH);
+    let touch = f64::from(super::assistant::CORNER_TOUCH_REACH);
+    let near = (reach * reach / 2.0).sqrt().floor();
+    let samples = [
+        ("eDP-1", 0.0, 0.0, false),
+        ("eDP-1", reach - 1.0, 0.0, false),
+        ("eDP-1", reach, 0.0, false),
+        ("eDP-1", 0.0, reach - 1.0, false),
+        ("eDP-1", near, near, false),
+        ("eDP-1", near + 1.0, near + 1.0, false),
+        ("eDP-1", touch - 1.0, 0.0, true),
+        ("eDP-1", touch, 0.0, true),
+        ("eDP-1", reach - 1.0, 0.0, true),
+    ];
+    let enter = "enzui-edge:assistant:enter".to_owned();
+    let tap = "enzui-edge:assistant:tap".to_owned();
+    let none = String::new();
+    let expected = vec![
+        enter.clone(),
+        enter.clone(),
+        none.clone(),
+        enter.clone(),
+        enter,
+        none.clone(),
+        tap,
+        none.clone(),
+        none,
+    ];
+    let armed = super::assistant::corner_zone_call(Some("eDP-1"), AssistantCorner::BottomRight);
+    let Some(contacts) = corner_contacts(&armed, &samples) else {
+        return;
+    };
+    assert_eq!(contacts, expected);
+
+    // The same reach in logical pixels on a 1.5× output beside it.
+    let armed = super::assistant::corner_zone_call(Some("DP-1"), AssistantCorner::BottomRight);
+    let samples = samples.map(|(_, dx, dy, touch)| ("DP-1", dx, dy, touch));
+    assert_eq!(corner_contacts(&armed, &samples).unwrap(), expected);
+
+    // Clearing the zone stops every contact.
+    let cleared = format!(
+        "{armed}\n{}",
+        super::assistant::corner_zone_call(None, AssistantCorner::BottomRight)
+    );
+    assert!(
+        corner_contacts(&cleared, &samples)
+            .unwrap()
+            .iter()
+            .all(String::is_empty)
+    );
+}

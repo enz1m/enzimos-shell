@@ -100,7 +100,7 @@ impl Action {
             Self::ToSection(id, section) => {
                 layout.move_before(&[&id], section, None)?;
             }
-            Self::Reset => *layout = BarLayout::default().with_notifications().with_assistant(),
+            Self::Reset => *layout = layout.reset_from(),
         }
         Ok(())
     }

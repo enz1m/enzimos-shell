@@ -1,62 +1,77 @@
-if not enzui_edge_reveal then
-    local assistant, dock
-    local inside = {}
-    local function emit(name, state)
-        hl.dispatch(hl.dsp.event("enzui-edge:" .. name .. ":" .. state))
+-- State lives in one global table so a newer Shell can redefine these
+-- functions in a running compositor; the event hook is registered once and
+-- calls whichever `enzui_edge_sample` is current.
+if enzui_edge_reveal and not enzui_edge then
+    -- An earlier definition's hook keeps its own state; empty it so only
+    -- the hook below reports contacts.
+    enzui_edge_assistant(nil)
+    enzui_edge_dock(nil)
+end
+enzui_edge = enzui_edge or {inside = {}}
+local function emit(name, state)
+    hl.dispatch(hl.dsp.event("enzui-edge:" .. name .. ":" .. state))
+end
+local function monitor_at(name, x, y)
+    if not name then return end
+    local m = hl.get_monitor(name)
+    if not m or not m.enabled or m.is_mirror then return end
+    local w, h = enzui_output_w(m), enzui_output_h(m)
+    x, y = x - m.x, y - m.y
+    if x >= 0 and y >= 0 and x < w and y < h then
+        return x, y, w, h
     end
-    local function monitor_at(name, x, y)
-        if not name then return end
-        local m = hl.get_monitor(name)
-        if not m or not m.enabled or m.is_mirror then return end
-        local w, h = enzui_output_w(m), enzui_output_h(m)
-        x, y = x - m.x, y - m.y
-        if x >= 0 and y >= 0 and x < w and y < h then
-            return x, y, w, h
+end
+local function update(name, hit, touch)
+    local inside = enzui_edge.inside
+    if touch then
+        if hit then emit(name, "tap") end
+    elseif inside[name] ~= hit then
+        inside[name] = hit
+        emit(name, hit and "enter" or "leave")
+    end
+end
+function enzui_edge_sample(x, y, touch)
+    local assistant, dock = enzui_edge.assistant, enzui_edge.dock
+    if assistant then
+        local ax, ay, w, h = monitor_at(assistant.output, x, y)
+        local hit = false
+        if ax ~= nil then
+            -- A quarter disc around the corner, in logical pixels.
+            local dx = assistant.right and w - 1 - ax or ax
+            local dy = assistant.bottom and h - 1 - ay or ay
+            local reach = touch and assistant.touch_reach or assistant.reach
+            hit = dx * dx + dy * dy < reach * reach
         end
+        update("assistant", hit, touch)
     end
-    local function update(name, hit, touch)
-        if touch then
-            if hit then emit(name, "tap") end
-        elseif inside[name] ~= hit then
-            inside[name] = hit
-            emit(name, hit and "enter" or "leave")
-        end
+    if dock then
+        local dx, dy = monitor_at(dock.output, x, y)
+        local r = dock.rect
+        local hit = dx ~= nil and dx >= r[1] and dy >= r[2] and dx < r[1] + r[3] and dy < r[2] + r[4]
+        update("dock", hit, touch)
     end
-    local function sample(x, y, touch)
-        if assistant then
-            local ax, ay, w, h = monitor_at(assistant.output, x, y)
-            local hit = false
-            if ax ~= nil then
-                local dx = assistant.right and w - 1 - ax or ax
-                local dy = assistant.bottom and h - 1 - ay or ay
-                if touch then
-                    hit = dx < 4 and dy < 4
-                else
-                    hit = math.min(dx, dy) < 6 and math.max(dx, dy) < 14
-                end
-            end
-            update("assistant", hit, touch)
-        end
-        if dock then
-            local dx, dy = monitor_at(dock.output, x, y)
-            local r = dock.rect
-            local hit = dx ~= nil and dx >= r[1] and dy >= r[2] and dx < r[1] + r[3] and dy < r[2] + r[4]
-            update("dock", hit, touch)
-        end
+end
+function enzui_edge_assistant(output, right, bottom, reach, touch_reach)
+    local was = enzui_edge.assistant
+    enzui_edge.assistant = output and {output=output, right=right, bottom=bottom,
+        reach=reach or 32, touch_reach=touch_reach or 12}
+    if not enzui_edge.assistant then
+        if was and enzui_edge.inside.assistant then update("assistant", false, false) end
+        enzui_edge.inside.assistant = nil
+        return
     end
-    function enzui_edge_assistant(output, right, bottom)
-        inside.assistant = nil
-        assistant = output and {output=output, right=right, bottom=bottom}
-        local p = hl.get_cursor_pos()
-        sample(p.x, p.y, false)
-    end
-    function enzui_edge_dock(output, rect)
-        dock = rect and {output=output, rect=rect}
-        if not dock then update("dock", false, false) end
-        local p = hl.get_cursor_pos()
-        sample(p.x, p.y, false)
-    end
-    enzui_edge_reveal = hl.on("enzui.edge_position", function(x, y, touch)
-        sample(x, y, touch)
+    enzui_edge.inside.assistant = nil
+    local p = hl.get_cursor_pos()
+    enzui_edge_sample(p.x, p.y, false)
+end
+function enzui_edge_dock(output, rect)
+    enzui_edge.dock = rect and {output=output, rect=rect}
+    if not enzui_edge.dock then update("dock", false, false) end
+    local p = hl.get_cursor_pos()
+    enzui_edge_sample(p.x, p.y, false)
+end
+if not enzui_edge.hook then
+    enzui_edge.hook = hl.on("enzui.edge_position", function(x, y, touch)
+        enzui_edge_sample(x, y, touch)
     end)
 end

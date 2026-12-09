@@ -27,6 +27,8 @@ pub struct Settings {
     pub activity_status: bool,
     /// The AI assistant's corner button and panel (on by default).
     pub assistant_enabled: bool,
+    /// Pointing at the Assistant corner reveals its button (on by default).
+    pub assistant_corner_hover: bool,
     /// Dismiss the Assistant panel on focus loss unless it is pinned.
     pub assistant_close_on_blur: bool,
     /// Keep the Assistant panel open on focus loss across launches.
@@ -108,6 +110,7 @@ impl Default for Settings {
             sidebar_enabled: true,
             activity_status: true,
             assistant_enabled: true,
+            assistant_corner_hover: true,
             assistant_close_on_blur: true,
             assistant_pinned: false,
             controller_notifications: true,
@@ -193,6 +196,7 @@ impl Settings {
             Change::SidebarEnabled(value) => self.sidebar_enabled = value,
             Change::ActivityStatus(value) => self.activity_status = value,
             Change::AssistantEnabled(value) => self.assistant_enabled = value,
+            Change::AssistantCornerHover(value) => self.assistant_corner_hover = value,
             Change::AssistantCloseOnBlur(value) => self.assistant_close_on_blur = value,
             Change::AssistantPinned(value) => self.assistant_pinned = value,
             Change::ControllerNotifications(value) => self.controller_notifications = value,
@@ -333,6 +337,7 @@ pub enum Change {
     SidebarEnabled(bool),
     ActivityStatus(bool),
     AssistantEnabled(bool),
+    AssistantCornerHover(bool),
     AssistantCloseOnBlur(bool),
     AssistantPinned(bool),
     ControllerNotifications(bool),
@@ -539,6 +544,7 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         sidebar_enabled: boolean("sidebar_enabled")?.unwrap_or(true),
         activity_status: boolean("activity_status")?.unwrap_or(true),
         assistant_enabled: boolean("assistant_enabled")?.unwrap_or(true),
+        assistant_corner_hover: boolean("assistant_corner_hover")?.unwrap_or(true),
         assistant_close_on_blur: boolean("assistant_close_on_blur")?.unwrap_or(true),
         assistant_pinned: boolean("assistant_pinned")?.unwrap_or(false),
         controller_notifications: boolean("controller_notifications")?.unwrap_or(true),
@@ -648,7 +654,7 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
                 .transpose()?
                 .unwrap_or_default()
                 .with_notifications()
-                .with_assistant()
+                .with_assistant_once(boolean(crate::bar_layout::ASSISTANT_ADDED)?.unwrap_or(false))
                 .without_legacy_dock(),
         ),
     })

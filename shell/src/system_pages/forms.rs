@@ -35,6 +35,9 @@ pub(super) struct Forms {
     pub pin: String,
 }
 
+/// The manual clock row's Change button.
+pub(super) const CLOCK_CHANGE: &str = "datetime-manual-change";
+
 /// A date and time being chosen for the system clock.
 pub(super) struct ClockEdit {
     pub date: enzui_core::civil_date::Date,
@@ -687,6 +690,13 @@ impl SettingsApp {
                 forms.clock = open
                     .then(|| ClockEdit::new(chrono::Local::now().naive_local(), &clock_format))
                     .flatten();
+                // The Change button leaves with the editor, so keyboard focus
+                // moves into it and comes back when it closes.
+                let target = match forms.clock.as_ref() {
+                    Some(edit) => edit.picker.trigger_id(),
+                    None => iced::widget::Id::new(CLOCK_CHANGE),
+                };
+                return iced::widget::operation::focus(target);
             }
             Form::ClockDate(event) => {
                 use enzui_widgets::date_picker::DatePickerEvent;

@@ -1239,6 +1239,8 @@ impl SettingsApp {
                 let printer_search = result.is_ok()
                     && matches!(&request, Some(Request::Trust { trusted: true, .. }))
                     && self.page == Category::Printers;
+                // Applying closes the editor along with its focused fields.
+                let clock_set = result.is_ok() && matches!(&request, Some(Request::SetTime(_)));
                 if let Err(error) = result {
                     // Only a failed display change ends its own confirmation; another
                     // request failing meanwhile must leave the countdown and its revert.
@@ -1263,6 +1265,11 @@ impl SettingsApp {
                 };
                 if printer_search {
                     Task::batch([next, self.form_message(forms::Form::SearchPrinters)])
+                } else if clock_set {
+                    Task::batch([
+                        next,
+                        iced::widget::operation::focus(iced::widget::Id::new(forms::CLOCK_CHANGE)),
+                    ])
                 } else {
                     next
                 }

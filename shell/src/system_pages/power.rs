@@ -758,7 +758,7 @@ impl SettingsApp {
                     _ => tr("shell-set-manually"),
                 };
                 let zone_row = crate::settings_app::settings_row(tr("shell-time-zone"))
-                    .subtitle(format!("{} · {now}", zone.replace('/', " · ")))
+                    .subtitle(zone.replace('/', " · "))
                     .icon("globe")
                     .control(
                         enzui_widgets::button::enz_button(
@@ -1217,7 +1217,7 @@ impl SettingsApp {
 
 impl SettingsApp {
     // timedated refuses a manual time while network time is on, so the row
-    // stays visible but inert then.
+    // only shows the time then.
     fn manual_clock<'a>(&'a self, automatic: bool, now: String) -> Element<'a, Parent> {
         use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
         let writes = self.system_writes() && !automatic;
@@ -1225,7 +1225,8 @@ impl SettingsApp {
         let mut row = crate::settings_app::settings_row(tr("shell-date-and-time"))
             .subtitle(now)
             .icon("calendar");
-        if edit.is_none() {
+        // With network time on, the switch above is the way to change it.
+        if edit.is_none() && !automatic {
             row = row.control(
                 enz_button(
                     tr("shell-change"),
@@ -1233,7 +1234,7 @@ impl SettingsApp {
                 )
                 .kind(ButtonKind::Secondary)
                 .size(ButtonSize::Sm)
-                .id("datetime-manual-change".into())
+                .id(super::forms::CLOCK_CHANGE.into())
                 .enabled(writes)
                 .into_element(),
             );

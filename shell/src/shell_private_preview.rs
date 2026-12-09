@@ -23,15 +23,20 @@ pub(crate) struct State {
     fullscreen: bool,
 }
 
-/// Whole logical pixels covering `rect`, so the window covers every pixel of the room.
+/// Room around the preview inside its window. Captures blank the window as a box with the
+/// window's rounded corners, so the preview stays clear of those corners.
+const MARGIN: f32 = 4.0;
+
+/// Whole logical pixels covering `rect` and its margin, so the window covers every pixel of the
+/// room.
 fn covering(rect: Rectangle) -> Rectangle {
-    let x = rect.x.floor();
-    let y = rect.y.floor();
+    let x = (rect.x - MARGIN).floor();
+    let y = (rect.y - MARGIN).floor();
     Rectangle {
         x,
         y,
-        width: (rect.x + rect.width).ceil() - x,
-        height: (rect.y + rect.height).ceil() - y,
+        width: (rect.x + rect.width + MARGIN).ceil() - x,
+        height: (rect.y + rect.height + MARGIN).ceil() - y,
     }
 }
 
@@ -177,7 +182,7 @@ mod tests {
     use iced::Rectangle;
 
     #[test]
-    fn the_window_covers_every_pixel_of_the_room() {
+    fn the_window_covers_every_pixel_of_the_room_and_its_margin() {
         let room = covering(Rectangle {
             x: 10.4,
             y: 7.5,
@@ -187,10 +192,10 @@ mod tests {
         assert_eq!(
             room,
             Rectangle {
-                x: 10.0,
-                y: 7.0,
-                width: 101.0,
-                height: 20.0
+                x: 6.0,
+                y: 3.0,
+                width: 109.0,
+                height: 28.0
             }
         );
     }

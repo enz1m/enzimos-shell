@@ -183,6 +183,7 @@ function enzui_spread_hide(addresses)
             hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = window }))
         end
     end
+    if enzui_raise_private_preview then enzui_raise_private_preview() end
     return "ok"
 end
 

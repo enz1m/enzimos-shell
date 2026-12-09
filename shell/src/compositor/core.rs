@@ -949,7 +949,8 @@ impl Compositor {
             "local bar,preview for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} then \
              if w.class=='dev.enzui.Desktop' then bar=w elseif w.class=='dev.enzui.ClipboardPreview' then preview=w end end end \
              if bar and preview then hl.dispatch(hl.dsp.window.resize({{window=preview,x={w},y={h}}})) \
-             hl.dispatch(hl.dsp.window.move({{window=preview,x=bar.at.x+{x},y=bar.at.y+{y}}})) end",
+             hl.dispatch(hl.dsp.window.move({{window=preview,x=bar.at.x+{x},y=bar.at.y+{y}}})) \
+             hl.dispatch(hl.dsp.window.alter_zorder({{window=preview,mode='top'}})) end",
             pid = std::process::id(),
             x = room.x.round(),
             y = room.y.round(),

@@ -83,6 +83,21 @@ hl.window_rule({
     decorate = false, no_anim = true, no_shadow = true, no_blur = true,
     no_initial_focus = true, no_focus = true,
 })
+-- Floating windows rise when focused or restacked, and the bar is one of them; the preview must
+-- stay above it, so it rises again after anything that can restack the bar.
+function enzui_raise_private_preview()
+    for _, window in ipairs(hl.get_windows()) do
+        if window.mapped and window.class == "dev.enzui.ClipboardPreview" then
+            hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = window }))
+        end
+    end
+end
+if hl.on and not enzui_private_preview_hooks then
+    enzui_private_preview_hooks = {}
+    for _, event in ipairs({ "window.active", "window.open", "window.close", "window.fullscreen", "workspace.active" }) do
+        table.insert(enzui_private_preview_hooks, hl.on(event, enzui_raise_private_preview))
+    end
+end
 hl.window_rule({
     name = "desktop-launcher", match = { class = "^dev[.]enzui[.]Launcher$" },
     float = true, center = true, size = "720 500", border_size = 0, rounding = 16,

@@ -4811,6 +4811,7 @@ shell-a11y-delete = Supprimer { $arg0 }
 shell-a11y-unpin = Désépingler
 shell-a11y-pin = Épingler
 shell-a11y-pause = Pause
+shell-a11y-now-playing = En cours de lecture
 shell-a11y-running = en cours
 shell-a11y-done = terminé
 shell-a11y-failed = échec

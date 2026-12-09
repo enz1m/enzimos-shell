@@ -4811,6 +4811,7 @@ shell-a11y-delete = Excluir { $arg0 }
 shell-a11y-unpin = Desafixar
 shell-a11y-pin = Fixar
 shell-a11y-pause = Pausar
+shell-a11y-now-playing = Tocando agora
 shell-a11y-running = em execução
 shell-a11y-done = concluído
 shell-a11y-failed = falhou

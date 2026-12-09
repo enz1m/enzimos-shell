@@ -4811,6 +4811,7 @@ shell-a11y-delete = { $arg0 } löschen
 shell-a11y-unpin = Lösen
 shell-a11y-pin = Anheften
 shell-a11y-pause = Pause
+shell-a11y-now-playing = Wird wiedergegeben
 shell-a11y-running = läuft
 shell-a11y-done = fertig
 shell-a11y-failed = fehlgeschlagen

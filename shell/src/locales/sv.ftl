@@ -4811,6 +4811,7 @@ shell-a11y-delete = Radera { $arg0 }
 shell-a11y-unpin = Lossa
 shell-a11y-pin = Fäst
 shell-a11y-pause = Pausa
+shell-a11y-now-playing = Spelas nu
 shell-a11y-running = körs
 shell-a11y-done = klar
 shell-a11y-failed = misslyckades

@@ -97,7 +97,7 @@ impl Snapshot {
             .filter(|now| ui.greeter.is_none() && !now.player.can_play_pause)
             .map(|now| {
                 let (title, subtitle) = now.lines();
-                [title]
+                [tr("shell-a11y-now-playing"), title]
                     .into_iter()
                     .chain(subtitle)
                     .filter(|words| !words.is_empty())
@@ -308,7 +308,10 @@ mod tests {
         });
         let tree = Snapshot::of(&ui).tree();
         let label = tree.nodes.iter().find(|(id, _)| *id == MEDIA);
-        assert_eq!(label.and_then(|(_, node)| node.value()), Some("Song, Band"));
+        assert_eq!(
+            label.and_then(|(_, node)| node.value()),
+            Some("Now playing, Song, Band")
+        );
 
         ui.media.as_mut().unwrap().player.can_play_pause = true;
         let tree = Snapshot::of(&ui).tree();

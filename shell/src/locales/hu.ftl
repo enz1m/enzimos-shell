@@ -4811,6 +4811,7 @@ shell-a11y-delete = { $arg0 } törlése
 shell-a11y-unpin = Rögzítés feloldása
 shell-a11y-pin = Rögzítés
 shell-a11y-pause = Szünet
+shell-a11y-now-playing = Most szól
 shell-a11y-running = fut
 shell-a11y-done = kész
 shell-a11y-failed = sikertelen

@@ -4811,6 +4811,7 @@ shell-a11y-delete = { $arg0 } verwijderen
 shell-a11y-unpin = Losmaken
 shell-a11y-pin = Vastzetten
 shell-a11y-pause = Pauzeren
+shell-a11y-now-playing = Nu afgespeeld
 shell-a11y-running = bezig
 shell-a11y-done = klaar
 shell-a11y-failed = mislukt

@@ -4825,6 +4825,7 @@ shell-a11y-delete = Delete { $arg0 }
 shell-a11y-unpin = Unpin
 shell-a11y-pin = Pin
 shell-a11y-pause = Pause
+shell-a11y-now-playing = Now playing
 shell-a11y-running = running
 shell-a11y-done = done
 shell-a11y-failed = failed

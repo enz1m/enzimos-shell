@@ -142,6 +142,19 @@ impl Join {
     pub(super) fn server_named(&self) -> bool {
         self.unchecked || !self.domain.trim().is_empty() || !self.authority.trim().is_empty()
     }
+    /// Whether the form can be sent. Connect and Enter both follow it.
+    pub(super) fn ready(&self) -> bool {
+        (1..=32).contains(&self.ssid.len())
+            && match self.security {
+                Security::Open => true,
+                Security::Enterprise => {
+                    !self.identity.trim().is_empty()
+                        && !self.password.is_empty()
+                        && self.server_named()
+                }
+                Security::Personal | Security::Wpa3Personal => self.password.chars().count() >= 8,
+            }
+    }
 }
 
 pub(super) struct Ipv4Edit {
@@ -232,6 +245,7 @@ impl SettingsApp {
             _ => None,
         };
         let network_writes = self.system_writes();
+        let joining = self.busy_with(|r| matches!(r, Request::WifiJoin { .. }));
         let clock_format = self.clock_format();
         let forms = &mut self.system.forms;
         match form {
@@ -393,7 +407,11 @@ impl SettingsApp {
                 }
             }
             Form::JoinSubmit => {
-                let Some(join) = forms.join.as_ref() else {
+                let Some(join) = forms
+                    .join
+                    .as_ref()
+                    .filter(|join| network_writes && !joining && join.ready())
+                else {
                     return Task::none();
                 };
                 let password = (join.security != Security::Open && !join.password.is_empty())

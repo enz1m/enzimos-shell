@@ -1639,12 +1639,52 @@ mod job_tests {
         app.system.backend.writes_allowed = true;
         let _ = app.system_message(Message::Form(Form::Join(Some((String::new(), true)))));
         let _ = app.system_message(Message::Form(Form::JoinSsid(" Office Café ".into())));
+        let _ = app.system_message(Message::Form(Form::JoinSecurity(forms::Security::Open)));
         let _ = app.system_message(Message::Form(Form::JoinSubmit));
 
         assert!(matches!(
             app.system.current,
             Some(Request::WifiJoin { ssid, hidden: true, .. }) if ssid == " Office Café "
         ));
+    }
+
+    #[test]
+    fn enter_follows_the_rule_that_enables_connect() {
+        use forms::{Form, Security};
+
+        let submit = |security: Security, fill: &[Form]| {
+            let (mut app, _directory) = app();
+            app.page = Category::Network;
+            app.system.backend.writes_allowed = true;
+            let _ = app.system_message(Message::Form(Form::Join(Some((String::new(), true)))));
+            let _ = app.system_message(Message::Form(Form::JoinSsid("Lab".into())));
+            let _ = app.system_message(Message::Form(Form::JoinSecurity(security)));
+            for message in fill {
+                let _ = app.system_message(Message::Form(message.clone()));
+            }
+            let _ = app.system_message(Message::Form(Form::JoinSubmit));
+            app.system.current.take().is_some()
+        };
+
+        for security in [Security::Personal, Security::Wpa3Personal] {
+            assert!(!submit(security, &[Form::JoinPassword("1234567".into())]));
+            assert!(submit(security, &[Form::JoinPassword("12345678".into())]));
+        }
+        let account = [
+            Form::JoinIdentity("alice".into()),
+            Form::JoinPassword("secret".into()),
+        ];
+        assert!(!submit(Security::Enterprise, &account));
+        assert!(submit(
+            Security::Enterprise,
+            &[
+                account[0].clone(),
+                account[1].clone(),
+                Form::JoinDomain("example.org".into())
+            ]
+        ));
+        assert!(submit(Security::Open, &[]));
+        assert!(!submit(Security::Open, &[Form::JoinSsid(String::new())]));
     }
 
     #[test]

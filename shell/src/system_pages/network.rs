@@ -374,14 +374,14 @@ impl SettingsApp {
                 |t| form(Form::JoinSsid(t)),
             )
             .id("network-join-ssid".into())
-            .enabled(!joining);
-            // An open network has no password field, so its name field takes
-            // Enter and shows why joining failed.
-            if join.security == Security::Open {
-                name = name.on_submit(form(Form::JoinSubmit));
-                if let Some(error) = &join.error {
-                    name = name.error(error.clone());
-                }
+            .enabled(!joining)
+            .on_submit(form(Form::JoinSubmit));
+            // An open network has no password field, so its name field shows
+            // why joining failed.
+            if join.security == Security::Open
+                && let Some(error) = &join.error
+            {
+                name = name.error(error.clone());
             }
             fields = fields.push(name.into_element());
             let menu = "network/join-security";
@@ -457,17 +457,7 @@ impl SettingsApp {
         if let Some(error) = &join.error {
             password = password.error(error.clone());
         }
-        let ready = (1..=32).contains(&join.ssid.len())
-            && !joining
-            && match join.security {
-                Security::Open => true,
-                Security::Enterprise => {
-                    !join.identity.trim().is_empty()
-                        && !join.password.is_empty()
-                        && join.server_named()
-                }
-                Security::Personal | Security::Wpa3Personal => join.password.chars().count() >= 8,
-            };
+        let ready = join.ready() && !joining;
         if join.security != Security::Open {
             fields = fields.push(password.into_element());
         }

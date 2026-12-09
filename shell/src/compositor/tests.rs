@@ -94,6 +94,12 @@ fn corner_contacts(setup: &str, samples: &[(&str, f64, f64, bool)]) -> Option<Ve
     let mut script = String::from(
         r#"
 local events, hook = {}, nil
+local desk1, desk2 = {id=1}, {id=2}
+workspaces = {["eDP-1"] = desk1, ["DP-1"] = desk2}
+windows = {}
+local function window(class, pid, mode, workspace)
+    return {class=class, pid=pid, fullscreen=mode, workspace=workspace, mapped=true, hidden=false, pinned=false}
+end
 local monitors = {
     ["eDP-1"] = {x=0, y=0, width=2560, height=1600, scale=2, transform=0, enabled=true},
     ["DP-1"] = {x=1280, y=0, width=3840, height=2160, scale=1.5, transform=0, enabled=true},
@@ -102,6 +108,8 @@ hl = {
     dsp = {event = function(e) return e end},
     dispatch = function(e) events[#events + 1] = e end,
     get_monitor = function(name) return monitors[name] end,
+    get_active_workspace = function(name) return workspaces[name] end,
+    get_windows = function() return windows end,
     get_cursor_pos = function() return {x=600, y=400} end,
     on = function(_, f) hook = f; return 1 end,
 }
@@ -154,6 +162,13 @@ hl = {
 #[test]
 fn assistant_corner_reveals_within_a_quarter_disc_in_logical_pixels() {
     use crate::settings::{AssistantCorner, BarEdge};
+    let armed_edp = || {
+        super::assistant::corner_zone_call(
+            Some("eDP-1"),
+            BarEdge::Top,
+            AssistantCorner::BottomRight,
+        )
+    };
     let reach = f64::from(super::assistant::CORNER_REACH);
     let touch = f64::from(super::assistant::CORNER_TOUCH_REACH);
     let near = (reach * reach / 2.0).sqrt().floor();
@@ -182,7 +197,7 @@ fn assistant_corner_reveals_within_a_quarter_disc_in_logical_pixels() {
         none.clone(),
         none,
     ];
-    let armed = super::assistant::corner_zone_call(Some("eDP-1"), BarEdge::Top, AssistantCorner::BottomRight);
+    let armed = armed_edp();
     let Some(contacts) = corner_contacts(&armed, &samples) else {
         return;
     };
@@ -208,6 +223,47 @@ fn assistant_corner_reveals_within_a_quarter_disc_in_logical_pixels() {
     assert_eq!(
         corner_contacts(&armed_on_bar, &on_bar).unwrap(),
         ["enzui-edge:assistant:enter", "", "enzui-edge:assistant:tap"]
+    );
+
+    // A maximized or fullscreen app owns the corner of its desktop; Shell
+    // surfaces and apps on another output do not.
+    let corner = [("eDP-1", 0.0, 0.0, false), ("eDP-1", 0.0, 0.0, true)];
+    let owned = |window: &str, zone: &str| {
+        corner_contacts(&format!("windows = {{{window}}}\n{zone}"), &corner).unwrap()
+    };
+    let inert = ["", ""];
+    let live = ["enzui-edge:assistant:enter", "enzui-edge:assistant:tap"];
+    assert_eq!(
+        owned("window('org.example.Editor', 7, 1, desk1)", &armed_edp()),
+        inert
+    );
+    assert_eq!(
+        owned("window('org.example.Video', 7, 2, desk1)", &armed_edp()),
+        inert
+    );
+    assert_eq!(
+        owned("window('org.example.Editor', 7, 0, desk1)", &armed_edp()),
+        live
+    );
+    assert_eq!(
+        owned("window('org.example.Editor', 7, 1, desk2)", &armed_edp()),
+        live
+    );
+    assert_eq!(
+        owned(
+            "window('dev.enzui.Desktop', 3, 0, desk1), window('dev.enzui.Launcher', 3, 2, desk1)",
+            &armed_edp()
+        ),
+        live
+    );
+    // On the bar's edge the bar separates a maximized window from the corner.
+    assert_eq!(
+        owned("window('org.example.Editor', 7, 1, desk1)", &armed_on_bar),
+        live
+    );
+    assert_eq!(
+        owned("window('org.example.Video', 7, 2, desk1)", &armed_on_bar),
+        inert
     );
 
     // Clearing the zone stops every contact.

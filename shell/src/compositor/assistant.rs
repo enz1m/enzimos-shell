@@ -227,14 +227,15 @@ pub(super) fn corner_zone_call(
     bar: BarEdge,
     corner: AssistantCorner,
 ) -> String {
-    let reach = if bar_on_edge(bar, corner) {
+    let on_bar = bar_on_edge(bar, corner);
+    let reach = if on_bar {
         CORNER_BAR_REACH
     } else {
         CORNER_REACH
     };
     match output {
         Some(output) => format!(
-            "enzui_edge_assistant({}, {}, {}, {reach}, {CORNER_TOUCH_REACH});",
+            "enzui_edge_assistant({}, {}, {}, {reach}, {CORNER_TOUCH_REACH}, {on_bar});",
             serde_json::to_string(output).expect("serializing a string cannot fail"),
             corner.right(),
             corner.bottom(),

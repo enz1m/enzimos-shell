@@ -30,6 +30,27 @@ local function update(name, hit, touch)
         emit(name, hit and "enter" or "leave")
     end
 end
+-- A maximized or fullscreen app on the corner's desktop owns that corner: its
+-- close button can sit under the zone, so the zone stays inert. On the bar's
+-- edge only fullscreen reaches the corner; the bar sits between a maximized
+-- window and the screen edge.
+local function corner_owned(assistant)
+    local workspace = hl.get_active_workspace(assistant.output)
+    if not workspace then return false end
+    local windows, shell = hl.get_windows(), {}
+    for _, window in ipairs(windows) do
+        if window.class == "dev.enzui.Desktop" and window.pid then shell[window.pid] = true end
+    end
+    for _, window in ipairs(windows) do
+        local mode = window.fullscreen or 0
+        if window.mapped and not window.hidden and not window.pinned and not shell[window.pid]
+            and (mode == 2 or mode == 1 and not assistant.on_bar)
+            and window.workspace == workspace then
+            return true
+        end
+    end
+    return false
+end
 function enzui_edge_sample(x, y, touch)
     local assistant, dock = enzui_edge.assistant, enzui_edge.dock
     if assistant then
@@ -40,7 +61,7 @@ function enzui_edge_sample(x, y, touch)
             local dx = assistant.right and w - 1 - ax or ax
             local dy = assistant.bottom and h - 1 - ay or ay
             local reach = touch and assistant.touch_reach or assistant.reach
-            hit = dx * dx + dy * dy < reach * reach
+            hit = dx * dx + dy * dy < reach * reach and not corner_owned(assistant)
         end
         update("assistant", hit, touch)
     end
@@ -51,10 +72,10 @@ function enzui_edge_sample(x, y, touch)
         update("dock", hit, touch)
     end
 end
-function enzui_edge_assistant(output, right, bottom, reach, touch_reach)
+function enzui_edge_assistant(output, right, bottom, reach, touch_reach, on_bar)
     local was = enzui_edge.assistant
     enzui_edge.assistant = output and {output=output, right=right, bottom=bottom,
-        reach=reach or 32, touch_reach=touch_reach or 12}
+        reach=reach or 32, touch_reach=touch_reach or 12, on_bar=on_bar == true}
     if not enzui_edge.assistant then
         if was and enzui_edge.inside.assistant then update("assistant", false, false) end
         enzui_edge.inside.assistant = nil

@@ -496,7 +496,7 @@ impl SettingsApp {
         ).push(
             self.section_card_for("shell/assistant_enabled", assistant)
                 .title(tr("shell-ai-assistant"))
-                .description(tr("shell-a-button-that-appears-when-you-point-at-a-screen-corner-and-opens-the-ai-ass"))
+                .description(tr("shell-opens-the-ai-assistant-from-a-button-in-the-bar-or-a-screen-corner"))
                 .into_element(),
         );
         if self.layout_preview {

@@ -4087,6 +4087,7 @@ shell-sleep-suspend-idle-hibernate-battery = veille mise en veille inactivité v
 shell-automatic-suspend-when-plugged-in = Mise en veille automatique sur secteur
 shell-sleep-suspend-idle-plugged-in-mains-ac = veille mise en veille inactivité branché secteur sleep suspend idle plugged in mains ac
 shell-when-the-lid-is-closed = Lorsque le capot est fermé
+shell-lid-docked-note = Si un autre écran est allumé, fermer le couvercle éteint l’écran intégré et l’ordinateur reste actif.
 shell-lid-close-laptop-suspend-lock = capot fermer portable mise en veille verrouiller lid close laptop suspend lock
 shell-memory-ram-oom-out-of-memory-freeze-earlyoom-close-app-responsive-swap = mémoire ram oom mémoire épuisée blocage earlyoom fermer application réactif swap memory out of memory freeze close app responsive
 shell-pointer-speed = Vitesse du pointeur

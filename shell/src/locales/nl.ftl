@@ -4087,6 +4087,7 @@ shell-sleep-suspend-idle-hibernate-battery = slaap slaapstand inactief sluimerst
 shell-automatic-suspend-when-plugged-in = Automatische slaapstand wanneer aangesloten
 shell-sleep-suspend-idle-plugged-in-mains-ac = slaap slaapstand inactief aangesloten netstroom sleep suspend idle plugged in mains ac
 shell-when-the-lid-is-closed = Wanneer de klep wordt gesloten
+shell-lid-docked-note = Als er een ander scherm aan staat, zet het sluiten van het deksel het ingebouwde scherm uit en blijft de computer aan.
 shell-lid-close-laptop-suspend-lock = klep sluiten laptop slaapstand vergrendelen lid close suspend lock
 shell-memory-ram-oom-out-of-memory-freeze-earlyoom-close-app-responsive-swap = geheugen ram oom geheugen vol vastlopen earlyoom app sluiten reagerend swap memory out of memory freeze close responsive
 shell-pointer-speed = Aanwijzersnelheid

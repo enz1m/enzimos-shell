@@ -147,11 +147,18 @@ impl Shell {
         // Previews require idle opt-in to avoid host inhibitors; remote sessions have no idle
         // seat.
         if enzui_shell::desktop_session::mode().nested() || enzui_shell::desktop_session::remote() {
-            return if std::env::var("ENZUI_PREVIEW_IDLE").as_deref() == Ok("1") {
+            let idle = if std::env::var("ENZUI_PREVIEW_IDLE").as_deref() == Ok("1") {
                 idle
             } else {
                 Subscription::none()
             };
+            // A preview reads the lid from the system bus it is given.
+            let dock = if std::env::var("ENZUI_PREVIEW_LID").as_deref() == Ok("1") {
+                enzui_shell::power_policy::dock_subscription().map(Message::PowerPolicy)
+            } else {
+                Subscription::none()
+            };
+            return Subscription::batch([idle, dock]);
         }
         // Plugged-in drives belong to the person at the computer: only an
         // installed login mounts them.
@@ -171,6 +178,7 @@ impl Shell {
                 Subscription::none()
             },
             enzui_shell::power_policy::subscription(session.lid).map(Message::PowerPolicy),
+            enzui_shell::power_policy::dock_subscription().map(Message::PowerPolicy),
             enzui_shell::thermal::subscription().map(Message::ThermalWarningFailed),
             drives,
             enzui_shell::privacy::subscription().map(Message::Privacy),

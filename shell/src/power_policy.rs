@@ -37,6 +37,61 @@ pub fn subscription(lid: LidAction) -> iced::Subscription<String> {
     ])
 }
 
+/// Moves the desktop off the built-in panel while the lid is closed and
+/// another display is on. logind already keeps a docked laptop awake
+/// (`HandleLidSwitchDocked=ignore`), so this needs no inhibitor of its own.
+pub fn dock_subscription() -> iced::Subscription<String> {
+    iced::Subscription::run(dock_stream)
+}
+
+fn dock_stream() -> impl iced::futures::Stream<Item = String> {
+    use iced::futures::SinkExt;
+    iced::stream::channel(1, async |mut output| {
+        if let Err(error) = run_dock().await {
+            let _ = output.send(error).await;
+        }
+    })
+}
+
+async fn run_dock() -> Result<(), String> {
+    use crate::system_settings::display::{DockEvent, dock_with_lid};
+    let connection = zbus::Connection::system()
+        .await
+        .map_err(|_| tr("shell-no-system-bus"))?;
+    let upower = zbus::Proxy::new(
+        &connection,
+        "org.freedesktop.UPower",
+        "/org/freedesktop/UPower",
+        "org.freedesktop.UPower",
+    )
+    .await
+    .map_err(|_| tr("shell-logind-is-not-available"))?;
+    if !upower
+        .get_property::<bool>("LidIsPresent")
+        .await
+        .unwrap_or(false)
+    {
+        return Ok(());
+    }
+    let mut changes = upower.receive_property_changed::<bool>("LidIsClosed").await;
+    let closed = upower
+        .get_property::<bool>("LidIsClosed")
+        .await
+        .unwrap_or(false);
+    let (sender, events) = std::sync::mpsc::channel();
+    let _ = sender.send(DockEvent::LidClosed(closed));
+    let outputs = sender.clone();
+    std::thread::spawn(move || dock_with_lid(events, outputs));
+    while let Some(change) = changes.next().await {
+        if let Ok(closed) = change.get().await
+            && sender.send(DockEvent::LidClosed(closed)).is_err()
+        {
+            break;
+        }
+    }
+    Ok(())
+}
+
 static COVER_CHECK: std::sync::LazyLock<tokio::sync::Notify> =
     std::sync::LazyLock::new(tokio::sync::Notify::new);
 

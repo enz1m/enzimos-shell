@@ -858,6 +858,125 @@ pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restor
     }
 }
 
+/// What closing or opening the lid does to the displays.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Docking {
+    /// Turn these built-in panels off; the layout keeps every other display.
+    Park {
+        panels: Vec<Change>,
+        layout: Vec<Change>,
+    },
+    /// Turn the parked panels back on.
+    Unpark(Vec<Change>),
+    Keep,
+}
+
+/// With the lid closed and another display on, the built-in panels go off so
+/// windows move to the displays that can be seen. They come back when the lid
+/// opens or the last other display goes, so a display always stays on.
+#[must_use]
+pub fn docking(displays: &Displays, lid_closed: bool, parked: &[Change]) -> Docking {
+    let other_on = displays
+        .outputs
+        .iter()
+        .any(|output| output.enabled && !output.is_built_in());
+    if lid_closed && other_on {
+        let panels: Vec<Change> = displays
+            .outputs
+            .iter()
+            .filter(|output| output.enabled && output.is_built_in())
+            .filter_map(Change::of)
+            .collect();
+        if panels.is_empty() {
+            return Docking::Keep;
+        }
+        let layout = displays
+            .outputs
+            .iter()
+            .filter_map(|output| {
+                let mut change = Change::of(output)?;
+                change.enabled = output.enabled && !output.is_built_in();
+                Some(change)
+            })
+            .collect();
+        return Docking::Park { panels, layout };
+    }
+    let returning: Vec<Change> = parked
+        .iter()
+        .filter(|panel| {
+            displays
+                .outputs
+                .iter()
+                .any(|output| output.name == panel.output && !output.enabled)
+        })
+        .cloned()
+        .collect();
+    if returning.is_empty() {
+        Docking::Keep
+    } else {
+        Docking::Unpark(returning)
+    }
+}
+
+/// An input to [`dock_with_lid`].
+pub enum DockEvent {
+    LidClosed(bool),
+    OutputsChanged,
+}
+
+/// Applies [`docking`] whenever the lid or the connected displays change.
+/// `sender` feeds output changes into the same channel as the lid.
+pub fn dock_with_lid(
+    events: std::sync::mpsc::Receiver<DockEvent>,
+    sender: std::sync::mpsc::Sender<DockEvent>,
+) {
+    std::thread::spawn(move || {
+        let Ok((_connection, mut queue, mut state)) = connect() else {
+            return;
+        };
+        loop {
+            let before = state.serial;
+            while state.serial == before {
+                if queue.blocking_dispatch(&mut state).is_err() {
+                    return;
+                }
+            }
+            if sender.send(DockEvent::OutputsChanged).is_err() {
+                return;
+            }
+        }
+    });
+    let mut closed = false;
+    let mut parked: Vec<Change> = Vec::new();
+    while let Ok(event) = events.recv() {
+        if let DockEvent::LidClosed(now) = event {
+            closed = now;
+        }
+        let displays = read();
+        if !displays.supported {
+            continue;
+        }
+        match docking(&displays, closed, &parked) {
+            Docking::Park { panels, layout } => {
+                if apply(&layout).is_ok() {
+                    parked.retain(|old| panels.iter().all(|new| new.output != old.output));
+                    parked.extend(panels);
+                }
+            }
+            Docking::Unpark(panels) => {
+                let mut layout = panels.clone();
+                for panel in &mut layout {
+                    panel.enabled = true;
+                }
+                if apply(&layout).is_ok() {
+                    parked.retain(|old| panels.iter().all(|new| new.output != old.output));
+                }
+            }
+            Docking::Keep => {}
+        }
+    }
+}
+
 /// The argument that runs the Settings executable as a [`RevertGuard`].
 pub const REVERT_GUARD_ARGUMENT: &str = "--display-revert-guard";
 
@@ -1207,6 +1326,45 @@ mod tests {
         displays.outputs.reverse();
         let restored = restored(&displays, &saved).unwrap();
         assert_eq!(restored, vec![wanted[1].clone(), wanted[0].clone()]);
+    }
+
+    #[test]
+    fn a_closed_lid_moves_the_desktop_to_the_other_display() {
+        let displays = two();
+        let Docking::Park { panels, layout } = docking(&displays, true, &[]) else {
+            panic!("a closed lid with another display keeps the panel on");
+        };
+        assert_eq!(panels, vec![Change::of(&displays.outputs[0]).unwrap()]);
+        assert_eq!(
+            layout
+                .iter()
+                .map(|c| (c.output.as_str(), c.enabled))
+                .collect::<Vec<_>>(),
+            [("eDP-1", false), ("DP-1", true)]
+        );
+        assert_eq!(docking(&displays, false, &[]), Docking::Keep);
+
+        let mut docked = displays.clone();
+        docked.outputs[0].enabled = false;
+        assert_eq!(docking(&docked, true, &panels), Docking::Keep);
+        assert_eq!(
+            docking(&docked, false, &panels),
+            Docking::Unpark(panels.clone())
+        );
+        // The panel comes back when the last other display goes, so the
+        // session keeps a display while the lid decides about sleep.
+        let mut alone = docked.clone();
+        alone.outputs[1].enabled = false;
+        assert_eq!(
+            docking(&alone, true, &panels),
+            Docking::Unpark(panels.clone())
+        );
+        alone.outputs.truncate(1);
+        assert_eq!(docking(&alone, true, &panels), Docking::Unpark(panels));
+
+        let mut laptop = displays;
+        laptop.outputs.truncate(1);
+        assert_eq!(docking(&laptop, true, &[]), Docking::Keep);
     }
 
     fn two() -> Displays {

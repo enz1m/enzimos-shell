@@ -4087,6 +4087,7 @@ shell-sleep-suspend-idle-hibernate-battery = repouso suspender ocioso hibernar b
 shell-automatic-suspend-when-plugged-in = Suspensão automática na tomada
 shell-sleep-suspend-idle-plugged-in-mains-ac = repouso suspender ocioso na tomada energia ca sleep suspend idle plugged in mains ac
 shell-when-the-lid-is-closed = Quando a tampa é fechada
+shell-lid-docked-note = Com outra tela ligada, fechar a tampa desliga a tela integrada e o computador continua ativo.
 shell-lid-close-laptop-suspend-lock = tampa fechar notebook laptop suspender bloquear lid close suspend lock
 shell-memory-ram-oom-out-of-memory-freeze-earlyoom-close-app-responsive-swap = memória ram oom sem memória travar earlyoom fechar app responsivo swap memory out of memory freeze close app responsive
 shell-pointer-speed = Velocidade do ponteiro

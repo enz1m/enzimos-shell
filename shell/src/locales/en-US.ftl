@@ -4100,6 +4100,7 @@ shell-sleep-suspend-idle-hibernate-battery = sleep suspend idle hibernate batter
 shell-automatic-suspend-when-plugged-in = Automatic suspend when plugged in
 shell-sleep-suspend-idle-plugged-in-mains-ac = sleep suspend idle plugged in mains ac
 shell-when-the-lid-is-closed = When the lid is closed
+shell-lid-docked-note = With another display on, closing the lid turns off the built-in screen and keeps the computer awake.
 shell-lid-close-laptop-suspend-lock = lid close laptop suspend lock
 shell-memory-ram-oom-out-of-memory-freeze-earlyoom-close-app-responsive-swap = memory ram oom out of memory freeze earlyoom close app responsive swap
 shell-pointer-speed = Pointer speed

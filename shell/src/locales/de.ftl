@@ -4087,6 +4087,7 @@ shell-sleep-suspend-idle-hibernate-battery = ruhezustand bereitschaft leerlauf t
 shell-automatic-suspend-when-plugged-in = Automatischer Ruhezustand im Netzbetrieb
 shell-sleep-suspend-idle-plugged-in-mains-ac = ruhezustand bereitschaft leerlauf angeschlossen netzstrom sleep suspend idle plugged in mains ac
 shell-when-the-lid-is-closed = Beim Schließen des Deckels
+shell-lid-docked-note = Ist ein anderer Bildschirm eingeschaltet, schaltet das Schließen des Deckels den eingebauten Bildschirm aus, und der Computer bleibt wach.
 shell-lid-close-laptop-suspend-lock = deckel schließen laptop ruhezustand sperren lid close suspend lock
 shell-memory-ram-oom-out-of-memory-freeze-earlyoom-close-app-responsive-swap = speicher ram arbeitsspeicher oom speicher voll einfrieren earlyoom app schließen reaktionsschnell swap memory out of memory freeze close responsive
 shell-pointer-speed = Zeigergeschwindigkeit

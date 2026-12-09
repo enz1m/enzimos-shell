@@ -4093,6 +4093,7 @@ shell-sleep-suspend-idle-hibernate-battery = uśpienie usypianie bezczynność h
 shell-automatic-suspend-when-plugged-in = Automatyczne usypianie przy zasilaniu sieciowym
 shell-sleep-suspend-idle-plugged-in-mains-ac = uśpienie usypianie bezczynność podłączony zasilanie sieciowe ac sleep suspend idle plugged in mains
 shell-when-the-lid-is-closed = Po zamknięciu pokrywy
+shell-lid-docked-note = Gdy włączony jest inny ekran, zamknięcie pokrywy wyłącza wbudowany ekran, a komputer pozostaje aktywny.
 shell-lid-close-laptop-suspend-lock = pokrywa zamknięcie laptop uśpienie blokada lid close laptop suspend lock
 shell-memory-ram-oom-out-of-memory-freeze-earlyoom-close-app-responsive-swap = pamięć ram oom brak pamięci zawieszenie earlyoom zamknij aplikację responsywność swap memory out of memory freeze close app responsive
 shell-pointer-speed = Szybkość wskaźnika

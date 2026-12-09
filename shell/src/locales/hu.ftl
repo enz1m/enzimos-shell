@@ -4087,6 +4087,7 @@ shell-sleep-suspend-idle-hibernate-battery = alvás felfüggesztés tétlen hibe
 shell-automatic-suspend-when-plugged-in = Automatikus felfüggesztés töltőre csatlakoztatva
 shell-sleep-suspend-idle-plugged-in-mains-ac = alvás felfüggesztés tétlen csatlakoztatva hálózati áram sleep suspend idle plugged in mains ac
 shell-when-the-lid-is-closed = A fedél lecsukásakor
+shell-lid-docked-note = Ha egy másik kijelző is be van kapcsolva, a fedél lecsukása kikapcsolja a beépített kijelzőt, és a számítógép ébren marad.
 shell-lid-close-laptop-suspend-lock = fedél lecsukás laptop felfüggesztés zárolás lid close suspend lock
 shell-memory-ram-oom-out-of-memory-freeze-earlyoom-close-app-responsive-swap = memória ram oom memóriahiány lefagyás earlyoom alkalmazás bezárása reagálás swap memory out of memory freeze close app responsive
 shell-pointer-speed = Mutató sebessége

@@ -4087,6 +4087,7 @@ shell-sleep-suspend-idle-hibernate-battery = sospensione sospendi inattivo ibern
 shell-automatic-suspend-when-plugged-in = Sospensione automatica quando collegato alla corrente
 shell-sleep-suspend-idle-plugged-in-mains-ac = sospensione sospendi inattivo collegato corrente rete ac sleep suspend idle plugged in mains
 shell-when-the-lid-is-closed = Quando il coperchio è chiuso
+shell-lid-docked-note = Con un altro schermo acceso, chiudere il coperchio spegne lo schermo integrato e il computer resta attivo.
 shell-lid-close-laptop-suspend-lock = coperchio chiudi portatile sospendi blocca lid close laptop suspend lock
 shell-memory-ram-oom-out-of-memory-freeze-earlyoom-close-app-responsive-swap = memoria ram oom memoria esaurita blocco earlyoom chiudi app reattivo swap memory out of memory freeze close app responsive
 shell-pointer-speed = Velocità del puntatore

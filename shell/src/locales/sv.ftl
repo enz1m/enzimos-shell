@@ -4087,6 +4087,7 @@ shell-sleep-suspend-idle-hibernate-battery = vila viloläge inaktiv batteri slee
 shell-automatic-suspend-when-plugged-in = Automatisk vila när datorn är ansluten till ström
 shell-sleep-suspend-idle-plugged-in-mains-ac = vila inaktiv ansluten nätström sleep suspend idle plugged in mains ac
 shell-when-the-lid-is-closed = När locket stängs
+shell-lid-docked-note = När en annan skärm är på stängs den inbyggda skärmen av när du fäller ned locket, och datorn förblir vaken.
 shell-lid-close-laptop-suspend-lock = lock stäng bärbar vila lås lid close laptop suspend lock
 shell-memory-ram-oom-out-of-memory-freeze-earlyoom-close-app-responsive-swap = minne ram oom slut på minne frysning earlyoom stäng app responsiv swap memory out of memory freeze close app responsive
 shell-pointer-speed = Pekarhastighet

@@ -27,6 +27,7 @@ pub(crate) enum Message {
     Osk(Osk),
     SwitchUser,
     NextLayout,
+    Media(enzui_shell::media::Control),
 }
 
 /// A key of the on-screen keyboard.
@@ -53,6 +54,9 @@ pub(crate) enum Target {
     Sleep,
     PowerMenu,
     SwitchUser,
+    MediaPrevious,
+    MediaPlayPause,
+    MediaNext,
 }
 
 impl Target {
@@ -70,6 +74,9 @@ impl Target {
             Self::PowerMenu => Message::TogglePower,
             Self::PowerOff => Message::PowerOff,
             Self::SwitchUser => Message::SwitchUser,
+            Self::MediaPrevious => Message::Media(enzui_shell::media::Control::Previous),
+            Self::MediaPlayPause => Message::Media(enzui_shell::media::Control::PlayPause),
+            Self::MediaNext => Message::Media(enzui_shell::media::Control::Next),
         }
     }
 }
@@ -164,6 +171,8 @@ pub(crate) struct Ui {
     pub can_switch: bool,
     /// The theme the glass takes over a light backdrop.
     pub light_theme: iced::Theme,
+    /// What plays in the session, while the lock screen may show it.
+    pub media: Option<crate::media::NowPlaying>,
 }
 
 const INTRO: Duration = Duration::from_millis(520);
@@ -261,6 +270,7 @@ impl Ui {
             letters: None,
             can_switch: false,
             light_theme: enzui_theme::EnzTheme::light().iced_theme(),
+            media: None,
         }
     }
     pub(crate) fn targets(&self) -> Vec<Target> {
@@ -282,6 +292,18 @@ impl Ui {
         }
         if self.layout_badge.is_some() {
             targets.push(Target::Layout);
+        }
+        if let Some(now) = self.media.as_ref().filter(|_| self.greeter.is_none()) {
+            let player = &now.player;
+            for (target, enabled) in [
+                (Target::MediaPrevious, player.can_previous),
+                (Target::MediaPlayPause, player.can_play_pause),
+                (Target::MediaNext, player.can_next),
+            ] {
+                if enabled {
+                    targets.push(target);
+                }
+            }
         }
         if self.greeter.as_ref().is_some_and(|g| g.users.len() > 1) {
             targets.extend([Target::PreviousUser, Target::NextUser]);
@@ -675,6 +697,12 @@ impl Ui {
                     .width(Length::Fill)
                     .height(Length::Fill),
             );
+        }
+        if primary
+            && !compact
+            && let Some(card) = self.media_card(&glass, size, focus, keyboard, content)
+        {
+            layers = layers.push(card);
         }
         if primary {
             let keys = OskSize::fitting(size, self.letters.as_deref());
@@ -1092,6 +1120,142 @@ impl Ui {
             .height(Length::Fill)
             .align_bottom(Length::Fill)
             .into(),
+        )
+    }
+
+    // Under the clock face, so it moves with the clock as the prompt opens.
+    fn media_card<'a>(
+        &'a self,
+        glass: &Glass,
+        size: iced::Size,
+        focus: f32,
+        keyboard: f32,
+        alpha: f32,
+    ) -> Option<Element<'a, Message>> {
+        use enzui_shell::media::Status;
+        const ART: f32 = 56.0;
+        const HEIGHT: f32 = ART + 20.0;
+        let now = self.media.as_ref()?;
+        if self.greeter.is_some() || !self.clock.show_media || alpha <= 0.001 {
+            return None;
+        }
+        let player = &now.player;
+        let ink = glass.ink;
+        let stacked = self.clock.stacked(size.width);
+        let (left, top, width) = crate::clock_widgets::geometry(size, &self.clock, focus, keyboard);
+        let digits = if self.clock.show_time {
+            width
+                / enzui_shell::lock_fonts::aspect(
+                    self.clock.font_family(),
+                    self.clock.weight,
+                    stacked,
+                )
+        } else {
+            0.0
+        };
+        let date = if self.clock.show_date {
+            crate::clock_widgets::date_size(width, focus, stacked) * 1.2
+        } else {
+            0.0
+        };
+        let card_width = 360f32.min(size.width - 32.0);
+        let card_left = (left + width * 0.5 - card_width * 0.5)
+            .clamp(16.0, (size.width - card_width - 16.0).max(16.0));
+        let card_top = (top + digits + date + 24.0).min(size.height - HEIGHT - 24.0);
+        let art: Element<'a, Message> = match &now.art {
+            Some(handle) => image(handle.clone())
+                .width(ART)
+                .height(ART)
+                .border_radius(10.0)
+                .opacity(alpha)
+                .into(),
+            None => container(icon(ink, "music", 24.0, 0.8 * alpha))
+                .center_x(ART)
+                .center_y(ART)
+                .style(move |_| container::Style {
+                    background: Some(ink.wash(0.12 * alpha).into()),
+                    border: Border {
+                        radius: 10.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+                .into(),
+        };
+        let line = |words: &str, size: f32, strength: f32, weight| {
+            text(words.to_owned())
+                .size(size)
+                .color(ink.text(strength * alpha))
+                .font(iced::Font {
+                    weight,
+                    ..Default::default()
+                })
+                .wrapping(iced::widget::text::Wrapping::None)
+                .ellipsis(iced::widget::text::Ellipsis::End)
+                .width(Length::Fill)
+        };
+        let title = if player.title.is_empty() {
+            &player.identity
+        } else {
+            &player.title
+        };
+        let subtitle = if player.artist.is_empty() {
+            &player.identity
+        } else {
+            &player.artist
+        };
+        let playing = player.status == Status::Playing;
+        let control = |name: &'static str, target: Target, enabled: bool| -> Element<'a, Message> {
+            let focused = self.focus_visible && self.target == target;
+            let shown = if enabled { alpha } else { 0.35 * alpha };
+            button(
+                container(icon(ink, name, 20.0, shown))
+                    .center_x(36)
+                    .center_y(36),
+            )
+            .padding(0)
+            .on_press_maybe(enabled.then(|| target.message()))
+            .style(move |_, status| button::Style {
+                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                    .then(|| ink.wash(0.10 * alpha).into()),
+                border: ring(ink, focused, 18.0, alpha),
+                ..Default::default()
+            })
+            .into()
+        };
+        let card = frosted(
+            glass,
+            container(
+                row![
+                    art,
+                    column![
+                        line(title, 15.0, 0.95, iced::font::Weight::Semibold),
+                        line(subtitle, 13.0, 0.72, iced::font::Weight::Normal),
+                    ]
+                    .spacing(2)
+                    .width(Length::Fill),
+                    control("skip-back", Target::MediaPrevious, player.can_previous),
+                    control(
+                        if playing { "pause" } else { "play" },
+                        Target::MediaPlayPause,
+                        player.can_play_pause
+                    ),
+                    control("skip-forward", Target::MediaNext, player.can_next),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .padding(10)
+            .width(card_width),
+            18.0,
+            alpha,
+        );
+        Some(
+            container(card)
+                .padding(iced::Padding::ZERO.left(card_left).top(card_top.max(0.0)))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into(),
         )
     }
 }

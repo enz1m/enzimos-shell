@@ -93,6 +93,11 @@ impl SettingsApp {
             change(SessionChange::LockDate(v))
         }));
         rows = rows.push(
+            self.switch_setting("datetime/lock_media", p.show_media, |v| {
+                change(SessionChange::LockMedia(v))
+            }),
+        );
+        rows = rows.push(
             self.lock_background_drop(
                 self.mark_setting(
                     "datetime/lock_background",

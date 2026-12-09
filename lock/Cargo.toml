@@ -52,7 +52,7 @@ wayland-scanner = "=0.31.11"
 wayland-protocols = { version = "=0.32.13", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "=0.3.12", features = ["client"] }
 xkbcommon-dl = "=0.4.2"
-raster = { package = "image", version = "0.25", default-features = false, features = ["png"] }
+raster = { package = "image", version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 
 [dev-dependencies]
 tempfile = "3"

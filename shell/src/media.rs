@@ -194,10 +194,11 @@ pub async fn control(bus: String, control: Control) -> Result<(), String> {
 
 /// The player list, re-read whenever a player appears, leaves or changes.
 pub fn subscription() -> iced::Subscription<Vec<Player>> {
-    iced::Subscription::run(stream)
+    iced::Subscription::run(changes)
 }
 
-fn stream() -> impl iced::futures::Stream<Item = Vec<Player>> {
+/// The player list, then again after each change; needs a Tokio runtime.
+pub fn changes() -> impl iced::futures::Stream<Item = Vec<Player>> {
     use iced::futures::{SinkExt, StreamExt};
     iced::stream::channel(4, async |mut output| {
         loop {

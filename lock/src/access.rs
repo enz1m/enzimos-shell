@@ -33,6 +33,9 @@ fn node_of(target: Target) -> NodeId {
         Target::SwitchUser => NodeId(16),
         Target::Sleep => NodeId(17),
         Target::PowerMenu => NodeId(18),
+        Target::MediaPrevious => NodeId(21),
+        Target::MediaPlayPause => NodeId(22),
+        Target::MediaNext => NodeId(23),
     }
 }
 
@@ -70,6 +73,10 @@ impl Snapshot {
                     Target::PowerMenu => if ui.power_menu { tr("shell-cancel-power-options") } else { tr("shell-power-options") }.to_owned(),
                     Target::PowerOff => tr("shell-shut-down-2").to_owned(),
                     Target::SwitchUser => tr("shell-switch-user").to_owned(),
+                    Target::MediaPrevious => tr("shell-previous-track").to_owned(),
+                    Target::MediaPlayPause if ui.media.as_ref().is_some_and(|m| m.player.status == enzui_shell::media::Status::Playing) => tr("shell-a11y-pause").to_owned(),
+                    Target::MediaPlayPause => tr("shell-key-play").to_owned(),
+                    Target::MediaNext => tr("shell-next-track").to_owned(),
                     Target::Field => String::new(),
                 };
                 (target, label)

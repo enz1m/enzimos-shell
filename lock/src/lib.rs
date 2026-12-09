@@ -23,6 +23,7 @@ mod greeter_session;
 mod keys;
 mod legibility;
 mod live_background;
+mod media;
 #[cfg(feature = "greeter-preview")]
 mod preview;
 mod primary_display;
@@ -862,6 +863,24 @@ pub fn run(mode: Mode) -> Result<(), String> {
         });
         read
     });
+    let (media_tx, media_rx) = mpsc::channel::<Option<media::NowPlaying>>();
+    let mut media_wake = (mode == Mode::Lock && settings.session.lock_clock.show_media)
+        .then(|| {
+            rustix::pipe::pipe_with(
+                rustix::pipe::PipeFlags::NONBLOCK | rustix::pipe::PipeFlags::CLOEXEC,
+            )
+            .ok()
+        })
+        .flatten()
+        .map(|(read, write)| {
+            std::thread::spawn(move || {
+                media::run(&|playing| {
+                    let _ = media_tx.send(playing);
+                    let _ = rustix::io::write(&write, &[1]);
+                });
+            });
+            read
+        });
     let mut revealed = sleeping;
     let mut reported = false;
     let mut last = Instant::now();
@@ -1050,6 +1069,16 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     return Ok(());
                 }
             }
+        }
+        if media_wake.as_ref().is_some_and(|wake| !drain_open(wake)) {
+            media_wake = None;
+        }
+        while let Ok(playing) = media_rx.try_recv() {
+            ui.media = playing;
+            if !ui.targets().contains(&ui.target) {
+                ui.target = ui::Target::Field;
+            }
+            redraw = true;
         }
         // A finished fingerprint thread leaves its pipe readable for good.
         if finger_wake.as_ref().is_some_and(|wake| !drain_open(wake)) {
@@ -1459,6 +1488,27 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 None => {}
             }
         }
+        forwarded.retain(|action| {
+            let ui::Message::Media(control) = action else {
+                return true;
+            };
+            if let Some(now) = ui.media.as_ref() {
+                let (bus, control) = (now.player.bus.clone(), *control);
+                std::thread::spawn(move || {
+                    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                    else {
+                        return;
+                    };
+                    if let Err(error) = runtime.block_on(enzui_shell::media::control(bus, control))
+                    {
+                        eprintln!("enzui-lock: {error}");
+                    }
+                });
+            }
+            false
+        });
         if forwarded.contains(&ui::Message::NextLayout) {
             forwarded.retain(|action| *action != ui::Message::NextLayout);
             keys::next_layout();
@@ -1578,6 +1628,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     .and_then(|(_, _, wake)| wake.as_ref().map(AsFd::as_fd)),
             )
             .chain(finger_wake.as_ref().map(AsFd::as_fd))
+            .chain(media_wake.as_ref().map(AsFd::as_fd))
             .chain(backdrop_wake.as_ref().map(AsFd::as_fd))
             .chain(
                 display_preference

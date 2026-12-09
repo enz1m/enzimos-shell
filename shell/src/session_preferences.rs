@@ -128,6 +128,8 @@ pub struct LockClock {
     pub background: Option<String>,
     pub hide_wallpaper_clock: bool,
     pub hide_wallpaper_date: bool,
+    /// What plays, with its controls, shows on the lock screen.
+    pub show_media: bool,
 }
 impl LockClock {
     pub fn material(&self) -> LockMaterial {
@@ -158,6 +160,7 @@ impl Default for LockClock {
             background: None,
             hide_wallpaper_clock: true,
             hide_wallpaper_date: true,
+            show_media: true,
         }
     }
 }
@@ -224,6 +227,7 @@ pub enum SessionChange {
     LockBackground(Option<String>),
     LockWallpaperClock(bool),
     LockWallpaperDate(bool),
+    LockMedia(bool),
     LockFontReset,
     Blank(u16),
     LockDelay(Option<u16>),
@@ -282,6 +286,7 @@ impl SessionPreferences {
             SessionChange::LockBackground(ref path) => next.lock_clock.background.clone_from(path),
             SessionChange::LockWallpaperClock(hide) => next.lock_clock.hide_wallpaper_clock = hide,
             SessionChange::LockWallpaperDate(hide) => next.lock_clock.hide_wallpaper_date = hide,
+            SessionChange::LockMedia(show) => next.lock_clock.show_media = show,
             SessionChange::LockFontReset => {
                 next.lock_clock.font = None;
                 next.lock_clock.weight = 600;

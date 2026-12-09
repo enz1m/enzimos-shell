@@ -136,6 +136,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "wallpaper/hide_date" | "datetime/lock_wallpaper_date" | "datetime/lock_date" => {
             "calendar-days"
         }
+        "datetime/lock_media" => "music",
         "datetime/lock_style" => "layers",
         "datetime/lock_layout" => "panels-top-left",
         "datetime/lock_font" => "type",

@@ -5979,6 +5979,7 @@ welcome-tpm-failed = Nie można rozpocząć konfiguracji odblokowania dysku: { $
 welcome-tpm-not-started = Spróbuj ponownie lub skonfiguruj to później w Ustawienia › Prywatność i bezpieczeństwo › Odblokowanie dysku.
 welcome-tpm-done = Odblokowanie przez TPM jest skonfigurowane. Wyłącz całkowicie komputer i włącz go ponownie.
 welcome-tpm-settings = Bieżącą metodę znajdziesz w Ustawieniach › Prywatność i bezpieczeństwo › Odblokowanie dysku.
+welcome-tpm-interrupted = Komputer uruchomił się ponownie lub wylogowano cię przed zakończeniem konfiguracji, więc dysk nadal odblokowuje się hasłem. Otwórz Ustawienia, aby skonfigurować to ponownie.
 welcome-tpm-use-pin = Wymagaj kodu PIN podczas uruchamiania
 welcome-tpm-confirm-pin = Potwierdź PIN
 shell-change-own-password = Zmień hasło

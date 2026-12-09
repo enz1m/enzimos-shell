@@ -36,6 +36,14 @@ const UNAVAILABLE_RETRIES: u32 = 20;
 /// How long a failure notification can still open Settings.
 const SETTINGS_OFFER: Duration = Duration::from_secs(60 * 60);
 const SETTINGS_PAGE: &str = "privacy-security/disk-unlock";
+/// The helper's scope; enrollment is still in progress while it is active.
+const UNIT: &str = "enzui-welcome-disk-unlock";
+/// Marks queued enrollment, next to Welcome's completion record. It holds only
+/// the mode: the passphrase lives in the helper, so a restart or sign-out
+/// before enrollment finishes loses it, and the next login reports that.
+const PENDING: &str = "welcome-disk-unlock.json";
+/// How long the next login keeps trying to reach the notification service.
+const NOTIFY_WAIT: Duration = Duration::from_secs(60);
 
 pub(super) struct Setup {
     enabled: bool,
@@ -236,6 +244,16 @@ impl Setup {
 /// Starts the helper with the secret on its standard input. Its own scope keeps
 /// it running when Welcome's unit stops; the fixed name admits one at a time.
 pub(super) fn spawn(enrollment: &Enrollment) -> Result<(), String> {
+    let pending = pending_path().ok_or_else(|| tr("welcome-no-home").to_owned())?;
+    write_pending(&pending, enrollment.mode).map_err(|error| error.to_string())?;
+    let started = start(enrollment);
+    if started.is_err() {
+        let _ = std::fs::remove_file(&pending);
+    }
+    started
+}
+
+fn start(enrollment: &Enrollment) -> Result<(), String> {
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
     let mut child = std::process::Command::new("/usr/bin/systemd-run")
         .args([
@@ -244,7 +262,7 @@ pub(super) fn spawn(enrollment: &Enrollment) -> Result<(), String> {
             "--quiet",
             "--collect",
             "--unit",
-            "enzui-welcome-disk-unlock",
+            UNIT,
             "--",
         ])
         .arg(program)
@@ -266,6 +284,167 @@ pub(super) fn spawn(enrollment: &Enrollment) -> Result<(), String> {
         Ok(Some(status)) if !status.success() => Err(tr("welcome-tpm-not-started").to_owned()),
         _ => Ok(()),
     }
+}
+
+fn pending_path() -> Option<std::path::PathBuf> {
+    Some(enzui_shell::welcome::record_path()?.parent()?.join(PENDING))
+}
+
+fn write_pending(path: &std::path::Path, mode: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+    let parent = path
+        .parent()
+        .ok_or_else(|| std::io::Error::other("the record has no folder"))?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(parent)?;
+    let temporary = path.with_extension("json.new");
+    let _ = std::fs::remove_file(&temporary);
+    let written = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+            .open(&temporary)?;
+        let mut bytes = serde_json::to_vec(&serde_json::json!({"version": 1, "mode": mode}))?;
+        bytes.push(b'\n');
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, path)?;
+        std::fs::File::open(parent)?.sync_all()
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
+}
+
+fn clear_pending() {
+    if let Some(path) = pending_path() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// The mode a pending record names, if it is readable.
+fn pending_mode(path: &std::path::Path) -> Option<&'static str> {
+    let bytes = std::fs::read(path).ok()?;
+    let record: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    ["tpm", "pin"]
+        .into_iter()
+        .find(|mode| record["mode"] == *mode)
+}
+
+/// What the next login does with a pending record.
+#[derive(Debug, PartialEq, Eq)]
+enum Resume {
+    /// The helper is still running; it owns the record.
+    Running,
+    /// Enrollment finished or no longer applies.
+    Clear,
+    /// The helper stopped first and the disk still uses its passphrase.
+    Report,
+    /// The backend cannot say yet; try again at the next login.
+    Keep,
+}
+
+fn resume_action(running: bool, mode: Option<&str>, status: Option<&serde_json::Value>) -> Resume {
+    if running {
+        return Resume::Running;
+    }
+    if mode.is_none() {
+        return Resume::Clear;
+    }
+    match status {
+        None => Resume::Keep,
+        Some(status) if status["mode"] == "passphrase" && status["available"] == true => {
+            Resume::Report
+        }
+        // Enrolled after all, or this system can no longer enroll.
+        Some(_) => Resume::Clear,
+    }
+}
+
+fn helper_running() -> bool {
+    std::process::Command::new("/usr/bin/systemctl")
+        .args(["--user", "--quiet", "is-active", &format!("{UNIT}.scope")])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Whether a login should check for an interrupted enrollment.
+pub(crate) fn pending() -> bool {
+    pending_path().is_some_and(|path| std::fs::symlink_metadata(path).is_ok())
+}
+
+/// Reports an enrollment that a restart or sign-out interrupted, at the next login.
+pub(crate) fn resume_main() -> std::process::ExitCode {
+    let Some(path) = pending_path() else {
+        return std::process::ExitCode::SUCCESS;
+    };
+    let mode = pending_mode(&path);
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return std::process::ExitCode::FAILURE;
+    };
+    runtime.block_on(async {
+        let running = helper_running();
+        let status = if running || mode.is_none() {
+            None
+        } else {
+            match Backend::connect().await {
+                Some(backend) => backend.query("disk-unlock").await.ok(),
+                None => None,
+            }
+        };
+        match resume_action(running, mode, status.as_ref()) {
+            Resume::Running | Resume::Keep => {}
+            Resume::Clear => {
+                let _ = std::fs::remove_file(&path);
+            }
+            Resume::Report => {
+                eprintln!("enzui-welcome: disk unlock setup was interrupted");
+                let deadline = tokio::time::Instant::now() + NOTIFY_WAIT;
+                let posted = loop {
+                    if let Some(posted) = notify(
+                        tr("welcome-tpm-failed-title"),
+                        tr("welcome-tpm-interrupted"),
+                        Some(tr("shell-open-settings")),
+                    )
+                    .await
+                    {
+                        break Some(posted);
+                    }
+                    if tokio::time::Instant::now() >= deadline {
+                        break None;
+                    }
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                };
+                // Reported once; an unreachable notification service tries next login.
+                let Some(posted) = posted else {
+                    return std::process::ExitCode::SUCCESS;
+                };
+                let _ = std::fs::remove_file(&path);
+                if activated(posted, SETTINGS_OFFER).await {
+                    open_settings();
+                }
+            }
+        }
+        std::process::ExitCode::SUCCESS
+    })
+}
+
+fn open_settings() {
+    let _ = std::process::Command::new(enzui_shell::welcome::settings_program())
+        .env("ENZUI_SETTINGS_PAGE", SETTINGS_PAGE)
+        .stdin(std::process::Stdio::null())
+        .spawn();
 }
 
 /// The key of a notification's button; `default` is a click on the notification.
@@ -525,7 +704,10 @@ pub(crate) fn helper_main(mode: &str) -> std::process::ExitCode {
         return std::process::ExitCode::FAILURE;
     };
     runtime.block_on(async {
-        match enroll(mode, password, pin).await {
+        let outcome = enroll(mode, password, pin).await;
+        // Every outcome below is reported now, so the next login has nothing to add.
+        clear_pending();
+        match outcome {
             Ok(()) => {
                 eprintln!("enzui-welcome: disk unlock set to {mode}");
                 notify(tr("welcome-tpm-done-title"), tr("welcome-tpm-done"), None).await;
@@ -546,10 +728,7 @@ pub(crate) fn helper_main(mode: &str) -> std::process::ExitCode {
                 .await
                     && activated(posted, SETTINGS_OFFER).await
                 {
-                    let _ = std::process::Command::new(enzui_shell::welcome::settings_program())
-                        .env("ENZUI_SETTINGS_PAGE", SETTINGS_PAGE)
-                        .stdin(std::process::Stdio::null())
-                        .spawn();
+                    open_settings();
                 }
                 std::process::ExitCode::FAILURE
             }
@@ -615,6 +794,28 @@ mod tests {
         let mut skipped = Setup::new();
         skipped.update(Message::Enabled(false));
         assert!(skipped.ready() && skipped.take().is_none());
+    }
+
+    #[test]
+    fn an_interrupted_enrollment_is_reported_once_the_backend_answers() {
+        let passphrase = serde_json::json!({"available": true, "mode": "passphrase"});
+        let enrolled = serde_json::json!({"available": true, "mode": "tpm"});
+        let gone = serde_json::json!({"available": false, "mode": "passphrase"});
+        assert_eq!(resume_action(true, Some("tpm"), None), Resume::Running);
+        assert_eq!(resume_action(false, Some("tpm"), Some(&passphrase)), Resume::Report);
+        assert_eq!(resume_action(false, Some("tpm"), Some(&enrolled)), Resume::Clear);
+        assert_eq!(resume_action(false, Some("pin"), Some(&gone)), Resume::Clear);
+        assert_eq!(resume_action(false, Some("tpm"), None), Resume::Keep);
+        assert_eq!(resume_action(false, None, None), Resume::Clear);
+
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("enzimos").join(PENDING);
+        write_pending(&path, "pin").unwrap();
+        assert_eq!(pending_mode(&path), Some("pin"));
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("disk words"), "the record holds no secret");
+        std::fs::write(&path, "{\"mode\":\"other\"}").unwrap();
+        assert_eq!(pending_mode(&path), None);
     }
 
     #[test]

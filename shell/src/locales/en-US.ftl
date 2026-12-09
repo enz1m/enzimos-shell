@@ -5996,6 +5996,7 @@ welcome-tpm-failed = Disk unlock setup could not start: { $reason }
 welcome-tpm-not-started = Try again, or set it up later in Settings › Privacy & Security › Disk unlock.
 welcome-tpm-done = TPM unlock is set up. Shut down completely and power on again to use it.
 welcome-tpm-settings = Check Settings › Privacy & Security › Disk unlock for the current method.
+welcome-tpm-interrupted = The computer restarted or you signed out before setup finished, so the disk still unlocks with its passphrase. Open Settings to set it up again.
 welcome-tpm-use-pin = Require a PIN at startup
 welcome-tpm-confirm-pin = Confirm PIN
 

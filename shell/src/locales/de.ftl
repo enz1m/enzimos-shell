@@ -5940,6 +5940,7 @@ welcome-tpm-failed = Die Einrichtung der Laufwerksentsperrung konnte nicht start
 welcome-tpm-not-started = Versuchen Sie es erneut oder richten Sie es später unter Einstellungen › Datenschutz & Sicherheit › Laufwerk entsperren ein.
 welcome-tpm-done = TPM-Entsperrung eingerichtet. Schalten Sie den Computer vollständig aus und wieder ein.
 welcome-tpm-settings = Die aktuelle Methode finden Sie unter Einstellungen › Datenschutz & Sicherheit › Laufwerk entsperren.
+welcome-tpm-interrupted = Der Computer wurde neu gestartet oder Sie haben sich abgemeldet, bevor die Einrichtung abgeschlossen war. Das Laufwerk wird daher weiter mit seiner Passphrase entsperrt. Öffnen Sie die Einstellungen, um es erneut einzurichten.
 welcome-tpm-use-pin = Beim Start eine PIN verlangen
 welcome-tpm-confirm-pin = PIN bestätigen
 shell-change-own-password = Passwort ändern

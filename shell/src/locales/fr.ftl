@@ -5940,6 +5940,7 @@ welcome-tpm-failed = La configuration du déverrouillage du disque n’a pas pu 
 welcome-tpm-not-started = Réessayez, ou configurez-le plus tard dans Paramètres › Confidentialité et sécurité › Déverrouillage du disque.
 welcome-tpm-done = Le déverrouillage par TPM est configuré. Éteignez complètement l’ordinateur puis rallumez-le.
 welcome-tpm-settings = Consultez Réglages › Confidentialité et sécurité › Déverrouillage du disque pour connaître la méthode actuelle.
+welcome-tpm-interrupted = L’ordinateur a redémarré ou vous vous êtes déconnecté avant la fin de la configuration : le disque se déverrouille toujours avec sa phrase secrète. Ouvrez Réglages pour le configurer à nouveau.
 welcome-tpm-use-pin = Exiger un code PIN au démarrage
 welcome-tpm-confirm-pin = Confirmer le code PIN
 shell-change-own-password = Changer le mot de passe

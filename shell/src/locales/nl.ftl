@@ -5940,6 +5940,7 @@ welcome-tpm-failed = Het instellen van schijfontgrendeling kon niet starten: { $
 welcome-tpm-not-started = Probeer het opnieuw of stel het later in via Instellingen › Privacy en beveiliging › Schijfontgrendeling.
 welcome-tpm-done = TPM-ontgrendeling is ingesteld. Schakel de computer volledig uit en zet hem weer aan.
 welcome-tpm-settings = Bekijk de huidige methode via Instellingen › Privacy en beveiliging › Schijfontgrendeling.
+welcome-tpm-interrupted = De computer is opnieuw opgestart of u bent afgemeld voordat de instelling klaar was, dus de schijf wordt nog steeds met de wachtzin ontgrendeld. Open Instellingen om het opnieuw in te stellen.
 welcome-tpm-use-pin = Pincode vereisen bij het opstarten
 welcome-tpm-confirm-pin = Pincode bevestigen
 shell-change-own-password = Wachtwoord wijzigen

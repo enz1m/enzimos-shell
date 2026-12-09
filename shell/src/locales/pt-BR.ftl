@@ -5940,6 +5940,7 @@ welcome-tpm-failed = Não foi possível iniciar a configuração do desbloqueio 
 welcome-tpm-not-started = Tente de novo ou configure depois em Configurações › Privacidade e segurança › Desbloqueio do disco.
 welcome-tpm-done = O desbloqueio por TPM está configurado. Desligue completamente o computador e ligue-o novamente.
 welcome-tpm-settings = Confira o método atual em Configurações › Privacidade e segurança › Desbloqueio do disco.
+welcome-tpm-interrupted = O computador reiniciou ou você saiu antes de terminar a configuração, então o disco continua sendo desbloqueado com a frase secreta. Abra Configurações para configurar de novo.
 welcome-tpm-use-pin = Exigir um PIN na inicialização
 welcome-tpm-confirm-pin = Confirmar PIN
 shell-change-own-password = Alterar senha

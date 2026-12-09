@@ -1661,7 +1661,16 @@ pub(crate) fn main() -> std::process::ExitCode {
     }
     let launch = Launch::from_args(std::env::args().skip(1));
     let completed = welcome::record_path().is_some_and(|path| welcome::completed(&path));
-    if !welcome::opens(launch, welcome::Session::from_environment(), completed) {
+    let session = welcome::Session::from_environment();
+    if launch == Launch::FirstLogin
+        && completed
+        && session.installed
+        && !session.remote
+        && disk_unlock::pending()
+    {
+        return disk_unlock::resume_main();
+    }
+    if !welcome::opens(launch, session, completed) {
         return std::process::ExitCode::SUCCESS;
     }
     let Some(store) = Store::from_environment() else {

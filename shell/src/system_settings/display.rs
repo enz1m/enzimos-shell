@@ -7,7 +7,10 @@ use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum,
     backend::ObjectId,
     event_created_child,
-    protocol::{wl_output::Transform, wl_registry},
+    protocol::{
+        wl_output::{self, Transform, WlOutput},
+        wl_registry,
+    },
 };
 use wayland_protocols_wlr::output_management::v1::client::{
     zwlr_output_configuration_head_v1::ZwlrOutputConfigurationHeadV1,
@@ -23,6 +26,10 @@ pub struct Mode {
     pub height: i32,
     pub refresh_mhz: i32,
     pub preferred: bool,
+    /// A mode the compositor runs without listing it, set again as a
+    /// custom mode.
+    #[serde(default)]
+    pub custom: bool,
 }
 impl Mode {
     pub fn resolution(&self) -> String {
@@ -503,6 +510,9 @@ struct State {
     heads: Vec<(ZwlrOutputHeadV1, Output, Vec<ZwlrOutputModeV1>)>,
     modes: HashMap<ObjectId, (usize, usize)>,
     outcome: Option<Result<(), String>>,
+    /// Each `wl_output`'s connector name and current mode, which output
+    /// management leaves out for a custom mode.
+    outputs: Vec<(WlOutput, Option<String>, Option<Mode>)>,
 }
 impl State {
     fn head(&mut self, head: &ZwlrOutputHeadV1) -> Option<usize> {
@@ -524,9 +534,44 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
             interface,
             version,
         } = event
-            && interface == ZwlrOutputManagerV1::interface().name
         {
-            state.manager = Some(registry.bind(name, version.min(4), qh, ()));
+            if interface == ZwlrOutputManagerV1::interface().name {
+                state.manager = Some(registry.bind(name, version.min(4), qh, ()));
+            } else if interface == WlOutput::interface().name && version >= 4 {
+                let output = registry.bind(name, 4, qh, ());
+                state.outputs.push((output, None, None));
+            }
+        }
+    }
+}
+impl Dispatch<WlOutput, ()> for State {
+    fn event(
+        state: &mut Self,
+        output: &WlOutput,
+        event: wl_output::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let Some(entry) = state.outputs.iter_mut().find(|(o, ..)| o == output) else {
+            return;
+        };
+        match event {
+            wl_output::Event::Name { name } => entry.1 = Some(name.chars().take(96).collect()),
+            wl_output::Event::Mode {
+                flags: WEnum::Value(flags),
+                width,
+                height,
+                refresh,
+            } if flags.contains(wl_output::Mode::Current) => {
+                entry.2 = Some(Mode {
+                    width,
+                    height,
+                    refresh_mhz: refresh,
+                    ..Mode::default()
+                });
+            }
+            _ => {}
         }
     }
 }
@@ -697,16 +742,51 @@ fn connect() -> Result<(Connection, wayland_client::EventQueue<State>, State), S
 }
 
 fn settle(state: &mut State) {
-    // Nested and virtual outputs may advertise a single custom mode without
-    // naming it current.
     for (index, (_, output, _)) in state.heads.iter_mut().enumerate() {
         if output.name.is_empty() {
             output.name = format!("output-{}", index + 1);
         }
-        if output.current.is_none() && output.enabled && output.modes.len() == 1 {
+        // Output management names no current mode while a custom mode is in
+        // use; the display's own `wl_output` still reports it.
+        let running = state
+            .outputs
+            .iter()
+            .find(|(_, name, _)| name.as_deref() == Some(output.name.as_str()))
+            .and_then(|(.., mode)| *mode);
+        settle_current(output, running);
+    }
+}
+
+/// Picks the listed mode `running` matches, or adds it as a custom mode.
+fn settle_current(output: &mut Output, running: Option<Mode>) {
+    if output.current.is_some() || !output.enabled {
+        return;
+    }
+    let Some(running) = running else {
+        // Nested and virtual outputs may advertise a single mode without
+        // naming it current.
+        if output.modes.len() == 1 {
             output.current = Some(0);
         }
-    }
+        return;
+    };
+    let same = |m: &&Mode| (m.width, m.height) == (running.width, running.height);
+    // The two protocols can round the refresh rate differently.
+    let listed = output
+        .modes
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| same(m))
+        .min_by_key(|(_, m)| (m.refresh_mhz - running.refresh_mhz).abs())
+        .filter(|(_, m)| (m.refresh_mhz - running.refresh_mhz).abs() <= 500)
+        .map(|(index, _)| index);
+    output.current = Some(listed.unwrap_or_else(|| {
+        output.modes.push(Mode {
+            custom: true,
+            ..running
+        });
+        output.modes.len() - 1
+    }));
 }
 
 fn snapshot(state: &State) -> Displays {
@@ -786,12 +866,26 @@ pub fn apply(layout: &[Change]) -> Result<(), String> {
                     change.mode.refresh_mhz,
                 )
         });
-        let Some(index) = index else {
-            configuration.destroy();
-            return Err(tr("shell-that-resolution-is-no-longer-offered").into());
+        let config = match index.and_then(|index| modes.get(index)) {
+            Some(mode) => {
+                let config = configuration.enable_head(head, &qh, ());
+                config.set_mode(mode);
+                config
+            }
+            None if change.mode.custom => {
+                let config = configuration.enable_head(head, &qh, ());
+                config.set_custom_mode(
+                    change.mode.width,
+                    change.mode.height,
+                    change.mode.refresh_mhz.max(0),
+                );
+                config
+            }
+            None => {
+                configuration.destroy();
+                return Err(tr("shell-that-resolution-is-no-longer-offered").into());
+            }
         };
-        let config = configuration.enable_head(head, &qh, ());
-        config.set_mode(&modes[index]);
         config.set_scale(change.scale);
         config.set_transform(change.rotation.transform());
         config.set_position(change.position.0, change.position.1);
@@ -1204,6 +1298,7 @@ mod tests {
             height: 1504,
             refresh_mhz: 60_000,
             preferred: true,
+            custom: false,
         };
         assert!(supports_scale(panel, 1.25));
         let full_hd = Mode {
@@ -1433,6 +1528,63 @@ mod tests {
     }
 
     #[test]
+    fn a_custom_mode_is_kept_and_set_again() {
+        let listed = Mode {
+            width: 1920,
+            height: 1080,
+            refresh_mhz: 60_000,
+            preferred: true,
+            custom: false,
+        };
+        let running = |width, height, refresh_mhz| Mode {
+            width,
+            height,
+            refresh_mhz,
+            preferred: false,
+            custom: false,
+        };
+        let panel = || Output {
+            name: "eDP-1".into(),
+            enabled: true,
+            modes: vec![listed],
+            scale: 1.25,
+            position: (1920, 0),
+            rotation: Rotation::Right,
+            ..Output::default()
+        };
+
+        let mut custom = panel();
+        settle_current(&mut custom, Some(running(1440, 900, 59_950)));
+        let change = Change::of(&custom).unwrap();
+        assert_eq!(
+            change.mode,
+            Mode {
+                custom: true,
+                ..running(1440, 900, 59_950)
+            }
+        );
+        assert_eq!(
+            (change.scale, change.position, change.rotation),
+            (1.25, (1920, 0), Rotation::Right)
+        );
+        // A parked record keeps the custom mode across a restart.
+        let json = serde_json::to_string(std::slice::from_ref(&change)).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Vec<Change>>(&json).unwrap(),
+            [change]
+        );
+
+        let mut listed_mode = panel();
+        settle_current(&mut listed_mode, Some(running(1920, 1080, 59_999)));
+        assert_eq!(listed_mode.current, Some(0));
+        assert_eq!(listed_mode.modes.len(), 1);
+
+        let mut unknown = panel();
+        settle_current(&mut unknown, None);
+        assert_eq!(unknown.current, Some(0));
+    }
+
+    #[test]
     fn parked_panels_outlast_a_restart() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("docked.json");
@@ -1454,6 +1606,7 @@ mod tests {
             height: h,
             refresh_mhz: 60_000,
             preferred: true,
+            custom: false,
         };
         Displays {
             supported: true,

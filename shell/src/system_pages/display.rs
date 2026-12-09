@@ -1021,6 +1021,7 @@ mod tests {
             height: 1080,
             refresh_mhz: 60_000,
             preferred: true,
+            custom: false,
         };
         let output = |name: &str, x| Output {
             name: name.into(),

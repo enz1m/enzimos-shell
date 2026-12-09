@@ -47,6 +47,7 @@ fn initial() -> State {
         height,
         refresh_mhz,
         preferred,
+        custom: false,
     };
     State {
         display: display::Displays {

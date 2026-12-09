@@ -1135,6 +1135,10 @@ impl Ui {
         use enzui_shell::media::Status;
         const ART: f32 = 56.0;
         const HEIGHT: f32 = ART + 20.0;
+        const RADIUS: f32 = 18.0;
+        const INSET: f32 = 10.0;
+        // Concentric with the card's corner.
+        const ART_RADIUS: f32 = RADIUS - INSET;
         let now = self.media.as_ref()?;
         if self.greeter.is_some() || !self.clock.show_media || alpha <= 0.001 {
             return None;
@@ -1166,7 +1170,7 @@ impl Ui {
             Some(handle) => image(handle.clone())
                 .width(ART)
                 .height(ART)
-                .border_radius(10.0)
+                .border_radius(ART_RADIUS)
                 .opacity(alpha)
                 .into(),
             None => container(icon(ink, "music", 24.0, 0.8 * alpha))
@@ -1175,7 +1179,7 @@ impl Ui {
                 .style(move |_| container::Style {
                     background: Some(ink.wash(0.12 * alpha).into()),
                     border: Border {
-                        radius: 10.0.into(),
+                        radius: ART_RADIUS.into(),
                         ..Default::default()
                     },
                     ..Default::default()
@@ -1194,16 +1198,7 @@ impl Ui {
                 .ellipsis(iced::widget::text::Ellipsis::End)
                 .width(Length::Fill)
         };
-        let title = if player.title.is_empty() {
-            &player.identity
-        } else {
-            &player.title
-        };
-        let subtitle = if player.artist.is_empty() {
-            &player.identity
-        } else {
-            &player.artist
-        };
+        let (title, subtitle) = now.lines();
         let playing = player.status == Status::Playing;
         let control = |name: &'static str, target: Target, enabled: bool| -> Element<'a, Message> {
             let focused = self.focus_visible && self.target == target;
@@ -1228,12 +1223,15 @@ impl Ui {
             container(
                 row![
                     art,
-                    column![
-                        line(title, 15.0, 0.95, iced::font::Weight::Semibold),
-                        line(subtitle, 13.0, 0.72, iced::font::Weight::Normal),
-                    ]
-                    .spacing(2)
-                    .width(Length::Fill),
+                    column![line(title, 15.0, 0.95, iced::font::Weight::Semibold)]
+                        .push(subtitle.map(|words| line(
+                            words,
+                            13.0,
+                            0.72,
+                            iced::font::Weight::Normal
+                        )))
+                        .spacing(2)
+                        .width(Length::Fill),
                     control("skip-back", Target::MediaPrevious, player.can_previous),
                     control(
                         if playing { "pause" } else { "play" },
@@ -1245,9 +1243,10 @@ impl Ui {
                 .spacing(8)
                 .align_y(Alignment::Center),
             )
-            .padding(10)
+            // The last control's own inset makes up the rest of the right edge.
+            .padding(iced::Padding::new(INSET).right(INSET - 4.0))
             .width(card_width),
-            18.0,
+            RADIUS,
             alpha,
         );
         Some(

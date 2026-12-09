@@ -74,8 +74,12 @@ impl Snapshot {
                     Target::PowerOff => tr("shell-shut-down-2").to_owned(),
                     Target::SwitchUser => tr("shell-switch-user").to_owned(),
                     Target::MediaPrevious => tr("shell-previous-track").to_owned(),
-                    Target::MediaPlayPause if ui.media.as_ref().is_some_and(|m| m.player.status == enzui_shell::media::Status::Playing) => tr("shell-a11y-pause").to_owned(),
-                    Target::MediaPlayPause => tr("shell-key-play").to_owned(),
+                    // The track rides on the play button, the card's one stop for most readers.
+                    Target::MediaPlayPause => ui.media.as_ref().map_or_else(String::new, |now| {
+                        let action = if now.player.status == enzui_shell::media::Status::Playing { tr("shell-a11y-pause") } else { tr("shell-key-play") };
+                        let (title, subtitle) = now.lines();
+                        [action, title].into_iter().chain(subtitle).filter(|words| !words.is_empty()).collect::<Vec<_>>().join(", ")
+                    }),
                     Target::MediaNext => tr("shell-next-track").to_owned(),
                     Target::Field => String::new(),
                 };

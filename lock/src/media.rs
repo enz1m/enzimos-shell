@@ -13,6 +13,24 @@ pub(crate) struct NowPlaying {
     pub art: Option<image::Handle>,
 }
 
+impl NowPlaying {
+    /// The card's title and second line. A player that names neither title
+    /// nor artist shows its own name once.
+    pub(crate) fn lines(&self) -> (&str, Option<&str>) {
+        let player = &self.player;
+        let title = [&player.title, &player.identity]
+            .into_iter()
+            .find(|words| !words.is_empty())
+            .map_or("", String::as_str);
+        let subtitle = [&player.artist, &player.identity]
+            .into_iter()
+            .find(|words| !words.is_empty())
+            .map(String::as_str)
+            .filter(|words| *words != title);
+        (title, subtitle)
+    }
+}
+
 // The player the card follows: one that starts playing while locked or was
 // playing at lock time, kept through a pause so pausing does not hide it.
 fn follow<'a>(players: &'a [Player], shown: Option<&str>) -> Option<&'a Player> {
@@ -111,6 +129,22 @@ mod tests {
         let stopped = [player("org.mpris.MediaPlayer2.a", Status::Stopped)];
         assert!(follow(&stopped, shown.as_deref()).is_none());
         assert!(follow(&[], shown.as_deref()).is_none());
+    }
+
+    #[test]
+    fn a_player_without_track_details_is_named_once() {
+        let now = |title: &str, artist: &str| NowPlaying {
+            player: Player {
+                identity: "Radio".into(),
+                title: title.into(),
+                artist: artist.into(),
+                ..Player::default()
+            },
+            art: None,
+        };
+        assert_eq!(now("Song", "Band").lines(), ("Song", Some("Band")));
+        assert_eq!(now("Song", "").lines(), ("Song", Some("Radio")));
+        assert_eq!(now("", "").lines(), ("Radio", None));
     }
 
     #[test]

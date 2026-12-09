@@ -1275,24 +1275,44 @@ impl SettingsApp {
             .width(200),
             iced::widget::container(time.into_element()).width(130),
             iced::widget::Space::new().width(Length::Fill),
-            enz_button(
-                tr("shell-cancel"),
-                Self::clock_form(super::forms::Form::Clock(false))
-            )
-            .kind(ButtonKind::Plain)
-            .id("datetime-manual-cancel".into())
-            .into_element(),
-            enz_button(
-                tr("shell-apply"),
-                Self::clock_form(super::forms::Form::ClockSave)
-            )
-            .kind(ButtonKind::Accent)
-            .id("datetime-manual-apply".into())
-            .enabled(!saving && !edit.error)
-            .into_element(),
+            // The buttons sit beside the field boxes, below a blank line the
+            // height of the field labels, so a refused time's hint under the
+            // time field moves nothing else.
+            iced::widget::column![
+                iced::widget::text(" ")
+                    .size(enzui_theme::text_scale::ui_px(12.0))
+                    .font(enzui_theme::text_defaults::font(
+                        enzui_theme::FontRole::Ui,
+                        enzui_theme::WeightRung::Medium,
+                    )),
+                iced::widget::container(
+                    iced::widget::row![
+                        enz_button(
+                            tr("shell-cancel"),
+                            Self::clock_form(super::forms::Form::Clock(false))
+                        )
+                        .kind(ButtonKind::Plain)
+                        .id("datetime-manual-cancel".into())
+                        .into_element(),
+                        enz_button(
+                            tr("shell-apply"),
+                            Self::clock_form(super::forms::Form::ClockSave)
+                        )
+                        .kind(ButtonKind::Accent)
+                        .id("datetime-manual-apply".into())
+                        .enabled(!saving && !edit.error)
+                        .into_element(),
+                    ]
+                    .spacing(10)
+                    .align_y(iced::Alignment::Center)
+                )
+                .height(enzui_widgets::tokens::FieldSizeTokens::MD.height)
+                .align_y(iced::Alignment::Center),
+            ]
+            .spacing(4),
         ]
         .spacing(10)
-        .align_y(iced::Alignment::End);
+        .align_y(iced::Alignment::Start);
         // The fields line up with the row's title, past its icon.
         self.mark_setting(
             "datetime/manual",

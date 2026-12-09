@@ -1,4 +1,4 @@
-//! Screen captures the compositor reports: screencopy, image-copy and window-export clients,
+//! Screen captures the compositor reports: screencopy and image-copy clients,
 //! including recorders and screenshot tools that never create a PipeWire stream.
 
 use std::time::Duration;
@@ -8,21 +8,33 @@ use std::time::Duration;
 /// stays connected and copies the next change.
 pub const LINGER: Duration = Duration::from_secs(10);
 
-/// The number of captures a `screencast>>` event line leaves running, from `running` before it.
+/// The number of screen captures a `screencast>>STATE,KIND` event line leaves running, from
+/// `running` before it. Window captures never show the desktop's own surfaces, and some come
+/// from the desktop itself (window snapshots), so they do not count.
 #[must_use]
 pub fn apply(running: u32, line: &[u8]) -> u32 {
+    if !counts(line) {
+        return running;
+    }
     let line = line.strip_suffix(b"\n").unwrap_or(line);
     match line
         .strip_prefix(b"screencast>>")
-        .and_then(|rest| rest.first())
+        .and_then(|rest| rest.split(|byte| *byte == b',').next())
     {
-        Some(b'1') => running.saturating_add(1),
-        Some(b'0') => running.saturating_sub(1),
+        Some(b"1") => running.saturating_add(1),
+        Some(b"0") => running.saturating_sub(1),
         _ => running,
     }
 }
 
-/// Whether the compositor is capturing the screen or a window, or did within [`LINGER`].
+/// Whether an event line starts or ends a capture that can show the desktop.
+fn counts(line: &[u8]) -> bool {
+    let line = line.strip_suffix(b"\n").unwrap_or(line);
+    line.strip_prefix(b"screencast>>")
+        .is_some_and(|rest| rest.split(|byte| *byte == b',').nth(1) != Some(b"window".as_slice()))
+}
+
+/// Whether the compositor is capturing the screen or part of it, or did within [`LINGER`].
 pub fn subscription(socket: Option<std::path::PathBuf>) -> iced::Subscription<bool> {
     iced::Subscription::run_with(socket, |socket| stream(socket.as_ref()))
 }
@@ -61,7 +73,7 @@ fn stream(socket: Option<&std::path::PathBuf>) -> impl iced::futures::Stream<Ite
                     tokio::select! {
                         line = lines.next_segment() => {
                             let Ok(Some(line)) = line else { break };
-                            if !line.starts_with(b"screencast>>") {
+                            if !counts(&line) {
                                 continue;
                             }
                             running = apply(running, &line);
@@ -98,17 +110,23 @@ mod tests {
     fn overlapping_captures_count_until_each_ends() {
         let mut running = 0;
         for line in [
-            &b"screencast>>1,0\n"[..],
-            b"screencast>>1,1\n",
-            b"screencast>>0,0\n",
+            &b"screencast>>1,monitor\n"[..],
+            b"screencast>>1,region\n",
+            b"screencast>>0,monitor\n",
         ] {
             running = apply(running, line);
         }
         assert_eq!(running, 1);
-        running = apply(running, b"screencast>>0,1\n");
+        running = apply(running, b"screencast>>0,region\n");
         assert_eq!(running, 0);
-        assert_eq!(apply(running, b"screencast>>0,0\n"), 0);
-        assert_eq!(apply(running, b"screencastv2>>1,0,DP-1\n"), 0);
+        assert_eq!(apply(running, b"screencast>>0,monitor\n"), 0);
+        assert_eq!(apply(running, b"screencastv2>>1,monitor,DP-1\n"), 0);
         assert_eq!(apply(running, b"workspace>>1\n"), 0);
+    }
+
+    #[test]
+    fn window_captures_do_not_count() {
+        assert_eq!(apply(0, b"screencast>>1,window\n"), 0);
+        assert_eq!(apply(1, b"screencast>>0,window\n"), 1);
     }
 }

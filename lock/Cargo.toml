@@ -27,22 +27,22 @@ path = "src/bin/enzui-greeter.rs"
 test = false
 
 [dependencies]
-enzui-core = { git = "https://github.com/enz1m/enzui.git", rev = "778f7361f77fdb1d8c78f3d9d9ad023c93d7326f" }
-enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "778f7361f77fdb1d8c78f3d9d9ad023c93d7326f" }
+enzui-core = { git = "https://github.com/enz1m/enzui.git", rev = "5f20d4eac15c2001464e141353f25595f42d7596" }
+enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "5f20d4eac15c2001464e141353f25595f42d7596" }
 enzui-shell = { path = "../shell" }
-enzui-widgets = { git = "https://github.com/enz1m/enzui.git", rev = "778f7361f77fdb1d8c78f3d9d9ad023c93d7326f" }
-iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8f9c31a8fce8b21672da9c7f4cfa3d30146db41b", features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "tokio", "advanced", "image-without-codecs", "svg"], default-features = false }
-iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8f9c31a8fce8b21672da9c7f4cfa3d30146db41b" }
-iced_wgpu = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8f9c31a8fce8b21672da9c7f4cfa3d30146db41b" }
-iced_tiny_skia = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8f9c31a8fce8b21672da9c7f4cfa3d30146db41b", features = ["image"] }
+enzui-widgets = { git = "https://github.com/enz1m/enzui.git", rev = "5f20d4eac15c2001464e141353f25595f42d7596" }
+iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "a69f7c1b35a68fc6d61bf63f290ba3157d3fa842", features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "tokio", "advanced", "image-without-codecs", "svg"], default-features = false }
+iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "a69f7c1b35a68fc6d61bf63f290ba3157d3fa842" }
+iced_wgpu = { git = "https://github.com/enz1m/enzim-iced.git", rev = "a69f7c1b35a68fc6d61bf63f290ba3157d3fa842" }
+iced_tiny_skia = { git = "https://github.com/enz1m/enzim-iced.git", rev = "a69f7c1b35a68fc6d61bf63f290ba3157d3fa842", features = ["image"] }
 tiny-skia = "0.12"
 resvg = { version = "=0.45.1", default-features = false }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "time"] }
 zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
 
-accesskit = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "955e1d09aa1f35e76dcf38fd589dcb5ba9f76d0d", version = "0.25" }
-accesskit_unix = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "955e1d09aa1f35e76dcf38fd589dcb5ba9f76d0d", default-features = false, features = ["tokio"] }
+accesskit = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "1ae742395b45ddcf96cdbf5038e7e792ce7e77aa", version = "0.25" }
+accesskit_unix = { git = "https://github.com/enz1m/enzim-accesskit.git", rev = "1ae742395b45ddcf96cdbf5038e7e792ce7e77aa", default-features = false, features = ["tokio"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 libc = "0.2"
 rustix = { version = "=1.1.4", features = ["event", "fs", "pipe", "time"] }

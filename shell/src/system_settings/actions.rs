@@ -1193,7 +1193,7 @@ impl SystemSettings {
             password.0
         );
         let result = self
-            .add_and_activate(&network, ssid, hidden, &settings, &input)
+            .add_and_activate(ssid, hidden, &settings, &input)
             .await?;
         match result {
             Ok(_) => Ok(()),
@@ -1213,18 +1213,17 @@ impl SystemSettings {
         }
     }
     /// Adds a profile for a network with the given security settings and
-    /// activates it with secrets read from standard input. The network's
-    /// older profiles go only once the new one has connected; a profile that
-    /// failed to connect is removed.
+    /// activates exactly that profile with secrets read from standard input.
+    /// Other saved profiles are left alone: a profile's name or SSID alone
+    /// cannot show that it is a stale copy of this one. Only the new profile
+    /// is removed when it fails.
     async fn add_and_activate(
         &self,
-        network: &Network,
         ssid: &str,
         hidden: bool,
         settings: &[(&str, String)],
         secrets: &str,
     ) -> Result<Result<String, Failure>, String> {
-        let replaced = wifi_profiles(network, ssid);
         let uuid = new_uuid().ok_or_else(|| tr("shell-the-network-could-not-be-added"))?;
         let mut add = vec![
             "connection",
@@ -1244,7 +1243,12 @@ impl SystemSettings {
         if hidden {
             add.extend(["802-11-wireless.hidden", "yes"]);
         }
-        self.tool("nmcli", &add, 10).await?;
+        if let Err(error) = self.tool("nmcli", &add, 10).await {
+            // NetworkManager can keep a profile whose creation it reported as
+            // failed.
+            self.forget_profile(&uuid).await;
+            return Err(error);
+        }
         let result = self
             .controls
             .run_with(
@@ -1263,13 +1267,15 @@ impl SystemSettings {
                 Duration::from_secs(55),
             )
             .await;
-        let leftover = if result.is_ok() { replaced } else { vec![uuid] };
-        for uuid in leftover {
-            let _ = self
-                .tool("nmcli", &["connection", "delete", "uuid", &uuid], 10)
-                .await;
+        if result.is_err() {
+            self.forget_profile(&uuid).await;
         }
         Ok(result)
+    }
+    async fn forget_profile(&self, uuid: &str) {
+        let _ = self
+            .tool("nmcli", &["connection", "delete", "uuid", uuid], 10)
+            .await;
     }
     /// Joins with the security the person chose (`None` for an open
     /// network) through a new profile, so a saved profile for the same name
@@ -1303,7 +1309,7 @@ impl SystemSettings {
             return Err(tr("shell-that-network-is-out-of-range").into());
         }
         match self
-            .add_and_activate(&network, ssid, hidden, &settings, &input)
+            .add_and_activate(ssid, hidden, &settings, &input)
             .await?
         {
             Ok(_) => Ok(()),

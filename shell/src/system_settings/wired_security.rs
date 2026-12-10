@@ -177,11 +177,13 @@ impl Wired8021x {
                     ("802-1x.client-cert", self.client_cert.trim().to_owned()),
                     ("802-1x.private-key", self.private_key.trim().to_owned()),
                 ]);
-                // An unencrypted key has no password to ask for.
-                if secret.is_none() && !keep_secret {
-                    settings.push(("802-1x.private-key-password-flags", "4".into()));
-                } else {
+                // An unencrypted key has no password to ask for. A kept key
+                // keeps its flags: a stored unencrypted key would otherwise
+                // start asking for a password it does not have.
+                if secret.is_some() {
                     settings.push(("802-1x.private-key-password-flags", "0".into()));
+                } else if !keep_secret {
+                    settings.push(("802-1x.private-key-password-flags", "4".into()));
                 }
             }
             eap => {
@@ -392,6 +394,8 @@ mod tests {
         assert_eq!(get(&settings, "802-1x.ca-cert"), ca.display().to_string());
         assert_eq!(get(&settings, "802-1x.system-ca-certs"), "no");
         assert_eq!(get(&settings, "802-1x.private-key-password-flags"), "4");
+        let kept = tls.settings(None, true).unwrap();
+        assert!(kept.iter().all(|(k, _)| *k != "802-1x.private-key-password-flags"));
         let key_password = Secret("pin".into());
         let settings = tls.settings(Some(&key_password), false).unwrap();
         assert_eq!(get(&settings, "802-1x.private-key-password-flags"), "0");

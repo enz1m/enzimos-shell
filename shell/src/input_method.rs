@@ -168,11 +168,37 @@ pub fn profile_engine(profile: &str) -> Option<String> {
     None
 }
 
+/// The first group's default layout.
+#[must_use]
+pub fn profile_layout(profile: &str) -> Option<String> {
+    let mut group = false;
+    for line in profile.lines().map(str::trim) {
+        if line.starts_with('[') {
+            group = line == "[Groups/0]";
+        } else if group && let Some(layout) = line.strip_prefix("Default Layout=") {
+            return Some(layout.to_owned());
+        }
+    }
+    None
+}
+
 /// The engine the account's Fcitx5 profile uses now.
 #[must_use]
 pub fn current_engine() -> Option<String> {
     let text = std::fs::read_to_string(profile_path()?).ok()?;
     profile_engine(&text)
+}
+
+/// The engine (empty for layouts only) and default layout of the account's profile.
+#[must_use]
+pub fn current_choice() -> (String, String) {
+    let text = profile_path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    (
+        profile_engine(&text).unwrap_or_default(),
+        profile_layout(&text).unwrap_or_default(),
+    )
 }
 
 /// `current_engine` as this process first read it, for views drawn every frame.
@@ -286,6 +312,7 @@ mod tests {
     fn an_engine_profile_selects_the_engine_after_the_layout() {
         let text = engine_profile("de", "rime");
         assert_eq!(profile_engine(&text).as_deref(), Some("rime"));
+        assert_eq!(profile_layout(&text).as_deref(), Some("de"));
         assert!(text.contains("Name=keyboard-de"));
         assert!(automatic("en_US.UTF-8", Some(&text)));
         let layout_only = engine_profile("", "");

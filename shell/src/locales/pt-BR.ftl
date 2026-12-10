@@ -6498,4 +6498,3 @@ shell-input-engine-none = Somente o layout
 shell-input-engine-chinese = Chinês (Rime)
 shell-input-engine-korean = Coreano (Hangul)
 shell-input-engine-japanese = Japonês (Mozc)
-shell-input-engine-detail = Ctrl+Espaço alterna entre seu layout e este método de entrada.

@@ -6498,4 +6498,3 @@ shell-input-engine-none = Nur Tastaturlayout
 shell-input-engine-chinese = Chinesisch (Rime)
 shell-input-engine-korean = Koreanisch (Hangul)
 shell-input-engine-japanese = Japanisch (Mozc)
-shell-input-engine-detail = Strg+Leertaste wechselt zwischen Ihrem Layout und dieser Eingabemethode.

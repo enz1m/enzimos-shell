@@ -6498,4 +6498,3 @@ shell-input-engine-none = Endast layout
 shell-input-engine-chinese = Kinesiska (Rime)
 shell-input-engine-korean = Koreanska (Hangul)
 shell-input-engine-japanese = Japanska (Mozc)
-shell-input-engine-detail = Ctrl+Blanksteg växlar mellan din layout och den här inmatningsmetoden.

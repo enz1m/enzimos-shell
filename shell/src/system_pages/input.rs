@@ -265,41 +265,51 @@ impl SettingsApp {
     }
     /// The Fcitx5 engine that Ctrl+Space switches to, among those installed.
     fn input_engine_row<'a>(&self) -> Option<iced::Element<'a, Parent>> {
+        const MENU: &str = "keyboard/input_engine";
         let installed = enzui_shell::input_method::installed_engines();
         if installed.is_empty() {
             return None;
-        }
-        let mut ids = vec![String::new()];
-        let mut names = vec![tr("shell-input-engine-none").to_owned()];
-        for (id, label) in enzui_shell::input_method::ENGINES {
-            if installed.contains(&id) {
-                ids.push(id.to_owned());
-                names.push(tr(label).to_owned());
-            }
         }
         let current = self
             .settings
             .input_method_engine
             .clone()
             .unwrap_or_else(|| enzui_shell::input_method::initial_engine().to_owned());
-        let selected = ids.iter().position(|id| *id == current);
-        let control = enzui_widgets::combo_box::enz_combo_box("", names, None, |_| Parent::Noop)
-            .aria_label(tr("shell-input-engine"))
-            .on_select_index(move |index| {
-                ids.get(index).map_or(Parent::Noop, |id| {
-                    Parent::Change(Change::InputMethodEngine(id.clone()))
-                })
+        let mut choices = vec![(String::new(), tr("shell-input-engine-none"))];
+        for (id, label) in enzui_shell::input_method::ENGINES {
+            if installed.contains(&id) {
+                choices.push((id.to_owned(), tr(label)));
+            }
+        }
+        let shown = choices
+            .iter()
+            .find(|(id, _)| *id == current)
+            .map_or("", |(_, label)| *label);
+        let width = crate::settings_app::components::value_menu_width(
+            choices.iter().map(|(_, label)| *label),
+        );
+        let choices = choices
+            .into_iter()
+            .map(|(id, label)| {
+                (
+                    label.to_owned(),
+                    Parent::Change(Change::InputMethodEngine(id)),
+                )
             })
-            .selected_index(selected)
-            .enabled(self.controls_live())
-            .width(220)
-            .id("keyboard-input-engine".into())
-            .into_element();
+            .collect();
         Some(
             crate::settings_app::settings_row(tr("shell-input-engine"))
-                .subtitle(tr("shell-input-engine-detail"))
-                .subtitle_wrap(true)
-                .control(control)
+                .icon("globe")
+                .id_prefix("control-keyboard-input-engine")
+                .accessory_width(width)
+                .value_menu(
+                    shown,
+                    self.menu.as_deref() == Some(MENU),
+                    Parent::Menu(MENU.into(), true),
+                    Parent::Menu(MENU.into(), false),
+                    choices,
+                )
+                .enabled(self.controls_live())
                 .into_element(),
         )
     }

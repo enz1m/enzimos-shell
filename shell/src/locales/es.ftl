@@ -6497,4 +6497,3 @@ shell-input-engine-none = Solo la distribución
 shell-input-engine-chinese = Chino (Rime)
 shell-input-engine-korean = Coreano (Hangul)
 shell-input-engine-japanese = Japonés (Mozc)
-shell-input-engine-detail = Ctrl+Espacio cambia entre tu distribución y este método de entrada.

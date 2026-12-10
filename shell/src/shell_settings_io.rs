@@ -269,25 +269,28 @@ impl Shell {
             return Task::none();
         }
         if let Some(engine) = self.desired_settings.input_method_engine.clone() {
+            // The profile names the first layout too, so a layout change rewrites it.
+            let layout = self
+                .desired_settings
+                .compositor
+                .layouts()
+                .first()
+                .map(
+                    |entry| match enzui_shell::system_settings::split_layout_entry(entry) {
+                        (layout, Some(variant)) => format!("{layout}-{variant}"),
+                        (layout, None) => layout.to_owned(),
+                    },
+                )
+                .filter(|layout| !layout.is_empty())
+                .unwrap_or_else(|| "us".to_owned());
+            let choice = (engine.clone(), layout.clone());
             let applied = self
                 .input_engine
-                .get_or_insert_with(|| input_method::current_engine().unwrap_or_default());
-            if *applied != engine {
-                applied.clone_from(&engine);
+                .get_or_insert_with(input_method::current_choice);
+            if *applied != choice {
+                *applied = choice;
                 let on = input_method::wanted_with(self.desired_settings.input_method, &engine);
                 self.input_method = Some(on);
-                let layout = self
-                    .desired_settings
-                    .compositor
-                    .layouts()
-                    .first()
-                    .map(
-                        |entry| match enzui_shell::system_settings::split_layout_entry(entry) {
-                            (layout, Some(variant)) => format!("{layout}-{variant}"),
-                            (layout, None) => layout.to_owned(),
-                        },
-                    )
-                    .unwrap_or_default();
                 return Task::perform(
                     input_method::set_engine(engine, layout, on),
                     Message::InputMethodApplied,

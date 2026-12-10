@@ -6498,4 +6498,3 @@ shell-input-engine-none = Csak a kiosztás
 shell-input-engine-chinese = Kínai (Rime)
 shell-input-engine-korean = Koreai (Hangul)
 shell-input-engine-japanese = Japán (Mozc)
-shell-input-engine-detail = A Ctrl+Szóköz vált a kiosztás és ez a beviteli mód között.

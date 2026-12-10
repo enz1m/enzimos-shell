@@ -6498,4 +6498,3 @@ shell-input-engine-none = Disposition seule
 shell-input-engine-chinese = Chinois (Rime)
 shell-input-engine-korean = Coréen (Hangul)
 shell-input-engine-japanese = Japonais (Mozc)
-shell-input-engine-detail = Ctrl+Espace bascule entre votre disposition et cette méthode de saisie.

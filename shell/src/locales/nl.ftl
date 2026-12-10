@@ -6498,4 +6498,3 @@ shell-input-engine-none = Alleen indeling
 shell-input-engine-chinese = Chinees (Rime)
 shell-input-engine-korean = Koreaans (Hangul)
 shell-input-engine-japanese = Japans (Mozc)
-shell-input-engine-detail = Ctrl+Spatie wisselt tussen uw indeling en deze invoermethode.

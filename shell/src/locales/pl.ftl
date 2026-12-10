@@ -6549,4 +6549,3 @@ shell-input-engine-none = Tylko układ
 shell-input-engine-chinese = Chiński (Rime)
 shell-input-engine-korean = Koreański (Hangul)
 shell-input-engine-japanese = Japoński (Mozc)
-shell-input-engine-detail = Ctrl+Spacja przełącza między układem a tą metodą wprowadzania.

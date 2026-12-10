@@ -268,6 +268,32 @@ impl Shell {
         {
             return Task::none();
         }
+        if let Some(engine) = self.desired_settings.input_method_engine.clone() {
+            let applied = self
+                .input_engine
+                .get_or_insert_with(|| input_method::current_engine().unwrap_or_default());
+            if *applied != engine {
+                applied.clone_from(&engine);
+                let on = input_method::wanted_with(self.desired_settings.input_method, &engine);
+                self.input_method = Some(on);
+                let layout = self
+                    .desired_settings
+                    .compositor
+                    .layouts()
+                    .first()
+                    .map(
+                        |entry| match enzui_shell::system_settings::split_layout_entry(entry) {
+                            (layout, Some(variant)) => format!("{layout}-{variant}"),
+                            (layout, None) => layout.to_owned(),
+                        },
+                    )
+                    .unwrap_or_default();
+                return Task::perform(
+                    input_method::set_engine(engine, layout, on),
+                    Message::InputMethodApplied,
+                );
+            }
+        }
         let on = input_method::wanted(self.desired_settings.input_method);
         if self.input_method == Some(on) {
             return Task::none();

@@ -349,6 +349,9 @@ impl Store {
                         .into();
                 }
                 Change::InputMethod(on) => value["input_method"] = on.into(),
+                Change::InputMethodEngine(ref engine) => {
+                    value["input_method_engine"] = engine.as_str().into();
+                }
                 Change::OskButton(on) => value["osk_button"] = on.into(),
                 Change::AccessibilityMenu(on) => value["accessibility_menu"] = on.into(),
                 Change::SharingIndicator(on) => value["sharing_indicator"] = on.into(),

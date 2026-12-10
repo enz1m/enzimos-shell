@@ -59,6 +59,9 @@ pub struct Settings {
     /// Whether the input method runs; `None` decides automatically (see
     /// `input_method::wanted`).
     pub input_method: Option<bool>,
+    /// The Fcitx5 engine chosen in Settings (empty for the layout only);
+    /// `None` leaves the account's Fcitx5 profile as it is.
+    pub input_method_engine: Option<String>,
     /// A bar button that shows the on-screen keyboard.
     pub osk_button: bool,
     /// The accessibility menu's button in the bar.
@@ -128,6 +131,7 @@ impl Default for Settings {
             tiling: None,
             desktop_tiling: Default::default(),
             input_method: None,
+            input_method_engine: None,
             osk_button: false,
             accessibility_menu: false,
             sharing_indicator: true,
@@ -302,6 +306,12 @@ impl Settings {
             }
             Change::DesktopTilingReset => self.desktop_tiling.clear(),
             Change::InputMethod(value) => self.input_method = Some(value),
+            Change::InputMethodEngine(ref engine) => {
+                if !valid_input_engine(engine) {
+                    return Err(tr("shell-the-input-method-could-not-be-changed").into());
+                }
+                self.input_method_engine = Some(engine.clone());
+            }
             Change::OskButton(value) => self.osk_button = value,
             Change::AccessibilityMenu(value) => self.accessibility_menu = value,
             Change::SharingIndicator(value) => self.sharing_indicator = value,
@@ -368,6 +378,7 @@ pub enum Change {
     PanelShadow(u8),
     Chrome(crate::chrome_style::Change),
     InputMethod(bool),
+    InputMethodEngine(String),
     OskButton(bool),
     AccessibilityMenu(bool),
     SharingIndicator(bool),
@@ -624,6 +635,11 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         tiling: boolean("tiling")?,
         desktop_tiling: desktop_tiling_from_json(value.get("desktop_tiling"))?,
         input_method: boolean("input_method")?,
+        input_method_engine: value
+            .get("input_method_engine")
+            .and_then(serde_json::Value::as_str)
+            .filter(|engine| valid_input_engine(engine))
+            .map(str::to_owned),
         osk_button: boolean("osk_button")?.unwrap_or(false),
         accessibility_menu: boolean("accessibility_menu")?.unwrap_or(false),
         sharing_indicator: boolean("sharing_indicator")?.unwrap_or(true),
@@ -774,4 +790,11 @@ pub fn valid_primary_display(name: &str) -> bool {
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
+}
+
+fn valid_input_engine(engine: &str) -> bool {
+    engine.is_empty()
+        || enzui_shell::input_method::ENGINES
+            .iter()
+            .any(|(id, _)| *id == engine)
 }

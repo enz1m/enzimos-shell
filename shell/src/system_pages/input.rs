@@ -263,6 +263,46 @@ impl SettingsApp {
         }
         iced::widget::container(picker).padding([8, 12]).into()
     }
+    /// The Fcitx5 engine that Ctrl+Space switches to, among those installed.
+    fn input_engine_row<'a>(&self) -> Option<iced::Element<'a, Parent>> {
+        let installed = enzui_shell::input_method::installed_engines();
+        if installed.is_empty() {
+            return None;
+        }
+        let mut ids = vec![String::new()];
+        let mut names = vec![tr("shell-input-engine-none").to_owned()];
+        for (id, label) in enzui_shell::input_method::ENGINES {
+            if installed.contains(&id) {
+                ids.push(id.to_owned());
+                names.push(tr(label).to_owned());
+            }
+        }
+        let current = self
+            .settings
+            .input_method_engine
+            .clone()
+            .unwrap_or_else(|| enzui_shell::input_method::initial_engine().to_owned());
+        let selected = ids.iter().position(|id| *id == current);
+        let control = enzui_widgets::combo_box::enz_combo_box("", names, None, |_| Parent::Noop)
+            .aria_label(tr("shell-input-engine"))
+            .on_select_index(move |index| {
+                ids.get(index).map_or(Parent::Noop, |id| {
+                    Parent::Change(Change::InputMethodEngine(id.clone()))
+                })
+            })
+            .selected_index(selected)
+            .enabled(self.controls_live())
+            .width(220)
+            .id("keyboard-input-engine".into())
+            .into_element();
+        Some(
+            crate::settings_app::settings_row(tr("shell-input-engine"))
+                .subtitle(tr("shell-input-engine-detail"))
+                .subtitle_wrap(true)
+                .control(control)
+                .into_element(),
+        )
+    }
     pub(super) fn keyboard_page<'a>(
         &'a self,
         body: iced::widget::Column<'a, Parent>,
@@ -291,7 +331,7 @@ impl SettingsApp {
             };
             self.switch_setting_noted("keyboard/input_method", on, note, |on| Parent::Change(Change::InputMethod(on)))
         });
-        let layouts = column![
+        let mut layouts = column![
             self.layouts_view(),
             // Built inside `dependent` so it is inert with a single layout.
             self.dependent(several, || self.compositor_row(
@@ -300,6 +340,9 @@ impl SettingsApp {
             input_method
         ]
         .spacing(2);
+        if on && let Some(engine) = self.input_engine_row() {
+            layouts = layouts.push(engine);
+        }
         let body = body
             .push(
                 self.section_card_for("keyboard/layouts", layouts)

@@ -110,6 +110,8 @@ struct Shell {
     clock_panel: shell_clock::ClockPanel,
     battery_warnings: enzui_shell::battery_warnings::Warnings,
     input_method: Option<bool>,
+    /// The engine the Fcitx5 profile was last given; read from it at first use.
+    input_engine: Option<String>,
     privacy: enzui_shell::privacy::Usage,
     /// Whether the compositor reports a screen or window capture.
     compositor_capture: bool,
@@ -396,6 +398,7 @@ impl Shell {
             clock_panel: Default::default(),
             battery_warnings: Default::default(),
             input_method: None,
+            input_engine: None,
             privacy: Default::default(),
             compositor_capture: false,
             remote_sharing: Self::read_sharing_grant(),

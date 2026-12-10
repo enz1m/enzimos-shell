@@ -13,12 +13,18 @@
 #include "fingerprint-state.h"
 
 #define HELPER "/usr/lib/enzimos-native/enzimos-keyring-unlock"
-#define PROTOCOL "/usr/lib/enzimos-keyring/tpm-login-credential-v4"
+#define PROTOCOL "/usr/lib/enzimos-keyring/tpm-login-credential-v5"
 #define PASSWORD_SERVICE "enzui-greetd"
 #define FINGERPRINT_SERVICE "enzui-greetd-fingerprint"
 #define BEGUN "enzui-keyring-account"
 #define CAPTURED "enzui-keyring-captured"
 #define MATCHED "enzui-keyring-fingerprint-confirmed"
+#ifndef AUTOMATIC_LOGIN_GRANT
+#define AUTOMATIC_LOGIN_GRANT "/run/enzimos-automatic-login/grant"
+#endif
+#ifndef BOOT_ID
+#define BOOT_ID "/proc/sys/kernel/random/boot_id"
+#endif
 #define MAX_PASSWORD 1024
 #define TIMEOUT_MS 18000
 
@@ -65,6 +71,8 @@ static int home_identity(struct verified_account *account)
     return length > 0 && (size_t)length < sizeof(account->home);
 }
 
+// Fingerprint delivery needs the fingerprint opt-in. Password sealing and
+// automatic login rely on keyring consent and their own grants.
 static int local_account(pam_handle_t *pam, const char *service, struct verified_account *account)
 {
     const void *current, *remote;
@@ -77,7 +85,8 @@ static int local_account(pam_handle_t *pam, const char *service, struct verified
         pam_get_user(pam, &user, NULL) != PAM_SUCCESS || !user ||
         !strcmp(user, "greeter"))
         return 0;
-    return fp_account(user, 0, &account->fingerprint) && fp_opted_in(&account->fingerprint) &&
+    return fp_account(user, 0, &account->fingerprint) &&
+           (strcmp(service, FINGERPRINT_SERVICE) || fp_opted_in(&account->fingerprint)) &&
            access(PROTOCOL, R_OK) == 0 && access(HELPER, X_OK) == 0 && home_identity(account);
 }
 
@@ -105,6 +114,56 @@ static int graphical_seat(uid_t uid)
     free(type);
     free(session);
     return allowed;
+}
+
+// Automatic login opens the session without authentication. Its sessions are
+// local seat0 sessions of class user; the type follows the session command.
+static int local_seat(uid_t uid)
+{
+    char *session = NULL, *seat = NULL, *class = NULL;
+    uid_t owner;
+    int allowed = sd_pid_get_session(0, &session) >= 0 &&
+                  sd_session_get_uid(session, &owner) >= 0 && owner == uid &&
+                  sd_session_is_remote(session) == 0 &&
+                  sd_session_get_seat(session, &seat) >= 0 && !strcmp(seat, "seat0") &&
+                  sd_session_get_class(session, &class) >= 0 && !strcmp(class, "user");
+    free(class);
+    free(seat);
+    free(session);
+    return allowed;
+}
+
+// The boot-time greetd configuration grants one unauthenticated session after
+// the native policy verified that the TPM alone unlocked the disk this boot.
+static int automatic_login_granted(pam_handle_t *pam, const struct verified_account *account)
+{
+    const void *token = NULL;
+    char grant[512], boot[64], name[256], verifier[sizeof(account->fingerprint.verifier)];
+    char boot_id[37];
+    unsigned long uid;
+    if (pam_get_item(pam, PAM_AUTHTOK, &token) != PAM_SUCCESS || token)
+        return 0;
+    int fd = open(BOOT_ID, O_RDONLY | O_CLOEXEC);
+    ssize_t size = fd >= 0 ? read(fd, boot, sizeof(boot) - 1) : -1;
+    if (fd >= 0)
+        close(fd);
+    if (size < 36)
+        return 0;
+    boot[36] = '\0';
+    fd = open(AUTOMATIC_LOGIN_GRANT, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0)
+        return 0;
+    size = fp_owned(fd) ? read(fd, grant, sizeof(grant) - 1) : -1;
+    close(fd);
+    if (size <= 0)
+        return 0;
+    grant[size] = '\0';
+    if (sscanf(grant, "%lu %255s %64s %36s", &uid, name, verifier, boot_id) != 4 ||
+        uid != (unsigned long)account->fingerprint.uid || strcmp(name, account->fingerprint.name) ||
+        strcmp(verifier, account->fingerprint.verifier) || strcmp(boot_id, boot))
+        return 0;
+    // One grant opens one session; later sessions of this boot sign in normally.
+    return unlink(AUTOMATIC_LOGIN_GRANT) == 0;
 }
 
 static int consent_exists(uid_t uid)
@@ -253,6 +312,11 @@ PAM_EXTERN int pam_sm_open_session(pam_handle_t *pam, int flags, int argc, const
             _exit(0);
         }
         pam_set_data(pam, CAPTURED, NULL, NULL);
+    } else if (!strcmp(argv[0], "seal") && local_account(pam, PASSWORD_SERVICE, &account) &&
+               consent_exists(account.fingerprint.uid) && local_seat(account.fingerprint.uid) &&
+               automatic_login_granted(pam, &account)) {
+        // The same session line serves automatic login, which has no password to seal.
+        request(&account, "deliver", NULL, 0);
     }
     return PAM_IGNORE;
 }

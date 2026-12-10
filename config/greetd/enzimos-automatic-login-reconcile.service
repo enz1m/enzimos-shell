@@ -1,5 +1,5 @@
 [Unit]
-Description=Turn off automatic login when its account is locked
+Description=Reconcile automatic login with account locks and disk unlock
 
 [Service]
 Type=oneshot

@@ -35,7 +35,8 @@ class AutomaticLoginTests(unittest.TestCase):
             boot = directory / "greetd.toml"
             runtime = directory / "autologin.toml"
             with (patch.object(app, "BOOT_CONFIG", boot), patch.object(app, "RUNTIME", runtime),
-                  patch.object(app, "preference", return_value=SimpleNamespace(pw_name="example")),
+                  patch.object(app, "preference", return_value=(SimpleNamespace(pw_name="example"), True)),
+                  patch.object(app, "refresh_status"),
                   patch.object(app, "root_allows_login", return_value=True),
                   patch.object(app, "unlocked", return_value=True),
                   patch.object(app, "locked", return_value=False)):
@@ -54,8 +55,10 @@ class AutomaticLoginTests(unittest.TestCase):
             account = SimpleNamespace(pw_uid=1000, pw_name="example")
             with (patch.object(app, "PREFERENCE", preference),
                   patch.object(app, "vendor_config", return_value=""),
+                  patch.object(app, "root_layers", return_value="part\ndisk"),
                   patch.object(app, "root_allows_login", return_value=True),
-                  patch.object(app, "preference", return_value=account),
+                  patch.object(app, "refresh_status"),
+                  patch.object(app, "preference", return_value=(account, True)),
                   patch.object(app, "locked", return_value=True)):
                 self.assertEqual(app.status(1000), "off")
                 self.assertEqual(app.status(1001), "off")
@@ -65,12 +68,162 @@ class AutomaticLoginTests(unittest.TestCase):
             preference.write_text('{"uid": 1000, "name": "example"}\n')
             with (patch.object(app, "PREFERENCE", preference),
                   patch.object(app, "vendor_config", return_value=""),
+                  patch.object(app, "root_layers", return_value="part\ndisk"),
                   patch.object(app, "root_allows_login", return_value=True),
-                  patch.object(app, "preference", return_value=account),
+                  patch.object(app, "refresh_status"),
+                  patch.object(app, "preference", return_value=(account, True)),
                   patch.object(app, "locked", return_value=False)):
                 self.assertEqual(app.status(1000), "on")
                 self.assertIs(app.reconcile(), account)
                 self.assertTrue(preference.exists())
+
+    def tpm_fixture(self, directory, evidence, owner_uid=1000, keyring_sealed=True):
+        owner = SimpleNamespace(pw_uid=owner_uid, pw_name="owner", pw_shell="/bin/bash")
+        config = (root / "config/greetd/config.toml").read_text()
+        boot = directory / "greetd.toml"
+        boot.write_text(config)
+        calls = []
+
+        def keyring(action, account, timeout=20):
+            calls.append((action, account.pw_uid))
+            if action == "check":
+                return SimpleNamespace(returncode=0 if keyring_sealed else 1,
+                                       stdout="sealed\n" if keyring_sealed else "")
+            return SimpleNamespace(returncode=0, stdout='{"supported": true}')
+
+        return owner, boot, calls, (
+            patch.object(app, "BOOT_CONFIG", boot),
+            patch.object(app, "RUNTIME", directory / "autologin.toml"),
+            patch.object(app, "STATE", directory),
+            patch.object(app, "GRANT", directory / "grant"),
+            patch.object(app, "USED", directory / "used"),
+            patch.object(app, "STATUS", directory / "status.json"),
+            patch.object(app, "PREFERENCE", directory / "preference.json"),
+            patch.object(app, "BOOT_ID", directory / "boot_id"),
+            patch.object(app, "root_allows_login", return_value=False),
+            patch.object(app, "root_layers", return_value="crypt\npart\ndisk"),
+            patch.object(app, "policy", side_effect=lambda *argv, timeout=30:
+                         evidence if argv[1] == "boot" else {"mode": "tpm"}),
+            patch.object(app, "tpm_owner", return_value=owner),
+            patch.object(app, "unlocked", return_value=True),
+            patch.object(app, "locked", return_value=False),
+            patch.object(app, "keyring", side_effect=keyring),
+            patch.object(app, "shadow_verifier", return_value="ab" * 32),
+            patch.object(app, "state_directory", return_value=directory),
+            patch.object(app.os, "geteuid", return_value=0),
+        )
+
+    def run_boot(self, evidence, chosen=None, repeat=False, **options):
+        from contextlib import ExitStack
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / "boot_id").write_text("b" * 36 + "\n")
+            owner, boot, calls, patches = self.tpm_fixture(directory, evidence, **options)
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                stack.enter_context(patch.object(app, "preference", return_value=chosen))
+                result = app.boot_config()
+                grant = (directory / "grant").read_text() if (directory / "grant").exists() else None
+                if repeat:
+                    (directory / "grant").unlink(missing_ok=True)
+                    result = app.boot_config()
+                    grant = (directory / "grant").read_text() if (directory / "grant").exists() else None
+                runtime = tomllib.loads(result.read_text())
+                status = (directory / "status.json").read_text()
+            return result == boot, runtime, grant, calls, status
+
+    def test_tpm_only_boot_signs_the_owner_in_and_grants_one_keyring_delivery(self):
+        greeter, runtime, grant, calls, status = self.run_boot({"tpm_only": True})
+        self.assertFalse(greeter)
+        self.assertEqual(runtime["initial_session"],
+                         {"command": "/usr/bin/enzui-session", "user": "owner", "service": "enzui-greetd"})
+        self.assertEqual(grant, "1000 owner " + "ab" * 32 + " " + "b" * 36 + "\n")
+        self.assertIn(("enable", 1000), calls)
+        self.assertIn('"tpm_only_boot": true', status)
+
+    def test_a_greetd_restart_in_the_same_boot_shows_the_greeter(self):
+        greeter, runtime, grant, _, _ = self.run_boot({"tpm_only": True}, repeat=True)
+        self.assertTrue(greeter)
+        self.assertNotIn("initial_session", runtime)
+        self.assertIsNone(grant)
+
+    def test_typed_secret_recovery_or_unverified_boots_keep_the_greeter(self):
+        for evidence in ({"tpm_only": False, "reason": "tpm-unlock-not-observed"},
+                         {"tpm_only": False, "reason": "enrolled-boot-entry-required"}, {}):
+            greeter, runtime, grant, _, status = self.run_boot(evidence)
+            self.assertTrue(greeter, evidence)
+            self.assertNotIn("initial_session", runtime)
+            self.assertIsNone(grant)
+            self.assertIn('"tpm_only_boot": false', status)
+
+    def test_a_credential_this_boot_cannot_release_shows_the_greeter_so_sign_in_can_seal_it(self):
+        greeter, runtime, grant, calls, _ = self.run_boot({"tpm_only": True}, keyring_sealed=False)
+        self.assertTrue(greeter)
+        self.assertIsNone(grant)
+        self.assertIn(("enable", 1000), calls)
+
+    def test_the_owner_can_turn_tpm_automatic_login_off(self):
+        owner = SimpleNamespace(pw_uid=1000, pw_name="owner", pw_shell="/bin/bash")
+        greeter, _, grant, calls, _ = self.run_boot({"tpm_only": True}, chosen=(owner, False))
+        self.assertTrue(greeter)
+        self.assertIsNone(grant)
+        self.assertEqual(calls, [])
+        other = SimpleNamespace(pw_uid=1001, pw_name="other", pw_shell="/bin/bash")
+        greeter, _, _, _, _ = self.run_boot({"tpm_only": True}, chosen=(other, False))
+        self.assertFalse(greeter)
+
+    def test_the_recovery_session_configuration_skips_tpm_automatic_login(self):
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            _, boot, _, patches = self.tpm_fixture(directory, {"tpm_only": True})
+            boot.write_text(boot.read_text().replace("enzui-greeter-session", "enzimos-recovery-session"))
+            from contextlib import ExitStack
+            with ExitStack() as stack:
+                for item in patches:
+                    stack.enter_context(item)
+                self.assertEqual(app.boot_config(), boot)
+                self.assertFalse((directory / "grant").exists())
+
+    def test_settings_status_for_a_tpm_owner_and_other_accounts(self):
+        with TemporaryDirectory() as temporary:
+            status = Path(temporary) / "status.json"
+            status.write_text('{"mode": "tpm", "owner": 1000, "tpm_only_boot": true}\n')
+            owner = SimpleNamespace(pw_uid=1000, pw_name="owner", pw_shell="/bin/bash")
+            with (patch.object(app, "STATUS", status),
+                  patch.object(app, "vendor_config", return_value=""),
+                  patch.object(app, "root_layers", return_value="crypt\npart\ndisk"),
+                  patch.object(app, "read_root_json", side_effect=lambda path, limit=4096:
+                               __import__("json").loads(path.read_text())),
+                  patch.object(app.pwd, "getpwuid", return_value=owner),
+                  patch.object(app, "locked", return_value=False)):
+                with patch.object(app, "preference", return_value=None):
+                    self.assertEqual(app.status(1000), "tpm-on")
+                    self.assertEqual(app.status(1001), "another-account")
+                with patch.object(app, "preference", return_value=(owner, False)):
+                    self.assertEqual(app.status(1000), "tpm-off")
+                    self.assertEqual(app.status(1001), "encrypted")
+                status.write_text('{"mode": "pin", "owner": null, "tpm_only_boot": false}\n')
+                with patch.object(app, "preference", return_value=None):
+                    self.assertEqual(app.status(1000), "encrypted")
+
+    def test_the_owner_is_the_recorded_account_or_the_only_person(self):
+        owner = SimpleNamespace(pw_uid=1000, pw_name="owner", pw_shell="/bin/bash")
+        other = SimpleNamespace(pw_uid=1001, pw_name="other", pw_shell="/bin/bash")
+        system = SimpleNamespace(pw_uid=980, pw_name="greeter", pw_shell="/usr/bin/nologin")
+        with TemporaryDirectory() as temporary:
+            missing = Path(temporary) / "owner"
+            with (patch.object(app, "OWNER", missing),
+                  patch.object(app.pwd, "getpwuid", return_value=owner)):
+                self.assertIs(app.tpm_owner({"schema": 1, "uid": 1000, "name": "owner"}), owner)
+                self.assertIsNone(app.tpm_owner({"schema": 1, "uid": 1000, "name": "reused"}))
+                with patch.object(app.pwd, "getpwall", return_value=[system, owner]):
+                    self.assertIs(app.tpm_owner(), owner)
+                with patch.object(app.pwd, "getpwall", return_value=[owner, other]):
+                    self.assertIsNone(app.tpm_owner())
+                missing.write_text("{}")
+                with patch.object(app.pwd, "getpwall", return_value=[owner]):
+                    self.assertIsNone(app.tpm_owner())
 
     def test_users_read_the_lock_from_accounts_service(self):
         account = SimpleNamespace(pw_uid=1000, pw_name="example")

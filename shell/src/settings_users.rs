@@ -272,14 +272,10 @@ impl SettingsApp {
                 }
             }
             Message::AutomaticLoginSwitch(enabled) => {
-                use automatic_login::State;
                 if !self.users.automatic_login_busy
                     && self.system_writes_allowed()
                     && self.users.data.as_ref().is_some_and(|a| a.administrator)
-                    && matches!(
-                        (self.users.automatic_login, enabled),
-                        (State::Off, true) | (State::On | State::AnotherAccount, false)
-                    )
+                    && self.users.automatic_login.can_switch(enabled)
                 {
                     self.users.automatic_login_busy = true;
                     return Task::perform(automatic_login::set(enabled), |result| {
@@ -1062,11 +1058,12 @@ impl SettingsApp {
                 .subtitle(match state {
                     State::Encrypted => tr("shell-automatic-login-encryption"),
                     State::AnotherAccount => tr("shell-automatic-login-another-account"),
+                    State::TpmOn | State::TpmOff => tr("shell-automatic-login-tpm-explanation"),
                     _ => tr("shell-automatic-login-explanation"),
                 });
             if state != State::Encrypted {
                 row = row
-                    .switch(state != State::Off, |on| {
+                    .switch(state.enabled(), |on| {
                         msg(Message::AutomaticLoginSwitch(on))
                     })
                     .enabled(writable && data.administrator && !u.automatic_login_busy);

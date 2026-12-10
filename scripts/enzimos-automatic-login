@@ -1,5 +1,12 @@
 #!/usr/bin/python3 -I
-"""Manage an opt-in initial greetd session and construct its boot-time config."""
+"""Manage the initial greetd session and construct its boot-time config.
+
+Automatic login is an explicit choice on an unencrypted system disk. When the
+encrypted disk unlocks with the security chip alone, it is on by default for
+the account that set up that unlock, and applies only to boots that the
+native policy verifies were unlocked by the TPM without a typed secret.
+"""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,13 +22,23 @@ CONFIG = Path("/etc/greetd/config.toml")
 PREFERENCE = CONFIG.with_name("enzimos-automatic-login.json")
 BOOT_CONFIG = Path("/run/enzimos-greetd.toml")
 RUNTIME = Path("/run/greetd-enzimos.toml")
+STATE = Path("/run/enzimos-automatic-login")
+GRANT = STATE / "grant"
+USED = STATE / "used"
+STATUS = STATE / "status.json"
+OWNER = Path("/var/lib/enzimos-disk-unlock/owner")
+SHADOW = Path("/etc/shadow")
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+FINGERPRINT = Path("/var/lib/enzimos-fingerprint-sign-in")
+POLICY = "/usr/lib/enzimos-native/enzimos-policy"
+KEYRING = "/usr/lib/enzimos-native/enzimos-keyring-unlock"
 TOOLS = {"PATH": "/usr/bin", "LC_ALL": "C.UTF-8"}
 
 
-def tool(argv):
+def tool(argv, timeout=5):
     return subprocess.run(
         argv, env=TOOLS, stdin=subprocess.DEVNULL, check=True, capture_output=True,
-        text=True, timeout=5,
+        text=True, timeout=timeout,
     ).stdout.strip()
 
 
@@ -31,33 +48,50 @@ def unencrypted(types):
                 and layers <= {"disk", "part", "raid0", "raid1", "raid5", "raid6", "raid10"})
 
 
-def root_allows_login():
+def root_layers():
     try:
         source = tool(["/usr/bin/findmnt", "-n", "-o", "SOURCE", "--mountpoint", "/"])
         source = source.split("[", 1)[0]
-        return (source.startswith("/dev/")
-                and stat.S_ISBLK(os.stat(source).st_mode)
-                and unencrypted(tool(["/usr/bin/lsblk", "-s", "-r", "-n", "-o", "TYPE", source])))
+        if source.startswith("/dev/") and stat.S_ISBLK(os.stat(source).st_mode):
+            return tool(["/usr/bin/lsblk", "-s", "-r", "-n", "-o", "TYPE", source])
     except (OSError, subprocess.SubprocessError):
-        return False
+        pass
+    return None
 
 
-def preference():
-    """Return the still-valid local account named by a root-owned preference."""
+def root_allows_login():
+    layers = root_layers()
+    return layers is not None and unencrypted(layers)
+
+
+def read_root_json(path, limit=4096):
+    """A root-owned regular file that no other user can change, parsed as JSON."""
     try:
-        fd = os.open(PREFERENCE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(stream.fileno())
             if info.st_uid != 0 or info.st_mode & 0o022 or not stat.S_ISREG(info.st_mode):
                 return None
-            data = json.loads(stream.read(1024))
-        if not isinstance(data, dict) or type(data.get("uid")) is not int:
-            return None
+            data = json.loads(stream.read(limit))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def preference():
+    """Return (account, enabled) from a root-owned preference that names a valid local account."""
+    data = read_root_json(PREFERENCE, 1024)
+    if data is None or type(data.get("uid")) is not int:
+        return None
+    enabled = data.get("enabled", True)
+    if type(enabled) is not bool:
+        return None
+    try:
         account = pwd.getpwuid(data["uid"])
-        if account.pw_name == data.get("name") and valid_account(account):
-            return account
-    except (OSError, ValueError, KeyError):
-        pass
+    except KeyError:
+        return None
+    if account.pw_name == data.get("name") and valid_account(account):
+        return account, enabled
     return None
 
 
@@ -67,26 +101,24 @@ def valid_account(account):
             and not account.pw_shell.endswith(("/false", "/nologin")))
 
 
-def unlocked(account):
-    # greetd starts the initial session without a password. Honor the account
-    # lock before giving it a session, including locks applied after enabling.
-    if os.geteuid() != 0:
-        return False
+def password_status(account):
     try:
         status = tool(["/usr/bin/passwd", "--status", "--", account.pw_name]).split()
     except (OSError, subprocess.SubprocessError):
-        return False
-    return len(status) >= 2 and status[0] == account.pw_name and status[1] == "P"
+        return None
+    return status[1] if len(status) >= 2 and status[0] == account.pw_name else None
+
+
+def unlocked(account):
+    # greetd starts the initial session without a password. Honor the account
+    # lock before giving it a session, including locks applied after enabling.
+    return os.geteuid() == 0 and password_status(account) == "P"
 
 
 def locked(account):
     """Whether an administrator turned sign-in off for the account."""
     if os.geteuid() == 0:
-        try:
-            status = tool(["/usr/bin/passwd", "--status", "--", account.pw_name]).split()
-        except (OSError, subprocess.SubprocessError):
-            return False
-        return len(status) >= 2 and status[0] == account.pw_name and status[1] == "L"
+        return password_status(account) == "L"
     # Other users cannot read the shadow file; AccountsService reports the lock.
     try:
         reply = tool(["/usr/bin/busctl", "--system", "call", "org.freedesktop.Accounts",
@@ -101,13 +133,45 @@ def locked(account):
     return value == ["b", "true"]
 
 
-def reconcile():
-    """Forget the choice when its account is locked, so unlocking it later asks again."""
-    account = preference()
-    if account is not None and locked(account):
-        PREFERENCE.unlink(missing_ok=True)
+def tpm_owner(record=None):
+    """The account that set up TPM-only disk unlock.
+
+    Enrollments made before the owner was recorded belong to the only person
+    account, because enrollment requires a signed-in local account.
+    """
+    record = read_root_json(OWNER, 256) if record is None else record
+    if record is not None:
+        try:
+            account = pwd.getpwuid(record["uid"]) if type(record.get("uid")) is int else None
+        except KeyError:
+            account = None
+        if account is None or account.pw_name != record.get("name") or not valid_account(account):
+            return None
+        return account
+    if OWNER.exists():
         return None
-    return account
+    people = [account for account in pwd.getpwall() if valid_account(account)]
+    return people[0] if len(people) == 1 else None
+
+
+def tpm_enabled(owner):
+    """TPM automatic login is on unless the owner turned it off."""
+    chosen = preference()
+    return not (chosen and chosen[0].pw_uid == owner.pw_uid and not chosen[1])
+
+
+def reconcile():
+    """Forget the choice when its account is locked, so unlocking it later asks again.
+
+    A choice to keep TPM automatic login off survives the lock.
+    """
+    chosen = preference()
+    if chosen is not None and chosen[1] and locked(chosen[0]):
+        PREFERENCE.unlink(missing_ok=True)
+        refresh_status()
+        return None
+    refresh_status()
+    return chosen[0] if chosen is not None and chosen[1] else None
 
 
 def vendor_config(path=CONFIG):
@@ -120,10 +184,10 @@ def vendor_config(path=CONFIG):
     return config
 
 
-def initial_session(config, name):
+def initial_session(config, name, service="greetd"):
     # The validated username alphabet and constant command need no shell quoting.
     return (config.rstrip() + '\n\n[initial_session]\n'
-            + f'command = "/usr/bin/enzui-session"\nuser = "{name}"\nservice = "greetd"\n')
+            + f'command = "/usr/bin/enzui-session"\nuser = "{name}"\nservice = "{service}"\n')
 
 
 def atomic_write(path, value, mode):
@@ -141,31 +205,165 @@ def atomic_write(path, value, mode):
             temporary.unlink(missing_ok=True)
 
 
+def state_directory():
+    STATE.mkdir(mode=0o755, exist_ok=True)
+    info = os.lstat(STATE)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise ValueError("unsafe automatic login state")
+    return STATE
+
+
+def policy(*argv, timeout=30):
+    return json.loads(tool([POLICY, *argv], timeout=timeout))
+
+
+def refresh_status(boot=None):
+    """Publish the TPM unlock mode and owner for Settings, which cannot read the disk header."""
+    if os.geteuid() != 0 or root_allows_login():
+        return
+    try:
+        mode = policy("disk-unlock", "status").get("mode")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        mode = None
+    owner = tpm_owner() if mode == "tpm" else None
+    previous = read_root_json(STATUS, 1024) or {}
+    status = {"mode": mode, "owner": owner.pw_uid if owner else None,
+              "tpm_only_boot": previous.get("tpm_only_boot") is True if boot is None else boot}
+    atomic_write(state_directory() / STATUS.name, json.dumps(status) + "\n", 0o644)
+
+
+def shadow_verifier(name):
+    """SHA-256 of the account's shadow hash, as the keyring and fingerprint records bind it."""
+    for line in SHADOW.read_text().splitlines():
+        fields = line.split(":")
+        if len(fields) > 1 and fields[0] == name:
+            if not fields[1] or fields[1].startswith(("!", "*")):
+                return None
+            return hashlib.sha256(fields[1].encode()).hexdigest()
+    return None
+
+
+def keyring(action, account, timeout=20):
+    try:
+        return subprocess.run(
+            [KEYRING, action, "--uid", str(account.pw_uid)], env=TOOLS, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=timeout, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def keyring_ready(account):
+    """Grant keyring unlock with the session, and require a credential this boot can release.
+
+    A password sign-in seals the keyring key. Until then, or after a firmware or
+    password change invalidates it, the greeter appears so that the keyring
+    does not ask for the same password inside the session.
+    """
+    keyring("enable", account)
+    result = keyring("status", account)
+    try:
+        status = json.loads(result.stdout) if result and result.returncode == 0 else None
+    except ValueError:
+        status = None
+    if not isinstance(status, dict) or status.get("supported") is not True:
+        return True
+    checked = keyring("check", account)
+    return checked is not None and checked.returncode == 0 and checked.stdout == "sealed\n"
+
+
+def grant(account):
+    """Let the PAM session of this boot's automatic login deliver the sealed keyring key once."""
+    verifier = shadow_verifier(account.pw_name)
+    if verifier is None:
+        return False
+    boot = BOOT_ID.read_text().strip()
+    atomic_write(state_directory() / GRANT.name,
+                 f"{account.pw_uid} {account.pw_name} {verifier} {boot}\n", 0o600)
+    return True
+
+
+def tpm_session():
+    """The owner's account when this boot was unlocked by the TPM alone and may skip sign-in."""
+    try:
+        evidence = policy("disk-unlock", "boot")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        evidence = {}
+    tpm_only = evidence.get("tpm_only") is True
+    refresh_status(tpm_only)
+    # A greetd restart later in this boot, for example after a crash at the
+    # greeter, must not open another session without a password.
+    if not tpm_only or USED.exists():
+        return None
+    owner = tpm_owner()
+    if (owner is None or not tpm_enabled(owner) or not unlocked(owner)
+            or not keyring_ready(owner) or not grant(owner)):
+        return None
+    return owner
+
+
 def status(uid):
     try:
         vendor_config()
     except (OSError, ValueError):
         return "unsupported"
-    if not root_allows_login():
+    layers = root_layers()
+    if layers is not None and unencrypted(layers):
+        chosen = preference()
+        if chosen is None or not chosen[1] or locked(chosen[0]):
+            return "off"
+        return "on" if chosen[0].pw_uid == uid else "another-account"
+    published = read_root_json(STATUS, 1024) or {}
+    if published.get("mode") != "tpm" or type(published.get("owner")) is not int:
         return "encrypted"
-    account = preference()
-    if account is None or locked(account):
-        return "off"
-    return "on" if account.pw_uid == uid else "another-account"
+    try:
+        owner = pwd.getpwuid(published["owner"])
+    except KeyError:
+        return "encrypted"
+    if not valid_account(owner) or locked(owner):
+        return "encrypted"
+    enabled = tpm_enabled(owner)
+    if owner.pw_uid != uid:
+        return "another-account" if enabled else "encrypted"
+    return "tpm-on" if enabled else "tpm-off"
 
 
 def boot_config():
     # The recovery session service chooses the boot-time greeter first.
     # A recovery session must keep that configuration and require sign-in.
     try:
+        GRANT.unlink(missing_ok=True)
+        RUNTIME.unlink(missing_ok=True)
         config = vendor_config(BOOT_CONFIG)
-        account = reconcile()
-        if account and root_allows_login() and unlocked(account):
-            atomic_write(RUNTIME, initial_session(config, account.pw_name), 0o600)
+        if root_allows_login():
+            account = reconcile()
+            if account and unlocked(account):
+                atomic_write(RUNTIME, initial_session(config, account.pw_name), 0o600)
+                return RUNTIME
+            return BOOT_CONFIG
+        account = tpm_session()
+        if account is not None:
+            atomic_write(state_directory() / USED.name, BOOT_ID.read_text(), 0o600)
+            atomic_write(RUNTIME, initial_session(config, account.pw_name, "enzui-greetd"), 0o600)
             return RUNTIME
     except (OSError, ValueError):
-        pass
+        GRANT.unlink(missing_ok=True)
     return BOOT_CONFIG
+
+
+def set_tpm(uid, enabled):
+    """Only the owner turns TPM automatic login on; any administrator can turn it off."""
+    owner = tpm_owner()
+    if owner is None or (enabled and (owner.pw_uid != uid or not unlocked(owner))):
+        return 1
+    atomic_write(PREFERENCE, json.dumps(
+        {"uid": owner.pw_uid, "name": owner.pw_name, "enabled": enabled}) + "\n", 0o644)
+    # Keyring unlock without a password belongs to automatic login unless
+    # fingerprint sign-in also uses it.
+    if enabled:
+        keyring("enable", owner)
+    elif not (FINGERPRINT / str(owner.pw_uid)).exists():
+        keyring("disable", owner)
+    return 0
 
 
 def main(argv):
@@ -187,11 +385,15 @@ def main(argv):
     account = pwd.getpwuid(uid)
     if not valid_account(account):
         return 1
+    vendor_config()
+    if not root_allows_login():
+        result = set_tpm(uid, argv == ["--enable"])
+        refresh_status()
+        return result
     if argv == ["--disable"]:
         PREFERENCE.unlink(missing_ok=True)
         return 0
-    vendor_config()
-    if not root_allows_login() or not unlocked(account):
+    if not unlocked(account):
         return 1
     atomic_write(PREFERENCE, json.dumps({"uid": uid, "name": account.pw_name}) + "\n", 0o644)
     return 0

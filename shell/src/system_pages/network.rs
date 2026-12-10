@@ -364,7 +364,7 @@ impl SettingsApp {
         let mut tokens = crate::settings_app::settings_row_tokens();
         tokens.padding_x = 0.0;
         let mut fields = column![
-            crate::settings_app::settings_row(tr("shell-ipv6-method"))
+            crate::settings_app::settings_row(tr("shell-ipv6"))
                 .tokens(tokens)
                 .subtitle(tr(match edit.method {
                     Ipv6Method::Automatic => "shell-ipv6-automatic-detail",

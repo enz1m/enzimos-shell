@@ -6499,7 +6499,6 @@ shell-input-engine-chinese = Chinees (Rime)
 shell-input-engine-korean = Koreaans (Hangul)
 shell-input-engine-japanese = Japans (Mozc)
 shell-ipv6 = IPv6
-shell-ipv6-method = Methode
 shell-ipv6-automatic = Automatisch
 shell-ipv6-manual = Handmatig
 shell-ipv6-link-local = Alleen link-local

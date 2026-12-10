@@ -606,7 +606,7 @@ impl SettingsApp {
                 if !self.closing && self.layout_preview && !self.resetting_layout =>
             {
                 let mut layout = (*self.settings.layout).clone();
-                match action.apply(&mut layout) {
+                match action.apply(&mut layout, self.settings.assistant_bar_button()) {
                     Ok(()) => self.update(Message::Change(Change::Layout {
                         expected: std::sync::Arc::clone(&self.settings.layout),
                         value: std::sync::Arc::new(layout),

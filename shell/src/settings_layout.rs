@@ -1,4 +1,4 @@
-use crate::bar_layout::{BarLayout, Section};
+use crate::bar_layout::{ASSISTANT, BarLayout, Item, Section};
 use enzui_core::drag::{DragOperation, DropRequest};
 use enzui_shell::i18n::tr;
 use enzui_theme::EnzTheme;
@@ -24,18 +24,34 @@ pub enum Action {
     Reset,
 }
 const HIDDEN: &str = "hidden";
+/// Whether the editor shows an item on the bar. Like the bar itself, the
+/// Assistant's entry choice places its button, not the item's visibility.
+fn on_bar(item: &Item, assistant_in_bar: bool) -> bool {
+    if item.id() == ASSISTANT {
+        assistant_in_bar
+    } else {
+        item.enabled()
+    }
+}
 // The full-list slot for a drop at `visible` among a section's shown items.
-fn shown_slot(layout: &BarLayout, section: Section, visible: usize) -> usize {
+fn shown_slot(
+    layout: &BarLayout,
+    section: Section,
+    visible: usize,
+    assistant_in_bar: bool,
+) -> usize {
     let items = layout.items(section);
     items
         .iter()
         .enumerate()
-        .filter(|(_, item)| item.enabled())
+        .filter(|(_, item)| on_bar(item, assistant_in_bar))
         .nth(visible)
         .map_or(items.len(), |(index, _)| index)
 }
 impl Action {
-    pub fn apply(self, layout: &mut BarLayout) -> Result<(), String> {
+    /// `assistant_in_bar` is whether the Assistant's entry choice puts its
+    /// button in the bar, as the editor showed it.
+    pub fn apply(self, layout: &mut BarLayout, assistant_in_bar: bool) -> Result<(), String> {
         match self {
             Self::Drop(drop) => {
                 if drop.operation != DragOperation::Move {
@@ -49,13 +65,14 @@ impl Action {
                 match (drop.source.as_str(), drop.destination.as_str()) {
                     (HIDDEN, HIDDEN) => {}
                     (_, HIDDEN) => {
-                        for id in &ids {
+                        for id in ids.iter().filter(|id| **id != ASSISTANT) {
                             layout.set_enabled(id, false)?;
                         }
                     }
                     (source, destination) => {
                         let destination = Section::parse(destination)?;
-                        let slot = shown_slot(layout, destination, drop.slot.index());
+                        let slot =
+                            shown_slot(layout, destination, drop.slot.index(), assistant_in_bar);
                         for id in &ids {
                             let from = if source == HIDDEN {
                                 layout
@@ -231,8 +248,13 @@ fn chip<'a, Message: 'a>(
         .into()
 }
 /// `plugin_names` names installed plugins by id, for their elements' chips.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "The editor shows independent settings state and actions supplied by its caller."
+)]
 pub fn view<'a, Message: Clone + 'a>(
     layout: &'a BarLayout,
+    assistant_in_bar: bool,
     plugin_names: &BTreeMap<String, String>,
     theme: EnzTheme,
     enabled: bool,
@@ -286,7 +308,7 @@ pub fn view<'a, Message: Clone + 'a>(
         layout
             .items(section)
             .iter()
-            .filter(|item| item.enabled())
+            .filter(|item| on_bar(item, assistant_in_bar))
             .map(|item| {
                 (
                     item.id().to_owned(),
@@ -298,7 +320,7 @@ pub fn view<'a, Message: Clone + 'a>(
     let hidden: Vec<(String, Element<'a, Message>)> = Section::ALL
         .into_iter()
         .flat_map(|section| layout.items(section).iter())
-        .filter(|item| !item.enabled())
+        .filter(|item| item.id() != ASSISTANT && !item.enabled())
         .map(|item| {
             (
                 item.id().to_owned(),
@@ -396,4 +418,23 @@ pub fn view<'a, Message: Clone + 'a>(
     ]
     .spacing(12)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drops_skip_an_assistant_item_the_bar_does_not_show() {
+        let layout = BarLayout::default().with_notifications().with_assistant();
+        let section = layout.section_of(ASSISTANT).unwrap();
+        let items = layout.items(section);
+        let others: Vec<usize> = (0..items.len())
+            .filter(|&index| items[index].id() != ASSISTANT && items[index].enabled())
+            .collect();
+        for (visible, &index) in others.iter().enumerate() {
+            assert_eq!(shown_slot(&layout, section, visible, false), index);
+        }
+        assert_eq!(shown_slot(&layout, section, others.len(), false), items.len());
+    }
 }

@@ -509,6 +509,7 @@ impl SettingsApp {
                         "bar-layout/items",
                         enzui_shell::settings_layout::view(
                             &self.settings.layout,
+                            self.settings.assistant_bar_button(),
                             &self.plugins.names(),
                             self.tokens(),
                             enabled && !self.resetting_layout,

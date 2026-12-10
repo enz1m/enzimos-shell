@@ -677,7 +677,10 @@ fn bar_offers_the_assistant_only_while_it_is_enabled() {
             shell.bar_item("builtin.assistant", true).is_some(),
         )
     };
+    // The button floats in its corner by default, so the bar leaves it out.
     shell.desired_settings.assistant_enabled = true;
+    assert!(!offered(&shell).0);
+    shell.desired_settings.assistant_corner_hover = false;
     assert_eq!(offered(&shell), (true, true));
     shell.desired_settings.assistant_enabled = false;
     assert_eq!(offered(&shell), (false, false));

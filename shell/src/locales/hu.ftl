@@ -3879,10 +3879,11 @@ shell-autohide-fullscreen-overlap-dodge-windows-hover-reserve-space-always-show 
 shell-ai-chat-agent-assistant-button-corner-panel-copilot = mi csevegés ügynök asszisztens gomb sarok panel ai chat agent assistant button corner copilot
 shell-assistant-button-corner = Asszisztensgomb sarka
 shell-ai-assistant-button-position-corner-bottom-right-left-top = mi asszisztens gomb pozíció sarok jobb alsó bal felső ai assistant button position corner bottom right left top
-shell-show-button-in-the-bar = Gomb megjelenítése a sávon
-shell-open-from-the-screen-corner = Megnyitás a képernyő sarkából
-shell-ai-assistant-bar-button-top-bar-show-hide = mi asszisztens sáv gomb megjelenítés elrejtés ai assistant bar button
-shell-ai-assistant-hot-corner-hover-pointer-reveal = mi asszisztens aktív sarok mutató ai assistant hot corner
+shell-assistant-button = Asszisztensgomb
+shell-assistant-entry-corner = Lebegő gomb a sarokban
+shell-assistant-entry-bar = A sávon
+shell-assistant-entry-note = A lebegő gomb akkor jelenik meg, amikor a mutató a sarokban áll meg.
+shell-ai-assistant-button-floating-corner-hover-bar-top-bar = mi asszisztens gomb lebegő sarok mutató sáv felső sáv
 shell-bar-arrangement = Sáv elrendezése
 shell-reorder-start-middle-end-visibility-items = átrendezés eleje közepe vége láthatóság elemek reorder start middle end visibility items
 shell-network-quick-control = Hálózat gyorsvezérlő

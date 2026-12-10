@@ -27,7 +27,8 @@ pub struct Settings {
     pub activity_status: bool,
     /// The AI assistant's corner button and panel (on by default).
     pub assistant_enabled: bool,
-    /// Pointing at the Assistant corner reveals its button (on by default).
+    /// The Assistant's button floats in its corner, revealed by pointing there
+    /// (on by default); off puts it in the bar instead.
     pub assistant_corner_hover: bool,
     /// Dismiss the Assistant panel on focus loss unless it is pinned.
     pub assistant_close_on_blur: bool,
@@ -162,6 +163,19 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    /// Where the Assistant's button lives.
+    pub fn assistant_entry(&self) -> super::AssistantEntry {
+        if self.assistant_corner_hover {
+            super::AssistantEntry::Corner
+        } else {
+            super::AssistantEntry::Bar
+        }
+    }
+    /// Whether the bar shows the Assistant button. The bar item's own
+    /// visibility does not count: the entry choice decides.
+    pub fn assistant_bar_button(&self) -> bool {
+        self.assistant_enabled && self.assistant_entry() == super::AssistantEntry::Bar
+    }
     pub fn effective_metrics(&self) -> Metrics {
         if self.shell_style == crate::shell_style::ShellStyle::Frame {
             self.metrics
@@ -196,7 +210,12 @@ impl Settings {
             Change::SidebarEnabled(value) => self.sidebar_enabled = value,
             Change::ActivityStatus(value) => self.activity_status = value,
             Change::AssistantEnabled(value) => self.assistant_enabled = value,
-            Change::AssistantCornerHover(value) => self.assistant_corner_hover = value,
+            Change::AssistantEntry(entry) => {
+                self.assistant_corner_hover = entry == super::AssistantEntry::Corner;
+                if entry == super::AssistantEntry::Bar && !self.layout.shows_assistant() {
+                    self.layout = Arc::new((*self.layout).clone().with_assistant_shown(true));
+                }
+            }
             Change::AssistantCloseOnBlur(value) => self.assistant_close_on_blur = value,
             Change::AssistantPinned(value) => self.assistant_pinned = value,
             Change::ControllerNotifications(value) => self.controller_notifications = value,
@@ -337,7 +356,7 @@ pub enum Change {
     SidebarEnabled(bool),
     ActivityStatus(bool),
     AssistantEnabled(bool),
-    AssistantCornerHover(bool),
+    AssistantEntry(super::AssistantEntry),
     AssistantCloseOnBlur(bool),
     AssistantPinned(bool),
     ControllerNotifications(bool),

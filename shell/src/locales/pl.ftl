@@ -3885,10 +3885,11 @@ shell-autohide-fullscreen-overlap-dodge-windows-hover-reserve-space-always-show 
 shell-ai-chat-agent-assistant-button-corner-panel-copilot = ai czat agent asystent przycisk róg panel copilot chat assistant button corner
 shell-assistant-button-corner = Róg przycisku asystenta
 shell-ai-assistant-button-position-corner-bottom-right-left-top = ai asystent przycisk położenie róg dół prawo lewo góra assistant button position corner bottom right left top
-shell-show-button-in-the-bar = Pokaż przycisk na pasku
-shell-open-from-the-screen-corner = Otwieraj z rogu ekranu
-shell-ai-assistant-bar-button-top-bar-show-hide = ai asystent pasek przycisk pokaż ukryj assistant bar button
-shell-ai-assistant-hot-corner-hover-pointer-reveal = ai asystent aktywny róg wskaźnik assistant hot corner
+shell-assistant-button = Przycisk asystenta
+shell-assistant-entry-corner = Pływający w rogu
+shell-assistant-entry-bar = Na pasku
+shell-assistant-entry-note = Pływający przycisk pojawia się, gdy wskaźnik zatrzyma się w rogu.
+shell-ai-assistant-button-floating-corner-hover-bar-top-bar = ai asystent przycisk pływający róg wskaźnik pasek górny pasek
 shell-bar-arrangement = Rozmieszczenie paska
 shell-reorder-start-middle-end-visibility-items = zmień kolejność początek środek koniec widoczność elementy reorder start middle end visibility items
 shell-network-quick-control = Szybkie ustawienie sieci

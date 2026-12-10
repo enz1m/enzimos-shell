@@ -69,6 +69,25 @@ impl AssistantCorner {
     }
 }
 
+/// Where the Assistant's button lives: floating in its screen corner, shown when
+/// the pointer rests there, or in the bar. Never both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AssistantEntry {
+    #[default]
+    Corner,
+    Bar,
+}
+
+impl AssistantEntry {
+    pub const ALL: [Self; 2] = [Self::Corner, Self::Bar];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Corner => tr("shell-assistant-entry-corner"),
+            Self::Bar => tr("shell-assistant-entry-bar"),
+        }
+    }
+}
+
 impl SidebarEdge {
     pub const ALL: [Self; 2] = [Self::Left, Self::Right];
     pub fn label(self) -> &'static str {

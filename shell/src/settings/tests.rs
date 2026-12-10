@@ -460,13 +460,53 @@ fn assistant_bar_button_is_added_once_and_its_removal_sticks() {
 }
 
 #[test]
-fn assistant_corner_hover_defaults_on_and_persists() {
+fn assistant_button_floats_in_the_corner_by_default_and_never_shows_twice() {
+    use crate::bar_layout::BarLayout;
     let temp = tempfile::tempdir().unwrap();
     let store = Store::at(temp.path().join("settings.json")).unwrap();
-    assert!(store.load().unwrap().assistant_corner_hover);
-    store.update(Change::AssistantCornerHover(false)).unwrap();
+    // A fresh or untouched setup keeps the bar item but shows only the corner.
+    let loaded = store.load().unwrap();
+    assert_eq!(loaded.assistant_entry(), AssistantEntry::Corner);
+    assert!(loaded.layout.shows_assistant());
+    assert!(!loaded.assistant_bar_button());
+
+    // Choosing the bar turns the corner off and puts the button back in a
+    // layout that had lost it.
+    let mut document = store.document().unwrap();
+    document["bar_layout"] = BarLayout::default().with_notifications().to_json();
+    document[crate::bar_layout::ASSISTANT_ADDED] = true.into();
+    std::fs::write(store.path(), serde_json::to_vec(&document).unwrap()).unwrap();
+    assert!(!store.load().unwrap().layout.shows_assistant());
+    store
+        .update(Change::AssistantEntry(AssistantEntry::Bar))
+        .unwrap();
     let saved = store.load().unwrap();
     assert!(!saved.assistant_corner_hover);
-    assert!(saved.assistant_enabled);
     assert!(saved.layout.shows_assistant());
+    assert!(saved.assistant_bar_button());
+
+    // Someone who turned the corner off before keeps the bar button, even if
+    // the bar item had been hidden too.
+    let mut document = store.document().unwrap();
+    document["bar_layout"] = BarLayout::default()
+        .with_notifications()
+        .with_assistant()
+        .with_assistant_shown(false)
+        .to_json();
+    std::fs::write(store.path(), serde_json::to_vec(&document).unwrap()).unwrap();
+    let saved = store.load().unwrap();
+    assert_eq!(saved.assistant_entry(), AssistantEntry::Bar);
+    assert!(saved.assistant_bar_button());
+
+    // Back to the corner; turning the Assistant off hides both.
+    store
+        .update(Change::AssistantEntry(AssistantEntry::Corner))
+        .unwrap();
+    let saved = store.load().unwrap();
+    assert!(saved.assistant_corner_hover && !saved.assistant_bar_button());
+    store
+        .update(Change::AssistantEntry(AssistantEntry::Bar))
+        .unwrap();
+    store.update(Change::AssistantEnabled(false)).unwrap();
+    assert!(!store.load().unwrap().assistant_bar_button());
 }

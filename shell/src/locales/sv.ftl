@@ -3879,10 +3879,11 @@ shell-autohide-fullscreen-overlap-dodge-windows-hover-reserve-space-always-show 
 shell-ai-chat-agent-assistant-button-corner-panel-copilot = ai chatt agent assistent knapp hörn panel copilot ai chat agent assistant button corner panel
 shell-assistant-button-corner = Hörn för assistentknappen
 shell-ai-assistant-button-position-corner-bottom-right-left-top = ai assistent knapp position hörn nere höger vänster uppe ai assistant button position corner bottom right left top
-shell-show-button-in-the-bar = Visa knappen i fältet
-shell-open-from-the-screen-corner = Öppna från skärmhörnet
-shell-ai-assistant-bar-button-top-bar-show-hide = ai assistent fält knapp visa dölj assistant bar button
-shell-ai-assistant-hot-corner-hover-pointer-reveal = ai assistent aktivt hörn pekare assistant hot corner
+shell-assistant-button = Assistentknapp
+shell-assistant-entry-corner = Svävande i hörnet
+shell-assistant-entry-bar = I fältet
+shell-assistant-entry-note = Den svävande knappen visas när pekaren vilar i hörnet.
+shell-ai-assistant-button-floating-corner-hover-bar-top-bar = ai assistent knapp svävande hörn pekare fält övre fältet
 shell-bar-arrangement = Fältets ordning
 shell-reorder-start-middle-end-visibility-items = ordna om början mitten slut synlighet objekt reorder start middle end visibility items
 shell-network-quick-control = Snabbkontroll för nätverk

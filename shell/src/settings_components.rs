@@ -291,6 +291,7 @@ impl SettingsApp {
     fn row_note(&self, key: &str) -> Option<&'static str> {
         Some(match key {
             "shell/material" => tr("shell-material-description"),
+            "shell/assistant_entry" => tr("shell-assistant-entry-note"),
             "shell/chrome_color" => tr("shell-chrome-color-note"),
             "windows/focus_pointer" => tr("shell-moving-the-pointer-over-a-window-focuses-it"),
             "windows/super_key" => tr("shell-super-key-note"),

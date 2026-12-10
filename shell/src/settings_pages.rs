@@ -460,32 +460,33 @@ impl SettingsApp {
                 self.settings.assistant_enabled,
                 |enabled| { Message::Change(Change::AssistantEnabled(enabled)) }
             ),
-            self.dependent(self.settings.assistant_enabled, || self.switch_setting(
-                "shell/assistant_bar_button",
-                self.settings.layout.shows_assistant(),
-                |shown| Message::Change(Change::Layout {
-                    expected: std::sync::Arc::clone(&self.settings.layout),
-                    value: std::sync::Arc::new(
-                        (*self.settings.layout).clone().with_assistant_shown(shown)
-                    ),
-                })
-            )),
-            self.dependent(self.settings.assistant_enabled, || self.switch_setting(
-                "shell/assistant_corner_hover",
-                self.settings.assistant_corner_hover,
-                |enabled| Message::Change(Change::AssistantCornerHover(enabled))
-            )),
             self.dependent(self.settings.assistant_enabled, || self.choice_setting(
-                "shell/assistant_corner",
-                self.settings.assistant_corner.label(),
-                enzui_shell::settings::AssistantCorner::ALL
+                "shell/assistant_entry",
+                self.settings.assistant_entry().label(),
+                enzui_shell::settings::AssistantEntry::ALL
                     .into_iter()
-                    .map(|corner| (
-                        corner.label().into(),
-                        Message::Change(Change::AssistantCorner(corner))
+                    .map(|entry| (
+                        entry.label().into(),
+                        Message::Change(Change::AssistantEntry(entry))
                     ))
                     .collect(),
             )),
+            self.dependent(
+                self.settings.assistant_enabled
+                    && self.settings.assistant_entry()
+                        == enzui_shell::settings::AssistantEntry::Corner,
+                || self.choice_setting(
+                    "shell/assistant_corner",
+                    self.settings.assistant_corner.label(),
+                    enzui_shell::settings::AssistantCorner::ALL
+                        .into_iter()
+                        .map(|corner| (
+                            corner.label().into(),
+                            Message::Change(Change::AssistantCorner(corner))
+                        ))
+                        .collect(),
+                )
+            ),
         ]
         .spacing(2);
         let mut body = body.push(self.shell_settings()).push(

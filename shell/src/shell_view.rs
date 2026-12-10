@@ -1006,15 +1006,22 @@ impl Shell {
             .id("desktop-sharing-enabled".into()).into_element())
     }
 
+    /// Whether a bar layout item takes a place on the bar. The Assistant button
+    /// follows the Assistant's entry choice instead of the item's visibility.
+    fn bar_item_shown(&self, id: &str, enabled: bool) -> bool {
+        if id == enzui_shell::bar_layout::ASSISTANT {
+            self.desired_settings.assistant_bar_button()
+        } else {
+            enabled
+        }
+    }
+
     pub(crate) fn bar_island_keys(&self) -> Vec<String> {
         use enzui_shell::bar_layout::Section;
         Section::ALL
             .iter()
             .flat_map(|section| self.desired_settings.layout.items(*section))
-            .filter(|item| item.enabled())
-            .filter(|item| {
-                item.id() != "builtin.assistant" || self.desired_settings.assistant_enabled
-            })
+            .filter(|item| self.bar_item_shown(item.id(), item.enabled()))
             .flat_map(|item| {
                 let menu = (item.id() == "builtin.controls"
                     && self.desired_settings.accessibility_menu)
@@ -1173,7 +1180,7 @@ impl Shell {
             .layout
             .items(section)
             .iter()
-            .filter(|i| i.enabled())
+            .filter(|i| self.bar_item_shown(i.id(), i.enabled()))
             .flat_map(|i| {
                 let menu = (i.id() == "builtin.controls"
                     && self.desired_settings.accessibility_menu)

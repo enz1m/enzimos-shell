@@ -3879,10 +3879,11 @@ shell-autohide-fullscreen-overlap-dodge-windows-hover-reserve-space-always-show 
 shell-ai-chat-agent-assistant-button-corner-panel-copilot = ia conversation agent assistant bouton coin panneau copilote ai chat agent assistant button corner panel copilot
 shell-assistant-button-corner = Coin du bouton de l’Assistant
 shell-ai-assistant-button-position-corner-bottom-right-left-top = ia assistant bouton position coin bas droite gauche haut ai assistant button position corner bottom right left top
-shell-show-button-in-the-bar = Afficher le bouton dans la barre
-shell-open-from-the-screen-corner = Ouvrir depuis le coin de l’écran
-shell-ai-assistant-bar-button-top-bar-show-hide = ia assistant barre bouton afficher masquer ai assistant bar button
-shell-ai-assistant-hot-corner-hover-pointer-reveal = ia assistant coin actif pointeur survol ai assistant hot corner
+shell-assistant-button = Bouton de l’Assistant
+shell-assistant-entry-corner = Flottant dans le coin
+shell-assistant-entry-bar = Dans la barre
+shell-assistant-entry-note = Le bouton flottant apparaît quand le pointeur s’arrête dans le coin.
+shell-ai-assistant-button-floating-corner-hover-bar-top-bar = ia assistant bouton flottant coin survol pointeur barre barre supérieure
 shell-bar-arrangement = Organisation de la barre
 shell-reorder-start-middle-end-visibility-items = réorganiser début milieu fin visibilité éléments reorder start middle end visibility items
 shell-network-quick-control = Contrôle rapide du réseau

@@ -168,8 +168,13 @@ impl Store {
                         .into();
                 }
                 Change::AssistantEnabled(enabled) => value["assistant_enabled"] = enabled.into(),
-                Change::AssistantCornerHover(enabled) => {
-                    value["assistant_corner_hover"] = enabled.into();
+                Change::AssistantEntry(entry) => {
+                    let bar = entry == super::AssistantEntry::Bar;
+                    value["assistant_corner_hover"] = (!bar).into();
+                    let layout = parse(value)?.layout;
+                    if bar && !layout.shows_assistant() {
+                        write_bar_layout(value, &(*layout).clone().with_assistant_shown(true));
+                    }
                 }
                 Change::AssistantCloseOnBlur(enabled) => {
                     value["assistant_close_on_blur"] = enabled.into();

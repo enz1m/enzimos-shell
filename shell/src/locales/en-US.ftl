@@ -3892,10 +3892,11 @@ shell-autohide-fullscreen-overlap-dodge-windows-hover-reserve-space-always-show 
 shell-ai-chat-agent-assistant-button-corner-panel-copilot = ai chat agent assistant button corner panel copilot
 shell-assistant-button-corner = Assistant button corner
 shell-ai-assistant-button-position-corner-bottom-right-left-top = ai assistant button position corner bottom right left top
-shell-show-button-in-the-bar = Show button in the bar
-shell-open-from-the-screen-corner = Open from the screen corner
-shell-ai-assistant-bar-button-top-bar-show-hide = ai assistant bar button top bar show hide
-shell-ai-assistant-hot-corner-hover-pointer-reveal = ai assistant hot corner hover pointer reveal
+shell-assistant-button = Assistant button
+shell-assistant-entry-corner = Floating in the corner
+shell-assistant-entry-bar = In the bar
+shell-assistant-entry-note = The floating button appears when the pointer rests in the corner.
+shell-ai-assistant-button-floating-corner-hover-bar-top-bar = ai assistant button floating corner hover bar top bar
 shell-bar-arrangement = Bar arrangement
 shell-reorder-start-middle-end-visibility-items = reorder start middle end visibility items
 shell-network-quick-control = Network quick control

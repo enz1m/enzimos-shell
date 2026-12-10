@@ -173,8 +173,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
             "ai.assistant"
         }
         "shell/assistant_corner" => "corner-down-right",
-        "shell/assistant_bar_button" => "panel-top",
-        "shell/assistant_corner_hover" => "mouse-pointer",
+        "shell/assistant_entry" => "mouse-pointer",
         "windows/gaps_inner" => "columns-2",
         "windows/gaps_outer" => "square-dashed",
         "windows/border_size" | "windows/border_opacity" | "windows/border_inactive_opacity" => {

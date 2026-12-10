@@ -1204,7 +1204,7 @@ dependencies = [
 
 [[package]]
 name = "enzui-shell"
-version = "0.2.21"
+version = "0.2.22"
 dependencies = [
  "ab_glyph",
  "async-trait",

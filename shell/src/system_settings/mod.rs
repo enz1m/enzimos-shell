@@ -13,16 +13,22 @@ pub mod enzimos;
 pub mod live_updates;
 pub mod files_shares;
 pub mod hotspot;
+mod ipv6;
 mod nm_bus;
 pub mod pairing;
 mod parse;
 pub mod phone_network;
 mod read;
 mod types;
+mod wired_security;
+#[cfg(test)]
+mod wired_ipv6_tests;
 
 pub use actions::printer_queue_name;
 pub use parse::{valid_vpn_username, xkb_layouts};
+pub use ipv6::{Ipv6, Ipv6Field, Ipv6Method, split_list};
 pub use types::*;
+pub use wired_security::{Eap, Field as WiredField, InnerAuth, Wired8021x};
 
 use crate::system_controls::SystemControls;
 #[derive(Clone, Debug, PartialEq)]
@@ -120,6 +126,21 @@ pub enum Request {
         connection: String,
         manual: Option<ManualIpv4>,
     },
+    /// The IPv6 method and, for manual addressing, the addresses, gateway
+    /// and DNS servers of a Wi-Fi or wired connection.
+    Ipv6 {
+        connection: String,
+        config: Ipv6,
+    },
+    /// Turns 802.1X sign-in on a wired link on (`Some`) or off. `connection`
+    /// is the link's profile UUID, empty when it has none yet; `secret` is
+    /// the password, or the TLS key's, and `None` keeps the stored one.
+    Wired8021x {
+        device: String,
+        connection: String,
+        security: Option<Wired8021x>,
+        secret: Option<Secret>,
+    },
     /// Marks a Wi-Fi or wired connection as data-capped, or with `None` leaves
     /// that to NetworkManager's detection.
     Metered {
@@ -212,6 +233,7 @@ impl Request {
         matches!(
             self,
             Self::WifiJoin { .. }
+                | Self::Wired8021x { .. }
                 | Self::HotspotStart { .. }
                 | Self::BluetoothSearch
                 | Self::BluetoothPair(_)
@@ -267,6 +289,9 @@ impl Request {
             (Self::Trust { connection: a, .. }, Self::Trust { connection: b, .. })
             | (Self::Dns { connection: a, .. }, Self::Dns { connection: b, .. })
             | (Self::Ipv4 { connection: a, .. }, Self::Ipv4 { connection: b, .. })
+            | (Self::Ipv6 { connection: a, .. }, Self::Ipv6 { connection: b, .. })
+            | (Self::Wired8021x { device: a, .. }, Self::Wired8021x { device: b, .. })
+
             | (Self::Metered { connection: a, .. }, Self::Metered { connection: b, .. }) => a == b,
             (
                 Self::Display(_)
@@ -507,6 +532,28 @@ impl Reading {
                     .filter(|i| i.connection == *connection)
                 {
                     i.profile.get_or_insert_default().ipv4.clone_from(manual);
+                }
+            }
+            (Self::Network(n), Request::Ipv6 { connection, config }) => {
+                for i in n
+                    .interfaces
+                    .iter_mut()
+                    .filter(|i| i.connection == *connection)
+                {
+                    i.profile.get_or_insert_default().ipv6.clone_from(config);
+                }
+            }
+            (
+                Self::Network(n),
+                Request::Wired8021x {
+                    device, security, ..
+                },
+            ) => {
+                for i in n.interfaces.iter_mut().filter(|i| i.device == *device) {
+                    i.profile
+                        .get_or_insert_default()
+                        .wired_security
+                        .clone_from(security);
                 }
             }
             (

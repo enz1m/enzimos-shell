@@ -137,6 +137,10 @@ pub struct Profile {
     pub metered: bool,
     /// The profile leaves metering to NetworkManager's detection.
     pub metered_automatic: bool,
+    /// The IPv6 method and, when manual, its addressing.
+    pub ipv6: super::ipv6::Ipv6,
+    /// A wired profile's 802.1X sign-in; `None` when it has none.
+    pub wired_security: Option<super::wired_security::Wired8021x>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ManualIpv4 {
@@ -581,6 +585,11 @@ pub enum ServerCheck {
     Authority { file: String, domain: String },
     /// Any server; a look-alike network can collect the password.
     Unchecked,
+}
+impl Default for ServerCheck {
+    fn default() -> Self {
+        Self::Domain(String::new())
+    }
 }
 
 /// A password or key on its way to a system tool; never printed.

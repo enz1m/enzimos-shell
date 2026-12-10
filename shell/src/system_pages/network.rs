@@ -1,8 +1,9 @@
-use super::forms::{Form, Security};
+use super::forms::{CertificateFor, Form, Security};
 use super::*;
 use enzui_shell::i18n::tr;
 use enzui_shell::system_settings::{
-    AccessPoint, Details, Interface, InterfaceKind, LinkState, Network,
+    AccessPoint, Details, Eap, InnerAuth, Interface, InterfaceKind, Ipv6Field, Ipv6Method,
+    LinkState, Network, WiredField,
 };
 use enzui_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
@@ -203,7 +204,11 @@ impl SettingsApp {
         if self.offers(enzui_shell::platform::Feature::NetworkTrust) {
             panel = panel.push(trust);
         }
-        let mut panel = panel.push(metered).push(dns).push(ipv4);
+        let ipv6 = self.ipv6_editor(&connection, &profile, writes);
+        let mut panel = panel.push(metered).push(dns).push(ipv4).push(ipv6);
+        if interface.kind == InterfaceKind::Ethernet {
+            panel = panel.push(self.wired_security_editor(interface, writes));
+        }
         if let Some(details) = interface.details.as_ref() {
             panel = panel.push(self.details_rows(details));
         }
@@ -327,6 +332,369 @@ impl SettingsApp {
             ]
             .spacing(8),
         );
+        container(fields).padding([8, 12]).into()
+    }
+    fn ipv6_editor<'a>(
+        &'a self,
+        connection: &str,
+        profile: &enzui_shell::system_settings::Profile,
+        writes: bool,
+    ) -> Element<'a, Parent> {
+        let Some(edit) = self
+            .system
+            .forms
+            .ipv6
+            .as_ref()
+            .filter(|e| e.connection == connection)
+        else {
+            return crate::settings_app::settings_row(tr("shell-ipv6"))
+                .subtitle(profile.ipv6.summary())
+                .control(
+                    enz_button(tr("shell-edit"), form(Form::Ipv6(Some(connection.to_owned()))))
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .id(format!("network-ipv6-edit-{connection}").into())
+                        .enabled(writes)
+                        .into_element(),
+                )
+                .into_element();
+        };
+        let saving = self.busy_with(|r| matches!(r, Request::Ipv6 { .. }));
+        let menu = "network/ipv6-method";
+        let mut tokens = crate::settings_app::settings_row_tokens();
+        tokens.padding_x = 0.0;
+        let mut fields = column![
+            crate::settings_app::settings_row(tr("shell-ipv6-method"))
+                .tokens(tokens)
+                .subtitle(tr(match edit.method {
+                    Ipv6Method::Automatic => "shell-ipv6-automatic-detail",
+                    Ipv6Method::Manual => "shell-ipv6-manual-detail",
+                    Ipv6Method::LinkLocal => "shell-ipv6-link-local-detail",
+                    Ipv6Method::Disabled => "shell-ipv6-disabled-detail",
+                }))
+                .id_prefix("network-ipv6-method")
+                .accessory_width(crate::settings_app::components::value_menu_width(
+                    Ipv6Method::ALL.map(Ipv6Method::label),
+                ))
+                .value_menu(
+                    edit.method.label(),
+                    self.menu.as_deref() == Some(menu),
+                    Parent::Menu(menu.into(), true),
+                    Parent::Menu(menu.into(), false),
+                    Ipv6Method::ALL
+                        .map(|method| (method.label().into(), form(Form::Ipv6Method(method))))
+                        .into(),
+                )
+                .enabled(!saving)
+                .into_element(),
+        ]
+        .spacing(8);
+        let error_for = |field: Ipv6Field| {
+            edit.error
+                .as_ref()
+                .filter(|(f, _)| *f == field)
+                .map(|(_, e)| e.clone())
+        };
+        if edit.method == Ipv6Method::Manual {
+            let field = |label: &'static str,
+                         placeholder: &'static str,
+                         description: &'static str,
+                         value: &'a str,
+                         message: fn(String) -> Form,
+                         id: &'static str,
+                         error: Option<String>| {
+                let mut field = enz_text_field(tr(label), placeholder, value, move |t| form(message(t)))
+                    .description(tr(description))
+                    .on_submit(form(Form::Ipv6Save))
+                    .id(id.into())
+                    .enabled(!saving);
+                if let Some(error) = error {
+                    field = field.error(error);
+                }
+                field.into_element()
+            };
+            fields = fields
+                .push(field(
+                    "shell-ipv6-addresses",
+                    "2001:db8::20/64",
+                    "shell-ipv6-addresses-detail",
+                    &edit.addresses,
+                    Form::Ipv6Addresses,
+                    "network-ipv6-addresses",
+                    error_for(Ipv6Field::Addresses),
+                ))
+                .push(field(
+                    "shell-gateway",
+                    "fe80::1",
+                    "shell-the-router-s-address-leave-empty-on-a-network-without-one",
+                    &edit.gateway,
+                    Form::Ipv6Gateway,
+                    "network-ipv6-gateway",
+                    error_for(Ipv6Field::Gateway),
+                ))
+                .push(field(
+                    "shell-dns-servers",
+                    "2001:4860:4860::8888",
+                    "shell-ipv6-dns-detail",
+                    &edit.dns,
+                    Form::Ipv6Dns,
+                    "network-ipv6-dns",
+                    error_for(Ipv6Field::Dns),
+                ));
+        } else if let Some((_, error)) = &edit.error {
+            fields = fields.push(self.caption(error.clone()));
+        }
+        fields = fields.push(self.form_buttons(
+            form(Form::Ipv6(None)),
+            form(Form::Ipv6Save),
+            "network-ipv6",
+            saving,
+            writes,
+            false,
+        ));
+        container(fields).padding([8, 12]).into()
+    }
+    /// Cancel and Apply under an inline form; `connect` names the second
+    /// button after the activation it starts.
+    fn form_buttons<'a>(
+        &self,
+        cancel: Parent,
+        save: Parent,
+        id: &str,
+        busy: bool,
+        writes: bool,
+        connect: bool,
+    ) -> Element<'a, Parent> {
+        let label = match (busy, connect) {
+            (true, true) => tr("shell-connecting"),
+            (true, false) => tr("shell-applying"),
+            (false, true) => tr("shell-connect"),
+            (false, false) => tr("shell-apply"),
+        };
+        row![
+            iced::widget::Space::new().width(Length::Fill),
+            enz_button(tr("shell-cancel"), cancel)
+                .id(format!("{id}-cancel").into())
+                .kind(ButtonKind::Plain)
+                .enabled(!busy)
+                .into_element(),
+            enz_button(label, save)
+                .id(format!("{id}-save").into())
+                .enabled(writes && !busy)
+                .into_element(),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
+    }
+    /// The wired link's 802.1X sign-in: a summary row, or its form.
+    fn wired_security_editor<'a>(
+        &'a self,
+        interface: &Interface,
+        writes: bool,
+    ) -> Element<'a, Parent> {
+        let device = interface.device.clone();
+        let stored = interface
+            .profile
+            .as_ref()
+            .and_then(|p| p.wired_security.as_ref());
+        let Some(edit) = self
+            .system
+            .forms
+            .wired
+            .as_ref()
+            .filter(|e| e.device == device)
+        else {
+            let target = Some((device.clone(), interface.connection_uuid.clone()));
+            return crate::settings_app::settings_row(tr("shell-wired-8021x"))
+                .subtitle(stored.map_or_else(|| tr("shell-off").to_owned(), enzui_shell::system_settings::Wired8021x::summary))
+                .control(
+                    enz_button(
+                        if stored.is_some() { tr("shell-edit") } else { tr("shell-wired-set-up") },
+                        form(Form::Wired(target)),
+                    )
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .id(format!("network-wired-edit-{device}").into())
+                    .enabled(writes)
+                    .into_element(),
+                )
+                .into_element();
+        };
+        let saving = self.busy_with(|r| matches!(r, Request::Wired8021x { .. }));
+        let active = !saving;
+        let mut tokens = crate::settings_app::settings_row_tokens();
+        tokens.padding_x = 0.0;
+        let mut fields = column![
+            crate::settings_app::settings_row(tr("shell-wired-sign-in-with-8021x"))
+                .tokens(tokens)
+                .subtitle(tr("shell-wired-sign-in-with-8021x-detail"))
+                .id_prefix("network-wired-enabled")
+                .switch(edit.enabled, |on| form(Form::WiredEnabled(on)))
+                .enabled(active)
+                .into_element(),
+        ]
+        .spacing(8);
+        if edit.enabled {
+            let menu = "network/wired-eap";
+            fields = fields.push(
+                crate::settings_app::settings_row(tr("shell-wired-authentication"))
+                    .tokens(tokens)
+                    .id_prefix("network-wired-eap")
+                    .accessory_width(crate::settings_app::components::value_menu_width(
+                        Eap::ALL.map(Eap::label),
+                    ))
+                    .value_menu(
+                        edit.eap.label(),
+                        self.menu.as_deref() == Some(menu),
+                        Parent::Menu(menu.into(), true),
+                        Parent::Menu(menu.into(), false),
+                        Eap::ALL
+                            .map(|eap| (eap.label().into(), form(Form::WiredEap(eap))))
+                            .into(),
+                    )
+                    .enabled(active)
+                    .into_element(),
+            );
+            let inner = InnerAuth::offered(edit.eap);
+            if inner.len() > 1 {
+                let menu = "network/wired-inner";
+                fields = fields.push(
+                    crate::settings_app::settings_row(tr("shell-wired-inner-authentication"))
+                        .tokens(tokens)
+                        .id_prefix("network-wired-inner")
+                        .accessory_width(crate::settings_app::components::value_menu_width(
+                            inner.iter().map(|i| i.label()),
+                        ))
+                        .value_menu(
+                            edit.inner.label(),
+                            self.menu.as_deref() == Some(menu),
+                            Parent::Menu(menu.into(), true),
+                            Parent::Menu(menu.into(), false),
+                            inner
+                                .iter()
+                                .map(|i| (i.label().into(), form(Form::WiredInner(*i))))
+                                .collect(),
+                        )
+                        .enabled(active)
+                        .into_element(),
+                );
+            }
+            let text = |field: WiredField,
+                        label: &'static str,
+                        placeholder: &'static str,
+                        value: &'a str| {
+                let mut input =
+                    enz_text_field(tr(label), tr(placeholder), value, move |t| {
+                        form(Form::WiredText(field, t))
+                    })
+                    .on_submit(form(Form::WiredSave))
+                    .enabled(active);
+                if let Some(error) = edit.error_for(field) {
+                    input = input.error(error);
+                }
+                input
+            };
+            let file = |field: WiredField, label: &'static str, placeholder: &'static str, value: &'a str, id: &'static str| {
+                text(field, label, placeholder, value)
+                    .trailing(
+                        enz_toolbar_icon("folder-open", form(Form::ChooseCertificate(CertificateFor::Wired(field))))
+                            .id(format!("{id}-choose").into())
+                            .aria_label(tr("shell-choose-file"))
+                            .tooltip(tr("shell-choose-file"))
+                            .enabled(active)
+                            .into_element(),
+                    )
+                    .id(id.into())
+                    .into_element()
+            };
+            fields = fields.push(
+                text(
+                    WiredField::Identity,
+                    if edit.eap == Eap::Tls { "shell-wired-identity" } else { "shell-username" },
+                    "shell-your-account-at-this-organisation",
+                    &edit.identity,
+                )
+                .id("network-wired-identity".into())
+                .into_element(),
+            );
+            if edit.eap == Eap::Tls {
+                fields = fields
+                    .push(file(
+                        WiredField::ClientCert,
+                        "shell-wired-client-certificate",
+                        "shell-wired-client-certificate-example",
+                        &edit.client_cert,
+                        "network-wired-client-cert",
+                    ))
+                    .push(file(
+                        WiredField::PrivateKey,
+                        "shell-wired-private-key",
+                        "shell-wired-private-key-example",
+                        &edit.private_key,
+                        "network-wired-private-key",
+                    ));
+            }
+            let (label, placeholder) = match (edit.eap, edit.keeps_secret()) {
+                (Eap::Tls, _) => ("shell-wired-private-key-password", "shell-wired-private-key-password-placeholder"),
+                (_, true) => ("shell-password", "shell-wired-password-keep"),
+                (_, false) => ("shell-password", "shell-your-account-password"),
+            };
+            fields = fields.push(
+                text(WiredField::Password, label, placeholder, &edit.password)
+                    .secure(!edit.revealed)
+                    .trailing(
+                        enz_toolbar_icon(if edit.revealed { "eye-off" } else { "eye" }, form(Form::WiredReveal))
+                            .id("network-wired-reveal".into())
+                            .aria_label(if edit.revealed {
+                                tr("shell-hide-password")
+                            } else {
+                                tr("shell-show-password")
+                            })
+                            .into_element(),
+                    )
+                    .id("network-wired-password".into())
+                    .into_element(),
+            );
+            if edit.eap != Eap::Tls {
+                fields = fields.push(
+                    text(
+                        WiredField::AnonymousIdentity,
+                        "shell-wired-anonymous-identity",
+                        "shell-wired-anonymous-identity-placeholder",
+                        &edit.anonymous,
+                    )
+                    .description(tr("shell-wired-anonymous-identity-detail"))
+                    .id("network-wired-anonymous".into())
+                    .into_element(),
+                );
+            }
+            fields = fields.push(self.server_fields(
+                CertificateFor::Wired(WiredField::Authority),
+                &edit.domain,
+                &edit.authority,
+                edit.unchecked,
+                active,
+                (edit.error_for(WiredField::Domain), edit.error_for(WiredField::Authority)),
+            ));
+        }
+        if let Some((None, error)) = &edit.error {
+            fields = fields.push(
+                enz_banner(error.clone())
+                    .tone(BannerTone::Warning)
+                    .icon("triangle-alert")
+                    .id("network-wired-error")
+                    .into_element(),
+            );
+        }
+        fields = fields.push(self.form_buttons(
+            form(Form::Wired(None)),
+            form(Form::WiredSave),
+            "network-wired",
+            saving,
+            writes,
+            true,
+        ));
         container(fields).padding([8, 12]).into()
     }
     fn trust_prompt<'a>(&self, ssid: &str) -> Element<'a, Parent> {
@@ -462,7 +830,14 @@ impl SettingsApp {
             fields = fields.push(password.into_element());
         }
         if join.enterprise() {
-            fields = fields.push(self.join_server(join, joining));
+            fields = fields.push(self.server_fields(
+                CertificateFor::Join,
+                &join.domain,
+                &join.authority,
+                join.unchecked,
+                !joining,
+                (None, None),
+            ));
         }
         fields = fields.push(
             row![
@@ -491,45 +866,94 @@ impl SettingsApp {
             .padding(iced::Padding::from([8, 12]).left(56.0))
             .into()
     }
-    fn join_server<'a>(&self, join: &'a super::forms::Join, joining: bool) -> Element<'a, Parent> {
-        let checked = !join.unchecked && !joining;
+    /// How an 802.1X sign-in recognises the server, shared by enterprise
+    /// Wi-Fi and wired 802.1X: `target` picks the messages and ids, and
+    /// `errors` are the domain's and the authority file's.
+    fn server_fields<'a>(
+        &self,
+        target: CertificateFor,
+        domain: &'a str,
+        authority: &'a str,
+        unchecked: bool,
+        enabled: bool,
+        errors: (Option<String>, Option<String>),
+    ) -> Element<'a, Parent> {
+        let wired = target != CertificateFor::Join;
+        let (prefix, submit) = if wired {
+            ("network-wired", Form::WiredSave)
+        } else {
+            ("network-join", Form::JoinSubmit)
+        };
+        let checked = !unchecked && enabled;
+        let mut domain = enz_text_field(
+            tr("shell-sign-in-server-domain"),
+            tr("shell-sign-in-server-domain-example"),
+            domain,
+            move |t| {
+                form(if wired {
+                    Form::WiredText(WiredField::Domain, t)
+                } else {
+                    Form::JoinDomain(t)
+                })
+            },
+        )
+        .description(tr("shell-sign-in-server-domain-detail"))
+        .on_submit(form(submit.clone()))
+        .id(format!("{prefix}-domain").into())
+        .enabled(checked);
+        let mut authority = enz_text_field(
+            tr("shell-certificate-authority-file"),
+            tr("shell-certificate-authority-file-example"),
+            authority,
+            move |t| {
+                form(if wired {
+                    Form::WiredText(WiredField::Authority, t)
+                } else {
+                    Form::JoinAuthority(t)
+                })
+            },
+        )
+        .description(tr("shell-certificate-authority-file-detail"))
+        .trailing(
+            enz_toolbar_icon("folder-open", form(Form::ChooseCertificate(target)))
+                .id(format!("{prefix}-authority-choose").into())
+                .aria_label(tr("shell-choose-certificate-authority"))
+                .tooltip(tr("shell-choose-file"))
+                .enabled(checked)
+                .into_element(),
+        )
+        .on_submit(form(submit))
+        .id(format!("{prefix}-authority").into())
+        .enabled(checked);
+        if let Some(error) = errors.0 {
+            domain = domain.error(error);
+        }
+        if let Some(error) = errors.1 {
+            authority = authority.error(error);
+        }
         let mut fields = column![
-            enz_text_field(
-                tr("shell-sign-in-server-domain"),
-                tr("shell-sign-in-server-domain-example"),
-                &join.domain,
-                |t| form(Form::JoinDomain(t)),
-            )
-            .description(tr("shell-sign-in-server-domain-detail"))
-            .on_submit(form(Form::JoinSubmit))
-            .id("network-join-domain".into())
-            .enabled(checked)
-            .into_element(),
-            enz_text_field(
-                tr("shell-certificate-authority-file"),
-                tr("shell-certificate-authority-file-example"),
-                &join.authority,
-                |t| form(Form::JoinAuthority(t)),
-            )
-            .description(tr("shell-certificate-authority-file-detail"))
-            .on_submit(form(Form::JoinSubmit))
-            .id("network-join-authority".into())
-            .enabled(checked)
-            .into_element(),
+            domain.into_element(),
+            authority.into_element(),
             enzui_widgets::checkbox::enz_checkbox(
-                join.unchecked,
+                unchecked,
                 tr("shell-do-not-check-the-sign-in-server"),
-                |on| form(Form::JoinUnchecked(on)),
+                move |on| {
+                    form(if wired {
+                        Form::WiredUnchecked(on)
+                    } else {
+                        Form::JoinUnchecked(on)
+                    })
+                },
             )
             .into_element(),
         ]
         .spacing(8);
-        if join.unchecked {
+        if unchecked {
             fields = fields.push(
                 enz_banner(tr("shell-unchecked-sign-in-server-warning"))
                     .tone(BannerTone::Warning)
                     .icon("triangle-alert")
-                    .id("network-join-unchecked")
+                    .id(format!("{prefix}-unchecked"))
                     .into_element(),
             );
         }
@@ -814,6 +1238,14 @@ impl SettingsApp {
                 rows = rows.push(self.connection_panel(interface, false));
             } else if let Some(details) = interface.details.as_ref() {
                 rows = rows.push(self.details_rows(details));
+            }
+            // A network that requires 802.1X never connects without it, so
+            // the sign-in is offered on a plugged-in link as well.
+            if matches!(interface.state, LinkState::Disconnected | LinkState::Connecting) {
+                rows = rows.push(
+                    container(self.wired_security_editor(interface, self.system_writes()))
+                        .padding(iced::Padding::default().left(22.0).bottom(8.0)),
+                );
             }
         }
         self.section_card_for(route, rows)

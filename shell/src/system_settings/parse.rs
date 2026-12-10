@@ -687,12 +687,29 @@ pub fn xkb_layouts(text: &str) -> Vec<(String, String)> {
 pub(super) fn profile(text: &str) -> Profile {
     let mut profile = Profile::default();
     let mut manual = Vec::new();
+    let mut security = Vec::new();
+    let list = |value: &str, limit: usize| -> Vec<String> {
+        value
+            .split(',')
+            .map(str::trim)
+            .filter(|v| !v.is_empty() && *v != "--")
+            .map(str::to_owned)
+            .take(limit)
+            .collect()
+    };
     for line in text.lines() {
         let Some((key, value)) = line.split_once(':') else {
             continue;
         };
         let value = value.trim();
+        if key.starts_with("802-1x.") {
+            security.push((key, value));
+            continue;
+        }
         match key {
+            "ipv6.method" => profile.ipv6.method = super::ipv6::Ipv6Method::from_nm(value),
+            "ipv6.addresses" => profile.ipv6.addresses = list(value, super::ipv6::MAX_ADDRESSES),
+            "ipv6.gateway" if value != "--" => value.clone_into(&mut profile.ipv6.gateway),
             "connection.metered" => {
                 profile.metered = value == "yes";
                 profile.metered_automatic = !matches!(value, "yes" | "no");
@@ -708,7 +725,11 @@ pub(super) fn profile(text: &str) -> Profile {
                 key == "ipv4.gateway",
                 value.split(',').next().unwrap_or("").trim().to_owned(),
             )),
-            "ipv4.dns" | "ipv6.dns" => profile.dns.extend(
+            "ipv6.dns" => {
+                profile.ipv6.dns = list(value, super::ipv6::MAX_DNS);
+                profile.dns.extend(profile.ipv6.dns.iter().take(4).cloned());
+            }
+            "ipv4.dns" => profile.dns.extend(
                 value
                     .split(',')
                     .map(str::trim)
@@ -719,6 +740,7 @@ pub(super) fn profile(text: &str) -> Profile {
             _ => {}
         }
     }
+    profile.wired_security = super::wired_security::Wired8021x::from_fields(security);
     if let Some(ipv4) = profile.ipv4.as_mut() {
         for (gateway, value) in manual
             .into_iter()
@@ -940,3 +962,54 @@ mod metered_tests {
         assert_eq!(super::details("GENERAL.METERED:unknown\n").metered, None);
     }
 }
+
+#[cfg(test)]
+mod ipv6_and_security_tests {
+    use super::super::ipv6::Ipv6Method;
+    use super::super::wired_security::{Eap, InnerAuth};
+    use super::super::types::ServerCheck;
+
+    #[test]
+    fn a_wired_profile_reads_its_ipv6_and_8021x_settings() {
+        // `nmcli -t -f … connection show` prints one unescaped field per line.
+        let profile = super::profile(
+            "connection.zone:work
+ipv4.dns:192.168.1.1
+ipv6.dns:2001:db8::53,2001:db8::54
+ipv4.method:auto
+ipv6.method:manual
+ipv6.addresses:2001:db8::20/64, fd00::20/48
+ipv6.gateway:fe80::1
+802-1x.eap:peap
+802-1x.identity:alice
+802-1x.anonymous-identity:
+802-1x.phase2-auth:mschapv2
+802-1x.ca-cert:
+802-1x.system-ca-certs:yes
+802-1x.domain-suffix-match:radius.example.org
+802-1x.client-cert:
+802-1x.private-key:
+",
+        );
+        assert!(profile.trusted);
+        assert_eq!(profile.ipv6.method, Ipv6Method::Manual);
+        assert_eq!(profile.ipv6.addresses, ["2001:db8::20/64", "fd00::20/48"]);
+        assert_eq!(profile.ipv6.gateway, "fe80::1");
+        assert_eq!(profile.ipv6.dns, ["2001:db8::53", "2001:db8::54"]);
+        assert_eq!(profile.dns, ["192.168.1.1", "2001:db8::53", "2001:db8::54"]);
+        let security = profile.wired_security.unwrap();
+        assert_eq!(security.eap, Eap::Peap);
+        assert_eq!(security.inner, InnerAuth::Mschapv2);
+        assert_eq!(security.identity, "alice");
+        assert_eq!(security.server, ServerCheck::Domain("radius.example.org".into()));
+    }
+
+    #[test]
+    fn a_profile_without_those_sections_stays_automatic_and_unsecured() {
+        let profile = super::profile("connection.zone:\nipv6.method:auto\nipv6.addresses:\nipv6.gateway:--\n");
+        assert_eq!(profile.ipv6, super::super::ipv6::Ipv6::default());
+        assert!(profile.wired_security.is_none());
+        assert_eq!(super::profile("ipv6.method:disabled\n").ipv6.method, Ipv6Method::Disabled);
+    }
+}
+

@@ -1,5 +1,8 @@
 use super::*;
-use enzui_shell::system_settings::{Discovered, Enterprise, ManualIpv4, Secret, ServerCheck};
+use enzui_shell::system_settings::{
+    Discovered, Eap, Enterprise, InnerAuth, Ipv6, Ipv6Field, Ipv6Method, ManualIpv4, Secret,
+    ServerCheck, Wired8021x, WiredField,
+};
 
 #[derive(Default)]
 pub(super) struct Forms {
@@ -7,6 +10,8 @@ pub(super) struct Forms {
     pub details: Option<String>,
     pub dns: Option<(String, String)>,
     pub ipv4: Option<Ipv4Edit>,
+    pub ipv6: Option<Ipv6Edit>,
+    pub wired: Option<WiredEdit>,
     pub proxy: Option<enzui_shell::network_proxy::Configuration>,
     pub hotspot: Option<HotspotEdit>,
     pub vpn_path: Option<String>,
@@ -165,6 +170,123 @@ pub(super) struct Ipv4Edit {
     pub error: Option<String>,
 }
 
+pub(super) struct Ipv6Edit {
+    pub connection: String,
+    pub method: Ipv6Method,
+    /// Addresses as typed, separated by commas or spaces.
+    pub addresses: String,
+    pub gateway: String,
+    pub dns: String,
+    pub error: Option<(Ipv6Field, String)>,
+}
+
+impl Ipv6Edit {
+    pub(super) fn config(&self) -> Ipv6 {
+        Ipv6 {
+            method: self.method,
+            addresses: enzui_shell::system_settings::split_list(&self.addresses),
+            gateway: self.gateway.trim().to_owned(),
+            dns: enzui_shell::system_settings::split_list(&self.dns),
+        }
+    }
+}
+
+/// The 802.1X form of a wired link.
+#[derive(Default)]
+pub(super) struct WiredEdit {
+    pub device: String,
+    /// The link's profile UUID; empty when Settings will create one.
+    pub connection: String,
+    pub enabled: bool,
+    pub eap: Eap,
+    pub inner: InnerAuth,
+    pub identity: String,
+    pub anonymous: String,
+    /// The account password, or the TLS private key's.
+    pub password: String,
+    pub revealed: bool,
+    pub domain: String,
+    pub authority: String,
+    pub unchecked: bool,
+    pub client_cert: String,
+    pub private_key: String,
+    /// The method the profile already stores a secret for; the password
+    /// can then be left empty.
+    pub stored: Option<Eap>,
+    pub error: Option<(Option<WiredField>, String)>,
+}
+
+impl WiredEdit {
+    pub(super) fn new(device: String, connection: String, stored: Option<&Wired8021x>) -> Self {
+        let mut edit = Self {
+            device,
+            connection,
+            enabled: true,
+            stored: stored.map(|s| s.eap),
+            ..Self::default()
+        };
+        if let Some(security) = stored {
+            edit.eap = security.eap;
+            edit.inner = security.inner;
+            edit.identity.clone_from(&security.identity);
+            edit.anonymous.clone_from(&security.anonymous_identity);
+            edit.client_cert.clone_from(&security.client_cert);
+            edit.private_key.clone_from(&security.private_key);
+            match &security.server {
+                ServerCheck::Domain(domain) => edit.domain.clone_from(domain),
+                ServerCheck::Authority { file, domain } => {
+                    edit.authority.clone_from(file);
+                    edit.domain.clone_from(domain);
+                }
+                ServerCheck::Unchecked => edit.unchecked = true,
+            }
+        }
+        edit
+    }
+    pub(super) fn server_check(&self) -> ServerCheck {
+        if self.unchecked {
+            ServerCheck::Unchecked
+        } else if self.authority.trim().is_empty() {
+            ServerCheck::Domain(self.domain.trim().to_owned())
+        } else {
+            ServerCheck::Authority {
+                file: self.authority.trim().to_owned(),
+                domain: self.domain.trim().to_owned(),
+            }
+        }
+    }
+    pub(super) fn security(&self) -> Wired8021x {
+        Wired8021x {
+            eap: self.eap,
+            inner: self.inner,
+            identity: self.identity.trim().to_owned(),
+            anonymous_identity: self.anonymous.trim().to_owned(),
+            server: self.server_check(),
+            client_cert: self.client_cert.trim().to_owned(),
+            private_key: self.private_key.trim().to_owned(),
+        }
+    }
+    /// The saved secret stays when the password field is left empty.
+    pub(super) fn keeps_secret(&self) -> bool {
+        self.stored == Some(self.eap)
+    }
+    pub(super) fn error_for(&self, field: WiredField) -> Option<String> {
+        self.error
+            .as_ref()
+            .filter(|(f, _)| *f == Some(field))
+            .map(|(_, e)| e.clone())
+    }
+}
+
+/// Which certificate field a file chosen in the portal fills.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CertificateFor {
+    /// The certificate authority of an enterprise Wi-Fi network.
+    Join,
+    /// A wired 802.1X field: the authority, client certificate or key.
+    Wired(WiredField),
+}
+
 /// A field of the manual VPN form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum VpnField {
@@ -196,6 +318,23 @@ pub(crate) enum Form {
     Ipv4Address(String),
     Ipv4Gateway(String),
     Ipv4Save,
+    Ipv6(Option<String>),
+    Ipv6Method(Ipv6Method),
+    Ipv6Addresses(String),
+    Ipv6Gateway(String),
+    Ipv6Dns(String),
+    Ipv6Save,
+    /// Opens the 802.1X form for a wired device and its profile UUID.
+    Wired(Option<(String, String)>),
+    WiredEnabled(bool),
+    WiredEap(Eap),
+    WiredInner(InnerAuth),
+    WiredText(WiredField, String),
+    WiredUnchecked(bool),
+    WiredReveal,
+    WiredSave,
+    ChooseCertificate(CertificateFor),
+    CertificateChosen(CertificateFor, String),
     ProxyEdit(bool),
     ProxyMode(enzui_shell::network_proxy::Mode),
     ProxyHost(String),
@@ -432,6 +571,8 @@ impl SettingsApp {
             Form::Details(connection) => {
                 forms.dns = None;
                 forms.ipv4 = None;
+                forms.ipv6 = None;
+                forms.wired = None;
                 forms.details = if forms.details == connection {
                     None
                 } else {
@@ -548,6 +689,180 @@ impl SettingsApp {
                 let connection = edit.connection.clone();
                 return self.system_message(Message::Request(Request::Ipv4 { connection, manual }));
             }
+            Form::Ipv6(connection) => {
+                let profile = connection.as_ref().and_then(|c| {
+                    network
+                        .as_ref()?
+                        .interfaces
+                        .iter()
+                        .find(|i| i.connection == *c)?
+                        .profile
+                        .clone()
+                });
+                forms.ipv6 = connection.map(|connection| {
+                    let current = profile.map(|p| p.ipv6).unwrap_or_default();
+                    Ipv6Edit {
+                        connection,
+                        method: current.method,
+                        addresses: current.addresses.join(", "),
+                        gateway: current.gateway,
+                        dns: current.dns.join(", "),
+                        error: None,
+                    }
+                });
+            }
+            Form::Ipv6Method(method) => {
+                self.menu = None;
+                if let Some(edit) = forms.ipv6.as_mut() {
+                    edit.method = method;
+                    edit.error = None;
+                    if method == Ipv6Method::Manual {
+                        return iced::widget::operation::focus("network-ipv6-addresses");
+                    }
+                }
+            }
+            Form::Ipv6Addresses(text) => {
+                if let Some(edit) = forms.ipv6.as_mut() {
+                    edit.addresses = text.chars().take(400).collect();
+                    edit.error = None;
+                }
+            }
+            Form::Ipv6Gateway(text) => {
+                if let Some(edit) = forms.ipv6.as_mut() {
+                    edit.gateway = text.chars().take(64).collect();
+                    edit.error = None;
+                }
+            }
+            Form::Ipv6Dns(text) => {
+                if let Some(edit) = forms.ipv6.as_mut() {
+                    edit.dns = text.chars().take(200).collect();
+                    edit.error = None;
+                }
+            }
+            Form::Ipv6Save => {
+                let Some(edit) = forms.ipv6.as_mut() else {
+                    return Task::none();
+                };
+                let config = match edit.config().validated() {
+                    Ok(config) => config,
+                    Err(error) => {
+                        edit.error = Some(error);
+                        return Task::none();
+                    }
+                };
+                let connection = edit.connection.clone();
+                return self.system_message(Message::Request(Request::Ipv6 { connection, config }));
+            }
+            Form::Wired(target) => {
+                let stored = target.as_ref().and_then(|(device, _)| {
+                    network
+                        .as_ref()?
+                        .interfaces
+                        .iter()
+                        .find(|i| i.device == *device)?
+                        .profile
+                        .as_ref()?
+                        .wired_security
+                        .clone()
+                });
+                forms.wired = target.map(|(device, connection)| {
+                    WiredEdit::new(device, connection, stored.as_ref())
+                });
+                if forms.wired.is_some() {
+                    return iced::widget::operation::focus("network-wired-identity");
+                }
+            }
+            Form::WiredEnabled(on) => {
+                if let Some(edit) = forms.wired.as_mut() {
+                    edit.enabled = on;
+                    edit.error = None;
+                }
+            }
+            Form::WiredEap(eap) => {
+                self.menu = None;
+                if let Some(edit) = forms.wired.as_mut() {
+                    edit.eap = eap;
+                    if !InnerAuth::offered(eap).contains(&edit.inner) {
+                        edit.inner = InnerAuth::Mschapv2;
+                    }
+                    edit.error = None;
+                }
+            }
+            Form::WiredInner(inner) => {
+                self.menu = None;
+                if let Some(edit) = forms.wired.as_mut() {
+                    edit.inner = inner;
+                    edit.error = None;
+                }
+            }
+            Form::WiredText(field, text) => {
+                if let Some(edit) = forms.wired.as_mut() {
+                    let (value, limit) = match field {
+                        WiredField::Identity => (&mut edit.identity, 128),
+                        WiredField::AnonymousIdentity => (&mut edit.anonymous, 128),
+                        WiredField::Password => (&mut edit.password, 256),
+                        WiredField::Domain => (&mut edit.domain, 253),
+                        WiredField::Authority => (&mut edit.authority, 4096),
+                        WiredField::ClientCert => (&mut edit.client_cert, 4096),
+                        WiredField::PrivateKey => (&mut edit.private_key, 4096),
+                    };
+                    *value = text.chars().take(limit).collect();
+                    edit.error = None;
+                }
+            }
+            Form::WiredUnchecked(unchecked) => {
+                if let Some(edit) = forms.wired.as_mut() {
+                    edit.unchecked = unchecked;
+                    edit.error = None;
+                }
+            }
+            Form::WiredReveal => {
+                if let Some(edit) = forms.wired.as_mut() {
+                    edit.revealed = !edit.revealed;
+                }
+            }
+            Form::WiredSave => {
+                let busy = self.busy_with(|r| matches!(r, Request::Wired8021x { .. }));
+                let Some(edit) = self.system.forms.wired.as_mut().filter(|_| network_writes && !busy)
+                else {
+                    return Task::none();
+                };
+                let secret = (!edit.password.is_empty()).then(|| Secret(edit.password.clone()));
+                let security = if edit.enabled {
+                    let security = edit.security();
+                    // Checked here so each mistake shows beside its field.
+                    if let Err((field, error)) = security.settings(secret.as_ref(), edit.keeps_secret()) {
+                        edit.error = Some((Some(field), error));
+                        return Task::none();
+                    }
+                    Some(security)
+                } else {
+                    None
+                };
+                let request = Request::Wired8021x {
+                    device: edit.device.clone(),
+                    connection: edit.connection.clone(),
+                    security,
+                    secret,
+                };
+                return self.system_message(Message::Request(request));
+            }
+            Form::ChooseCertificate(target) => {
+                return Task::done(Parent::FileChooser(
+                    crate::settings_app::settings_file_chooser::Message::OpenCertificate(target),
+                ));
+            }
+            Form::CertificateChosen(target, path) => match target {
+                CertificateFor::Join => {
+                    if let Some(join) = forms.join.as_mut() {
+                        join.authority = path;
+                        join.error = None;
+                    }
+                }
+                CertificateFor::Wired(field) => {
+                    return self.form_message(Form::WiredText(field, path));
+                }
+            },
             Form::VpnPath(path) => {
                 forms.vpn_path = path;
                 return if forms.vpn_path.is_some() {
@@ -871,6 +1186,29 @@ impl SettingsApp {
                 forms.ipv4 = None;
                 false
             }
+            (Request::Ipv6 { .. }, Ok(())) => {
+                forms.ipv6 = None;
+                false
+            }
+            (Request::Ipv6 { .. }, Err(error)) => match forms.ipv6.as_mut() {
+                Some(edit) => {
+                    edit.error = Some((Ipv6Field::Addresses, error.clone()));
+                    true
+                }
+                None => false,
+            },
+            (Request::Wired8021x { .. }, Ok(())) => {
+                forms.wired = None;
+                false
+            }
+            (Request::Wired8021x { device, .. }, Err(error)) => match forms.wired.as_mut() {
+                Some(edit) if edit.device == *device => {
+                    edit.error = Some((None, error.clone()));
+                    edit.password.clear();
+                    true
+                }
+                _ => false,
+            },
             (Request::Ipv4 { .. }, Err(error)) => match forms.ipv4.as_mut() {
                 Some(edit) => {
                     edit.error = Some(error.clone());

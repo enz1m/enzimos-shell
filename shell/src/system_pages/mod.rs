@@ -14,6 +14,7 @@ mod enzimos;
 mod fingerprint;
 mod firmware;
 mod forms;
+pub(super) use forms::CertificateFor;
 mod input;
 mod live_updates;
 pub(in crate::settings_app) use live_updates::LiveMessage;
@@ -255,6 +256,7 @@ pub(super) enum Message {
     RevertDisplay,
     Form(forms::Form),
     VpnProfileSelected(String),
+    CertificateSelected(CertificateFor, String),
     Pairing(Pairing),
     Platform(Box<enzui_shell::platform::Platform>),
     StartJob(LongJob, Option<String>),
@@ -822,6 +824,9 @@ impl SettingsApp {
             Message::Form(form) => self.form_message(form),
             Message::VpnProfileSelected(path) => {
                 self.form_message(forms::Form::VpnPath(Some(path)))
+            }
+            Message::CertificateSelected(target, path) => {
+                self.form_message(forms::Form::CertificateChosen(target, path))
             }
             Message::Pairing(Pairing::Ask(prompt)) => {
                 // Informational codes replace each other; questions wait

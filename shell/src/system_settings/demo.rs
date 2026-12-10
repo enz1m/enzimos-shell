@@ -114,6 +114,7 @@ fn initial() -> State {
                         ipv4: None,
                         metered: false,
                         metered_automatic: true,
+                        ..Profile::default()
                     }),
                     details: Some(Details {
                         hardware: Some("3C:A9:F4:12:7E:0B".into()),
@@ -127,11 +128,33 @@ fn initial() -> State {
                 Interface {
                     device: "enp3s0".into(),
                     kind: InterfaceKind::Ethernet,
-                    state: LinkState::Unavailable,
-                    connection: String::new(),
-                    connection_uuid: String::new(),
-                    details: None,
-                    profile: None,
+                    state: LinkState::Connected,
+                    connection: "Office LAN".into(),
+                    connection_uuid: "3d7a1f0e-52c4-4e8b-a1f6-0c2d9e8b7a61".into(),
+                    profile: Some(Profile {
+                        trusted: true,
+                        metered_automatic: true,
+                        ipv6: super::ipv6::Ipv6 {
+                            method: super::ipv6::Ipv6Method::Manual,
+                            addresses: vec!["2001:db8:40::23/64".into()],
+                            gateway: "fe80::1".into(),
+                            dns: vec!["2001:db8:40::53".into()],
+                        },
+                        wired_security: Some(super::wired_security::Wired8021x {
+                            identity: "alex@harbour.example".into(),
+                            server: ServerCheck::Domain("radius.harbour.example".into()),
+                            ..Default::default()
+                        }),
+                        ..Profile::default()
+                    }),
+                    details: Some(Details {
+                        hardware: Some("8C:16:45:3A:91:D2".into()),
+                        ipv4: Some("10.0.8.41/24".into()),
+                        ipv6: Some("2001:db8:40::23/64".into()),
+                        gateway: Some("10.0.8.1".into()),
+                        dns: vec!["10.0.8.1".into()],
+                        metered: Some(false),
+                    }),
                 },
             ],
             access_points: vec![

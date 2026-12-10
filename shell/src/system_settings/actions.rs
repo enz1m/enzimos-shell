@@ -442,6 +442,27 @@ impl SystemSettings {
                 self.tool("nmcli", &["--wait", "20", "connection", "up", by, &key], 25)
                     .await
             }
+            Request::Ipv6 { connection, config } => {
+                let (by, key) = self.known_connection(connection).await?;
+                let config = config.validated().map_err(|(_, error)| error)?;
+                let settings = config.nm_settings();
+                let mut args = vec!["connection", "modify", by, &key];
+                for (name, value) in &settings {
+                    args.extend([*name, value.as_str()]);
+                }
+                self.tool("nmcli", &args, 10).await?;
+                self.tool("nmcli", &["--wait", "20", "connection", "up", by, &key], 25)
+                    .await
+            }
+            Request::Wired8021x {
+                device,
+                connection,
+                security,
+                secret,
+            } => {
+                self.wired_8021x(device, connection, security.as_ref(), secret.as_ref())
+                    .await
+            }
             Request::Forget(name) => {
                 // Delete by Wi-Fi profile UUID because a VPN can share the same name.
                 let network = self.network().await;
@@ -1432,6 +1453,116 @@ impl SystemSettings {
                 Err(tr("shell-the-password-is-incorrect-or-the-network-did-not-answer").into())
             }
             _ => Err(tr("shell-the-network-did-not-answer").into()),
+        }
+    }
+    /// Stores 802.1X sign-in on a wired link's profile, creating one for a
+    /// link that has none, and activates it with the secret on standard
+    /// input. A profile created here is removed again when it fails.
+    async fn wired_8021x(
+        &self,
+        device: &str,
+        connection: &str,
+        security: Option<&Wired8021x>,
+        secret: Option<&Secret>,
+    ) -> Result<(), String> {
+        let present = self
+            .network()
+            .await
+            .interfaces
+            .iter()
+            .any(|i| i.device == device && i.kind == InterfaceKind::Ethernet);
+        if !present || device.starts_with('-') {
+            return Err(tr("shell-wired-adapter-gone").into());
+        }
+        let stored = if connection.is_empty() {
+            None
+        } else {
+            // Only a wired profile is changed, whatever the form was opened on.
+            let fields = self
+                .controls
+                .run(
+                    "nmcli",
+                    &["-t", "-f", "connection.type,802-1x.eap", "connection", "show", "uuid", connection],
+                )
+                .await
+                .map_err(|_| tr("shell-that-connection-is-no-longer-active"))?;
+            let field = |name: &str| {
+                fields
+                    .lines()
+                    .find_map(|line| line.strip_prefix(name)?.strip_prefix(':'))
+                    .map(str::trim)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            if field("connection.type") != "802-3-ethernet" {
+                return Err(tr("shell-that-connection-is-no-longer-active").into());
+            }
+            Some(field("802-1x.eap"))
+        };
+        let Some(security) = security else {
+            if stored.as_deref().is_none_or(str::is_empty) {
+                return Ok(());
+            }
+            self.tool(
+                "nmcli",
+                &["connection", "modify", "uuid", connection, "remove", "802-1x"],
+                10,
+            )
+            .await?;
+            return self
+                .tool("nmcli", &["--wait", "20", "connection", "up", "uuid", connection, "ifname", device], 25)
+                .await;
+        };
+        let keep = stored.as_deref() == Some(security.eap.nm());
+        let settings = security.settings(secret, keep).map_err(|(_, error)| error)?;
+        let created = connection.is_empty();
+        let uuid = if created {
+            new_uuid().ok_or_else(|| tr("shell-the-network-could-not-be-added"))?
+        } else {
+            connection.to_owned()
+        };
+        let name = format!("{device} 802.1X");
+        let mut args = if created {
+            vec![
+                "connection", "add", "type", "ethernet", "ifname", device, "con-name", &name,
+                "connection.uuid", &uuid, "connection.autoconnect-priority", "10",
+            ]
+        } else {
+            vec!["connection", "modify", "uuid", &uuid]
+        };
+        for (key, value) in &settings {
+            args.extend([*key, value.as_str()]);
+        }
+        if let Err(error) = self.tool("nmcli", &args, 10).await {
+            if created {
+                self.forget_profile(&uuid).await;
+            }
+            return Err(error);
+        }
+        let secret = secret.filter(|s| !s.0.is_empty());
+        let mut up = vec!["--wait", "45", "connection", "up", "uuid", &uuid, "ifname", device];
+        let input = secret.map(|secret| security.secrets(secret));
+        if input.is_some() {
+            up.extend(["passwd-file", "/dev/stdin"]);
+        }
+        let result = self
+            .controls
+            .run_with("nmcli", &up, input.as_deref(), Duration::from_secs(55))
+            .await;
+        if result.is_err() && created {
+            self.forget_profile(&uuid).await;
+        }
+        match result {
+            Ok(_) => Ok(()),
+            Err(Failure::Rejected(line))
+                if !line.to_lowercase().contains("timeout") && !line.contains("ecrets") =>
+            {
+                Err(explain("nmcli", &line))
+            }
+            Err(_) => Err(tr(
+                "shell-the-username-or-password-is-incorrect-or-the-network-did-not-answer",
+            )
+            .into()),
         }
     }
     /// How `nmcli` names the profile in use under `name`: by UUID when it is

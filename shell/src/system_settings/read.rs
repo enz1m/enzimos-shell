@@ -157,7 +157,13 @@ impl SystemSettings {
         let detailed: Vec<_> = interfaces
             .iter()
             .enumerate()
-            .filter(|(_, i)| i.state == LinkState::Connected && i.kind != InterfaceKind::Vpn)
+            .filter(|(_, i)| {
+                i.state == LinkState::Connected && i.kind != InterfaceKind::Vpn
+                    // A wired link waiting on 802.1X keeps its profile's sign-in.
+                    || i.state == LinkState::Connecting
+                        && i.kind == InterfaceKind::Ethernet
+                        && !i.connection_uuid.is_empty()
+            })
             .take(4)
             .map(|(index, interface)| (index, interface.clone()))
             .collect();
@@ -189,10 +195,11 @@ impl SystemSettings {
                 } else {
                     ("uuid", interface.connection_uuid.as_str())
                 };
+                // nmcli leaves out the fields of a section the profile lacks.
                 let fields = if interface.kind == InterfaceKind::Wifi {
-                    "connection.zone,connection.metered,ipv4.dns,ipv6.dns,ipv4.method,ipv4.addresses,ipv4.gateway,802-11-wireless.ssid"
+                    "connection.zone,connection.metered,ipv4.dns,ipv6.dns,ipv4.method,ipv4.addresses,ipv4.gateway,ipv6.method,ipv6.addresses,ipv6.gateway,802-11-wireless.ssid"
                 } else {
-                    "connection.zone,connection.metered,ipv4.dns,ipv6.dns,ipv4.method,ipv4.addresses,ipv4.gateway"
+                    "connection.zone,connection.metered,ipv4.dns,ipv6.dns,ipv4.method,ipv4.addresses,ipv4.gateway,ipv6.method,ipv6.addresses,ipv6.gateway,802-1x.eap,802-1x.identity,802-1x.anonymous-identity,802-1x.phase2-auth,802-1x.ca-cert,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.client-cert,802-1x.private-key"
                 };
                 run.run("nmcli", &["-t", "-f", fields, "connection", "show", by, key])
                     .await.ok().map(|text| parse::profile(&text))

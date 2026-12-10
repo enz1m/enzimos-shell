@@ -24,11 +24,12 @@ enum Purpose {
     Phone,
     SearchFolder(bool),
     Image(ImagePurpose),
+    Certificate(super::system_pages::CertificateFor),
 }
 impl Purpose {
     fn allowed_on(self, page: super::Page) -> bool {
         page == match self {
-            Self::Vpn => super::Page::Network,
+            Self::Vpn | Self::Certificate(_) => super::Page::Network,
             Self::SshKey => super::Page::Remote,
             Self::Model | Self::ModelFolder => super::Page::Ai,
             Self::Phone => super::Page::Phone,
@@ -50,6 +51,7 @@ pub(super) enum Message {
     OpenPhoneFiles,
     OpenSearchFolder(bool),
     OpenImage(ImagePurpose),
+    OpenCertificate(super::system_pages::CertificateFor),
     Wake,
     Selected(u64, PortalOutcome<FileResult>),
     Fallback(u64, file_chooser::fallback::FallbackEvent),
@@ -128,7 +130,8 @@ impl SettingsApp {
             | Message::OpenModelFolder
             | Message::OpenPhoneFiles
             | Message::OpenSearchFolder(_)
-            | Message::OpenImage(_) => {
+            | Message::OpenImage(_)
+            | Message::OpenCertificate(_) => {
                 let purpose = match message {
                     Message::OpenSshKey => Purpose::SshKey,
                     Message::OpenModel => Purpose::Model,
@@ -136,11 +139,12 @@ impl SettingsApp {
                     Message::OpenPhoneFiles => Purpose::Phone,
                     Message::OpenSearchFolder(excluded) => Purpose::SearchFolder(excluded),
                     Message::OpenImage(image) => Purpose::Image(image),
+                    Message::OpenCertificate(target) => Purpose::Certificate(target),
                     _ => Purpose::Vpn,
                 };
                 if self.closing
                     || !purpose.allowed_on(self.page)
-                    || (matches!(purpose, Purpose::Vpn | Purpose::SshKey)
+                    || (matches!(purpose, Purpose::Vpn | Purpose::SshKey | Purpose::Certificate(_))
                         && !self.system_writes_allowed())
                     || self.file_chooser.pending.is_some()
                 {
@@ -181,6 +185,27 @@ impl SettingsApp {
                             tr("shell-images"),
                             ["png", "jpg", "jpeg", "webp"],
                         ))
+                } else if let Purpose::Certificate(target) = purpose {
+                    use super::system_pages::CertificateFor;
+                    use enzui_shell::system_settings::WiredField;
+                    let (title, extensions): (_, &[&str]) = match target {
+                        CertificateFor::Wired(WiredField::PrivateKey) => (
+                            tr("shell-wired-choose-private-key"),
+                            &["pem", "key", "p12", "pfx", "der"],
+                        ),
+                        CertificateFor::Wired(WiredField::ClientCert) => (
+                            tr("shell-wired-choose-client-certificate"),
+                            &["pem", "crt", "cer", "der", "p12", "pfx"],
+                        ),
+                        _ => (
+                            tr("shell-choose-certificate-authority"),
+                            &["pem", "crt", "cer", "der"],
+                        ),
+                    };
+                    ChooserOptions::new().title(title).filter(FileFilter::extensions(
+                        tr("shell-certificates"),
+                        extensions.iter().copied(),
+                    ))
                 } else if purpose == Purpose::Phone {
                     ChooserOptions::new().title(tr("shell-phone-send-files"))
                 } else if purpose == Purpose::SshKey {
@@ -287,6 +312,19 @@ impl SettingsApp {
                                     self.wallpaper.expected_digest = None;
                                     self.wallpaper.import_choice = None;
                                     return self.wallpaper_import();
+                                }
+                                Purpose::Certificate(target) => {
+                                    let Some(path) = path.to_str() else {
+                                        self.error =
+                                            Some(tr("shell-file-chooser-local-file").into());
+                                        return Task::none();
+                                    };
+                                    return self.system_message(
+                                        super::system_pages::Message::CertificateSelected(
+                                            target,
+                                            path.into(),
+                                        ),
+                                    );
                                 }
                                 Purpose::Vpn | Purpose::Phone => {}
                             }

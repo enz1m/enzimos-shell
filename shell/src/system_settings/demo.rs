@@ -41,6 +41,8 @@ fn initial() -> State {
         kind,
         paired: true,
         connected,
+        battery: None,
+        audio: None,
     };
     let mode = |width, height, refresh_mhz, preferred| display::Mode {
         width,
@@ -205,13 +207,23 @@ fn initial() -> State {
             }),
             service_unavailable: false,
             devices: vec![
-                paired(
-                    "AC:80:0A:11:22:33",
-                    "Soundcore Liberty 4",
-                    DeviceKind::Headphones,
-                    true,
-                ),
-                paired("E4:17:D8:44:55:66", "MX Keys", DeviceKind::Keyboard, true),
+                BluetoothDevice {
+                    battery: Some(80),
+                    audio: Some(crate::bluetooth_audio::Profiles {
+                        available: crate::bluetooth_audio::Profile::ALL.to_vec(),
+                        current: Some(crate::bluetooth_audio::Profile::HighQuality),
+                    }),
+                    ..paired(
+                        "AC:80:0A:11:22:33",
+                        "Soundcore Liberty 4",
+                        DeviceKind::Headphones,
+                        true,
+                    )
+                },
+                BluetoothDevice {
+                    battery: Some(45),
+                    ..paired("E4:17:D8:44:55:66", "MX Keys", DeviceKind::Keyboard, true)
+                },
                 paired(
                     "F0:1D:BC:77:88:99",
                     "MX Anywhere 3",
@@ -226,6 +238,8 @@ fn initial() -> State {
                 kind: DeviceKind::Other,
                 paired: false,
                 connected: false,
+                battery: None,
+                audio: None,
             }],
         },
         sound: Sound {

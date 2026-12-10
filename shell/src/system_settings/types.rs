@@ -354,6 +354,26 @@ pub struct BluetoothDevice {
     pub kind: DeviceKind,
     pub paired: bool,
     pub connected: bool,
+    /// Charge in percent, from BlueZ or UPower, when the device reports it.
+    pub battery: Option<u8>,
+    /// The audio profiles a connected headset or speaker offers.
+    pub audio: Option<crate::bluetooth_audio::Profiles>,
+}
+impl BluetoothDevice {
+    /// The connection state, with the charge when the device reports it.
+    pub fn status(&self) -> String {
+        let state = if self.connected {
+            tr("shell-connected")
+        } else {
+            tr("shell-not-connected")
+        };
+        match self.battery {
+            Some(percent) if self.connected => {
+                tr!("shell-bluetooth-connected-battery", "arg0" => state.to_owned(), "arg1" => percent.to_string())
+            }
+            _ => state.to_owned(),
+        }
+    }
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bluetooth {

@@ -436,7 +436,6 @@ impl SystemSettings {
         }
     }
     pub(super) async fn bluetooth(&self) -> Bluetooth {
-        use iced::futures::{StreamExt, stream};
         const NEARBY_LIMIT: usize = 12;
 
         let present = std::fs::read_dir(self.controls.sysfs().join("class/bluetooth"))
@@ -444,10 +443,61 @@ impl SystemSettings {
         if !present {
             return Bluetooth::default();
         }
+        let mut bluetooth = self.bluetooth_devices(NEARBY_LIMIT).await;
+        self.bluetooth_extras(&mut bluetooth).await;
+        bluetooth
+    }
+    /// Battery levels UPower has for devices BlueZ gives none for (classic
+    /// HID keyboards and mice report through the kernel), and the audio
+    /// profiles of connected headsets and speakers.
+    async fn bluetooth_extras(&self, bluetooth: &mut Bluetooth) {
+        let run = &self.controls;
+        if !bluetooth.devices.iter().any(|d| d.connected) {
+            return;
+        }
+        let needs_battery = bluetooth.devices.iter().any(|d| d.connected && d.battery.is_none());
+        let audio = bluetooth.devices.iter().any(|d| {
+            d.connected
+                && matches!(d.kind, DeviceKind::Headphones | DeviceKind::Speaker | DeviceKind::Other)
+        });
+        let (batteries, dump) = tokio::join!(
+            async {
+                match (needs_battery && run.uses_bus()).then(crate::bus::system) {
+                    Some(system) => match system.await {
+                        Some(system) => upower_bluetooth_batteries(&system).await,
+                        None => Default::default(),
+                    },
+                    None => Default::default(),
+                }
+            },
+            async {
+                if audio && run.tool("wpctl").is_some() {
+                    run.run("pw-dump", &[]).await.ok()
+                } else {
+                    None
+                }
+            },
+        );
+        let profiles = dump
+            .as_deref()
+            .map(crate::bluetooth_audio::parse_dump)
+            .unwrap_or_default();
+        for device in bluetooth.devices.iter_mut().filter(|d| d.connected) {
+            if device.battery.is_none() {
+                device.battery = batteries.get(&device.address.to_ascii_uppercase()).copied();
+            }
+            device.audio = profiles
+                .iter()
+                .find(|p| p.address.eq_ignore_ascii_case(&device.address))
+                .map(|p| p.profiles.clone());
+        }
+    }
+    async fn bluetooth_devices(&self, nearby_limit: usize) -> Bluetooth {
+        use iced::futures::{StreamExt, stream};
         let run = &self.controls;
         if run.uses_bus()
             && let Some(system) = crate::bus::system().await
-            && let Some(bluetooth) = bluez_bus(&system, NEARBY_LIMIT).await
+            && let Some(bluetooth) = bluez_bus(&system, nearby_limit).await
         {
             return bluetooth;
         }
@@ -481,16 +531,18 @@ impl SystemSettings {
             |(address, name)| {
                 let is_connected = connected.contains(&address);
                 async move {
-                    let kind = run
-                        .run("bluetoothctl", &["info", &address])
-                        .await
-                        .map_or(DeviceKind::Other, |t| parse::device_icon(&t));
+                    let info = run.run("bluetoothctl", &["info", &address]).await;
+                    let kind = info
+                        .as_deref()
+                        .map_or(DeviceKind::Other, parse::device_icon);
                     BluetoothDevice {
                         connected: is_connected,
                         address,
                         name,
                         kind,
                         paired: true,
+                        battery: info.as_deref().ok().and_then(parse::device_battery),
+                        audio: None,
                     }
                 }
             },
@@ -515,10 +567,12 @@ impl SystemSettings {
                     kind: DeviceKind::Other,
                     paired: false,
                     connected: false,
+                    battery: None,
+                    audio: None,
                 })
                 .collect();
         nearby.sort_by_cached_key(|d| (parse::natural_key(&d.name), d.address.clone()));
-        nearby.truncate(NEARBY_LIMIT);
+        nearby.truncate(nearby_limit);
         Bluetooth {
             adapter: Some(adapter),
             service_unavailable: false,
@@ -1122,6 +1176,10 @@ async fn bluez_bus(system: &zbus::Connection, nearby_limit: usize) -> Option<Blu
         let connected = bool_prop(props, "Connected").unwrap_or(false);
         let kind = string_prop(props, "Icon")
             .map_or(DeviceKind::Other, |icon| parse::device_icon_name(&icon));
+        let battery = find_iface(interfaces, "org.bluez.Battery1")
+            .and_then(|battery| battery.get("Percentage"))
+            .and_then(|value| u8::try_from(value).ok())
+            .filter(|percent| *percent <= 100);
         if paired {
             if paired_addresses.insert(address.clone()) {
                 devices.push(BluetoothDevice {
@@ -1130,6 +1188,8 @@ async fn bluez_bus(system: &zbus::Connection, nearby_limit: usize) -> Option<Blu
                     kind,
                     paired: true,
                     connected,
+                    battery,
+                    audio: None,
                 });
             }
         } else if !name.is_empty() && name.replace('-', ":") != address {
@@ -1139,6 +1199,8 @@ async fn bluez_bus(system: &zbus::Connection, nearby_limit: usize) -> Option<Blu
                 kind,
                 paired: false,
                 connected: false,
+                battery: None,
+                audio: None,
             });
         }
     }
@@ -1152,6 +1214,56 @@ async fn bluez_bus(system: &zbus::Connection, nearby_limit: usize) -> Option<Blu
         devices,
         nearby,
     })
+}
+
+/// UPower's Bluetooth batteries by upper-case device address.
+async fn upower_bluetooth_batteries(
+    system: &zbus::Connection,
+) -> std::collections::HashMap<String, u8> {
+    use zbus::zvariant::OwnedObjectPath;
+    const SERVICE: &str = "org.freedesktop.UPower";
+    let read = async {
+        let upower = zbus::Proxy::new(system, SERVICE, "/org/freedesktop/UPower", SERVICE)
+            .await
+            .ok()?;
+        let paths: Vec<OwnedObjectPath> = upower.call("EnumerateDevices", &()).await.ok()?;
+        let mut batteries = std::collections::HashMap::new();
+        for path in paths.into_iter().take(64) {
+            let Ok(device) = zbus::proxy::Builder::<zbus::Proxy<'_>>::new(system)
+                .destination(SERVICE)
+                .and_then(|b| b.path(path))
+                .and_then(|b| b.interface("org.freedesktop.UPower.Device"))
+                .map(|b| b.cache_properties(zbus::proxy::CacheProperties::No))
+            else {
+                continue;
+            };
+            let Ok(device) = device.build().await else {
+                continue;
+            };
+            // The laptop's own battery and mains are power supplies.
+            if device.get_property::<bool>("PowerSupply").await.unwrap_or(true) {
+                continue;
+            }
+            let (serial, native) = (
+                device.get_property::<String>("Serial").await.unwrap_or_default(),
+                device.get_property::<String>("NativePath").await.unwrap_or_default(),
+            );
+            let Some(address) = parse::upower_bluetooth_address(&serial, &native) else {
+                continue;
+            };
+            if let Ok(percent) = device.get_property::<f64>("Percentage").await
+                && (0.0..=100.0).contains(&percent)
+            {
+                batteries.insert(address, percent.round() as u8);
+            }
+        }
+        Some(batteries)
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(1), read)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
 }
 
 fn updates_refusal_message(
@@ -1243,6 +1355,141 @@ esac
                 .iter()
                 .all(|d| !d.paired && !bt.devices.iter().any(|p| p.address == d.address))
         );
+    }
+
+    mod battery_fixtures {
+        use std::collections::HashMap;
+        use zbus::zvariant::{OwnedObjectPath, OwnedValue, Str};
+
+        type Properties = HashMap<String, OwnedValue>;
+        pub(super) struct Bluez;
+        #[zbus::interface(name = "org.freedesktop.DBus.ObjectManager")]
+        impl Bluez {
+            fn get_managed_objects(&self) -> HashMap<OwnedObjectPath, HashMap<String, Properties>> {
+                let text = |v: &str| OwnedValue::from(Str::from(v.to_owned()));
+                let path = |p: &str| OwnedObjectPath::try_from(p).unwrap();
+                let adapter = || {
+                    let path = zbus::zvariant::ObjectPath::try_from("/org/bluez/hci0").unwrap();
+                    OwnedValue::try_from(zbus::zvariant::Value::from(path)).unwrap()
+                };
+                let device = |address: &str, name: &str, icon: &str| {
+                    Properties::from([
+                        ("Address".into(), text(address)),
+                        ("Alias".into(), text(name)),
+                        ("Icon".into(), text(icon)),
+                        ("Paired".into(), OwnedValue::from(true)),
+                        ("Connected".into(), OwnedValue::from(true)),
+                        ("Adapter".into(), adapter()),
+                    ])
+                };
+                HashMap::from([
+                    (
+                        path("/org/bluez/hci0"),
+                        HashMap::from([(
+                            "org.bluez.Adapter1".into(),
+                            Properties::from([
+                                ("Alias".into(), text("Laptop")),
+                                ("Powered".into(), OwnedValue::from(true)),
+                            ]),
+                        )]),
+                    ),
+                    (
+                        path("/org/bluez/hci0/dev_AC_80_0A_11_22_33"),
+                        HashMap::from([
+                            ("org.bluez.Device1".into(), device("AC:80:0A:11:22:33", "Earbuds", "audio-headset")),
+                            (
+                                "org.bluez.Battery1".into(),
+                                Properties::from([("Percentage".into(), OwnedValue::from(80u8))]),
+                            ),
+                        ]),
+                    ),
+                    (
+                        path("/org/bluez/hci0/dev_E4_17_D8_44_55_66"),
+                        HashMap::from([(
+                            "org.bluez.Device1".into(),
+                            device("E4:17:D8:44:55:66", "Keyboard", "input-keyboard"),
+                        )]),
+                    ),
+                ])
+            }
+        }
+
+        pub(super) struct UPower;
+        #[zbus::interface(name = "org.freedesktop.UPower")]
+        impl UPower {
+            fn enumerate_devices(&self) -> Vec<OwnedObjectPath> {
+                ["battery_BAT0", "keyboard_hid_e4o17od8o44o55o66_battery"]
+                    .map(|n| OwnedObjectPath::try_from(format!("/org/freedesktop/UPower/devices/{n}")).unwrap())
+                    .into()
+            }
+        }
+
+        pub(super) struct Power {
+            pub supply: bool,
+            pub serial: &'static str,
+            pub native: &'static str,
+            pub percent: f64,
+        }
+        #[zbus::interface(name = "org.freedesktop.UPower.Device")]
+        impl Power {
+            #[zbus(property)]
+            fn power_supply(&self) -> bool {
+                self.supply
+            }
+            #[zbus(property)]
+            fn serial(&self) -> &str {
+                self.serial
+            }
+            #[zbus(property)]
+            fn native_path(&self) -> &str {
+                self.native
+            }
+            #[zbus(property)]
+            fn percentage(&self) -> f64 {
+                self.percent
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn bluetooth_batteries_come_from_bluez_and_upower_for_any_device() {
+        use battery_fixtures::{Bluez, Power, UPower};
+        let bus = crate::test_bus::Bus::start();
+        let _bluez = bus.serve("org.bluez", "/", Bluez).await;
+        let upower = bus.serve("org.freedesktop.UPower", "/org/freedesktop/UPower", UPower).await;
+        for (name, power) in [
+            ("battery_BAT0", Power { supply: true, serial: "", native: "BAT0", percent: 55.0 }),
+            (
+                "keyboard_hid_e4o17od8o44o55o66_battery",
+                Power {
+                    supply: false,
+                    serial: "e4:17:d8:44:55:66",
+                    native: "hid-e4:17:d8:44:55:66-battery",
+                    percent: 44.6,
+                },
+            ),
+        ] {
+            upower
+                .object_server()
+                .at(format!("/org/freedesktop/UPower/devices/{name}"), power)
+                .await
+                .unwrap();
+        }
+        let client = bus.client().await;
+        let bluetooth = bluez_bus(&client, 12).await.unwrap();
+        let battery = |address: &str| {
+            bluetooth.devices.iter().find(|d| d.address == address).unwrap().battery
+        };
+        assert_eq!(battery("AC:80:0A:11:22:33"), Some(80));
+        assert_eq!(battery("E4:17:D8:44:55:66"), None, "BlueZ has no Battery1 for it");
+        let batteries = upower_bluetooth_batteries(&client).await;
+        assert_eq!(
+            batteries,
+            std::collections::HashMap::from([("E4:17:D8:44:55:66".to_owned(), 45)]),
+            "the laptop battery is a power supply"
+        );
+        let earbuds = bluetooth.devices.iter().find(|d| d.battery.is_some()).unwrap();
+        assert_eq!(earbuds.status(), enzui_shell::tr!("shell-bluetooth-connected-battery", "arg0" => tr("shell-connected"), "arg1" => "80".to_owned()));
     }
 
     #[tokio::test]

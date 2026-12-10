@@ -83,6 +83,57 @@ impl SettingsApp {
         }
         rows.into()
     }
+    /// The audio profile of a connected headset or speaker, under its row.
+    fn bluetooth_profile_row<'a>(
+        &'a self,
+        index: usize,
+        address: &str,
+        audio: &enzui_shell::bluetooth_audio::Profiles,
+    ) -> Element<'a, Parent> {
+        use enzui_shell::bluetooth_audio::Profile;
+        let menu = format!("bluetooth/profile/{address}");
+        let choices: Vec<_> = audio
+            .available
+            .iter()
+            .map(|profile| {
+                (
+                    profile.label().to_owned(),
+                    Self::request(Request::BluetoothAudioProfile {
+                        address: address.to_owned(),
+                        profile: *profile,
+                    }),
+                )
+            })
+            .collect();
+        let width = crate::settings_app::components::value_menu_width(
+            Profile::ALL.iter().map(|p| p.label()),
+        );
+        let switching = self.busy_with(
+            |r| matches!(r, Request::BluetoothAudioProfile { address: a, .. } if a == address),
+        );
+        iced::widget::container(
+            crate::settings_app::settings_row(tr("shell-bluetooth-audio-profile"))
+                .subtitle(
+                    audio
+                        .current
+                        .map_or_else(|| tr("shell-bluetooth-profile-off-detail"), Profile::detail),
+                )
+                .id_prefix(format!("bluetooth-profile-{index}"))
+                .accessory_width(width)
+                .value_menu(
+                    audio.current.map_or_else(|| tr("shell-off"), Profile::label),
+                    self.menu.as_deref() == Some(menu.as_str()),
+                    Parent::Menu(menu.clone(), true),
+                    Parent::Menu(menu, false),
+                    choices,
+                )
+                .enabled(!switching)
+                .into_element(),
+        )
+        // Lines the row up with the device name above it.
+        .padding(iced::Padding::default().left(34.0))
+        .into()
+    }
     pub(super) fn bluetooth_page<'a>(
         &'a self,
         body: iced::widget::Column<'a, Parent>,
@@ -168,11 +219,7 @@ impl SettingsApp {
                         tr("shell-connect")
                     };
                     let row = crate::settings_app::settings_row(device.name.clone())
-                        .subtitle(if device.connected {
-                            tr("shell-connected")
-                        } else {
-                            tr("shell-not-connected")
-                        })
+                        .subtitle(device.status())
                         .icon(device.kind.icon())
                         .control(
                             iced::widget::row![
@@ -207,6 +254,17 @@ impl SettingsApp {
                     } else {
                         row
                     });
+                    if let Some(audio) = device
+                        .audio
+                        .as_ref()
+                        .filter(|a| device.connected && a.available.len() > 1)
+                    {
+                        devices = devices.push(self.bluetooth_profile_row(
+                            index,
+                            &device.address,
+                            audio,
+                        ));
+                    }
                 }
             }
         }

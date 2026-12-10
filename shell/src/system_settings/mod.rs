@@ -141,6 +141,12 @@ pub enum Request {
         security: Option<Wired8021x>,
         secret: Option<Secret>,
     },
+    /// Switches a connected Bluetooth audio device between music quality
+    /// and the headset profile with a microphone.
+    BluetoothAudioProfile {
+        address: String,
+        profile: crate::bluetooth_audio::Profile,
+    },
     /// Marks a Wi-Fi or wired connection as data-capped, or with `None` leaves
     /// that to NetworkManager's detection.
     Metered {
@@ -252,6 +258,7 @@ impl Request {
                 | Self::InputMute(_)
                 | Self::MicrophoneCleanup(_)
                 | Self::AudioDevice(_)
+                | Self::BluetoothAudioProfile { .. }
                 | Self::AgentRevokeIdentity(_)
                 | Self::AgentRevokePermission { .. }
                 | Self::AgentClearActivity
@@ -291,7 +298,10 @@ impl Request {
             | (Self::Ipv4 { connection: a, .. }, Self::Ipv4 { connection: b, .. })
             | (Self::Ipv6 { connection: a, .. }, Self::Ipv6 { connection: b, .. })
             | (Self::Wired8021x { device: a, .. }, Self::Wired8021x { device: b, .. })
-
+            | (
+                Self::BluetoothAudioProfile { address: a, .. },
+                Self::BluetoothAudioProfile { address: b, .. },
+            )
             | (Self::Metered { connection: a, .. }, Self::Metered { connection: b, .. }) => a == b,
             (
                 Self::Display(_)
@@ -554,6 +564,16 @@ impl Reading {
                         .get_or_insert_default()
                         .wired_security
                         .clone_from(security);
+                }
+            }
+            (Self::Bluetooth(b), Request::BluetoothAudioProfile { address, profile }) => {
+                for audio in b
+                    .devices
+                    .iter_mut()
+                    .filter(|d| d.address == *address)
+                    .filter_map(|d| d.audio.as_mut())
+                {
+                    audio.current = Some(*profile);
                 }
             }
             (

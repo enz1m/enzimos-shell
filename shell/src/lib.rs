@@ -20,6 +20,7 @@ pub mod app_theme;
 pub mod arm_delay;
 pub mod assistant_tools;
 pub mod audio_devices;
+pub mod bluetooth_audio;
 pub mod authorization;
 pub mod background_apps;
 pub mod backup_activity;

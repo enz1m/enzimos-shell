@@ -458,6 +458,31 @@ pub(super) fn device_icon(info: &str) -> DeviceKind {
     device_icon_name(icon)
 }
 
+/// `bluetoothctl info`'s `Battery Percentage: 0x55 (85)`.
+pub(super) fn device_battery(info: &str) -> Option<u8> {
+    let value = info
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("Battery Percentage:"))?;
+    let decimal = value.split_once('(')?.1.strip_suffix(')')?;
+    decimal.trim().parse().ok().filter(|percent| *percent <= 100)
+}
+
+/// The Bluetooth address of a UPower device: the serial of a HID device
+/// the kernel reports (`hid-…-battery`), or a BlueZ object path in
+/// `NativePath`. Upper case, colon separated.
+pub(super) fn upower_bluetooth_address(serial: &str, native_path: &str) -> Option<String> {
+    let serial = serial.trim();
+    if valid_bluetooth_address(serial) {
+        return Some(serial.to_ascii_uppercase());
+    }
+    let bluez = native_path.rsplit('/').next()?.strip_prefix("dev_");
+    let hid = native_path
+        .strip_prefix("hid-")
+        .and_then(|rest| rest.strip_suffix("-battery"));
+    let candidate = bluez.or(hid)?.replace('_', ":");
+    valid_bluetooth_address(&candidate).then(|| candidate.to_ascii_uppercase())
+}
+
 pub(super) fn upower_battery(text: &str) -> Option<BatteryState> {
     let mut percent = None;
     let mut present = false;
@@ -1013,3 +1038,26 @@ ipv6.gateway:fe80::1
     }
 }
 
+#[cfg(test)]
+mod bluetooth_battery_tests {
+    #[test]
+    fn battery_levels_are_read_from_bluetoothctl_and_upower_names() {
+        assert_eq!(super::device_battery("\tIcon: input-keyboard\n\tBattery Percentage: 0x55 (85)\n"), Some(85));
+        assert_eq!(super::device_battery("\tBattery Percentage: 0xff (255)\n"), None);
+        assert_eq!(super::device_battery("\tIcon: audio-headset\n"), None);
+        assert_eq!(
+            super::upower_bluetooth_address("e4:17:d8:44:55:66", "hid-e4:17:d8:44:55:66-battery").as_deref(),
+            Some("E4:17:D8:44:55:66")
+        );
+        assert_eq!(
+            super::upower_bluetooth_address("", "hid-e4:17:d8:44:55:66-battery").as_deref(),
+            Some("E4:17:D8:44:55:66")
+        );
+        assert_eq!(
+            super::upower_bluetooth_address("", "/org/bluez/hci0/dev_AC_80_0A_11_22_33").as_deref(),
+            Some("AC:80:0A:11:22:33")
+        );
+        assert_eq!(super::upower_bluetooth_address("", "BAT0"), None);
+        assert_eq!(super::upower_bluetooth_address("1234", "hid-0003:046D:4082.0001-battery"), None);
+    }
+}

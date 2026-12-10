@@ -463,6 +463,9 @@ impl SystemSettings {
                 self.wired_8021x(device, connection, security.as_ref(), secret.as_ref())
                     .await
             }
+            Request::BluetoothAudioProfile { address, profile } => {
+                self.bluetooth_audio_profile(address, *profile).await
+            }
             Request::Forget(name) => {
                 // Delete by Wi-Fi profile UUID because a VPN can share the same name.
                 let network = self.network().await;
@@ -1564,6 +1567,32 @@ impl SystemSettings {
             )
             .into()),
         }
+    }
+    /// Sets a connected Bluetooth device's PipeWire profile, checking that
+    /// the device listed is still the one with this address.
+    async fn bluetooth_audio_profile(
+        &self,
+        address: &str,
+        profile: crate::bluetooth_audio::Profile,
+    ) -> Result<(), String> {
+        let gone = || String::from(tr("shell-bluetooth-audio-device-gone"));
+        let dump = self.controls.run("pw-dump", &[]).await?;
+        let device = crate::bluetooth_audio::parse_dump(&dump)
+            .into_iter()
+            .find(|d| d.address.eq_ignore_ascii_case(address))
+            .ok_or_else(gone)?;
+        let index = device.index(profile).ok_or_else(gone)?.to_string();
+        let id = device.id.to_string();
+        let inspection = self.controls.run("wpctl", &["inspect", &id]).await?;
+        if !crate::audio_devices::property(&inspection, "api.bluez5.address")
+            .is_some_and(|a| a.eq_ignore_ascii_case(address))
+        {
+            return Err(gone());
+        }
+        self.controls
+            .run("wpctl", &["set-profile", &id, &index])
+            .await
+            .map(drop)
     }
     /// How `nmcli` names the profile in use under `name`: by UUID when it is
     /// known, since several profiles can share a name and `modify id` would

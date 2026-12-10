@@ -1,4 +1,5 @@
-//! Wired 802.1X and IPv6 requests against a fake `nmcli`.
+//! Wired 802.1X, IPv6 and Bluetooth audio requests against fake `nmcli`,
+//! `pw-dump` and `wpctl` tools.
 
 use super::*;
 use std::path::Path;
@@ -241,3 +242,50 @@ async fn ipv6_is_stored_by_profile_uuid_and_refused_when_invalid() {
     assert_eq!(log.matches("--wait 20 connection up uuid uuid-office").count(), 2, "{log}");
 }
 
+#[tokio::test]
+async fn a_bluetooth_profile_is_set_on_the_device_with_that_address() {
+    let root = tempfile::tempdir().unwrap();
+    let dump = root.path().join("dump.json");
+    std::fs::write(&dump, crate::bluetooth_audio::tests::HEADSET).unwrap();
+    let log = root.path().join("log");
+    script(root.path(), "pw-dump", &format!("cat '{}'", dump.display()));
+    script(
+        root.path(),
+        "wpctl",
+        &format!(
+            r#"case "$*" in
+"inspect 75") printf 'id 75, type PipeWire:Interface:Device\n  * api.bluez5.address = "AC:80:0A:11:22:33"\n';;
+*) echo "$*" >> '{}';;
+esac"#,
+            log.display()
+        ),
+    );
+    let settings = settings(root.path());
+    use crate::bluetooth_audio::Profile;
+    settings
+        .apply(&Request::BluetoothAudioProfile {
+            address: "AC:80:0A:11:22:33".into(),
+            profile: Profile::HighQuality,
+        })
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "set-profile 75 1\n");
+    // A device no longer listed is refused rather than another one changed.
+    assert_eq!(
+        settings
+            .apply(&Request::BluetoothAudioProfile {
+                address: "C8:7B:23:10:20:30".into(),
+                profile: Profile::Headset,
+            })
+            .await
+            .unwrap_err(),
+        tr("shell-bluetooth-audio-device-gone")
+    );
+    // Profile changes are audio: allowed where host changes are not.
+    let gated = SystemSettings { writes_allowed: false, ..settings };
+    assert!(gated.allows(&Request::BluetoothAudioProfile {
+        address: "AC:80:0A:11:22:33".into(),
+        profile: Profile::Headset,
+    }));
+    assert!(!gated.allows(&Request::Ipv6 { connection: "x".into(), config: Ipv6::default() }));
+}

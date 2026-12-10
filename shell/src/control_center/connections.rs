@@ -702,14 +702,7 @@ pub(super) fn bluetooth(shell: &Shell) -> Element<'_, Message> {
                     format!("quick-bluetooth-{}", device.address),
                     device.kind.icon(),
                     device.name.clone(),
-                    Some(
-                        tr(if device.connected {
-                            "shell-connected"
-                        } else {
-                            "shell-not-connected"
-                        })
-                        .into(),
-                    ),
+                    Some(device.status()),
                     device.connected,
                     writes,
                     send(request.clone()),

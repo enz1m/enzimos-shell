@@ -88,16 +88,17 @@ fn state_line(driver: &Driver, status: &Status) -> String {
         State::HeadersMissing => tr!("shell-driver-headers-missing", "kernel" => kernel()),
         State::NotBuilt => tr!("shell-driver-not-built", "kernel" => kernel()),
         State::Available => {
-            let lead = if driver.dismissed {
+            // Offered drivers never install by themselves, removed or not.
+            let lead = if driver.policy != Policy::Automatic {
+                None
+            } else if driver.dismissed {
                 Some(tr("shell-driver-removed-by-you"))
-            } else if driver.policy == Policy::Automatic {
+            } else {
                 match driver.background {
                     Some(Background::Pending) => Some(tr("shell-driver-installs-automatically")),
                     Some(Background::DeferredMetered) => Some(tr("shell-driver-waits-unmetered")),
                     _ => None,
                 }
-            } else {
-                None
             };
             let size = size_line(driver, status);
             match (lead, size) {
@@ -481,11 +482,21 @@ impl SettingsApp {
                 let enabled =
                     status.available && !status.restart_first && idle && self.system_writes();
                 if status.available && status.restart_first {
-                    rows = rows.push(self.info_row(
-                        "rotate-ccw",
-                        tr("shell-live-restart-title"),
-                        tr("shell-live-failed-restart-first"),
-                    ));
+                    rows = rows.push(
+                        crate::settings_app::settings_row(tr("shell-live-restart-title"))
+                            .icon("rotate-ccw")
+                            .subtitle(tr("shell-live-restart-detail"))
+                            .subtitle_wrap(true)
+                            .control(
+                                enz_button(tr("shell-restart-now"), Parent::System(Message::Reboot))
+                                    .kind(ButtonKind::Primary)
+                                    .size(ButtonSize::Sm)
+                                    .id("drivers-restart".into())
+                                    .enabled(idle && self.system_writes())
+                                    .into_element(),
+                            )
+                            .into_element(),
+                    );
                 }
                 if !status.available {
                     rows = rows.push(self.info_row(

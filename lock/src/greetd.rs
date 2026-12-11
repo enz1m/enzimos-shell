@@ -174,6 +174,8 @@ pub(crate) enum Request {
     Cancel,
     Answer(String),
     Fingerprint,
+    /// Signs in with the account's face through the greeter's face PAM service.
+    Face,
     Launch {
         command: Vec<String>,
         env: Vec<String>,
@@ -350,7 +352,8 @@ fn conversation_worker(
             #[cfg(any(test, feature = "greeter-preview"))]
             Backend::Preview { .. } => {}
         }
-        let fingerprint_attempt = matches!(request, Request::Fingerprint);
+        // A refused biometric attempt leaves the password to the user, without a delay.
+        let fingerprint_attempt = matches!(request, Request::Fingerprint | Request::Face);
         let mut first_answer = None;
         let reply = match request {
             Request::Begin(name) => {
@@ -382,13 +385,18 @@ fn conversation_worker(
                     continue;
                 }
             }
-            Request::Fingerprint => {
+            Request::Fingerprint | Request::Face => {
                 let Some(name) = user.as_ref().filter(|_| !active) else {
                     continue;
                 };
                 active = true;
                 notices = crate::faillock::Notices::default();
-                backend.call(json!({"type": "create_session_fingerprint", "username": name}))
+                let kind = if matches!(request, Request::Face) {
+                    "create_session_face"
+                } else {
+                    "create_session_fingerprint"
+                };
+                backend.call(json!({"type": kind, "username": name}))
             }
             Request::Launch { command, env } => {
                 let reply =
@@ -553,6 +561,18 @@ mod tests {
             assert!(server.read(&mut [0]).is_err());
             tx.send(Request::Fingerprint).unwrap();
             assert_eq!(request(&mut server)["type"], "create_session_fingerprint");
+            reply(
+                &mut server,
+                json!({"type":"error", "error_type":"auth_error", "description":"pam_authenticate: AUTH_ERR"}),
+            );
+            assert_eq!(request(&mut server)["type"], "cancel_session");
+            reply(&mut server, json!({"type":"success"}));
+            assert_eq!(
+                replies.recv_timeout(Duration::from_secs(2)).unwrap(),
+                Event::FingerprintUnavailable,
+            );
+            tx.send(Request::Face).unwrap();
+            assert_eq!(request(&mut server)["type"], "create_session_face");
             reply(
                 &mut server,
                 json!({"type":"error", "error_type":"auth_error", "description":"pam_authenticate: AUTH_ERR"}),

@@ -11,7 +11,7 @@ use iced::widget::{column, row};
 /// Additional drivers shown on the Updates page.
 #[derive(Default)]
 pub(super) struct Drivers {
-    status: Option<Result<Status, String>>,
+    pub(super) status: Option<Result<Status, String>>,
     loading: bool,
     epoch: u64,
     /// The driver being changed and how.

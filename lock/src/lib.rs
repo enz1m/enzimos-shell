@@ -16,6 +16,7 @@ mod background;
 mod clock_widgets;
 mod exec;
 mod faillock;
+mod face;
 mod fingerprint;
 mod gpu;
 mod greetd;
@@ -381,6 +382,8 @@ fn take_wake_key(mode: Mode, resting: bool, keys: &mut Vec<keys::Key>) -> bool {
 const GPU_WAIT: Duration = Duration::from_millis(600);
 /// How long a see-through lock waits for its backdrops before fading in over black.
 const REVEAL_WAIT: Duration = Duration::from_secs(1);
+/// Input after this long without any starts another face attempt by itself.
+const FACE_QUIET: Duration = Duration::from_secs(30);
 /// The same wait for a lock that starts over its opaque desktop capture.
 const CAPTURED_REVEAL_WAIT: Duration = Duration::from_secs(5);
 /// How long a confirmed lock waits for an opaque frame on every output before reporting.
@@ -877,6 +880,35 @@ pub fn run(mode: Mode) -> Result<(), String> {
         });
         read
     });
+    let (face_tx, face_rx) = mpsc::channel::<face::Report>();
+    let (face_trigger, face_triggers) = mpsc::channel::<()>();
+    let mut face_wake = (mode == Mode::Lock
+        && auth::face_offered()
+        && enzui_shell::face_unlock::uses().lock)
+    .then(|| {
+        rustix::pipe::pipe_with(
+            rustix::pipe::PipeFlags::NONBLOCK | rustix::pipe::PipeFlags::CLOEXEC,
+        )
+        .ok()
+    })
+    .flatten()
+    .map(|(read, write)| {
+        let waiting = Arc::clone(&waiting_for_password);
+        std::thread::spawn(move || {
+            let report = |event: face::Report| {
+                let _ = face_tx.send(event);
+                let _ = rustix::io::write(&write, &[1]);
+            };
+            face::run(&report, &face_triggers, &waiting);
+        });
+        read
+    });
+    if face_wake.is_some() {
+        ui.face = Some(ui::FaceGlyph::Ready);
+    }
+    // The first input after a quiet spell starts a face attempt; typing a password does not
+    // start one after another.
+    let mut face_last_input: Option<Instant> = None;
     let (media_tx, media_rx) = mpsc::channel::<Option<media::NowPlaying>>();
     let mut media_wake = (mode == Mode::Lock && settings.session.lock_clock.show_media)
         .then(|| {
@@ -1152,6 +1184,54 @@ pub fn run(mode: Mode) -> Result<(), String> {
             }
             changed = true;
         }
+        if face_wake.as_ref().is_some_and(|wake| !drain_open(wake)) {
+            face_wake = None;
+        }
+        while let Ok(event) = face_rx.try_recv() {
+            if matches!(ui.phase, ui::Phase::Leaving(_)) {
+                break;
+            }
+            let now = Instant::now();
+            match event {
+                face::Report::Looking => {
+                    ui.face = Some(ui::FaceGlyph::Looking);
+                    ui.face_text = Some(tr("shell-face-looking").into());
+                }
+                face::Report::Matched => {
+                    ui.face = Some(ui::FaceGlyph::Matched);
+                    ui.face_text = None;
+                    enzui_shell::power_boost::request();
+                    ui.phase = ui::Phase::Leaving(now);
+                }
+                face::Report::NotRecognized => {
+                    ui.face = Some(ui::FaceGlyph::Retry);
+                    ui.face_text = Some(tr("shell-face-lock-try-again").into());
+                    ui.reveal_prompt(now);
+                }
+                face::Report::Dark => {
+                    ui.face = Some(ui::FaceGlyph::Retry);
+                    ui.face_text = Some(tr("shell-face-lock-dark").into());
+                    ui.reveal_prompt(now);
+                }
+                face::Report::NeedsPassword(text) => {
+                    ui.face = Some(ui::FaceGlyph::Off);
+                    ui.face_text = Some(text);
+                }
+                face::Report::LockedOut => {
+                    ui.face = Some(ui::FaceGlyph::Off);
+                    ui.face_text = Some(tr("shell-face-locked-out").into());
+                    ui.reveal_prompt(now);
+                }
+                face::Report::Gone(text) => {
+                    ui.face = None;
+                    ui.face_text = text;
+                    if ui.target == ui::Target::Face {
+                        ui.target = ui::Target::Field;
+                    }
+                }
+            }
+            changed = true;
+        }
         let answered = auth_rx.try_recv();
         if let Ok(checked) = answered {
             if checked == auth::Check::Accepted {
@@ -1178,6 +1258,13 @@ pub fn run(mode: Mode) -> Result<(), String> {
             state.keys.push(keyboard.key(code));
             let rate = state.repeat.0.max(1) as u64;
             state.held = Some((code, now + Duration::from_millis(1000 / rate)));
+        }
+        if state.input && matches!(ui.face, Some(ui::FaceGlyph::Ready | ui::FaceGlyph::Retry)) {
+            let now = Instant::now();
+            if face_last_input.is_none_or(|at| now.saturating_duration_since(at) >= FACE_QUIET) {
+                let _ = face_trigger.send(());
+            }
+            face_last_input = Some(now);
         }
         if std::mem::take(&mut state.input) && matches!(ui.phase, ui::Phase::Idle) {
             let resting = !ui.prompt_wanted(now);
@@ -1217,11 +1304,11 @@ pub fn run(mode: Mode) -> Result<(), String> {
         let mut dirty = !state.keys.is_empty() || std::mem::take(&mut redraw);
         for key in std::mem::take(&mut state.keys) {
             if ui.phase != ui::Phase::Idle {
-                let toggles = ui.target == ui::Target::Fingerprint
+                let toggles = matches!(ui.target, ui::Target::Fingerprint | ui::Target::Face)
                     && (matches!(&key, keys::Key::Enter)
                         || matches!(&key, keys::Key::Text(text) if text == " "));
                 if (matches!(key, keys::Key::Escape) || toggles)
-                    && ui.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting)
+                    && ui.greeter.as_ref().is_some_and(ui::Greeter::biometric_waiting)
                 {
                     actions.push(ui::Message::CancelFingerprint);
                 }
@@ -1532,6 +1619,12 @@ pub fn run(mode: Mode) -> Result<(), String> {
             forwarded.retain(|action| *action != ui::Message::NextLayout);
             keys::next_layout();
         }
+        if greeter.is_none() && forwarded.contains(&ui::Message::Face) {
+            forwarded.retain(|action| *action != ui::Message::Face);
+            if matches!(ui.face, Some(ui::FaceGlyph::Ready | ui::FaceGlyph::Retry)) {
+                let _ = face_trigger.send(());
+            }
+        }
         if let Some((requests, ..)) = &greeter {
             for action in forwarded {
                 greeter_action(&mut ui, action, requests);
@@ -1647,6 +1740,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     .and_then(|(_, _, wake)| wake.as_ref().map(AsFd::as_fd)),
             )
             .chain(finger_wake.as_ref().map(AsFd::as_fd))
+            .chain(face_wake.as_ref().map(AsFd::as_fd))
             .chain(media_wake.as_ref().map(AsFd::as_fd))
             .chain(backdrop_wake.as_ref().map(AsFd::as_fd))
             .chain(

@@ -16,6 +16,7 @@
 #define PROTOCOL "/usr/lib/enzimos-keyring/tpm-login-credential-v5"
 #define PASSWORD_SERVICE "enzui-greetd"
 #define FINGERPRINT_SERVICE "enzui-greetd-fingerprint"
+#define FACE_SERVICE "enzui-greetd-face"
 #define BEGUN "enzui-keyring-account"
 #define CAPTURED "enzui-keyring-captured"
 #define MATCHED "enzui-keyring-fingerprint-confirmed"
@@ -87,6 +88,7 @@ static int local_account(pam_handle_t *pam, const char *service, struct verified
         return 0;
     return fp_account(user, 0, &account->fingerprint) &&
            (strcmp(service, FINGERPRINT_SERVICE) || fp_opted_in(&account->fingerprint)) &&
+           (strcmp(service, FACE_SERVICE) || face_uses(&account->fingerprint) & FACE_GREETER) &&
            access(PROTOCOL, R_OK) == 0 && access(HELPER, X_OK) == 0 && home_identity(account);
 }
 
@@ -247,7 +249,8 @@ PAM_EXTERN int pam_sm_authenticate(pam_handle_t *pam, int flags, int argc, const
     struct verified_account account;
     if (argc != 1)
         return PAM_IGNORE;
-    if (!strcmp(argv[0], "confirm") && local_account(pam, FINGERPRINT_SERVICE, &account)) {
+    if (!strcmp(argv[0], "confirm") && (local_account(pam, FINGERPRINT_SERVICE, &account) ||
+                                         local_account(pam, FACE_SERVICE, &account))) {
         remember_account(pam, MATCHED, &account);
         return PAM_IGNORE;
     }
@@ -296,7 +299,8 @@ PAM_EXTERN int pam_sm_open_session(pam_handle_t *pam, int flags, int argc, const
         return PAM_IGNORE;
     if (!strcmp(argv[0], "unseal") &&
         pam_get_data(pam, MATCHED, &data) == PAM_SUCCESS && data &&
-        local_account(pam, FINGERPRINT_SERVICE, &account) &&
+        (local_account(pam, FINGERPRINT_SERVICE, &account) ||
+         local_account(pam, FACE_SERVICE, &account)) &&
         same_account(&account, data) && consent_exists(account.fingerprint.uid) && graphical_seat(account.fingerprint.uid)) {
         request(&account, "deliver", NULL, 0);
     } else if (!strcmp(argv[0], "seal") &&

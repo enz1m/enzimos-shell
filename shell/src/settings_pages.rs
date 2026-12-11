@@ -1078,8 +1078,11 @@ impl SettingsApp {
         match page {
             Category::Appearance => body.push(self.appearance_settings()),
             Category::Users => {
-                let body = body.push(self.users_page());
-                match self.fingerprint_card() {
+                let mut body = body.push(self.users_page());
+                if let Some(card) = self.fingerprint_card() {
+                    body = body.push(card);
+                }
+                match self.face_card() {
                     Some(card) => body.push(card),
                     None => body,
                 }

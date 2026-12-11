@@ -29,7 +29,8 @@ PAM_EXTERN int pam_sm_authenticate(pam_handle_t *pam, int flags, int argc,
 
     if (!strcmp(argv[0], "record"))
         return pam_set_data(pam, PASSWORD_TRANSACTION, (void *)&password_transaction, NULL);
-    if (strcmp(service, "enzui-greetd-fingerprint"))
+    const int face = !strcmp(service, "enzui-greetd-face");
+    if (!face && strcmp(service, "enzui-greetd-fingerprint"))
         return unavailable;
 
     struct fp_account account;
@@ -39,7 +40,8 @@ PAM_EXTERN int pam_sm_authenticate(pam_handle_t *pam, int flags, int argc,
         fp_receipt(&account, FP_MISMATCH);
         return unavailable;
     }
-    if (!fp_opted_in(&account) || fp_receipt(&account, FP_STATUS) != FP_READY)
+    if (!(face ? face_uses(&account) & FACE_GREETER : fp_opted_in(&account)) ||
+        fp_receipt(&account, FP_STATUS) != FP_READY)
         return unavailable;
     if (!strcmp(argv[0], "confirm"))
         return PAM_SUCCESS;

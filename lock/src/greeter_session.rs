@@ -44,6 +44,8 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
         fingerprint_waiting: false,
         scan: crate::fingerprint::Scan::Prompt,
         fingerprint_notice: false,
+        face: false,
+        face_waiting: false,
         power: !preview,
         existing: None,
     });
@@ -69,11 +71,15 @@ fn begin(ui: &mut ui::Ui, requests: &mpsc::Sender<greetd::Request>) {
     greeter.fingerprint_waiting = false;
     greeter.scan = crate::fingerprint::Scan::Prompt;
     greeter.fingerprint_notice = false;
+    greeter.face = false;
+    greeter.face_waiting = false;
     let Some(user) = greeter.users.get(greeter.user) else {
         return;
     };
     greeter.fingerprint = enzui_shell::fingerprint::startup_supported()
         && enzui_shell::fingerprint::startup_for(user.uid);
+    greeter.face = enzui_shell::face_unlock::greeter_supported()
+        && enzui_shell::face_unlock::greeter_ready(user.uid);
     // Already signed in on this seat (fast user switching): its own lock
     // screen asks for the password, so no second desktop is started.
     if switch::available()
@@ -86,6 +92,14 @@ fn begin(ui: &mut ui::Ui, requests: &mpsc::Sender<greetd::Request>) {
         return;
     }
     let _ = requests.send(greetd::Request::Begin(user.name.clone()));
+}
+
+// Howdy's untranslated messages during a face sign-in, as the greeter's own words.
+fn face_notice(text: &str) -> &'static str {
+    match crate::face::refusal(&[text.to_owned()]) {
+        crate::face::Refusal::Dark => tr("shell-face-lock-dark"),
+        _ => tr("shell-face-greeter-not-recognized"),
+    }
 }
 
 // The scan ended without signing in: say why, and whether another attempt is possible.
@@ -106,8 +120,8 @@ pub(super) fn greeter_action(
 ) {
     if matches!(
         action,
-        ui::Message::CancelFingerprint | ui::Message::Fingerprint
-    ) && ui.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting)
+        ui::Message::CancelFingerprint | ui::Message::Fingerprint | ui::Message::Face
+    ) && ui.greeter.as_ref().is_some_and(ui::Greeter::biometric_waiting)
     {
         ui.phase = ui::Phase::Idle;
         begin(ui, requests);
@@ -130,6 +144,15 @@ pub(super) fn greeter_action(
             ui.error = None;
             ui.phase = ui::Phase::Checking;
             let _ = requests.send(greetd::Request::Fingerprint);
+        }
+        ui::Message::Face if greeter.offers_face() => {
+            greeter.face_waiting = true;
+            greeter.notice = None;
+            greeter.fingerprint_notice = false;
+            ui.password.clear();
+            ui.error = None;
+            ui.phase = ui::Phase::Checking;
+            let _ = requests.send(greetd::Request::Face);
         }
         ui::Message::PreviousUser | ui::Message::NextUser if users > 1 => {
             let step = if matches!(action, ui::Message::NextUser) {
@@ -244,13 +267,16 @@ pub(super) fn greeter_event(
             }
             if let Some(greeter) = ui.greeter.as_mut() {
                 greeter.fingerprint_waiting = false;
+                greeter.face_waiting = false;
                 greeter.prompt = Some((text, secret));
             }
         }
         greetd::Event::Notice(text) => {
             if let Some(greeter) = ui.greeter.as_mut() {
                 greeter.fingerprint_notice = greeter.fingerprint_waiting;
-                greeter.notice = Some(if greeter.fingerprint_waiting {
+                greeter.notice = Some(if greeter.face_waiting {
+                    face_notice(&text).into()
+                } else if greeter.fingerprint_waiting {
                     let (scan, text) = crate::fingerprint::guidance(&text);
                     greeter.scan = scan;
                     text
@@ -258,6 +284,29 @@ pub(super) fn greeter_event(
                     text
                 });
             }
+        }
+        greetd::Event::FingerprintUnavailable
+            if ui.greeter.as_ref().is_some_and(|g| g.face_waiting) =>
+        {
+            if let Some(greeter) = ui.greeter.as_mut() {
+                greeter.face_waiting = false;
+                greeter.prompt = None;
+                greeter.face = greeter
+                    .users
+                    .get(greeter.user)
+                    .is_some_and(|user| enzui_shell::face_unlock::greeter_ready(user.uid));
+                let said = greeter.notice.take();
+                greeter.notice = Some(match said {
+                    Some(text) if greeter.face => text,
+                    _ if greeter.face => tr("shell-face-greeter-not-recognized").into(),
+                    _ => tr("shell-face-password-required").into(),
+                });
+                if !greeter.offers_face() && ui.target == ui::Target::Face {
+                    ui.target = ui::Target::Field;
+                }
+            }
+            ui.phase = ui::Phase::Idle;
+            ui.last_input = Some(Instant::now());
         }
         greetd::Event::FingerprintUnavailable => {
             if let Some(greeter) = ui.greeter.as_mut() {
@@ -295,12 +344,14 @@ pub(super) fn greeter_event(
             ui.error = Some((message, Instant::now()));
             if let Some(greeter) = ui.greeter.as_mut() {
                 greeter.fingerprint_waiting = false;
+                greeter.face_waiting = false;
                 greeter.prompt = None;
             }
         }
         greetd::Event::Authenticated => {
             if let Some(greeter) = ui.greeter.as_mut() {
                 greeter.fingerprint_waiting = false;
+                greeter.face_waiting = false;
             }
             ui.phase = ui::Phase::Leaving(Instant::now());
         }
@@ -446,6 +497,54 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_face_attempt_explains_and_returns_to_the_password() {
+        let (requests, _) = mpsc::channel();
+        let mut launching = false;
+        let mut ui = ui::Ui::new("Fixture".into(), true);
+        ui.phase = ui::Phase::Checking;
+        ui.greeter = Some(ui::Greeter {
+            users: Vec::new(),
+            user: 0,
+            primary_display: None,
+            sessions: Vec::new(),
+            session: 0,
+            prompt: None,
+            notice: None,
+            fingerprint: false,
+            fingerprint_waiting: false,
+            scan: crate::fingerprint::Scan::Prompt,
+            fingerprint_notice: false,
+            face: true,
+            face_waiting: true,
+            power: false,
+            existing: None,
+        });
+        assert_eq!(ui.question().0, tr("shell-face-looking"));
+        greeter_event(
+            &mut ui,
+            greetd::Event::Notice("Camera image is too dark for detection".into()),
+            &requests,
+            &mut launching,
+        );
+        assert_eq!(
+            ui.greeter.as_ref().and_then(|g| g.notice.as_deref()),
+            Some(tr("shell-face-lock-dark"))
+        );
+        greeter_event(
+            &mut ui,
+            greetd::Event::FingerprintUnavailable,
+            &requests,
+            &mut launching,
+        );
+        let greeter = ui.greeter.as_ref().unwrap();
+        assert!(!greeter.face_waiting);
+        assert_eq!(ui.phase, ui::Phase::Idle);
+        // Without a ready receipt for the account, face sign-in waits for the password.
+        assert!(!greeter.face);
+        assert_eq!(greeter.notice.as_deref(), Some(tr("shell-face-password-required")));
+    }
+
+    #[test]
     fn a_waiting_scan_shows_localized_guidance() {
         let (requests, _) = mpsc::channel();
         let mut launching = false;
@@ -462,6 +561,8 @@ mod tests {
             fingerprint_waiting: true,
             scan: crate::fingerprint::Scan::Prompt,
             fingerprint_notice: false,
+            face: false,
+            face_waiting: false,
             power: false,
             existing: None,
         });

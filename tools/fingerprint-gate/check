@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs the greeter PAM service with stand-in password modules: password sign-in
-# must survive pam_setcred whether the fingerprint gate declines or is missing.
+# Runs the greeter PAM services with stand-in password modules: password sign-in
+# must survive pam_setcred whether the fingerprint or face gate declines or is missing.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
@@ -17,7 +17,7 @@ cc=${CC:-cc}
 user=$(id -un)
 
 stack() {
-    for service in enzui-greetd enzui-greetd-fingerprint; do
+    for service in enzui-greetd enzui-greetd-fingerprint enzui-greetd-face; do
         sed "s|/usr/lib/enzui/pam_enzui_fingerprint_policy.so|$1|" "$root/config/pam/$service" \
             >"$work/pam.d/$service"
     done
@@ -36,9 +36,11 @@ expect() {
 
 stack "$work/pam_enzui_fingerprint_policy.so" required
 expect enzui-greetd-fingerprint "pam_authenticate: Authentication failure"
+expect enzui-greetd-face "pam_authenticate: Authentication failure"
 expect enzui-greetd "pam_setcred: Success"
 stack "$work/missing.so" required
 expect enzui-greetd-fingerprint "pam_authenticate: Module is unknown"
+expect enzui-greetd-face "pam_authenticate: Module is unknown"
 expect enzui-greetd "pam_setcred: Success"
 stack "$work/pam_enzui_fingerprint_policy.so" requisite
 sed -i 's/pam_permit.so/pam_deny.so/' "$work/pam.d/greetd"

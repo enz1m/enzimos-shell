@@ -32,7 +32,8 @@ pub enum PasswordPolicy {
     LockedOut,
 }
 
-fn policy_request(verb: u8, data: &[u8]) -> PasswordPolicy {
+/// Sends one request to the root policy service and returns its one-byte reply.
+pub(crate) fn policy_byte(verb: u8, data: &[u8]) -> Option<u8> {
     let request = || {
         use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
         let socket = rustix::net::socket_with(
@@ -62,7 +63,11 @@ fn policy_request(verb: u8, data: &[u8]) -> PasswordPolicy {
         stream.read_exact(&mut reply).ok()?;
         Some(reply[0])
     };
-    match request() {
+    request()
+}
+
+pub(crate) fn policy_request(verb: u8, data: &[u8]) -> PasswordPolicy {
+    match policy_byte(verb, data) {
         Some(b'1') => PasswordPolicy::Ready,
         Some(b'2') => PasswordPolicy::LockedOut,
         _ => PasswordPolicy::NeedsPassword,

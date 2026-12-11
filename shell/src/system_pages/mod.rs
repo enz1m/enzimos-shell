@@ -12,6 +12,7 @@ mod disks;
 mod display;
 mod drivers;
 mod enzimos;
+mod face_unlock;
 mod fingerprint;
 mod firmware;
 mod forms;
@@ -98,6 +99,7 @@ pub(super) struct State {
     disks: disks::Disks,
     disk_unlock: disk_unlock::DiskUnlock,
     fingerprint: fingerprint::Fingerprint,
+    face: face_unlock::FaceUnlock,
     backup_space: backup_space::BackupSpace,
     location: enzui_shell::location::Mode,
     location_error: Option<String>,
@@ -198,6 +200,7 @@ impl State {
             disks: disks::Disks::default(),
             disk_unlock: disk_unlock::DiskUnlock::default(),
             fingerprint: fingerprint::Fingerprint::default(),
+            face: face_unlock::FaceUnlock::default(),
             backup_space: backup_space::BackupSpace::default(),
             location: enzui_shell::location::load(),
             location_error: None,
@@ -240,6 +243,7 @@ pub(super) enum Message {
     Disks(disks::DisksMessage),
     DiskUnlock(disk_unlock::Message),
     Fingerprint(fingerprint::FingerprintMessage),
+    Face(face_unlock::FaceMessage),
     BackupSpace(backup_space::SpaceMessage),
     Location(enzui_shell::location::Mode),
     LocationSaved(enzui_shell::location::Mode, Result<(), String>),
@@ -506,7 +510,11 @@ impl SettingsApp {
     }
     pub(super) fn read_system(&mut self, force: bool) -> Task<Parent> {
         if self.page == Category::Users {
-            return Task::batch([self.read_users(), self.fingerprint_read(force)]);
+            return Task::batch([
+                self.read_users(),
+                self.fingerprint_read(force),
+                self.face_read(force),
+            ]);
         }
         if self.page == Category::Developer {
             return self.developer_read(force);
@@ -1128,6 +1136,7 @@ impl SettingsApp {
             Message::Thunderbolt(message) => self.thunderbolt_message(message),
             Message::Disks(message) => self.disks_message(message),
             Message::Fingerprint(message) => self.fingerprint_message(message),
+            Message::Face(message) => self.face_message(message),
             Message::BackupSpace(message) => self.backup_space_message(message),
             Message::ReadHomeStorage => {
                 if self.system.reading_storage {

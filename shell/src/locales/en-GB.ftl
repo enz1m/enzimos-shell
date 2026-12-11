@@ -311,3 +311,6 @@ shell-input-engine-none = Layout only
 shell-input-engine-chinese = Chinese (Rime)
 shell-input-engine-korean = Korean (Hangul)
 shell-input-engine-japanese = Japanese (Mozc)
+shell-face-use-lock-detail = Your password is needed again after three unrecognised tries or 48 hours without it.
+shell-face-lock-try-again = Face not recognised. Select the face button to try again.
+shell-face-greeter-not-recognized = Face not recognised. Try again or enter your password.

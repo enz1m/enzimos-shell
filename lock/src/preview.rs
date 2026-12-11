@@ -713,13 +713,43 @@ fn fixture() -> ui::Ui {
         fingerprint_waiting: false,
         scan: crate::fingerprint::Scan::Prompt,
         fingerprint_notice: false,
+        face: false,
+        face_waiting: false,
         power: true,
         existing: None,
     });
     if std::env::var("ENZUI_GREETER_PREVIEW_MODE").as_deref() == Ok("lock") {
         ui.greeter = None;
     }
+    preview_face(&mut ui, &std::env::var("ENZUI_GREETER_PREVIEW_FACE").unwrap_or_default());
     ui
+}
+
+/// Face unlock states for screenshots: `ready`, `looking`, `retry`, `dark`, `off`, `both`
+/// (with fingerprint) and, on the greeter, `sign-in` and `waiting`.
+fn preview_face(ui: &mut ui::Ui, state: &str) {
+    if let Some(greeter) = ui.greeter.as_mut() {
+        greeter.face = !state.is_empty();
+        greeter.fingerprint = state == "both";
+        greeter.face_waiting = state == "waiting";
+        if state == "retry" {
+            greeter.notice = Some(tr("shell-face-greeter-not-recognized").into());
+        }
+        return;
+    }
+    let (glyph, text) = match state {
+        "ready" | "both" => (ui::FaceGlyph::Ready, None),
+        "looking" => (ui::FaceGlyph::Looking, Some("shell-face-looking")),
+        "retry" => (ui::FaceGlyph::Retry, Some("shell-face-lock-try-again")),
+        "dark" => (ui::FaceGlyph::Retry, Some("shell-face-lock-dark")),
+        "off" => (ui::FaceGlyph::Off, Some("shell-face-locked-out")),
+        _ => return,
+    };
+    ui.face = Some(glyph);
+    ui.face_text = text.map(|key| tr(key).to_owned());
+    if state == "both" {
+        ui.reader = Some(ui::Reader::Ready);
+    }
 }
 
 /// Opens the production greeter view in an ordinary window with inert mock actions.

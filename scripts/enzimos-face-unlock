@@ -1,0 +1,133 @@
+#!/bin/sh
+# Changes face unlock for the account that ran pkexec:
+#   enable | disable | use lock|greeter on|off | add | remove ID | clear | list
+# Face models stay in Howdy's root-owned store. The account's own list of faces is
+# copied to a file only that account can read, so Settings can show it unprivileged.
+set -eu
+[ "$(/usr/bin/id -u)" -eq 0 ]
+uid=${PKEXEC_UID:-}
+case "$uid" in
+    ''|0*|*[!0-9]*) exit 1 ;;
+esac
+entry=$(/usr/bin/getent passwd "$uid")
+name=${entry%%:*}
+[ -n "$name" ]
+directory=/var/lib/enzimos-face-unlock
+preference=$directory/$uid
+faces=$directory/faces/$uid
+howdy=/usr/bin/howdy
+camera=/usr/lib/enzui/enzimos-face-camera
+umask 077
+
+verifier() {
+    shadow=$(/usr/bin/getent shadow "$name")
+    hash=${shadow#*:}
+    hash=${hash%%:*}
+    case "$hash" in
+        ''|'!'*|'*'*) exit 1 ;;
+    esac
+    sum=$(printf '%s' "$hash" | /usr/bin/sha256sum)
+    printf '%s' "${sum%% *}"
+}
+
+# Prints the current uses ("lock greeter") of a valid preference, or fails.
+uses() {
+    [ -f "$preference" ] && [ ! -L "$preference" ] || return 1
+    { read -r recorded_name; read -r recorded_verifier; read -r recorded_uses; } <"$preference" || return 1
+    [ "$recorded_name" = "$name" ] && [ "$recorded_verifier" = "$(verifier)" ] || return 1
+    printf '%s' "${recorded_uses#on}"
+}
+
+save() {
+    /usr/bin/install -d -m 0755 "$directory"
+    temporary=$(/usr/bin/mktemp "$directory/.preference.XXXXXXXX")
+    trap '/usr/bin/unlink "$temporary" 2>/dev/null || true' EXIT
+    printf '%s\n%s\non%s\n' "$name" "$(verifier)" "$1" >"$temporary"
+    /usr/bin/mv -fT "$temporary" "$preference"
+    trap - EXIT
+}
+
+refresh() {
+    /usr/bin/install -d -m 0755 "$directory/faces"
+    temporary=$(/usr/bin/mktemp "$directory/faces/.list.XXXXXXXX")
+    trap '/usr/bin/unlink "$temporary" 2>/dev/null || true' EXIT
+    if [ -x "$howdy" ]; then
+        "$howdy" -U "$name" --plain list </dev/null >"$temporary" 2>/dev/null || : >"$temporary"
+    fi
+    /usr/bin/chown "$uid" "$temporary"
+    /usr/bin/chmod 0400 "$temporary"
+    /usr/bin/mv -fT "$temporary" "$faces"
+    trap - EXIT
+}
+
+# Points Howdy at the infrared camera; it never uses a colour camera.
+select_camera() {
+    node=$("$camera" find) || { echo "enzimos-face: no-camera"; exit 3; }
+    chosen=$node
+    for link in /dev/v4l/by-path/*; do
+        [ -L "$link" ] && [ "$(/usr/bin/readlink -f "$link")" = "$node" ] && { chosen=$link; break; }
+    done
+    "$howdy" set device_path "$chosen" </dev/null >/dev/null
+}
+
+case "${1:-}" in
+    enable)
+        [ "$#" -eq 1 ]
+        current=$(uses) || current=" lock"
+        save "$current"
+        ;;
+    disable)
+        [ "$#" -eq 1 ]
+        if [ -e "$preference" ]; then
+            /usr/bin/unlink "$preference" || [ ! -e "$preference" ]
+        fi
+        ;;
+    use)
+        [ "$#" -eq 3 ]
+        current=$(uses)
+        lock=; greeter=
+        case " $current " in *" lock "*) lock=" lock" ;; esac
+        case " $current " in *" greeter "*) greeter=" greeter" ;; esac
+        case "$2:$3" in
+            lock:on) lock=" lock" ;;
+            lock:off) lock= ;;
+            greeter:on) greeter=" greeter" ;;
+            greeter:off) greeter= ;;
+            *) exit 1 ;;
+        esac
+        save "$lock$greeter"
+        ;;
+    add)
+        [ "$#" -eq 1 ]
+        uses >/dev/null
+        [ -x "$howdy" ] || exit 4
+        select_camera
+        count=$("$howdy" -U "$name" --plain list </dev/null 2>/dev/null | /usr/bin/grep -c . || true)
+        status=0
+        "$howdy" -U "$name" -y add "Face $((count + 1))" </dev/null 2>&1 || status=$?
+        refresh
+        exit "$status"
+        ;;
+    remove)
+        [ "$#" -eq 2 ]
+        case "$2" in ''|*[!0-9]*) exit 1 ;; esac
+        [ -x "$howdy" ] || exit 4
+        status=0
+        "$howdy" -U "$name" -y remove "$2" </dev/null >/dev/null 2>&1 || status=$?
+        refresh
+        exit "$status"
+        ;;
+    clear)
+        [ "$#" -eq 1 ]
+        [ -x "$howdy" ] || exit 4
+        status=0
+        "$howdy" -U "$name" -y clear </dev/null >/dev/null 2>&1 || status=$?
+        refresh
+        exit "$status"
+        ;;
+    list)
+        [ "$#" -eq 1 ]
+        refresh
+        ;;
+    *) exit 1 ;;
+esac

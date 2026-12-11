@@ -16,6 +16,7 @@ const PAM_REFRESH_CRED: c_int = 0x0010;
 const PAM_ERROR_MSG: c_int = 3;
 const PAM_TEXT_INFO: c_int = 4;
 const PAM_MAXTRIES: c_int = 11;
+const PAM_AUTH_ERR: c_int = 7;
 
 #[repr(C)]
 struct PamMessage {
@@ -302,9 +303,35 @@ pub(crate) fn fingerprint_offered() -> bool {
 // service (pam_fprintd only), passing its messages to `show`. Blocking; run
 // it beside the password, off the UI thread.
 pub(crate) fn fingerprint(show: &dyn Fn(String)) -> Fingerprint {
-    let Some((user, _)) = account() else {
-        return Fingerprint::Unavailable;
-    };
+    match biometric(c"enzui-fingerprint", show) {
+        Some(PAM_SUCCESS) => Fingerprint::Matched,
+        Some(PAM_MAXTRIES) => Fingerprint::Refused,
+        _ => Fingerprint::Unavailable,
+    }
+}
+
+/// How a face attempt ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Face {
+    Matched,
+    /// Howdy refused: no match before its timeout, a dark camera, or no face model. Its
+    /// messages tell these apart.
+    Refused,
+    Unavailable,
+}
+
+// Looks for the current user's face through the `enzui-face` PAM service (pam_howdy only),
+// passing its messages to `show`. Blocking; Howdy's own timeout bounds the camera.
+pub(crate) fn face(show: &dyn Fn(String)) -> Face {
+    match biometric(c"enzui-face", show) {
+        Some(PAM_SUCCESS) => Face::Matched,
+        Some(PAM_AUTH_ERR) => Face::Refused,
+        _ => Face::Unavailable,
+    }
+}
+
+fn biometric(service: &CStr, show: &dyn Fn(String)) -> Option<c_int> {
+    let (user, _) = account()?;
     let data: &dyn Fn(String) = show;
     let conv = PamConv {
         conv: fingerprint_conversation,
@@ -314,22 +341,24 @@ pub(crate) fn fingerprint(show: &dyn Fn(String)) -> Fingerprint {
     // SAFETY: user, the callback and handle storage outlive this synchronous PAM transaction.
     let started = unsafe {
         pam_start(
-            c"enzui-fingerprint".as_ptr(),
+            service.as_ptr(),
             user.as_ptr(),
             &conv,
             &mut handle,
         )
     };
     if started != PAM_SUCCESS || handle.is_null() {
-        return Fingerprint::Unavailable;
+        return None;
     }
     // SAFETY: pam_start succeeded and the conversation data remains live.
     let status = unsafe { pam_authenticate(handle, 0) };
     // SAFETY: this is the sole end call for the successfully started transaction.
     unsafe { pam_end(handle, status) };
-    match status {
-        PAM_SUCCESS => Fingerprint::Matched,
-        PAM_MAXTRIES => Fingerprint::Refused,
-        _ => Fingerprint::Unavailable,
-    }
+    Some(status)
+}
+
+/// Whether this system offers face unlock at all.
+pub(crate) fn face_offered() -> bool {
+    std::path::Path::new("/etc/pam.d/enzui-face").is_file()
+        && std::path::Path::new("/usr/lib/security/pam_howdy.so").is_file()
 }

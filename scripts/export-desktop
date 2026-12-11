@@ -26,7 +26,7 @@ stage (then recorded in the manifest). Layout:
   PREFIX/lib/enzui/bin/        shell, Settings, lock, greeter, polkit agent, helpers
   PREFIX/bin/enzui-session     the login session command
   PREFIX/share/wayland-sessions/enzui.desktop
-  etc/greetd/config.toml, etc/pam.d/enzui-lock, etc/pam.d/enzui-fingerprint, PREFIX/lib/tmpfiles.d/enzui-greeter.conf
+  etc/greetd/config.toml, etc/pam.d/enzui-lock, etc/pam.d/enzui-fingerprint, etc/pam.d/enzui-face, PREFIX/lib/tmpfiles.d/enzui-greeter.conf
   PREFIX/share/enzui/agent-apps/, PREFIX/lib/systemd/user/ (with enzui-session.target and enzui-session-ready.target),
   PREFIX/share/dbus-1/services/, PREFIX/share/enzimos/background-apps/
                                Settings' on-demand agent worker (config/agent)
@@ -267,7 +267,7 @@ def main():
         problems.append("the exporting checkout has uncommitted changes")
     framework_state = receipt_state(ROOT / "vendor/enzui")
     shell_receipt = load_receipt(bin_dir / "BUILD_RECEIPT.json",
-                                 {name: bin_dir / name for name in [*EXECUTABLES, "pam_enzui_fingerprint_policy.so", "pam_enzui_keyring_unlock.so", "enzui-fingerprint-state"]},
+                                 {name: bin_dir / name for name in [*EXECUTABLES, "pam_enzui_fingerprint_policy.so", "pam_enzui_keyring_unlock.so", "enzui-fingerprint-state", "enzimos-face-camera"]},
                                  {"source.revision": revision, "framework.revision": lock["framework"]["revision"],
                                   "sources_lock_sha256": sha256(ROOT / "sources.lock.json")}, problems)
     compositor_pins = compositor_source(compositor, compositor / "hyprland-current-build" / compositor_name,
@@ -394,10 +394,11 @@ def main():
     at("/etc/greetd/config.toml").parent.mkdir(parents=True, exist_ok=True)
     at("/etc/greetd/config.toml").write_text(greetd)
     track(at("/etc/greetd/config.toml"), "greeter")
-    for name in ("pam_enzui_fingerprint_policy.so", "pam_enzui_keyring_unlock.so", "enzui-fingerprint-state"):
+    for name in ("pam_enzui_fingerprint_policy.so", "pam_enzui_keyring_unlock.so", "enzui-fingerprint-state",
+                 "enzimos-face-camera"):
         copy(bin_dir / name, lib / name, 0o755)
         track(lib / name, "greeter")
-    for service in ("enzui-greetd", "enzui-greetd-fingerprint"):
+    for service in ("enzui-greetd", "enzui-greetd-fingerprint", "enzui-greetd-face"):
         target = share / "greeter/pam" / service
         copy(ROOT / "config/pam" / service, target, 0o644)
         track(target, "greeter")
@@ -414,6 +415,9 @@ def main():
     track(target, "greeter")
     automatic_login = {
         ROOT / "scripts/enzimos-fingerprint-sign-in": (lib / "enzimos-fingerprint-sign-in", 0o755),
+        ROOT / "scripts/enzimos-face-unlock": (lib / "enzimos-face-unlock", 0o755),
+        ROOT / "config/face/dev.enzui.FaceUnlock.policy": (
+            at(prefix / "share/polkit-1/actions/dev.enzui.FaceUnlock.policy"), 0o644),
         ROOT / "scripts/enzimos-keyring-preference": (lib / "enzimos-keyring-preference", 0o755),
         ROOT / "config/greetd/dev.enzui.FingerprintKeyring.policy": (
             at(prefix / "share/polkit-1/actions/dev.enzui.FingerprintKeyring.policy"), 0o644),
@@ -447,6 +451,8 @@ def main():
     track(at("/etc/pam.d/enzui-lock"), "lock")
     copy(ROOT / "config/pam/enzui-fingerprint", at("/etc/pam.d/enzui-fingerprint"), 0o644)
     track(at("/etc/pam.d/enzui-fingerprint"), "lock")
+    copy(ROOT / "config/pam/enzui-face", at("/etc/pam.d/enzui-face"), 0o644)
+    track(at("/etc/pam.d/enzui-face"), "lock")
     copy(ROOT / "config/greetd/enzui-greeter.tmpfiles", at(prefix / "lib/tmpfiles.d/enzui-greeter.conf"), 0o644)
     track(at(prefix / "lib/tmpfiles.d/enzui-greeter.conf"), "greeter")
     login_display = "dev.enzui.LoginDisplay.xml"

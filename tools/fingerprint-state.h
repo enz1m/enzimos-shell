@@ -72,6 +72,38 @@ static inline int fp_opted_in(const struct fp_account *account)
     return size == length && !memcmp(record, expected, (size_t)length);
 }
 
+// Face unlock opt-in: "NAME\nVERIFIER\nUSES\n", where USES lists "lock" and "greeter".
+// A password change invalidates it as it does the fingerprint sign-in opt-in.
+#define FACE_DIRECTORY "/var/lib/enzimos-face-unlock"
+enum face_use { FACE_ENABLED = 1, FACE_LOCK = 2, FACE_GREETER = 4 };
+
+static inline int face_uses(const struct fp_account *account)
+{
+    char path[128], record[512], expected[384];
+    snprintf(path, sizeof(path), FACE_DIRECTORY "/%lu", (unsigned long)account->uid);
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0)
+        return 0;
+    ssize_t size = fp_owned(fd) ? read(fd, record, sizeof(record) - 1) : -1;
+    close(fd);
+    int length = snprintf(expected, sizeof(expected), "%s\n%s\n",
+                          account->name, account->verifier);
+    if (size <= length || memcmp(record, expected, (size_t)length) || record[size - 1] != '\n')
+        return 0;
+    record[size - 1] = '\0';
+    int uses = FACE_ENABLED;
+    for (char *save = NULL, *word = strtok_r(record + length, " ", &save); word;
+         word = strtok_r(NULL, " ", &save)) {
+        if (!strcmp(word, "lock"))
+            uses |= FACE_LOCK;
+        else if (!strcmp(word, "greeter"))
+            uses |= FACE_GREETER;
+        else if (strcmp(word, "on"))
+            return 0;
+    }
+    return uses;
+}
+
 enum fp_operation { FP_STATUS, FP_PASSWORD, FP_MISMATCH };
 enum fp_status { FP_NEEDS_PASSWORD, FP_READY, FP_LOCKED_OUT };
 

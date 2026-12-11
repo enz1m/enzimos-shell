@@ -72,7 +72,7 @@ int main(void)
     request[length] = '\0';
 
     uid_t uid = peer.uid;
-    if (request[0] == 'G' && length > 1) {
+    if ((request[0] == 'G' || request[0] == 'H') && length > 1) {
         struct passwd *greeter = getpwnam("greeter");
         if (!greeter || greeter->pw_uid != peer.uid)
             return 1;
@@ -95,6 +95,12 @@ int main(void)
         status = fp_opted_in(&account) ? FP_READY : FP_NEEDS_PASSWORD;
     } else if (request[0] == 'G' && fp_opted_in(&account)) {
         status = fp_receipt(&account, FP_STATUS);
+    } else if (request[0] == 'H' && (face_uses(&account) & FACE_GREETER)) {
+        status = fp_receipt(&account, FP_STATUS);
+    } else if (request[0] == 'A' && length == 1) {
+        // The face unlock uses, as a digit: enabled 1, lock screen 2, sign-in screen 4.
+        explicit_bzero(request, sizeof(request));
+        return fputc('0' + face_uses(&account), stdout) == EOF;
     } else if (request[0] == 'S' && length == 1) {
         status = fp_receipt(&account, FP_STATUS);
     } else if (request[0] == 'F' && length == 1) {

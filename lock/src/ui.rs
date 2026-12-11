@@ -16,6 +16,8 @@ pub(crate) enum Message {
     Submit,
     Fingerprint,
     CancelFingerprint,
+    /// Starts a face attempt, or retries one.
+    Face,
     PreviousUser,
     NextUser,
     NextSession,
@@ -44,6 +46,7 @@ pub(crate) enum Osk {
 pub(crate) enum Target {
     Field,
     Fingerprint,
+    Face,
     Layout,
     PreviousUser,
     NextUser,
@@ -64,6 +67,7 @@ impl Target {
         match self {
             Self::Field => Message::Submit,
             Self::Fingerprint => Message::Fingerprint,
+            Self::Face => Message::Face,
             Self::Layout => Message::NextLayout,
             Self::PreviousUser => Message::PreviousUser,
             Self::NextUser => Message::NextUser,
@@ -92,6 +96,19 @@ pub(crate) enum Reader {
     Matched,
 }
 
+/// Face unlock's state, drawn as a second glyph inside the password field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FaceGlyph {
+    /// Offered; the next key, click or the glyph starts an attempt.
+    Ready,
+    Looking,
+    /// The last attempt failed or the camera was dark; the glyph tries again.
+    Retry,
+    /// Waiting for the password before faces count again.
+    Off,
+    Matched,
+}
+
 /// What the greeter adds to the lock screen.
 pub(crate) struct Greeter {
     pub users: Vec<crate::accounts::User>,
@@ -109,6 +126,9 @@ pub(crate) struct Greeter {
     pub scan: crate::fingerprint::Scan,
     /// `notice` reports on the fingerprint attempt.
     pub fingerprint_notice: bool,
+    /// Face sign-in is offered for the chosen account.
+    pub face: bool,
+    pub face_waiting: bool,
     pub power: bool,
     /// The chosen account is already signed in here: its locked session is
     /// brought back instead of a new sign-in.
@@ -118,6 +138,13 @@ pub(crate) struct Greeter {
 impl Greeter {
     pub(crate) fn offers_fingerprint(&self) -> bool {
         self.fingerprint && self.existing.is_none() && self.prompt.is_none()
+    }
+    pub(crate) fn offers_face(&self) -> bool {
+        self.face && self.existing.is_none() && self.prompt.is_none()
+    }
+    /// A fingerprint or face attempt holds the greetd conversation.
+    pub(crate) fn biometric_waiting(&self) -> bool {
+        self.fingerprint_waiting || self.face_waiting
     }
 }
 
@@ -139,6 +166,10 @@ pub(crate) struct Ui {
     pub fingerprint_mismatch: Option<Instant>,
     /// The lock's reader; `None` when fingerprint unlock is not offered.
     pub reader: Option<Reader>,
+    /// The lock's face unlock; `None` when it is not offered.
+    pub face: Option<FaceGlyph>,
+    /// What face unlock says, while it works beside the password.
+    pub face_text: Option<String>,
     pub caps_lock: bool,
     focus: f32,
     pub last_input: Option<Instant>,
@@ -246,6 +277,8 @@ impl Ui {
             fingerprint: None,
             fingerprint_mismatch: None,
             reader: None,
+            face: None,
+            face_text: None,
             caps_lock: false,
             focus: 0.0,
             last_input: None,
@@ -289,6 +322,9 @@ impl Ui {
             .is_some_and(Greeter::offers_fingerprint)
         {
             targets.push(Target::Fingerprint);
+        }
+        if self.offers_face_glyph() {
+            targets.push(Target::Face);
         }
         if self.layout_badge.is_some() {
             targets.push(Target::Layout);
@@ -389,7 +425,30 @@ impl Ui {
             (Some((message, _)), _, _) => message.clone(),
             (None, _, Some(notice)) => notice,
             (None, true, None) => tr("shell-caps-lock-is-on").to_owned(),
-            _ => self.fingerprint.clone().unwrap_or_default(),
+            // A running face attempt says so; otherwise the reader's guidance comes first.
+            _ if self.face == Some(FaceGlyph::Looking) => self.face_text.clone().unwrap_or_default(),
+            _ => self
+                .fingerprint
+                .clone()
+                .or_else(|| self.face_text.clone())
+                .unwrap_or_default(),
+        }
+    }
+    /// Whether the face glyph shows: on the lock while face unlock is offered, and on the
+    /// greeter for an account that signs in with its face.
+    pub(crate) fn offers_face_glyph(&self) -> bool {
+        match &self.greeter {
+            Some(greeter) => greeter.face_waiting || greeter.offers_face(),
+            None => self.face.is_some(),
+        }
+    }
+    /// The face glyph's state; on the greeter, whether a face attempt runs.
+    fn face_glyph(&self) -> Option<FaceGlyph> {
+        match &self.greeter {
+            Some(greeter) if greeter.face_waiting => Some(FaceGlyph::Looking),
+            Some(greeter) if greeter.offers_face() => Some(FaceGlyph::Ready),
+            Some(_) => None,
+            None => self.face,
         }
     }
     /// Provides a reader hint to assistive technology while the icon is ready.
@@ -430,6 +489,9 @@ impl Ui {
                 fingerprint_waiting: true,
                 ..
             }) => (tr("shell-fingerprint-waiting").to_owned(), true),
+            Some(Greeter {
+                face_waiting: true, ..
+            }) => (tr("shell-face-looking").to_owned(), true),
             Some(Greeter {
                 prompt: Some((question, secret)),
                 ..
@@ -905,10 +967,54 @@ impl Ui {
                 })
                 .into()
         });
-        let has_glyph = glyph.is_some();
+        let face = self.face_glyph().map(|state| {
+            let waiting = self.greeter.as_ref().is_some_and(|g| g.face_waiting);
+            let tint = match state {
+                FaceGlyph::Ready => white(0.78 * alpha),
+                FaceGlyph::Looking => white(alpha),
+                FaceGlyph::Retry if ink.light => Color::from_rgba(0.62, 0.38, 0.0, alpha),
+                FaceGlyph::Retry => Color::from_rgba(1.0, 0.80, 0.40, alpha),
+                FaceGlyph::Off => white(if ink.light { 0.40 } else { 0.32 } * alpha),
+                FaceGlyph::Matched if ink.light => Color::from_rgba(0.08, 0.46, 0.22, alpha),
+                FaceGlyph::Matched => Color::from_rgba(0.50, 0.88, 0.60, alpha),
+            };
+            let mark = container(
+                enzui_widgets::icon::enz_icon(if waiting { "key-round" } else { "scan-face" })
+                    .size(18.0)
+                    .tint(tint)
+                    .into_element::<Message>(),
+            )
+            .center_x(30)
+            .center_y(30);
+            let focused = ring(Target::Face);
+            let message = if waiting {
+                Some(Message::CancelFingerprint)
+            } else if self.greeter.is_some() {
+                (!checking).then_some(Message::Face)
+            } else {
+                matches!(state, FaceGlyph::Ready | FaceGlyph::Retry).then_some(Message::Face)
+            };
+            let active = state == FaceGlyph::Looking;
+            Element::from(
+                button(mark)
+                    .padding(0)
+                    .on_press_maybe(message)
+                    .style(move |_, status| button::Style {
+                        background: (active
+                            || matches!(status, button::Status::Hovered | button::Status::Pressed))
+                        .then(|| ink.wash(0.18 * alpha).into()),
+                        border: controls::ring(ink, focused, 15.0, alpha),
+                        ..Default::default()
+                    }),
+            )
+        });
+        let has_glyph = glyph.is_some() || face.is_some();
         let mut field_row = row![].align_y(Alignment::Center).spacing(6);
         if let Some(glyph) = glyph {
             field_row = field_row.push(glyph);
+        }
+        if let Some(face) = face {
+            field_row = field_row.push(face);
         }
         field_row = field_row.push(
             container(field_text)

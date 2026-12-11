@@ -134,7 +134,19 @@ pub(crate) fn password_used_for_keyring() {
     }
 }
 
-fn sleep_gap() -> Duration {
+/// Whether the lock waits for the password because saved credentials are locked.
+pub(crate) fn credentials_need_password() -> bool {
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return false;
+    };
+    let password_tried = marker().is_some_and(|path| path.exists());
+    password_first(runtime.block_on(keyring()), password_tried)
+}
+
+pub(crate) fn sleep_gap() -> Duration {
     use rustix::time::{ClockId, clock_gettime};
     let span = |id| {
         let t = clock_gettime(id);

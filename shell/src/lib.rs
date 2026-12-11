@@ -63,6 +63,7 @@ pub mod disks;
 pub mod dock;
 pub mod drives;
 pub mod emoji;
+pub mod face_unlock;
 pub mod fingerprint;
 pub mod fingerprint_art;
 pub mod firmware;

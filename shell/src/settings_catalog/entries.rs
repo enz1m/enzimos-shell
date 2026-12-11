@@ -1796,6 +1796,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Users,
+        "users/face-unlock",
+        "shell-face-unlock",
+        "shell-face-unlock",
+        "shell-face-unlock-search-keywords"
+    ),
+    entry!(
+        Users,
         "users/profile",
         "shell-profile",
         "shell-profile",

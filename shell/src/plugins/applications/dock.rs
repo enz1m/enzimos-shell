@@ -477,6 +477,31 @@ pub(crate) fn match_app<'a>(
     client: &serde_json::Value,
     target: &WindowTarget,
 ) -> Option<&'a App> {
+    let proc = std::path::PathBuf::from(format!("/proc/{}", target.pid));
+    identify_app(
+        apps,
+        client,
+        || std::fs::read_to_string(proc.join("cgroup")).ok(),
+        || {
+            let root = proc.join("root");
+            match std::fs::metadata(root.join(".flatpak-info")) {
+                Ok(info) => Some(info.is_file()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound && root.is_dir() => {
+                    Some(false)
+                }
+                Err(_) => None,
+            }
+        },
+    )
+}
+
+// `flatpak` tells whether the window's process runs in a Flatpak sandbox.
+fn identify_app<'a>(
+    apps: &'a [App],
+    client: &serde_json::Value,
+    cgroup: impl FnOnce() -> Option<String>,
+    flatpak: impl FnOnce() -> Option<bool>,
+) -> Option<&'a App> {
     if apps.is_empty() {
         return None;
     }
@@ -511,8 +536,7 @@ pub(crate) fn match_app<'a>(
         return best;
     }
 
-    let proc = std::path::PathBuf::from(format!("/proc/{}", target.pid));
-    let cgroup = std::fs::read_to_string(proc.join("cgroup")).ok()?;
+    let cgroup = cgroup()?;
     if let Some((unit, id)) = crate::window_feed::unit_of(&cgroup) {
         let flatpak = unit.starts_with("app-flatpak-");
         let mut matching = apps.iter().filter(|app| {
@@ -526,13 +550,25 @@ pub(crate) fn match_app<'a>(
         let best = matching.next()?;
         return matching.next().is_none().then_some(best);
     }
+    // A scope a launcher or the app itself named after the app (Chromium and
+    // Electron apps move themselves into one) only settles ties.
+    let launched = crate::window_feed::launched_app_ids(&cgroup);
+    let mut named = apps.iter().filter(|app| {
+        !app.item.id.starts_with("app:flatpak/")
+            && best_score > 0
+            && score(app) == best_score
+            && app
+                .classes
+                .first()
+                .is_some_and(|known| launched.iter().any(|id| same_class(known, id)))
+    });
+    if let Some(app) = named.next()
+        && named.next().is_none()
+    {
+        return Some(app);
+    }
     best?;
-    let root = proc.join("root");
-    let flatpak = match std::fs::metadata(root.join(".flatpak-info")) {
-        Ok(info) => info.is_file(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound && root.is_dir() => false,
-        Err(_) => return None,
-    };
+    let flatpak = flatpak()?;
     let mut matching = apps.iter().filter(|app| {
         app.item.id.starts_with("app:flatpak/") == flatpak && score(app) == best_score
     });
@@ -1722,5 +1758,26 @@ mod tests {
             identify(serde_json::json!({"class": "org.example.Variant"}), &apps),
             Some(apps[2].item.id.clone())
         );
+        // A scope the app named itself only settles a tie between class matches.
+        let scoped = |class: &str, unit: &str| {
+            let cgroup =
+                format!("0::/user.slice/user-1000.slice/user@1000.service/app.slice/{unit}\n");
+            identify_app(
+                &apps,
+                &serde_json::json!({ "class": class }),
+                || Some(cgroup),
+                || Some(false),
+            )
+            .map(|app| app.item.id.clone())
+        };
+        assert_eq!(
+            scoped("crx_demo", r"app-other\x2dapp-4242.scope"),
+            Some(apps[3].item.id.clone())
+        );
+        assert_eq!(
+            scoped("crx_demo", "app-org.chromium.Chromium-4242.scope"),
+            None
+        );
+        assert_eq!(scoped("chatgpt", "app-chromium-4242.scope"), None);
     }
 }

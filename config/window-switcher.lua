@@ -10,8 +10,17 @@ local shell_classes = {
     ["dev.enzui.NotificationCenter"]=true, ["dev.enzui.NotificationToasts"]=true,
     ["dev.enzui.WritingTools"]=true, ["dev.enzui.EmojiPicker"]=true, ["dev.enzui.Keyboard"]=true, ["dev.enzui.Shortcuts"]=true, ["dev.enzui.Osd"]=true, ["dev.enzui.ClipboardPreview"]=true, ["dev.enzui.Capture"]=true,
 }
+-- A maximized or fullscreen window blocks input to the windows stacked below it
+-- until one of them is raised; the switcher lists and raises those windows too.
+local function below_fullscreen(window)
+    local workspace = window.workspace
+    return workspace and workspace.has_fullscreen and window.fullscreen == 0
+        and not window.allowed_over_fullscreen and window.group == nil
+        and (window.floating or workspace.tiled_layout ~= "monocle")
+end
 local function eligible(window, workspace, output)
-    return window and window.mapped and not window.hidden and window.accepts_input ~= false
+    return window and window.mapped and not window.hidden
+        and (window.accepts_input ~= false or below_fullscreen(window))
         and window.workspace and window.workspace.addressable_name == workspace
         and window.monitor and window.monitor.name == output and not output:match("^ENZREMOTE%-")
         and not shell_classes[window.class]

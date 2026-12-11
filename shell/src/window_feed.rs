@@ -57,6 +57,67 @@ pub fn unit_of(cgroup: &str) -> Option<(String, String)> {
     valid.then(|| (unit.to_owned(), app.to_owned()))
 }
 
+/// The application IDs a standard systemd app unit name can carry:
+/// `app[-<launcher>]-<id>-<random>.scope` or `app[-<launcher>]-<id>[@<random>].service`,
+/// for example a scope a Chromium-based app moves itself into. Any process can
+/// name its own unit, so these IDs only help to recognise a window and never
+/// stand for the app's identity.
+#[must_use]
+pub fn launched_app_ids(cgroup: &str) -> Vec<String> {
+    let Some(path) = cgroup.lines().find_map(|line| line.strip_prefix("0::")) else {
+        return Vec::new();
+    };
+    let Some((slice, unit)) = path.rsplit_once('/') else {
+        return Vec::new();
+    };
+    if !slice.ends_with("/app.slice") || !slice.contains("/user@") {
+        return Vec::new();
+    }
+    let name = if let Some(rest) = unit.strip_suffix(".scope") {
+        match rest.rsplit_once('-') {
+            Some((name, random)) if !random.is_empty() => name,
+            _ => return Vec::new(),
+        }
+    } else if let Some(rest) = unit.strip_suffix(".service") {
+        rest.split_once('@').map_or(rest, |(name, _)| name)
+    } else {
+        return Vec::new();
+    };
+    let Some(name) = name.strip_prefix("app-") else {
+        return Vec::new();
+    };
+    // The launcher prefix is optional, so both readings are candidates.
+    let mut ids = vec![name];
+    if let Some((_, id)) = name.split_once('-') {
+        ids.push(id);
+    }
+    ids.into_iter()
+        .filter_map(unescape_unit)
+        .filter(|id| {
+            !id.is_empty()
+                && id.len() <= 255
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+        })
+        .collect()
+}
+
+// systemd escapes bytes such as `-` in unit name parts as `\xNN`.
+fn unescape_unit(text: &str) -> Option<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('\\') {
+        out.push_str(before);
+        let after = after.strip_prefix('x')?;
+        let hex = after.get(..2)?;
+        out.push(char::from(u8::from_str_radix(hex, 16).ok()?));
+        rest = after.get(2..)?;
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
 /// Field 22 of `/proc/PID/stat`: the process's start time in clock ticks.
 #[must_use]
 pub fn start_ticks(stat: &str) -> Option<u64> {
@@ -312,5 +373,58 @@ async fn serve(compositor: crate::compositor::Compositor) -> Result<(), String> 
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
         while let Some(Some(())) = iced::futures::FutureExt::now_or_never(events.next()) {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cgroup(unit: &str) -> String {
+        format!("0::/user.slice/user-1000.slice/user@1000.service/app.slice/{unit}\n")
+    }
+
+    #[test]
+    fn self_named_app_scopes_are_not_app_identities() {
+        for unit in [
+            "app-org.chromium.Chromium-4242.scope",
+            "app-gnome-org.gnome.Nautilus-1234.scope",
+            "app-chatgpt@0f2a.service",
+        ] {
+            assert_eq!(unit_of(&cgroup(unit)), None, "{unit}");
+        }
+        assert_eq!(
+            unit_of(&cgroup("app-enzui-io.github.enzui.Files-7f3a.scope")),
+            Some((
+                "app-enzui-io.github.enzui.Files-7f3a.scope".into(),
+                "io.github.enzui.Files".into()
+            ))
+        );
+    }
+
+    #[test]
+    fn launched_app_ids_read_standard_app_unit_names() {
+        let ids = |unit: &str| launched_app_ids(&cgroup(unit));
+        assert_eq!(
+            ids("app-org.chromium.Chromium-4242.scope"),
+            ["org.chromium.Chromium"]
+        );
+        assert_eq!(
+            ids("app-gnome-org.gnome.Nautilus-1234.scope"),
+            ["gnome-org.gnome.Nautilus", "org.gnome.Nautilus"]
+        );
+        assert_eq!(ids("app-chatgpt@0f2a.service"), ["chatgpt"]);
+        assert_eq!(ids("app-kde-chatgpt.service"), ["kde-chatgpt", "chatgpt"]);
+        assert_eq!(ids(r"app-google\x2dchrome-99.scope"), ["google-chrome"]);
+        for unit in [
+            "app-.scope",
+            "app-x-.scope",
+            "session-2.scope",
+            "dbus.service",
+        ] {
+            assert!(ids(unit).is_empty(), "{unit}");
+        }
+        assert!(launched_app_ids("0::/user.slice/user-1000.slice/session-2.scope\n").is_empty());
+        assert!(ids(r"app-bad\xzz-1.scope").is_empty());
     }
 }

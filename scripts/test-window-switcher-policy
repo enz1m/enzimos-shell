@@ -45,6 +45,22 @@ b.mapped=true;focused=a;enzui_switcher_step(1,false);b.workspace.addressable_nam
 b.workspace.addressable_name="1"
 focused=a;enzui_switcher_step(1,false);workspace="2";enzui_switcher_commit();assert(focused==a);workspace="1"
 enzui_switcher_step(1,false);output="OTHER";enzui_switcher_commit();assert(focused==a);output="QA"
+-- Windows hidden below a maximized or fullscreen window stay listed and are raised.
+for _,mode in ipairs({1,2}) do
+    local desk={addressable_name="1",has_fullscreen=true,tiled_layout="dwindle"}
+    local big,low=window("m",0),window("n",1)
+    big.workspace,low.workspace,big.fullscreen,low.fullscreen=desk,desk,mode,0
+    big.allowed_over_fullscreen=true
+    low.accepts_input,low.allowed_over_fullscreen,low.floating=false,false,true
+    local tab=window("t",2);tab.workspace,tab.fullscreen,tab.floating=desk,0,true
+    tab.accepts_input,tab.allowed_over_fullscreen,tab.group=false,false,{}
+    windows={big,low,tab};focused=big;raised=nil
+    enzui_switcher_step(1,false);assert(#enzui_switcher.entries==2 and enzui_switcher.entries[2].window==low)
+    assert(enzui_switcher_snapshot():find('"entries":["m","n"]',1,true))
+    enzui_switcher_commit();assert(raised==low and focused==low)
+    desk.has_fullscreen=false;windows={big,low};focused=big
+    enzui_switcher_step(1,false);assert(#enzui_switcher.entries==1);enzui_switcher_cancel()
+end
 windows={a};focused=a;enzui_switcher_step(1,false);enzui_switcher_commit();assert(focused==a)
 windows={};enzui_switcher_step(1,false);assert(not enzui_switcher.active)
 -- The first chord installs a passive rule for its exact output and workspace.

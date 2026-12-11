@@ -160,7 +160,8 @@ pub struct SpreadDesktop {
 }
 
 // The windows a spread shows: the app windows (floating or tiled) on `desktop` of
-// `monitor`, not fullscreen, pinned, held by the sidebar or remote.
+// `monitor`, maximized and fullscreen ones included; not pinned, held by the
+// sidebar or remote.
 fn spread_window(
     value: &serde_json::Value,
     monitor: i64,
@@ -172,7 +173,7 @@ fn spread_window(
         && value["mapped"] != false
         && value["hidden"] != true
         && value["pinned"] != true
-        && value["fullscreen"].as_i64() == Some(0)
+        && matches!(value["fullscreen"].as_i64(), Some(0..=2))
         && value["monitor"].as_i64() == Some(monitor)
         && value["workspace"]["id"].as_i64() == Some(desktop);
     if !shown {
@@ -1169,6 +1170,25 @@ pub(crate) async fn activate_application_on(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn spread_lists_maximized_and_fullscreen_windows() {
+        let pid = std::os::unix::process::parent_id();
+        let client = |fullscreen: i64| {
+            json!({"address":"0xa1","stableId":"1f","pid":pid,"mapped":true,"hidden":false,
+                "pinned":false,"fullscreen":fullscreen,"monitor":0,"workspace":{"id":1},
+                "at":[22,94],"size":[1556,884],"class":"chatgpt","title":"ChatGPT",
+                "focusHistoryID":0,"tags":[]})
+        };
+        for mode in [0, 1, 2] {
+            let (_, window) = spread_window(&client(mode), 0, 1, std::process::id()).unwrap();
+            assert_eq!((window.stable_id, window.size), (0x1f, [1556.0, 884.0]));
+        }
+        assert!(spread_window(&client(3), 0, 1, std::process::id()).is_none());
+        let mut pinned = client(1);
+        pinned["pinned"] = json!(true);
+        assert!(spread_window(&pinned, 0, 1, std::process::id()).is_none());
+    }
 
     #[test]
     fn compositor_behaviour() {

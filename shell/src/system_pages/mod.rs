@@ -356,6 +356,13 @@ impl SettingsApp {
                 .is_none_or(|(route, _)| route.is_none_or(|route| self.route_ready(route)))
     }
 
+    /// The live update overview replaces a one-row placeholder above the
+    /// drivers and firmware cards, and the drivers list sits above firmware.
+    fn updates_layout_ready(&self, route: &str) -> bool {
+        route == "updates/install"
+            || (self.live_loaded() && (route != "updates/firmware" || self.drivers_loaded()))
+    }
+
     pub(super) fn route_ready(&self, route: &str) -> bool {
         if route.starts_with("dock/") {
             return self.dock_settings_ready();
@@ -366,6 +373,9 @@ impl SettingsApp {
         if route.starts_with("ai/") {
             // The first inventory can change the height of every card above the target.
             return self.local_ai_ready();
+        }
+        if route.starts_with("updates/") && !self.updates_layout_ready(route) {
+            return false;
         }
         let panel =
             enzui_shell::settings_catalog::find(route).and_then(|entry| panel(entry.category()));

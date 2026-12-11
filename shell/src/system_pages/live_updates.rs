@@ -106,6 +106,10 @@ fn point_summary(point: &Point) -> String {
 }
 
 impl SettingsApp {
+    pub(super) fn live_loaded(&self) -> bool {
+        self.system.live.overview.is_some()
+    }
+
     pub(super) fn live_read(&mut self, force: bool) -> Task<Parent> {
         let state = &mut self.system.live;
         if state.loading || !(force || state.overview.is_none()) {
@@ -1318,6 +1322,21 @@ mod tests {
             .iter()
             .filter_map(|node| node.semantics.label.clone())
             .collect()
+    }
+
+    #[test]
+    fn a_link_below_the_live_cards_waits_for_their_final_height() {
+        let (mut app, _directory) = app();
+        for route in ["updates/generations", "updates/drivers", "updates/firmware"] {
+            assert!(!app.updates_layout_ready(route), "{route}");
+        }
+        assert!(app.updates_layout_ready("updates/install"));
+        app.system.live.overview = Some(Ok(Some(unchecked())));
+        assert!(app.updates_layout_ready("updates/generations"));
+        assert!(app.updates_layout_ready("updates/drivers"));
+        assert!(!app.updates_layout_ready("updates/firmware"));
+        let _ = app.drivers_message(super::super::drivers::DriversMessage::Read(0, None));
+        assert!(app.updates_layout_ready("updates/firmware"));
     }
 
     #[test]

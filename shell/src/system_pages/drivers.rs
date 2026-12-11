@@ -123,6 +123,10 @@ fn kernels_line(driver: &Driver) -> Option<String> {
 }
 
 impl SettingsApp {
+    pub(super) fn drivers_loaded(&self) -> bool {
+        self.system.drivers.status.is_some()
+    }
+
     pub(super) fn drivers_read(&mut self, force: bool) -> Task<Parent> {
         let state = &mut self.system.drivers;
         if self.system.backend.demo {

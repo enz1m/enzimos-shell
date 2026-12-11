@@ -534,7 +534,7 @@ fn demo_scenario(scenario: &str) -> Status {
             });
             let mut fingerprint = demo_driver(
                 "broadcom-cv3-fingerprint",
-                "enzimos-driver-cv3-fingerprint",
+                "enzimos-driver-cv3-tod",
                 Policy::Offered,
                 Licence::Community,
                 State::NotNeeded,
@@ -577,7 +577,7 @@ fn demo_scenario(scenario: &str) -> Status {
             wifi.installed_bytes = Some(7_959_000);
             let mut fingerprint = demo_driver(
                 "broadcom-cv3-fingerprint",
-                "enzimos-driver-cv3-fingerprint",
+                "enzimos-driver-cv3-tod",
                 Policy::Offered,
                 Licence::Community,
                 State::Available,
@@ -660,7 +660,7 @@ mod tests {
         ));
         assert_eq!(
             announced.offered,
-            ["broadcom-wl-dkms", "enzimos-driver-cv3-fingerprint"]
+            ["broadcom-wl-dkms", "enzimos-driver-cv3-tod"]
         );
         // Nothing new: no notification, even after the user dismissed the last one.
         assert_eq!(decide(&status, &mut announced), None);

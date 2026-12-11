@@ -84,7 +84,7 @@ pub(crate) enum Message {
     Decide(String, bool, bool),
     ShowApprovals(bool),
     ChooseApproval(ApprovalMode),
-    ConfirmFullSend,
+    ConfirmAllowAll,
     ApprovalChanged(Result<(), String>, ApprovalMode),
     ChooseScreenshots(Screenshots),
     AllowDesktopControl,
@@ -185,7 +185,7 @@ pub(crate) struct State {
     pub approval_mode: ApprovalMode,
     pub screenshots: Screenshots,
     pub choosing_approval: bool,
-    pub confirming_full_send: bool,
+    pub confirming_allow_all: bool,
     pub approval_busy: bool,
     pub desktop_control_pending: bool,
     pub title: String,
@@ -218,9 +218,9 @@ pub(crate) struct State {
 impl State {
     fn new_approval(&mut self, preferred: ApprovalMode) {
         self.screenshots = Screenshots::Off;
-        self.confirming_full_send = preferred == ApprovalMode::FullSend;
-        self.choosing_approval = self.confirming_full_send;
-        self.approval_mode = if self.confirming_full_send {
+        self.confirming_allow_all = preferred == ApprovalMode::AllowAll;
+        self.choosing_approval = self.confirming_allow_all;
+        self.approval_mode = if self.confirming_allow_all {
             ApprovalMode::Ask
         } else {
             preferred
@@ -272,7 +272,7 @@ impl State {
             && self.running.is_none()
             && !self.approval_busy
             && !self.steering
-            && !self.confirming_full_send
+            && !self.confirming_allow_all
             && !self.export_failed
             && !self.attachment_loader.busy()
     }
@@ -1067,7 +1067,7 @@ impl Shell {
                 (Some(session), Some(prompt))
                     if self.assistant.running.is_none()
                         && !self.assistant.approval_busy
-                        && !self.assistant.confirming_full_send
+                        && !self.assistant.confirming_allow_all
                         && !self.assistant.steering
                         && !self.assistant.export_failed =>
                 {
@@ -1165,7 +1165,7 @@ impl Shell {
                 self.assistant.approval_mode = ApprovalMode::Ask;
                 self.assistant.screenshots = Screenshots::Off;
                 self.assistant.choosing_approval = false;
-                self.assistant.confirming_full_send = false;
+                self.assistant.confirming_allow_all = false;
                 self.assistant.title = self
                     .assistant
                     .sessions
@@ -1197,23 +1197,23 @@ impl Shell {
             Message::ShowApprovals(show) => {
                 self.assistant.choosing_approval = show;
                 if !show {
-                    self.assistant.confirming_full_send = false;
+                    self.assistant.confirming_allow_all = false;
                 }
                 Task::none()
             }
-            Message::ChooseApproval(ApprovalMode::FullSend)
-                if self.assistant.approval_mode != ApprovalMode::FullSend
+            Message::ChooseApproval(ApprovalMode::AllowAll)
+                if self.assistant.approval_mode != ApprovalMode::AllowAll
                     && self.assistant.running.is_none()
                     && !self.assistant.approval_busy =>
             {
-                self.assistant.confirming_full_send = true;
+                self.assistant.confirming_allow_all = true;
                 Task::none()
             }
             Message::ChooseApproval(mode) => self.assistant_apply_approval(mode),
-            Message::ConfirmFullSend if self.assistant.confirming_full_send => {
-                self.assistant_apply_approval(ApprovalMode::FullSend)
+            Message::ConfirmAllowAll if self.assistant.confirming_allow_all => {
+                self.assistant_apply_approval(ApprovalMode::AllowAll)
             }
-            Message::ConfirmFullSend => Task::none(),
+            Message::ConfirmAllowAll => Task::none(),
             Message::ApprovalChanged(result, mode) => {
                 self.assistant.approval_busy = false;
                 match result {
@@ -1404,7 +1404,7 @@ impl Shell {
             return Task::none();
         }
         self.assistant.choosing_approval = false;
-        self.assistant.confirming_full_send = false;
+        self.assistant.confirming_allow_all = false;
         self.assistant.error = None;
         if let Some(id) = self.assistant.session.clone() {
             self.assistant.approval_busy = true;
@@ -1419,7 +1419,7 @@ impl Shell {
 
     fn assistant_send(&mut self, text: String) -> Task<ShellMessage> {
         if self.assistant.approval_busy
-            || self.assistant.confirming_full_send
+            || self.assistant.confirming_allow_all
             || self.assistant.steering
             || self.assistant.export_failed
             || self.assistant.attachment_loader.busy()
@@ -1780,20 +1780,20 @@ mod approval_tests {
     use super::*;
 
     #[test]
-    fn a_full_send_default_starts_a_new_chat_in_ask_pending_confirmation() {
+    fn an_allow_all_default_starts_a_new_chat_in_ask_pending_confirmation() {
         let mut chat = State {
-            approval_mode: ApprovalMode::FullSend,
+            approval_mode: ApprovalMode::AllowAll,
             screenshots: Screenshots::Vision,
             ..State::default()
         };
-        chat.new_approval(ApprovalMode::FullSend);
+        chat.new_approval(ApprovalMode::AllowAll);
         assert_eq!(chat.approval_mode, ApprovalMode::Ask);
-        assert!(chat.confirming_full_send && chat.choosing_approval);
+        assert!(chat.confirming_allow_all && chat.choosing_approval);
         assert_eq!(chat.screenshots, Screenshots::Off);
 
         chat.new_approval(ApprovalMode::WorkspaceEdits);
         assert_eq!(chat.approval_mode, ApprovalMode::WorkspaceEdits);
-        assert!(!chat.confirming_full_send && !chat.choosing_approval);
+        assert!(!chat.confirming_allow_all && !chat.choosing_approval);
     }
 }
 

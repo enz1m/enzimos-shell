@@ -76,7 +76,7 @@ pub(super) async fn open(
     } else {
         json!({})
     };
-    fields["approval_mode"] = json!(if mode == ApprovalMode::FullSend {
+    fields["approval_mode"] = json!(if mode == ApprovalMode::AllowAll {
         ApprovalMode::Ask.wire()
     } else {
         mode.wire()
@@ -90,7 +90,7 @@ pub(super) async fn open(
         .or_else(|| created["id"].as_str())
         .map(str::to_owned)
         .ok_or_else(|| tr("shell-a-new-chat-could-not-be-started").to_owned())?;
-    if mode == ApprovalMode::FullSend
+    if mode == ApprovalMode::AllowAll
         && let Err(error) = set_approval_mode(&id, mode).await
     {
         let _ = request("session.close", json!({"session_id": id})).await;
@@ -105,7 +105,7 @@ pub(super) async fn set_approval_mode(id: &str, mode: ApprovalMode) -> Result<()
         json!({
             "session_id": id,
             "approval_mode": mode.wire(),
-            "confirm_full_send": mode == ApprovalMode::FullSend,
+            "confirm_full_send": mode == ApprovalMode::AllowAll,
         }),
     )
     .await?;

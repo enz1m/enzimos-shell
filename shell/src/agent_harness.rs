@@ -192,30 +192,31 @@ pub enum ApprovalMode {
     #[default]
     Ask,
     WorkspaceEdits,
-    FullSend,
+    AllowAll,
 }
 
 impl ApprovalMode {
     /// The modes offered in the approval selector.
-    pub const ALL: [Self; 3] = [Self::Ask, Self::WorkspaceEdits, Self::FullSend];
+    pub const ALL: [Self; 3] = [Self::Ask, Self::WorkspaceEdits, Self::AllowAll];
 
     /// Decode a service value, using Ask for missing or unrecognized values.
     #[must_use]
     pub fn read(value: &Value) -> Self {
         match value.as_str() {
             Some("workspace_edits") => Self::WorkspaceEdits,
-            Some("full_send") => Self::FullSend,
+            Some("full_send" | "allow_all") => Self::AllowAll,
             _ => Self::Ask,
         }
     }
 
-    /// Stable key shared by the preference file and harness protocol.
+    /// Stable key shared by the preference file and harness protocol. Allow all
+    /// keeps the `full_send` key it had under its earlier name.
     #[must_use]
     pub fn wire(self) -> &'static str {
         match self {
             Self::Ask => "ask",
             Self::WorkspaceEdits => "workspace_edits",
-            Self::FullSend => "full_send",
+            Self::AllowAll => "full_send",
         }
     }
 
@@ -225,7 +226,7 @@ impl ApprovalMode {
         tr(match self {
             Self::Ask => "shell-agent-approval-ask",
             Self::WorkspaceEdits => "shell-agent-approval-edits",
-            Self::FullSend => "shell-agent-approval-full",
+            Self::AllowAll => "shell-agent-approval-full",
         })
     }
 }
@@ -1100,11 +1101,20 @@ mod tests {
                 "s1",
                 "hello",
                 &chosen,
-                ApprovalMode::FullSend,
+                ApprovalMode::AllowAll,
                 Screenshots::Vision,
             );
             let body: Value = serde_json::from_slice(&line[..line.len() - 1]).unwrap();
             assert_eq!(body["approval_mode"], "full_send");
+            // Settings saved under the earlier Full send name still read as Allow all.
+            assert_eq!(
+                ApprovalMode::read(&json!("full_send")),
+                ApprovalMode::AllowAll
+            );
+            assert_eq!(
+                ApprovalMode::read(&json!("allow_all")),
+                ApprovalMode::AllowAll
+            );
             assert_eq!(body["screenshots"], "vision");
             assert_eq!(body["skills"].as_array().unwrap().len(), MAX_TURN_SKILLS);
             assert_eq!(body["skills"][0], json!({"name": "skill-0", "sha256": sha}));

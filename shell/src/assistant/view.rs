@@ -485,8 +485,8 @@ impl Shell {
                 .into_element(),
             space().width(Length::Fill),
             progress,
-            if !state.history && state.approval_mode == ApprovalMode::FullSend {
-                enz_text(ApprovalMode::FullSend.label())
+            if !state.history && state.approval_mode == ApprovalMode::AllowAll {
+                enz_text(ApprovalMode::AllowAll.label())
                     .size_px(SMALL)
                     .weight(Weight::Semibold)
                     .color(self.tokens().palette.danger)
@@ -808,9 +808,9 @@ impl Shell {
 
     fn assistant_approvals(&self, palette: &Palette) -> Element<'_, ShellMessage> {
         let state = &self.assistant;
-        if state.confirming_full_send {
+        if state.confirming_allow_all {
             return column![
-                enz_text(tr("shell-agent-full-send-warning"))
+                enz_text(tr("shell-agent-allow-all-warning"))
                     .size_px(SMALL)
                     .wrap(true)
                     .color(palette.danger)
@@ -822,10 +822,10 @@ impl Shell {
                         .size(ButtonSize::Sm)
                         .into_element(),
                     enz_button(
-                        tr("shell-agent-confirm-full-send"),
-                        message(Message::ConfirmFullSend)
+                        tr("shell-agent-confirm-allow-all"),
+                        message(Message::ConfirmAllowAll)
                     )
-                    .id("assistant-confirm-full-send".into())
+                    .id("assistant-confirm-allow-all".into())
                     .kind(ButtonKind::Accent)
                     .size(ButtonSize::Sm)
                     .into_element(),
@@ -925,7 +925,7 @@ impl Shell {
             || (!state.files.is_empty() && state.revision.is_none() && !running))
             && !too_long
             && !state.approval_busy
-            && !state.confirming_full_send
+            && !state.confirming_allow_all
             && !state.steering
             && !state.attachment_loader.busy();
         let stop = running && empty;
@@ -953,7 +953,7 @@ impl Shell {
         .enabled(stop || can_send)
         .into_element();
 
-        let full_send = state.approval_mode == ApprovalMode::FullSend;
+        let allow_all = state.approval_mode == ApprovalMode::AllowAll;
         let approval_label = state.approval_mode.label();
         let approval_message = message(Message::ShowApprovals(!state.choosing_approval));
         let approval_enabled = !running && !state.approval_busy;
@@ -970,7 +970,7 @@ impl Shell {
                 .width(Length::Shrink)
                 .id("assistant-approval-policy".into())
                 .aria_label(approval_label)
-                .style(if full_send {
+                .style(if allow_all {
                     PressableStyle::Chip
                 } else {
                     PressableStyle::Plain
@@ -981,7 +981,7 @@ impl Shell {
         } else {
             let button = enz_button(approval_label, approval_message)
                 .id("assistant-approval-policy".into())
-                .kind(if full_send {
+                .kind(if allow_all {
                     ButtonKind::Secondary
                 } else {
                     ButtonKind::Quiet

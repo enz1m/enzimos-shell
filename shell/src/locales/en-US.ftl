@@ -5657,11 +5657,11 @@ shell-fullscreen-prompt-show = Show
 
 shell-agent-approval-ask = Ask every time
 shell-agent-approval-edits = Auto-approve workspace edits
-shell-agent-approval-full = Full send
+shell-agent-approval-full = Allow all
 shell-agent-approval-default = Default approval mode
-shell-agent-approval-default-detail = Applies to new conversations. Full send requires confirmation in each conversation.
-shell-agent-full-send-warning = The Assistant can use tools and edit individual workspace files without asking. Destructive changes, writable commands, network commands and connected services still ask for approval.
-shell-agent-confirm-full-send = Enable Full send
+shell-agent-approval-default-detail = Applies to new conversations. Allow all requires confirmation in each conversation.
+shell-agent-allow-all-warning = The Assistant can use tools and edit individual workspace files without asking. Destructive changes, writable commands, network commands and connected services still ask for approval.
+shell-agent-confirm-allow-all = Turn on Allow all
 shell-agent-approval-mode-unavailable = The assistant could not change the approval mode.
 shell-agent-allow-for-session = Allow tool for this session
 shell-agent-screenshots-caption = Screenshots are off by default. When enabled, the selected model receives a color summary or a screenshot image.

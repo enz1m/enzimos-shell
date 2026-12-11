@@ -10,6 +10,7 @@ mod devices;
 mod disk_unlock;
 mod disks;
 mod display;
+mod drivers;
 mod enzimos;
 mod fingerprint;
 mod firmware;
@@ -89,6 +90,7 @@ pub(super) struct State {
     controller_notice: Option<&'static str>,
     developer: developer::Developer,
     firmware: firmware::Firmware,
+    drivers: drivers::Drivers,
     live: live_updates::LiveUpdates,
     update_check: Option<Result<(), String>>,
     checking_updates: bool,
@@ -188,6 +190,7 @@ impl State {
             controller_notice: None,
             developer: developer::Developer::default(),
             firmware: firmware::Firmware::default(),
+            drivers: drivers::Drivers::default(),
             live: live_updates::LiveUpdates::default(),
             update_check: None,
             checking_updates: false,
@@ -229,6 +232,7 @@ pub(super) enum Message {
     ControllerVibration(u64, u64, enzui_shell::controller_vibration::Event),
     Developer(developer::DeveloperMessage),
     Firmware(firmware::FirmwareMessage),
+    Drivers(drivers::DriversMessage),
     Live(live_updates::LiveMessage),
     CheckUpdates,
     UpdatesChecked(Result<(), String>),
@@ -527,7 +531,11 @@ impl SettingsApp {
             return self.read_disk_unlock(force);
         }
         let firmware = if self.page == Category::Updates {
-            Task::batch([self.firmware_read(force), self.live_read(force)])
+            Task::batch([
+                self.firmware_read(force),
+                self.drivers_read(force),
+                self.live_read(force),
+            ])
         } else {
             Task::none()
         };
@@ -1105,6 +1113,7 @@ impl SettingsApp {
             }
             Message::Developer(message) => self.developer_message(message),
             Message::Firmware(message) => self.firmware_message(message),
+            Message::Drivers(message) => self.drivers_message(message),
             Message::Live(message) => self.live_message(message),
             Message::Thunderbolt(message) => self.thunderbolt_message(message),
             Message::Disks(message) => self.disks_message(message),

@@ -88,6 +88,7 @@ pub(crate) struct State {
     pub(super) content: Content,
     pub(super) activity: ActivityPreview,
     pub(super) setup_watched: bool,
+    pub(super) drivers_watched: bool,
 }
 #[derive(Default)]
 pub(super) struct ActivityPreview {
@@ -117,6 +118,7 @@ impl Drop for State {
 pub(crate) enum Message {
     Runtime(runtime::Event),
     AiComponent(Option<enzui_shell::ai_components::Component>),
+    Drivers(Option<enzui_shell::hardware_drivers::Notice>),
     SetupWork(Option<enzui_shell::system_settings::SetupWork>),
     Shortcut(enzui_shell::shortcuts::Event),
     ShortcutBound(Result<(), String>),

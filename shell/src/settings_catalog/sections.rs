@@ -389,6 +389,11 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Updates,
+        label: "shell-additional-drivers",
+        route: "updates/drivers",
+    },
+    Section {
+        category: Category::Updates,
         label: "shell-device-firmware",
         route: "updates/firmware",
     },

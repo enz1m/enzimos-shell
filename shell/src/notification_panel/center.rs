@@ -827,6 +827,16 @@ impl Shell {
                 }
                 Task::none()
             }
+            Message::Drivers(notice) => {
+                let Some(notice) = notice else {
+                    return Task::none();
+                };
+                self.notification.send(Command::PostDrivers(notice));
+                // Keep listening: the next new driver or finished background install.
+                Task::perform(enzui_shell::hardware_drivers::next_notice(), |notice| {
+                    message(Message::Drivers(notice))
+                })
+            }
             Message::SetupWork(work) => {
                 self.notification.send(Command::SetupWork(work));
                 Task::none()
@@ -852,8 +862,17 @@ impl Shell {
                     } else {
                         Task::run(setup_work_changes(), |work| message(Message::SetupWork(work)))
                     };
+                    let drivers = if std::mem::replace(&mut self.notification.drivers_watched, true)
+                    {
+                        Task::none()
+                    } else {
+                        Task::perform(enzui_shell::hardware_drivers::next_notice(), |notice| {
+                            message(Message::Drivers(notice))
+                        })
+                    };
                     Task::batch([
                         setup,
+                        drivers,
                         Task::perform(enzui_shell::ai_components::notice(), |component| {
                             message(Message::AiComponent(component))
                         }),
@@ -906,6 +925,7 @@ impl Shell {
                     | server::Event::PostedCapture(result)
                     | server::Event::PostedDesktopUpdate(result)
                     | server::Event::PostedAiComponent(result)
+                    | server::Event::PostedDrivers(result)
                     | server::Event::PostedSetupWork(result),
                 ) => {
                     if let Err(error) = result {
@@ -918,6 +938,21 @@ impl Shell {
                     let root = self.root.clone();
                     Task::perform(
                         async move { compositor.launch_settings_page(&root, "ai/gpu").await },
+                        ShellMessage::NoticePosted,
+                    )
+                }
+                Update::Operation(server::Event::OpenDrivers) => {
+                    let compositor = self.compositor.clone();
+                    let root = self.root.clone();
+                    Task::perform(
+                        async move {
+                            compositor
+                                .launch_settings_page(
+                                    &root,
+                                    enzui_shell::hardware_drivers::SETTINGS_ROUTE,
+                                )
+                                .await
+                        },
                         ShellMessage::NoticePosted,
                     )
                 }

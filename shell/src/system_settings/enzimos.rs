@@ -584,6 +584,20 @@ pub struct Planned {
     pub reply: Value,
 }
 
+impl Planned {
+    /// A plan that only the demo backend shows; it cannot be submitted.
+    pub fn demo(reply: Value) -> Self {
+        Self {
+            schema: 0,
+            operation: String::new(),
+            id: String::new(),
+            digest: String::new(),
+            selection: None,
+            reply,
+        }
+    }
+}
+
 /// `Query power-policy`: only the fixed action names are kept.
 pub fn critical_battery(value: &Value) -> Option<super::CriticalBattery> {
     let known = |action: &str| super::CRITICAL_ACTIONS.contains(&action);

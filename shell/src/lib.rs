@@ -66,6 +66,7 @@ pub mod emoji;
 pub mod fingerprint;
 pub mod fingerprint_art;
 pub mod firmware;
+pub mod hardware_drivers;
 pub mod gettext;
 pub mod font_settings;
 pub mod game_mode;

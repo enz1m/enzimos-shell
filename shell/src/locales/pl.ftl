@@ -6623,3 +6623,73 @@ shell-bluetooth-profile-high-quality-detail = Najlepszy dźwięk do muzyki i fil
 shell-bluetooth-profile-headset-detail = Mikrofon włączony do rozmów (HFP); niższa jakość dźwięku
 shell-bluetooth-profile-off-detail = Brak aktywnego profilu dźwięku
 shell-bluetooth-audio-device-gone = To urządzenie nie jest już połączone do dźwięku
+shell-additional-drivers = Dodatkowe sterowniki
+shell-additional-drivers-description = Sterowniki do sprzętu tego komputera, które enzimOS pobiera osobno. Wolne sterowniki instalują się same, gdy jesteś online; pozostałe czekają, aż je wybierzesz.
+shell-drivers-search-keywords = sterowniki drivers sprzęt wifi wi-fi bezprzewodowe kamera kamerka ekran dotykowy rysik surface odcisk palca odblokowanie twarzą podczerwień broadcom dkms jądro nagłówki własnościowy
+shell-driver-intel-ipu6-camera = Kamera laptopa (Intel IPU6)
+shell-driver-intel-ipu6-camera-detail = Pozwala aplikacjom korzystać z wbudowanej kamery.
+shell-driver-intel-ipu7-camera = Kamera laptopa (Intel IPU7)
+shell-driver-intel-ipu7-camera-detail = Pozwala aplikacjom korzystać z wbudowanej kamery. Obsługa tej kamery jest jeszcze testowana.
+shell-driver-broadcom-sta-wifi = Wi-Fi Broadcom
+shell-driver-broadcom-sta-wifi-detail = Wi-Fi dla układów Broadcom, których nie obsługują otwarte sterowniki.
+shell-driver-surface-touch = Ekran dotykowy i rysik dla Surface
+shell-driver-surface-touch-detail = Obsługa dotyku i rysika na ekranie Surface.
+shell-driver-broadcom-cv3-fingerprint = Czytnik linii papilarnych (Broadcom ControlVault)
+shell-driver-broadcom-cv3-fingerprint-detail = Odblokowuj i loguj się odciskiem palca.
+shell-driver-face-unlock = Odblokowanie twarzą
+shell-driver-face-unlock-detail = Odblokowuj twarzą, za pomocą kamery na podczerwień.
+shell-driver-free = Wolny
+shell-driver-community = Społeczność
+shell-driver-proprietary = Własnościowy
+shell-driver-download = { $size } do pobrania
+shell-driver-download-with-tools = { $size } do pobrania oraz { $tools } narzędzi kompilacji wspólnych dla wszystkich sterowników kompilowanych na tym komputerze
+shell-driver-in-use = W użyciu
+shell-driver-restart-needed = Zainstalowany · uruchom ponownie, aby zacząć go używać
+shell-driver-not-needed = Zainstalowany · ten sprzęt nie jest podłączony
+shell-driver-building = Kompilowanie dla jądra { $kernel }…
+shell-driver-build-failed = Kompilacja dla jądra { $kernel } nie powiodła się
+shell-driver-headers-missing = Brak nagłówków jądra { $kernel }
+shell-driver-not-built = Jeszcze nie skompilowano dla jądra { $kernel }
+shell-driver-removed-by-you = Ten sterownik został przez Ciebie usunięty, więc nie zainstaluje się ponownie sam
+shell-driver-installs-automatically = Instaluje się sam, gdy jesteś online
+shell-driver-waits-unmetered = Czeka na połączenie bez limitu danych
+shell-driver-available = Dostępny
+shell-driver-built-for = Skompilowano dla { $kernels }
+shell-driver-fix = Napraw
+shell-driver-retry = Ponów
+shell-driver-view-log = Pokaż dziennik
+shell-driver-build-log = Dziennik kompilacji
+shell-driver-removing = Usuwanie…
+shell-driver-preparing = Przygotowywanie…
+shell-driver-installing = Instalowanie…
+shell-driver-review-install = { $count ->
+    [one] Instaluje 1 pakiet
+    [few] Instaluje { $count } pakiety
+    [many] Instaluje { $count } pakietów
+   *[other] Instaluje { $count } pakietu
+    }
+shell-driver-review-remove = { $count ->
+    [one] Usuwa 1 pakiet
+    [few] Usuwa { $count } pakiety
+    [many] Usuwa { $count } pakietów
+   *[other] Usuwa { $count } pakietu
+    }
+shell-driver-note-proprietary = Ten sterownik zawiera oprogramowanie o zamkniętym kodzie. enzimOS nie może naprawiać w nim błędów.
+shell-driver-note-community = Ten sterownik tworzą wolontariusze, a nie producent urządzenia. Może przestać działać po aktualizacji.
+shell-driver-note-remove = Sprzęt przestanie działać, dopóki ponownie nie zainstalujesz sterownika. Nie wróci sam.
+shell-driver-removed = Usunięto: { $name }.
+shell-driver-installed-restart = { $name } jest gotowy. Uruchom ponownie, aby zacząć go używać.
+shell-drivers-did-not-answer = Nie udało się sprawdzić sterowników
+shell-drivers-none = Nie są potrzebne dodatkowe sterowniki
+shell-drivers-none-detail = Sprzęt tego komputera działa z już zainstalowanymi sterownikami.
+shell-drivers-unavailable = Teraz nie można zmieniać sterowników
+shell-drivers-unavailable-detail = Dokończ przejście na aktualizacje na żywo lub zamknij podgląd punktu przywracania i spróbuj ponownie.
+shell-driver-error-update-required = Zaktualizuj enzimOS przed zainstalowaniem tego sterownika.
+shell-driver-error-unavailable = Teraz nie można pobrać sterownika. Spróbuj ponownie po połączeniu.
+shell-driver-error-trust = enzimOS nie może zweryfikować pakietów sterownika.
+shell-driver-error-failed = Nie udało się dokończyć zmiany sterownika. Sprawdź połączenie i spróbuj ponownie.
+shell-drivers-notice = Dostępne są dodatkowe sterowniki
+shell-drivers-notice-detail = Sterownik { $name } można zainstalować w Ustawieniach.
+shell-drivers-restart-notice = Uruchom ponownie, aby dokończyć instalację sterowników
+shell-drivers-restart-notice-detail = Zainstalowano { $name }; zacznie działać po ponownym uruchomieniu.
+shell-drivers-view = Pokaż sterowniki

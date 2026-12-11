@@ -934,6 +934,7 @@ impl SettingsApp {
                         .title(tr("shell-live-section"))
                         .into_element(),
                     )
+                    .push(self.drivers_card())
                     .push(self.firmware_card());
             }
             Some(Err(message)) => {
@@ -956,6 +957,7 @@ impl SettingsApp {
                         .title(tr("shell-live-section"))
                         .into_element(),
                     )
+                    .push(self.drivers_card())
                     .push(self.firmware_card());
             }
             _ => {
@@ -968,6 +970,7 @@ impl SettingsApp {
                         .title(tr("shell-live-section"))
                         .into_element(),
                     )
+                    .push(self.drivers_card())
                     .push(self.firmware_card());
             }
         };
@@ -985,6 +988,7 @@ impl SettingsApp {
                     .title(tr("shell-live-section"))
                     .into_element(),
                 )
+                .push(self.drivers_card())
                 .push(self.firmware_card());
         }
         let clock = self.settings.session.clock_24h;
@@ -1256,7 +1260,7 @@ impl SettingsApp {
                 .into_element(),
             );
         }
-        body.push(self.firmware_card())
+        body.push(self.drivers_card()).push(self.firmware_card())
     }
 }
 

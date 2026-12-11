@@ -361,10 +361,13 @@ impl SettingsApp {
     }
 
     /// The live update overview replaces a one-row placeholder above the
-    /// drivers and firmware cards, and the drivers list sits above firmware.
+    /// drivers and firmware cards, and the drivers list replaces its own
+    /// placeholder above firmware.
     fn updates_layout_ready(&self, route: &str) -> bool {
         route == "updates/install"
-            || (self.live_loaded() && (route != "updates/firmware" || self.drivers_loaded()))
+            || (self.live_loaded()
+                && (!matches!(route, "updates/drivers" | "updates/firmware")
+                    || self.drivers_loaded()))
     }
 
     pub(super) fn route_ready(&self, route: &str) -> bool {

@@ -463,22 +463,18 @@ impl SettingsApp {
         let route = hw::SETTINGS_ROUTE;
         let state = &self.system.drivers;
         let mut rows = column![].spacing(2);
+        // The rows are marked as a whole below; a second mark with the same
+        // id makes a section link ambiguous, so it would not scroll.
         match &state.status {
-            None => rows = rows.push(self.mark_setting(route, self.loading_row())),
+            None => rows = rows.push(self.loading_row()),
             Some(Err(error)) => {
-                rows = rows.push(self.mark_setting(
-                    route,
-                    self.info_row("cpu", tr("shell-drivers-did-not-answer"), error),
-                ));
+                rows = rows.push(self.info_row("cpu", tr("shell-drivers-did-not-answer"), error));
             }
             Some(Ok(status)) if status.drivers.is_empty() => {
-                rows = rows.push(self.mark_setting(
-                    route,
-                    self.info_row(
-                        "circle-check",
-                        tr("shell-drivers-none"),
-                        tr("shell-drivers-none-detail"),
-                    ),
+                rows = rows.push(self.info_row(
+                    "circle-check",
+                    tr("shell-drivers-none"),
+                    tr("shell-drivers-none-detail"),
                 ));
             }
             Some(Ok(status)) => {

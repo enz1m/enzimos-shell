@@ -1333,10 +1333,36 @@ mod tests {
         assert!(app.updates_layout_ready("updates/install"));
         app.system.live.overview = Some(Ok(Some(unchecked())));
         assert!(app.updates_layout_ready("updates/generations"));
-        assert!(app.updates_layout_ready("updates/drivers"));
+        assert!(!app.updates_layout_ready("updates/drivers"));
         assert!(!app.updates_layout_ready("updates/firmware"));
         let _ = app.drivers_message(super::super::drivers::DriversMessage::Read(0, None));
+        assert!(app.updates_layout_ready("updates/drivers"));
         assert!(app.updates_layout_ready("updates/firmware"));
+    }
+
+    #[test]
+    fn a_drivers_link_finds_its_card_while_the_drivers_load_and_after() {
+        use super::super::drivers::DriversMessage;
+        use enzui_shell::hardware_drivers as hw;
+        let mut none = hw::demo();
+        none.drivers.clear();
+        let states = [
+            ("loading", None),
+            ("no answer", Some(None)),
+            ("no drivers", Some(Some(none))),
+            ("drivers listed", Some(Some(hw::demo()))),
+        ];
+        for (state, read) in states {
+            let (mut app, _directory) = app();
+            app.page = super::super::Category::Updates;
+            app.system.live.overview = Some(Ok(Some(unchecked())));
+            if let Some(status) = read {
+                let _ = app.drivers_message(DriversMessage::Read(0, status));
+            }
+            let located =
+                crate::settings_app::navigation::locate_rendered(&app, hw::SETTINGS_ROUTE);
+            assert!(located.is_some(), "{state}");
+        }
     }
 
     #[test]

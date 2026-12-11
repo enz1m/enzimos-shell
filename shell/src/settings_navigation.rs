@@ -873,6 +873,88 @@ pub(super) fn save_window_size(size: iced::Size) {
 }
 
 #[cfg(test)]
+fn operate_rendered(app: &SettingsApp, operation: &mut dyn Operation) {
+    let mut renderer = iced::futures::executor::block_on(
+        <iced::Renderer as iced::advanced::renderer::Headless>::new(
+            iced::advanced::renderer::Settings::default(),
+            Some("tiny-skia"),
+        ),
+    )
+    .expect("a headless renderer");
+    iced_runtime::user_interface::UserInterface::build(
+        app.view(),
+        iced::Size::new(1024.0, 768.0),
+        iced_runtime::user_interface::Cache::default(),
+        &mut renderer,
+    )
+    .operate(&renderer, operation);
+}
+
+#[cfg(test)]
+pub(super) fn locate_rendered(app: &SettingsApp, route: &str) -> Option<Position> {
+    struct Forward(Locate);
+    impl Operation for Forward {
+        fn container(&mut self, id: Option<&Id>, bounds: Rectangle, viewport: &Rectangle) {
+            self.0.container(id, bounds, viewport);
+        }
+        fn scrollable(
+            &mut self,
+            id: Option<&Id>,
+            bounds: Rectangle,
+            content: iced::Size,
+            translation: Vector,
+            state: &mut dyn Scrollable,
+        ) {
+            self.0.scrollable(id, bounds, content, translation, state);
+        }
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+    }
+    let mut locate = Forward(Locate::new(route));
+    operate_rendered(app, &mut locate);
+    match locate.0.finish() {
+        Outcome::Some(position) => position,
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+
+    #[test]
+    fn no_page_marks_a_setting_or_section_twice() {
+        struct Targets(std::collections::BTreeMap<String, usize>);
+        impl Operation for Targets {
+            fn container(&mut self, id: Option<&Id>, _: Rectangle, _: &Rectangle) {
+                let Some(id) = id.map(|id| format!("{id:?}")) else {
+                    return;
+                };
+                if id.contains("setting-") || id.contains("section-") {
+                    *self.0.entry(id).or_default() += 1;
+                }
+            }
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = SettingsApp::model(
+            enzui_shell::settings::Store::at(directory.path().join("settings.json")).unwrap(),
+        );
+        for page in Category::ALL {
+            app.page = page;
+            let mut targets = Targets(Default::default());
+            operate_rendered(&app, &mut targets);
+            assert!(!targets.0.is_empty(), "{page:?} rendered no targets");
+            let repeated: Vec<_> = targets.0.iter().filter(|(_, count)| **count > 1).collect();
+            assert!(repeated.is_empty(), "{page:?}: {repeated:?}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod last_view_tests {
     use super::{parse_last_view, parse_window_size};
 

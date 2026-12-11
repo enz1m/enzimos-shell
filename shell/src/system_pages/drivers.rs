@@ -478,7 +478,15 @@ impl SettingsApp {
             }
             Some(Ok(status)) => {
                 let idle = state.job.is_none() && state.rebuilding.is_none();
-                let enabled = status.available && idle && self.system_writes();
+                let enabled =
+                    status.available && !status.restart_first && idle && self.system_writes();
+                if status.available && status.restart_first {
+                    rows = rows.push(self.info_row(
+                        "rotate-ccw",
+                        tr("shell-live-restart-title"),
+                        tr("shell-live-failed-restart-first"),
+                    ));
+                }
                 if !status.available {
                     rows = rows.push(self.info_row(
                         "circle-alert",

@@ -12,6 +12,9 @@ pub(crate) const BACKGROUND_UNIT: &str = "enzimos-hardware-drivers.service";
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Status {
     pub available: bool,
+    /// A live update waits for a restart; no driver can change until then.
+    #[serde(default)]
+    pub restart_first: bool,
     #[serde(default)]
     pub running_kernel: String,
     pub drivers: Vec<Driver>,
@@ -599,6 +602,7 @@ fn demo_scenario(scenario: &str) -> Status {
     }
     Status {
         available: scenario != "unavailable",
+        restart_first: scenario == "restart",
         running_kernel: linux.into(),
         drivers,
         build_tools: Some(BuildTools {

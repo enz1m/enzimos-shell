@@ -11,6 +11,7 @@ pub fn title(tool: &str) -> String {
         "file_write" | "write_file" => "shell-agent-tool-write",
         "file_rename" => "shell-agent-tool-rename",
         "files_list" => "shell-agent-tool-list",
+        "bash" => "shell-agent-tool-terminal",
         "command" | "run_command" => "shell-agent-tool-command",
         "screenshot" => "shell-agent-tool-screenshot",
         "desktop_setting" => "shell-assistant-change-setting",
@@ -95,6 +96,24 @@ pub fn action(tool: &str, harness_title: &str, harness_app: &str, arguments: &Va
         if let Some(action) = action.filter(|action| !action.is_empty()) {
             return words(action);
         }
+    }
+    // A terminal call reads as its command line.
+    if tool == "bash"
+        && let Some(line) = arguments["command"]
+            .as_str()
+            .and_then(|command| command.lines().find(|line| !line.trim().is_empty()))
+    {
+        let line = line.trim();
+        let multiline = arguments["command"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .contains('\n');
+        return if line.chars().count() > 60 || multiline {
+            format!("{}…", line.chars().take(60).collect::<String>())
+        } else {
+            line.to_owned()
+        };
     }
     if matches!(tool, "open_app" | "desktop_open")
         && let Some(name) = ["app", "name", "app_id"]
@@ -185,6 +204,14 @@ mod tests {
         assert_eq!(
             action("open_app", "", "", &json!({"app": "Calendar"})),
             "Open \u{2068}Calendar\u{2069}"
+        );
+        assert_eq!(
+            action("bash", "", "", &json!({"command": "cargo test -p shell"})),
+            "cargo test -p shell"
+        );
+        assert_eq!(
+            action("bash", "", "", &json!({"command": "cd x\nmake"})),
+            "cd x…"
         );
         assert_eq!(
             join(&["Mail".into(), "Calendar".into(), "Files".into()]),

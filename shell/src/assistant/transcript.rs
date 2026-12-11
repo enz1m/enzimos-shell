@@ -27,6 +27,8 @@ pub(crate) enum Decision {
     Allowed,
     Denied,
     Closed,
+    /// Nobody answered before the harness's deadline, so it refused.
+    TimedOut,
 }
 
 #[derive(Clone, Debug)]
@@ -67,6 +69,8 @@ pub(crate) enum Body {
         reason: String,
         target: String,
         shown: Instant,
+        /// When the harness refuses on its own.
+        deadline: Option<Instant>,
     },
     Note {
         text: String,
@@ -597,7 +601,7 @@ impl Transcript {
                     .is_some_and(|call| call.status == ToolStatus::Running) =>
             {
                 match calls.last().map_or("", |call| call.tool.as_str()) {
-                    "command" | "run_command" => tr("shell-running-a-command"),
+                    "bash" | "command" | "run_command" => tr("shell-running-a-command"),
                     "file_read" | "read_file" => tr("shell-reading-a-file"),
                     "file_write" | "write_file" => tr("shell-writing-a-file"),
                     "files_list" | "search_files" => tr("shell-searching-files"),
@@ -728,7 +732,11 @@ impl Transcript {
                 let call = text("call_id");
                 let millis = event["duration_ms"].as_u64().unwrap_or(0);
                 let final_output = text("output");
+                // A terminal command the user refused is stopped, not failed; its
+                // approval card already says so.
+                let refused = final_output.starts_with("The user denied this command");
                 let state = match event["status"].as_str() {
+                    Some("failed") if refused => ToolStatus::Cancelled,
                     Some("failed") => ToolStatus::Failed,
                     Some("cancelled") => ToolStatus::Cancelled,
                     _ => ToolStatus::Done,
@@ -779,6 +787,9 @@ impl Transcript {
                             visible
                         }),
                         shown: Instant::now(),
+                        deadline: event["timeout_ms"].as_u64().map(|millis| {
+                            Instant::now() + std::time::Duration::from_millis(millis)
+                        }),
                     },
                 );
                 self.restart_reply();
@@ -790,6 +801,7 @@ impl Transcript {
                     if let Body::Approval {
                         request: id,
                         decision,
+                        deadline,
                         ..
                     } = &mut row.body
                         && *id == request
@@ -798,6 +810,9 @@ impl Transcript {
                         *decision = match (allow, *decision) {
                             (Some(true), _) => Decision::Allowed,
                             (Some(false), Decision::Sending(_)) => Decision::Denied,
+                            (None | Some(false), Decision::Pending) if deadline.is_some() => {
+                                Decision::TimedOut
+                            }
                             _ => Decision::Closed,
                         };
                     }
@@ -1241,6 +1256,29 @@ mod tests {
             unreachable!()
         };
         assert!(calls[1].open && !calls[0].open);
+    }
+
+    #[test]
+    fn a_flagged_command_left_unanswered_reads_as_timed_out() {
+        let mut transcript = Transcript::default();
+        transcript.begin("Free some space", vec![]);
+        transcript.apply(&json!({"type": "tool.started", "call_id": "a", "tool": "bash", "arguments": {"command": "rm -rf ~"}}));
+        transcript.apply(&json!({"type": "approval.requested", "request_id": "r", "binding": "s:r", "tool": "bash", "arguments": {"command": "rm -rf ~"}, "once_only": true, "reason": "Deletes everything under your home folder: ~", "timeout_ms": 30000}));
+        transcript.apply(&json!({"type": "approval.resolved", "request_id": "r", "allow": null}));
+        transcript.apply(&json!({"type": "tool.completed", "call_id": "a", "status": "failed", "output": "The user denied this command (or did not answer within 30 s). Do not retry it."}));
+        assert!(transcript.rows.iter().any(|row| matches!(
+            row.body,
+            Body::Approval {
+                decision: Decision::TimedOut,
+                deadline: Some(_),
+                ..
+            }
+        )));
+        let Body::Tools { calls } = &transcript.rows[1].body else {
+            panic!("expected the group")
+        };
+        assert_eq!(calls[0].label, "rm -rf ~");
+        assert_eq!(calls[0].status, ToolStatus::Cancelled);
     }
 
     #[test]

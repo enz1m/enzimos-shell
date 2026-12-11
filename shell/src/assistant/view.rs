@@ -46,7 +46,7 @@ fn mix(a: Color, b: Color, t: f32) -> Color {
 
 fn tool_icon(tool: &str) -> &'static str {
     match tool {
-        "command" | "run_command" => "terminal",
+        "bash" | "command" | "run_command" => "terminal",
         "file_read" | "read_file" => "eye",
         "file_write" | "write_file" | "file_rename" => "file-pen",
         "files_list" | "search_files" => "folder-search",
@@ -1698,6 +1698,7 @@ fn assistant_row<'a>(
             reason,
             target,
             shown,
+            deadline,
             ..
         } => {
             let mut card = column![
@@ -1783,6 +1784,29 @@ fn assistant_row<'a>(
                         .into_element(),
                 );
             }
+            // A flagged command is refused when nobody answers; the card says when.
+            if let Some(deadline) = deadline
+                && *decision == Decision::Pending
+            {
+                let left = deadline
+                    .saturating_duration_since(std::time::Instant::now())
+                    .as_secs_f32()
+                    .ceil() as u64;
+                card = card.push(
+                    row![
+                        enz_icon("timer")
+                            .size(13.0)
+                            .tint(palette.warning)
+                            .into_element(),
+                        enz_text(tr!("shell-agent-command-countdown", "seconds" => left))
+                            .size_px(SMALL)
+                            .color(palette.text)
+                            .into_element(),
+                    ]
+                    .spacing(5)
+                    .align_y(Alignment::Center),
+                );
+            }
             let footer: Element<'a, ShellMessage> = match decision {
                 Decision::Pending | Decision::Sending(_) => {
                     let idle = *decision == Decision::Pending;
@@ -1846,6 +1870,16 @@ fn assistant_row<'a>(
                 Decision::Denied => row![
                     enz_icon("x").size(13.0).tint(muted).into_element(),
                     enz_text(enzui_shell::i18n::tr("shell-denied"))
+                        .size_px(SMALL)
+                        .color(muted)
+                        .into_element()
+                ]
+                .spacing(5)
+                .align_y(Alignment::Center)
+                .into(),
+                Decision::TimedOut => row![
+                    enz_icon("x").size(13.0).tint(muted).into_element(),
+                    enz_text(tr("shell-agent-command-timed-out"))
                         .size_px(SMALL)
                         .color(muted)
                         .into_element()

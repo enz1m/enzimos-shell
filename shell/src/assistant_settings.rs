@@ -28,6 +28,8 @@ pub(super) struct State {
     found: Option<Result<Vec<agent_harness::Skill>, String>>,
     server: Option<ServerDraft>,
     skill: Option<SkillDraft>,
+    // Turning on terminal commands waits for an explicit confirmation.
+    confirm_terminal: bool,
 }
 
 #[derive(Default)]
@@ -97,6 +99,8 @@ pub(super) enum Message {
     Models(String, Result<Vec<String>, String>),
     Run(bool),
     Ran(Result<(), String>),
+    Terminal(bool),
+    ConfirmTerminal(bool),
 }
 
 fn list() -> Task<ParentMessage> {
@@ -326,6 +330,27 @@ impl SettingsApp {
                 Task::none()
             }
             Message::Create => self.assistant_save(agent_harness::starter()),
+            Message::Terminal(true) => {
+                state.confirm_terminal = true;
+                Task::none()
+            }
+            Message::Terminal(false) | Message::ConfirmTerminal(true) => {
+                let on = matches!(message, Message::ConfirmTerminal(true));
+                state.confirm_terminal = false;
+                let Some(Ok(Some(mut config))) = state.config.clone() else {
+                    return Task::none();
+                };
+                if let Err(error) = agent_harness::apply(&mut config, &Edit::TerminalCommands(on)) {
+                    state.error = Some(error);
+                    return Task::none();
+                }
+                // The harness reads this setting again at the start of each turn.
+                self.assistant_save(config)
+            }
+            Message::ConfirmTerminal(false) => {
+                state.confirm_terminal = false;
+                Task::none()
+            }
             Message::Edit(edit) => {
                 if let Edit::ApproveProvider(id) = &edit
                     && !self.local_ai.provider_selectable(id)
@@ -609,6 +634,7 @@ impl SettingsApp {
         edit: &dyn Fn(Edit) -> ParentMessage,
     ) -> Element<'a, ParentMessage> {
         let state = &self.assistant;
+        let palette = self.tokens().palette;
         let mut rows = column![].spacing(2);
         rows = rows.push(
             crate::settings_app::settings_row(if state.running {
@@ -699,6 +725,50 @@ impl SettingsApp {
                 .enabled(live)
                 .into_element(),
         );
+        rows = rows.push(
+            crate::settings_app::settings_row(tr("shell-agent-terminal"))
+                .icon("terminal")
+                .subtitle(tr("shell-agent-terminal-detail"))
+                .subtitle_wrap(true)
+                .id_prefix("assistant-terminal".to_owned())
+                .switch(summary.terminal_commands || state.confirm_terminal, |on| {
+                    ParentMessage::Assistant(Message::Terminal(on))
+                })
+                .enabled(live)
+                .into_element(),
+        );
+        if state.confirm_terminal && !summary.terminal_commands {
+            rows = rows.push(
+                column![
+                    enz_text(tr("shell-agent-terminal-warning"))
+                        .size_px(self.text_px(13.0))
+                        .color(palette.danger)
+                        .wrap(true)
+                        .into_element(),
+                    row![
+                        iced::widget::space().width(iced::Length::Fill),
+                        enz_button(
+                            tr("shell-cancel"),
+                            ParentMessage::Assistant(Message::ConfirmTerminal(false)),
+                        )
+                        .id("assistant-terminal-cancel".into())
+                        .kind(ButtonKind::Quiet)
+                        .into_element(),
+                        enz_button(
+                            tr("shell-agent-terminal-confirm"),
+                            ParentMessage::Assistant(Message::ConfirmTerminal(true)),
+                        )
+                        .id("assistant-terminal-confirm".into())
+                        .kind(ButtonKind::Destructive)
+                        .enabled(live)
+                        .into_element(),
+                    ]
+                    .spacing(8),
+                ]
+                .spacing(8)
+                .padding([6, 10]),
+            );
+        }
         rows = rows.push(
             iced::widget::container(
                 enz_text(tr("shell-skill-folders"))

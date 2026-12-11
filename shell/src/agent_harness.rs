@@ -296,6 +296,8 @@ pub enum Edit {
     AddRoot(String),
     RemoveRoot(String),
     ApprovalDefault(ApprovalMode),
+    /// Offer the Assistant a terminal that runs commands as the user.
+    TerminalCommands(bool),
     AddSkills(String),
     RemoveSkills(String),
     ServerEnabled(String, bool),
@@ -484,6 +486,9 @@ pub fn apply(config: &mut Value, edit: &Edit) -> Result<(), String> {
         Edit::ApprovalDefault(mode) => {
             config["enzui"]["approval_default"] = json!(mode.wire());
         }
+        Edit::TerminalCommands(on) => {
+            config["enzui"]["terminal_commands"] = json!(on);
+        }
         Edit::AddSkills(path) | Edit::RemoveSkills(path) => {
             let path = absolute_directory(path)?;
             for key in ["skill_directories", "writable_skill_directories"] {
@@ -541,6 +546,8 @@ pub struct Summary {
     pub model: String,
     pub roots: Vec<String>,
     pub approval_default: ApprovalMode,
+    /// The Assistant may run terminal commands as the user.
+    pub terminal_commands: bool,
     pub skills: Vec<String>,
     /// Skill folders where Settings may create new skills.
     pub writable_skills: Vec<String>,
@@ -592,6 +599,7 @@ pub fn summary(config: &Value) -> Summary {
         model: config["enzui"]["model"].as_str().unwrap_or("").to_owned(),
         roots: texts(&profile["workspace_roots"]),
         approval_default: ApprovalMode::read(&config["enzui"]["approval_default"]),
+        terminal_commands: config["enzui"]["terminal_commands"] == true,
         skills: texts(&config["skill_directories"]),
         writable_skills: texts(&config["writable_skill_directories"]),
         servers,

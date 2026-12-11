@@ -47,8 +47,17 @@ enum Step {
         arguments: Value,
         output: String,
     },
+    /// A terminal command the harness flags: it asks even when every action
+    /// is allowed and is refused after `FLAGGED_WAIT` without an answer.
+    Flagged {
+        command: &'static str,
+        reason: &'static str,
+    },
     Fail(&'static str),
 }
+
+const FLAGGED_WAIT: Duration = Duration::from_secs(30);
+const COMMAND_DENIED: &str = "The user denied this command (or did not answer within 30 s). Do not retry it or a variant of it; explain what you wanted to do and ask the user how to proceed.";
 
 /// A transcript record as `session.export` returns it in `items`.
 #[derive(Clone, Debug, PartialEq)]
@@ -628,6 +637,55 @@ async fn turn(
                     steps.insert(index, Step::Say("Okay, I left the file untouched. If you'd rather review the text first, I can paste the proposed contents here instead.".into()));
                 }
             }
+            Step::Flagged { command, reason } => {
+                calls += 1;
+                let call = format!("call-{calls}");
+                let request = format!("approval-{calls}");
+                let arguments = json!({"command": command});
+                event!(
+                    json!({"type": "tool.started", "call_id": call, "tool": "bash", "arguments": arguments})
+                );
+                let (answer_tx, answer) = oneshot::channel();
+                if let Ok(mut guard) = state.lock()
+                    && let Some(live) = guard.live.get_mut(&session)
+                {
+                    live.approvals.insert(request.clone(), answer_tx);
+                }
+                event!(
+                    json!({"type": "approval.requested", "request_id": request, "binding": format!("{session}:{request}"), "call_id": call, "tool": "bash", "arguments": arguments, "once_only": true, "reason": reason, "timeout_ms": FLAGGED_WAIT.as_millis() as u64})
+                );
+                let allow = tokio::select! {
+                    answer = answer => answer.unwrap_or(false),
+                    () = tokio::time::sleep(FLAGGED_WAIT) => false,
+                    _ = cancel.changed() => {
+                        status = "cancelled";
+                        event!(json!({"type": "approval.resolved", "request_id": request, "allow": false}));
+                        break 'steps;
+                    }
+                };
+                event!(json!({"type": "approval.resolved", "request_id": request, "allow": allow}));
+                let (status_text, output) = if allow {
+                    ("completed", "removed 3 files".to_owned())
+                } else {
+                    ("failed", COMMAND_DENIED.to_owned())
+                };
+                event!(
+                    json!({"type": "tool.completed", "call_id": call, "status": status_text, "output": output, "duration_ms": 0})
+                );
+                produced.push(Item::Tool {
+                    tool: "bash".into(),
+                    title: String::new(),
+                    arguments: arguments.clone(),
+                    output,
+                    status: status_text.into(),
+                    millis: 0,
+                });
+                steps.insert(index, Step::Say(if allow {
+                    "Done. The old build output is gone.".into()
+                } else {
+                    "I didn't run it. I wanted to clear the old build output in your home folder to free space. Should I delete only the project's `target` folder instead, or leave everything as it is?".into()
+                }));
+            }
             Step::Fail(error) => {
                 event!(json!({"type": "error", "message": error}));
                 produced.push(Item::Note(error.to_owned()));
@@ -755,6 +813,12 @@ fn script(prompt: &str, images: &Path) -> Vec<Step> {
     let chart = images.join("throughput.png");
     if has(prompt, &["emailed", "calendar"]) {
         return mail_and_calendar(has(prompt, &["slowly"]));
+    }
+    if has(prompt, &["terminal", "build output"]) {
+        return vec![
+            Step::Tool { tool: "bash", title: String::new(), arguments: json!({"command": "du -sh ~/Projects/*/target | sort -h | tail -3"}), output: "1.2G\t~/Projects/notes-app/target\n4.8G\t~/Projects/game/target\n12G\t~/Projects/example-app/target".into(), millis: 900, failed: false },
+            Step::Flagged { command: "rm -rf ~/Projects/*/target ~/.cache", reason: "Deletes a folder outside this project: ~/Projects/*/target" },
+        ];
     }
     if has(prompt, &["error", "fail", "crash"]) {
         return vec![

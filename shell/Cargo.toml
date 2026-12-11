@@ -1,7 +1,7 @@
 [package]
 name = "enzui-shell"
 default-run = "enzui-shell"
-version = "0.2.26"
+version = "0.2.27"
 edition.workspace = true
 rust-version = "1.97.1"
 license.workspace = true

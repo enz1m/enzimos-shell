@@ -3087,6 +3087,7 @@ shell-recovery-image-is-being-prepared = Trwa przygotowywanie obrazu odzyskiwani
 shell-recovery-environment-is-being-published = Trwa publikowanie środowiska odzyskiwania
 shell-recovery-environment-publication-failed = Nie udało się opublikować środowiska odzyskiwania
 shell-recovery-environment-may-be-unavailable-at-startup = Środowisko odzyskiwania może być niedostępne w menu rozruchowym
+shell-recovery-environment-not-updated-no-space = Nie udało się zaktualizować środowiska odzyskiwania: na partycji rozruchowej brakuje miejsca
 shell-updates-wait-until-it-is-ready = Aktualizacje czekają, aż będzie gotowy.
 shell-setup-acceleration = Konfigurowanie akceleracji AI
 shell-setup-finished = Konfiguracja zakończona

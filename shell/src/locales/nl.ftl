@@ -3083,6 +3083,7 @@ shell-recovery-image-is-being-prepared = Herstelimage wordt voorbereid
 shell-recovery-environment-is-being-published = De herstelomgeving wordt gepubliceerd
 shell-recovery-environment-publication-failed = De herstelomgeving kon niet worden gepubliceerd
 shell-recovery-environment-may-be-unavailable-at-startup = De herstelomgeving is mogelijk niet beschikbaar in het opstartmenu
+shell-recovery-environment-not-updated-no-space = De herstelomgeving kon niet worden bijgewerkt: er is niet genoeg ruimte op de opstartpartitie
 shell-updates-wait-until-it-is-ready = Updates wachten totdat het gereed is.
 shell-setup-acceleration = AI-versnelling instellen
 shell-setup-finished = Instellen voltooid

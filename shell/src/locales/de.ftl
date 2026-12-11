@@ -3083,6 +3083,7 @@ shell-recovery-image-is-being-prepared = Das Wiederherstellungsabbild wird vorbe
 shell-recovery-environment-is-being-published = Die Wiederherstellungsumgebung wird veröffentlicht
 shell-recovery-environment-publication-failed = Die Wiederherstellungsumgebung konnte nicht veröffentlicht werden
 shell-recovery-environment-may-be-unavailable-at-startup = Die Wiederherstellungsumgebung ist im Startmenü möglicherweise nicht verfügbar
+shell-recovery-environment-not-updated-no-space = Die Wiederherstellungsumgebung konnte nicht aktualisiert werden: Auf der Startpartition ist nicht genug Platz
 shell-updates-wait-until-it-is-ready = Updates warten, bis es bereit ist.
 shell-setup-acceleration = KI-Beschleunigung wird eingerichtet
 shell-setup-finished = Einrichtung abgeschlossen

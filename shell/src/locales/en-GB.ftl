@@ -274,6 +274,7 @@ shell-update-refused-retirement-review = An administrator needs to review an unf
 shell-recovery-environment-is-being-published = Publishing the recovery environment
 shell-recovery-environment-publication-failed = The recovery environment could not be published
 shell-recovery-environment-may-be-unavailable-at-startup = The recovery environment may be unavailable from the boot menu
+shell-recovery-environment-not-updated-no-space = The recovery environment couldn't be updated: there isn't enough space on the startup partition
 
 shell-light-bar-static = Static colour
 

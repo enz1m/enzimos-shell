@@ -3083,6 +3083,7 @@ shell-recovery-image-is-being-prepared = Återställningsavbilden förbereds
 shell-recovery-environment-is-being-published = Återställningsmiljön publiceras
 shell-recovery-environment-publication-failed = Återställningsmiljön kunde inte publiceras
 shell-recovery-environment-may-be-unavailable-at-startup = Återställningsmiljön kanske inte är tillgänglig från startmenyn
+shell-recovery-environment-not-updated-no-space = Återställningsmiljön kunde inte uppdateras: det finns inte tillräckligt med utrymme på startpartitionen
 shell-updates-wait-until-it-is-ready = Uppdateringar väntar tills den är redo.
 shell-setup-acceleration = Konfigurerar AI-acceleration
 shell-setup-finished = Konfigurationen är klar

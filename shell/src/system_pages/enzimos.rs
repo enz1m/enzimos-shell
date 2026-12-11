@@ -276,6 +276,12 @@ impl SettingsApp {
                 tr("shell-recovery-environment-publication-failed"),
                 tr("shell-recovery-environment-may-be-unavailable-at-startup"),
             )
+        } else if state.recovery_job == Some(RecoveryJob::NoSpace) {
+            self.info_row(
+                "circle-alert",
+                tr("shell-recovery-environment-not-updated-no-space"),
+                tr("shell-recovery-environment-may-be-unavailable-at-startup"),
+            )
         } else if state.recovery_job == Some(RecoveryJob::PublishEnvironment) {
             self.info_row(
                 "life-buoy",

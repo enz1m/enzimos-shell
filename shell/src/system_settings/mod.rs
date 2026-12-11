@@ -979,12 +979,24 @@ async fn recovery_status_for(bus: &zbus::Connection) -> zbus::Result<Option<enzi
     let unit = zbus::Proxy::new(
         bus,
         "org.freedesktop.systemd1",
-        path,
+        path.clone(),
         "org.freedesktop.systemd1.Unit",
     )
     .await?;
     let state: String = unit.get_property("ActiveState").await?;
-    Ok((state == "failed").then_some(enzimos::RecoveryJob::PublicationFailed))
+    if state == "failed" {
+        return Ok(Some(enzimos::RecoveryJob::PublicationFailed));
+    }
+    // The publisher exits 78 when the startup partition has no room for a new copy.
+    let service = zbus::Proxy::new(
+        bus,
+        "org.freedesktop.systemd1",
+        path,
+        "org.freedesktop.systemd1.Service",
+    )
+    .await?;
+    let status: Option<i32> = service.get_property("ExecMainStatus").await.ok();
+    Ok((status == Some(78)).then_some(enzimos::RecoveryJob::NoSpace))
 }
 
 fn recovery_wait_message(job: enzimos::RecoveryJob) -> String {
@@ -995,6 +1007,9 @@ fn recovery_wait_message(job: enzimos::RecoveryJob) -> String {
         }
         enzimos::RecoveryJob::PublicationFailed => {
             return tr("shell-recovery-environment-publication-failed").into();
+        }
+        enzimos::RecoveryJob::NoSpace => {
+            return tr("shell-recovery-environment-not-updated-no-space").into();
         }
     };
     format!("{title}. {}", tr("shell-updates-wait-until-it-is-ready"))
@@ -2061,6 +2076,45 @@ mod recovery_publisher_tests {
         fn active_state(&self) -> &'static str {
             "failed"
         }
+    }
+
+    struct Skipped;
+
+    #[zbus::interface(name = "org.freedesktop.systemd1.Unit")]
+    impl Skipped {
+        #[zbus(property)]
+        fn active_state(&self) -> &'static str {
+            "inactive"
+        }
+    }
+
+    struct SkippedService;
+
+    #[zbus::interface(name = "org.freedesktop.systemd1.Service")]
+    impl SkippedService {
+        #[zbus(property)]
+        fn exec_main_status(&self) -> i32 {
+            78
+        }
+    }
+
+    #[tokio::test]
+    async fn a_publication_skipped_for_space_is_reported_but_not_failed() {
+        let bus = crate::test_bus::Bus::start();
+        let manager = bus
+            .serve(
+                "org.freedesktop.systemd1",
+                "/org/freedesktop/systemd1",
+                Manager(std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))),
+            )
+            .await;
+        let server = manager.object_server();
+        server.at("/org/freedesktop/systemd1/unit/fixture", Skipped).await.unwrap();
+        server.at("/org/freedesktop/systemd1/unit/fixture", SkippedService).await.unwrap();
+        let client = bus.client().await;
+        let skipped = recovery_status_for(&client).await.unwrap().unwrap();
+        assert_eq!(skipped, enzimos::RecoveryJob::NoSpace);
+        assert!(!skipped.is_active());
     }
 
     #[tokio::test]

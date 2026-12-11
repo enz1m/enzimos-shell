@@ -3083,6 +3083,7 @@ shell-recovery-image-is-being-prepared = A helyreállítási lemezkép készül
 shell-recovery-environment-is-being-published = A helyreállítási környezet közzététele folyamatban van
 shell-recovery-environment-publication-failed = Nem sikerült közzétenni a helyreállítási környezetet
 shell-recovery-environment-may-be-unavailable-at-startup = Lehet, hogy a helyreállítási környezet nem érhető el a rendszerindítási menüből
+shell-recovery-environment-not-updated-no-space = A helyreállítási környezetet nem sikerült frissíteni: nincs elég hely az indítópartíción
 shell-updates-wait-until-it-is-ready = A frissítések megvárják, amíg elkészül.
 shell-setup-acceleration = MI-gyorsítás beállítása
 shell-setup-finished = A beállítás befejeződött

@@ -724,6 +724,8 @@ pub enum RecoveryJob {
     BuildImage,
     PublishEnvironment,
     PublicationFailed,
+    /// The last publication was skipped: the startup partition has no room for it.
+    NoSpace,
 }
 
 impl RecoveryJob {

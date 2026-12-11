@@ -3083,6 +3083,7 @@ shell-recovery-image-is-being-prepared = Preparazione dell’immagine di riprist
 shell-recovery-environment-is-being-published = Pubblicazione dell’ambiente di ripristino in corso
 shell-recovery-environment-publication-failed = Impossibile pubblicare l’ambiente di ripristino
 shell-recovery-environment-may-be-unavailable-at-startup = L’ambiente di ripristino potrebbe non essere disponibile nel menu di avvio
+shell-recovery-environment-not-updated-no-space = Non è stato possibile aggiornare l’ambiente di ripristino: non c’è abbastanza spazio nella partizione di avvio
 shell-updates-wait-until-it-is-ready = Gli aggiornamenti attendono finché non è pronta.
 shell-setup-acceleration = Configurazione dell’accelerazione IA
 shell-setup-finished = Configurazione completata

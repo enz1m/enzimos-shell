@@ -1809,7 +1809,10 @@ fn assistant_row<'a>(
             }
             let footer: Element<'a, ShellMessage> = match decision {
                 Decision::Pending | Decision::Sending(_) => {
-                    let idle = *decision == Decision::Pending;
+                    // Past its deadline the harness has already refused the request.
+                    let expired =
+                        deadline.is_some_and(|deadline| deadline <= std::time::Instant::now());
+                    let idle = *decision == Decision::Pending && !expired;
                     // Like the system consent dialogs, a card that has just appeared ignores
                     // a click or key meant for whatever was under the pointer or focus.
                     let armed = idle && shown.elapsed() >= enzui_shell::arm_delay::ARM_DELAY;

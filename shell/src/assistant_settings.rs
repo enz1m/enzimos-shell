@@ -5,6 +5,7 @@ use enzui_shell::tr;
 use enzui_widgets::modal_host::ModalHostEvent;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
+    icon::enz_icon,
     text::enz_text,
     text_field::enz_text_field,
 };
@@ -740,11 +741,19 @@ impl SettingsApp {
         if state.confirm_terminal && !summary.terminal_commands {
             rows = rows.push(
                 column![
-                    enz_text(tr("shell-agent-terminal-warning"))
-                        .size_px(self.text_px(13.0))
-                        .color(palette.danger)
-                        .wrap(true)
-                        .into_element(),
+                    row![
+                        enz_icon("triangle-alert")
+                            .size(16.0)
+                            .tint(palette.danger)
+                            .into_element(),
+                        enz_text(tr("shell-agent-terminal-warning"))
+                            .size_px(self.text_px(13.0))
+                            .color(palette.text)
+                            .wrap(true)
+                            .width(iced::Length::Fill)
+                            .into_element(),
+                    ]
+                    .spacing(8),
                     row![
                         iced::widget::space().width(iced::Length::Fill),
                         enz_button(

@@ -197,7 +197,7 @@ class PlatformTests(unittest.TestCase):
         (self.root / "build-revisions").write_bytes(b"privileged-launcher-child-pidfd-v2 fixture\n")
         for fail in (False, True):
             handles = []
-            def start(arguments, *, env, timeout, pass_fds):
+            def start(arguments, *, env, timeout, pass_fds, watched):
                 self.assertEqual(arguments[-1], "start")
                 self.assertEqual(len(pass_fds), 1)
                 handle = pass_fds[0]
@@ -216,6 +216,148 @@ class PlatformTests(unittest.TestCase):
             self.assertEqual(len(handles), 1)
             with self.assertRaises(OSError):
                 os.fstat(handles[0])
+
+    def test_start_limits_extend_only_while_a_watched_process_works_hard(self):
+        def expiry(seconds, rate, until=400, stop=None, load=0):
+            """The first whole second at which a wait expires when the watched
+            process uses `rate` ticks a second (none after `stop`) on a machine
+            whose processors are `load` busy."""
+            now, used, machine = [0], [0], [0, 0]
+            deadline = platform.StartDeadline(seconds, lambda: [(1, 1)], limit=300, stall=15,
+                                              clock=lambda: now[0], usage=lambda *_: used[0],
+                                              machine=lambda: tuple(machine))
+            for second in range(1, until):
+                now[0] = second
+                machine[0] += round(400 * load)
+                machine[1] += 400
+                if stop is None or second <= stop:
+                    used[0] += rate
+                if deadline.expired():
+                    return second
+            return None
+        ticks = os.sysconf("SC_CLK_TCK")
+        # Idle, or only answering its waiter's polls: the usual limit holds.
+        self.assertEqual(expiry(21, 0), 21)
+        self.assertEqual(expiry(21, ticks // 20), 21)
+        self.assertEqual(expiry(5, ticks // 20), 5)
+        # Working hard: the wait extends up to its outer bound.
+        self.assertEqual(expiry(21, ticks // 2), 300)
+        self.assertEqual(expiry(5, ticks // 2), 300)
+        # Work that stops ends the wait one stall later.
+        self.assertEqual(expiry(21, ticks // 2, stop=40), 54)
+        self.assertEqual(expiry(21, ticks // 2, stop=3), 21)
+        # A saturated machine can starve a compositor that is not hung.
+        self.assertEqual(expiry(21, 0, load=.95), 300)
+        self.assertEqual(expiry(21, 0, load=.8), 21)
+        # An ended process stops counting as progress.
+        now = [0]
+        deadline = platform.StartDeadline(1, lambda: [(1, 1)], limit=300, stall=15, clock=lambda: now[0], usage=lambda *_: None,
+                                          machine=lambda: (0, now[0]))
+        now[0] = 1
+        self.assertTrue(deadline.expired())
+        # Even on a saturated machine.
+        now = [0]
+        deadline = platform.StartDeadline(1, lambda: [(1, 1)], limit=300, stall=15, clock=lambda: now[0], usage=lambda *_: None,
+                                          machine=lambda: (now[0], now[0]))
+        now[0] = 1
+        self.assertTrue(deadline.expired())
+
+    def test_cpu_ticks_follow_a_live_process_only(self):
+        busy = subprocess.Popen([sys.executable, "-c", "while True: pass"])
+        try:
+            ticks = platform.start_ticks(busy.pid)
+            first = platform.cpu_ticks(busy.pid, ticks)
+            time.sleep(.3)
+            self.assertGreater(platform.cpu_ticks(busy.pid, ticks), first)
+            self.assertIsNone(platform.cpu_ticks(busy.pid, ticks + 1))
+        finally:
+            busy.kill()
+            busy.wait()
+        self.assertIsNone(platform.cpu_ticks(busy.pid, ticks))
+
+    def test_family_includes_descendants_that_draw_for_the_shell(self):
+        parent = subprocess.Popen([sys.executable, "-c", "import subprocess,sys,time; subprocess.Popen(['sleep','30']); print(flush=True); time.sleep(30)"], stdout=subprocess.PIPE)
+        try:
+            parent.stdout.readline()
+            members = platform.family(parent.pid, platform.start_ticks(parent.pid))
+            self.assertEqual(members[0], (parent.pid, platform.start_ticks(parent.pid)))
+            self.assertEqual(len(members), 2)
+            child = members[1][0]
+            self.assertEqual(Path(f"/proc/{child}/comm").read_text().strip(), "sleep")
+            self.assertIsNotNone(platform.cpu_ticks(*members[1]))
+        finally:
+            for pid in [member for member, _ in members[1:]]:
+                os.kill(pid, signal.SIGKILL)
+            parent.kill()
+            parent.wait()
+
+    def test_machine_ticks_split_busy_from_idle_time(self):
+        busy, total = platform.machine_ticks()
+        self.assertTrue(0 <= busy <= total)
+        self.assertGreater(total, 0)
+
+    def test_start_command_waits_past_its_limit_only_for_a_busy_compositor(self):
+        busy = subprocess.Popen([sys.executable, "-c", "while True: pass"])
+        idle = subprocess.Popen(["sleep", "30"])
+        quiet = iter(range(0, 10**9, 1000))
+        try:
+            with mock.patch.object(platform, "START_STALL", 2), mock.patch.object(platform, "machine_ticks", lambda: (0, next(quiet))):
+                started = time.monotonic()
+                output = platform.command(["sh", "-c", "sleep 3; echo ready"], timeout=1.5,
+                                          watched=lambda: [(busy.pid, platform.start_ticks(busy.pid))])
+                self.assertEqual(output, "ready\n")
+                self.assertGreaterEqual(time.monotonic() - started, 3)
+                started = time.monotonic()
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    platform.command(["sleep", "30"], timeout=1, watched=lambda: [(idle.pid, platform.start_ticks(idle.pid))])
+                self.assertLess(time.monotonic() - started, 4)
+                with self.assertRaisesRegex(RuntimeError, "Platform child command failed"):
+                    platform.command(["sh", "-c", "echo refused >&2; exit 3"], timeout=1, watched=lambda: [])
+        finally:
+            for process in (busy, idle):
+                process.kill()
+                process.wait()
+
+    def test_start_compositor_watches_the_recorded_compositor(self):
+        runtime = self.root / "runtime"
+        runtime.mkdir()
+        config = {"build": str(self.root), "runtime": str(runtime)}
+        (self.root / "build-revisions").write_bytes(b"legacy\n")
+        with mock.patch.object(platform, "command") as command:
+            platform.start_compositor(config)
+        watched = command.call_args.kwargs["watched"]
+        self.assertEqual(watched(), [])
+        platform.publish_bytes(runtime / "hyprland.pid", b"%d\n" % os.getpid())
+        platform.publish_bytes(runtime / "hyprland.pid.start", b"%d\n" % platform.start_ticks(os.getpid()))
+        self.assertEqual(watched(), [(os.getpid(), platform.start_ticks(os.getpid()))])
+        with mock.patch.object(platform, "command", return_value="[]") as command:
+            platform.control(config, {"pid": 41, "start": 9, "instance": "owned"}, "-j", "clients")
+        self.assertEqual(command.call_args.args[0][-4:], ["-i", "owned", "-j", "clients"])
+        self.assertEqual(command.call_args.kwargs["watched"](), [(41, 9)])
+        self.assertTrue(command.call_args.kwargs["repeat_unanswered"])
+        with mock.patch.object(platform, "command", return_value="") as command:
+            platform.control(config, {"pid": 41, "start": 9, "instance": "owned"}, "output", "create", "headless", "HEADLESS-2")
+        self.assertFalse(command.call_args.kwargs["repeat_unanswered"])
+
+    def test_an_unanswered_query_is_asked_again_while_the_compositor_works(self):
+        busy = subprocess.Popen([sys.executable, "-c", "while True: pass"])
+        marker = self.root / "asked"
+        client = self.root / "client"
+        client.write_text("#!/bin/sh\necho x >> \"$1\"\n"
+                          "[ $(wc -l < \"$1\") -ge 3 ] && { echo '[]'; exit 0; }\n"
+                          "echo \"Hyprland IPC didn't respond in time\"; exit 1\n")
+        client.chmod(0o700)
+        try:
+            watched = lambda: [(busy.pid, platform.start_ticks(busy.pid))]
+            self.assertEqual(platform.command([str(client), str(marker)], timeout=1.5, watched=watched, repeat_unanswered=True), "[]\n")
+            self.assertEqual(len(marker.read_text().splitlines()), 3)
+            marker.unlink()
+            with self.assertRaisesRegex(RuntimeError, "Platform child command failed"):
+                platform.command([str(client), str(marker)], timeout=1.5, watched=watched)
+            self.assertEqual(len(marker.read_text().splitlines()), 1)
+        finally:
+            busy.kill()
+            busy.wait()
 
     def test_legacy_compositor_gets_no_pidfd_and_provenance_is_bounded(self):
         revisions = self.root / "build-revisions"

@@ -47,6 +47,65 @@ pid_alive() {
     actual=$(pid_start "$pid" 2>/dev/null) || return 1
     [[ "$actual" == "$(<"$file.start")" ]]
 }
+# Startup waits keep their usual limits wherever startup meets them. Past a
+# limit, a wait continues while startup can still be making progress, as on a
+# slow, software-rendered machine: the compositor used at least START_BUSY of CPU
+# time within the last START_STALL, or the machine's processors were at least
+# START_SATURATED percent busy over it (a starved compositor is slow, not hung).
+# Answering the waits' own polls costs far less. Otherwise, or at START_LIMIT,
+# the wait ends.
+START_LIMIT=300 START_STALL=15 START_BUSY=1 START_SATURATED=90 CLOCK_TICKS=100
+# cpu_ticks PID sets cpu_used to the CPU time PID has used (0 once it ended),
+# cpu_started to its start time (empty once it ended), and machine_busy and
+# machine_total to the whole machine's processor time.
+cpu_ticks() {
+    local stat
+    local -a fields
+    read -r -a fields </proc/stat
+    machine_total=$(( fields[1] + fields[2] + fields[3] + fields[4] + fields[5] + fields[6] + fields[7] + fields[8] ))
+    machine_busy=$(( machine_total - fields[4] - fields[5] ))
+    cpu_used=0 cpu_started=''
+    { read -r stat <"/proc/$1/stat"; } 2>/dev/null || return 0
+    stat=${stat##*) }
+    read -r -a fields <<<"$stat"
+    [[ ${fields[0]} == [ZX] ]] && return 0
+    cpu_used=$(( fields[11] + fields[12] )) cpu_started=${fields[19]}
+}
+# wait_begin SECONDS starts a wait on the compositor $pid; may_wait succeeds
+# while it may continue. The reference sample is the newest one at least
+# START_STALL old, or the wait's start: extension needs work seen since then.
+wait_begin() {
+    cpu_ticks "$pid"
+    wait_process=$cpu_started
+    wait_started=$SECONDS wait_limit=$1 wait_first=0 wait_times=("$SECONDS") wait_used=("$cpu_used")
+    wait_busy=("$machine_busy") wait_total=("$machine_total")
+}
+may_wait() {
+    local used busy total now=$SECONDS
+    cpu_ticks "$pid"; used=$cpu_used busy=$machine_busy total=$machine_total
+    wait_times+=("$now"); wait_used+=("$used"); wait_busy+=("$busy"); wait_total+=("$total")
+    while (( wait_first + 1 < ${#wait_times[@]} && wait_times[wait_first + 1] <= now - START_STALL )); do
+        wait_first=$(( wait_first + 1 ))
+    done
+    (( now - wait_started < wait_limit )) && return 0
+    # An ended compositor is never waited on past the limit.
+    [[ -n $cpu_started && $cpu_started == "$wait_process" ]] || return 1
+    (( now - start_began < START_LIMIT )) || return 1
+    (( used - wait_used[wait_first] >= START_BUSY * CLOCK_TICKS )) && return 0
+    (( total > wait_total[wait_first]
+       && (busy - wait_busy[wait_first]) * 100 >= START_SATURATED * (total - wait_total[wait_first]) ))
+}
+# The compositor is discoverable before it serves requests; a slow machine can
+# take a while to answer the first one.
+first_answer() {
+    local output
+    wait_begin 2
+    until output=$(hypr "$@" 2>/dev/null); do
+        may_wait || return 1
+        sleep .1
+    done
+    printf '%s\n' "$output"
+}
 record_pid() { printf '%s\n' "$2" > "$1"; pid_start "$2" > "$1.start"; }
 terminate_pid() {
     local file=$1 pid target
@@ -93,6 +152,8 @@ config_check() {
 }
 start() {
     local host_display host_socket pid row signature wl_socket config_errors
+    local start_began wait_started wait_limit wait_first wait_process cpu_used cpu_started machine_busy machine_total
+    local -a wait_times wait_used wait_busy wait_total
     local managed=false
     require python3
     if running; then printf 'Already running: pid=%s display=%s\n' "$(<"$HYPR_PID")" "$(nested_display)"; return; fi
@@ -133,8 +194,9 @@ start() {
         "$HYPR_BIN" --config "$CONFIG" > "$HYPR_LOG" 2>&1 </dev/null &
     pid=$!; record_pid "$HYPR_PID" "$pid"
     row=''
-    local started=$SECONDS
-    while (( SECONDS - started < 21 )); do
+    start_began=$SECONDS
+    wait_begin 21
+    while may_wait; do
         if ! pid_alive "$HYPR_PID"; then tail -n 40 "$HYPR_LOG" >&2; die 'compositor exited during startup'; fi
         row=$(private_env "$HYPRCTL_BIN" instances -j 2>/dev/null | python3 -c '
 import json, sys
@@ -145,7 +207,7 @@ for i in json.load(sys.stdin):
         break
 ' "$pid" 2>/dev/null || true)
         [[ -n "$row" ]] && break
-        if (( SECONDS - started < 2 )); then sleep .05; else sleep .25; fi
+        if (( SECONDS - start_began < 2 )); then sleep .05; else sleep .25; fi
     done
     if [[ -z "$row" ]]; then terminate_pid "$HYPR_PID" 1; die 'could not discover nested instance'; fi
     IFS=$'\t' read -r signature wl_socket <<<"$row"
@@ -153,21 +215,22 @@ for i in json.load(sys.stdin):
     printf '%s\n' "$signature" > "$INSTANCE_FILE"
     printf '%s\n' "$wl_socket" > "$DISPLAY_FILE"
     if [[ $managed == true ]]; then
-        config_errors=$(hypr configerrors) || die 'could not validate running compositor configuration'
+        config_errors=$(first_answer configerrors) || die 'could not validate running compositor configuration'
         if [[ -n $config_errors ]]; then
             printf '%s\n' "$config_errors" >&2
             terminate_pid "$HYPR_PID" 1
             die 'compositor configuration failed'
         fi
     else
-        hypr monitors -j >/dev/null
+        first_answer monitors -j >/dev/null || die 'compositor did not answer'
     fi
     hypr dismissnotify >/dev/null 2>&1 || true
     if [[ -f "$BUILDROOT/shell-plugins/enzui-pointer-events.so" ]]; then
         local plugin bridge_ready=false
         plugin=$(realpath "$BUILDROOT/shell-plugins/enzui-pointer-events.so")
         hypr plugin load "$plugin" > "$RUNROOT/pointer-plugin.log" 2>&1 || die 'pointer event plugin failed to load'
-        for _ in {1..100}; do
+        wait_begin 8
+        while may_wait; do
             if [[ $(hypr --batch 'repl return (hl.plugin and hl.plugin.enzui_pointer_events and hl.plugin.enzui_pointer_events.version and hl.plugin.enzui_pointer_events.version()) or 0' 2>/dev/null) == 1 ]]; then bridge_ready=true;break;fi
             sleep .05
         done

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import collections
 import ctypes
 import fcntl
 import hashlib
@@ -153,6 +154,90 @@ def live(pid, ticks):
         return False
 
 
+# Desktop start waits keep their usual limits wherever startup meets them. Past a
+# limit, startup continues while it can still be making progress, as on a slow,
+# software-rendered machine: a watched process used at least START_BUSY of CPU
+# time within the last START_STALL, or the machine's processors were at least
+# START_SATURATED busy over it (a starved compositor is slow, not hung).
+# Answering the waits' own polls costs far less. Otherwise, or at the outer
+# bound, the wait ends.
+START_PATIENCE_LIMIT = 300
+START_STALL = 15
+START_BUSY = 1
+START_SATURATED = .9
+
+
+def cpu_ticks(pid, ticks):
+    """CPU time a process has used, or None once it ended or its PID was reused."""
+    try:
+        tail = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    if int(tail[19]) != ticks or tail[0] in ("Z", "X"):
+        return None
+    return int(tail[11]) + int(tail[12])
+
+
+def machine_ticks():
+    """Busy and total processor time of the whole machine."""
+    with open("/proc/stat") as source:
+        fields = [int(value) for value in source.readline().split()[1:9]]
+    idle = fields[3] + fields[4]
+    return sum(fields) - idle, sum(fields)
+
+
+def family(pid, ticks, bound=64):
+    """A process and its live descendants, as (pid, start ticks)."""
+    found, pending = [], [(pid, ticks)]
+    while pending and len(found) < bound:
+        pid, ticks = pending.pop()
+        found.append((pid, ticks))
+        try:
+            for children in Path(f"/proc/{pid}/task").glob("*/children"):
+                for child in children.read_text().split():
+                    pending.append((int(child), start_ticks(child)))
+        except (FileNotFoundError, ProcessLookupError, ValueError):
+            continue
+    return found
+
+
+class StartDeadline:
+    """A start limit that extends while `watched()` processes keep using CPU or
+    the machine is saturated."""
+
+    def __init__(self, seconds, watched, limit=None, stall=None, clock=time.monotonic, usage=cpu_ticks, machine=None):
+        now = clock()
+        limit = START_PATIENCE_LIMIT if limit is None else limit
+        self.watched, self.clock, self.usage = watched, clock, usage
+        self.machine = machine_ticks if machine is None else machine
+        self.stall = START_STALL if stall is None else stall
+        self.busy = START_BUSY * os.sysconf("SC_CLK_TCK")
+        self.base, self.limit = now + seconds, now + max(seconds, limit)
+        # The oldest kept sample is the newest one at least a stall old, or the
+        # wait's start: extension needs work seen since the wait began.
+        self.samples = collections.deque([(now, self.sample())])
+
+    def sample(self):
+        usages = [used for used in (self.usage(pid, ticks) for pid, ticks in self.watched()) if used is not None]
+        self.alive = bool(usages)
+        return (sum(usages), *self.machine())
+
+    def expired(self):
+        now = self.clock()
+        current = self.sample()
+        self.samples.append((now, current))
+        while len(self.samples) > 1 and self.samples[1][0] <= now - self.stall:
+            self.samples.popleft()
+        if now < self.base:
+            return False
+        # Ended processes are never waited on past the limit.
+        if now >= self.limit or not self.alive:
+            return True
+        (used, busy, total), (used_before, busy_before, total_before) = current, self.samples[0][1]
+        saturated = total > total_before and busy - busy_before >= START_SATURATED * (total - total_before)
+        return used - used_before < self.busy and not saturated
+
+
 SUPERVISION_SAFETY_INTERVAL = 30
 PIDFD_FALLBACK_INTERVAL = .5
 
@@ -205,8 +290,20 @@ def profile_name(value):
     return value
 
 
-def command(arguments, env=None, timeout=10, pass_fds=()):
-    result = subprocess.run(arguments, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, pass_fds=pass_fds)
+# The control client gives up after its own fixed read timeout.
+UNANSWERED = b"IPC didn't respond in time"
+
+
+def command(arguments, env=None, timeout=10, pass_fds=(), watched=None, repeat_unanswered=False):
+    if watched is None:
+        result = subprocess.run(arguments, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, pass_fds=pass_fds)
+    else:
+        deadline = StartDeadline(timeout, watched)
+        while True:
+            result = run_while_progressing(arguments, env, timeout, pass_fds, watched)
+            if not (repeat_unanswered and result.returncode and UNANSWERED in result.stdout + result.stderr) or deadline.expired():
+                break
+            time.sleep(.1)
     if result.returncode:
         reason = next((line.strip() for line in (result.stderr + result.stdout).decode(errors="replace").splitlines() if line.strip()), "")
         print("Platform child failed:", Path(arguments[0]).name, *(a for a in arguments[1:3] if len(a) < 40), "-", "".join(c for c in reason if c.isprintable())[:200], file=sys.stderr, flush=True)
@@ -214,6 +311,23 @@ def command(arguments, env=None, timeout=10, pass_fds=()):
     if len(result.stdout) > 2 * 1024 * 1024:
         raise RuntimeError("Platform child response exceeds its bound")
     return result.stdout.decode()
+
+
+def run_while_progressing(arguments, env, timeout, pass_fds, watched):
+    """subprocess.run whose `timeout` becomes a StartDeadline over `watched`."""
+    started = time.monotonic()
+    deadline = StartDeadline(timeout, watched, limit=START_PATIENCE_LIMIT + 60)
+    with subprocess.Popen(arguments, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=pass_fds) as process:
+        while True:
+            try:
+                stdout, stderr = process.communicate(timeout=.25)
+                break
+            except subprocess.TimeoutExpired:
+                if deadline.expired():
+                    process.kill()
+                    process.communicate()
+                    raise subprocess.TimeoutExpired(arguments, round(time.monotonic() - started)) from None
+    return subprocess.CompletedProcess(arguments, process.returncode, stdout, stderr)
 
 
 def library_path(prefix_lib, current):
@@ -294,9 +408,13 @@ def compositor(config):
     return {"pid": pid, "start": ticks, "instance": instance, "display": display}
 
 
-def control(config, identity, *arguments):
+def control(config, identity, *arguments, query=None):
+    """A compositor request. A compositor still working hard on a slow machine gets
+    longer to answer, and an unanswered query (never a change) is asked again."""
     executable = str(control_path(config["build"]))
-    return command([executable, "-i", identity["instance"], *arguments])
+    return command([executable, "-i", identity["instance"], *arguments],
+                   watched=lambda: [(identity["pid"], identity["start"])],
+                   repeat_unanswered=arguments[0] == "-j" if query is None else query)
 
 
 def prepare_standalone(config, identity):
@@ -388,7 +506,7 @@ def bind_activation_environment(config, identity):
                 values["ENZUI_LOCALE"] = language
         except (OSError, ValueError, RuntimeError):
             pass
-        display = control(config, identity, "repl", 'return os.getenv("DISPLAY") or ""').strip()
+        display = control(config, identity, "repl", 'return os.getenv("DISPLAY") or ""', query=True).strip()
         values.update({"DISPLAY": display if re.fullmatch(r":[0-9]+", display) else "",
                        "GDK_BACKEND": "wayland,x11", "QT_QPA_PLATFORM": "wayland;xcb",
                        "_JAVA_AWT_WM_NONREPARENTING": "1"})
@@ -435,7 +553,17 @@ def launcher_pidfd_supported(build):
             and isinstance(receipt.get("patches"), dict) and "privileged-clients.patch" in receipt["patches"])
 
 
+def started_compositor(config):
+    """The compositor `enzui-hypr start` has recorded so far, as (pid, start ticks)."""
+    try:
+        runtime = Path(config["runtime"])
+        return [(int(read_private(runtime / "hyprland.pid", 32)), int(read_private(runtime / "hyprland.pid.start", 32)))]
+    except (KeyError, OSError, ValueError, RuntimeError):
+        return []
+
+
 def start_compositor(config):
+    watched = lambda: started_compositor(config)
     if launcher_pidfd_supported(config["build"]):
         subreaper = ctypes.c_int()
         if ctypes.CDLL(None, use_errno=True).prctl(37, ctypes.byref(subreaper), 0, 0, 0) != 0 or subreaper.value:
@@ -443,11 +571,11 @@ def start_compositor(config):
         launcher_fd = os.pidfd_open(os.getpid())
         try:
             env = dict(os.environ, ENZUI_SHELL_LAUNCHER_FD=str(launcher_fd))
-            command([str(ROOT / "enzui-hypr"), "start"], env=env, timeout=40, pass_fds=(launcher_fd,))
+            command([str(ROOT / "enzui-hypr"), "start"], env=env, timeout=40, pass_fds=(launcher_fd,), watched=watched)
         finally:
             os.close(launcher_fd)
     else:
-        command([str(ROOT / "enzui-hypr"), "start"], timeout=40)
+        command([str(ROOT / "enzui-hypr"), "start"], timeout=40, watched=watched)
 
 
 def desktop_update_files(config):
@@ -523,9 +651,10 @@ class ShellStartupExit(RuntimeError):
 
 
 def wait_for_desktop_frame(config, identity, binaries, output, shell, ticks):
-    startup_deadline = time.monotonic() + (30 if config.get("installed") else 10)
+    watched = lambda: [*family(shell, ticks), (identity["pid"], identity["start"])]
+    startup_deadline = StartDeadline(30 if config.get("installed") else 10, watched)
     same_exe, clients = False, []
-    while time.monotonic() < startup_deadline:
+    while not startup_deadline.expired():
         if not live(shell, ticks) or not member(shell, config["unit"]):
             raise ShellStartupExit("Shell exited during startup")
         try:
@@ -542,8 +671,8 @@ def wait_for_desktop_frame(config, identity, binaries, output, shell, ticks):
         time.sleep(.05)
     else:
         raise RuntimeError(incomplete_shell_startup(shell, same_exe, clients))
-    frame_deadline = time.monotonic() + 10
-    while time.monotonic() < frame_deadline:
+    frame_deadline = StartDeadline(10, watched)
+    while not frame_deadline.expired():
         if not live(shell, ticks) or not member(shell, config["unit"]):
             raise ShellStartupExit("Shell exited before its desktop frame was ready")
         if frame_strips_ready(config, identity, output):

@@ -31,6 +31,7 @@ use zbus::{
 
 const LOG_OUT: &str = "log-out";
 const OPEN_AI_COMPONENTS: &str = "open-ai-components";
+const OPEN_DRIVERS: &str = "open-drivers";
 
 pub const SERVICE: &str = "org.freedesktop.Notifications";
 pub const PATH: &str = "/org/freedesktop/Notifications";
@@ -69,6 +70,7 @@ pub enum Command {
     PostCapture(CaptureNotice),
     PostDesktopUpdate,
     PostAiComponent(crate::ai_components::Component),
+    PostDrivers(crate::hardware_drivers::Notice),
     /// Shows the setup work still running, or resolves the notice with `None`.
     SetupWork(Option<crate::system_settings::SetupWork>),
     /// `token` is an XDG activation token from the click, handed to the app
@@ -90,8 +92,10 @@ pub enum Event {
     PostedCapture(Result<(), String>),
     PostedDesktopUpdate(Result<(), String>),
     PostedAiComponent(Result<(), String>),
+    PostedDrivers(Result<(), String>),
     PostedSetupWork(Result<(), String>),
     OpenAiComponents,
+    OpenDrivers,
     LogOut,
     Action {
         key: Key,
@@ -591,6 +595,19 @@ impl Service {
                     .try_send(Event::PostedAiComponent(result))
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
+            Command::PostDrivers(notice) => {
+                let posted = match Origin::internal("preferences-system") {
+                    Ok(origin) => self.post(origin, drivers_draft(&notice)).await,
+                    Err(error) => Err(error),
+                };
+                let result = match posted {
+                    Ok(posted) => close_signals(&self.connection, posted.closed).await,
+                    Err(error) => Err(error),
+                };
+                events
+                    .try_send(Event::PostedDrivers(result))
+                    .map_err(|_| "Notification consumer is unavailable or busy")?;
+            }
             Command::SetupWork(work) => {
                 // Once dismissed, the notice stays away until setup ends.
                 let active = self.setup_notice.filter(|id| self.model.is_active(*id));
@@ -643,6 +660,13 @@ impl Service {
                         })) {
                             events
                                 .try_send(Event::OpenAiComponents)
+                                .map_err(|_| "Notification consumer is unavailable or busy".into())
+                        } else if matches!(&dispatch.action, Action::Invoke(action) if action == OPEN_DRIVERS
+                        || action == "default" && self.model.get(key).is_some_and(|entry| {
+                            entry.draft.actions.iter().any(|action| action.key == OPEN_DRIVERS)
+                        })) {
+                            events
+                                .try_send(Event::OpenDrivers)
                                 .map_err(|_| "Notification consumer is unavailable or busy".into())
                         } else if let Some(id) = self.prompts.id_for(key)
                             && matches!(&dispatch.action, Action::Invoke(action) if action == prompts::SHOW)
@@ -1038,6 +1062,33 @@ fn ai_component_draft(component: &crate::ai_components::Component) -> Draft {
     draft.body = component.available_detail();
     let label = tr("shell-install-2").to_owned();
     draft.actions = ["default", OPEN_AI_COMPONENTS]
+        .into_iter()
+        .map(|key| super::payload::Action {
+            key: key.into(),
+            label: label.clone(),
+        })
+        .collect();
+    draft.suppress_sound = true;
+    draft
+}
+
+fn drivers_draft(notice: &crate::hardware_drivers::Notice) -> Draft {
+    use crate::hardware_drivers::Notice;
+    let mut draft = desktop_update_draft();
+    let (summary, body) = match notice {
+        Notice::Available(driver) => (
+            tr("shell-drivers-notice"),
+            crate::tr!("shell-drivers-notice-detail", "name" => driver.title().to_owned()),
+        ),
+        Notice::Restart(driver) => (
+            tr("shell-drivers-restart-notice"),
+            crate::tr!("shell-drivers-restart-notice-detail", "name" => driver.title().to_owned()),
+        ),
+    };
+    draft.summary = summary.into();
+    draft.body = body;
+    let label = tr("shell-drivers-view").to_owned();
+    draft.actions = ["default", OPEN_DRIVERS]
         .into_iter()
         .map(|key| super::payload::Action {
             key: key.into(),

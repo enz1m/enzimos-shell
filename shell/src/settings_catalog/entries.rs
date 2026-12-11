@@ -1908,6 +1908,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Updates,
+        "updates/drivers",
+        "shell-additional-drivers",
+        "shell-additional-drivers",
+        "shell-drivers-search-keywords"
+    ),
+    entry!(
+        Updates,
         "updates/firmware",
         "shell-device-firmware",
         "shell-device-firmware",

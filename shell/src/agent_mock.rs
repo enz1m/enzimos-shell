@@ -678,8 +678,84 @@ fn has(prompt: &str, words: &[&str]) -> bool {
     words.iter().any(|word| prompt.contains(word))
 }
 
+// Next week's Tuesday and Thursday, as the mail and calendar fixture names them.
+fn next_week() -> (String, String, String) {
+    use chrono::{Datelike, Duration as Days};
+    let today = chrono::Local::now().date_naive();
+    let monday = today + Days::days(7 - i64::from(today.weekday().num_days_from_monday()));
+    let (tuesday, thursday) = (monday + Days::days(1), monday + Days::days(3));
+    (
+        tuesday.format("%A %-d %B").to_string(),
+        thursday.format("%A %-d %B").to_string(),
+        thursday.format("%Y-%m-%d").to_string(),
+    )
+}
+
+fn mail_and_calendar(slow: bool) -> Vec<Step> {
+    let (tuesday, thursday, thursday_iso) = next_week();
+    let pace = |millis: u64| if slow { millis * 6 } else { millis };
+    vec![
+        Step::Tool {
+            tool: "mcp_mail_search_messages",
+            title: String::new(),
+            arguments: json!({"from": "Peter", "query": "meetings next week"}),
+            output: "1 message: \"Next week\" from Peter".into(),
+            millis: pace(500),
+            failed: false,
+        },
+        Step::Tool {
+            tool: "mcp_mail_read_message",
+            title: String::new(),
+            arguments: json!({"id": "msg-1"}),
+            output: format!(
+                "Hi! Two things for next week: a design review on {tuesday} at 14:00 (an hour), and sprint planning on {thursday}, 10:30 to 12:00. See you there?"
+            ),
+            millis: pace(400),
+            failed: false,
+        },
+        Step::Tool {
+            tool: "mcp_calendar_list_events",
+            title: String::new(),
+            arguments: json!({"range": "next week"}),
+            output: format!("Daily standup 09:30\nDentist {thursday_iso} 16:00"),
+            millis: pace(450),
+            failed: false,
+        },
+        Step::Tool {
+            tool: "mcp_calendar_create_event",
+            title: String::new(),
+            arguments: json!({"title": "Design review with Peter", "start": "14:00", "end": "15:00"}),
+            output: "Created".into(),
+            millis: pace(350),
+            failed: false,
+        },
+        Step::Tool {
+            tool: "mcp_calendar_create_event",
+            title: String::new(),
+            arguments: json!({"title": "Sprint planning", "start": "10:30", "end": "12:00"}),
+            output: "Created".into(),
+            millis: pace(350),
+            failed: false,
+        },
+        Step::Tool {
+            tool: "mcp_mail_create_draft",
+            title: String::new(),
+            arguments: json!({"to": "Peter", "subject": "Re: Next week"}),
+            output: "Draft opened in Mail".into(),
+            millis: pace(400),
+            failed: false,
+        },
+        Step::Say(format!(
+            "Done. I added both meetings from Peter's email to your calendar:\n\n- **Design review with Peter**, {tuesday}, 14:00–15:00\n- **Sprint planning**, {thursday}, 10:30–12:00\n\nNeither clashes with your standup or the dentist on Thursday at 16:00. A reply to Peter is open in Mail for you to check and send."
+        )),
+    ]
+}
+
 fn script(prompt: &str, images: &Path) -> Vec<Step> {
     let chart = images.join("throughput.png");
+    if has(prompt, &["emailed", "calendar"]) {
+        return mail_and_calendar(has(prompt, &["slowly"]));
+    }
     if has(prompt, &["error", "fail", "crash"]) {
         return vec![
             Step::Think("The user wants to see a failure. I'll start answering and then report the provider error the way a real outage would."),

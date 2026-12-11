@@ -80,6 +80,7 @@ pub(crate) enum Message {
     History(bool),
     Open(String),
     Toggled(String),
+    ToggledCall(String, usize),
     Decide(String, bool, bool),
     ShowApprovals(bool),
     ChooseApproval(ApprovalMode),
@@ -1177,6 +1178,10 @@ impl Shell {
             }
             Message::Toggled(key) => {
                 self.assistant.transcript.toggle(&key);
+                Task::none()
+            }
+            Message::ToggledCall(key, call) => {
+                self.assistant.transcript.toggle_call(&key, call);
                 Task::none()
             }
             Message::Decide(key, allow, remember) => match (

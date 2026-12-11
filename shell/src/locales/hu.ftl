@@ -5820,6 +5820,21 @@ shell-assistant-local-context-limit = Ez a kérés túl nagy a helyi modellhez. 
 shell-assistant-stale-revision = Az utolsó válasz megváltozott. Nyissa meg újra ezt a csevegést, és próbálja újra.
 shell-agent-tool-read = Fájl olvasása
 shell-agent-tool-read-named = { $name } olvasása
+shell-assistant-tools-app-settings = Beállítások
+shell-assistant-tools-app-browser = Böngésző
+shell-assistant-tools-open-named = { $name } megnyitása
+shell-assistant-tools-and = { $first } és { $last }
+shell-assistant-tools-step = { $action }…
+shell-assistant-tools-step-in-app = { $app }: { $action }…
+shell-assistant-tools-used = { $count ->
+    [one] 1 eszköz használva
+   *[other] { $count } eszköz használva
+}
+shell-assistant-tools-used-apps = { $apps } használva · { $count ->
+    [one] 1 lépés
+   *[other] { $count } lépés
+}
+shell-assistant-tools-failed = · { $count } sikertelen
 shell-agent-tool-write-named = { $name } írása
 shell-agent-tool-list-named = { $name } listázása
 shell-agent-tool-write = Fájl írása

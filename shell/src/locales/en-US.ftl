@@ -5867,6 +5867,21 @@ shell-assistant-local-context-limit = This request is too large for the local mo
 shell-assistant-stale-revision = The last reply changed. Reopen this chat and try again.
 shell-agent-tool-read = Read a file
 shell-agent-tool-read-named = Read { $name }
+shell-assistant-tools-app-settings = Settings
+shell-assistant-tools-app-browser = Browser
+shell-assistant-tools-open-named = Open { $name }
+shell-assistant-tools-and = { $first } and { $last }
+shell-assistant-tools-step = { $action }…
+shell-assistant-tools-step-in-app = { $action } in { $app }…
+shell-assistant-tools-used = { $count ->
+    [one] Used 1 tool
+   *[other] Used { $count } tools
+}
+shell-assistant-tools-used-apps = Used { $apps } · { $count ->
+    [one] 1 step
+   *[other] { $count } steps
+}
+shell-assistant-tools-failed = · { $count } failed
 shell-agent-tool-write-named = Write { $name }
 shell-agent-tool-list-named = List { $name }
 shell-agent-tool-write = Write a file

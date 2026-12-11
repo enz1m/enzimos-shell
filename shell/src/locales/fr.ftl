@@ -5820,6 +5820,21 @@ shell-assistant-local-context-limit = Cette requête est trop volumineuse pour l
 shell-assistant-stale-revision = La dernière réponse a changé. Rouvrez cette conversation et réessayez.
 shell-agent-tool-read = Lire un fichier
 shell-agent-tool-read-named = Lire { $name }
+shell-assistant-tools-app-settings = Paramètres
+shell-assistant-tools-app-browser = Navigateur
+shell-assistant-tools-open-named = Ouvrir { $name }
+shell-assistant-tools-and = { $first } et { $last }
+shell-assistant-tools-step = { $action }…
+shell-assistant-tools-step-in-app = { $action } dans { $app }…
+shell-assistant-tools-used = { $count ->
+    [one] 1 outil utilisé
+   *[other] { $count } outils utilisés
+}
+shell-assistant-tools-used-apps = { $apps } utilisé · { $count ->
+    [one] 1 étape
+   *[other] { $count } étapes
+}
+shell-assistant-tools-failed = · { $count } en échec
 shell-agent-tool-write-named = Écrire { $name }
 shell-agent-tool-list-named = Lister { $name }
 shell-agent-tool-write = Écrire un fichier

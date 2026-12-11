@@ -5820,6 +5820,21 @@ shell-assistant-local-context-limit = Diese Anfrage ist zu groß für das lokale
 shell-assistant-stale-revision = Die letzte Antwort hat sich geändert. Öffnen Sie diesen Chat erneut und versuchen Sie es noch einmal.
 shell-agent-tool-read = Datei lesen
 shell-agent-tool-read-named = { $name } lesen
+shell-assistant-tools-app-settings = Einstellungen
+shell-assistant-tools-app-browser = Browser
+shell-assistant-tools-open-named = { $name } öffnen
+shell-assistant-tools-and = { $first } und { $last }
+shell-assistant-tools-step = { $action } …
+shell-assistant-tools-step-in-app = { $action } in { $app } …
+shell-assistant-tools-used = { $count ->
+    [one] 1 Werkzeug verwendet
+   *[other] { $count } Werkzeuge verwendet
+}
+shell-assistant-tools-used-apps = { $apps } verwendet · { $count ->
+    [one] 1 Schritt
+   *[other] { $count } Schritte
+}
+shell-assistant-tools-failed = · { $count } fehlgeschlagen
 shell-agent-tool-write-named = { $name } schreiben
 shell-agent-tool-list-named = { $name } auflisten
 shell-agent-tool-write = Datei schreiben

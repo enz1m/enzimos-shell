@@ -1,7 +1,7 @@
 use super::{
     COMPOSER, HistoryAction, Message, Screenshots, TRANSCRIPT, attachments, message, resize,
     shortcuts,
-    transcript::{Body, Decision, Row, ToolStatus},
+    transcript::{Body, Call, Decision, Row, ToolStatus, summarize},
 };
 use crate::{Message as ShellMessage, Shell, region};
 use enzui_shell::tr;
@@ -996,7 +996,7 @@ impl Shell {
             .push(
                 enz_toolbar_icon(
                     "paperclip",
-                    message(Message::Attachments(attachments::Message::Pick))
+                    message(Message::Attachments(attachments::Message::Pick)),
                 )
                 .tokens(self.icon_tokens())
                 .id("assistant-attach".into())
@@ -1074,20 +1074,20 @@ impl Shell {
                 .push(options.push(send))
                 .spacing(2),
         )
-            .padding([5, 7])
-            .width(Length::Fill)
-            .style(move |theme| {
-                let palette = enzui_widgets::theme_lookup::palette(theme);
-                container::Style {
-                    background: Some(palette.field.into()),
-                    border: iced::Border {
-                        color: palette.field_border,
-                        width: 1.0,
-                        radius: radius.into(),
-                    },
-                    ..Default::default()
-                }
-            });
+        .padding([5, 7])
+        .width(Length::Fill)
+        .style(move |theme| {
+            let palette = enzui_widgets::theme_lookup::palette(theme);
+            container::Style {
+                background: Some(palette.field.into()),
+                border: iced::Border {
+                    color: palette.field_border,
+                    width: 1.0,
+                    radius: radius.into(),
+                },
+                ..Default::default()
+            }
+        });
         let mut content = column![].spacing(6);
         if state.revision.is_some() {
             content = content.push(
@@ -1226,6 +1226,281 @@ fn disclosure(open: bool, muted: Color) -> Element<'static, ShellMessage> {
     .size(12.0)
     .tint(muted)
     .into_element()
+}
+
+fn status_icon<'a>(
+    status: ToolStatus,
+    running: bool,
+    palette: &Palette,
+) -> Element<'a, ShellMessage> {
+    match status {
+        ToolStatus::Running if running => enz_spinner().size(12.0).into_element(),
+        ToolStatus::Running | ToolStatus::Cancelled => enz_icon("square")
+            .size(10.0)
+            .tint(palette.text_muted)
+            .into_element(),
+        ToolStatus::Done => enz_icon("check")
+            .size(12.0)
+            .tint(palette.text_muted)
+            .into_element(),
+        ToolStatus::Failed => enz_icon("x").size(12.0).tint(palette.danger).into_element(),
+    }
+}
+
+fn status_name(status: ToolStatus) -> &'static str {
+    tr(match status {
+        ToolStatus::Running => "shell-a11y-running",
+        ToolStatus::Done => "shell-a11y-done",
+        ToolStatus::Failed => "shell-a11y-failed",
+        ToolStatus::Cancelled => "shell-a11y-stopped",
+    })
+}
+
+fn failure<'a>(output: &str, palette: &Palette) -> Element<'a, ShellMessage> {
+    container(
+        enz_text(output.trim().to_owned())
+            .size_px(SMALL)
+            .color(palette.text)
+            .wrap(true)
+            .into_element(),
+    )
+    .padding(Padding {
+        left: 22.0,
+        ..Padding::ZERO
+    })
+    .into()
+}
+
+fn call_details<'a>(call: &Call, inset: Color, muted: Color) -> Element<'a, ShellMessage> {
+    // The raw tool name stays available here for anyone checking what ran.
+    let mut detail = column![
+        enz_text(call.tool.clone())
+            .size_px(TINY)
+            .color(muted)
+            .weight(Weight::Semibold)
+            .into_element()
+    ]
+    .spacing(6);
+    if !call.arguments.is_empty() {
+        detail = detail.push(
+            enz_code_block(call.arguments.clone())
+                .show_header(false)
+                .show_copy(false)
+                .body_size(TINY)
+                .code_padding_x(0.0)
+                .code_padding_y(0.0)
+                .code_max_height(90.0)
+                .into_element(),
+        );
+    }
+    if call.status != ToolStatus::Failed && !call.output.is_empty() {
+        detail = detail.push(
+            enz_text(tr("shell-output"))
+                .size_px(TINY)
+                .color(muted)
+                .weight(Weight::Semibold)
+                .into_element(),
+        );
+        detail = detail.push(
+            enz_code_block(call.output.trim_end().to_owned())
+                .show_header(false)
+                .show_copy(false)
+                .body_size(TINY)
+                .code_padding_x(0.0)
+                .code_padding_y(0.0)
+                .code_max_height(180.0)
+                .into_element(),
+        );
+    }
+    container(detail)
+        .padding(Padding {
+            top: 8.0,
+            right: 10.0,
+            bottom: 8.0,
+            left: 10.0,
+        })
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(inset.into()),
+            border: iced::Border {
+                radius: 8.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
+// Consecutive calls fold into one line; expanding it lists each call, and each
+// call opens its arguments and output.
+fn tool_group<'a>(
+    key: &str,
+    calls: &[Call],
+    open: bool,
+    palette: &Palette,
+    running: bool,
+) -> Element<'a, ShellMessage> {
+    let muted = palette.text_muted;
+    let inset = mix(palette.surface, palette.text, 0.06);
+    let summary = summarize(calls, running);
+    let icon = match calls.first().map(|call| call.tool.as_str()) {
+        Some(first) if calls.iter().all(|call| call.tool == first) => tool_icon(first),
+        _ => "wrench",
+    };
+    let mut line = row![
+        enz_icon(icon)
+            .size(14.0)
+            .tint(if summary.failed > 0 {
+                palette.danger
+            } else {
+                muted
+            })
+            .into_element(),
+        enz_text(summary.text.clone())
+            .size_px(SMALL)
+            .color(muted)
+            .ellipsis(iced::widget::text::Ellipsis::End)
+            .into_element(),
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center);
+    let failed = (summary.failed > 0)
+        .then(|| tr!("shell-assistant-tools-failed", "count" => summary.failed));
+    if let Some(failed) = &failed {
+        line = line.push(
+            enz_text(failed.clone())
+                .size_px(SMALL)
+                .color(palette.danger)
+                .into_element(),
+        );
+    }
+    line = line
+        .push(space().width(Length::Fill))
+        .push(status_icon(summary.status, running, palette))
+        .push(disclosure(open, muted));
+    let name = match &failed {
+        Some(failed) => format!("{}, {failed}", summary.text),
+        None => format!("{}, {}", summary.text, status_name(summary.status)),
+    };
+    let heading = enz_pressable(
+        container(line)
+            .padding(Padding {
+                top: 3.0,
+                right: 4.0,
+                bottom: 3.0,
+                left: 2.0,
+            })
+            .into(),
+        message(Message::Toggled(key.to_owned())),
+    )
+    .id(format!("assistant-expand-{key}").into())
+    .style(PressableStyle::Plain)
+    .semantics(
+        enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::Button)
+            .label(name)
+            .expanded(open),
+    )
+    .width(Length::Fill)
+    .into_element();
+    let mut column = column![heading].spacing(2);
+    if !open {
+        // A failure stays readable without opening the group.
+        for call in calls
+            .iter()
+            .filter(|call| call.status == ToolStatus::Failed)
+        {
+            if !call.output.trim().is_empty() {
+                column = column.push(failure(&call.output, palette));
+            }
+        }
+    } else {
+        let mut list = column![].spacing(2);
+        for (index, call) in calls.iter().enumerate() {
+            let mut text = row![].spacing(4).align_y(Alignment::Center);
+            if let Some(app) = &call.app {
+                text = text.push(
+                    enz_text(app.clone())
+                        .size_px(SMALL)
+                        .color(muted)
+                        .weight(Weight::Semibold)
+                        .into_element(),
+                );
+            }
+            text = text.push(
+                enz_text(call.label.clone())
+                    .size_px(SMALL)
+                    .color(muted)
+                    .ellipsis(iced::widget::text::Ellipsis::End)
+                    .into_element(),
+            );
+            let entry = row![
+                enz_icon(tool_icon(&call.tool))
+                    .size(13.0)
+                    .tint(if call.status == ToolStatus::Failed {
+                        palette.danger
+                    } else {
+                        muted
+                    })
+                    .into_element(),
+                text,
+                space().width(Length::Fill),
+                if call.millis > 0 {
+                    enz_text(seconds(call.millis))
+                        .size_px(TINY)
+                        .color(muted)
+                        .into_element()
+                } else {
+                    space().into()
+                },
+                status_icon(call.status, running, palette),
+                disclosure(call.open, muted),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center);
+            let label = match &call.app {
+                Some(app) => format!("{app} {}, {}", call.label, status_name(call.status)),
+                None => format!("{}, {}", call.label, status_name(call.status)),
+            };
+            list = list.push(
+                enz_pressable(
+                    container(entry)
+                        .padding(Padding {
+                            top: 3.0,
+                            right: 4.0,
+                            bottom: 3.0,
+                            left: 2.0,
+                        })
+                        .into(),
+                    message(Message::ToggledCall(key.to_owned(), index)),
+                )
+                .id(format!("assistant-expand-{key}-{index}").into())
+                .style(PressableStyle::Plain)
+                .semantics(
+                    enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::Button)
+                        .label(label)
+                        .expanded(call.open),
+                )
+                .width(Length::Fill)
+                .into_element(),
+            );
+            if call.status == ToolStatus::Failed && !call.output.trim().is_empty() {
+                list = list.push(failure(&call.output, palette));
+            }
+            if call.open {
+                list = list.push(call_details(call, inset, muted));
+            }
+        }
+        column = column.push(container(list).padding(Padding {
+            left: 20.0,
+            ..Padding::ZERO
+        }));
+    }
+    container(column)
+        .padding(Padding {
+            bottom: 2.0,
+            ..Padding::ZERO
+        })
+        .into()
 }
 
 fn assistant_row<'a>(
@@ -1413,157 +1688,7 @@ fn assistant_row<'a>(
                 })
                 .into()
         }
-        Body::Tool {
-            tool,
-            title,
-            arguments,
-            output,
-            status,
-            millis,
-            ..
-        } => {
-            let status_icon: Element<'a, ShellMessage> = match status {
-                ToolStatus::Running if running => enz_spinner().size(12.0).into_element(),
-                ToolStatus::Running | ToolStatus::Cancelled => {
-                    enz_icon("square").size(10.0).tint(muted).into_element()
-                }
-                ToolStatus::Done => enz_icon("check").size(12.0).tint(muted).into_element(),
-                ToolStatus::Failed => enz_icon("x").size(12.0).tint(palette.danger).into_element(),
-            };
-            let title = tool_title(tool, title);
-            let status_label = match status {
-                ToolStatus::Running => enzui_shell::i18n::tr("shell-a11y-running"),
-                ToolStatus::Done => enzui_shell::i18n::tr("shell-a11y-done"),
-                ToolStatus::Failed => enzui_shell::i18n::tr("shell-a11y-failed"),
-                ToolStatus::Cancelled => enzui_shell::i18n::tr("shell-a11y-stopped"),
-            };
-            let accessibility_label = format!("{title}, {status_label}");
-            let label = row![
-                enz_icon(tool_icon(tool))
-                    .size(14.0)
-                    .tint(if *status == ToolStatus::Failed {
-                        palette.danger
-                    } else {
-                        muted
-                    })
-                    .into_element(),
-                enz_text(title)
-                    .size_px(SMALL)
-                    .color(muted)
-                    .ellipsis(iced::widget::text::Ellipsis::End)
-                    .into_element(),
-                space().width(Length::Fill),
-                if *millis > 0 {
-                    enz_text(seconds(*millis))
-                        .size_px(TINY)
-                        .color(muted)
-                        .into_element()
-                } else {
-                    space().into()
-                },
-                status_icon,
-                disclosure(row.open, muted),
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center);
-            let heading = enz_pressable(
-                container(label)
-                    .padding(Padding {
-                        top: 3.0,
-                        right: 4.0,
-                        bottom: 3.0,
-                        left: 2.0,
-                    })
-                    .into(),
-                message(Message::Toggled(key.clone())),
-            )
-            .id(format!("assistant-expand-{key}").into())
-            .style(PressableStyle::Plain)
-            .aria_label(accessibility_label)
-            .width(Length::Fill)
-            .into_element();
-            let mut column = column![heading].spacing(4);
-            if *status == ToolStatus::Failed && !output.trim().is_empty() {
-                column = column.push(
-                    container(
-                        enz_text(output.trim())
-                            .size_px(SMALL)
-                            .color(palette.text)
-                            .wrap(true)
-                            .into_element(),
-                    )
-                    .padding(Padding {
-                        left: 22.0,
-                        ..Padding::ZERO
-                    }),
-                );
-            }
-            if row.open {
-                let mut detail = column![].spacing(6);
-                if !arguments.is_empty() {
-                    detail = detail.push(
-                        enz_text(tool.clone())
-                            .size_px(TINY)
-                            .color(muted)
-                            .weight(Weight::Semibold)
-                            .into_element(),
-                    );
-                    detail = detail.push(
-                        enz_code_block(arguments.clone())
-                            .show_header(false)
-                            .show_copy(false)
-                            .body_size(TINY)
-                            .code_padding_x(0.0)
-                            .code_padding_y(0.0)
-                            .code_max_height(90.0)
-                            .into_element(),
-                    );
-                }
-                if *status != ToolStatus::Failed && !output.is_empty() {
-                    detail = detail.push(
-                        enz_text(tr("shell-output"))
-                            .size_px(TINY)
-                            .color(muted)
-                            .weight(Weight::Semibold)
-                            .into_element(),
-                    );
-                    detail = detail.push(
-                        enz_code_block(output.trim_end().to_owned())
-                            .show_header(false)
-                            .show_copy(false)
-                            .body_size(TINY)
-                            .code_padding_x(0.0)
-                            .code_padding_y(0.0)
-                            .code_max_height(180.0)
-                            .into_element(),
-                    );
-                }
-                column = column.push(
-                    container(detail)
-                        .padding(Padding {
-                            top: 8.0,
-                            right: 10.0,
-                            bottom: 8.0,
-                            left: 10.0,
-                        })
-                        .width(Length::Fill)
-                        .style(move |_| container::Style {
-                            background: Some(inset.into()),
-                            border: iced::Border {
-                                radius: 8.0.into(),
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        }),
-                );
-            }
-            container(column)
-                .padding(Padding {
-                    bottom: 2.0,
-                    ..Padding::ZERO
-                })
-                .into()
-        }
+        Body::Tools { calls } => tool_group(&key, calls, row.open, palette, running),
         Body::Approval {
             tool,
             title,

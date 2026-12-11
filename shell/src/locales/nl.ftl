@@ -5820,6 +5820,21 @@ shell-assistant-local-context-limit = Dit verzoek is te groot voor het lokale mo
 shell-assistant-stale-revision = Het laatste antwoord is gewijzigd. Open deze chat opnieuw en probeer het nogmaals.
 shell-agent-tool-read = Een bestand lezen
 shell-agent-tool-read-named = { $name } lezen
+shell-assistant-tools-app-settings = Instellingen
+shell-assistant-tools-app-browser = Browser
+shell-assistant-tools-open-named = { $name } openen
+shell-assistant-tools-and = { $first } en { $last }
+shell-assistant-tools-step = { $action }…
+shell-assistant-tools-step-in-app = { $action } in { $app }…
+shell-assistant-tools-used = { $count ->
+    [one] 1 hulpmiddel gebruikt
+   *[other] { $count } hulpmiddelen gebruikt
+}
+shell-assistant-tools-used-apps = { $apps } gebruikt · { $count ->
+    [one] 1 stap
+   *[other] { $count } stappen
+}
+shell-assistant-tools-failed = · { $count } mislukt
 shell-agent-tool-write-named = { $name } schrijven
 shell-agent-tool-list-named = { $name } weergeven
 shell-agent-tool-write = Een bestand schrijven

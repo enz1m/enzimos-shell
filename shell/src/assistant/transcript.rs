@@ -51,14 +51,10 @@ pub(crate) enum Body {
         millis: u64,
         live: bool,
     },
-    Tool {
-        call: String,
-        tool: String,
-        title: String,
-        arguments: String,
-        output: String,
-        status: ToolStatus,
-        millis: u64,
+    /// Consecutive tool calls, drawn as one collapsible line. `Row::open`
+    /// expands the group; each call opens its own details.
+    Tools {
+        calls: Vec<Call>,
     },
     Approval {
         request: String,
@@ -80,6 +76,92 @@ pub(crate) enum Body {
         text: String,
         reply: String,
     },
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Call {
+    pub call: String,
+    pub tool: String,
+    pub app: Option<String>,
+    pub label: String,
+    pub arguments: String,
+    pub output: String,
+    pub status: ToolStatus,
+    pub millis: u64,
+    pub open: bool,
+}
+
+impl Call {
+    fn new(call: String, tool: String, title: &str, app: &str, arguments: &Value) -> Self {
+        Self {
+            app: enzui_shell::assistant_tools::app(&tool, app),
+            label: enzui_shell::assistant_tools::action(&tool, title, app, arguments),
+            call,
+            tool,
+            arguments: pretty(arguments),
+            output: String::new(),
+            status: ToolStatus::Running,
+            millis: 0,
+            open: false,
+        }
+    }
+}
+
+/// What a group says when collapsed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Summary {
+    pub text: String,
+    pub status: ToolStatus,
+    pub failed: usize,
+}
+
+/// The collapsed line: the running step, or the apps used and how many calls.
+pub(crate) fn summarize(calls: &[Call], running: bool) -> Summary {
+    let failed = calls
+        .iter()
+        .filter(|call| call.status == ToolStatus::Failed)
+        .count();
+    let current = calls
+        .iter()
+        .rev()
+        .find(|call| call.status == ToolStatus::Running);
+    if running && let Some(call) = current {
+        let text = match &call.app {
+            Some(app) => {
+                tr!("shell-assistant-tools-step-in-app", "action" => call.label.clone(), "app" => app.clone())
+            }
+            None => tr!("shell-assistant-tools-step", "action" => call.label.clone()),
+        };
+        return Summary {
+            text,
+            status: ToolStatus::Running,
+            failed,
+        };
+    }
+    let mut apps: Vec<String> = Vec::new();
+    for app in calls.iter().filter_map(|call| call.app.as_ref()) {
+        if !apps.contains(app) {
+            apps.push(app.clone());
+        }
+    }
+    let count = calls.len();
+    let text = if apps.is_empty() {
+        tr!("shell-assistant-tools-used", "count" => count)
+    } else {
+        tr!("shell-assistant-tools-used-apps", "apps" => enzui_shell::assistant_tools::join(&apps), "count" => count)
+    };
+    let status = if failed > 0 {
+        ToolStatus::Failed
+    } else if calls.iter().all(|call| call.status == ToolStatus::Done) {
+        ToolStatus::Done
+    } else {
+        ToolStatus::Cancelled
+    };
+    Summary {
+        text,
+        status,
+        failed,
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -233,11 +315,26 @@ fn estimate(row: &Row) -> f32 {
                 30.0
             }
         }
-        Body::Tool { output, .. } => {
+        Body::Tools { calls } => {
+            let failures: f32 = calls
+                .iter()
+                .filter(|call| call.status == ToolStatus::Failed && !call.output.trim().is_empty())
+                .map(|call| 17.0 * wrapped_lines(call.output.trim(), 50).min(4) as f32)
+                .sum();
             if row.open {
-                110.0 + 15.0 * output.lines().count().min(12) as f32
+                34.0 + calls
+                    .iter()
+                    .map(|call| {
+                        26.0 + if call.open {
+                            90.0 + 15.0 * call.output.lines().count().min(12) as f32
+                        } else {
+                            0.0
+                        }
+                    })
+                    .sum::<f32>()
+                    + failures
             } else {
-                30.0
+                30.0 + failures
             }
         }
         Body::Approval {
@@ -454,22 +551,17 @@ impl Transcript {
                     output,
                     status,
                     millis,
-                } => self.push(
-                    "tool",
-                    Body::Tool {
-                        call: String::new(),
-                        tool,
-                        title,
-                        arguments: pretty(&arguments),
-                        output,
-                        status: match status.as_str() {
-                            "failed" => ToolStatus::Failed,
-                            "cancelled" => ToolStatus::Cancelled,
-                            _ => ToolStatus::Done,
-                        },
-                        millis,
-                    },
-                ),
+                } => {
+                    let mut call = Call::new(String::new(), tool, &title, "", &arguments);
+                    call.output = output;
+                    call.status = match status.as_str() {
+                        "failed" => ToolStatus::Failed,
+                        "cancelled" => ToolStatus::Cancelled,
+                        _ => ToolStatus::Done,
+                    };
+                    call.millis = millis;
+                    self.add_call(call);
+                }
                 Item::Note(text) => self.push("note", Body::Note { text, error: false }),
             }
         }
@@ -499,18 +591,20 @@ impl Transcript {
             return "Thinking";
         }
         match self.rows.last().map(|row| &row.body) {
-            Some(Body::Tool {
-                status: ToolStatus::Running,
-                tool,
-                ..
-            }) => match tool.as_str() {
-                "run_command" => tr("shell-running-a-command"),
-                "read_file" => tr("shell-reading-a-file"),
-                "write_file" => tr("shell-writing-a-file"),
-                "search_files" => tr("shell-searching-files"),
-                "render_chart" => tr("shell-rendering-a-chart"),
-                _ => tr("shell-using-a-tool"),
-            },
+            Some(Body::Tools { calls })
+                if calls
+                    .last()
+                    .is_some_and(|call| call.status == ToolStatus::Running) =>
+            {
+                match calls.last().map_or("", |call| call.tool.as_str()) {
+                    "command" | "run_command" => tr("shell-running-a-command"),
+                    "file_read" | "read_file" => tr("shell-reading-a-file"),
+                    "file_write" | "write_file" => tr("shell-writing-a-file"),
+                    "files_list" | "search_files" => tr("shell-searching-files"),
+                    "render_chart" => tr("shell-rendering-a-chart"),
+                    _ => tr("shell-using-a-tool"),
+                }
+            }
             Some(Body::Approval {
                 decision: Decision::Pending,
                 ..
@@ -615,23 +709,18 @@ impl Transcript {
             }
             "tool.started" => {
                 self.restart_reply();
-                self.push(
-                    "tool",
-                    Body::Tool {
-                        call: text("call_id"),
-                        tool: text("tool"),
-                        title: text("title"),
-                        arguments: pretty(&event["arguments"]),
-                        output: String::new(),
-                        status: ToolStatus::Running,
-                        millis: 0,
-                    },
-                );
+                self.add_call(Call::new(
+                    text("call_id"),
+                    text("tool"),
+                    &text("title"),
+                    &text("app"),
+                    &event["arguments"],
+                ));
                 self.restart_reply();
             }
             "tool.output.delta" => {
                 let call = text("call_id");
-                if let Some(Body::Tool { output, .. }) = self.tool(&call) {
+                if let Some(Call { output, .. }) = self.tool(&call) {
                     output.push_str(&text("text"));
                 }
             }
@@ -644,7 +733,7 @@ impl Transcript {
                     Some("cancelled") => ToolStatus::Cancelled,
                     _ => ToolStatus::Done,
                 };
-                if let Some(Body::Tool {
+                if let Some(Call {
                     status,
                     millis: time,
                     output,
@@ -657,6 +746,7 @@ impl Transcript {
                         *output = final_output;
                     }
                 }
+                self.remeasure_calls(&call);
             }
             "approval.requested" => {
                 self.restart_reply();
@@ -767,12 +857,40 @@ impl Transcript {
             _ => {}
         }
     }
-    fn tool(&mut self, call: &str) -> Option<&mut Body> {
+    fn tool(&mut self, call: &str) -> Option<&mut Call> {
         self.rows
             .iter_mut()
             .rev()
-            .map(|row| &mut row.body)
-            .find(|body| matches!(body, Body::Tool { call: id, .. } if id == call))
+            .find_map(|row| match &mut row.body {
+                Body::Tools { calls } => calls.iter_mut().find(|entry| entry.call == call),
+                _ => None,
+            })
+    }
+    // A failure adds its message under the collapsed line.
+    fn remeasure_calls(&mut self, call: &str) {
+        if let Some(index) = self.rows.iter().rposition(|row| {
+            matches!(&row.body, Body::Tools { calls } if calls.iter().any(|entry| entry.call == call))
+        }) {
+            self.remeasure(index);
+        }
+    }
+    fn remeasure(&mut self, index: usize) {
+        self.heights[index] = estimate(&self.rows[index]);
+        if let Some(model) = self.geometry.get_mut() {
+            model.set_height(index, self.heights[index]);
+        }
+    }
+    // Calls join the group directly above them; anything else in between starts
+    // a new group, so an approval card always stays in view.
+    fn add_call(&mut self, call: Call) {
+        if let Some(index) = self.rows.len().checked_sub(1)
+            && let Body::Tools { calls } = &mut self.rows[index].body
+        {
+            calls.push(call);
+            self.remeasure(index);
+            return;
+        }
+        self.push("tools", Body::Tools { calls: vec![call] });
     }
     pub(crate) fn finish(&mut self, meta: Option<String>) {
         if self.live.is_none() {
@@ -782,10 +900,13 @@ impl Transcript {
         for row in &mut self.rows {
             match &mut row.body {
                 Body::Thought { live, .. } => *live = false,
-                Body::Tool {
-                    status: status @ ToolStatus::Running,
-                    ..
-                } => *status = ToolStatus::Cancelled,
+                Body::Tools { calls } => {
+                    for call in calls {
+                        if call.status == ToolStatus::Running {
+                            call.status = ToolStatus::Cancelled;
+                        }
+                    }
+                }
                 Body::Approval {
                     decision: decision @ (Decision::Pending | Decision::Sending(_)),
                     ..
@@ -853,10 +974,16 @@ impl Transcript {
     pub(crate) fn toggle(&mut self, key: &str) {
         if let Some(index) = self.rows.iter().position(|row| row.key == key) {
             self.rows[index].open = !self.rows[index].open;
-            self.heights[index] = estimate(&self.rows[index]);
-            if let Some(model) = self.geometry.get_mut() {
-                model.set_height(index, self.heights[index]);
-            }
+            self.remeasure(index);
+        }
+    }
+    pub(crate) fn toggle_call(&mut self, key: &str, call: usize) {
+        if let Some(index) = self.rows.iter().position(|row| row.key == key)
+            && let Body::Tools { calls } = &mut self.rows[index].body
+            && let Some(entry) = calls.get_mut(call)
+        {
+            entry.open = !entry.open;
+            self.remeasure(index);
         }
     }
     pub(crate) fn decide(&mut self, key: &str, allow: bool) -> Option<(String, String)> {
@@ -991,6 +1118,142 @@ mod tests {
             })
             .collect();
         assert_eq!(replies, [reply, "A later answer."]);
+    }
+
+    fn started(transcript: &mut Transcript, call: &str, tool: &str) {
+        transcript.apply(
+            &json!({"type": "tool.started", "call_id": call, "tool": tool, "arguments": {}}),
+        );
+    }
+
+    fn completed(transcript: &mut Transcript, call: &str, status: &str) {
+        transcript.apply(&json!({"type": "tool.completed", "call_id": call, "status": status, "output": if status == "failed" { "No such message" } else { "ok" }}));
+    }
+
+    fn groups(transcript: &Transcript) -> Vec<usize> {
+        transcript
+            .rows
+            .iter()
+            .filter_map(|row| match &row.body {
+                Body::Tools { calls } => Some(calls.len()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn consecutive_tool_calls_fold_into_one_collapsed_group() {
+        let mut transcript = Transcript::default();
+        transcript.begin("Plan next week", vec![]);
+        started(&mut transcript, "a", "mcp_mail_search_messages");
+        let running = summarize(
+            match &transcript.rows.last().unwrap().body {
+                Body::Tools { calls } => calls,
+                _ => unreachable!(),
+            },
+            true,
+        );
+        assert_eq!(running.status, ToolStatus::Running);
+        assert_eq!(
+            running.text,
+            "\u{2068}Search messages\u{2069} in \u{2068}Mail\u{2069}…"
+        );
+        completed(&mut transcript, "a", "completed");
+        for (call, tool) in [
+            ("b", "mcp_calendar_list_events"),
+            ("c", "mcp_calendar_create_event"),
+        ] {
+            started(&mut transcript, call, tool);
+            completed(&mut transcript, call, "completed");
+        }
+        transcript.apply(&json!({"type": "message.delta", "text": "Done."}));
+        transcript.finish(None);
+
+        assert_eq!(groups(&transcript), [3]);
+        let row = transcript
+            .rows
+            .iter()
+            .find(|row| matches!(row.body, Body::Tools { .. }))
+            .unwrap();
+        assert!(!row.open);
+        let Body::Tools { calls } = &row.body else {
+            unreachable!()
+        };
+        let done = summarize(calls, false);
+        assert_eq!(done.status, ToolStatus::Done);
+        assert_eq!(
+            done.text,
+            "Used \u{2068}\u{2068}Mail\u{2069} and \u{2068}Calendar\u{2069}\u{2069} · \u{2068}\u{2068}3\u{2069} steps\u{2069}"
+        );
+        assert_eq!(calls[1].label, "List events");
+        assert_eq!(calls[1].tool, "mcp_calendar_list_events");
+    }
+
+    #[test]
+    fn an_approval_is_never_folded_into_a_group() {
+        let mut transcript = Transcript::default();
+        transcript.begin("Tidy my notes", vec![]);
+        started(&mut transcript, "a", "file_read");
+        completed(&mut transcript, "a", "completed");
+        started(&mut transcript, "b", "file_write");
+        transcript.apply(&json!({"type": "approval.requested", "request_id": "r", "binding": "s:r", "tool": "file_write", "arguments": {"path": "notes.md"}}));
+        started(&mut transcript, "c", "file_read");
+
+        assert_eq!(groups(&transcript), [2, 1]);
+        assert!(matches!(
+            transcript.rows[transcript.rows.len() - 2].body,
+            Body::Approval {
+                decision: Decision::Pending,
+                ..
+            }
+        ));
+        // The approval's own call completes inside the group above the card.
+        completed(&mut transcript, "b", "completed");
+        let Body::Tools { calls } = &transcript.rows[1].body else {
+            panic!("expected the first group")
+        };
+        assert_eq!(calls[1].status, ToolStatus::Done);
+    }
+
+    #[test]
+    fn a_failed_call_shows_on_the_collapsed_line() {
+        let mut transcript = Transcript::default();
+        transcript.begin("Check mail", vec![]);
+        started(&mut transcript, "a", "mcp_mail_read_message");
+        completed(&mut transcript, "a", "failed");
+        started(&mut transcript, "b", "mcp_mail_search_messages");
+        completed(&mut transcript, "b", "completed");
+        transcript.finish(None);
+        let index = transcript
+            .rows
+            .iter()
+            .position(|row| matches!(row.body, Body::Tools { .. }))
+            .unwrap();
+        let Body::Tools { calls } = &transcript.rows[index].body else {
+            unreachable!()
+        };
+        let summary = summarize(calls, false);
+        assert_eq!((summary.status, summary.failed), (ToolStatus::Failed, 1));
+        // The failure's message is measured under the collapsed line.
+        assert!(transcript.heights[index] > 30.0);
+        transcript.toggle_call(&transcript.rows[index].key.clone(), 1);
+        let Body::Tools { calls } = &transcript.rows[index].body else {
+            unreachable!()
+        };
+        assert!(calls[1].open && !calls[0].open);
+    }
+
+    #[test]
+    fn a_saved_chat_folds_its_tool_calls() {
+        let mut transcript = Transcript::default();
+        let tool = |name: &str| json!({"kind": "tool", "tool": name, "title": "", "arguments": {}, "output": "", "status": "completed"});
+        transcript.load(&[
+            json!({"kind": "user", "text": "Hi"}),
+            tool("mcp_mail_search_messages"),
+            tool("mcp_calendar_create_event"),
+            json!({"kind": "assistant", "text": "Done."}),
+        ]);
+        assert_eq!(groups(&transcript), [2]);
     }
 
     #[test]

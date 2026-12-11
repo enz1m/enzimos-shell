@@ -5820,6 +5820,21 @@ shell-assistant-local-context-limit = Begäran är för stor för den lokala mod
 shell-assistant-stale-revision = Det senaste svaret har ändrats. Öppna chatten igen och försök på nytt.
 shell-agent-tool-read = Läs en fil
 shell-agent-tool-read-named = Läs { $name }
+shell-assistant-tools-app-settings = Inställningar
+shell-assistant-tools-app-browser = Webbläsare
+shell-assistant-tools-open-named = Öppna { $name }
+shell-assistant-tools-and = { $first } och { $last }
+shell-assistant-tools-step = { $action }…
+shell-assistant-tools-step-in-app = { $action } i { $app }…
+shell-assistant-tools-used = { $count ->
+    [one] Använde 1 verktyg
+   *[other] Använde { $count } verktyg
+}
+shell-assistant-tools-used-apps = Använde { $apps } · { $count ->
+    [one] 1 steg
+   *[other] { $count } steg
+}
+shell-assistant-tools-failed = · { $count } misslyckades
 shell-agent-tool-write-named = Skriv { $name }
 shell-agent-tool-list-named = Lista { $name }
 shell-agent-tool-write = Skriv en fil

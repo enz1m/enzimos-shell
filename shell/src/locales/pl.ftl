@@ -5856,6 +5856,21 @@ shell-assistant-local-context-limit = To żądanie jest za duże dla modelu loka
 shell-assistant-stale-revision = Ostatnia odpowiedź zmieniła się. Otwórz ponownie ten czat i spróbuj jeszcze raz.
 shell-agent-tool-read = Odczytaj plik
 shell-agent-tool-read-named = Odczytaj { $name }
+shell-assistant-tools-app-settings = Ustawienia
+shell-assistant-tools-app-browser = Przeglądarka
+shell-assistant-tools-open-named = Otwórz { $name }
+shell-assistant-tools-and = { $first } i { $last }
+shell-assistant-tools-step = { $action }…
+shell-assistant-tools-step-in-app = { $app }: { $action }…
+shell-assistant-tools-used = { $count ->
+    [one] Użyto 1 narzędzia
+   *[other] Użyto narzędzi: { $count }
+}
+shell-assistant-tools-used-apps = Użyto: { $apps } · { $count ->
+    [one] 1 krok
+   *[other] kroki: { $count }
+}
+shell-assistant-tools-failed = · nieudane: { $count }
 shell-agent-tool-write-named = Zapisz { $name }
 shell-agent-tool-list-named = Wyświetl { $name }
 shell-agent-tool-write = Zapisz plik

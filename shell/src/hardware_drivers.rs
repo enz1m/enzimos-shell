@@ -367,27 +367,31 @@ struct Announced {
     restart: Vec<String>,
 }
 
-/// Decide the notification for a status, once per new driver; a dismissed notification is
-/// never repeated for the same driver.
+/// Decide the next notification for a status: drivers installed in the background that wait for
+/// a restart first, then drivers waiting for the user. Each driver is announced once, so a
+/// dismissed notification is never repeated for it.
 fn decide(status: &Status, announced: &mut Announced) -> Option<Notice> {
-    let mut notice = None;
-    for driver in status
+    let restart = status
         .drivers
         .iter()
-        .filter(|d| d.restart_after_automatic_install())
-    {
-        if !announced.restart.contains(&driver.package) {
-            announced.restart.push(driver.package.clone());
-            notice.get_or_insert_with(|| Notice::Restart(driver.clone()));
-        }
+        .filter(|d| d.restart_after_automatic_install() && !announced.restart.contains(&d.package))
+        .collect::<Vec<_>>();
+    if let Some(first) = restart.first() {
+        announced
+            .restart
+            .extend(restart.iter().map(|d| d.package.clone()));
+        return Some(Notice::Restart((*first).clone()));
     }
-    for driver in status.drivers.iter().filter(|d| d.offer_worthy()) {
-        if !announced.offered.contains(&driver.package) {
-            announced.offered.push(driver.package.clone());
-            notice.get_or_insert_with(|| Notice::Available(driver.clone()));
-        }
-    }
-    notice
+    let offered = status
+        .drivers
+        .iter()
+        .filter(|d| d.offer_worthy() && !announced.offered.contains(&d.package))
+        .collect::<Vec<_>>();
+    let first = offered.first()?;
+    announced
+        .offered
+        .extend(offered.iter().map(|d| d.package.clone()));
+    Some(Notice::Available((*first).clone()))
 }
 
 async fn wait_for_background() {
@@ -662,10 +666,12 @@ mod tests {
             decide(&status, &mut announced),
             Some(Notice::Restart(ref driver)) if driver.id == "intel-ipu6-camera"
         ));
-        assert_eq!(
-            announced.offered,
-            ["broadcom-wl-dkms", "enzimos-driver-cv3-tod"]
-        );
+        // The drivers on offer follow in their own notification, naming the first.
+        assert!(matches!(
+            decide(&status, &mut announced),
+            Some(Notice::Available(ref driver)) if driver.id == "broadcom-sta-wifi"
+        ));
+        assert_eq!(announced.offered, ["broadcom-wl-dkms", "enzimos-driver-cv3-tod"]);
         // Nothing new: no notification, even after the user dismissed the last one.
         assert_eq!(decide(&status, &mut announced), None);
         // A newly detected offered driver is announced.

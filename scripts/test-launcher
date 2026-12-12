@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -158,6 +159,41 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn('stopped',result.stdout)
         self.assertFalse(self.record.exists())
+
+    def test_start_waits_extend_only_while_the_compositor_or_machine_works(self):
+        text = LAUNCHER.read_text()
+        helpers = text[text.index('START_LIMIT='):text.index('record_pid() {')]
+        # SECONDS is assignable in bash, so each step sets the elapsed time; the
+        # real pauses let a busy process use more than START_BUSY in between.
+        probe = helpers + '''
+# Pin the machine's load: LOAD percent of each simulated second is busy.
+eval "real_$(declare -f cpu_ticks)"
+machine_clock=0
+cpu_ticks() { real_cpu_ticks "$1"; machine_clock=$(( machine_clock + 1000 )); machine_total=$machine_clock machine_busy=$(( machine_clock * LOAD / 100 )); }
+pid=$1 start_began=0 SECONDS=0
+wait_begin 21
+sleep .6; SECONDS=20; may_wait && echo early-ok
+sleep .6; SECONDS=21; may_wait || echo idle-ends-at-limit
+for t in 30 100 299; do sleep 1.2; SECONDS=$t; may_wait || echo "stopped-at-$t"; done
+sleep 1.2; SECONDS=300; may_wait || echo outer-limit
+'''
+        busy = subprocess.Popen([sys.executable, '-c', 'while True: pass'])
+        idle = subprocess.Popen(['sleep', '30'])
+        ended = subprocess.Popen(['true'])
+        try:
+            outputs = [subprocess.run(['bash', '-c', probe, 'probe', str(process.pid)], env={**os.environ, 'LOAD': load},
+                                      capture_output=True, text=True, timeout=10)
+                       for process, load in ((busy, '0'), (idle, '0'), (idle, '95'), (ended, '95'))]
+        finally:
+            for process in (busy, idle, ended):
+                process.kill()
+                process.wait()
+        self.assertEqual(outputs[0].stdout.split(), ['early-ok', 'outer-limit'], outputs[0].stderr)
+        self.assertEqual(outputs[1].stdout.split(), ['early-ok', 'idle-ends-at-limit', 'stopped-at-30', 'stopped-at-100', 'stopped-at-299', 'outer-limit'], outputs[1].stderr)
+        # An idle compositor on a saturated machine is starved, not hung.
+        self.assertEqual(outputs[2].stdout.split(), ['early-ok', 'outer-limit'], outputs[2].stderr)
+        # A compositor that ended is not waited on past the limit, even then.
+        self.assertEqual(outputs[3].stdout.split(), outputs[1].stdout.split(), outputs[3].stderr)
 
 
 if __name__ == '__main__':

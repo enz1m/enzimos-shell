@@ -98,6 +98,10 @@ pub(super) struct Join {
     /// A network that does not broadcast its name; the SSID is typed in.
     pub hidden: bool,
     pub security: Security,
+    pub eap: Eap,
+    pub inner: InnerAuth,
+    pub client_cert: String,
+    pub private_key: String,
     pub identity: String,
     /// The domain the sign-in server's certificate names.
     pub domain: String,
@@ -155,7 +159,12 @@ impl Join {
                 Security::Open => true,
                 Security::Enterprise => {
                     !self.identity.trim().is_empty()
-                        && !self.password.is_empty()
+                        && if self.eap == Eap::Tls {
+                            !self.client_cert.trim().is_empty()
+                                && !self.private_key.trim().is_empty()
+                        } else {
+                            !self.password.is_empty()
+                        }
                         && self.server_named()
                 }
                 Security::Personal | Security::Wpa3Personal => self.password.chars().count() >= 8,
@@ -282,8 +291,8 @@ impl WiredEdit {
 /// Which certificate field a file chosen in the portal fills.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CertificateFor {
-    /// The certificate authority of an enterprise Wi-Fi network.
-    Join,
+    /// An enterprise Wi-Fi certificate or key.
+    JoinFile(WiredField),
     /// A wired 802.1X field: the authority, client certificate or key.
     Wired(WiredField),
 }
@@ -305,6 +314,9 @@ pub(crate) enum Form {
     JoinSsid(String),
     JoinSecurity(Security),
     JoinPassword(String),
+    JoinEap(Eap),
+    JoinInner(InnerAuth),
+    JoinFile(WiredField, String),
     JoinIdentity(String),
     JoinDomain(String),
     JoinAuthority(String),
@@ -499,6 +511,11 @@ impl SettingsApp {
             Form::JoinSecurity(security) => {
                 self.menu = None;
                 if let Some(join) = forms.join.as_mut().filter(|join| join.hidden) {
+                    if join.enterprise() && join.eap == Eap::Tls && security != Security::Enterprise
+                    {
+                        join.password.clear();
+                        join.revealed = false;
+                    }
                     join.security = security;
                     join.error = None;
                     if !join.enterprise() {
@@ -516,6 +533,37 @@ impl SettingsApp {
                         .chars()
                         .take(if join.enterprise() { 256 } else { 63 })
                         .collect();
+                    join.error = None;
+                }
+            }
+            Form::JoinEap(eap) => {
+                self.menu = None;
+                if let Some(join) = forms.join.as_mut() {
+                    if (join.eap == Eap::Tls) != (eap == Eap::Tls) {
+                        join.password.clear();
+                        join.revealed = false;
+                    }
+                    join.eap = eap;
+                    join.inner = InnerAuth::Mschapv2;
+                    join.error = None;
+                }
+            }
+            Form::JoinInner(inner) => {
+                self.menu = None;
+                if let Some(join) = forms.join.as_mut() {
+                    join.inner = inner;
+                    join.error = None;
+                }
+            }
+            Form::JoinFile(field, path) => {
+                if let Some(join) = forms.join.as_mut() {
+                    let path = path.chars().take(4096).collect();
+                    match field {
+                        WiredField::ClientCert => join.client_cert = path,
+                        WiredField::PrivateKey => join.private_key = path,
+                        WiredField::Authority => join.authority = path,
+                        _ => return Task::none(),
+                    }
                     join.error = None;
                 }
             }
@@ -561,6 +609,11 @@ impl SettingsApp {
                 let enterprise = join.enterprise().then(|| Enterprise {
                     identity: join.identity.trim().to_owned(),
                     server: join.server_check(),
+                    eap: join.eap,
+                    inner: join.inner,
+                    client_cert: join.client_cert.clone(),
+                    private_key: join.private_key.clone(),
+                    ..Enterprise::default()
                 });
                 let request = Request::WifiJoin {
                     ssid: join.ssid.clone(),
@@ -856,11 +909,8 @@ impl SettingsApp {
                 ));
             }
             Form::CertificateChosen(target, path) => match target {
-                CertificateFor::Join => {
-                    if let Some(join) = forms.join.as_mut() {
-                        join.authority = path;
-                        join.error = None;
-                    }
+                CertificateFor::JoinFile(field) => {
+                    return self.form_message(Form::JoinFile(field, path));
                 }
                 CertificateFor::Wired(field) => {
                     return self.form_message(Form::WiredText(field, path));
@@ -1172,9 +1222,9 @@ impl SettingsApp {
                 false
             }
             (Request::WifiJoin { ssid, .. }, Err(error)) => match forms.join.as_mut() {
-                Some(join) if join.ssid.trim() == ssid => {
+                Some(join) if join.ssid == *ssid => {
                     join.error = Some(error.clone());
-                    join.password.clear();
+                    join.revealed = false;
                     true
                 }
                 // A saved or open network joins without a form, and a form open

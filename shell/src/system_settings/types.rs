@@ -195,7 +195,7 @@ pub struct AccessPoint {
     pub ssid: String,
     pub signal: u8,
     pub secure: bool,
-    /// WPA Enterprise (802.1X): signs in with a username and password.
+    /// WPA Enterprise (802.1X).
     pub enterprise: bool,
     pub active: bool,
     pub saved: bool,
@@ -588,12 +588,8 @@ pub struct About {
     pub crashes: Option<std::sync::Arc<Vec<crate::crash_reports::Report>>>,
 }
 
-/// The account and server check for joining a WPA Enterprise network.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Enterprise {
-    pub identity: String,
-    pub server: ServerCheck,
-}
+/// Enterprise Wi-Fi and wired profiles use the same 802.1X settings.
+pub type Enterprise = super::Wired8021x;
 
 /// How a WPA Enterprise join recognises the network's sign-in server.
 #[derive(Clone, Debug, PartialEq, Eq)]

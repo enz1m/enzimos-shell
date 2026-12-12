@@ -189,11 +189,13 @@ impl SettingsApp {
                     use super::system_pages::CertificateFor;
                     use enzui_shell::system_settings::WiredField;
                     let (title, extensions): (_, &[&str]) = match target {
-                        CertificateFor::Wired(WiredField::PrivateKey) => (
+                        CertificateFor::JoinFile(WiredField::PrivateKey)
+                        | CertificateFor::Wired(WiredField::PrivateKey) => (
                             tr("shell-wired-choose-private-key"),
                             &["pem", "key", "p12", "pfx", "der"],
                         ),
-                        CertificateFor::Wired(WiredField::ClientCert) => (
+                        CertificateFor::JoinFile(WiredField::ClientCert)
+                        | CertificateFor::Wired(WiredField::ClientCert) => (
                             tr("shell-wired-choose-client-certificate"),
                             &["pem", "crt", "cer", "der", "p12", "pfx"],
                         ),

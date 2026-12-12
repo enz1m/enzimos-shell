@@ -487,6 +487,96 @@ impl SettingsApp {
         .align_y(Alignment::Center)
         .into()
     }
+    fn eap_menus(
+        &self,
+        eap: Eap,
+        inner_auth: InnerAuth,
+        wired: bool,
+        active: bool,
+    ) -> Element<'static, Parent> {
+        let mut tokens = crate::settings_app::settings_row_tokens();
+        tokens.padding_x = 0.0;
+        let mut fields = column![].spacing(8);
+        let menu = if wired {
+            "network/wired-eap"
+        } else {
+            "network/join-eap"
+        };
+        fields = fields.push(
+            crate::settings_app::settings_row(tr("shell-wired-authentication"))
+                .tokens(tokens)
+                .id_prefix(if wired {
+                    "network-wired-eap"
+                } else {
+                    "network-join-eap"
+                })
+                .accessory_width(crate::settings_app::components::value_menu_width(
+                    Eap::ALL.map(Eap::label),
+                ))
+                .value_menu(
+                    eap.label(),
+                    self.menu.as_deref() == Some(menu),
+                    Parent::Menu(menu.into(), true),
+                    Parent::Menu(menu.into(), false),
+                    Eap::ALL
+                        .map(|eap| {
+                            (
+                                eap.label().into(),
+                                form(if wired {
+                                    Form::WiredEap(eap)
+                                } else {
+                                    Form::JoinEap(eap)
+                                }),
+                            )
+                        })
+                        .into(),
+                )
+                .enabled(active)
+                .into_element(),
+        );
+        let inner = InnerAuth::offered(eap);
+        if inner.len() > 1 {
+            let menu = if wired {
+                "network/wired-inner"
+            } else {
+                "network/join-inner"
+            };
+            fields = fields.push(
+                crate::settings_app::settings_row(tr("shell-wired-inner-authentication"))
+                    .tokens(tokens)
+                    .id_prefix(if wired {
+                        "network-wired-inner"
+                    } else {
+                        "network-join-inner"
+                    })
+                    .accessory_width(crate::settings_app::components::value_menu_width(
+                        inner.iter().map(|i| i.label()),
+                    ))
+                    .value_menu(
+                        inner_auth.label(),
+                        self.menu.as_deref() == Some(menu),
+                        Parent::Menu(menu.into(), true),
+                        Parent::Menu(menu.into(), false),
+                        inner
+                            .iter()
+                            .map(|i| {
+                                (
+                                    i.label().into(),
+                                    form(if wired {
+                                        Form::WiredInner(*i)
+                                    } else {
+                                        Form::JoinInner(*i)
+                                    }),
+                                )
+                            })
+                            .collect(),
+                    )
+                    .enabled(active)
+                    .into_element(),
+            );
+        }
+        fields.into()
+    }
     /// The wired link's 802.1X sign-in: a summary row, or its form.
     fn wired_security_editor<'a>(
         &'a self,
@@ -536,50 +626,7 @@ impl SettingsApp {
         ]
         .spacing(8);
         if edit.enabled {
-            let menu = "network/wired-eap";
-            fields = fields.push(
-                crate::settings_app::settings_row(tr("shell-wired-authentication"))
-                    .tokens(tokens)
-                    .id_prefix("network-wired-eap")
-                    .accessory_width(crate::settings_app::components::value_menu_width(
-                        Eap::ALL.map(Eap::label),
-                    ))
-                    .value_menu(
-                        edit.eap.label(),
-                        self.menu.as_deref() == Some(menu),
-                        Parent::Menu(menu.into(), true),
-                        Parent::Menu(menu.into(), false),
-                        Eap::ALL
-                            .map(|eap| (eap.label().into(), form(Form::WiredEap(eap))))
-                            .into(),
-                    )
-                    .enabled(active)
-                    .into_element(),
-            );
-            let inner = InnerAuth::offered(edit.eap);
-            if inner.len() > 1 {
-                let menu = "network/wired-inner";
-                fields = fields.push(
-                    crate::settings_app::settings_row(tr("shell-wired-inner-authentication"))
-                        .tokens(tokens)
-                        .id_prefix("network-wired-inner")
-                        .accessory_width(crate::settings_app::components::value_menu_width(
-                            inner.iter().map(|i| i.label()),
-                        ))
-                        .value_menu(
-                            edit.inner.label(),
-                            self.menu.as_deref() == Some(menu),
-                            Parent::Menu(menu.into(), true),
-                            Parent::Menu(menu.into(), false),
-                            inner
-                                .iter()
-                                .map(|i| (i.label().into(), form(Form::WiredInner(*i))))
-                                .collect(),
-                        )
-                        .enabled(active)
-                        .into_element(),
-                );
-            }
+            fields = fields.push(self.eap_menus(edit.eap, edit.inner, true, active));
             let text = |field: WiredField,
                         label: &'static str,
                         placeholder: &'static str,
@@ -782,6 +829,7 @@ impl SettingsApp {
             );
         }
         if join.enterprise() {
+            fields = fields.push(self.eap_menus(join.eap, join.inner, false, !joining));
             fields = fields.push(
                 enz_text_field(
                     enzui_shell::i18n::current().text("shell-username"),
@@ -794,13 +842,58 @@ impl SettingsApp {
                 .into_element(),
             );
         }
-        let placeholder = if join.enterprise() {
+        let tls = join.enterprise() && join.eap == Eap::Tls;
+        if tls {
+            for (field, label, placeholder, value, id) in [
+                (
+                    WiredField::ClientCert,
+                    "shell-wired-client-certificate",
+                    "shell-wired-client-certificate-example",
+                    &join.client_cert,
+                    "network-join-client-cert",
+                ),
+                (
+                    WiredField::PrivateKey,
+                    "shell-wired-private-key",
+                    "shell-wired-private-key-example",
+                    &join.private_key,
+                    "network-join-private-key",
+                ),
+            ] {
+                fields = fields.push(
+                    enz_text_field(tr(label), tr(placeholder), value, move |path| {
+                        form(Form::JoinFile(field, path))
+                    })
+                    .id(id.into())
+                    .enabled(!joining)
+                    .trailing(
+                        enz_toolbar_icon(
+                            "folder-open",
+                            form(Form::ChooseCertificate(CertificateFor::JoinFile(field))),
+                        )
+                        .id(format!("{id}-choose").into())
+                        .aria_label(tr("shell-choose-file"))
+                        .tooltip(tr("shell-choose-file"))
+                        .enabled(!joining)
+                        .into_element(),
+                    )
+                    .into_element(),
+                );
+            }
+        }
+        let placeholder = if tls {
+            enzui_shell::i18n::current().text("shell-wired-private-key-password-placeholder")
+        } else if join.enterprise() {
             enzui_shell::i18n::current().text("shell-your-account-password")
         } else {
             enzui_shell::i18n::current().text("shell-network-password")
         };
         let mut password = enz_text_field(
-            enzui_shell::i18n::current().text("shell-password"),
+            enzui_shell::i18n::current().text(if tls {
+                "shell-wired-private-key-password"
+            } else {
+                "shell-password"
+            }),
             placeholder,
             &join.password,
             |t| form(Form::JoinPassword(t)),
@@ -831,7 +924,7 @@ impl SettingsApp {
         }
         if join.enterprise() {
             fields = fields.push(self.server_fields(
-                CertificateFor::Join,
+                CertificateFor::JoinFile(WiredField::Authority),
                 &join.domain,
                 &join.authority,
                 join.unchecked,
@@ -878,7 +971,7 @@ impl SettingsApp {
         enabled: bool,
         errors: (Option<String>, Option<String>),
     ) -> Element<'a, Parent> {
-        let wired = target != CertificateFor::Join;
+        let wired = matches!(target, CertificateFor::Wired(_));
         let (prefix, submit) = if wired {
             ("network-wired", Form::WiredSave)
         } else {

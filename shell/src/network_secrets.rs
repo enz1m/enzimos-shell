@@ -235,11 +235,24 @@ pub fn fields(
                 vec![field(key, tr("shell-wi-fi-password"), true)],
             ))
         }
-        "802-1x" => Ok((
-            Kind::Enterprise,
-            message,
-            vec![field("password", "Password", true)],
-        )),
+        "802-1x" => {
+            let tls = named.iter().any(|key| key == "private-key-password")
+                || settings
+                    .get(setting)
+                    .and_then(|section| section.get("eap"))
+                    .and_then(|value| Vec::<String>::try_from(value.try_clone().ok()?).ok())
+                    .is_some_and(|methods| methods == ["tls"]);
+            let credential = if tls {
+                field(
+                    "private-key-password",
+                    tr("shell-wired-private-key-password"),
+                    true,
+                )
+            } else {
+                field("password", tr("shell-password"), true)
+            };
+            Ok((Kind::Enterprise, message, vec![credential]))
+        }
         "wireguard" => Ok((
             Kind::Vpn,
             message,
@@ -844,6 +857,10 @@ mod tests {
                 .unwrap();
                 assert_eq!(message.as_deref(), Some("Enter your token"));
                 assert_eq!(asked.len(), 1);
+                for (method, key) in [("tls", "private-key-password"), ("ttls", "password")] {
+                    let profile = settings(&[("802-1x", "eap", Value::from(vec![method]))]);
+                    assert_eq!(fields(&profile, "802-1x", &[]).unwrap().2[0].key, key);
+                }
                 let openconnect = settings(&[(
                     "vpn",
                     "service-type",

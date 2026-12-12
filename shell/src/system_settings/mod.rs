@@ -1705,6 +1705,7 @@ esac"#,
                 enterprise: Some(Enterprise {
                     identity: "alice".into(),
                     server,
+                    ..Enterprise::default()
                 }),
             };
             let campus = || ServerCheck::Domain("radius.example.org".into());
@@ -1796,6 +1797,7 @@ esac"#,
                     Some(Enterprise {
                         identity: "alice".into(),
                         server: ServerCheck::Domain("radius.example.org".into()),
+                        ..Enterprise::default()
                     }),
                 ))
                 .await

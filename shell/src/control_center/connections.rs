@@ -380,6 +380,7 @@ pub(crate) fn update(shell: &mut Shell, event: Event) -> Task<Message> {
                         enterprise: join.enterprise.then(|| Enterprise {
                             identity: join.identity.clone(),
                             server: ServerCheck::Domain(join.domain.clone()),
+                            ..Enterprise::default()
                         }),
                         hidden: false,
                         wpa3: false,

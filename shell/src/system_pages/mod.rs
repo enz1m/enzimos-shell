@@ -1710,13 +1710,19 @@ mod job_tests {
         app.system.backend.writes_allowed = true;
         let _ = app.system_message(Message::Form(Form::Join(Some((String::new(), true)))));
         let _ = app.system_message(Message::Form(Form::JoinSsid(" Office Café ".into())));
-        let _ = app.system_message(Message::Form(Form::JoinSecurity(forms::Security::Open)));
+        let _ = app.system_message(Message::Form(Form::JoinPassword("typing error".into())));
+        let _ = app.system_message(Message::Form(Form::JoinReveal));
         let _ = app.system_message(Message::Form(Form::JoinSubmit));
-
+        let request = app.system.current.take().unwrap();
         assert!(matches!(
-            app.system.current,
-            Some(Request::WifiJoin { ssid, hidden: true, .. }) if ssid == " Office Café "
+            &request,
+            Request::WifiJoin { ssid, hidden: true, .. } if ssid == " Office Café "
         ));
+        assert!(app.finish_form(&request, &Err("Try again".into())));
+        let join = app.system.forms.join.as_ref().unwrap();
+        assert_eq!(join.error.as_deref(), Some("Try again"));
+        assert_eq!(join.password, "typing error");
+        assert!(!join.revealed);
     }
 
     #[test]
@@ -1805,6 +1811,27 @@ mod job_tests {
                 wpa3: true,
                 ..
             })
+        ));
+        use enzui_shell::system_settings::{Eap, InnerAuth, WiredField};
+        let account = [
+            Form::JoinIdentity("alice".into()),
+            Form::JoinDomain("radius.example.org".into()),
+        ];
+        let submit = |extra: &[Form]| join(Security::Enterprise, &[&account[..], extra].concat());
+        assert!(matches!(
+            submit(&[Form::JoinEap(Eap::Ttls), Form::JoinInner(InnerAuth::Pap)]),
+            Some(Request::WifiJoin { enterprise: Some(e), password: Some(_), .. })
+                if e.eap == Eap::Ttls && e.inner == InnerAuth::Pap
+        ));
+        assert!(submit(&[Form::JoinEap(Eap::Tls)]).is_none());
+        assert!(matches!(
+            submit(&[
+                Form::JoinEap(Eap::Tls),
+                Form::JoinFile(WiredField::ClientCert, "client.pem".into()),
+                Form::JoinFile(WiredField::PrivateKey, "client.key".into()),
+            ]),
+            Some(Request::WifiJoin { enterprise: Some(e), password: None, .. })
+                if e.eap == Eap::Tls && e.client_cert == "client.pem" && e.private_key == "client.key"
         ));
         let enterprise = join(
             Security::Enterprise,

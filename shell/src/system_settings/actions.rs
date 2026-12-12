@@ -1177,7 +1177,6 @@ impl SystemSettings {
         }
         result.map(|_| ()).map_err(wifi_join_error)
     }
-    // Enterprise Wi-Fi uses PEAP/MSCHAPv2.
     async fn join_enterprise(
         &self,
         ssid: &str,
@@ -1188,34 +1187,15 @@ impl SystemSettings {
         if ssid.is_empty() || ssid.len() > 32 {
             return Err(tr("shell-network-names-are-1-to-32-characters").into());
         }
-        let identity = enterprise.identity.trim();
-        if identity.is_empty() || identity.len() > 128 || identity.chars().any(char::is_control) {
-            return Err(tr("shell-enter-your-username").into());
-        }
-        let password = password
-            .filter(|p| !p.0.is_empty())
-            .ok_or_else(|| tr("shell-enter-your-password"))?;
-        if password.0.chars().any(char::is_control) {
-            return Err(tr("shell-the-password-cannot-contain-line-breaks").into());
-        }
-        let server = server_check(&enterprise.server)?;
+        let profile = enterprise.settings(password, false).map_err(|(_, message)| message)?;
         let network = self.network().await;
         if !hidden && !network.access_points.iter().any(|p| p.ssid == ssid) {
             return Err(tr("shell-that-network-is-out-of-range").into());
         }
-        let mut settings = vec![
-            ("wifi-sec.key-mgmt", "wpa-eap".to_owned()),
-            ("802-1x.eap", "peap".to_owned()),
-            ("802-1x.phase2-auth", "mschapv2".to_owned()),
-            ("802-1x.identity", identity.to_owned()),
-        ];
-        settings.extend(server);
-        // NetworkManager asks for the identity as a secret too. Both go in a
-        // passwd-file read from standard input, never on the command line.
-        let input = format!(
-            "802-1x.identity:{identity}\n802-1x.password:{}\n",
-            password.0
-        );
+        let mut settings = vec![("wifi-sec.key-mgmt", "wpa-eap".to_owned())];
+        // Empty properties clear old values on edit. New profiles have no values to clear.
+        settings.extend(profile.into_iter().filter(|(_, value)| !value.is_empty()));
+        let input = password.map_or_else(String::new, |secret| enterprise.secrets(secret));
         let result = self
             .add_and_activate(ssid, hidden, &settings, &input)
             .await?;
@@ -1766,46 +1746,6 @@ fn wifi_profiles(network: &Network, ssid: &str) -> Vec<String> {
         .filter(|c| c.ssid.as_deref().unwrap_or(&c.name) == ssid)
         .map(|c| c.uuid.clone())
         .collect()
-}
-
-/// The `802-1x` settings with which a join checks the network's sign-in
-/// server, refused before any profile changes.
-fn server_check(check: &ServerCheck) -> Result<Vec<(&'static str, String)>, String> {
-    let domain = |domain: &str| {
-        let domain = domain.trim();
-        let valid = (1..=253).contains(&domain.len())
-            && !domain.starts_with(['-', '.'])
-            && domain
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.');
-        valid
-            .then(|| domain.to_owned())
-            .ok_or_else(|| String::from(tr("shell-enter-the-sign-in-server-domain")))
-    };
-    Ok(match check {
-        ServerCheck::Domain(name) => vec![
-            ("802-1x.system-ca-certs", "yes".into()),
-            ("802-1x.domain-suffix-match", domain(name)?),
-        ],
-        ServerCheck::Authority { file, domain: name } => {
-            let file = file.trim();
-            if file.chars().any(char::is_control)
-                || !std::path::Path::new(file).is_absolute()
-                || !std::path::Path::new(file).is_file()
-            {
-                return Err(tr("shell-that-certificate-file-does-not-exist").into());
-            }
-            let mut settings = vec![
-                ("802-1x.system-ca-certs", "no".into()),
-                ("802-1x.ca-cert", file.to_owned()),
-            ];
-            if !name.trim().is_empty() {
-                settings.push(("802-1x.domain-suffix-match", domain(name)?));
-            }
-            settings
-        }
-        ServerCheck::Unchecked => vec![("802-1x.system-ca-certs", "no".into())],
-    })
 }
 
 /// A random profile UUID from the kernel, so a profile added with `nmcli` is

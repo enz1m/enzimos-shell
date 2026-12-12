@@ -49,11 +49,7 @@ impl Shell {
             } else {
                 Subscription::none()
             },
-            self.sharing_watch
-                .as_ref()
-                .map_or_else(Subscription::none, |watch| {
-                    watch.subscription().map(|_| Message::SharingChanged)
-                }),
+            self.sharing_subscription(),
             self.settings_tick_subscription(),
             enzui_shell::backup_notices::subscription().map(|()| Message::BackupCheck),
             enzui_shell::backup_activity::subscription().map(|()| Message::BackupCheck),

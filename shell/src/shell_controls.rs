@@ -119,14 +119,24 @@ impl Shell {
     }
 
     /// Whether something on screen needs the 2 s tick: a countdown, a panel
-    /// that shows live state, or a sharing grant that is not watched.
+    /// that shows live state, or the overview.
     fn tick_busy(&self) -> bool {
         self.confirm_deadline.is_some()
             || self.notification.center_open()
             || self.control_visible
             || self.overview.is_some()
             || self.overview_opening
-            || (self.sharing_watch.is_none() && Self::sharing_shown())
+    }
+
+    /// A missing grant directory must not accelerate unrelated system reads.
+    pub(crate) fn sharing_subscription(&self) -> Subscription<Message> {
+        if let Some(watch) = &self.sharing_watch {
+            watch.subscription().map(|_| Message::SharingChanged)
+        } else if Self::sharing_shown() {
+            iced::time::every(crate::shell_schedule::FAST_TICK).map(|_| Message::SharingChanged)
+        } else {
+            Subscription::none()
+        }
     }
 
     /// The idle tick's period from now; see [`shell_schedule::tick_period`].

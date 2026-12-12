@@ -471,13 +471,26 @@ impl SettingsApp {
     }
     /// How often the settings tick runs: every second for a countdown, the
     /// sound levels (read every 2 s) or a backup setup that is waiting;
-    /// otherwise every 5 s, as often as any other page is read again.
+    /// static pages only need the 30 s platform availability check.
     pub(super) fn tick_period(&self) -> Duration {
         if self.display_confirm_pending()
             || panel(self.page) == Some(Panel::Sound)
             || self.backup_setup_waiting()
         {
             Duration::from_secs(1)
+        } else if matches!(
+            self.page,
+            Category::Windows
+                | Category::Search
+                | Category::Notifications
+                | Category::Capture
+                | Category::Googlebook
+                | Category::Input
+                | Category::Controllers
+                | Category::About
+        ) || (self.page == Category::Appearance && !self.live_wallpaper_preview_visible())
+        {
+            Duration::from_secs(30)
         } else {
             Duration::from_secs(5)
         }
@@ -1640,6 +1653,23 @@ mod job_tests {
         let directory = tempfile::tempdir().unwrap();
         let app = SettingsApp::model(Store::at(directory.path().join("settings.json")).unwrap());
         (app, directory)
+    }
+
+    #[test]
+    fn only_a_visible_live_preview_needs_the_faster_appearance_tick() {
+        use enzui_shell::desktop_preferences::WallpaperKind;
+
+        let (mut app, _directory) = app();
+        app.page = Category::Appearance;
+        app.wallpaper.supported = true;
+        app.wallpaper.view_kind = Some(WallpaperKind::Image);
+        assert_eq!(app.tick_period(), Duration::from_secs(30));
+        app.wallpaper.view_kind = Some(WallpaperKind::Live);
+        assert_eq!(app.tick_period(), Duration::from_secs(5));
+        app.page = Category::About;
+        assert_eq!(app.tick_period(), Duration::from_secs(30));
+        app.page = Category::Sound;
+        assert_eq!(app.tick_period(), Duration::from_secs(1));
     }
 
     #[test]

@@ -420,6 +420,9 @@ impl Shell {
                 ])
             }
             Message::SharingChanged => {
+                if self.sharing_watch.is_none() {
+                    self.sharing_watch = Self::watch_sharing_grant();
+                }
                 let sharing = Self::read_sharing_grant();
                 self.quiet = sharing == self.remote_sharing;
                 self.remote_sharing = sharing;
@@ -428,16 +431,8 @@ impl Shell {
             Message::Tick => {
                 self.next_tick_at = Instant::now() + self.idle_tick_period();
                 let clock_text = clock(&self.desired_settings.session);
-                let sharing = if self.sharing_watch.is_some() {
-                    self.remote_sharing
-                } else {
-                    Self::read_sharing_grant()
-                };
-                let sharing_changed = sharing != self.remote_sharing;
-                self.remote_sharing = sharing;
-                let others_unchanged = !sharing_changed
-                    && self.confirm_deadline.is_none()
-                    && !self.notification.center_open();
+                let others_unchanged =
+                    self.confirm_deadline.is_none() && !self.notification.center_open();
                 self.quiet = others_unchanged && clock_text == self.clock;
                 if others_unchanged && clock_text != self.clock {
                     self.redraw_only = Some(self.panel);

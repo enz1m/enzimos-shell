@@ -110,14 +110,17 @@ pub(crate) async fn reading() -> Option<(Battery, u32)> {
 }
 
 async fn manager(system: &zbus::Connection) -> Option<zbus::Proxy<'static>> {
-    zbus::Proxy::new_owned(
-        system.clone(),
-        "org.freedesktop.UPower",
-        "/org/freedesktop/UPower",
-        "org.freedesktop.UPower",
-    )
-    .await
-    .ok()
+    zbus::proxy::Builder::new(system)
+        .destination("org.freedesktop.UPower")
+        .ok()?
+        .path("/org/freedesktop/UPower")
+        .ok()?
+        .interface("org.freedesktop.UPower")
+        .ok()?
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await
+        .ok()
 }
 
 /// The effective action reported by UPower, if it will take one.

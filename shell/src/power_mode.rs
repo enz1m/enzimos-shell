@@ -121,9 +121,24 @@ pub(crate) async fn thermal_degradation() -> Option<bool> {
 }
 
 async fn thermal_degradation_on(connection: &zbus::Connection) -> Option<bool> {
-    let proxy = service(connection).await?;
-    let reason: String = proxy.get_property("PerformanceDegraded").await.ok()?;
-    Some(reason == "high-operating-temperature")
+    // A one-shot read needs neither a property cache nor its signal matches.
+    for (name, path, interface) in SERVICES {
+        let properties = zbus::fdo::PropertiesProxy::builder(connection)
+            .destination(name)
+            .ok()?
+            .path(path)
+            .ok()?
+            .build()
+            .await
+            .ok()?;
+        if let Ok(value) = properties
+            .get(interface.try_into().ok()?, "PerformanceDegraded")
+            .await
+        {
+            return Some(String::try_from(value).ok()? == "high-operating-temperature");
+        }
+    }
+    None
 }
 
 /// Makes `profile` the active mode.
@@ -173,13 +188,24 @@ mod tests {
         let _service = bus
             .serve(SERVICES[0].0, SERVICES[0].1, Profiles(false, ""))
             .await;
-        let mode = read_on(&bus.client().await).await.unwrap();
+        let client = bus.client().await;
+        assert_eq!(thermal_degradation_on(&client).await, Some(false));
+        let mode = read_on(&client).await.unwrap();
         assert_eq!(mode.active, Profile::Balanced);
         let stuck = crate::test_bus::Bus::start();
         let _service = stuck
-            .serve(SERVICES[0].0, SERVICES[0].1, Profiles(true, ""))
+            .serve(
+                SERVICES[0].0,
+                SERVICES[0].1,
+                Profiles(true, "high-operating-temperature"),
+            )
             .await;
         let client = stuck.client().await;
+        // Thermal monitoring must not read the unrelated, blocked profile.
+        assert_eq!(
+            tokio::time::timeout(crate::bus::READ, thermal_degradation_on(&client)).await,
+            Ok(Some(true))
+        );
         let read = tokio::time::timeout(crate::bus::READ * 2, read_on(&client)).await;
         assert_eq!(read, Ok(None));
     }

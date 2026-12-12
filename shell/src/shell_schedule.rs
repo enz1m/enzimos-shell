@@ -1,7 +1,7 @@
 //! When the desktop's periodic work runs.
 //!
 //! The shell tick fires every 2 s only while something on screen needs it (a
-//! countdown, an open panel, or a sharing grant without a watch). The idle
+//! countdown, an open panel, or the overview). The idle
 //! tick aligns background maintenance with the clock's minute boundary.
 use std::time::{Duration, Instant};
 

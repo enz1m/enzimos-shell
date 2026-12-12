@@ -197,13 +197,18 @@ impl SettingsApp {
             |result| message(Message::Imported(result)),
         )
     }
+    pub(crate) fn live_wallpaper_preview_visible(&self) -> bool {
+        self.page == Page::Appearance
+            && self.wallpaper.supported
+            && self
+                .wallpaper
+                .view_kind
+                .unwrap_or_else(|| self.settings.wallpaper.resolved().kind)
+                == WallpaperKind::Live
+    }
+
     pub(crate) fn refresh_live_wallpaper_preview(&mut self) -> Task<AppMessage> {
-        if self
-            .wallpaper
-            .view_kind
-            .unwrap_or_else(|| self.settings.wallpaper.resolved().kind)
-            != WallpaperKind::Live
-        {
+        if !self.live_wallpaper_preview_visible() {
             return Task::none();
         }
         self.warm_wallpaper_preview()

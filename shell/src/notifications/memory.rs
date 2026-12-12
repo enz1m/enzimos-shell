@@ -127,13 +127,15 @@ impl Losses {
             self.apps.insert(item.title, (icon, reopen));
         } else {
             let label = service(group)
-                .map(|name| format!("{} (background service)", name.replace('-', " ")))
+                .map(|name| {
+                    crate::tr!("shell-memory-background-service", "name" => name.replace('-', " "))
+                })
                 .or_else(|| {
                     ids.first()
                         .filter(|id| !id.is_empty())
                         .map(|id| id.rsplit('.').next().unwrap_or(id).to_owned())
                 })
-                .unwrap_or_else(|| "A background process".to_owned());
+                .unwrap_or_else(|| crate::i18n::tr("shell-memory-background-process").to_owned());
             self.apps
                 .insert(catalogue::display_text(&label, 80), (None, None));
         }
@@ -150,35 +152,35 @@ impl Losses {
                 .collect::<Vec<_>>()
                 .join(", ");
             if count > 3 {
-                names.push_str(&format!(" and {} more", count - 3));
+                names = crate::tr!("shell-memory-names-and-more", "names" => names, "count" => count - 3);
             }
             let title = if count == 1 {
-                format!("{names} closed because memory was low")
+                crate::tr!("shell-memory-app-closed", "app" => names.clone())
             } else {
-                "Apps closed because memory was low".to_owned()
+                crate::i18n::tr("shell-memory-apps-closed").to_owned()
             };
             let mut body = if count > 1 {
                 format!("{names}. ")
             } else {
                 String::new()
             };
-            body.push_str(if self.stopped {
-                "Local AI work also stopped to free memory."
+            body.push_str(crate::i18n::tr(if self.stopped {
+                "shell-memory-ai-also-stopped"
             } else if self.refused {
-                "A local AI job couldn’t start."
+                "shell-memory-ai-could-not-start"
             } else {
-                "Free up memory before reopening."
-            });
+                "shell-memory-free-before-reopening"
+            }));
             (title, body)
         } else if self.stopped {
             (
-                "Local AI work stopped to free memory".into(),
-                "Close apps you aren’t using, then try again.".into(),
+                crate::i18n::tr("shell-memory-ai-stopped-title").to_owned(),
+                crate::i18n::tr("shell-memory-close-unused-apps").to_owned(),
             )
         } else if self.refused {
             (
-                "Not enough memory to start local AI".into(),
-                "Close apps you aren’t using, then try again.".into(),
+                crate::i18n::tr("shell-memory-ai-refused-title").to_owned(),
+                crate::i18n::tr("shell-memory-close-unused-apps").to_owned(),
             )
         } else {
             return None;

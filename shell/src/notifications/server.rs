@@ -615,15 +615,11 @@ impl Service {
             draft.summary = notice.summary;
             draft.body = notice.body;
             draft.suppress_sound = notice.quiet;
-            let action = |key: &str, label: &str| super::payload::Action {
-                key: key.into(),
-                label: label.into(),
-            };
-            draft.actions.push(action("default", "Open Task Manager"));
+            draft.actions.push(button("default", "shell-memory-open-task-manager"));
             if notice.reopen.is_some() {
-                draft.actions.push(action(REOPEN, "Reopen app"));
+                draft.actions.push(button(REOPEN, "shell-memory-reopen"));
             }
-            draft.actions.push(action(MANAGER, "Open Task Manager"));
+            draft.actions.push(button(MANAGER, "shell-memory-open-task-manager"));
             if !notice.quiet && active.is_some() {
                 self.replace_notice(MANAGER, "activity", None).await?;
             }
@@ -669,8 +665,8 @@ impl Service {
                 let draft = low.then(|| {
                     settings_draft(
                         STORAGE,
-                        tr("shell-personal-storage").into(),
-                        tr("shell-live-failed-disk-space").into(),
+                        tr("shell-storage-low-title").into(),
+                        tr("shell-storage-low-body").into(),
                     )
                 });
                 let result = self.replace_notice(STORAGE, "hard-drive", draft).await;
@@ -1210,7 +1206,7 @@ fn update_draft(restart: bool) -> Draft {
         } else {
             button(LOG_OUT, "shell-log-out-2")
         },
-        button(LATER, "shell-not-now"),
+        button(LATER, "shell-later"),
     ];
     draft
 }
@@ -1304,7 +1300,7 @@ fn drivers_draft(notice: &crate::hardware_drivers::Notice) -> Draft {
     if matches!(notice, Notice::Restart(_)) {
         draft.actions.extend([
             button(RESTART, "shell-restart-now"),
-            button(LATER, "shell-not-now"),
+            button(LATER, "shell-later"),
         ]);
     }
     draft.suppress_sound = true;

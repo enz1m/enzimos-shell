@@ -989,7 +989,9 @@ impl SettingsApp {
     ) -> Element<'_, Message> {
         let enabled = !self.closing;
         let mut body = column![].spacing(32);
-        if !self.filter.trim().is_empty() {
+        if self.opening {
+            body = body.push(enz_text(tr("shell-reading")).into_element());
+        } else if !self.filter.trim().is_empty() {
             body = self.search_results(groups);
         } else {
             body = self.page_body(self.page, body, enabled);

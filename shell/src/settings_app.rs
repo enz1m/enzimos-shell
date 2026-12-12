@@ -272,6 +272,7 @@ struct SettingsApp {
     busy: bool,
     resetting_layout: bool,
     reading: bool,
+    opening: bool,
     error: Option<String>,
     generation: u64,
     // The generation carried by the newest settings read.
@@ -378,6 +379,7 @@ impl SettingsApp {
             busy: false,
             resetting_layout: false,
             reading: true,
+            opening: false,
             error: None,
             generation: 0,
             read_generation: 0,
@@ -480,6 +482,7 @@ impl SettingsApp {
     }
     pub(super) fn refresh_settings_read(&mut self) -> Task<Message> {
         // Reopening preferences picks up edits made while only the worker was running.
+        self.opening = true;
         self.generation = self.generation.wrapping_add(1);
         self.reading = true;
         self.read()

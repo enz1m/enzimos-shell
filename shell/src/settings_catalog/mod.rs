@@ -97,6 +97,7 @@ pub fn category(page: &str) -> Option<Category> {
         "agents" => Category::Agents,
         "apps" => Category::Apps,
         "users" => Category::Users,
+        "privacy-security" => Category::PrivacySecurity,
         "quick-search" => Category::Search,
         "notifications" => Category::Notifications,
         "capture" => Category::Capture,

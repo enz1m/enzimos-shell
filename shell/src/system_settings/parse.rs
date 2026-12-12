@@ -339,10 +339,7 @@ pub fn valid_vpn_username(name: &str) -> bool {
             .any(|c| c.is_control() || matches!(c, ',' | '=' | '\\'))
 }
 
-// Default WireGuard routes require peer-routes and an allowed 0.0.0.0/0 or ::/0 peer.
-/// [`vpn`] for each connection in one `nmcli -t connection show` of several
-/// (blocks start at `connection.uuid`), keyed by UUID; a WireGuard block's
-/// peers and peer routes give its split routing as [`wireguard_routes_all`].
+/// Parse the fallback batch without assuming unavailable peer routes.
 pub(super) fn vpns(text: &str) -> std::collections::HashMap<String, Vpn> {
     let mut found = std::collections::HashMap::new();
     let mut blocks: Vec<Vec<&str>> = Vec::new();
@@ -366,33 +363,12 @@ pub(super) fn vpns(text: &str) -> std::collections::HashMap<String, Vpn> {
         };
         let mut details = vpn(&block.join("\n"));
         if details.service == VpnService::WireGuard {
-            let peers = format!(
-                "{}\n{}",
-                field("wireguard.peers").unwrap_or_default(),
-                field("wireguard.peer-routes").unwrap_or_default()
-            );
-            let routes_all = wireguard_routes_all(&peers);
-            details.split_by_peers = !routes_all;
-            details.route_all &= routes_all;
+            details.split_by_peers = true;
+            details.route_all = false;
         }
         found.insert(uuid.to_owned(), details);
     }
     found
-}
-
-pub(super) fn wireguard_routes_all(text: &str) -> bool {
-    let mut lines = text.lines();
-    let peers = lines.next().unwrap_or_default();
-    let peer_routes = lines.next().map(str::trim) != Some("no");
-    let default = peers
-        .split_whitespace()
-        .filter_map(|field| field.strip_prefix("allowed-ips="))
-        .any(|ips| {
-            ips.trim_end_matches(',')
-                .split(';')
-                .any(|ip| matches!(ip.trim(), "0.0.0.0/0" | "::/0"))
-        });
-    peer_routes && default
 }
 
 pub(super) fn adapter(text: &str) -> Option<Adapter> {

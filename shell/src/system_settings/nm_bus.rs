@@ -140,6 +140,9 @@ pub(super) async fn overview(system: &zbus::Connection) -> Option<Overview> {
                 .and_then(|section| section.get("ssid"))
                 .and_then(|value| Vec::<u8>::try_from(value.clone()).ok())
                 .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+            if kind == "wireguard" {
+                connection.vpn = Some(wireguard(&values));
+            }
             connections.push(connection);
             if connections.len() == 256 {
                 break;
@@ -254,6 +257,50 @@ fn interface(device: String, kind: u32, state: u32, connection: String) -> Optio
     })
 }
 
+// nmcli does not expose the peer list as a connection field.
+fn wireguard(values: &Settings) -> super::Vpn {
+    let get = |section: &str, key: &str| values.get(section)?.get(key)?.try_clone().ok();
+    let peer_routes = get("wireguard", "peer-routes")
+        .and_then(|v| bool::try_from(v).ok())
+        .unwrap_or(true);
+    let mut defaults = [false; 2];
+    if peer_routes
+        && let Some(peers) = get("wireguard", "peers")
+            .and_then(|v| Vec::<HashMap<String, OwnedValue>>::try_from(v).ok())
+    {
+        for mut peer in peers {
+            if let Some(ips) = peer
+                .remove("allowed-ips")
+                .and_then(|v| Vec::<String>::try_from(v).ok())
+            {
+                defaults[0] |= ips.iter().any(|ip| ip == "0.0.0.0/0");
+                defaults[1] |= ips.iter().any(|ip| ip == "::/0");
+            }
+        }
+    }
+    let split_by_peers = !defaults.contains(&true);
+    let route_all = !split_by_peers
+        && ["ipv4", "ipv6"]
+            .into_iter()
+            .zip(defaults)
+            .all(|(family, default)| {
+                !default
+                    || !get(family, "never-default")
+                        .and_then(|v| bool::try_from(v).ok())
+                        .unwrap_or(false)
+            });
+    super::Vpn {
+        service: super::VpnService::WireGuard,
+        route_all,
+        split_by_peers,
+        metered: matches!(
+            get("connection", "metered").and_then(|v| u32::try_from(v).ok()),
+            Some(1 | 3)
+        ),
+        sign_in: None,
+    }
+}
+
 /// A saved connection as [`super::parse::connections`] reads it.
 fn saved_connection(
     name: String,
@@ -317,15 +364,52 @@ mod tests {
     #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
     impl VpnProfile {
         fn get_settings(&self) -> HashMap<&str, HashMap<&str, OwnedValue>> {
-            HashMap::from([(
-                "connection",
-                HashMap::from([
-                    ("id", OwnedValue::from(Str::from("Work tunnel"))),
-                    ("uuid", OwnedValue::from(Str::from(UUID))),
-                    ("type", OwnedValue::from(Str::from("wireguard"))),
-                ]),
-            )])
+            use zbus::zvariant::Value;
+            let peers = vec![HashMap::from([(
+                "allowed-ips",
+                Value::from(vec!["0.0.0.0/0"]),
+            )])];
+            HashMap::from([
+                (
+                    "connection",
+                    HashMap::from([
+                        ("id", OwnedValue::from(Str::from("Work tunnel"))),
+                        ("uuid", OwnedValue::from(Str::from(UUID))),
+                        ("type", OwnedValue::from(Str::from("wireguard"))),
+                        ("metered", OwnedValue::from(1u32)),
+                    ]),
+                ),
+                (
+                    "wireguard",
+                    HashMap::from([("peers", OwnedValue::try_from(Value::from(peers)).unwrap())]),
+                ),
+            ])
         }
+    }
+
+    #[test]
+    fn wireguard_routing_follows_the_peer_networks_and_enabled_families() {
+        use zbus::zvariant::Value;
+        let peers = vec![HashMap::from([("allowed-ips", Value::from(vec!["::/0"]))])];
+        let mut values = Settings::from([(
+            "wireguard".into(),
+            HashMap::from([(
+                "peers".into(),
+                OwnedValue::try_from(Value::from(peers)).unwrap(),
+            )]),
+        )]);
+        assert!(wireguard(&values).route_all);
+        values.insert(
+            "ipv6".into(),
+            HashMap::from([("never-default".into(), OwnedValue::from(true))]),
+        );
+        assert!(!wireguard(&values).route_all);
+        assert!(!wireguard(&values).split_by_peers);
+        values
+            .get_mut("wireguard")
+            .unwrap()
+            .insert("peer-routes".into(), OwnedValue::from(false));
+        assert!(wireguard(&values).split_by_peers);
     }
 
     struct Activation {
@@ -382,6 +466,8 @@ mod tests {
             };
             assert_eq!(vpn.uuid, UUID);
             assert_eq!(vpn.kind, ConnectionKind::Vpn);
+            let details = vpn.vpn.as_ref().unwrap();
+            assert!(details.route_all && !details.split_by_peers && details.metered);
             assert_eq!(vpn.active, connected, "NetworkManager state {code}");
         }
     }

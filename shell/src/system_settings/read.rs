@@ -223,7 +223,7 @@ impl SystemSettings {
         let vpns: Vec<_> = saved
             .iter()
             .enumerate()
-            .filter(|(_, c)| c.kind == ConnectionKind::Vpn)
+            .filter(|(_, c)| c.kind == ConnectionKind::Vpn && c.vpn.is_none())
             .take(16)
             .map(|(index, vpn)| (index, vpn.uuid.clone()))
             .collect();
@@ -232,7 +232,7 @@ impl SystemSettings {
             let mut args = vec![
                 "-t",
                 "-f",
-                "connection.uuid,connection.type,vpn.service-type,ipv4.never-default,connection.metered,vpn.data,wireguard.peers,wireguard.peer-routes",
+                "connection.uuid,connection.type,vpn.service-type,ipv4.never-default,connection.metered,vpn.data",
                 "connection",
                 "show",
             ];

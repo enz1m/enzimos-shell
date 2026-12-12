@@ -143,7 +143,7 @@ impl Shell {
         let accent = palette.accent;
         let visible = visible_entries(self.switcher.entries.len(), self.switcher.selected);
         let total = self.switcher.entries.len();
-        let mut announcement = enzui_shell::i18n::tr("shell-switch-windows").to_string();
+        let mut announcement = enzui_shell::i18n::tr("shell-switch-windows").to_owned();
         let tiles: Vec<Element<'_, Message>> = self.switcher.entries.iter().enumerate().skip(visible.start).take(visible.len()).map(|(index, entry)| {
             let selected = index == self.switcher.selected;
             let icon: Element<'_, Message> = match &entry.image {

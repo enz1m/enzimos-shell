@@ -7,6 +7,14 @@ pub enum Kind {
     Input,
 }
 impl Kind {
+    fn from_class(class: &str) -> Option<Self> {
+        match class {
+            "Audio/Sink" => Some(Self::Output),
+            "Audio/Source" | "Audio/Source/Virtual" => Some(Self::Input),
+            _ => None,
+        }
+    }
+
     pub fn class(self) -> &'static str {
         match self {
             Self::Output => "Audio/Sink",
@@ -76,10 +84,8 @@ pub(crate) fn parse_nodes<'a>(
         if props["node.name"] == "enzui_microphone_cleanup" {
             continue;
         }
-        let kind = match props["media.class"].as_str() {
-            Some("Audio/Sink") => Kind::Output,
-            Some("Audio/Source") => Kind::Input,
-            _ => continue,
+        let Some(kind) = props["media.class"].as_str().and_then(Kind::from_class) else {
+            continue;
         };
         let id = node["id"]
             .as_u64()
@@ -200,5 +206,32 @@ pub fn serial(inspection: &str) -> Option<u64> {
 pub fn matches(device: &Device, inspection: &str) -> bool {
     serial(inspection) == Some(device.serial)
         && property(inspection, "node.name") == Some(device.name.as_str())
-        && property(inspection, "media.class") == Some(device.kind.class())
+        && property(inspection, "media.class").and_then(Kind::from_class) == Some(device.kind)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn virtual_microphones_are_selectable_without_listing_the_cleanup_filter() {
+        let nodes = ["mic", "enzui_microphone_cleanup"].map(|name| {
+            serde_json::json!({
+                "id": 12, "type": "PipeWire:Interface:Node",
+                "info": {"props": {"node.name": name, "object.serial": 23,
+                                   "media.class": "Audio/Source/Virtual"}}
+            })
+        });
+        let devices = parse_nodes(&nodes).unwrap();
+        assert_eq!(devices.len(), 1);
+        let mic = &devices[0];
+        assert_eq!(mic.kind, Kind::Input);
+        let inspection = "node.name = mic\nobject.serial = 23\nmedia.class = Audio/Source/Virtual";
+        assert!(matches(mic, inspection));
+        assert!(!matches(mic, &inspection.replace("23", "24")));
+        assert!(!matches(
+            mic,
+            &inspection.replace("Audio/Source/Virtual", "Audio/Sink")
+        ));
+    }
 }

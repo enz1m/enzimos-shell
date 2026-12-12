@@ -699,7 +699,17 @@ impl SystemControls {
                 if !crate::audio_devices::matches(device, &current) {
                     return Err(tr("shell-audio-device-changed-refresh-the-device-list").into());
                 }
-                self.run("wpctl", &["set-default", &id]).await?;
+                if let Err(error) = self.run("wpctl", &["set-default", &id]).await {
+                    // Older wpctl rejects virtual sources that the Pulse bridge can select.
+                    if crate::audio_devices::property(&current, "media.class")
+                        != Some("Audio/Source/Virtual")
+                        || self.tool("pactl").is_none()
+                        || device.name.starts_with('-')
+                    {
+                        return Err(error);
+                    }
+                    self.run("pactl", &["set-default-source", &device.name]).await?;
+                }
                 let selected = self
                     .run("wpctl", &["inspect", device.kind.default_target()])
                     .await?;
@@ -1018,14 +1028,22 @@ async fn bluetooth_powered() -> Option<bool> {
         .await
         .ok()?
         .ok()?;
-    managed.values().find_map(|interfaces| {
-        interfaces
-            .iter()
-            .find(|(name, _)| name.as_str() == "org.bluez.Adapter1")?
-            .1
-            .get("Powered")
-            .and_then(|value| bool::try_from(value).ok())
-    })
+    let (_, properties) = first_adapter(&managed)?;
+    bool::try_from(properties.get("Powered")?).ok()
+}
+
+pub(crate) fn first_adapter(
+    managed: &zbus::fdo::ManagedObjects,
+) -> Option<(&str, &std::collections::HashMap<String, zbus::zvariant::OwnedValue>)> {
+    managed
+        .iter()
+        .filter_map(|(path, interfaces)| {
+            let (_, props) = interfaces
+                .iter()
+                .find(|(name, _)| name.as_str() == "org.bluez.Adapter1")?;
+            Some((path.as_str(), props))
+        })
+        .min_by_key(|(path, _)| *path)
 }
 
 fn parse_bluetooth(text: &str) -> Option<bool> {
@@ -1046,6 +1064,24 @@ pub fn screenshot_directory() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bluetooth_power_uses_the_same_adapter_as_settings() {
+        let mut managed = zbus::fdo::ManagedObjects::new();
+        for (path, powered) in [("/org/bluez/hci1", true), ("/org/bluez/hci0", false)] {
+            managed.insert(
+                path.try_into().unwrap(),
+                [(
+                    zbus::names::OwnedInterfaceName::try_from("org.bluez.Adapter1").unwrap(),
+                    [("Powered".into(), powered.into())].into(),
+                )]
+                .into(),
+            );
+        }
+        let (path, props) = first_adapter(&managed).unwrap();
+        assert_eq!(path, "/org/bluez/hci0");
+        assert!(!bool::try_from(&props["Powered"]).unwrap());
+    }
 
     #[test]
     fn a_backlight_is_present_only_with_a_usable_device() {

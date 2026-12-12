@@ -971,7 +971,14 @@ impl SettingsApp {
             ])
             .padding(6)
             .into_element();
-            (route.to_owned(), card)
+            // The preview buttons are positional. Rebuild the card if their
+            // destinations change while a pointer or keyboard press is active.
+            let mut key = route.to_owned();
+            for entry in group.controls.iter().take(PREVIEW_CONTROLS) {
+                key.push('\0');
+                key.push_str(entry.route);
+            }
+            (key, card)
         }).collect();
         results = results.push(enzui_widgets::keyed_column::keyed_column(cards).spacing(10.0));
         results
@@ -989,7 +996,7 @@ impl SettingsApp {
         }
         let scroll = enz_scroll_view(
             container(enzui_widgets::keyed_column::keyed_column(vec![(
-                format!("{:?}:{}", self.page, self.filter),
+                format!("{:?}:{}", self.page, !self.filter.trim().is_empty()),
                 body.into(),
             )]))
             .padding(24)

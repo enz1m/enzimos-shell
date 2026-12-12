@@ -303,6 +303,26 @@ fn settings_window_size_restores_user_geometry_within_work_area() {
 }
 
 #[test]
+fn refining_search_reuses_unscrolled_results_and_resets_scrolled_results() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::at(directory.path().join("settings.json")).unwrap();
+    let mut app = SettingsApp::model(store);
+    let initial = app.navigation.scroll_generation;
+    let _ = app.update(Message::Filter("dis".into()));
+    let results = app.navigation.scroll_generation;
+    assert_ne!(results, initial);
+    let _ = app.update(Message::Filter("disp".into()));
+    assert_eq!(app.navigation.scroll_generation, results);
+    app.navigation.scroll.set(iced::Vector::new(0.0, 100.0));
+    let _ = app.update(Message::Filter("display".into()));
+    let reset = app.navigation.scroll_generation;
+    assert_ne!(reset, results);
+    assert_eq!(app.navigation.scroll.get().y, 0.0);
+    let _ = app.update(Message::Filter(String::new()));
+    assert_ne!(app.navigation.scroll_generation, reset);
+}
+
+#[test]
 fn navigation_history_tracks_pages_sections_search_and_scroll_offsets() {
     let directory = tempfile::tempdir().unwrap();
     let store = Store::at(directory.path().join("settings.json")).unwrap();

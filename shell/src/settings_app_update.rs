@@ -280,7 +280,14 @@ impl SettingsApp {
                 self.phone_leave();
                 self.backup_setup_leave();
                 self.dev_tools_launch.cancel(false);
-                self.navigation.reset_scroll();
+                // Reuse the keyed search cards while refining a query at the top.
+                // Replacing the scroll tree also drops every shaped paragraph.
+                if self.filter.trim().is_empty()
+                    || value.trim().is_empty()
+                    || self.navigation.scroll.get().y != 0.0
+                {
+                    self.navigation.reset_scroll();
+                }
                 self.navigation.cancel();
                 self.navigation.selected = None;
                 self.controls.navigation();

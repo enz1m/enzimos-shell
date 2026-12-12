@@ -197,9 +197,24 @@ async fn print_interface_on_private_bus() {
     let (request, reply) = ask_event(&mut events).await;
     assert!(request.modal);
     assert!(!request.has_current_page);
-    reply
-        .send(DialogAnswer::Chosen(Box::new(request.selection.unwrap())))
-        .unwrap();
+    let mut choice = request.selection.unwrap();
+    if std::env::var_os("PORTAL_PRINT_TEST_DRIVERLESS").is_some() {
+        let printer = &request.printers.as_ref().unwrap()[choice.printer_index];
+        choice.paper = printer
+            .papers()
+            .iter()
+            .position(|paper| paper.label() == "A4")
+            .unwrap();
+        assert!(printer.duplex().contains(&Duplex::LongEdge));
+        assert!(printer.color().contains(&false));
+        choice.copies = "2".into();
+        choice.duplex = Some(Duplex::LongEdge);
+        choice.color = Some(false);
+        choice.pages = Pages::Range;
+        choice.page_ranges = "2-4".into();
+        choice.fit = Some(true);
+    }
+    reply.send(DialogAnswer::Chosen(Box::new(choice))).unwrap();
     let (response, results) = pending.await.unwrap();
     assert_eq!(response, 0, "{results:?}");
 

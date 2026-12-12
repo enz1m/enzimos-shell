@@ -191,6 +191,9 @@ pub struct Selection {
     pub orientation: Orientation,
     /// Index of the selected paper.
     pub paper: usize,
+    /// Fit to the printable area, preserve original size, or use the queue default.
+    pub fit: Option<bool>,
+    renders_scaling: bool,
     /// Selected binding mode.
     pub duplex: Option<Duplex>,
     /// Selected color mode, when reported by the printer.
@@ -256,6 +259,12 @@ impl Selection {
                         .position(|paper| paper.media == name || paper.name() == name)
                 })
                 .unwrap_or(printer.default_paper),
+            fit: match hint("print-scaling") {
+                Some("fit") => Some(true),
+                Some("none") => Some(false),
+                _ => None,
+            },
+            renders_scaling: hint("print-scaling").is_some(),
             duplex: printer
                 .duplex
                 .iter()
@@ -312,6 +321,15 @@ impl Selection {
         if let Some(paper) = self.printer.papers.get(self.paper) {
             options.push(("media", paper.media.clone()));
         }
+        if let Some(fit) = self.fit {
+            // An application that supplied the scaling setting lays out the
+            // source on the chosen paper. Never fit the resulting sheet again.
+            let apply_fit = fit && !(prepared && self.renders_scaling);
+            options.push((
+                "print-scaling",
+                if apply_fit { "fit" } else { "none" }.into(),
+            ));
+        }
         if let Some(duplex) = self.duplex {
             options.push(("sides", duplex.ipp().into()));
         }
@@ -341,6 +359,11 @@ impl Selection {
             settings.insert(key.into(), owned(Value::from(value)));
         };
         put("printer", &self.printer.name);
+        if self.renders_scaling
+            && let Some(fit) = self.fit
+        {
+            put("print-scaling", if fit { "fit" } else { "none" });
+        }
         put("n-copies", &self.copies);
         put("orientation", self.orientation.portal());
         put("print-pages", self.pages.portal());
@@ -449,6 +472,53 @@ mod tests {
         assert_eq!(prepared["copies"], "1");
         assert!(!prepared.contains_key("page-ranges"));
         assert!(!prepared.contains_key("orientation-requested"));
+    }
+
+    #[test]
+    fn scaling_is_applied_once_by_the_queue() {
+        let mut choice = Selection::from_hints(
+            &[printer("Office", true)],
+            &Dict::new(),
+            &Dict::new(),
+            false,
+            false,
+        )
+        .unwrap();
+        for prepared in [false, true] {
+            for (fit, expected) in [
+                (None, None),
+                (Some(true), Some("fit")),
+                (Some(false), Some("none")),
+            ] {
+                choice.fit = fit;
+                let options: std::collections::HashMap<_, _> =
+                    choice.cups_options(prepared).into_iter().collect();
+                assert_eq!(options.get("print-scaling").map(String::as_str), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn prepared_layout_does_not_fit_the_same_sheet_twice() {
+        let hints = Dict::from([("print-scaling".into(), owned(Value::from("auto")))]);
+        let mut choice = Selection::from_hints(
+            &[printer("Office", true)],
+            &hints,
+            &Dict::new(),
+            false,
+            false,
+        )
+        .unwrap();
+        choice.fit = Some(true);
+        assert_eq!(
+            <&str>::try_from(&choice.vardicts().0["print-scaling"]).unwrap(),
+            "fit"
+        );
+        assert!(
+            choice
+                .cups_options(true)
+                .contains(&("print-scaling", "none".into()))
+        );
     }
 
     #[test]

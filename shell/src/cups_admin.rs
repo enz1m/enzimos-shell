@@ -172,6 +172,8 @@ pub enum Alert {
     TrayMissing,
     OutputFull,
     SupplyEmpty,
+    Offline,
+    JobFailed,
     PaperLow,
     SupplyLow,
     Connecting,
@@ -195,6 +197,8 @@ impl Alert {
             Self::TrayMissing => "shell-printer-tray-missing",
             Self::OutputFull => "shell-printer-output-full",
             Self::SupplyEmpty => "shell-printer-supply-empty",
+            Self::Offline => "shell-not-responding-check-that-it-is-on-and-on-this-network",
+            Self::JobFailed => "shell-stopped-by-an-error-on-the-printer",
             Self::PaperLow => "shell-printer-paper-low",
             Self::SupplyLow => "shell-printer-supply-low",
             Self::Connecting => "shell-printer-connecting",
@@ -211,6 +215,8 @@ impl Alert {
             "input-tray-missing" => Self::TrayMissing,
             "output-area-full" => Self::OutputFull,
             "toner-empty" | "marker-supply-empty" => Self::SupplyEmpty,
+            "offline" | "timed-out" => Self::Offline,
+            "cups-filter-failed" | "cups-backend-failed" => Self::JobFailed,
             "media-low" => Self::PaperLow,
             "toner-low" | "marker-supply-low" => Self::SupplyLow,
             "connecting-to-device" => Self::Connecting,
@@ -341,8 +347,10 @@ pub struct Job {
 /// Parses `lpstat -W not-completed -l -o -u USER` for that user's own jobs.
 pub fn jobs(text: &str, user: &str) -> Vec<Job> {
     let mut out: Vec<Job> = Vec::new();
+    let mut current = None;
     for line in text.lines() {
         if !line.starts_with(char::is_whitespace) {
+            current = None;
             let mut fields = line.split_whitespace();
             let (Some(id), Some(owner), Some(size)) = (fields.next(), fields.next(), fields.next())
             else {
@@ -361,14 +369,21 @@ pub fn jobs(text: &str, user: &str) -> Vec<Job> {
             if out.iter().any(|job| job.id == id) {
                 continue;
             }
+            current = Some(out.len());
             out.push(Job {
                 id: id.to_owned(),
                 queue: queue.to_owned(),
                 size: human_size(size),
                 held: false,
             });
-        } else if let Some(last) = out.last_mut()
-            && line.to_lowercase().contains("held")
+        } else if let Some(last) = current.and_then(|index| out.get_mut(index))
+            && (line
+                .split_whitespace()
+                .any(|word| word == "job-hold-until-specified")
+                || line
+                    .trim_start()
+                    .strip_prefix("Status:")
+                    .is_some_and(|status| status.to_ascii_lowercase().contains("held")))
         {
             last.held = true;
         }
@@ -491,6 +506,17 @@ mod queue_tests {
     }
 
     #[test]
+    fn held_status_belongs_only_to_the_listed_job() {
+        let rows = jobs(
+            "Office-1 alice 1024\nOffice-2 bob 2048\n\tStatus: held\nOffice-3 alice 1024\n\tAlerts: job-hold-until-specified",
+            "alice",
+        );
+        assert_eq!(rows.len(), 2);
+        assert!(!rows[0].held);
+        assert!(rows[1].held);
+    }
+
+    #[test]
     fn printer_reasons_keep_the_most_actionable_alert() {
         // `lpstat -l -p` from CUPS 2.4 for a queue stopped while out of paper.
         let stopped = queue(
@@ -503,6 +529,9 @@ mod queue_tests {
             ("none", None),
             ("paused", None),
             ("media-jam", Some(Alert::PaperJam)),
+            ("offline-error paused", Some(Alert::Offline)),
+            ("cups-filter-failed-error paused", Some(Alert::JobFailed)),
+            ("cups-backend-failed media-jam-error", Some(Alert::PaperJam)),
             ("door-open-error media-needed-error", Some(Alert::LoadPaper)),
             ("toner-low-warning", Some(Alert::SupplyLow)),
             ("marker-supply-low-report", None),

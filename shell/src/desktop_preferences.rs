@@ -245,7 +245,7 @@ impl ComposeKey {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::Default => tr("shell-compose-key-none"),
+            Self::Default => tr("shell-default"),
             Self::RightAlt => tr("shell-compose-key-right-alt"),
             Self::Menu => tr("shell-compose-key-menu"),
             Self::RightCtrl => tr("shell-compose-key-right-ctrl"),

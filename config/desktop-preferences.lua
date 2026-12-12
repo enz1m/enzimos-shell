@@ -78,10 +78,10 @@ function enzui_apply_desktop_preferences(inner,outer,border,rounding,animations,
     local sensitivity=pointer_speed/100
     local scroll=device.scroll/100
     local accel=device.accel and "adaptive" or "flat"
-    -- Preserve XKB options outside Settings-owned Caps Lock and layout-switch choices.
+    -- Settings supplies the resolved system defaults and overrides for these XKB groups.
     local options={}
     for option in string.gmatch(hl.get_config("input.kb_options") or "","[^,]+") do
-        if not option:match("^caps:") and not option:match("^grp:") then options[#options+1]=option end
+        if not option:match("^caps:") and not option:match("^compose:") and not option:match("^grp:") then options[#options+1]=option end
     end
     for option in string.gmatch(device.kb_options,"[^,]+") do
         local seen=false

@@ -439,6 +439,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_page_link_reopens_its_destination() {
+        for page in Category::ALL {
+            let destination = SearchDestination::Page(page);
+            assert_eq!(
+                SearchDestination::from_id(&destination.id()),
+                Some(destination)
+            );
+        }
+    }
+
+    #[test]
     fn alternate_settings_names_resolve_to_their_destinations() {
         crate::i18n::canonical(|| {
             for query in ["History and Backups", "History & Backups"] {

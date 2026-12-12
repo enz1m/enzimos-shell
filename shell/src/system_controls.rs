@@ -699,7 +699,17 @@ impl SystemControls {
                 if !crate::audio_devices::matches(device, &current) {
                     return Err(tr("shell-audio-device-changed-refresh-the-device-list").into());
                 }
-                self.run("wpctl", &["set-default", &id]).await?;
+                if let Err(error) = self.run("wpctl", &["set-default", &id]).await {
+                    // Older wpctl rejects virtual sources that the Pulse bridge can select.
+                    if crate::audio_devices::property(&current, "media.class")
+                        != Some("Audio/Source/Virtual")
+                        || self.tool("pactl").is_none()
+                        || device.name.starts_with('-')
+                    {
+                        return Err(error);
+                    }
+                    self.run("pactl", &["set-default-source", &device.name]).await?;
+                }
                 let selected = self
                     .run("wpctl", &["inspect", device.kind.default_target()])
                     .await?;

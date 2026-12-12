@@ -27,14 +27,14 @@ path = "src/bin/enzui-greeter.rs"
 test = false
 
 [dependencies]
-enzui-core = { git = "https://github.com/enz1m/enzui.git", rev = "c460516224fdae0918c0482903e8075fbf1a494c" }
-enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "c460516224fdae0918c0482903e8075fbf1a494c" }
+enzui-core = { git = "https://github.com/enz1m/enzui.git", rev = "548f8f9223a7451c595b6acedd07c6b61fda1947" }
+enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "548f8f9223a7451c595b6acedd07c6b61fda1947" }
 enzui-shell = { path = "../shell" }
-enzui-widgets = { git = "https://github.com/enz1m/enzui.git", rev = "c460516224fdae0918c0482903e8075fbf1a494c" }
-iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "d1d6ff2b4335c4b2faac22564f0aebe120872a46", features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "tokio", "advanced", "image-without-codecs", "svg"], default-features = false }
-iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "d1d6ff2b4335c4b2faac22564f0aebe120872a46" }
-iced_wgpu = { git = "https://github.com/enz1m/enzim-iced.git", rev = "d1d6ff2b4335c4b2faac22564f0aebe120872a46" }
-iced_tiny_skia = { git = "https://github.com/enz1m/enzim-iced.git", rev = "d1d6ff2b4335c4b2faac22564f0aebe120872a46", features = ["image"] }
+enzui-widgets = { git = "https://github.com/enz1m/enzui.git", rev = "548f8f9223a7451c595b6acedd07c6b61fda1947" }
+iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2c35c2f0acee4ba6196640b16e3cce02d51b614a", features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "tokio", "advanced", "image-without-codecs", "svg"], default-features = false }
+iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2c35c2f0acee4ba6196640b16e3cce02d51b614a" }
+iced_wgpu = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2c35c2f0acee4ba6196640b16e3cce02d51b614a" }
+iced_tiny_skia = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2c35c2f0acee4ba6196640b16e3cce02d51b614a", features = ["image"] }
 tiny-skia = "0.12"
 resvg = { version = "=0.45.1", default-features = false }
 serde_json = "1"

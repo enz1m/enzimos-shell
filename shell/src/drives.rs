@@ -507,8 +507,19 @@ async fn mount(system: &zbus::Connection, path: &str) -> Result<PathBuf, String>
     let filesystem = zbus::Proxy::new(system, UDISKS, path.to_owned(), FILESYSTEM)
         .await
         .map_err(|_| tr("shell-the-drive-went-away"))?;
+    let block = zbus::Proxy::new(system, UDISKS, path.to_owned(), BLOCK)
+        .await
+        .map_err(|_| tr("shell-the-drive-went-away"))?;
+    let kind: String = block
+        .get_property("IdType")
+        .await
+        .map_err(|error| udisks_error(&error))?;
+    let mut opts = options();
+    if matches!(kind.as_str(), "hfs" | "hfsplus" | "apfs") {
+        opts.insert("options", zbus::zvariant::Value::from("ro"));
+    }
     let mount: String = filesystem
-        .call("Mount", &(options(),))
+        .call("Mount", &(opts,))
         .await
         .map_err(|error| udisks_error(&error))?;
     Ok(PathBuf::from(mount))

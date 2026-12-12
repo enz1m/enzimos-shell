@@ -9,6 +9,12 @@ use iced::{Alignment, Length};
 /// A change being prepared or confirmed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::settings_app) enum Form {
+    Check {
+        disk: String,
+        path: String,
+        name: String,
+        repair: bool,
+    },
     Format {
         disk: String,
         path: String,
@@ -37,7 +43,8 @@ pub(in crate::settings_app) enum Form {
 impl Form {
     fn disk(&self) -> &str {
         match self {
-            Self::Format { disk, .. }
+            Self::Check { disk, .. }
+            | Self::Format { disk, .. }
             | Self::Create { disk, .. }
             | Self::Delete { disk, .. }
             | Self::Erase { disk, .. } => disk,
@@ -51,8 +58,7 @@ pub(super) struct Disks {
     loading: bool,
     epoch: u64,
     form: Option<Form>,
-    /// Name and size of the open form's disk as the list showed them.
-    target: Option<(String, u64)>,
+    target: Option<Disk>,
     fs: String,
     label: String,
     /// Size in GB as typed (create).
@@ -161,7 +167,7 @@ impl SettingsApp {
                     .and_then(|d| d.as_ref().ok())
                     .and_then(|d| d.iter().find(|disk| disk.path == form.disk()));
                 let removable = disk.is_some_and(|disk| disk.removable);
-                state.target = disk.map(|disk| (disk.name.clone(), disk.size));
+                state.target = disk.cloned();
                 state.fs = if removable {
                     "exfat".into()
                 } else {
@@ -263,20 +269,13 @@ impl SettingsApp {
                 let target = state.target.clone();
                 Task::perform(
                     async move {
-                        // Another drive can take a removed drive's place under the
-                        // same device path: act only on the one the form named.
-                        let current = enzui_shell::disks::read().await?;
-                        if !current.iter().any(|disk| {
-                            disk.path == form.disk()
-                                && target.as_ref().is_some_and(|(name, size)| {
-                                    disk.name == *name && disk.size == *size
-                                })
-                        }) {
-                            return Err(tr("shell-disks-changed").to_owned());
-                        }
+                        let target = target.ok_or_else(|| tr("shell-disks-changed").to_owned())?;
                         match form {
+                            Form::Check { path, repair, .. } => {
+                                return enzui_shell::disks::check(&target, &path, repair).await;
+                            }
                             Form::Format { path, .. } => {
-                                enzui_shell::disks::format(&path, &fs, &label).await
+                                enzui_shell::disks::format(&target, &path, &fs, &label).await
                             }
                             Form::Create {
                                 disk,
@@ -284,12 +283,16 @@ impl SettingsApp {
                                 offset,
                                 ..
                             } => {
-                                enzui_shell::disks::create(&disk, &table, offset, size, &fs, &label)
-                                    .await
+                                enzui_shell::disks::create(
+                                    &target, &disk, &table, offset, size, &fs, &label,
+                                )
+                                .await
                             }
-                            Form::Delete { path, .. } => enzui_shell::disks::delete(&path).await,
+                            Form::Delete { path, .. } => {
+                                enzui_shell::disks::delete(&target, &path).await
+                            }
                             Form::Erase { disk, .. } => {
-                                enzui_shell::disks::erase(&disk, &table).await
+                                enzui_shell::disks::erase(&target, &disk, &table).await
                             }
                         }
                         .map(|()| tr("shell-disks-done").to_owned())
@@ -393,6 +396,20 @@ impl SettingsApp {
         let route_table = "disks/form-table";
         let mut rows = column![].spacing(2);
         let (title, warning, confirm) = match form {
+            Form::Check { name, repair, .. } => (
+                name.clone(),
+                tr(if *repair {
+                    "shell-disks-repair-warning"
+                } else {
+                    "shell-disks-check-warning"
+                })
+                .to_owned(),
+                tr(if *repair {
+                    "shell-disks-repair"
+                } else {
+                    "shell-disks-check"
+                }),
+            ),
             Form::Format { name, mounted, .. } => (
                 tr!("shell-disks-format-title", "arg0" => name.clone()),
                 if *mounted {
@@ -422,6 +439,9 @@ impl SettingsApp {
                 tr("shell-disks-erase"),
             ),
         };
+        if let Some(target) = &state.target {
+            rows = rows.push(self.info_row("hard-drive", &target.name, &size_text(target.size)));
+        }
         rows = rows.push(self.info_row("triangle-alert", &title, &warning));
         if matches!(form, Form::Format { .. } | Form::Create { .. }) {
             let choices: Vec<(String, Parent)> = FILESYSTEMS
@@ -505,7 +525,10 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        let destructive = !matches!(form, Form::Create { .. });
+        let destructive = !matches!(
+            form,
+            Form::Create { .. } | Form::Check { repair: false, .. }
+        );
         let buttons = row![
             iced::widget::Space::new().width(Length::Fill),
             enz_button(tr("shell-cancel"), wrap(DisksMessage::Cancel))
@@ -677,6 +700,61 @@ impl SettingsApp {
                 } else {
                     row
                 });
+            }
+            if !locked {
+                let volumes = disk
+                    .partitions
+                    .iter()
+                    .map(|p| (&p.path, &p.content, &p.label, p.size))
+                    .chain(disk.table.is_empty().then_some((
+                        &disk.path,
+                        &disk.content,
+                        &disk.label,
+                        disk.size,
+                    )));
+                for (i, (path, fs, label, size)) in volumes.enumerate() {
+                    if !matches!(fs.as_str(), "ext4" | "vfat" | "exfat" | "ntfs") {
+                        continue;
+                    }
+                    let name = format!(
+                        "{} · {} · {}",
+                        if label.is_empty() {
+                            path.rsplit('/').next().unwrap_or_default()
+                        } else {
+                            label
+                        },
+                        fs_name(fs),
+                        size_text(size)
+                    );
+                    let action = |repair| {
+                        enz_button(
+                            tr(if repair {
+                                "shell-disks-repair"
+                            } else {
+                                "shell-disks-check"
+                            }),
+                            wrap(DisksMessage::Open(Form::Check {
+                                disk: disk.path.clone(),
+                                path: path.clone(),
+                                name: name.clone(),
+                                repair,
+                            })),
+                        )
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .id(format!("disks-check-{disk_index}-{i}-{repair}").into())
+                        .enabled(idle)
+                        .into_element()
+                    };
+                    list = list.push(
+                        crate::settings_app::settings_row(tr("shell-disks-health"))
+                            .subtitle(name.clone())
+                            .icon("hard-drive")
+                            .accessory_width(enzui_theme::text_scale::ui_px(200.0))
+                            .control(row![action(false), action(true)].spacing(6))
+                            .into_element(),
+                    );
+                }
             }
             if disk.partitions.is_empty() && !disk.table.is_empty() && disk.free.is_empty() {
                 list = list.push(self.info_row("hard-drive", tr("shell-disks-no-partitions"), ""));

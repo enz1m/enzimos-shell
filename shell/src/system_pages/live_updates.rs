@@ -191,11 +191,11 @@ impl SettingsApp {
                     };
                 }
                 state.session_started = session;
-                let running = overview
+                let poll = overview
                     .as_ref()
-                    .is_some_and(|o| o.as_ref().is_ok_and(|o| o.running));
+                    .is_some_and(|o| o.as_ref().is_ok_and(Overview::needs_poll));
                 state.overview = Some(overview.transpose());
-                if running || state.install.is_some() {
+                if poll || state.install.is_some() {
                     return self.live_poll();
                 }
                 Task::none()
@@ -203,6 +203,11 @@ impl SettingsApp {
             LiveMessage::Poll(epoch) => {
                 if epoch != state.epoch || self.page != Category::Updates {
                     return Task::none();
+                }
+                let switching = matches!(&state.overview, Some(Ok(Some(o))) if o.switching == Some(Switching::Waiting));
+                if switching {
+                    // Recovery progress is read separately from the live provider.
+                    return Task::batch([self.live_read(true), self.read_panel(true)]);
                 }
                 self.live_read(true)
             }

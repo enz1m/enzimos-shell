@@ -307,6 +307,11 @@ fn boot_id() -> Option<String> {
 }
 
 impl Overview {
+    /// Automatic setup can finish without a user-initiated update job.
+    pub fn needs_poll(&self) -> bool {
+        self.running || self.switching == Some(Switching::Waiting)
+    }
+
     /// `Query live-updates` from the managed provider.
     pub fn managed(value: &Value) -> Option<Self> {
         if value["mode"] == "switching" {
@@ -872,9 +877,13 @@ mod tests {
     #[test]
     fn switching_view_names_what_holds_the_switch() {
         let view = |adoption: Value| {
-            Overview::managed(&json!({"mode":"switching","adoption":adoption}))
-                .unwrap()
-                .switching
+            let overview =
+                Overview::managed(&json!({"mode":"switching","adoption":adoption})).unwrap();
+            assert_eq!(
+                overview.needs_poll(),
+                overview.switching == Some(Switching::Waiting)
+            );
+            overview.switching
         };
         assert_eq!(view(Value::Null), Some(Switching::Waiting));
         assert_eq!(
@@ -893,7 +902,9 @@ mod tests {
             view(json!({"state":"deferred","reason":"update-source"})),
             Some(Switching::Blocked)
         );
-        assert_eq!(Overview::managed(&managed()).unwrap().switching, None);
+        let ready = Overview::managed(&managed()).unwrap();
+        assert_eq!(ready.switching, None);
+        assert!(!ready.needs_poll());
     }
 
     #[test]

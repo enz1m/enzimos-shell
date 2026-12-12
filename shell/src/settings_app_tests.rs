@@ -7,6 +7,7 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::at(directory.path().join("settings.json")).unwrap();
         let mut app = SettingsApp::model(store.clone());
+        app.page = Page::Windows;
         let background_generation = app.generation;
         let background_snapshot = store.load().unwrap();
         store.update(Change::Metric(Metric::Bar, 47)).unwrap();
@@ -19,6 +20,7 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
             app.reading,
             "a late background result cleared the window's pending read"
         );
+        assert!(navigation::locate_rendered(&app, "windows/gaps_inner").is_none());
         let tasks = enzui_agent::center::task_host::TaskHost::spawn().unwrap();
         tasks.submit(refresh).unwrap();
         let loaded = tasks
@@ -26,6 +28,7 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
             .unwrap()
             .unwrap();
         let _ = app.update(loaded);
+        assert!(navigation::locate_rendered(&app, "windows/gaps_inner").is_some());
         assert!(
             !app.reading,
             "window navigation remained blocked after its snapshot arrived"

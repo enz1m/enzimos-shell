@@ -711,6 +711,7 @@ impl SettingsApp {
                 self.resetting_layout = false;
                 match result {
                     Ok(mut settings) => {
+                        self.opening = false;
                         // A native import is complete only once its cached image is persisted.
                         if self
                             .wallpaper
@@ -780,6 +781,7 @@ impl SettingsApp {
                     return Task::none();
                 }
                 self.reading = false;
+                self.opening = false;
                 let mut agent = Task::none();
                 if !self.busy {
                     match result {

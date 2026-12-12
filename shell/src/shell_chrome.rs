@@ -4,6 +4,25 @@ use enzui_shell::{settings::Change as SettingChange, system_controls::Action};
 use iced::{Task, window};
 use std::time::{Duration, Instant};
 
+#[derive(Debug, Clone)]
+pub(super) struct LauncherApp {
+    pub app: enzui_shell::catalog::App,
+    pub installed: bool,
+    pub icon: Option<std::path::PathBuf>,
+}
+
+fn launcher_apps(root: &std::path::Path) -> Vec<LauncherApp> {
+    use enzui_shell::catalog;
+    catalog::APPS
+        .iter()
+        .map(|&app| LauncherApp {
+            app,
+            installed: catalog::executable(root, app.id).is_file(),
+            icon: app.themed_icon(64),
+        })
+        .collect()
+}
+
 /// How long the chrome may stay hidden for an announced scale change, should
 /// Settings never say it finished or the output never settle.
 const RESCALE_LIMIT: Duration = Duration::from_secs(6);
@@ -598,8 +617,13 @@ impl Shell {
                         body: iced::Size::new(640.0, 500.0),
                     };
                     let compositor = self.compositor.clone();
+                    let root = self.root.clone();
                     Task::perform(
-                        async move { compositor.prepare_launcher(placement).await },
+                        async move {
+                            let apps = tokio::task::spawn_blocking(move || launcher_apps(&root));
+                            let geometry = compositor.prepare_launcher(placement).await?;
+                            Ok((geometry, apps.await.map_err(|error| error.to_string())?))
+                        },
                         move |result| Message::LauncherPrepared(generation, result),
                     )
                 }
@@ -614,7 +638,8 @@ impl Shell {
                 } else {
                     self.launcher_opening = false;
                     match result {
-                        Ok(geometry) => {
+                        Ok((geometry, apps)) => {
+                            self.launcher_apps = apps;
                             let size = if matches!(
                                 geometry.attachment,
                                 enzui_shell::reveal::Attachment::Island { .. }

@@ -2,11 +2,7 @@ use super::{Message, Shell};
 use crate::{control_center, region, sidebar_view, theme_cache, workspace_view};
 use enzui_shell::i18n::{self, tr};
 use enzui_shell::tr;
-use enzui_shell::{
-    catalog::{self, APPS},
-    desktop_frame,
-    settings::BarEdge,
-};
+use enzui_shell::{catalog, desktop_frame, settings::BarEdge};
 use enzui_theme::{EnzTheme, SpaceToken};
 use enzui_widgets::{
     clickable::enz_clickable,
@@ -1431,26 +1427,29 @@ impl Shell {
                 .into_element(),
         ]
         .align_y(iced::Alignment::Center);
-        let filtered: Vec<_> = APPS
+        let filtered: Vec<_> = self
+            .launcher_apps
             .iter()
-            .filter(|app| catalog::matches(app, &self.query))
+            .filter(|app| catalog::matches(&app.app, &self.query))
             .collect();
         let mut search = enz_search_field(&self.query, Message::Search)
             .placeholder(tr("shell-search-apps"))
             .id("launcher-search")
             .width(Length::Fill);
         if let Some(app) = filtered.first() {
-            search = search.on_submit(Message::Launch(app.id));
+            search = search.on_submit(Message::Launch(app.app.id));
         }
         let cells: Vec<CellFn<'_, Message>> = filtered
-            .iter()
-            .map(|&&app| {
-                let installed = catalog::executable(&self.root, app.id).is_file();
+            .into_iter()
+            .map(|entry| {
+                let app = entry.app;
+                let installed = entry.installed;
+                let icon_path = entry.icon.as_deref();
                 let enabled = installed && !self.launching;
                 Box::new(move || {
-                    let icon: Element<'_, Message> = match app.themed_icon(64) {
+                    let icon: Element<'_, Message> = match icon_path {
                         Some(path) => {
-                            container(enzui_shell::icon_theme::source(&path).into_element(64.0))
+                            container(enzui_shell::icon_theme::source(path).into_element(64.0))
                                 .center(64)
                                 .into()
                         }

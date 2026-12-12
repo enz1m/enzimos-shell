@@ -827,7 +827,10 @@ impl SettingsApp {
             None => body,
         }
     }
-    fn matching_search_groups(&self) -> Vec<settings_catalog::SearchGroup> {
+    pub(super) fn matching_search_groups(&self) -> Vec<settings_catalog::SearchGroup> {
+        if self.filter.trim().is_empty() {
+            return Vec::new();
+        }
         settings_catalog::search_groups(&self.filter, |category, entry| {
             self.category_available(category)
                 && (self.layout_preview || category != Category::Notifications)
@@ -843,17 +846,13 @@ impl SettingsApp {
         })
     }
     pub(super) fn first_search_destination(&self) -> Option<SearchDestination> {
-        if self.filter.trim().is_empty() {
-            return None;
-        }
         self.matching_search_groups()
             .into_iter()
             .next()
             .map(|group| group.destination)
     }
-    fn search_results(&self) -> Column<'_, Message> {
+    fn search_results(&self, groups: &[settings_catalog::SearchGroup]) -> Column<'_, Message> {
         const PREVIEW_CONTROLS: usize = 2;
-        let groups = self.matching_search_groups();
         let mut results = column![
             enz_text(tr("shell-search-results"))
                 .size(TextSize::Title2)
@@ -870,7 +869,7 @@ impl SettingsApp {
         }
 
         let palette = self.tokens().palette;
-        let cards = groups.into_iter().map(|group| {
+        let cards = groups.iter().map(|group| {
             let route = group.destination.route();
             let (open, breadcrumb, label) = match group.destination {
                 SearchDestination::Page(page) => (
@@ -962,7 +961,7 @@ impl SettingsApp {
                 );
                 if expanded {
                     controls = controls.extend(
-                        group.controls.into_iter().skip(PREVIEW_CONTROLS).map(control_row)
+                        group.controls.iter().copied().skip(PREVIEW_CONTROLS).map(control_row)
                     );
                 }
             }
@@ -977,11 +976,14 @@ impl SettingsApp {
         results = results.push(enzui_widgets::keyed_column::keyed_column(cards).spacing(10.0));
         results
     }
-    pub(super) fn settings_page(&self) -> Element<'_, Message> {
+    pub(super) fn settings_page(
+        &self,
+        groups: &[settings_catalog::SearchGroup],
+    ) -> Element<'_, Message> {
         let enabled = !self.closing;
         let mut body = column![].spacing(32);
         if !self.filter.trim().is_empty() {
-            body = self.search_results();
+            body = self.search_results(groups);
         } else {
             body = self.page_body(self.page, body, enabled);
         }

@@ -95,7 +95,10 @@ pub(super) enum Message {
     OverviewHidden(window::Id),
     OverviewAnchor(u64, Option<iced::Rectangle>),
     LauncherAnchor(u64, Option<iced::Rectangle>),
-    LauncherPrepared(u64, Result<ControlGeometry, String>),
+    LauncherPrepared(
+        u64,
+        Result<(ControlGeometry, Vec<shell_chrome::LauncherApp>), String>,
+    ),
     LauncherHidden(window::Id),
     LauncherFocusChecked(window::Id, u64, bool),
     ControlsHidden(window::Id),

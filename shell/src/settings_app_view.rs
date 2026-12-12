@@ -316,7 +316,9 @@ impl SettingsApp {
             row_height: (36.0 * scale).max(36.0),
             ..row_tokens
         };
-        enz_app_shell(|| self.page_view())
+        let groups = self.matching_search_groups();
+        let first = groups.first().map(|group| group.destination);
+        enz_app_shell(move || self.page_view(&groups))
             .layout(ShellLayout::TitlebarSidebarContent)
             .tokens(
                 ShellTokens::default()
@@ -327,7 +329,7 @@ impl SettingsApp {
             .on_window_gesture(Message::Window)
             .maximized(self.chrome.maximized())
             .fullscreen(self.chrome.fullscreen())
-            .titlebar(|| {
+            .titlebar(move || {
                 enz_title_bar()
                     .leading(
                         enzui_widgets::toolbar_icon::enz_toolbar_icon(
@@ -356,7 +358,7 @@ impl SettingsApp {
                                 Message::Filter,
                             );
                             use enzui_shell::settings_catalog::SearchDestination;
-                            match self.first_search_destination() {
+                            match first {
                                 Some(SearchDestination::Page(page)) => {
                                     field.on_submit(Message::Page(page))
                                 }
@@ -653,8 +655,11 @@ impl SettingsApp {
             tr("shell-search")
         }).to_owned())
     }
-    pub(super) fn page_view(&self) -> Element<'_, Message> {
-        let page = self.settings_page();
+    pub(super) fn page_view(
+        &self,
+        groups: &[enzui_shell::settings_catalog::SearchGroup],
+    ) -> Element<'_, Message> {
+        let page = self.settings_page(groups);
         iced::widget::prewarm::prewarm(page)
             .ahead(self.prewarm.and_then(|page| self.prewarmed_page(page)))
             .into()

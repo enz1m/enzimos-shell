@@ -172,7 +172,32 @@ fn bar_launcher_press_and_release_closes_the_open_surface() {
     assert!(shell.search.showing);
 
     shell.search.configured = false;
-    shell.launcher = Some(window::Id::unique());
+    shell.launcher_opening = true;
+    let generation = shell.launcher_generation;
+    let prepared = |generation| {
+        Message::LauncherPrepared(
+            generation,
+            Ok((
+                ControlGeometry {
+                    width: 640.0,
+                    height: 500.0,
+                    output: String::new(),
+                    attachment: Default::default(),
+                },
+                vec![shell_chrome::LauncherApp {
+                    app: enzui_shell::catalog::APPS[0],
+                    installed: true,
+                    icon: None,
+                }],
+            )),
+        )
+    };
+    let _ = shell.update(prepared(generation.wrapping_sub(1)));
+    assert!(shell.launcher_apps.is_empty());
+    assert!(shell.launcher.is_none());
+    let _ = shell.update(prepared(generation));
+    assert!(shell.launcher_apps[0].installed);
+    assert!(shell.launcher.is_some());
     let _ = shell.update(Message::ShowLauncher);
     assert!(shell.launcher.is_none());
 }

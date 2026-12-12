@@ -214,7 +214,7 @@ fn settings_pages_publish_routable_controls() {
     let mut failures = Vec::new();
     for category in enzui_shell::settings_catalog::Category::ALL {
         app.page = category;
-        let mut page = app.settings_page();
+        let mut page = app.settings_page(&[]);
         let widget = page.as_widget_mut();
         let mut tree = Tree::new(&*widget);
         tree.diff(&mut *widget);

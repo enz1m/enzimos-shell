@@ -49,6 +49,7 @@ pub mod controller_vibration;
 pub mod controllers;
 pub mod crash_reports;
 pub mod cups_admin;
+pub mod scanner;
 pub mod default_apps;
 pub mod desktop_control;
 pub mod desktop_frame;

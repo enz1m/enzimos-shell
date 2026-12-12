@@ -7,6 +7,7 @@ pub(super) mod backups;
 mod controllers;
 mod developer;
 mod devices;
+mod scanners;
 mod disk_unlock;
 mod disks;
 mod display;
@@ -169,7 +170,11 @@ impl State {
             display_selected: None,
             display_confirm: None,
             display_revert: None,
-            forms: forms::Forms::default(),
+            forms: {
+                let mut forms = forms::Forms::default();
+                forms.scanners.load();
+                forms
+            },
             current: None,
             failure: None,
             reread: false,

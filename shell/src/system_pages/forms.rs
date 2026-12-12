@@ -6,6 +6,7 @@ use enzui_shell::system_settings::{
 
 #[derive(Default)]
 pub(super) struct Forms {
+    pub(super) scanners: super::scanners::Scanners,
     pub join: Option<Join>,
     pub details: Option<String>,
     pub dns: Option<(String, String)>,
@@ -299,6 +300,7 @@ pub(crate) enum VpnField {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Form {
+    Scanner(super::scanners::Action),
     Join(Option<(String, bool)>),
     JoinSsid(String),
     JoinSecurity(Security),
@@ -388,6 +390,7 @@ impl SettingsApp {
         let clock_format = self.clock_format();
         let forms = &mut self.system.forms;
         match form {
+            Form::Scanner(action) => return forms.scanners.update(action),
             Form::ProxyEdit(open) => {
                 forms.proxy = if open { network.and_then(|network| network.proxy) } else { None };
             }

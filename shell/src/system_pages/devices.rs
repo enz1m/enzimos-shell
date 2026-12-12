@@ -475,6 +475,7 @@ impl SettingsApp {
                 .description(tr("shell-documents-print-to-the-default-printer-unless-an-app-asks-adding-removing-or"))
                 .into_element(),
         );
+        let body = body.push(self.scanners_card());
         let mut jobs = column![].spacing(2);
         match printers.as_ref().filter(|p| p.scheduler == Some(true)) {
             None => {

@@ -1,6 +1,8 @@
 //! XDG Desktop Portal dialogs hosted by enzUI.
 
 mod portal_print;
+#[path = "enzui-portal/scan.rs"]
+mod scan;
 
 use enzui_core::atomic_state;
 use enzui_core::context_menu::{InvocationKind, Point as MenuPoint};
@@ -84,6 +86,7 @@ enum Message {
     Closed(window::Id),
     Key(window::Id, iced::keyboard::Key, iced::keyboard::Modifiers),
     Grant(window::Id, bool),
+    Scan(window::Id, scan::Action),
     PrintAccept(window::Id),
     PrintEdit(window::Id, portal_print::Edit),
     PrintSurface(window::Id, portal_print::Surface),
@@ -206,6 +209,7 @@ struct App {
     /// pointer and keyboard while it is shown, so a second one stacked above
     /// it could not be answered.
     waiting_access: VecDeque<(AccessRequest, oneshot::Sender<AccessAnswer>)>,
+    scans: HashMap<window::Id, scan::Dialog>,
     prints: HashMap<window::Id, portal_print::Dialog>,
     print_parent_protocol: Option<portal_print::ParentProtocol>,
     prompts: HashMap<window::Id, prompt::Prompt>,
@@ -965,6 +969,7 @@ impl App {
                 dialogs: HashMap::new(),
                 consents: HashMap::new(),
                 waiting_access: VecDeque::new(),
+                scans: HashMap::new(),
                 prints: HashMap::new(),
                 print_parent_protocol: None,
                 prompts: HashMap::new(),
@@ -1025,6 +1030,7 @@ impl App {
         } else {
             Task::none()
         };
+        self.scans.remove(&window);
         self.prints.remove(&window);
         self.prompts.remove(&window);
         Task::batch([window::close(window), next])
@@ -1087,6 +1093,9 @@ impl App {
     }
 
     fn window_title(&self, window: window::Id) -> String {
+        if self.scans.contains_key(&window) {
+            return "Scan".into();
+        }
         if let Some(dialog) = self.prints.get(&window) {
             return dialog.title().to_owned();
         }
@@ -1105,6 +1114,7 @@ impl App {
             .get(&window)
             .map(|d| d.gate)
             .or_else(|| self.consents.get(&window).map(|c| c.gate))
+            .or_else(|| self.scans.get(&window).map(|p| p.gate))
             .or_else(|| self.prints.get(&window).map(|p| p.gate))
             .or_else(|| self.prompts.get(&window).map(|p| p.gate))
             .is_some_and(|gate| gate.armed())
@@ -1116,6 +1126,7 @@ impl App {
                 .consents
                 .get_mut(&window)
                 .map(|c| &mut c.gate)
+                .or_else(|| self.scans.get_mut(&window).map(|p| &mut p.gate))
                 .or_else(|| self.prints.get_mut(&window).map(|p| &mut p.gate))
                 .or_else(|| self.prompts.get_mut(&window).map(|p| &mut p.gate)),
         }
@@ -1409,6 +1420,20 @@ impl App {
                         }
                         return self.show_access(request, reply);
                     }
+                    Some(Event::Scan(preferred, reply)) => {
+                        if !self.scans.is_empty() {
+                            return Task::none();
+                        }
+                        let (window, open) = window::open(window::Settings {
+                            size: iced::Size::new(820.0, 672.0),
+                            min_size: Some(iced::Size::new(720.0, 500.0)),
+                            ..chrome_settings("dev.enzui.PortalDialog", ShellLayout::TitlebarContent)
+                        });
+                        let mut dialog = scan::Dialog::new(preferred, reply);
+                        let find = dialog.update(window, scan::Action::Search);
+                        self.scans.insert(window, dialog);
+                        return Task::batch([open.map(Message::Shown), find]);
+                    }
                     Some(Event::Print(request, reply)) => {
                         if self.closed.remove(&request.id) {
                             return Task::none();
@@ -1509,6 +1534,11 @@ impl App {
                         }
                     }
                     None => {}
+                }
+            }
+            Message::Scan(window, action) => {
+                if let Some(dialog) = self.scans.get_mut(&window) {
+                    return dialog.update(window, action);
                 }
             }
             Message::PrintAccept(window) => {
@@ -2384,6 +2414,9 @@ impl App {
 
     fn view(&self, window: window::Id) -> Element<'_, Message> {
         i18n::localizer().view(|| {
+        if let Some(dialog) = self.scans.get(&window) {
+            return dialog_chrome(window, "Scan".into(), Some("scan"), move || dialog.view(window));
+        }
         if let Some(dialog) = self.prints.get(&window) {
             let tokens = self.tokens();
             return dialog_chrome(window, dialog.title().to_owned(), Some("printer"), move || dialog.view(window, tokens));
@@ -2716,6 +2749,7 @@ fn acting_window(message: &Message) -> Option<window::Id> {
         | Message::Sidebar(..)
         | Message::Cancel(_)
         | Message::Closed(_)
+        | Message::Scan(_, scan::Action::Ready(_) | scan::Action::Found(_) | scan::Action::Acquired(..) | scan::Action::Saved(_) | scan::Action::Opened(_))
         | Message::PrintSurface(..)
         | Message::Grant(_, false)
         | Message::Key(_, Key::Named(Named::Escape), _) => None,
@@ -2730,6 +2764,7 @@ fn acting_window(message: &Message) -> Option<window::Id> {
         | Message::Accept(window)
         | Message::Replace(window)
         | Message::Key(window, ..)
+        | Message::Scan(window, _)
         | Message::PrintAccept(window)
         | Message::PrintEdit(window, _)
         | Message::Grant(window, true)

@@ -10,6 +10,7 @@ use tokio::sync::{mpsc, oneshot};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
 mod access_peer;
+pub mod scan;
 
 pub const BUS_NAME: &str = "org.freedesktop.impl.portal.desktop.enzui";
 const PATH: &str = "/org/freedesktop/portal/desktop";
@@ -201,6 +202,7 @@ impl From<bool> for AccessAnswer {
 
 #[derive(Debug)]
 pub enum Event {
+    Scan(String, Option<(String, oneshot::Sender<scan::Answer>)>),
     Begin(Request, oneshot::Sender<Outcome>),
     Access(AccessRequest, oneshot::Sender<AccessAnswer>),
     Print(
@@ -1126,6 +1128,15 @@ async fn serve_on_with_peers(
 pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<(), String> {
     let builder = zbus::connection::Builder::session().map_err(|_| tr("shell-no-session-bus"))?;
     let connection = serve_on(builder, events.clone()).await?;
+    // Give sandboxed scan clients a dedicated bus connection, separate from the
+    // desktop backend. Scanner registration must not disable the other portals.
+    let _scanner = match scan::serve(events.clone()).await {
+        Ok(bus) => Some(bus),
+        Err(error) => {
+            eprintln!("enzui-portal: scanner unavailable: {error}");
+            None
+        }
+    };
     settings_portal::follow(&connection, events).await
 }
 

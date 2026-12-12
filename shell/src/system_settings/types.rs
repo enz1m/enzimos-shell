@@ -263,6 +263,7 @@ pub struct Network {
     /// `None` when NetworkManager is not available.
     pub networking: Option<bool>,
     pub firewall: Option<Firewall>,
+    pub vpn_lock: Option<bool>,
     pub wifi_radio: Option<bool>,
     pub interfaces: Vec<Interface>,
     pub access_points: Vec<AccessPoint>,

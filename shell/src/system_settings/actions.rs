@@ -193,8 +193,31 @@ impl SystemSettings {
             }
             Request::AudioDevice(device) => run.apply(&Action::AudioDevice(device.clone())).await,
             Request::WifiRadio(on) => run.apply(&Action::Wifi(*on)).await,
+            Request::VpnLock(on) => {
+                let verb = if *on { "enable" } else { "disable" };
+                self.tool("systemctl", &[verb, "--now", VPN_LOCK], ADMIN_SECONDS)
+                    .await
+            }
             Request::Vpn(uuid, on) => {
-                self.known_vpn(uuid).await?;
+                let service = self.known_vpn(uuid).await?;
+                if *on && matches!(service, VpnService::WireGuard | VpnService::OpenVpn) {
+                    // A negative priority excludes the underlay's resolvers in both families.
+                    self.tool(
+                        "nmcli",
+                        &[
+                            "connection",
+                            "modify",
+                            "uuid",
+                            uuid,
+                            "ipv4.dns-priority",
+                            "-100",
+                            "ipv6.dns-priority",
+                            "-100",
+                        ],
+                        ADMIN_SECONDS,
+                    )
+                    .await?;
+                }
                 self.tool(
                     "nmcli",
                     &[
@@ -1061,12 +1084,14 @@ impl SystemSettings {
             Err(_) => Err(tr("shell-networkmanager-did-not-answer").into()),
         }
     }
-    async fn known_vpn(&self, uuid: &str) -> Result<(), String> {
-        if self.network().await.vpns.iter().any(|v| v.uuid == uuid) {
-            Ok(())
-        } else {
-            Err(tr("shell-that-vpn-connection-no-longer-exists").into())
-        }
+    async fn known_vpn(&self, uuid: &str) -> Result<VpnService, String> {
+        self.network()
+            .await
+            .vpns
+            .into_iter()
+            .find(|v| v.uuid == uuid)
+            .map(|v| v.vpn.map_or(VpnService::Other, |vpn| vpn.service))
+            .ok_or_else(|| tr("shell-that-vpn-connection-no-longer-exists").into())
     }
     async fn tool(&self, name: &str, args: &[&str], seconds: u64) -> Result<(), String> {
         match self

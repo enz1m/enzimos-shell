@@ -2,6 +2,8 @@
 //! Host mutations beyond audio require explicit permission through writes_allowed.
 
 use enzui_shell::i18n::tr;
+const VPN_LOCK: &str = "enzimos-vpn-lock.service";
+
 mod actions;
 pub mod backup_recovery;
 pub mod backup_remote;
@@ -85,6 +87,7 @@ pub enum Request {
     },
     HotspotStop(String),
     Vpn(String, bool),
+    VpnLock(bool),
     VpnRemove(String),
     VpnRouteAll {
         uuid: String,
@@ -313,6 +316,7 @@ impl Request {
                 | Self::WifiRadio(_)
                 | Self::Proxy(_)
                 | Self::Airplane(_)
+                | Self::VpnLock(_)
                 | Self::Firewall(_)
                 | Self::Bluetooth(_)
                 | Self::PowerProfile(_)
@@ -599,6 +603,7 @@ impl Reading {
                     }
                 }
             }
+            (Self::Network(n), Request::VpnLock(on)) => n.vpn_lock = Some(*on),
             (Self::Network(n), Request::Firewall(on)) => {
                 if let Some(f) = n.firewall.as_mut() {
                     f.running = *on;
@@ -1460,6 +1465,7 @@ mod tests {
             for request in [
                 Request::WifiRadio(false),
                 Request::Vpn("x".into(), true),
+                Request::VpnLock(true),
                 Request::Bluetooth(false),
                 Request::PowerProfile("performance".into()),
                 Request::DefaultPrinter("x".into()),

@@ -132,13 +132,30 @@ impl SystemSettings {
                 }
             }
         };
-        let (overview, trust, connectivity, proxy, hotspot, firewall) = tokio::join!(
+        let vpn_lock_read = async {
+            if !std::path::Path::new("/usr/lib/systemd/system")
+                .join(VPN_LOCK)
+                .is_file()
+            {
+                return None;
+            }
+            let state = run
+                .run(
+                    "systemctl",
+                    &["show", "-p", "ActiveState", "--value", VPN_LOCK],
+                )
+                .await
+                .ok()?;
+            Some(state.trim() == "active")
+        };
+        let (overview, trust, connectivity, proxy, hotspot, firewall, vpn_lock) = tokio::join!(
             self.network_overview(),
             trust,
             self.connectivity(),
             crate::network_proxy::read(run),
             hotspot_read,
             firewall_read,
+            vpn_lock_read,
         );
         let Some(nm_bus::Overview {
             networking,
@@ -151,6 +168,7 @@ impl SystemSettings {
                 proxy,
                 hotspot,
                 firewall,
+                vpn_lock,
                 ..Network::default()
             };
         };
@@ -277,6 +295,7 @@ impl SystemSettings {
             proxy,
             hotspot,
             networking: Some(networking),
+            vpn_lock,
             firewall,
             wifi_radio,
             interfaces,

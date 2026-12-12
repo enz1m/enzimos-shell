@@ -97,6 +97,7 @@ fn initial() -> State {
                 active: None,
             },
             networking: Some(true),
+            vpn_lock: Some(false),
             firewall: Some(Firewall {
                 running: true,
                 default_zone: "public".into(),

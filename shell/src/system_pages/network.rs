@@ -1349,6 +1349,20 @@ impl SettingsApp {
     fn vpn_card<'a>(&'a self, network: Option<&Network>) -> Element<'a, Parent> {
         let route = "network/vpn";
         let mut rows = column![].spacing(2);
+        if let Some(on) = network.and_then(|n| n.vpn_lock) {
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-vpn-lock"))
+                    .subtitle(tr("shell-vpn-lock-detail"))
+                    .icon("shield")
+                    .id_prefix("network-vpn-lock")
+                    .switch(on, |enabled| Self::request(Request::VpnLock(enabled)))
+                    .enabled(
+                        self.system_writes()
+                            && !self.busy_with(|r| matches!(r, Request::VpnLock(_))),
+                    )
+                    .into_element(),
+            );
+        }
         let tunnels: Vec<&Interface> = network.map_or_else(Vec::new, |n| {
             n.interfaces
                 .iter()

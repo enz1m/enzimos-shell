@@ -4,7 +4,7 @@ use enzui_core::semantics::{Role, Semantics};
 use enzui_shell::i18n;
 use enzui_shell::session_preferences::{ClockStyle, LockClock, LockLayout};
 use enzui_widgets::{
-    adaptive_glass::{AdaptiveGlass, GlassSilhouette, enz_adaptive_glass},
+    adaptive_glass::{AdaptiveGlass, GlassRelief, GlassSilhouette, enz_adaptive_glass},
     semantics_container::SemanticsContainer,
 };
 use iced::{
@@ -75,26 +75,17 @@ pub(crate) fn view(
             } else {
                 Color::from_rgb8(246, 244, 250)
             };
-            let glass = enz_adaptive_glass(std::sync::Arc::clone(&graphic.silhouette), preset)
+            let relief = if light && !etch.outline {
+                GlassRelief::Liquid
+            } else {
+                GlassRelief::Flat
+            };
+            enz_adaptive_glass(Arc::clone(&graphic.silhouette), preset)
                 .width(width)
                 .alpha(alpha)
-                .fallback_color(fill);
-            if light {
-                // Clear glass over a pale picture bends almost nothing into
-                // view; a faint slate cast under the lens gives the digits a
-                // body the glass refracts towards its rims.
-                iced::widget::stack![
-                    image(graphic.simple_image(true))
-                        .width(width)
-                        .height(width / graphic.silhouette.aspect_ratio())
-                        .content_fit(iced::ContentFit::Fill)
-                        .opacity(alpha * 0.20),
-                    glass
-                ]
+                .fallback_color(fill)
+                .relief(relief)
                 .into()
-            } else {
-                glass.into()
-            }
         } else {
             image(graphic.simple_image(light))
                 .width(width)

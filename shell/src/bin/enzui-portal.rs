@@ -1094,7 +1094,7 @@ impl App {
 
     fn window_title(&self, window: window::Id) -> String {
         if self.scans.contains_key(&window) {
-            return "Scan".into();
+            return tr("shell-scan-title").into();
         }
         if let Some(dialog) = self.prints.get(&window) {
             return dialog.title().to_owned();
@@ -2415,7 +2415,7 @@ impl App {
     fn view(&self, window: window::Id) -> Element<'_, Message> {
         i18n::localizer().view(|| {
         if let Some(dialog) = self.scans.get(&window) {
-            return dialog_chrome(window, "Scan".into(), Some("scan"), move || dialog.view(window));
+            return dialog_chrome(window, tr("shell-scan-title").into(), Some("scan"), move || dialog.view(window));
         }
         if let Some(dialog) = self.prints.get(&window) {
             let tokens = self.tokens();

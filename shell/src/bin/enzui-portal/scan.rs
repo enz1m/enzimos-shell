@@ -1,4 +1,5 @@
 use super::*;
+use enzui_shell::i18n::tr;
 use enzui_shell::scanner::{self, Caps, Device, Format, Page, Plan};
 use enzui_widgets::combo_box::enz_combo_box;
 use iced::widget::column;
@@ -73,7 +74,7 @@ impl Dialog {
     fn start(
         &mut self,
         window: window::Id,
-        status: &str,
+        status: &'static str,
         future: impl std::future::Future<Output = Action> + Send + 'static,
     ) -> Task<Message> {
         let (task, handle) = Task::perform(future, move |a| Message::Scan(window, a)).abortable();
@@ -143,13 +144,13 @@ impl Dialog {
                     self.preferred.clear();
                     return self.update(window, Select(i));
                 }
-                return self.start(window, "Looking for scanners…", async move {
+                return self.start(window, tr("shell-scan-looking"), async move {
                     let mut all = saved;
                     match scanner::discover().await {
                         Ok(list) => {
                             for d in list {
                                 if !all.iter().any(|v| v.id == d.id) {
-                                    all.push(d)
+                                    all.push(d);
                                 }
                             }
                         }
@@ -165,8 +166,7 @@ impl Dialog {
                 if !self.devices.is_empty() {
                     return self.update(window, Select(0));
                 }
-                self.status =
-                    "No scanners found. Check the connection or add a scanner in Settings.".into()
+                self.status = tr("shell-scan-none-found").into();
             }
             Select(i) | Source(i) => {
                 let source = if matches!(a, Source(_)) {
@@ -182,7 +182,7 @@ impl Dialog {
                 self.caps = None;
                 self.duplex = 0;
                 self.preview = None;
-                return self.start(window, "Checking scanner options…", async move {
+                return self.start(window, tr("shell-scan-checking"), async move {
                     Ready(scanner::capabilities(&device, source.as_deref()).await)
                 });
             }
@@ -198,7 +198,7 @@ impl Dialog {
             Duplex(i) => self.duplex = i,
             Area(i, v) => {
                 if v.len() <= 8 {
-                    self.area[i] = v
+                    self.area[i] = v;
                 }
             }
             Reset => self.reset(),
@@ -209,16 +209,16 @@ impl Dialog {
                 return self.start(
                     window,
                     if preview {
-                        "Preparing preview…"
+                        tr("shell-scan-preparing-preview")
                     } else {
-                        "Scanning…"
+                        tr("shell-scan-scanning")
                     },
                     async move { Acquired(preview, scanner::acquire(plan).await) },
                 );
             }
             Acquired(true, Ok(mut pages)) => {
                 self.preview = pages.pop();
-                self.status = "Preview only. Scan to add this page.".into();
+                self.status = tr("shell-scan-preview-only").into();
             }
             Acquired(false, Ok(pages)) => {
                 self.preview = None;
@@ -227,7 +227,7 @@ impl Dialog {
             }
             Show(i) => {
                 self.preview = None;
-                self.current = i
+                self.current = i;
             }
             Remove => {
                 if self.preview.take().is_none() && self.current < self.pages.len() {
@@ -242,11 +242,11 @@ impl Dialog {
                 }
                 let pages = self.pages.clone();
                 let format = self.format();
-                return self.start(window, "Saving…", async move {
+                return self.start(window, tr("shell-scan-saving"), async move {
                     Saved(
                         tokio::task::spawn_blocking(move || scanner::save(&pages, format))
                             .await
-                            .unwrap_or_else(|_| Err("Could not save the scan".into())),
+                            .unwrap_or_else(|_| Err(tr("shell-scan-save-failed").into())),
                     )
                 });
             }
@@ -270,15 +270,20 @@ impl Dialog {
                             return Task::done(Message::Cancel(window));
                         }
                     }
-                    _ => self.status = "Could not share the saved scan".into(),
+                    _ => self.status = tr("shell-scan-share-failed").into(),
                 }
             }
             Open(folder) => {
                 let Some(path) = self.paths.get(self.current).or_else(|| self.paths.first()) else {
                     return Task::none();
                 };
-                let target = if folder { path.parent().unwrap() } else { path }.to_owned();
-                return self.start(window, "Opening…", async move {
+                let target = if folder {
+                    path.parent().unwrap_or(path)
+                } else {
+                    path
+                }
+                .to_owned();
+                return self.start(window, tr("shell-scan-opening"), async move {
                     let mut cmd = if folder {
                         tokio::process::Command::new("xdg-open")
                     } else {
@@ -313,7 +318,7 @@ impl Dialog {
             }
             Opened(ok) => {
                 if !ok {
-                    self.status = "Could not open the saved scan".into()
+                    self.status = tr("shell-scan-open-failed").into();
                 }
             }
         }
@@ -322,18 +327,21 @@ impl Dialog {
     pub(super) fn view(&self, w: window::Id) -> Element<'_, Message> {
         use Action::*;
         let ready = self.job.is_none() && self.gate.armed();
-        let button = |label: &'static str, action, enabled| {
+        let styled = |label: &'static str, action, enabled, kind| {
             enz_button(label, Message::Scan(w, action))
                 .enabled(ready && enabled)
-                .kind(ButtonKind::Secondary)
+                .kind(kind)
                 .into_element()
+        };
+        let button = |label: &'static str, action, enabled| {
+            styled(label, action, enabled, ButtonKind::Secondary)
         };
         let mut controls = column![].spacing(12);
         if self.paths.is_empty() {
             if !self.devices.is_empty() {
                 controls = controls.push(combo(
                     w,
-                    "Scanner",
+                    tr("shell-scan-scanner"),
                     self.devices.iter().map(|d| d.name.clone()).collect(),
                     self.selected,
                     Select,
@@ -341,40 +349,57 @@ impl Dialog {
             }
             if let Some(c) = &self.caps {
                 if !c.sources.is_empty() {
-                    controls =
-                        controls.push(combo(w, "Source", c.sources.clone(), self.source, Source))
+                    controls = controls.push(combo(
+                        w,
+                        tr("shell-scan-source"),
+                        labels(&c.sources),
+                        self.source,
+                        Source,
+                    ));
                 }
                 if c.duplex {
                     controls = controls.push(combo(
                         w,
-                        "Sides",
-                        vec!["One side".into(), "Both sides".into()],
+                        tr("shell-scan-sides"),
+                        vec![
+                            tr("shell-scan-one-side").into(),
+                            tr("shell-scan-both-sides").into(),
+                        ],
                         self.duplex,
                         Duplex,
-                    ))
+                    ));
                 }
                 let mut options = row![].spacing(8);
                 if !c.modes.is_empty() {
-                    options = options.push(combo(w, "Mode", c.modes.clone(), self.mode, Mode))
+                    options = options.push(combo(
+                        w,
+                        tr("shell-scan-mode"),
+                        labels(&c.modes),
+                        self.mode,
+                        Mode,
+                    ));
                 }
                 if !c.dpi.is_empty() {
                     options = options.push(combo(
                         w,
-                        "Resolution",
-                        c.dpi.iter().map(|v| format!("{v} dpi")).collect(),
+                        tr("shell-scan-resolution"),
+                        c.dpi
+                            .iter()
+                            .map(|v| enzui_shell::tr!("shell-scan-dpi", "dpi" => i64::from(*v)))
+                            .collect(),
                         self.dpi,
                         Dpi,
-                    ))
+                    ));
                 }
                 controls = controls.push(options);
                 if c.size.iter().all(|v| *v > 0.) {
                     controls = controls.push(
                         row![
-                            enz_text("Scan area (mm)")
+                            enz_text(tr("shell-scan-area"))
                                 .size(TextSize::Headline)
                                 .into_element(),
                             Space::new().width(Length::Fill),
-                            enz_button("Reset", Message::Scan(w, Reset))
+                            enz_button(tr("shell-scan-reset"), Message::Scan(w, Reset))
                                 .kind(ButtonKind::Plain)
                                 .into_element()
                         ]
@@ -383,7 +408,12 @@ impl Dialog {
                     for i in [0, 2] {
                         let field = |j: usize| {
                             enz_text_field(
-                                ["Left", "Top", "Width", "Height"][j],
+                                [
+                                    tr("shell-scan-left"),
+                                    tr("shell-scan-top"),
+                                    tr("shell-scan-width"),
+                                    tr("shell-scan-height"),
+                                ][j],
                                 "",
                                 &self.area[j],
                                 move |v| Message::Scan(w, Area(j, v)),
@@ -395,51 +425,76 @@ impl Dialog {
                 }
                 if self.plan(false).is_none() {
                     controls = controls.push(
-                        enz_text("Choose an area inside the page, up to 50 megapixels.")
+                        enz_text(tr("shell-scan-area-hint"))
                             .size(TextSize::Footnote)
                             .into_element(),
-                    )
+                    );
                 }
             }
             controls = controls.push(combo(
                 w,
-                "Save as",
+                tr("shell-scan-save-as"),
                 vec!["PDF".into(), "PNG".into(), "JPEG".into()],
                 self.format,
                 Format,
             ));
-            controls = controls.push(button("Search again", Search, true));
+            controls = controls.push(
+                enz_button(tr("shell-scan-search-again"), Message::Scan(w, Search))
+                    .enabled(ready)
+                    .kind(ButtonKind::Plain)
+                    .icon("refresh-cw")
+                    .into_element(),
+            );
             if self.pages.len() >= scanner::MAX_PAGES {
-                controls = controls.push(
-                    enz_text("Page limit reached. Save before scanning more.").into_element(),
-                );
+                controls = controls.push(enz_text(tr("shell-scan-page-limit")).into_element());
             }
         } else {
-            controls = controls
-                .push(enz_text("Scan saved").size(TextSize::Title3).into_element())
-                .push(
-                    enz_text(
-                        self.paths
-                            .get(self.current)
-                            .unwrap_or(&self.paths[0])
-                            .display()
-                            .to_string(),
+            let path = self.paths.get(self.current).unwrap_or(&self.paths[0]);
+            let file = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let folder = path.parent().map(|dir| {
+                std::env::var_os("HOME")
+                    .and_then(|home| dir.strip_prefix(home).ok())
+                    .map_or_else(
+                        || dir.display().to_string(),
+                        |rel| rel.display().to_string(),
                     )
-                    .into_element(),
+            });
+            controls = controls
+                .push(
+                    enz_text(tr("shell-scan-saved"))
+                        .size(TextSize::Title3)
+                        .into_element(),
                 )
-                .push(button("Show in Files", Open(true), true));
+                .push(enz_text(file).into_element());
+            if let Some(folder) = folder {
+                controls = controls.push(
+                    enz_text(enzui_shell::tr!("shell-scan-saved-in", "folder" => folder))
+                        .size(TextSize::Footnote)
+                        .into_element(),
+                );
+            }
+            controls = controls.push(button(tr("shell-scan-show-in-files"), Open(true), true));
             if self.format != 0 {
-                controls = controls.push(button("Open in Photos", Open(false), true))
+                controls =
+                    controls.push(button(tr("shell-scan-open-in-photos"), Open(false), true));
             }
             if let Some((caller, _)) = &self.reply {
                 controls = controls
                     .push(
-                        enz_text(format!(
-                            "Share the saved scan with the requesting app ({caller})?"
-                        ))
+                        enz_text(
+                            enzui_shell::tr!("shell-scan-share-question", "app" => caller.clone()),
+                        )
                         .into_element(),
                     )
-                    .push(button("Share scan", Share, true))
+                    .push(styled(
+                        tr("shell-scan-share"),
+                        Share,
+                        true,
+                        ButtonKind::Accent,
+                    ));
             }
         }
         let visible = self
@@ -453,10 +508,10 @@ impl Dialog {
                 .content_fit(iced::ContentFit::Contain)
                 .into(),
             None => column![
-                enz_text("No preview")
+                enz_text(tr("shell-scan-no-preview"))
                     .size(TextSize::Headline)
                     .into_element(),
-                enz_text("Place a page in the scanner to begin.")
+                enz_text(tr("shell-scan-place-page"))
                     .size(TextSize::Footnote)
                     .into_element()
             ]
@@ -476,32 +531,36 @@ impl Dialog {
             preview = preview.push(
                 row![
                     button(
-                        "Previous",
+                        tr("shell-scan-previous"),
                         Show(self.current.saturating_sub(1)),
                         self.current > 0
                     ),
                     enz_text(format!("{} / {}", self.current + 1, self.pages.len())).into_element(),
                     button(
-                        "Next",
+                        tr("shell-scan-next"),
                         Show(self.current + 1),
                         self.current + 1 < self.pages.len()
                     ),
-                    button("Remove", Remove, self.paths.is_empty())
+                    button(tr("shell-scan-remove"), Remove, self.paths.is_empty())
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
-            )
+            );
         }
         let mut footer = row![
             enz_button(
                 if self.paths.is_empty() {
-                    "Cancel"
+                    tr("shell-cancel")
                 } else {
-                    "Done"
+                    tr("shell-done")
                 },
                 Message::Cancel(w)
             )
-            .kind(ButtonKind::Secondary)
+            .kind(if self.paths.is_empty() || self.reply.is_some() {
+                ButtonKind::Secondary
+            } else {
+                ButtonKind::Accent
+            })
             .into_element(),
             Space::new().width(Length::Fill)
         ]
@@ -509,19 +568,33 @@ impl Dialog {
         if self.paths.is_empty() {
             let valid = self.pages.len() < scanner::MAX_PAGES;
             footer = footer
-                .push(button("Preview", Acquire(true), self.plan(true).is_some()))
                 .push(button(
+                    tr("shell-scan-preview"),
+                    Acquire(true),
+                    self.plan(true).is_some(),
+                ))
+                .push(styled(
                     if self.pages.is_empty() {
-                        "Scan"
+                        tr("shell-scan-scan")
                     } else {
-                        "Add page"
+                        tr("shell-scan-add-page")
                     },
                     Acquire(false),
                     valid && self.plan(false).is_some(),
+                    if self.pages.is_empty() {
+                        ButtonKind::Accent
+                    } else {
+                        ButtonKind::Secondary
+                    },
                 ))
                 .push(
-                    enz_button("Save", Message::Scan(w, Save))
+                    enz_button(tr("shell-scan-save"), Message::Scan(w, Save))
                         .enabled(ready && !self.pages.is_empty())
+                        .kind(if self.pages.is_empty() {
+                            ButtonKind::Secondary
+                        } else {
+                            ButtonKind::Accent
+                        })
                         .into_element(),
                 );
         }
@@ -538,6 +611,25 @@ impl Dialog {
         .spacing(12)
         .into()
     }
+}
+/// Common SANE option values in the desktop language. Others stay as the
+/// backend names them.
+fn labels(values: &[String]) -> Vec<String> {
+    values
+        .iter()
+        .map(|value| {
+            let key = match value.to_ascii_lowercase().as_str() {
+                "color" | "colour" => "shell-scan-color",
+                "gray" | "grey" | "grayscale" => "shell-scan-gray",
+                "lineart" | "binary" => "shell-scan-black-and-white",
+                "flatbed" | "platen" => "shell-scan-flatbed",
+                "adf" | "automatic document feeder" | "adf front" | "feeder" => "shell-scan-feeder",
+                "adf duplex" => "shell-scan-feeder-duplex",
+                _ => return value.clone(),
+            };
+            tr(key).to_owned()
+        })
+        .collect()
 }
 fn combo<'a>(
     w: window::Id,

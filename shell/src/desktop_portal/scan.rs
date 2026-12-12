@@ -12,10 +12,29 @@ pub(super) async fn serve(events: mpsc::UnboundedSender<Event>) -> zbus::Result<
         .await
 }
 
+/// The installed app that owns `sender`, named from the systemd unit that
+/// the desktop or Flatpak started it in. A sandboxed caller cannot choose it.
+async fn caller_name(connection: &zbus::Connection, sender: &str) -> Option<String> {
+    let dbus = zbus::fdo::DBusProxy::new(connection).await.ok()?;
+    let name = zbus::names::BusName::try_from(sender).ok()?;
+    let pid = dbus.get_connection_unix_process_id(name).await.ok()?;
+    tokio::task::spawn_blocking(move || {
+        let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+        let unit = cgroup.lines().find_map(|line| line.strip_prefix("0::"))?;
+        let unit = unit.rsplit('/').next()?;
+        let id = crate::keyring_prompt::app_id_from_unit(unit, |id| {
+            crate::default_apps::desktop_file(&format!("{id}.desktop")).is_some()
+        })?;
+        crate::default_apps::app_identity(&format!("{id}.desktop")).map(|(name, _)| name)
+    })
+    .await
+    .ok()?
+}
+
 #[zbus::interface(name = "dev.enzui.Scanner1")]
 impl Scanner {
     /// Open a local save dialog. The caller never receives document data.
-    async fn open(&self, preferred: String) -> zbus::fdo::Result<()> {
+    fn open(&self, preferred: String) -> zbus::fdo::Result<()> {
         self.0
             .send(Event::Scan(preferred, None))
             .map_err(|_| zbus::fdo::Error::Failed("Scan dialog unavailable".into()))
@@ -24,11 +43,15 @@ impl Scanner {
     async fn scan(
         &self,
         #[zbus(header)] header: zbus::message::Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
     ) -> zbus::fdo::Result<Answer> {
-        let caller = header
+        let sender = header
             .sender()
             .ok_or_else(|| zbus::fdo::Error::AccessDenied("Missing caller".into()))?
             .to_string();
+        let caller = caller_name(connection, &sender)
+            .await
+            .unwrap_or_else(|| crate::i18n::tr("shell-scan-unknown-app").to_owned());
         let (tx, rx) = oneshot::channel();
         self.0
             .send(Event::Scan(String::new(), Some((caller, tx))))

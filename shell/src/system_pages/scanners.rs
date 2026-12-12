@@ -48,8 +48,7 @@ impl Scanners {
                     Ok(found) => {
                         self.nearby = found;
                         if self.nearby.is_empty() {
-                            self.status =
-                                "No scanners found. Check the connection or add an address.".into()
+                            self.status = tr("shell-scan-none-found-settings").into();
                         }
                     }
                     Err(e) => self.status = e,
@@ -77,7 +76,7 @@ impl Scanners {
             },
             Open(id) => return Task::perform(scanner::open(id), |v| message(Opened(v))),
             Opened(Err(e)) => self.status = e,
-            Opened(Ok(_)) => {}
+            Opened(Ok(())) => {}
         }
         Task::none()
     }
@@ -97,11 +96,11 @@ impl SettingsApp {
                 .into_element()
         };
         let mut rows = column![
-            crate::settings_app::settings_row("Scan a document")
-                .subtitle("Preview pages and save a PDF or image")
+            crate::settings_app::settings_row(tr("shell-scan-a-document"))
+                .subtitle(tr("shell-scan-a-document-detail"))
                 .icon("scan")
                 .control(
-                    enz_button("Scan…", message(Open(String::new())))
+                    enz_button(tr("shell-scan-ellipsis"), message(Open(String::new())))
                         .size(ButtonSize::Sm)
                         .into_element()
                 )
@@ -114,8 +113,8 @@ impl SettingsApp {
                     .icon("scan")
                     .control(
                         row![
-                            button("Scan…", Open(d.id.clone())),
-                            button("Remove", Remember(d.clone(), false))
+                            button(tr("shell-scan-ellipsis"), Open(d.id.clone())),
+                            button(tr("shell-scan-remove"), Remember(d.clone(), false))
                         ]
                         .spacing(6),
                     )
@@ -123,14 +122,18 @@ impl SettingsApp {
             );
         }
         rows = rows.push(
-            crate::settings_app::settings_row("Add a scanner")
+            crate::settings_app::settings_row(tr("shell-scan-add-scanner"))
                 .icon("plus")
-                .subtitle("USB, AirScan and WSD")
+                .subtitle(tr("shell-scan-add-scanner-detail"))
                 .control(
                     row![
-                        button("By address", ToggleManual),
+                        button(tr("shell-scan-by-address"), ToggleManual),
                         enz_button(
-                            if s.busy { "Searching…" } else { "Search" },
+                            if s.busy {
+                                tr("shell-scan-searching")
+                            } else {
+                                tr("shell-scan-search")
+                            },
                             message(Search)
                         )
                         .enabled(!s.busy)
@@ -147,7 +150,7 @@ impl SettingsApp {
             rows = rows.push(
                 column![
                     enz_text_field(
-                        "Scanner URL",
+                        tr("shell-scan-url"),
                         if s.wsd {
                             "http://scanner.local/Scan"
                         } else {
@@ -159,16 +162,20 @@ impl SettingsApp {
                     .into_element(),
                     row![
                         button(
-                            if s.wsd { "Use AirScan" } else { "Use WSD" },
+                            if s.wsd {
+                                tr("shell-scan-use-airscan")
+                            } else {
+                                tr("shell-scan-use-wsd")
+                            },
                             Protocol(!s.wsd)
                         ),
                         Space::new().width(iced::Length::Fill),
-                        button("Cancel", ToggleManual),
+                        button(tr("shell-cancel"), ToggleManual),
                         button(
                             if s.wsd {
-                                "Add WSD scanner"
+                                tr("shell-scan-add-wsd")
                             } else {
-                                "Add AirScan scanner"
+                                tr("shell-scan-add-airscan")
                             },
                             Add
                         )
@@ -185,14 +192,16 @@ impl SettingsApp {
                     crate::settings_app::settings_row(&d.name)
                         .icon("scan")
                         .subtitle(d.id.clone())
-                        .control(button("Add", Remember(d.clone(), true)))
+                        .control(button(tr("shell-scan-add"), Remember(d.clone(), true)))
                         .into_element(),
                 );
             }
         }
         if !s.status.is_empty() {
-            rows = rows.push(self.caption(s.status.clone()))
+            rows = rows.push(self.caption(s.status.clone()));
         }
-        self.section_card(rows).title("Scanners").into_element()
+        self.section_card(rows)
+            .title(tr("shell-scanners"))
+            .into_element()
     }
 }

@@ -15,11 +15,11 @@ pub const PATH: &str = "/dev/enzui/Scanner1";
 pub async fn open(preferred: String) -> Result<(), String> {
     let bus = zbus::Connection::session()
         .await
-        .map_err(|_| "No session bus")?;
+        .map_err(|_| crate::i18n::tr("shell-scan-err-bus"))?;
     bus.call_method(Some(BUS), PATH, Some(BUS), "Open", &(preferred,))
         .await
         .map(|_| ())
-        .map_err(|_| "Could not open the scan dialog".into())
+        .map_err(|_| crate::i18n::tr("shell-scan-err-open-dialog").into())
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -34,14 +34,14 @@ impl Device {
         let host = address
             .strip_prefix("https://")
             .or_else(|| address.strip_prefix("http://"))
-            .ok_or("Enter an HTTP or HTTPS scanner URL")?;
+            .ok_or_else(|| crate::i18n::tr("shell-scan-err-url-scheme"))?;
         if host.split('/').next().unwrap_or("").is_empty()
             || address.len() > 512
             || !address
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || b":/.-_[]%".contains(&c))
         {
-            return Err("Check the scanner URL".into());
+            return Err(crate::i18n::tr("shell-scan-err-url").into());
         }
         let proto = if wsd { "WSD" } else { "eSCL" };
         Ok(Self {
@@ -58,10 +58,10 @@ impl Device {
         };
         let wsd = self.id.starts_with("WSD:");
         Self::manual(url, wsd)?;
-        let dir = tempfile::tempdir().map_err(|_| "Could not prepare scanner configuration")?;
+        let dir = tempfile::tempdir().map_err(|_| crate::i18n::tr("shell-scan-err-prepare"))?;
         let (proto, index) = if wsd { ("WSD", "w0") } else { ("eSCL", "e0") };
         std::fs::write(dir.path().join("dll.conf"), "airscan\n")
-            .and_then(|_| {
+            .and_then(|()| {
                 std::fs::write(
                     dir.path().join("airscan.conf"),
                     format!(
@@ -69,7 +69,7 @@ impl Device {
                     ),
                 )
             })
-            .map_err(|_| "Could not configure the scanner")?;
+            .map_err(|_| crate::i18n::tr("shell-scan-err-configure"))?;
         cmd.env("SANE_CONFIG_DIR", dir.path())
             .arg("-d")
             .arg(format!("airscan:{index}:Scanner"));
@@ -92,10 +92,12 @@ pub fn remember(d: &Device, add: bool) -> Result<Vec<Device>, String> {
     let mut items = saved();
     items.retain(|v| v.id != d.id);
     if add {
-        items.push(d.clone())
+        items.push(d.clone());
     }
-    let path = config().ok_or("No settings directory")?;
-    let dir = path.parent().unwrap();
+    let path = config().ok_or_else(|| crate::i18n::tr("shell-scan-err-settings-dir"))?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| crate::i18n::tr("shell-scan-err-settings-dir"))?;
     let write = || -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
         let file = tempfile::NamedTempFile::new_in(dir)?;
@@ -103,7 +105,7 @@ pub fn remember(d: &Device, add: bool) -> Result<Vec<Device>, String> {
         file.persist(&path)?;
         Ok(())
     };
-    write().map_err(|_| "Could not save scanner settings")?;
+    write().map_err(|_| crate::i18n::tr("shell-scan-err-save-settings"))?;
     Ok(items)
 }
 fn command() -> Command {
@@ -116,23 +118,23 @@ fn command() -> Command {
 async fn output(cmd: &mut Command, seconds: u64) -> Result<std::process::Output, String> {
     tokio::time::timeout(Duration::from_secs(seconds), cmd.output())
         .await
-        .map_err(|_| "Scanner timed out. Check the connection and try again.")?
-        .map_err(|_| "Could not start scanimage. Check that SANE is installed.".into())
+        .map_err(|_| crate::i18n::tr("shell-scan-err-timeout"))?
+        .map_err(|_| crate::i18n::tr("shell-scan-err-sane").into())
 }
 fn error(out: &std::process::Output) -> String {
     let line = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
     if line.contains("busy") {
-        "Scanner busy. Finish the other scan and try again."
+        crate::i18n::tr("shell-scan-err-busy")
     } else if line.contains("jam") {
-        "Clear the paper jam and try again."
+        crate::i18n::tr("shell-scan-err-jam")
     } else if line.contains("out of documents") || line.contains("no documents") {
-        "Load pages in the feeder."
+        crate::i18n::tr("shell-scan-err-no-paper")
     } else if line.contains("denied") {
-        "Access denied. Check scanner permissions."
+        crate::i18n::tr("shell-scan-err-denied")
     } else if line.contains("cover") {
-        "Close the scanner cover."
+        crate::i18n::tr("shell-scan-err-cover")
     } else {
-        "Could not scan. Check the scanner and its connection."
+        crate::i18n::tr("shell-scan-err-generic")
     }
     .into()
 }
@@ -191,7 +193,7 @@ fn caps(text: &str) -> Caps {
             c.sources = choices(v);
         }
         if line.starts_with("--duplex[") || line.starts_with("--duplex ") {
-            c.duplex = true
+            c.duplex = true;
         }
         if let Some(v) = line.strip_prefix("--resolution ") {
             let range = v.split("dpi").next().unwrap_or("").trim();
@@ -207,7 +209,7 @@ fn caps(text: &str) -> Caps {
                     .split('|')
                     .filter_map(|s| s.trim().parse().ok())
                     .filter(|v| *v > 0 && *v <= 600)
-                    .collect()
+                    .collect();
             }
         }
         for (i, key) in ["-x ", "-y "].iter().enumerate() {
@@ -269,7 +271,7 @@ pub fn validate_area(area: [f32; 4], size: [f32; 2], dpi: u32) -> bool {
 }
 pub async fn acquire(plan: Plan) -> Result<Vec<Page>, String> {
     let (mut cmd, _conf) = plan.device.command()?;
-    let dir = Arc::new(tempfile::tempdir().map_err(|_| "No space for scan")?);
+    let dir = Arc::new(tempfile::tempdir().map_err(|_| crate::i18n::tr("shell-scan-err-space"))?);
     cmd.current_dir(dir.path())
         .args(["--format=png", "--batch=page-%d.png"]);
     let mut feeder = false;
@@ -284,7 +286,7 @@ pub async fn acquire(plan: Plan) -> Result<Vec<Page>, String> {
         1
     };
     if count == 0 {
-        return Err("Save the current pages before scanning more.".into());
+        return Err(crate::i18n::tr("shell-scan-page-limit").into());
     }
     cmd.arg(format!("--batch-count={count}"));
     if let Some(mode) = plan.mode {
@@ -320,7 +322,7 @@ pub async fn acquire(plan: Plan) -> Result<Vec<Page>, String> {
                 pixels.into_raw(),
             );
             pages.push(Page {
-                _dir: dir.clone(),
+                _dir: Arc::clone(&dir),
                 path,
                 dpi: plan.dpi.unwrap_or(300),
                 thumbnail,
@@ -333,15 +335,15 @@ pub async fn acquire(plan: Plan) -> Result<Vec<Page>, String> {
         }
     })
     .await
-    .map_err(|_| "Could not process scan")?
+    .map_err(|_| crate::i18n::tr("shell-scan-err-process"))?
 }
 fn read(path: &Path) -> Result<raster::DynamicImage, String> {
     let (w, h) =
-        raster::image_dimensions(path).map_err(|_| "The scanner returned an incomplete image.")?;
+        raster::image_dimensions(path).map_err(|_| crate::i18n::tr("shell-scan-err-incomplete"))?;
     if u64::from(w) * u64::from(h) > 50_000_000 {
-        return Err("Choose a smaller area or lower resolution.".into());
+        return Err(crate::i18n::tr("shell-scan-err-too-large").into());
     }
-    raster::open(path).map_err(|_| "Could not decode scan".into())
+    raster::open(path).map_err(|_| crate::i18n::tr("shell-scan-err-decode").into())
 }
 #[cfg(test)]
 mod tests {
@@ -399,7 +401,7 @@ mod tests {
             "http://user@host",
             "http://x,y",
         ] {
-            assert!(Device::manual(value, false).is_err())
+            assert!(Device::manual(value, false).is_err());
         }
         assert!(Device::manual("http://scanner.local/eSCL", false).is_ok());
     }

@@ -32,6 +32,7 @@ fn chooser(
         dialogs: HashMap::new(),
         consents: HashMap::new(),
         waiting_access: VecDeque::new(),
+        scans: HashMap::new(),
         prints: HashMap::new(),
         print_parent_protocol: None,
         prompts: HashMap::new(),

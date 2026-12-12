@@ -98,7 +98,7 @@ pub fn save(pages: &[Page], format: Format) -> Result<Vec<PathBuf>, String> {
         .filter(|p| p.is_absolute() && p != &home)
         .unwrap_or_else(|| home.join("Pictures"));
     save_in(pages, format, &pictures.join("Scans"))
-        .map_err(|_| "Could not save the scan. Check free space and folder permissions.".into())
+        .map_err(|_| crate::i18n::tr("shell-scan-err-save").into())
 }
 fn save_in(pages: &[Page], format: Format, dir: &std::path::Path) -> std::io::Result<Vec<PathBuf>> {
     if pages.is_empty() {
@@ -146,7 +146,7 @@ mod tests {
         let path = dir.path().join("input.png");
         raster::RgbImage::new(30, 60).save(&path).unwrap();
         let page = Page {
-            _dir: dir.clone(),
+            _dir: std::sync::Arc::clone(&dir),
             thumbnail: iced::widget::image::Handle::from_path(&path),
             path,
             dpi: 72,

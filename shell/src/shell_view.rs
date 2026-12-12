@@ -422,6 +422,8 @@ impl Shell {
             tr("shell-enzui-desktop")
         } else if Some(id) == self.shortcut_overlay.window {
             tr("shell-keyboard-shortcuts")
+        } else if self.owns_switcher(id) {
+            tr("shell-switch-windows")
         } else if Some(id) == self.overview {
             tr("shell-desktops")
         } else if Some(id) == self.control_center {

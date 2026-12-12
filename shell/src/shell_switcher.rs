@@ -1,8 +1,14 @@
 use super::{Message, Shell, window_settings};
+use enzui_core::semantics::Live;
 use enzui_shell::commands::Command;
 use enzui_shell::search::compositor::{SwitchEntry, SwitcherSnapshot};
 use enzui_shell::tr;
-use enzui_widgets::{icon::enz_icon, text::enz_text};
+use enzui_widgets::{
+    icon::enz_icon,
+    listbox_shape::{listbox, listbox_option},
+    semantics_container::SemanticsContainer,
+    text::enz_text,
+};
 use iced::widget::{column, container, row};
 use iced::{Element, Length, Task, window};
 
@@ -136,6 +142,8 @@ impl Shell {
         let palette = self.window_tokens(Some(id)).palette;
         let accent = palette.accent;
         let visible = visible_entries(self.switcher.entries.len(), self.switcher.selected);
+        let total = self.switcher.entries.len();
+        let mut announcement = enzui_shell::i18n::tr("shell-switch-windows").to_string();
         let tiles: Vec<Element<'_, Message>> = self.switcher.entries.iter().enumerate().skip(visible.start).take(visible.len()).map(|(index, entry)| {
             let selected = index == self.switcher.selected;
             let icon: Element<'_, Message> = match &entry.image {
@@ -153,8 +161,28 @@ impl Shell {
                     border: iced::Border { radius: 14.0.into(), width: if selected { 2.0 } else { 0.0 }, color: accent },
                     ..Default::default()
                 });
-            enzui_widgets::clickable::enz_clickable(tile, Message::Switcher(SwitcherMessage::Pick(self.switcher.revision, index)))
-                .aria_label(tr!("shell-of-3", "arg0" => label, "arg1" => format!("{:}", index + 1), "arg2" => format!("{:}", self.switcher.entries.len()))).id(format!("switcher-{index}").into()).into_element()
+            let name = if entry.title.is_empty() {
+                label
+            } else if entry.title.contains(&label) {
+                entry.title.clone()
+            } else {
+                format!("{label} — {}", entry.title)
+            };
+            if selected {
+                announcement = tr!("shell-of-3", "arg0" => name.clone(), "arg1" => (index + 1).to_string(), "arg2" => total.to_string());
+            }
+            let id = enzui_core::identity::derive_id("switcher", &entry.target.stable_id);
+            let action = enzui_widgets::clickable::enz_clickable(
+                tile, Message::Switcher(SwitcherMessage::Pick(self.switcher.revision, index)),
+            ).aria_label(name.clone()).id(id.clone()).into_element();
+            // The compositor keeps keyboard focus on the previous window.
+            // Announce only the current choice, even when the visible strip scrolls.
+            SemanticsContainer::leaf(
+                action,
+                listbox_option(name, selected, index + 1, total)
+                    .default_action()
+                    .live(Some(Live::Off)),
+            ).id(id).into()
         }).collect();
         let caption = self
             .switcher
@@ -169,9 +197,12 @@ impl Shell {
                     .map_or(entry.title.as_str(), |(document, _)| document);
                 (!title.is_empty() && name.as_deref() != Some(title)).then(|| title.to_owned())
             });
-        let mut content = column![row(tiles).spacing(8).align_y(iced::Alignment::Center)]
-            .spacing(6)
-            .align_x(iced::Alignment::Center);
+        let choices = SemanticsContainer::new(
+            row(tiles).spacing(8).align_y(iced::Alignment::Center),
+            listbox(announcement).live(Some(Live::Polite)),
+        )
+        .id("switcher-choices".into());
+        let mut content = column![choices].spacing(6).align_x(iced::Alignment::Center);
         if let Some(caption) = caption {
             const CAPTION: f32 = 240.0;
             let count = visible.len() as f32;
@@ -203,5 +234,79 @@ impl Shell {
                 ..Default::default()
             });
         Some(self.transient_glass_lifted(id, body, 22.0, SHADOW_ROOM))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use enzui_core::semantics::Role;
+    use enzui_shell::search::WindowTarget;
+    use iced_runtime::user_interface::{Cache, UserInterface};
+
+    #[test]
+    fn switcher_announces_only_the_selected_window_and_keeps_actions() {
+        let compositor =
+            enzui_shell::compositor::Compositor::new("/usr/bin/true".into(), "fixture".into())
+                .unwrap();
+        let mut shell = Shell::new(compositor, "/".into()).0;
+        let id = window::Id::unique();
+        shell.switcher.window = Some(id);
+        shell.switcher.entries = (0..12)
+            .map(|i| SwitchEntry {
+                title: format!("Document {i}"),
+                class: "editor".into(),
+                image: None,
+                target: WindowTarget {
+                    address: format!("0x{i:x}"),
+                    stable_id: format!("{i:x}"),
+                    pid: 1,
+                    start: 1,
+                    sidebar: None,
+                },
+            })
+            .collect();
+        let mut renderer = iced::futures::executor::block_on(
+            <iced::Renderer as iced::advanced::renderer::Headless>::new(
+                iced::advanced::renderer::Settings::default(),
+                Some("tiny-skia"),
+            ),
+        )
+        .unwrap();
+        for selected in [0, 11] {
+            shell.switcher.selected = selected;
+            let mut ui = UserInterface::build(
+                shell.switcher_view(id).unwrap(),
+                iced::Size::new(1400.0, 240.0),
+                Cache::default(),
+                &mut renderer,
+            );
+            let mut collector = enzui_core::collect::SemanticsCollector::new();
+            ui.operate(&renderer, &mut collector);
+            let nodes = collector.collected();
+            let live: Vec<_> = nodes
+                .iter()
+                .filter(|n| n.semantics.live == Some(Live::Polite))
+                .collect();
+            assert_eq!(live.len(), 1);
+            let title = format!("Document {selected}");
+            assert!(live[0].semantics.label.as_ref().unwrap().contains(&title));
+            let options: Vec<_> = nodes
+                .iter()
+                .filter(|n| n.semantics.role == Role::ListBoxOption)
+                .collect();
+            assert_eq!(options.len(), 10);
+            assert!(options.iter().all(|n| n.id.is_some()
+                && n.semantics.supports_default_action
+                && n.semantics.live == Some(Live::Off)));
+            let active: Vec<_> = options
+                .iter()
+                .filter(|n| n.semantics.selected == Some(true))
+                .collect();
+            assert_eq!(active.len(), 1);
+            assert!(active[0].semantics.label.as_ref().unwrap().contains(&title));
+            let position = active[0].semantics.set_position.as_ref().unwrap();
+            assert_eq!((position.index, position.count), (selected + 1, 12));
+        }
     }
 }

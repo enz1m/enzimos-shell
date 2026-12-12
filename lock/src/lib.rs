@@ -326,6 +326,7 @@ fn wait(
     queue: &mut EventQueue<State>,
     state: &mut State,
     limit: Duration,
+    wake: Option<&OwnedFd>,
     ready: impl Fn(&State) -> bool,
 ) -> Result<bool, String> {
     let deadline = Instant::now() + limit;
@@ -339,7 +340,7 @@ fn wait(
             queue,
             state,
             left.min(Duration::from_millis(50)),
-            None,
+            wake.map(AsFd::as_fd),
         )?;
     }
     Ok(true)
@@ -646,12 +647,17 @@ pub fn run(mode: Mode) -> Result<(), String> {
     // so a graphics driver that kills the process cannot keep the lock blank.
     let software = std::env::var("ENZUI_LOCK_SOFTWARE").as_deref() == Ok("1");
     let (gpu_sender, gpu_started) = mpsc::channel();
+    // Closing the writer wakes the Wayland poll as soon as the result is queued.
+    let (mut gpu_wake, gpu_done) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)
+        .map(|(read, write)| (Some(read), Some(write)))
+        .unwrap_or_default();
     if !software {
         std::thread::spawn(move || {
             let _ = gpu_sender.send(
                 std::panic::catch_unwind(Gpu::new)
                     .unwrap_or_else(|_| Err(tr("shell-graphics-initialization-panicked").into())),
             );
+            drop(gpu_done);
         });
     }
 
@@ -689,6 +695,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
             &mut queue,
             &mut state,
             Duration::from_millis(900),
+            None,
             |s| {
                 s.outputs
                     .iter()
@@ -711,6 +718,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         &mut queue,
         &mut state,
         Duration::from_secs(2),
+        None,
         |s| {
             s.finished
                 || s.surfaces
@@ -725,13 +733,17 @@ pub fn run(mode: Mode) -> Result<(), String> {
 
     // The compositor shows its lock-missing screen if no lock surface is drawn
     // within a second, so slow graphics give way to software drawing.
+    // On wake, draw the opaque clock via shared memory while the driver starts.
+    // Keep that buffer on screen until the compositor confirms the lock.
+    let early_clock = sleeping && !software && state.shm.is_some();
     let gpu_ready = std::cell::OnceCell::new();
-    if !software {
+    if !software && !early_clock {
         wait(
             &connection,
             &mut queue,
             &mut state,
             GPU_WAIT.saturating_sub(locking.elapsed()),
+            gpu_wake.as_ref(),
             |_| {
                 if let Ok(gpu) = gpu_started.try_recv() {
                     let _ = gpu_ready.set(gpu);
@@ -741,8 +753,12 @@ pub fn run(mode: Mode) -> Result<(), String> {
         )?;
     }
     // A late device is released by its thread rather than kept unused.
-    drop(gpu_started);
-    let gpu = match gpu_ready.into_inner() {
+    let mut pending_gpu = early_clock.then_some(gpu_started);
+    if !early_clock {
+        gpu_wake = None;
+    }
+    let mut gpu = match gpu_ready.into_inner() {
+        None if early_clock => None,
         Some(Ok(gpu)) => Some(gpu),
         Some(Err(error)) => {
             eprintln!("enzui-lock: {error}; using tiny-skia software rendering");
@@ -779,7 +795,14 @@ pub fn run(mode: Mode) -> Result<(), String> {
     let mut access = access::Access::new();
     ui.xray = xray;
     let greeter = (mode == Mode::Greeter).then(|| start_greeter(&mut ui));
-    ui.can_switch = greeter.is_none() && switch::available();
+    // User switching is optional. Its bus queries must not delay the lock frame.
+    let mut switching = greeter.is_none().then(|| {
+        let (send, receive) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(switch::available());
+        });
+        receive
+    });
     let mut launching = false;
     // Until then the loop keeps polling for answers that arrive without a
     // wake of their own (a user switch's failure).
@@ -1024,6 +1047,39 @@ pub fn run(mode: Mode) -> Result<(), String> {
             }
             primary = selected;
             redraw = true;
+        }
+        if reported && let Some(pending) = &pending_gpu {
+            match pending.try_recv() {
+                Ok(Ok(device)) => {
+                    gpu = Some(device);
+                    for surface in &mut state.surfaces {
+                        surface.gpu = None;
+                        surface.drawn = None;
+                    }
+                    redraw = true;
+                    pending_gpu = None;
+                }
+                Ok(Err(error)) => {
+                    eprintln!("enzui-lock: {error}; keeping software rendering");
+                    pending_gpu = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => pending_gpu = None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+            if pending_gpu.is_none() {
+                gpu_wake = None;
+            }
+        }
+        if let Some(probe) = &switching {
+            match probe.try_recv() {
+                Ok(available) => {
+                    ui.can_switch = available;
+                    redraw |= available;
+                    switching = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => switching = None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
         }
         if let Some(wake) = &backdrop_wake {
             let mut drained = [0_u8; 64];
@@ -1718,7 +1774,9 @@ pub fn run(mode: Mode) -> Result<(), String> {
             } else {
                 Duration::from_millis(8)
             }
-        } else if Instant::now() < busy_until
+        } else if switching.is_some()
+            || (reported && pending_gpu.is_some() && gpu_wake.is_none())
+            || Instant::now() < busy_until
             || greeter.as_ref().is_some_and(|(_, _, wake)| wake.is_none())
             || backdrop_wake.is_none()
                 && state
@@ -1739,6 +1797,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     .as_ref()
                     .and_then(|(_, _, wake)| wake.as_ref().map(AsFd::as_fd)),
             )
+            .chain(gpu_wake.as_ref().filter(|_| reported).map(AsFd::as_fd))
             .chain(finger_wake.as_ref().map(AsFd::as_fd))
             .chain(face_wake.as_ref().map(AsFd::as_fd))
             .chain(media_wake.as_ref().map(AsFd::as_fd))

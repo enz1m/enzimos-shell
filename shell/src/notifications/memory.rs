@@ -236,6 +236,19 @@ fn inventory() -> BTreeMap<u32, String> {
     groups
 }
 
+/// Total memory stall time, or `None` where pressure information is unavailable.
+fn pressure() -> Option<u64> {
+    fs::read_to_string("/proc/pressure/memory")
+        .ok()?
+        .lines()
+        .find(|line| line.starts_with("some "))?
+        .rsplit_once("total=")?
+        .1
+        .trim()
+        .parse()
+        .ok()
+}
+
 fn now() -> u64 {
     let t = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
     t.tv_sec as u64 * 1_000_000 + t.tv_nsec as u64 / 1000
@@ -290,8 +303,21 @@ pub fn changes() -> impl iced::futures::Stream<Item = Notice> {
         let mut groups = tokio::task::spawn_blocking(inventory)
             .await
             .unwrap_or_default();
+        let mut stalls = pressure();
+        let mut asked = std::time::Instant::now();
         loop {
             tokio::time::sleep(Duration::from_secs(20)).await;
+            // Kills follow memory stalls. Without new stalls, ask the backend
+            // only often enough to stay inside its two-minute event window.
+            let current = pressure();
+            if current == stalls && asked.elapsed() < Duration::from_secs(100) {
+                groups = tokio::task::spawn_blocking(inventory)
+                    .await
+                    .unwrap_or_default();
+                continue;
+            }
+            stalls = current;
+            asked = std::time::Instant::now();
             let Some(backend) = Backend::connect().await else {
                 continue;
             };

@@ -880,9 +880,10 @@ impl Shell {
                 self.capture_shortcut(id, key)
             }
             Message::CaptureShortcut(..) => Task::none(),
-            Message::BackupCheck => {
-                Task::perform(enzui_shell::backup_notices::check(), Message::BackupChecked)
-            }
+            Message::BackupCheck => Task::perform(
+                enzui_shell::backup_notices::check(self.notification.channel.clone()),
+                Message::BackupChecked,
+            ),
             Message::NoticePosted(result) => {
                 if let Err(error) = result {
                     eprintln!("enzui-shell: notice: {error}");

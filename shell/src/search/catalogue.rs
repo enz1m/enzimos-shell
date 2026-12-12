@@ -254,7 +254,7 @@ pub fn refresh_dock_action(action: super::EntryAction) -> Result<super::EntryAct
         .ok_or(stale)
 }
 
-fn read_dock_entry(path: &Path) -> Option<Item> {
+pub(crate) fn read_dock_entry(path: &Path) -> Option<Item> {
     let id = path.file_name()?.to_str()?;
     desktop_entry(
         path,

@@ -140,7 +140,7 @@ base64 = "=0.22.1"
 sha2 = "=0.10.9"
 libc = "0.2"
 libloading = "0.8.9"
-rustix = { version = "=1.1.4", features = ["event", "fs", "net", "pipe", "process", "stdio"] }
+rustix = { version = "=1.1.4", features = ["event", "fs", "net", "pipe", "process", "stdio", "time"] }
 wayland-protocols = { version = "=0.32.13", features = ["client", "staging", "unstable"] }
 zbus = { version = "=5.19.0", default-features = false, features = ["tokio", "p2p"] }
 async-trait = "0.1"

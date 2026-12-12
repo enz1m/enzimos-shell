@@ -38,7 +38,7 @@ pub(super) enum Content {
 pub(crate) struct State {
     pub(super) run: u64,
     pub(super) epoch: Option<u64>,
-    pub(super) channel: Option<tokio::sync::mpsc::Sender<Command>>,
+    pub(crate) channel: Option<tokio::sync::mpsc::Sender<Command>>,
     pub(super) authority: Option<Arc<AtomicBool>>,
     pub(super) snapshot: Option<Arc<Snapshot>>,
     pub(super) arrivals: Arrivals,
@@ -118,6 +118,8 @@ impl Drop for State {
 pub(crate) enum Message {
     Runtime(runtime::Event),
     AiComponent(Option<enzui_shell::ai_components::Component>),
+    Memory(enzui_shell::notifications::memory::Notice),
+    Maintenance(enzui_shell::notifications::maintenance::Change),
     Drivers(Option<enzui_shell::hardware_drivers::Notice>),
     SetupWork(Option<enzui_shell::system_settings::SetupWork>),
     Shortcut(enzui_shell::shortcuts::Event),

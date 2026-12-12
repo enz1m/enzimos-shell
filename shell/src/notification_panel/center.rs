@@ -827,6 +827,18 @@ impl Shell {
                 }
                 Task::none()
             }
+            Message::Memory(notice) => {
+                self.notification.send(Command::Memory(notice));
+                Task::none()
+            }
+            Message::Maintenance(change) => {
+                use enzui_shell::notifications::maintenance::Change;
+                self.notification.send(match change {
+                    Change::Update(value) => Command::UpdateStatus(value),
+                    Change::Storage(value) => Command::LowStorage(value),
+                });
+                Task::none()
+            }
             Message::Drivers(notice) => {
                 let Some(notice) = notice else {
                     return Task::none();
@@ -860,7 +872,18 @@ impl Shell {
                     let setup = if std::mem::replace(&mut self.notification.setup_watched, true) {
                         Task::none()
                     } else {
-                        Task::run(setup_work_changes(), |work| message(Message::SetupWork(work)))
+                        Task::batch([
+                            Task::run(setup_work_changes(), |work| {
+                                message(Message::SetupWork(work))
+                            }),
+                            Task::run(enzui_shell::notifications::memory::changes(), |notice| {
+                                message(Message::Memory(notice))
+                            }),
+                            Task::run(
+                                enzui_shell::notifications::maintenance::changes(),
+                                |change| message(Message::Maintenance(change)),
+                            ),
+                        ])
                     };
                     let drivers = if std::mem::replace(&mut self.notification.drivers_watched, true)
                     {
@@ -923,7 +946,7 @@ impl Shell {
                 Update::Operation(
                     server::Event::Policy(result)
                     | server::Event::PostedCapture(result)
-                    | server::Event::PostedDesktopUpdate(result)
+                    | server::Event::PostedMaintenance(result)
                     | server::Event::PostedAiComponent(result)
                     | server::Event::PostedDrivers(result)
                     | server::Event::PostedSetupWork(result),
@@ -933,32 +956,42 @@ impl Shell {
                     }
                     Task::none()
                 }
-                Update::Operation(server::Event::OpenAiComponents) => {
+                Update::Operation(server::Event::Launch(app)) => {
                     let compositor = self.compositor.clone();
                     let root = self.root.clone();
-                    Task::perform(
-                        async move { compositor.launch_settings_page(&root, "ai/gpu").await },
-                        ShellMessage::NoticePosted,
-                    )
+                    Task::batch([
+                        self.close_notifications(),
+                        self.close_controls_for_panel(),
+                        Task::perform(
+                            async move { compositor.launch_dock_app(&root, app).await },
+                            ShellMessage::NoticePosted,
+                        ),
+                    ])
                 }
-                Update::Operation(server::Event::OpenDrivers) => {
+                Update::Operation(server::Event::Settings(route)) => {
                     let compositor = self.compositor.clone();
                     let root = self.root.clone();
-                    Task::perform(
-                        async move {
-                            compositor
-                                .launch_settings_page(
-                                    &root,
-                                    enzui_shell::hardware_drivers::SETTINGS_ROUTE,
-                                )
-                                .await
-                        },
-                        ShellMessage::NoticePosted,
-                    )
+                    Task::batch([
+                        self.close_notifications(),
+                        self.close_controls_for_panel(),
+                        Task::perform(
+                            async move { compositor.launch_settings_page(&root, route).await },
+                            ShellMessage::NoticePosted,
+                        ),
+                    ])
                 }
-                Update::Operation(server::Event::LogOut) => Task::done(ShellMessage::SystemAction(
-                    enzui_shell::system_controls::Action::LogOut,
-                )),
+                Update::Operation(server::Event::Confirm(action)) => {
+                    let close = self.close_notifications();
+                    let open = if self.control_requested || self.control_visible {
+                        Task::none()
+                    } else {
+                        self.update_chrome(ShellMessage::ToggleControls)
+                    };
+                    let confirm = self.update_chrome(ShellMessage::Confirm(action));
+                    // A notification must never start an unattended countdown.
+                    self.confirm_deadline = None;
+                    Task::batch([close, open, confirm])
+                }
                 Update::Operation(server::Event::Ready(_)) => Task::none(),
                 Update::Stopped(error) => {
                     if let Some(authority) = self.notification.authority.take() {

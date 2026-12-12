@@ -242,7 +242,7 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
                     continue;
                 }
                 close(&session, notification).await;
-                let id = notify(&session, &format!("{} unlocked", done.label), tr("shell-ready-to-use"), &["open", "Open", "eject", "Eject"], true).await;
+                let id = notify(&session, &format!("{} unlocked", done.label), tr("shell-ready-to-use"), &["open", tr("shell-open"), "eject", tr("shell-eject")], true).await;
                 if let Ok(id) = id {
                     pending.insert(id, Pending::Mounted { path: done.cleartext, mount: done.mount.clone(), label: done.label, backing: Some(done.backing) });
                 }
@@ -296,7 +296,7 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
                 let Ok((id, key)) = message.body().deserialize::<(u32, String)>() else { continue };
                 let Some(item) = pending.get(&id).cloned() else { continue };
                 match (item, key.as_str()) {
-                    (Pending::Mounted { mount, .. }, "open") => {
+                    (Pending::Mounted { mount, .. }, "open" | "default") => {
                         if output.send(Event::Open(mount)).await.is_err() {
                             return Ok(());
                         }
@@ -311,18 +311,18 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
                             }
                             Err(error) => {
                                 let summary = tr!("shell-drive-could-not-be-removed", "arg0" => label.clone());
-                                if let Ok(retry) = notify(&session, &summary, &error, &["eject", tr("shell-try-again")], true).await {
+                                if let Ok(retry) = notify(&session, &summary, &error, &["eject", tr("shell-retry")], true).await {
                                     pending.insert(retry, item);
                                 }
                             }
                         }
                     }
-                    (Pending::Offered { path, label }, "mount") => {
+                    (Pending::Offered { path, label }, "mount" | "default") => {
                         pending.remove(&id);
                         close(&session, id).await;
                         match mount(&system, &path).await {
                             Ok(mount) => {
-                                if let Ok(id) = notify(&session, &format!("{label} connected"), tr("shell-ready-to-use"), &["open", "Open", "eject", "Eject"], true).await {
+                                if let Ok(id) = notify(&session, &format!("{label} connected"), tr("shell-ready-to-use"), &["open", tr("shell-open"), "eject", tr("shell-eject")], true).await {
                                     pending.insert(id, Pending::Mounted { path, mount: mount.clone(), label, backing: None });
                                 }
                                 if output.send(Event::Open(mount)).await.is_err() {
@@ -330,11 +330,13 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
                                 }
                             }
                             Err(error) => {
-                                let _ = notify(&session, &format!("{label} could not be opened"), &error, &[], false).await;
+                                if let Ok(retry) = notify(&session, &tr!("shell-could-not-be-opened", "arg0" => label.clone()), &error, &["mount", tr("shell-retry")], true).await {
+                                    pending.insert(retry, Pending::Offered { path, label });
+                                }
                             }
                         }
                     }
-                    (Pending::Locked { path, label }, "unlock") if !unlocking.contains(&id) => {
+                    (Pending::Locked { path, label }, "unlock" | "default") if !unlocking.contains(&id) => {
                         match unlock_dialog(&path, label, id, unlocked_tx.clone()) {
                             Ok(()) => {
                                 unlocking.insert(id);
@@ -393,14 +395,23 @@ async fn arrive(
                 }
             }
             Err(error) => {
-                let _ = notify(
+                if let Ok(id) = notify(
                     session,
                     &tr!("shell-could-not-be-opened", "arg0" => volume.label.clone()),
                     &error,
-                    &[],
-                    false,
+                    &["mount", tr("shell-retry")],
+                    true,
                 )
-                .await;
+                .await
+                {
+                    pending.insert(
+                        id,
+                        Pending::Offered {
+                            path: volume.path,
+                            label: volume.label,
+                        },
+                    );
+                }
             }
         },
         Plan::Offer => {
@@ -779,6 +790,10 @@ async fn notify(
     }
     if actions.first() == Some(&"unlock") {
         hints.insert("resident", zbus::zvariant::Value::from(true));
+    }
+    let mut actions = actions.to_vec();
+    if let ["open" | "mount" | "unlock", label, ..] = actions.as_slice() {
+        actions.extend(["default", *label]);
     }
     proxy
         .call(

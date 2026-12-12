@@ -263,6 +263,23 @@ impl Model {
         wall_ms: u64,
         fullscreen: bool,
     ) -> Result<Posted, String> {
+        self.post_with_banner(
+            origin,
+            draft,
+            now,
+            wall_ms,
+            !self.policy.hold_fullscreen || !fullscreen,
+        )
+    }
+
+    pub(super) fn post_with_banner(
+        &mut self,
+        origin: Origin,
+        draft: Draft,
+        now: Instant,
+        wall_ms: u64,
+        banner: bool,
+    ) -> Result<Posted, String> {
         let previous = self.active.get(&draft.replaces);
         if previous.is_some_and(|old| !old.origin.same_sender(&origin)) {
             return Err(tr("shell-notification-belongs-to-another-sender").into());
@@ -333,7 +350,20 @@ impl Model {
             -1 => Some(24 * 60 * 60 * 1000),
             value => Some((value as u32).min(24 * 60 * 60 * 1000)),
         };
-        let held = self.policy.hold_fullscreen && fullscreen && draft.urgency != Urgency::Critical;
+        // Keep a burst in the center without displacing a banner under the pointer.
+        // Transient notices have no history and must not disappear into the group.
+        let grouped = draft.replaces == 0
+            && draft.timeout_ms <= 0
+            && !draft.transient
+            && !origin.is_internal()
+            && self.policy.rule(&origin.principal) == Rule::Allow
+            && self.active.values().any(|entry| {
+                entry.origin.principal == origin.principal
+                    && !entry.draft.transient
+                    && entry.draft.urgency != Urgency::Critical
+                    && entry.toast.visible(now)
+            });
+        let held = (!banner || grouped) && draft.urgency != Urgency::Critical;
         let toast = !held && self.policy.toast(&origin.principal, draft.urgency);
         self.revision = revision;
         self.dirty = true;
@@ -565,6 +595,35 @@ mod tests {
         ))
         .unwrap()
     }
+    #[test]
+    fn concurrent_notices_keep_independent_actions_without_stacking_banners() {
+        let now = Instant::now();
+        let mut model = Model::new(1, Policy::default()).unwrap();
+        let first = model.post(origin(1), draft(), now, 1, false).unwrap();
+        let second = model.post(origin(1), draft(), now, 2, false).unwrap();
+        assert!(first.toast && !second.toast);
+        assert!(second.notification.unwrap().unread);
+        assert!(model.is_active(first.id) && model.is_active(second.id));
+        assert!(model.post(origin(2), draft(), now, 3, false).unwrap().toast);
+        let mut timed = draft();
+        timed.timeout_ms = 3000;
+        assert!(model.post(origin(1), timed, now, 3, false).unwrap().toast);
+        let mut critical = draft();
+        critical.urgency = Urgency::Critical;
+        assert!(
+            model
+                .post(origin(1), critical, now, 4, false)
+                .unwrap()
+                .toast
+        );
+        assert!(
+            model
+                .post(origin(1), draft(), now + Duration::from_secs(60), 5, false)
+                .unwrap()
+                .toast
+        );
+    }
+
     #[test]
     fn withdrawn_notifications_stay_out_of_history() {
         let mut model = Model::new(1, Policy::default()).unwrap();

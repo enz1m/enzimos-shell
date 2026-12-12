@@ -29,6 +29,12 @@ use zbus::{
     message::{Flags, Type},
 };
 
+const UPDATE_RESTART: &str = "update-restart";
+const UPDATE_ATTENTION: &str = "update-attention";
+const LATER: &str = "later";
+const RESTART: &str = "restart";
+const BACKUPS: &str = "open-backups";
+const STORAGE: &str = "open-storage";
 const LOG_OUT: &str = "log-out";
 const OPEN_AI_COMPONENTS: &str = "open-ai-components";
 const OPEN_DRIVERS: &str = "open-drivers";
@@ -69,6 +75,13 @@ impl Snapshot {
 pub enum Command {
     PostCapture(CaptureNotice),
     PostDesktopUpdate,
+    UpdateStatus(Option<super::maintenance::Update>),
+    Memory(super::memory::Notice),
+    LowStorage(bool),
+    Backup(
+        Option<crate::backup_notices::Notice>,
+        mpsc::Sender<Result<(), String>>,
+    ),
     PostAiComponent(crate::ai_components::Component),
     PostDrivers(crate::hardware_drivers::Notice),
     /// Shows the setup work still running, or resolves the notice with `None`.
@@ -90,13 +103,13 @@ pub enum Command {
 pub enum Event {
     Ready(u64),
     PostedCapture(Result<(), String>),
-    PostedDesktopUpdate(Result<(), String>),
+    PostedMaintenance(Result<(), String>),
     PostedAiComponent(Result<(), String>),
     PostedDrivers(Result<(), String>),
     PostedSetupWork(Result<(), String>),
-    OpenAiComponents,
-    OpenDrivers,
-    LogOut,
+    Launch(crate::search::AppTarget),
+    Settings(&'static str),
+    Confirm(crate::system_controls::Action),
     Action {
         key: Key,
         result: Result<(), String>,
@@ -195,15 +208,49 @@ struct Service {
     sender_gate: Gate,
     app_gate: Gate,
     portal_notifications: BTreeMap<u32, portal_notification::Delivery>,
+    reopen: Option<crate::search::AppTarget>,
+    update_status: Option<super::maintenance::Update>,
     setup_notice: Option<u32>,
     setup_recovery: bool,
 }
 impl Service {
+    fn active_notice(&self, action: &str) -> Option<u32> {
+        self.model
+            .active()
+            .find(|entry| entry.origin.is_internal() && entry.draft.permits_action(action))
+            .map(|entry| entry.key.id)
+    }
+
+    async fn replace_notice(
+        &mut self,
+        action: &str,
+        icon: &str,
+        draft: Option<Draft>,
+    ) -> Result<(), String> {
+        let active = self.active_notice(action);
+        let closed = if let Some(mut draft) = draft {
+            draft.replaces = active.unwrap_or_default();
+            self.post(Origin::internal(icon)?, draft).await?.closed
+        } else {
+            active
+                .and_then(|id| self.model.withdraw(id, wall_ms()))
+                .into_iter()
+                .collect()
+        };
+        close_signals(&self.connection, closed).await
+    }
+
     async fn post(&mut self, origin: Origin, draft: Draft) -> Result<Posted, String> {
+        let quiet = origin.is_internal()
+            && (draft.permits_action(OPEN_AI_COMPONENTS)
+                || draft.permits_action(OPEN_DRIVERS) && !draft.permits_action(RESTART)
+                || draft.permits_action(MANAGER) && draft.suppress_sound
+                || draft.resident && draft.replaces != 0 && draft.actions.is_empty());
         let policy = self.model.policy();
         let alerts = policy.alerts;
         let may_play = draft.replaces == 0 && !draft.suppress_sound;
-        let fullscreen = if policy.hold_fullscreen
+        let fullscreen = if !quiet
+            && policy.hold_fullscreen
             && draft.urgency != Urgency::Critical
             && policy.toast(&origin.principal, draft.urgency)
             && let Some(compositor) = &self.compositor
@@ -214,9 +261,13 @@ impl Service {
         } else {
             false
         };
-        let posted = self
-            .model
-            .post(origin, draft, Instant::now(), wall_ms(), fullscreen)?;
+        let posted = if quiet {
+            self.model
+                .post_with_banner(origin, draft, Instant::now(), wall_ms(), false)?
+        } else {
+            self.model
+                .post(origin, draft, Instant::now(), wall_ms(), fullscreen)?
+        };
         if posted.toast && may_play {
             alerts.play();
         }
@@ -550,6 +601,39 @@ impl Service {
         }
         Ok(())
     }
+    async fn post_memory(&mut self, notice: super::memory::Notice) -> Result<(), String> {
+        let active = self.active_notice(MANAGER);
+        if !notice.quiet || active.is_some() {
+            let mut origin = Origin::internal("activity")?;
+            origin.app_icon = notice.icon;
+            let mut draft = system_draft();
+            draft.replaces = if notice.quiet {
+                active.unwrap_or_default()
+            } else {
+                0
+            };
+            draft.summary = notice.summary;
+            draft.body = notice.body;
+            draft.suppress_sound = notice.quiet;
+            let action = |key: &str, label: &str| super::payload::Action {
+                key: key.into(),
+                label: label.into(),
+            };
+            draft.actions.push(action("default", "Open Task Manager"));
+            if notice.reopen.is_some() {
+                draft.actions.push(action(REOPEN, "Reopen app"));
+            }
+            draft.actions.push(action(MANAGER, "Open Task Manager"));
+            if !notice.quiet && active.is_some() {
+                self.replace_notice(MANAGER, "activity", None).await?;
+            }
+            let posted = self.post(origin, draft).await?;
+            self.reopen = notice.reopen;
+            close_signals(&self.connection, posted.closed).await?;
+        }
+        Ok(())
+    }
+
     async fn command(
         &mut self,
         command: Command,
@@ -569,17 +653,70 @@ impl Service {
                     .try_send(Event::PostedCapture(result))
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
-            Command::PostDesktopUpdate => {
-                let posted = match Origin::internal("system-software-update") {
-                    Ok(origin) => self.post(origin, desktop_update_draft()).await,
-                    Err(error) => Err(error),
-                };
-                let result = match posted {
-                    Ok(posted) => close_signals(&self.connection, posted.closed).await,
-                    Err(error) => Err(error),
-                };
+            Command::Backup(notice, ack) => {
+                let draft =
+                    notice.map(|notice| settings_draft(BACKUPS, notice.summary, notice.body));
+                let result = self.replace_notice(BACKUPS, "shield-alert", draft).await;
+                let _ = ack.try_send(result);
+            }
+            Command::Memory(notice) => {
+                let result = self.post_memory(notice).await;
                 events
-                    .try_send(Event::PostedDesktopUpdate(result))
+                    .try_send(Event::PostedMaintenance(result))
+                    .map_err(|_| "Notification consumer is unavailable or busy")?;
+            }
+            Command::LowStorage(low) => {
+                let draft = low.then(|| {
+                    settings_draft(
+                        STORAGE,
+                        tr("shell-personal-storage").into(),
+                        tr("shell-live-failed-disk-space").into(),
+                    )
+                });
+                let result = self.replace_notice(STORAGE, "hard-drive", draft).await;
+                events
+                    .try_send(Event::PostedMaintenance(result))
+                    .map_err(|_| "Notification consumer is unavailable or busy")?;
+            }
+            Command::UpdateStatus(status) => {
+                use super::maintenance::Update;
+                let previous = match self.update_status {
+                    Some(Update::Restart) => UPDATE_RESTART,
+                    Some(Update::Attention | Update::Failed) => UPDATE_ATTENTION,
+                    None => LOG_OUT,
+                };
+                let draft = status.map(|change| match change {
+                    Update::Restart => update_draft(true),
+                    Update::Failed => settings_draft(
+                        UPDATE_ATTENTION,
+                        tr("shell-live-failed-title").into(),
+                        tr("shell-review-update").into(),
+                    ),
+                    Update::Attention => settings_draft(
+                        UPDATE_ATTENTION,
+                        tr("shell-live-interrupted-title").into(),
+                        tr("shell-review-update").into(),
+                    ),
+                });
+                let result = self
+                    .replace_notice(previous, "system-software-update", draft)
+                    .await;
+                if result.is_ok() {
+                    self.update_status = status;
+                }
+                events
+                    .try_send(Event::PostedMaintenance(result))
+                    .map_err(|_| "Notification consumer is unavailable or busy")?;
+            }
+            Command::PostDesktopUpdate => {
+                if self.update_status.is_some() {
+                    return Ok(());
+                }
+                let result = self
+                    .replace_notice(LOG_OUT, "system-software-update", Some(update_draft(false)))
+                    .await;
+                events
+                    .try_send(Event::PostedMaintenance(result))
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
             Command::PostAiComponent(component) => {
@@ -629,6 +766,9 @@ impl Service {
                     (None, Some(id)) => closed.extend(self.model.withdraw(id, wall_ms())),
                     _ => {}
                 }
+                if work.is_none() && !self.setup_recovery {
+                    return close_signals(&self.connection, closed).await;
+                }
                 let posted = match Origin::internal("system-software-install") {
                     Ok(origin) => self.post(origin, draft).await,
                     Err(error) => Err(error),
@@ -649,24 +789,24 @@ impl Service {
                 let result = match self.model.authorize(key, action) {
                     Err(error) => Err(error),
                     Ok(dispatch) if dispatch.origin.is_internal() => {
-                        let result = if matches!(&dispatch.action, Action::Invoke(action) if action == LOG_OUT)
+                        let result = if matches!(&dispatch.action, Action::Invoke(action) if action == LATER)
+                        {
+                            Ok(())
+                        } else if let Action::Invoke(action) = &dispatch.action
+                            && action == REOPEN
+                            && let Some(target) = self.reopen.clone()
                         {
                             events
-                                .try_send(Event::LogOut)
+                                .try_send(Event::Launch(target))
                                 .map_err(|_| "Notification consumer is unavailable or busy".into())
-                        } else if matches!(&dispatch.action, Action::Invoke(action) if action == OPEN_AI_COMPONENTS
-                        || action == "default" && self.model.get(key).is_some_and(|entry| {
-                            entry.draft.actions.iter().any(|action| action.key == OPEN_AI_COMPONENTS)
-                        })) {
+                        } else if let Action::Invoke(action) = &dispatch.action
+                            && let Some(event) = self
+                                .model
+                                .get(key)
+                                .and_then(|entry| system_action(&entry.draft, action))
+                        {
                             events
-                                .try_send(Event::OpenAiComponents)
-                                .map_err(|_| "Notification consumer is unavailable or busy".into())
-                        } else if matches!(&dispatch.action, Action::Invoke(action) if action == OPEN_DRIVERS
-                        || action == "default" && self.model.get(key).is_some_and(|entry| {
-                            entry.draft.actions.iter().any(|action| action.key == OPEN_DRIVERS)
-                        })) {
-                            events
-                                .try_send(Event::OpenDrivers)
+                                .try_send(event)
                                 .map_err(|_| "Notification consumer is unavailable or busy".into())
                         } else if let Some(id) = self.prompts.id_for(key)
                             && matches!(&dispatch.action, Action::Invoke(action) if action == prompts::SHOW)
@@ -714,7 +854,10 @@ impl Service {
                                         Err(error) => Err(error),
                                     }
                                 }
-                                _ => file.open(token.as_deref()).await,
+                                Action::Invoke(action) if action == capture::SHOW => {
+                                    file.open(token.as_deref(), true).await
+                                }
+                                _ => file.open(token.as_deref(), false).await,
                             }
                         } else {
                             Err(tr("shell-notification-action-is-unavailable-or-invalid").into())
@@ -925,6 +1068,8 @@ pub async fn run_initialized(
         sender_gate: Gate::default(),
         app_gate: Gate::default(),
         portal_notifications: BTreeMap::new(),
+        reopen: None,
+        update_status: None,
         setup_notice: None,
         setup_recovery: false,
     };
@@ -999,17 +1144,85 @@ fn held_by(program: &str) -> String {
     enzui_shell::tr!("shell-notifications-are-handled-by-another-program", "arg0" => program.to_owned())
 }
 
-fn desktop_update_draft() -> Draft {
+const MANAGER: &str = "open-task-manager";
+const REOPEN: &str = "reopen-app";
+
+fn system_action(draft: &Draft, key: &str) -> Option<Event> {
+    use crate::system_controls::Action;
+    match key {
+        MANAGER | "default" if draft.permits_action(MANAGER) => {
+            Some(Event::Launch(super::memory::manager()))
+        }
+        LOG_OUT => Some(Event::Confirm(Action::LogOut)),
+        RESTART | UPDATE_RESTART => Some(Event::Confirm(Action::Restart)),
+        "default" if draft.permits_action(LOG_OUT) || draft.permits_action(UPDATE_RESTART) => {
+            Some(Event::Settings("updates"))
+        }
+        _ => [
+            (UPDATE_ATTENTION, "updates"),
+            (BACKUPS, "backups"),
+            (STORAGE, "about/storage"),
+            (OPEN_AI_COMPONENTS, "ai/gpu"),
+            (OPEN_DRIVERS, crate::hardware_drivers::SETTINGS_ROUTE),
+        ]
+        .into_iter()
+        .find(|(id, _)| key == *id || key == "default" && draft.permits_action(id))
+        .map(|(_, route)| Event::Settings(route)),
+    }
+}
+
+fn button(key: &str, label: &'static str) -> super::payload::Action {
+    super::payload::Action {
+        key: key.into(),
+        label: tr(label).into(),
+    }
+}
+
+fn settings_draft(key: &str, summary: String, body: String) -> Draft {
+    let mut draft = system_draft();
+    draft.summary = summary;
+    draft.body = body;
+    draft.actions = vec![
+        button("default", "shell-open-settings"),
+        button(key, "shell-open-settings"),
+    ];
+    draft
+}
+
+fn update_draft(restart: bool) -> Draft {
+    let mut draft = system_draft();
+    draft.summary = tr(if restart {
+        "shell-live-restart-title"
+    } else {
+        "shell-desktop-updated"
+    })
+    .into();
+    draft.body = tr(if restart {
+        "shell-live-restart-detail"
+    } else {
+        "shell-all-applications-will-close-save-your-work-before-continuing"
+    })
+    .into();
+    draft.actions = vec![
+        button("default", "shell-open-settings"),
+        if restart {
+            button(UPDATE_RESTART, "shell-restart-now")
+        } else {
+            button(LOG_OUT, "shell-log-out-2")
+        },
+        button(LATER, "shell-not-now"),
+    ];
+    draft
+}
+
+fn system_draft() -> Draft {
     Draft {
         app_name: "enzimOS".into(),
         desktop_entry: None,
         replaces: 0,
-        summary: tr("shell-desktop-updated").into(),
+        summary: String::new(),
         body: String::new(),
-        actions: vec![super::payload::Action {
-            key: LOG_OUT.into(),
-            label: tr("shell-log-out-2").into(),
-        }],
+        actions: Vec::new(),
         reply: None,
         image: None,
         urgency: Urgency::Normal,
@@ -1026,8 +1239,7 @@ fn desktop_update_draft() -> Draft {
 fn setup_work_draft(work: Option<crate::system_settings::SetupWork>, recovery: bool) -> Draft {
     use crate::system_settings::SetupWork;
 
-    let mut draft = desktop_update_draft();
-    draft.actions.clear();
+    let mut draft = system_draft();
     draft.suppress_sound = true;
     let (summary, body) = match work {
         Some(SetupWork::RecoveryImage) => (
@@ -1057,24 +1269,18 @@ fn setup_work_draft(work: Option<crate::system_settings::SetupWork>, recovery: b
 }
 
 fn ai_component_draft(component: &crate::ai_components::Component) -> Draft {
-    let mut draft = desktop_update_draft();
-    draft.summary = crate::tr!("ai-component-notice", "unit" => component.title().to_owned());
-    draft.body = component.available_detail();
-    let label = tr("shell-install-2").to_owned();
-    draft.actions = ["default", OPEN_AI_COMPONENTS]
-        .into_iter()
-        .map(|key| super::payload::Action {
-            key: key.into(),
-            label: label.clone(),
-        })
-        .collect();
+    let mut draft = settings_draft(
+        OPEN_AI_COMPONENTS,
+        crate::tr!("ai-component-notice", "unit" => component.title().to_owned()),
+        component.available_detail(),
+    );
     draft.suppress_sound = true;
     draft
 }
 
 fn drivers_draft(notice: &crate::hardware_drivers::Notice) -> Draft {
     use crate::hardware_drivers::Notice;
-    let mut draft = desktop_update_draft();
+    let mut draft = system_draft();
     let (summary, body) = match notice {
         Notice::Available(driver) => (
             tr("shell-drivers-notice"),
@@ -1087,7 +1293,7 @@ fn drivers_draft(notice: &crate::hardware_drivers::Notice) -> Draft {
     };
     draft.summary = summary.into();
     draft.body = body;
-    let label = tr("shell-drivers-view").to_owned();
+    let label = tr("shell-open-settings").to_owned();
     draft.actions = ["default", OPEN_DRIVERS]
         .into_iter()
         .map(|key| super::payload::Action {
@@ -1095,6 +1301,12 @@ fn drivers_draft(notice: &crate::hardware_drivers::Notice) -> Draft {
             label: label.clone(),
         })
         .collect();
+    if matches!(notice, Notice::Restart(_)) {
+        draft.actions.extend([
+            button(RESTART, "shell-restart-now"),
+            button(LATER, "shell-not-now"),
+        ]);
+    }
     draft.suppress_sound = true;
     draft
 }
@@ -1103,6 +1315,41 @@ fn drivers_draft(notice: &crate::hardware_drivers::Notice) -> Draft {
 mod tests {
     use super::*;
     use crate::system_settings::SetupWork;
+
+    #[test]
+    fn notification_bodies_never_end_the_session() {
+        for (restart, key, expected) in [
+            (
+                true,
+                UPDATE_RESTART,
+                crate::system_controls::Action::Restart,
+            ),
+            (false, LOG_OUT, crate::system_controls::Action::LogOut),
+        ] {
+            let draft = update_draft(restart);
+            assert!(
+                draft.permits_action("default")
+                    && draft.permits_action(key)
+                    && draft.permits_action(LATER)
+            );
+            assert!(matches!(
+                system_action(&draft, "default"),
+                Some(Event::Settings("updates"))
+            ));
+            assert!(
+                matches!(system_action(&draft, key), Some(Event::Confirm(action)) if action == expected)
+            );
+            assert!(system_action(&draft, LATER).is_none());
+        }
+        for (key, route) in [(BACKUPS, "backups"), (STORAGE, "about/storage")] {
+            let draft = settings_draft(key, String::new(), String::new());
+            for action in ["default", key] {
+                assert!(
+                    matches!(system_action(&draft, action), Some(Event::Settings(target)) if target == route)
+                );
+            }
+        }
+    }
 
     #[test]
     fn finished_setup_mentions_recovery_only_after_a_recovery_step() {

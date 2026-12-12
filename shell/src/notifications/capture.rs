@@ -130,7 +130,7 @@ impl CaptureNotice {
             Some(file) if file.trash.is_some() => &[(UNDO, "shell-undo")],
             Some(_) => &[
                 ("default", "shell-open"),
-                ("open", "shell-open"),
+                (SHOW, "shell-show-in-files"),
                 (COPY, "shell-copy"),
                 (DELETE, "shell-capture-delete"),
             ],
@@ -163,6 +163,7 @@ impl CaptureNotice {
     }
 }
 
+pub(super) const SHOW: &str = "show-in-files";
 /// Copies a saved capture to the clipboard.
 pub(super) const COPY: &str = "copy";
 /// Moves a saved capture to the Trash.
@@ -398,16 +399,21 @@ impl SavedFile {
         }))
     }
 
-    pub(super) async fn open(&self, token: Option<&str>) -> Result<(), String> {
+    pub(super) async fn open(&self, token: Option<&str>, folder: bool) -> Result<(), String> {
         let file = self.clone();
         let failed = || self.open_error.to_owned();
         tokio::task::spawn_blocking(move || file.verify())
             .await
             .map_err(|_| failed())??;
+        let destination = if folder {
+            self.path.parent().ok_or_else(failed)?
+        } else {
+            &self.path
+        };
         let mut command = tokio::process::Command::new("/usr/bin/gio");
         command
             .args(["open", "--"])
-            .arg(&self.path)
+            .arg(destination)
             .env_remove("XDG_ACTIVATION_TOKEN")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -500,7 +506,7 @@ mod tests {
         assert_eq!((width, height), (256, 64));
         assert!(draft.body.is_empty());
         assert!(draft.permits_action("default"));
-        assert!(draft.permits_action("open"));
+        assert!(draft.permits_action(SHOW));
         assert!(draft.permits_action(COPY));
         let copied = Saved {
             copied: true,
@@ -597,7 +603,7 @@ mod tests {
             .iter()
             .map(|action| action.key.as_str())
             .collect();
-        assert_eq!(keys, ["default", "open", COPY, DELETE]);
+        assert_eq!(keys, ["default", SHOW, COPY, DELETE]);
         assert!(
             CaptureNotice::recording(Ending::Failed("no".into()))
                 .into_draft()
@@ -668,7 +674,7 @@ mod tests {
             .iter()
             .map(|action| action.key.as_str())
             .collect();
-        assert_eq!(keys, ["default", "open", COPY, DELETE]);
+        assert_eq!(keys, ["default", SHOW, COPY, DELETE]);
         restored.saved_file.as_ref().unwrap().verify().unwrap();
         assert!(trashed.restore_blocking(7).is_err());
 

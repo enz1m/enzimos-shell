@@ -354,7 +354,11 @@ fn build<'a, Message: Clone + 'a>(
         .align_y(Alignment::Center)
         .into()
     };
-    let mut header = row![meta].spacing(6).align_y(Alignment::Center);
+    let mut header = row![].spacing(6).align_y(Alignment::Center);
+    if !titled && let Some(path) = card.app_icon {
+        header = header.push(crate::icon_theme::source(path).into_element(d.header));
+    }
+    header = header.push(meta);
     if !titled {
         header = header.height(d.header);
     }

@@ -785,6 +785,65 @@ class PlatformTests(unittest.TestCase):
         platform.record_shell_exit(runtime, mock.Mock(pid=42, returncode=-signal.SIGABRT))
         self.assertEqual(platform.desktop_failure(runtime, xdg, cache, "compositor-exited", True), "shell-exited-abnormally")
 
+    def test_a_compositor_still_running_at_session_end_has_not_ended(self):
+        child, ticks = self.process()
+        runtime, xdg, cache = self.ended_desktop(pid=child.pid)
+        platform.publish(runtime / "hyprland.pid.start", ticks)
+        state = self.root / "state"
+        platform.save_desktop_diagnostics(runtime, xdg, cache, state, None, True)
+        self.assertFalse((state / "session-ended.json").exists())
+        self.assertFalse((state / "desktop-failures").exists())
+        child.kill()
+        child.wait()
+        self.assertEqual(platform.desktop_failure(runtime, xdg, cache, None, True), "compositor-ended-abnormally")
+
+    def test_desktop_teardown_survives_the_login_being_signalled(self):
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        record = self.root / "teardown"
+        fake = bin_dir / "systemctl"
+        fake.write_text(f"#!/bin/sh\nsleep 0.3\necho \"$*\" >> {record}\n")
+        fake.chmod(0o700)
+        code = ("import importlib.machinery, importlib.util, signal, sys\n"
+                "from pathlib import Path\n"
+                "loader = importlib.machinery.SourceFileLoader('launcher', sys.argv[1])\n"
+                "spec = importlib.util.spec_from_loader(loader.name, loader)\n"
+                "module = importlib.util.module_from_spec(spec)\n"
+                "loader.exec_module(module)\n"
+                "signal.signal(signal.SIGTERM, lambda *_: None)\n"
+                "signal.signal(signal.SIGHUP, lambda *_: None)\n"
+                "module.end_desktop('enzui-platform-desktop-test.service', Path(sys.argv[2]))\n")
+        environment = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
+        launcher = subprocess.Popen([sys.executable, "-c", code, str(SCRIPT), str(self.root)], env=environment, start_new_session=True)
+        self.addCleanup(lambda: (launcher.kill(), launcher.wait()))
+
+        def descendants(pid):
+            found = [pid]
+            for child in Path(f"/proc/{pid}/task/{pid}/children").read_text().split() if Path(f"/proc/{pid}").exists() else []:
+                found += descendants(int(child))
+            return found
+
+        # A stopping session scope signals every process in it, children included.
+        deadline = time.monotonic() + 5
+        while len(descendants(launcher.pid)) < 2 and time.monotonic() < deadline:
+            time.sleep(.01)
+        deadline = time.monotonic() + 1.5
+        while launcher.poll() is None and time.monotonic() < deadline:
+            for pid in descendants(launcher.pid):
+                for signum in (signal.SIGHUP, signal.SIGTERM):
+                    try:
+                        os.kill(pid, signum)
+                    except ProcessLookupError:
+                        pass
+            time.sleep(.05)
+        self.assertEqual(launcher.wait(timeout=10), 0)
+        self.assertEqual(record.read_text().splitlines(), [
+            "--user stop enzui-platform-desktop-test.service",
+            "--user stop " + " ".join(platform.INPUT_METHOD_UNITS),
+            f"--user stop {platform.READY_TARGET} {platform.SESSION_TARGET}",
+            "--user unset-environment " + " ".join(platform.ENZUI_ACTIVATION_ENVIRONMENT),
+        ])
+
     def test_failure_diagnostics_are_bounded_private_and_pruned(self):
         runtime, xdg, cache = self.ended_desktop(report=True)
         parent = self.root / "state/desktop-failures"

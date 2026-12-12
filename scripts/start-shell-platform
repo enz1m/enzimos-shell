@@ -1197,6 +1197,30 @@ def stop_session_target():
         pass
 
 
+UNIT_NOT_LOADED = 5
+
+
+def stop_desktop_unit(unit):
+    result = subprocess.run(["systemctl", "--user", "stop", unit], capture_output=True, text=True)
+    if result.returncode not in (0, UNIT_NOT_LOADED):
+        print(f"start-shell-platform: {unit} did not stop: {result.stderr.strip() or result.returncode}", file=sys.stderr)
+
+
+def end_desktop(unit, xdg):
+    """Stops the desktop and the services that belong to its session. At
+    shutdown the login is signalled again while this runs: the session scope's
+    SIGTERM reaches every process in it and the terminal hangs up. The signals
+    are ignored from here on, and the commands started here inherit that, so
+    a stop is not cut short with the compositor still running."""
+    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(signum, signal.SIG_IGN)
+    stop_desktop_unit(unit)
+    subprocess.run(["systemctl", "--user", "stop", *INPUT_METHOD_UNITS], capture_output=True)
+    stop_session_target()
+    retire_session_environment()
+    (xdg / "enzui-proxy-portal.env").unlink(missing_ok=True)
+
+
 # enzUI's own variables in the user manager's activation environment. The manager can
 # outlive the session (lingering, another login), and another desktop started there
 # must not see an installed enzUI session.
@@ -1340,11 +1364,7 @@ def installed(args):
             wait, settled = installed_waiter(unit)
             wait_installed_unit(unit, stopping, sleep=wait, settled=settled)
         finally:
-            subprocess.run(["systemctl", "--user", "stop", unit], capture_output=True)
-            subprocess.run(["systemctl", "--user", "stop", *INPUT_METHOD_UNITS], capture_output=True)
-            stop_session_target()
-            retire_session_environment()
-            (xdg / "enzui-proxy-portal.env").unlink(missing_ok=True)
+            end_desktop(unit, xdg)
         ended = runtime / "ended.json"
         reason = json.loads(read_private(ended)).get("reason") if ended.exists() else None
         started = (runtime / "ready.json").exists()
@@ -1381,6 +1401,13 @@ def stale_compositor_lock(instance, pid):
         return False
 
 
+def compositor_running(runtime, pid):
+    try:
+        return live(pid, int(read_private(runtime / "hyprland.pid.start", 32)))
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def retire_compositor_instance(runtime, xdg):
     pid, instance = ended_compositor(runtime, xdg)
     if instance is None:
@@ -1406,7 +1433,8 @@ def desktop_failure(runtime, xdg, cache_home, reason, started):
     # A failed startup stops the unit, which may kill the compositor before its cleanup.
     if reason != "compositor-exited" and not started:
         return "startup-failed"
-    if pid and stale_compositor_lock(instance, pid):
+    # A running compositor still holds its lock: the desktop was not stopped, so it has not ended.
+    if pid and stale_compositor_lock(instance, pid) and not compositor_running(runtime, pid):
         return "compositor-ended-abnormally"
     if reason == "shell-keeps-exiting":
         return reason

@@ -1718,6 +1718,10 @@ pub fn run(mode: Mode) -> Result<(), String> {
             } else {
                 Duration::from_millis(8)
             }
+        } else if ui.clock_graphics.pending() {
+            // Poll only while a new clock face is being prepared. Its
+            // completion triggers one redraw even when the lock is idle.
+            Duration::from_millis(16)
         } else if Instant::now() < busy_until
             || greeter.as_ref().is_some_and(|(_, _, wake)| wake.is_none())
             || backdrop_wake.is_none()

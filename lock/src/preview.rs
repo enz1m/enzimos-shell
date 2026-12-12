@@ -612,7 +612,7 @@ impl Preview {
             }),
             // A pending capture keeps frames coming so uploaded textures are drawn.
             iced::time::every(Duration::from_millis(
-                if self.animating || self.capture_pending {
+                if self.animating || self.capture_pending || self.ui.clock_graphics.pending() {
                     16
                 } else if self.live.is_some() {
                     66

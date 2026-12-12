@@ -14,6 +14,7 @@ use iced::{
 use std::sync::Arc;
 
 pub(crate) fn view(
+    graphics: &Graphics,
     prefs: &LockClock,
     clock_24h: bool,
     width: f32,
@@ -59,41 +60,43 @@ pub(crate) fn view(
         ));
     }
     if prefs.show_time {
-        let graphic = graphic_font(&time, prefs.font_family(), prefs.weight);
+        let preset = glass_preset(style);
+        let graphic = graphics.prepare(&time, prefs.font_family(), prefs.weight, preset.is_some());
         let fill = if light {
             Color::from_rgb8(8, 12, 20)
         } else {
             Color::from_rgb8(246, 244, 250)
         };
-        let clock: Element<'static, Message> = if let Some(preset) = glass_preset(style) {
-            let glass = enz_adaptive_glass(std::sync::Arc::clone(&graphic.silhouette), preset)
-                .width(width)
-                .alpha(alpha)
-                .fallback_color(fill);
-            if light {
-                // Clear glass over a pale picture bends almost nothing into
-                // view; a faint slate cast under the lens gives the digits a
-                // body the glass refracts towards its rims.
-                iced::widget::stack![
-                    image(graphic.simple_image(true))
-                        .width(width)
-                        .height(width / graphic.silhouette.aspect_ratio())
-                        .content_fit(iced::ContentFit::Fill)
-                        .opacity(alpha * 0.20),
-                    glass
-                ]
-                .into()
+        let clock: Element<'static, Message> =
+            if let (Some(preset), Some(silhouette)) = (preset, &graphic.silhouette) {
+                let glass = enz_adaptive_glass(Arc::clone(silhouette), preset)
+                    .width(width)
+                    .alpha(alpha)
+                    .fallback_color(fill);
+                if light {
+                    // Clear glass over a pale picture bends almost nothing into
+                    // view; a faint slate cast under the lens gives the digits a
+                    // body the glass refracts towards its rims.
+                    iced::widget::stack![
+                        image(graphic.simple_image(true))
+                            .width(width)
+                            .height(width / graphic.aspect)
+                            .content_fit(iced::ContentFit::Fill)
+                            .opacity(alpha * 0.20),
+                        glass
+                    ]
+                    .into()
+                } else {
+                    glass.into()
+                }
             } else {
-                glass.into()
-            }
-        } else {
-            image(graphic.simple_image(light))
-                .width(width)
-                .height(width / graphic.silhouette.aspect_ratio())
-                .content_fit(iced::ContentFit::Fill)
-                .opacity(alpha)
-                .into()
-        };
+                image(graphic.simple_image(light))
+                    .width(width)
+                    .height(width / graphic.aspect)
+                    .content_fit(iced::ContentFit::Fill)
+                    .opacity(alpha)
+                    .into()
+            };
         let spoken = i18n::time(&now, clock_24h);
         face = face.push(SemanticsContainer::leaf(
             clock,
@@ -215,7 +218,10 @@ pub(crate) fn probe(style: ClockStyle, width: f32) -> Element<'static, Message> 
 }
 
 struct Graphic {
-    silhouette: Arc<GlassSilhouette>,
+    key: String,
+    aspect: f32,
+    silhouette: Option<Arc<GlassSilhouette>>,
+    pending: Option<std::sync::mpsc::Receiver<GlassSilhouette>>,
     document: String,
     simple: std::sync::OnceLock<[image::Handle; 2]>,
 }
@@ -223,7 +229,7 @@ struct Graphic {
 impl Graphic {
     fn simple_image(&self, light: bool) -> image::Handle {
         self.simple.get_or_init(|| {
-            let aspect = self.silhouette.aspect_ratio();
+            let aspect = self.aspect;
             let width = 1536.0_f32
                 .min(1536.0 * aspect)
                 .min((480_000.0 * aspect).sqrt())
@@ -258,34 +264,116 @@ impl Graphic {
     }
 }
 
-fn graphic_font(time: &str, family: &str, weight: u16) -> Arc<Graphic> {
-    static CACHE: std::sync::Mutex<Option<(String, Arc<Graphic>)>> = std::sync::Mutex::new(None);
-    let key = format!("{family}/{weight}/{time}");
-    let mut cache = CACHE.lock().expect("clock cache poisoned");
-    if let Some((old_key, graphic)) = &*cache
-        && old_key == &key
-    {
-        return std::sync::Arc::clone(graphic);
+/// Keep the clock visible as a plain image until its glass is ready. Each
+/// graphic owns its receiver, so a late reply cannot replace newer digits.
+#[derive(Default)]
+pub(crate) struct Graphics(std::cell::RefCell<Option<Graphic>>);
+
+impl Graphics {
+    pub(crate) fn pending(&self) -> bool {
+        self.0
+            .borrow()
+            .as_ref()
+            .is_some_and(|graphic| graphic.pending.is_some())
     }
-    let (paths, width, height) = enzui_shell::lock_fonts::outlines(family, weight, time)
-        .or_else(|| enzui_shell::lock_fonts::outlines("Fredoka", 600, time))
-        .expect("bundled numeral outlines");
-    let document = format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {width} {height}'><g fill='white'>{paths}</g></svg>"
-    );
-    let graphic = Arc::new(Graphic {
-        silhouette: Arc::new(
-            GlassSilhouette::from_svg(&document, width, height).expect("clock silhouette"),
-        ),
-        document,
-        simple: std::sync::OnceLock::new(),
-    });
-    *cache = Some((key, std::sync::Arc::clone(&graphic)));
-    graphic
+
+    pub(crate) fn tick(&mut self) -> bool {
+        let Some(graphic) = self.0.get_mut() else {
+            return false;
+        };
+        let Some(receiver) = &graphic.pending else {
+            return false;
+        };
+        match receiver.try_recv() {
+            Ok(value) => graphic.silhouette = Some(Arc::new(value)),
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+        }
+        graphic.pending = None;
+        true
+    }
+
+    fn prepare(
+        &self,
+        time: &str,
+        family: &str,
+        weight: u16,
+        glass: bool,
+    ) -> std::cell::Ref<'_, Graphic> {
+        let key = format!("{family}/{weight}/{time}/{glass}");
+        let mut cache = self.0.borrow_mut();
+        if cache.as_ref().is_none_or(|graphic| graphic.key != key) {
+            let (paths, width, height) = enzui_shell::lock_fonts::outlines(family, weight, time)
+                .or_else(|| enzui_shell::lock_fonts::outlines("Fredoka", 600, time))
+                .expect("bundled numeral outlines");
+            let document = format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {width} {height}'><g fill='white'>{paths}</g></svg>"
+            );
+            let pending = glass.then(|| {
+                let (sender, receiver) = std::sync::mpsc::channel();
+                let svg = document.clone();
+                let _ = std::thread::Builder::new().spawn(move || {
+                    if let Ok(value) = GlassSilhouette::from_svg(&svg, width, height) {
+                        let _ = sender.send(value);
+                    }
+                });
+                receiver
+            });
+            *cache = Some(Graphic {
+                key,
+                aspect: width / height,
+                pending,
+                silhouette: None,
+                document,
+                simple: std::sync::OnceLock::new(),
+            });
+        }
+        drop(cache);
+        std::cell::Ref::map(self.0.borrow(), |cache| {
+            cache.as_ref().expect("prepared clock")
+        })
+    }
 }
 
 #[cfg(test)]
 mod date_tests {
+    #[test]
+    fn plain_digits_skip_glass_and_replacing_digits_drops_the_old_reply() {
+        let mut graphics = super::Graphics::default();
+        assert!(
+            graphics
+                .prepare("12:30", "Fredoka", 600, true)
+                .pending
+                .is_some()
+        );
+        let next = graphics.prepare("12:31", "Fredoka", 600, false);
+        assert!(next.silhouette.is_none() && next.pending.is_none());
+        drop(next);
+        assert!(!graphics.tick());
+    }
+
+    #[test]
+    fn glass_completion_requests_one_last_frame() {
+        let mut graphics = super::Graphics::default();
+        drop(graphics.prepare("12:30", "Fredoka", 600, true));
+        let current = graphics.0.get_mut().as_mut().unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        current.pending = Some(receiver);
+        assert!(!graphics.tick());
+        assert!(graphics.pending());
+        sender
+            .send(super::GlassSilhouette::from_alpha(2, 2, &[255; 4]))
+            .unwrap();
+        assert!(graphics.tick());
+        assert!(!graphics.tick());
+        assert!(
+            graphics
+                .prepare("12:30", "Fredoka", 600, true)
+                .silhouette
+                .is_some()
+        );
+    }
+
     #[test]
     fn idle_date_scales_with_the_clock_on_mixed_dpi_outputs() {
         let first = super::date_size(960.0, 0.0, false) * 1.5;

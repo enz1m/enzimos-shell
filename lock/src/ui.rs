@@ -191,6 +191,7 @@ pub(crate) struct Ui {
     power_reveal: f32,
     keyboard_reveal: f32,
     motion_targets: (f32, f32, f32),
+    pub(crate) clock_graphics: crate::clock_widgets::Graphics,
     pub clock: enzui_shell::session_preferences::LockClock,
     pub shift: bool,
     pub symbols: bool,
@@ -296,6 +297,7 @@ impl Ui {
             power_reveal: 0.0,
             keyboard_reveal: 0.0,
             motion_targets: (0.0, 0.0, 0.0),
+            clock_graphics: Default::default(),
             clock: Default::default(),
             shift: false,
             symbols: false,
@@ -588,7 +590,8 @@ impl Ui {
             .shake_started()
             .is_some_and(|at| now.saturating_duration_since(at) < SHAKE);
         let leaving = matches!(self.phase, Phase::Leaving(_));
-        before != (self.focus, self.power_reveal, self.keyboard_reveal)
+        self.clock_graphics.tick()
+            || before != (self.focus, self.power_reveal, self.keyboard_reveal)
             || intro
             || controls_moving
             || shaking
@@ -683,6 +686,7 @@ impl Ui {
         if dim > 0.001 {
             layers = layers.push(
                 image(solid.clone())
+                    .filter_method(image::FilterMethod::Nearest)
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .content_fit(iced::ContentFit::Fill)
@@ -693,6 +697,7 @@ impl Ui {
             // Over the uniform dim, the ramp composes to `dim + bottom * y`.
             layers = layers.push(
                 image(ramp.clone())
+                    .filter_method(image::FilterMethod::Nearest)
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .content_fit(iced::ContentFit::Fill)
@@ -737,6 +742,7 @@ impl Ui {
                 1.0,
             );
             let clock = crate::clock_widgets::view(
+                &self.clock_graphics,
                 &clock_prefs,
                 self.clock_24h,
                 width,
@@ -766,10 +772,10 @@ impl Ui {
         {
             layers = layers.push(card);
         }
-        if primary {
+        let reveal = ease_out(((self.focus - 0.40) / 0.60).clamp(0.0, 1.0)) * (1.0 - outro);
+        if primary && reveal > 0.001 {
             let keys = OskSize::fitting(size, self.letters.as_deref());
             let bottom = if compact { 72.0 } else { size.height * 0.09 };
-            let reveal = ease_out(((self.focus - 0.40) / 0.60).clamp(0.0, 1.0)) * (1.0 - outro);
             let side = size.width >= 680.0 && !compact;
             let center = match self.clock.layout {
                 LockLayout::Split if side => size.width * (0.5 - 0.25 * focus),
@@ -804,9 +810,7 @@ impl Ui {
                 Space::new().height(bottom + 24.0 * (1.0 - reveal))
             ]
             .height(Length::Fill);
-            if reveal > 0.001 {
-                layers = layers.push(ui);
-            }
+            layers = layers.push(ui);
         }
         if primary && let Some(corners) = self.corners(&glass, content) {
             layers = layers.push(corners);

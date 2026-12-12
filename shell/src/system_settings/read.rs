@@ -1123,14 +1123,7 @@ async fn bluez_bus(system: &zbus::Connection, nearby_limit: usize) -> Option<Blu
     let bool_prop = |props: &std::collections::HashMap<String, OwnedValue>, key: &str| {
         props.get(key).and_then(|value| bool::try_from(value).ok())
     };
-    let mut adapters: Vec<_> = managed
-        .iter()
-        .filter_map(|(path, interfaces)| {
-            Some((path.as_str(), find_iface(interfaces, "org.bluez.Adapter1")?))
-        })
-        .collect();
-    adapters.sort_by_key(|(path, _)| *path);
-    let (adapter_path, adapter_props) = adapters.into_iter().next()?;
+    let (adapter_path, adapter_props) = crate::system_controls::first_adapter(&managed)?;
     let name = string_prop(adapter_props, "Alias")
         .filter(|value| !value.is_empty())
         .or_else(|| string_prop(adapter_props, "Name"))

@@ -566,6 +566,29 @@ class PlatformTests(unittest.TestCase):
                 self.assertFalse((runtime / "outputs-changed").exists())
                 mocks["start_ready_target"].assert_called_once()
 
+    def test_a_shell_exiting_while_its_executable_link_is_gone_is_a_startup_exit(self):
+        runtime = self.root / "exiting"
+        runtime.mkdir()
+        (runtime / "enzui-shell").symlink_to("/usr/bin/cat")
+        compositor, compositor_ticks = self.process()
+        shell = subprocess.Popen(["/usr/bin/cat"], stdin=subprocess.PIPE)
+        self.addCleanup(shell.wait)
+        self.addCleanup(shell.stdin.close)
+        ticks = platform.start_ticks(shell.pid)
+        stat = os.stat
+
+        def exiting_stat(path, *args, **kwargs):
+            if path == f"/proc/{shell.pid}/exe":
+                raise FileNotFoundError(errno.ENOENT, "exiting", path)
+            return stat(path, *args, **kwargs)
+
+        self.after(.3, shell.stdin.close)
+        with mock.patch.object(platform, "member", return_value=True), mock.patch.object(platform.os, "stat", exiting_stat):
+            with self.assertRaises(platform.ShellStartupExit):
+                platform.wait_for_desktop_frame({"unit": "fixture", "installed": True}, {"pid": compositor.pid, "start": compositor_ticks},
+                                                runtime, "fixture-output", shell.pid, ticks)
+        self.assertEqual(shell.wait(timeout=2), 0)
+
     def test_installed_shell_relaunch_budget_spares_output_moves_and_then_ends_the_login(self):
         runtime, config, compositor, shell = self.installed_runtime(shell_duration=.3)
         (runtime / "outputs-changed").touch()

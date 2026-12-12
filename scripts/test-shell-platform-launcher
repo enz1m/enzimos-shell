@@ -1065,6 +1065,31 @@ class PlatformTests(unittest.TestCase):
                 self.assertIn(f"org.freedesktop.impl.portal.{interface};", descriptor)
                 self.assertIn(f"org.freedesktop.impl.portal.{interface}=enzui-remote;", routes)
 
+    @unittest.skipUnless(shutil.which("lua"), "requires Lua")
+    def test_saved_display_scale_follows_the_connected_set(self):
+        settings = self.root / "saved-displays.json"
+        panel = {"key": "port:eDP-1", "enabled": True, "width": 1920, "height": 1080,
+                 "refresh_mhz": 60000}
+        settings.write_text(json.dumps({"displays": [
+            dict(panel, scale=1.5, monitors=["port:eDP-1"]),
+            dict(panel, scale=1.25, monitors=["port:DP-1|Brand|Model|7", "port:eDP-1"])
+        ]}))
+        lua = platform.saved_displays_lua(settings).decode()
+        fixture = """
+        hl = {
+            on = function(_, callback) callback() end,
+            get_monitors = function() return monitors end,
+            monitor = function(rule) print(rule.scale) end,
+        }
+        monitors = {{name="eDP-1"}, {name="ENZREMOTE-1"}}
+        """ + lua + """
+        table.insert(monitors, {name="DP-1", description="Brand Model 7"})
+        """ + lua + """
+        monitors[3].description = "Brand Model 8"
+        """ + lua
+        result = subprocess.run(["lua", "-"], input=fixture, text=True, capture_output=True, check=True)
+        self.assertEqual(result.stdout.splitlines(), ["1.5", "1.25"])
+
     def test_saved_displays_start_at_their_remembered_scale(self):
         settings = self.root / "saved-displays.json"
         settings.write_text(json.dumps({"displays": [

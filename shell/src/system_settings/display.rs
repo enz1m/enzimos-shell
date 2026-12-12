@@ -314,6 +314,9 @@ pub fn pack(layout: &mut [Change], sides: &[(String, Side)]) {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Saved {
     pub key: String,
+    /// Sorted connector identities, empty for legacy per-monitor preferences.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub monitors: Vec<String>,
     pub enabled: bool,
     pub width: i32,
     pub height: i32,
@@ -330,6 +333,11 @@ impl Saved {
     pub fn valid(&self) -> bool {
         !self.key.is_empty()
             && self.key.len() <= 320
+            && self.monitors.len() <= REMEMBERED
+            && self
+                .monitors
+                .iter()
+                .all(|key| !key.is_empty() && key.len() <= 320)
             && (1..=16384).contains(&self.width)
             && (1..=16384).contains(&self.height)
             && (0..=1_000_000).contains(&self.refresh_mhz)
@@ -354,27 +362,42 @@ pub fn saved_from_json(value: Option<&serde_json::Value>) -> Result<Vec<Saved>, 
     Ok(saved)
 }
 
-/// Remembers `update`, replacing earlier entries for the same monitors;
-/// monitors not connected now keep theirs, oldest dropped first.
+/// Updates one monitor set, evicting whole layouts when space runs out.
 pub fn remember(existing: &mut Vec<Saved>, update: &[Saved]) -> Result<(), String> {
     if update.len() > REMEMBERED || update.iter().any(|s| !s.valid()) {
         return Err(tr("shell-invalid-display-layout").into());
     }
-    existing.retain(|old| !update.iter().any(|new| new.key == old.key));
+    existing.retain(|old| {
+        !update
+            .iter()
+            .any(|new| new.key == old.key && new.monitors == old.monitors)
+    });
     existing.extend(update.iter().cloned());
-    let excess = existing.len().saturating_sub(REMEMBERED);
-    existing.drain(..excess);
+    while existing.len() > REMEMBERED {
+        let oldest = existing.remove(0);
+        if !oldest.monitors.is_empty() {
+            existing.retain(|entry| entry.monitors != oldest.monitors);
+        }
+    }
     Ok(())
+}
+
+fn monitor_set(displays: &Displays) -> Vec<String> {
+    let mut keys: Vec<_> = displays.outputs.iter().map(Output::key).collect();
+    keys.sort();
+    keys
 }
 
 /// What to remember for `layout`, keyed by each monitor's identity.
 pub fn saved(displays: &Displays, layout: &[Change]) -> Vec<Saved> {
+    let monitors = monitor_set(displays);
     layout
         .iter()
         .filter_map(|c| {
             let output = displays.outputs.iter().find(|o| o.name == c.output)?;
             Some(Saved {
                 key: output.key(),
+                monitors: monitors.clone(),
                 enabled: c.enabled,
                 width: c.mode.width,
                 height: c.mode.height,
@@ -392,12 +415,14 @@ fn matching_saved<'a>(
     displays: &Displays,
     output: &Output,
     saved: &'a [Saved],
+    monitors: &[String],
 ) -> Option<&'a Saved> {
     let key = output.key();
     let exact = saved
         .iter()
         .rev()
-        .find(|entry| entry.valid() && entry.key == key);
+        .filter(|entry| entry.valid() && entry.key == key)
+        .min_by_key(|entry| entry.monitors != monitors);
     exact.or_else(|| {
         let edid = output.edid_key()?;
         // Accept a legacy EDID-only entry when it identifies a single output.
@@ -410,7 +435,7 @@ fn matching_saved<'a>(
         {
             return None;
         }
-        let mut candidates = saved.iter().filter(|entry| {
+        let mut candidates = saved.iter().rev().filter(|entry| {
             entry.valid()
                 && (entry.key == edid
                     || (!output.serial.trim_matches([' ', '0']).is_empty()
@@ -421,7 +446,9 @@ fn matching_saved<'a>(
                             .is_some_and(|(_, identity)| identity == edid)))
         });
         let first = candidates.next()?;
-        candidates.next().is_none().then_some(first)
+        candidates
+            .all(|entry| entry.key == first.key)
+            .then_some(first)
     })
 }
 
@@ -436,6 +463,7 @@ fn overlaps(a: &Change, b: &Change) -> bool {
 /// Restores connected-output layouts without switching off the last display.
 pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
     let current = layout(displays);
+    let monitors = monitor_set(displays);
     let mut next = current.clone();
     let mut remembered = Vec::new();
     let mut unknown = Vec::new();
@@ -445,7 +473,7 @@ pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
             .iter()
             .find(|o| o.name == change.output)
             .and_then(|output| {
-                let entry = matching_saved(displays, output, saved)?;
+                let entry = matching_saved(displays, output, saved, &monitors)?;
                 let mode = output
                     .modes
                     .iter()
@@ -928,8 +956,7 @@ pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restor
         if !displays.supported {
             return;
         }
-        let mut keys: Vec<String> = displays.outputs.iter().map(Output::key).collect();
-        keys.sort();
+        let keys = monitor_set(&displays);
         if connected.as_ref() != Some(&keys) {
             if (restore_initial || connected.is_some())
                 && let Some(layout) = restored(&displays, &saved)
@@ -1462,6 +1489,37 @@ mod tests {
         assert_eq!(script, Some(settings.into()));
         let (_, script) = guard_program(loader, Some("enzui-settings".into()));
         assert_eq!(script, None);
+    }
+
+    #[test]
+    fn docking_restores_each_monitor_set_after_saving_the_other() {
+        let docked = two();
+        let mut single = docked.clone();
+        single.outputs.pop();
+        let mut solo = layout(&single);
+        solo[0].scale = 1.75;
+        let mut extended = layout(&docked);
+        extended[0].scale = 1.25;
+        extended[1].position = (1600, 0);
+        let mut history = Vec::new();
+        remember(&mut history, &saved(&single, &solo)).unwrap();
+        remember(&mut history, &saved(&docked, &extended)).unwrap();
+        let json = serde_json::to_value(&history).unwrap();
+        let mut history = saved_from_json(Some(&json)).unwrap();
+        assert_eq!(restored(&single, &history), Some(solo.clone()));
+        solo[0].scale = 1.5;
+        remember(&mut history, &saved(&single, &solo)).unwrap();
+        assert_eq!(restored(&docked, &history), Some(extended));
+        assert_eq!(restored(&single, &history), Some(solo));
+        assert_eq!(history.len(), 3);
+
+        let mut moved = single;
+        moved.outputs[0].name = "eDP-2".into();
+        assert_eq!(restored(&moved, &history).unwrap()[0].scale, 1.5);
+        let mut legacy = serde_json::to_value(&history[2..]).unwrap();
+        legacy[0].as_object_mut().unwrap().remove("monitors");
+        let legacy = saved_from_json(Some(&legacy)).unwrap();
+        assert_eq!(restored(&moved, &legacy).unwrap()[0].scale, 1.5);
     }
 
     #[test]

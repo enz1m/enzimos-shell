@@ -817,6 +817,24 @@ def compositor_state_homes(environ=None):
 SAVED_DISPLAY_TRANSFORMS = {"normal": 0, "right": 1, "upside_down": 2, "left": 3}
 
 
+def monitor_set_condition(keys):
+    if not isinstance(keys, list) or not 1 <= len(keys) <= 32:
+        return None
+    tests = [f"#connected == {len(keys)}"]
+    for key in keys:
+        if not isinstance(key, str) or not key.startswith("port:") or not key.isprintable():
+            return None
+        name, separator, edid = key[5:].partition("|")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", name):
+            return None
+        test = f'by_name[{json.dumps(name)}]'
+        if separator:
+            description = " ".join(edid.replace("|", " ").replace(",", "").split())
+            test += " == " + json.dumps(description, ensure_ascii=False)
+        tests.append(test)
+    return " and ".join(tests)
+
+
 def saved_displays_lua(settings):
     """Monitor rules for the Shell's remembered display layouts, so each known
     display comes up at its saved mode, scale and rotation in its first modeset
@@ -855,7 +873,13 @@ def saved_displays_lua(settings):
         quoted_output = json.dumps(output, ensure_ascii=False)
         rule = (f'hl.monitor({{ output = {quoted_output}, mode = {json.dumps(mode)}, position = "auto", '
                 f'scale = {float(scale)!r}, transform = {transform}, reserved = {{ top = 36 }} }})')
-        if description is None:
+        if entry.get("monitors"):
+            condition = monitor_set_condition(entry["monitors"])
+            if condition and key in entry["monitors"]:
+                connected_rows.append(
+                    f'    if monitor.name == {quoted_output} and {condition} then\n'
+                    f'      {rule}\n      enzui_saved_display_outputs[monitor.name] = true\n    end')
+        elif description is None:
             outputs.append(f"[{quoted_output}] = true")
             rows.append(rule)
         else:
@@ -868,7 +892,12 @@ def saved_displays_lua(settings):
     lua = "\n" + "\n".join(rows) + f"\nenzui_saved_display_outputs = {{ {', '.join(outputs)} }}\n"
     if connected_rows:
         # Require both connector and EDID before applying a saved mode.
-        lua += ('hl.on("hyprland.start", function()\n  for _, monitor in ipairs(hl.get_monitors()) do\n'
+        lua += ('hl.on("hyprland.start", function()\n  local connected, by_name = {}, {}\n'
+                '  for _, monitor in ipairs(hl.get_monitors()) do\n'
+                '    if not monitor.name:match("^ENZREMOTE%-") then\n'
+                '      table.insert(connected, monitor)\n'
+                '      by_name[monitor.name] = (monitor.description or ""):gsub("%s+", " ")\n'
+                '    end\n  end\n  for _, monitor in ipairs(connected) do\n'
                 + "\n".join(connected_rows) + "\n  end\nend)\n")
     return lua.encode()
 

@@ -96,8 +96,12 @@ placement and wallpaper.
 Other desktop outputs receive a static backdrop without shell reservations.
 The live wallpaper renderer follows the primary output.
 
-Startup uses conservative pixel-based scaling rather than physical-size/PPI
-metadata. Saved settings apply afterwards. Logical geometry accounts for scale
+Display Settings keeps separate layouts for each connected set, including
+disabled panels. It matches connectors and available monitor identities in
+any order. If no set matches, the Shell can still reuse individual display
+preferences. History holds up to 32 output records and evicts the oldest
+layout as a unit. Startup applies matching mode, scale and rotation rules
+before the Shell restores the arrangement. Logical geometry accounts for scale
 and rotation. Output-management changes are persisted as monitor rules so they
 survive client disconnect and later rule refreshes.
 

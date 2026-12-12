@@ -41,8 +41,7 @@ struct Preferences {
 }
 
 impl Preferences {
-    fn parse() -> Result<Self, String> {
-        let mut args = env::args().skip(1);
+    fn parse(args: &mut impl Iterator<Item = String>) -> Result<Self, String> {
         let color = args
             .next()
             .ok_or_else(|| tr("shell-missing-wallpaper-color"))?;
@@ -55,9 +54,7 @@ impl Preferences {
         let animate = args
             .next()
             .ok_or_else(|| tr("shell-missing-wallpaper-fade-mode"))?;
-        if args.next().is_some()
-            || !["fill", "fit", "center", "stretch", "tile"].contains(&fit.as_str())
-        {
+        if !["fill", "fit", "center", "stretch", "tile"].contains(&fit.as_str()) {
             return Err(tr("shell-invalid-wallpaper-arguments").into());
         }
         let bytes = color.as_bytes();
@@ -225,6 +222,7 @@ struct Wallpaper {
     layer_shell: LayerShell,
     shm: Shm,
     settings: Preferences,
+    overrides: std::collections::HashMap<String, Preferences>,
     screens: Vec<Screen>,
     announced: bool,
 }
@@ -276,8 +274,17 @@ impl Wallpaper {
     fn render(&mut self, index: usize, qh: &QueueHandle<Self>) {
         let screen = &mut self.screens[index];
         let (width, height) = screen.scale.scale().physical(screen.size);
-        screen.pixels =
-            pixels(&self.settings, width, height).expect("Wallpaper image could not be rendered");
+        let settings = self
+            .output
+            .info(&screen.output)
+            .and_then(|info| info.name)
+            .and_then(|name| self.overrides.get(&name));
+        screen.pixels = settings
+            .and_then(|override_settings| pixels(override_settings, width, height).ok())
+            .unwrap_or_else(|| {
+                pixels(&self.settings, width, height)
+                    .expect("Wallpaper image could not be rendered")
+            });
         screen.started = None;
         // A callback for the previous size cannot acknowledge the replacement.
         screen.pending_frame = screen.pending_frame.map(|_| false);
@@ -508,7 +515,15 @@ impl Dispatch<wl_region::WlRegion, ()> for Wallpaper {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     i18n::initialize();
-    let settings = Preferences::parse()?;
+    let mut args = env::args().skip(1);
+    let settings = Preferences::parse(&mut args)?;
+    let mut overrides = std::collections::HashMap::new();
+    while let Some(name) = args.next() {
+        let preference = Preferences::parse(&mut args)?;
+        if overrides.len() >= 32 || overrides.insert(name, preference).is_some() {
+            return Err(tr("shell-invalid-wallpaper-arguments").into());
+        }
+    }
     let connection = Connection::connect_to_env()?;
     let (globals, mut queue) = registry_queue_init(&connection)?;
     let qh = queue.handle();
@@ -523,6 +538,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         layer_shell,
         shm,
         settings,
+        overrides,
         screens: Vec::new(),
         announced: false,
     };

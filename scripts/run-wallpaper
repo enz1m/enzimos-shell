@@ -69,6 +69,25 @@ def preferences(value):
     return result
 
 
+def output_preferences(document):
+    overrides = document.get("wallpaper_outputs", {})
+    if not isinstance(overrides, dict) or len(overrides) > 32:
+        raise ValueError("Invalid wallpaper outputs")
+    result = {}
+    for name, entry in overrides.items():
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", name):
+            raise ValueError("Invalid wallpaper output")
+        value = preferences(entry)
+        if value["kind"] not in ("image", "color"):
+            raise ValueError("Choose a picture or color for this output")
+        if value["kind"] == "image":
+            if removed(value["image"]):
+                continue
+            value["image"] = themed(value["image"], document.get("light") is True)
+        result[name] = value
+    return result
+
+
 def bundled(image):
     """The desktop's own still at `image`, or None for any other path."""
     path = Path(image)
@@ -114,6 +133,21 @@ def arguments(value, default, binary, image=None, animate=False):
     picture = image if image is not None else (default if value["kind"] == "default" else value["image"])
     return [str(binary), value["color"][1:], value["fit"], str(picture) if value["kind"] != "color" else "-",
             "fade" if animate else "immediate"]
+
+
+def static_arguments(value, binary, settings, runtime, animate, images):
+    def render_args(entry):
+        image = None
+        if entry["kind"] == "image" and bundled(entry["image"]) is None:
+            image = image_snapshot(entry["image"], settings, runtime)
+            images.append(image)
+        return arguments(entry, ROOT / "assets/wallpaper.png", binary, image, animate)
+
+    args = render_args(value)
+    for name, entry in value.get("outputs", {}).items():
+        args.append(name)
+        args.extend(render_args(entry)[1:])
+    return args
 
 
 def image_snapshot(path, settings, runtime):
@@ -300,8 +334,7 @@ def run():
         live_socket = sockets.pop(child.pid, None)
         if live_socket is not None:
             live_socket.unlink(missing_ok=True)
-        image = snapshots.pop(child.pid, None)
-        if image is not None:
+        for image in snapshots.pop(child.pid, []):
             image.unlink(missing_ok=True)
 
     def failed(child):
@@ -354,26 +387,26 @@ def run():
                         return current
             except (OSError, ValueError):
                 pass
-        image = image_snapshot(value["image"], settings, runtime / "wallpaper-images") \
-            if value["kind"] == "image" and bundled(value["image"]) is None else None
+        images = []
         animate = current is not None and current.poll() is None
         if live:
             serial[0] += 1
             live_socket = runtime / f"enzwall-{serial[0]}.sock"
             args = live_arguments(value, config, identity_now, output, live_socket)
-        else:
-            args = arguments(value, ROOT / "assets/wallpaper.png", Path(config["shell_bin_dir"]) / "enzui-wallpaper", image, animate)
         try:
+            if not live:
+                args = static_arguments(value, Path(config["shell_bin_dir"]) / "enzui-wallpaper",
+                                        settings, runtime / "wallpaper-images", animate, images)
             locale_env = dict(os.environ)
             if value.get("language", "auto") != "auto":
                 locale_env["ENZUI_LOCALE"] = value["language"]
             candidate = subprocess.Popen(args, env=locale_env, preexec_fn=live_limits if live else child_limits, stdin=subprocess.DEVNULL,
                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except Exception:
-            if image is not None:
+            for image in images:
                 image.unlink(missing_ok=True)
             raise
-        snapshots[candidate.pid] = image
+        snapshots[candidate.pid] = images
         if live:
             sockets[candidate.pid] = live_socket
             shown_scene[candidate.pid] = value["scene"]
@@ -464,6 +497,8 @@ def run():
                     continue
                 document = json.loads(platform.read_private(settings, 65536)) if seen is not None else {}
                 wanted = preferences(document.get("wallpaper", {}))
+                if wanted["kind"] in ("image", "color") and document.get("wallpaper_outputs"):
+                    wanted["outputs"] = output_preferences(document)
                 language = document.get("language", "auto")
                 if language not in LANGUAGES:
                     raise ValueError("Invalid desktop language")

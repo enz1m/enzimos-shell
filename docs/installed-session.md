@@ -96,6 +96,15 @@ placement and wallpaper.
 Other desktop outputs receive a static backdrop without shell reservations.
 The live wallpaper renderer follows the primary output.
 
+When the main wallpaper is a picture or solid color, the optional top-level
+`wallpaper_outputs` map in `settings.json` overrides individual connectors.
+For example, `"wallpaper_outputs": {"DP-1": {"kind": "color", "color": "#285374"}}`
+leaves every other display on the main wallpaper. A picture entry takes
+`"kind": "image"`, the same imported or bundled `image` path as the main
+wallpaper, and an optional `fit`. Remove the entry to follow the main
+wallpaper again. The renderer looks up each connector when its surface
+is configured, including displays attached after login.
+
 Display Settings keeps separate layouts for each connected set, including
 disabled panels. It matches connectors and available monitor identities in
 any order. If no set matches, the Shell can still reuse individual display

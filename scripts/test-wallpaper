@@ -48,6 +48,22 @@ class WallpaperTests(unittest.TestCase):
     def run_import(self, source):
         return importer.import_image({"source": str(source), "cache": str(self.cache)})
 
+    def test_output_wallpapers_share_the_import_and_fit_rules(self):
+        image = self.run_import(self.picture())["path"]
+        document = {"wallpaper_outputs": {"DP-1": {"kind": "image", "image": image, "fit": "fit"},
+                                          "DP-2": {"kind": "color", "color": "#223344"}}}
+        value = worker.preferences({"kind": "color"})
+        value["outputs"] = worker.output_preferences(document)
+        images = []
+        args = worker.static_arguments(value, "renderer", self.root / "settings.json",
+                                       self.root / "runtime", False, images)
+        self.assertEqual(len(images), 1)
+        self.assertEqual(images[0].read_bytes(), Path(image).read_bytes())
+        self.assertEqual(args[5:], ["DP-1", "172b40", "fit", str(images[0]), "immediate",
+                                    "DP-2", "223344", "fill", "-", "immediate"])
+        with self.assertRaises(ValueError):
+            worker.output_preferences({"wallpaper_outputs": {"DP-1": {"kind": "default"}}})
+
     def test_decoded_local_images_are_copied_into_private_pngs(self):
         for format, suffix in [("PNG", "png"), ("JPEG", "jpg"), ("WEBP", "webp")]:
             with self.subTest(format=format):

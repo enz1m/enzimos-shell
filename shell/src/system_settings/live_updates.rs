@@ -381,6 +381,11 @@ impl Overview {
         })
     }
 
+    /// Whether a restart is needed to activate the pending changes.
+    pub fn restart_required(&self) -> bool {
+        matches!(self.activation, Some(Activation::Restart(_)))
+    }
+
     /// The plain Pacman provider's published status.
     pub fn host(value: &Value) -> Self {
         let job = &value["job"];
@@ -524,6 +529,7 @@ fn failure_key(raw: &str) -> Option<&'static str> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Installed {
     Applied,
+    AppliedRestart,
     NothingToDo,
     ReviewChanged,
 }
@@ -583,6 +589,17 @@ impl SystemSettings {
             .enzimos()
             .await
             .ok_or_else(|| enzimos::Refusal::Unavailable.message())?;
+        if operation == "live-update-apply" {
+            let view = backend
+                .query("live-updates")
+                .await
+                .map_err(|reason| reason.message())?;
+            let overview =
+                Overview::managed(&view).ok_or_else(|| enzimos::Refusal::Invalid.message())?;
+            if overview.restart_required() {
+                return Err(tr("shell-live-failed-restart-first").into());
+            }
+        }
         let planned = backend
             .plan(schema, operation, selection)
             .await
@@ -684,7 +701,8 @@ impl SystemSettings {
         };
         match result["status"].as_str() {
             Some("nothing-to-do") => Ok(Installed::NothingToDo),
-            Some("applied" | "applied-restart" | "applied-sign-out") => Ok(Installed::Applied),
+            Some("applied-restart") => Ok(Installed::AppliedRestart),
+            Some("applied" | "applied-sign-out") => Ok(Installed::Applied),
             Some("review-changed") => Ok(Installed::ReviewChanged),
             Some("interrupted") => Err(tr("shell-live-interrupted-title").into()),
             _ => Err(failure_message(result["message"].as_str().unwrap_or_default()).into()),
@@ -815,6 +833,10 @@ mod tests {
     fn managed_view_keeps_dates_and_plain_states() {
         let view = Overview::managed(&managed()).unwrap();
         assert_eq!(view.provider, Provider::Managed);
+        assert!(view.restart_required());
+        let mut sign_out = managed();
+        sign_out["activation"] = json!({"action":"sign-out"});
+        assert!(!Overview::managed(&sign_out).unwrap().restart_required());
         assert!(matches!(
             view.review,
             Review::Available {

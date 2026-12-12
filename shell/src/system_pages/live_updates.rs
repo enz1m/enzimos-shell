@@ -84,7 +84,8 @@ fn stage_text(stage: Option<Stage>) -> &'static str {
         Some(Stage::Saving) => "shell-live-stage-saving",
         Some(Stage::Installing) => "shell-live-stage-installing",
         Some(Stage::Finishing) => "shell-live-stage-finishing",
-        Some(Stage::Downloading) | None => "shell-live-stage-downloading",
+        Some(Stage::Downloading) => "shell-live-stage-downloading",
+        None => "shell-starting",
     })
 }
 
@@ -178,6 +179,17 @@ impl SettingsApp {
                     return Task::none();
                 }
                 state.loading = false;
+                if (state.install.is_some() || state.outcome.is_some())
+                    && !matches!(&overview, Some(Ok(_)))
+                {
+                    // The running update may replace its own service. Keep the last
+                    // good view until the operation observer reconciles the receipt.
+                    return if state.install.is_some() {
+                        self.live_poll()
+                    } else {
+                        Task::none()
+                    };
+                }
                 state.session_started = session;
                 let running = overview
                     .as_ref()
@@ -236,6 +248,13 @@ impl SettingsApp {
             }
             LiveMessage::Installed(result) => {
                 state.install = None;
+                // Discard any read begun before the terminal response.
+                state.epoch = state.epoch.saturating_add(1);
+                state.loading = false;
+                if let Some(Ok(Some(view))) = &mut state.overview {
+                    view.running = false;
+                    view.stage = None;
+                }
                 let changed = matches!(result, Ok(Installed::ReviewChanged));
                 state.outcome = Some(result);
                 if changed {
@@ -557,6 +576,16 @@ impl SettingsApp {
                     .into(),
                     Some(secondary(tr("shell-try-again"), retry(), writes)),
                 )
+            } else if matches!(state.outcome, Some(Ok(Installed::AppliedRestart))) {
+                (
+                    tr("shell-live-restart-title").into(),
+                    tr("shell-live-restart-detail").into(),
+                    Some(primary(
+                        tr("shell-restart-now"),
+                        Parent::System(Message::Reboot),
+                        writes,
+                    )),
+                )
             } else if let Some(Activation::Restart(reasons)) = &overview.activation {
                 let words = reasons
                     .iter()
@@ -565,7 +594,7 @@ impl SettingsApp {
                     .join(" ");
                 (
                     tr("shell-live-restart-title").into(),
-                    format!("{words} {}", tr("shell-live-restart-detail")),
+                    format!("{words} {}", tr("shell-live-failed-restart-first")),
                     Some(primary(
                         tr("shell-restart-now"),
                         Parent::System(Message::Reboot),
@@ -1018,7 +1047,13 @@ impl SettingsApp {
                     },
                     wrap(LiveMessage::Check),
                 )
-                .enabled(writes && !state.busy() && !overview.running && !overview.preview)
+                .enabled(
+                    writes
+                        && !state.busy()
+                        && !overview.running
+                        && !overview.preview
+                        && !overview.restart_required(),
+                )
                 .into_element(),
         );
         let mut updates = column![
@@ -1363,6 +1398,64 @@ mod tests {
                 crate::settings_app::navigation::locate_rendered(&app, hw::SETTINGS_ROUTE);
             assert!(located.is_some(), "{state}");
         }
+    }
+
+    #[test]
+    fn live_update_only_announces_downloads_after_worker_progress() {
+        assert_eq!(stage_text(None), tr("shell-starting"));
+        assert_eq!(
+            stage_text(Some(Stage::Downloading)),
+            tr("shell-live-stage-downloading")
+        );
+    }
+
+    #[test]
+    fn pending_restart_preempts_install_and_success_survives_a_stale_poll() {
+        let (mut app, _directory) = app();
+        let mut view = unchecked();
+        view.review = Review::Available {
+            count: 1,
+            removals: 0,
+            download_bytes: None,
+            packages: vec![],
+            removed: vec![],
+            review_sha256: "a".repeat(64),
+            predicted: None,
+        };
+        view.activation = Some(Activation::Restart(vec![]));
+        let pending = labels(app.live_status_row(&view));
+        assert!(
+            pending
+                .iter()
+                .any(|label| label.contains(tr("shell-live-failed-restart-first"))),
+            "{pending:?}"
+        );
+        assert!(
+            pending
+                .iter()
+                .any(|label| label.contains(tr("shell-restart-now")))
+        );
+        view.running = true;
+        view.stage = Some(Stage::Downloading);
+        app.system.live.overview = Some(Ok(Some(view.clone())));
+        let old = app.system.live.epoch;
+        let _ = app.live_message(LiveMessage::Installed(Ok(Installed::AppliedRestart)));
+        let _ = app.live_message(LiveMessage::Read(old, Box::new((Some(Ok(view)), None))));
+        let Some(Ok(Some(current))) = &app.system.live.overview else {
+            panic!()
+        };
+        assert!(!current.running);
+        let done = labels(app.live_status_row(current));
+        assert!(
+            done.iter()
+                .any(|label| label.contains(tr("shell-live-restart-title"))),
+            "{done:?}"
+        );
+        assert!(
+            !done
+                .iter()
+                .any(|label| label.contains(tr("shell-live-stage-downloading")))
+        );
     }
 
     #[test]

@@ -91,7 +91,29 @@ fn updates() -> impl iced::futures::Stream<Item = Message> {
         loop {
             tokio::time::sleep(POLL).await;
             if monitor.ready(Instant::now()) {
-                let _ = output.send(Message::DesktopUpdated).await;
+                let mut message = Message::DesktopUpdated;
+                if !enzui_shell::desktop_session::mode().nested() {
+                    use enzui_shell::notifications::maintenance::{self, Change};
+                    use enzui_shell::system_settings::SystemSettings;
+                    // The lock can disappear before the update worker finishes
+                    // or its replacement backend takes the bus name.
+                    let settings = SystemSettings::from_environment();
+                    let Ok(Some(Ok(view))) =
+                        tokio::time::timeout(POLL, settings.live_updates()).await
+                    else {
+                        continue;
+                    };
+                    if view.running || view.switching.is_some() {
+                        continue;
+                    }
+                    if let Some(status) = maintenance::update(&view) {
+                        message =
+                            Message::Notification(crate::notification_panel::Message::Maintenance(
+                                Change::Update(Some(status)),
+                            ));
+                    }
+                }
+                let _ = output.send(message).await;
                 break;
             }
         }

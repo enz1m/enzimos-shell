@@ -5,7 +5,7 @@ use std::time::Duration;
 
 pub(crate) struct Bus {
     daemon: std::process::Child,
-    address: String,
+    pub(crate) address: String,
     _dir: tempfile::TempDir,
 }
 

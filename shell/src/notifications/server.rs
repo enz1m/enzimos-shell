@@ -675,6 +675,9 @@ impl Service {
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
             Command::UpdateStatus(status) => {
+                if status.is_some() && self.update_status == status {
+                    return Ok(());
+                }
                 use super::maintenance::Update;
                 let previous = match self.update_status {
                     Some(Update::Restart) => UPDATE_RESTART,

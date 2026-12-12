@@ -72,6 +72,7 @@ pub fn code_message(code: &str) -> &'static str {
         "job-plan-invalid" | "request-fields" | "request-version" => {
             tr("shell-settings-asked-for-something-the-system-service-does-not-accept")
         }
+        "update-restart-required" => tr("shell-live-failed-restart-first"),
         "update-efi-space-insufficient" => tr("shell-update-refused-efi-space"),
         "operation-unavailable" => tr("shell-this-change-is-not-available-on-this-system"),
         "job-not-found" | "job-owner-mismatch" | "job-transition-refused" => {
@@ -426,11 +427,14 @@ impl Backend {
                 Some("completed") => {
                     return Ok(state.get("result").cloned().unwrap_or(Value::Null));
                 }
+                Some("refused" | "failed") if live_review.is_some() => {
+                    return Ok(terminal_failure(&state));
+                }
                 Some("cancelled") => return Err(Refusal::Cancelled),
                 Some("uncertain") => {
                     if let Some((review, submitted_at)) = live_review {
                         return self
-                            .follow_live_update(review, submitted_at, deadline)
+                            .follow_live_update(planned, review, submitted_at, deadline)
                             .await;
                     }
                     return Err(Refusal::Uncertain);
@@ -466,13 +470,18 @@ impl Backend {
                 // A busy or locked backend may withhold status while the job continues; keep
                 // observing.
                 Err(Refusal::Code(code)) if status_withheld(&code) => {
+                    if admitted && let Some((review, submitted_at)) = live_review {
+                        return self
+                            .follow_live_update(planned, review, submitted_at, deadline)
+                            .await;
+                    }
                     wait = Duration::from_secs(10);
                     continue;
                 }
                 Err(refusal) => {
                     if admitted && let Some((review, submitted_at)) = live_review {
                         return self
-                            .follow_live_update(review, submitted_at, deadline)
+                            .follow_live_update(planned, review, submitted_at, deadline)
                             .await;
                     }
                     return Err(match refusal {
@@ -486,6 +495,7 @@ impl Backend {
 
     async fn follow_live_update(
         &self,
+        planned: &Planned,
         review: &str,
         submitted_at: u64,
         deadline: Instant,
@@ -495,19 +505,38 @@ impl Backend {
         let reconnect = Duration::from_secs(120);
         let mut available_by = deadline.min(Instant::now() + reconnect);
         while let Some(remaining) = available_by.checked_duration_since(Instant::now()) {
-            let query = self.query("live-updates");
-            if let Ok(Ok(view)) =
-                tokio::time::timeout(remaining.min(Duration::from_secs(10)), query).await
-            {
-                let job = &view["job"];
-                if let Some(result) = live_update_result(job, review, submitted_at) {
-                    return Ok(result);
+            // Observe the original request on the new service. Never resubmit it.
+            let reconcile = async {
+                let backend = Backend::connect().await?;
+                let body = operation_body(
+                    planned.schema,
+                    &planned.operation,
+                    "status",
+                    &planned.id,
+                    None,
+                    planned.selection.as_ref(),
+                );
+                if let Ok(state) = backend.call("Operation", Some(body)).await {
+                    match state["state"].as_str() {
+                        Some("completed") => return Some(Ok(state["result"].clone())),
+                        Some("cancelled") => return Some(Err(Refusal::Cancelled)),
+                        Some("refused" | "failed") => return Some(Ok(terminal_failure(&state))),
+                        _ => {}
+                    }
                 }
-                if matches_live_update(job, review, submitted_at)
+                let view = backend.query("live-updates").await.ok()?;
+                let job = &view["job"];
+                if matches_live_update(job, &planned.id, review, submitted_at)
                     && matches!(job["phase"].as_str(), Some("queued" | "running"))
                 {
                     available_by = deadline.min(Instant::now() + reconnect);
                 }
+                live_update_result(job, &planned.id, review, submitted_at).map(Ok)
+            };
+            if let Ok(Some(result)) =
+                tokio::time::timeout(remaining.min(Duration::from_secs(10)), reconcile).await
+            {
+                return result;
             }
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
@@ -533,20 +562,33 @@ impl Backend {
     }
 }
 
-fn matches_live_update(job: &Value, review: &str, submitted_at: u64) -> bool {
-    job["review_sha256"].as_str() == Some(review)
-        && job["utc_seconds"]
-            .as_u64()
-            .is_some_and(|updated| updated >= submitted_at)
+fn terminal_failure(state: &Value) -> Value {
+    let message = state["result"]["message"]
+        .as_str()
+        .or_else(|| state["message"].as_str())
+        .or_else(|| state["result"].as_str())
+        .unwrap_or("live update failed");
+    json!({"status":"failed","message":message})
 }
 
-fn live_update_result(job: &Value, review: &str, submitted_at: u64) -> Option<Value> {
-    if !matches_live_update(job, review, submitted_at) {
+fn matches_live_update(job: &Value, id: &str, review: &str, submitted_at: u64) -> bool {
+    job["review_sha256"].as_str() == Some(review)
+        && match job.get("request_id") {
+            Some(request) => request.as_str() == Some(id),
+            // Older workers did not persist the operation id.
+            None => job["utc_seconds"]
+                .as_u64()
+                .is_some_and(|updated| updated >= submitted_at),
+        }
+}
+
+fn live_update_result(job: &Value, id: &str, review: &str, submitted_at: u64) -> Option<Value> {
+    if !matches_live_update(job, id, review, submitted_at) {
         return None;
     }
     match job["phase"].as_str()? {
         "complete" => Some(json!({"status":job["result"].as_str()?})),
-        "failed" | "refused" => Some(json!({"status":"failed","message":job["result"]})),
+        "failed" | "refused" => Some(terminal_failure(job)),
         "interrupted" => Some(json!({"status":"interrupted"})),
         _ => None,
     }
@@ -559,13 +601,29 @@ fn live_update_receipt_must_match_the_review_and_be_terminal() {
     let mut job =
         json!({"review_sha256":review,"phase":"complete","result":"applied","utc_seconds":51});
     assert_eq!(
-        live_update_result(&job, &review, 50),
+        live_update_result(&job, "current", &review, 50),
         Some(json!({"status":"applied"})),
     );
-    assert_eq!(live_update_result(&job, &"b".repeat(64), 50), None);
-    assert_eq!(live_update_result(&job, &review, 52), None);
+    assert_eq!(
+        live_update_result(&job, "current", &"b".repeat(64), 50),
+        None
+    );
+    assert_eq!(live_update_result(&job, "current", &review, 52), None);
+    job["request_id"] = json!("current");
+    job["result"] = json!("applied-restart");
+    assert_eq!(live_update_result(&job, "other", &review, 50), None);
+    assert_eq!(
+        live_update_result(&job, "current", &review, 50),
+        Some(json!({"status":"applied-restart"}))
+    );
+    job["phase"] = json!("refused");
+    job["result"] = json!("Restart to finish the previous update first");
+    assert_eq!(
+        live_update_result(&job, "current", &review, 50),
+        Some(json!({"status":"failed","message":job["result"]}))
+    );
     job["phase"] = json!("running");
-    assert_eq!(live_update_result(&job, &review, 50), None);
+    assert_eq!(live_update_result(&job, "current", &review, 50), None);
 }
 
 fn status_withheld(code: &str) -> bool {
@@ -1241,3 +1299,6 @@ mod running_update_tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod live_update_tests;

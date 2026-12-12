@@ -2,7 +2,7 @@
 use crate::desktop_session::{Mode, mode, remote};
 use crate::system_settings::{
     SystemSettings,
-    live_updates::{Activation, Outcome, Overview},
+    live_updates::{Outcome, Overview},
 };
 use iced::futures::SinkExt;
 use std::time::Duration;
@@ -20,7 +20,8 @@ pub enum Update {
     Failed,
 }
 
-fn update(view: &Overview) -> Option<Update> {
+/// Choose the same notice for an immediate desktop change and a periodic refresh.
+pub fn update(view: &Overview) -> Option<Update> {
     if view.running || view.preview || view.switching.is_some() {
         None
     } else if matches!(view.last, Some(Outcome::Failed(_))) {
@@ -30,7 +31,7 @@ fn update(view: &Overview) -> Option<Update> {
         || matches!(view.last, Some(Outcome::Interrupted))
     {
         Some(Update::Attention)
-    } else if matches!(view.activation, Some(Activation::Restart(_))) {
+    } else if view.restart_required() {
         Some(Update::Restart)
     } else {
         None
@@ -97,6 +98,7 @@ pub fn changes() -> impl iced::futures::Stream<Item = Change> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::system_settings::live_updates::Activation;
     #[test]
     fn only_a_finished_healthy_update_can_offer_restart() {
         let mut view = Overview::host(&serde_json::Value::Null);

@@ -176,6 +176,7 @@ pub(crate) struct Ui {
     prompt_dismissed: bool,
     pub name: String,
     pub clock_24h: bool,
+    pub wake_glass: bool,
     pub reduced_motion: bool,
     /// The desktop's high-contrast palette is on: backdrop text is solid.
     pub high_contrast: bool,
@@ -287,6 +288,7 @@ impl Ui {
             clock_24h,
             reduced_motion: false,
             high_contrast: false,
+            wake_glass: false,
             greeter: None,
             xray: false,
             target: Target::Field,
@@ -738,7 +740,7 @@ impl Ui {
             );
             let clock = crate::clock_widgets::view(
                 &clock_prefs,
-                self.clock_24h,
+                self,
                 width,
                 focus,
                 alpha,

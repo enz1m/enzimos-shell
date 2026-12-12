@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 pub(crate) fn view(
     prefs: &LockClock,
-    clock_24h: bool,
+    ui: &crate::ui::Ui,
     width: f32,
     wake: f32,
     alpha: f32,
@@ -23,6 +23,7 @@ pub(crate) fn view(
     etch: Etch,
 ) -> Element<'static, Message> {
     // Dark ink means a light backdrop; the plain digits follow the date.
+    let clock_24h = ui.clock_24h;
     let light = etch.fill.r < 0.5;
     let now = chrono::Local::now();
     let time = now
@@ -60,12 +61,20 @@ pub(crate) fn view(
     }
     if prefs.show_time {
         let graphic = graphic_font(&time, prefs.font_family(), prefs.weight);
-        let fill = if light {
-            Color::from_rgb8(8, 12, 20)
-        } else {
-            Color::from_rgb8(246, 244, 250)
-        };
         let clock: Element<'static, Message> = if let Some(preset) = glass_preset(style) {
+            let fill = if light {
+                Color::from_rgb8(8, 12, 20)
+            } else if ui.wake_glass {
+                // Match the glass shader's white tint over the opaque black
+                // wake surface. The shader blends in linear light.
+                let tint = match preset {
+                    AdaptiveGlass::Clear => 0.30,
+                    AdaptiveGlass::Frosted => 0.45,
+                };
+                Color::from_linear_rgba(tint, tint, tint, 1.0)
+            } else {
+                Color::from_rgb8(246, 244, 250)
+            };
             let glass = enz_adaptive_glass(std::sync::Arc::clone(&graphic.silhouette), preset)
                 .width(width)
                 .alpha(alpha)

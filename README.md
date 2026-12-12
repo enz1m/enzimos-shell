@@ -5,6 +5,19 @@ enzimOS. The desktop runs on a pinned Hyprland stack and includes Search, floati
 and tiling modes, a window overview, a plugin sidebar, notifications and Control
 Center. Shell and its companion programs use [enzUI](https://github.com/enz1m/enzui).
 
+<p align="center">
+  <a href="docs/screenshots/islands.webp"><img src="docs/screenshots/islands.webp" width="800" alt="enzimOS desktop in Islands mode, with Photos floating over enzim Browser"></a>
+  <br><sub>Islands mode</sub>
+</p>
+
+<table>
+  <tr>
+    <td align="center"><a href="docs/screenshots/frame.webp"><img src="docs/screenshots/frame.webp" width="260" alt="Frame mode with Files and a Markdown document in Text, and Calculator pinned in the sidebar"></a><br><sub>Frame mode</sub></td>
+    <td align="center"><a href="docs/screenshots/control-center.webp"><img src="docs/screenshots/control-center.webp" width="260" alt="Control Center with network, Bluetooth, dark mode, tiling, volume and brightness controls"></a><br><sub>Control Center</sub></td>
+    <td align="center"><a href="docs/screenshots/search.webp"><img src="docs/screenshots/search.webp" width="260" alt="Quick Search listing apps that match the query"></a><br><sub>Quick Search</sub></td>
+  </tr>
+</table>
+
 ## Overview keyboard shortcuts
 
 With the Island overview open and Search empty, press a window's badge key to

@@ -15,6 +15,17 @@ fi
 binaries=(enzui-shell enzui-settings enzui-welcome enzui-shell-command enzui-idle-inhibit enzui-desktop-frame enzui-maximize-preview enzui-wallpaper enzui-polkit-agent enzui-location-agent enzui-keyring-prompt enzui-pinentry enzui-drive-unlock enzui-agent-consent enzui-share-picker enzui-network-secrets enzui-portal enzui-lock enzui-greeter enzui-dev-tools enzui-power-boost)
 cargo_targets=()
 for name in "${binaries[@]}"; do cargo_targets+=(--bin "$name"); done
+# Keep the locked downloads and both Rust workspaces across staging runs.
+# Builders may mount a dedicated cache outside a disposable checkout.
+if [[ -n ${ENZUI_RELEASE_CACHE:-} ]]; then
+    cache=$(realpath -m -- "$ENZUI_RELEASE_CACHE")
+    export CARGO_HOME="$cache/home" CARGO_TARGET_DIR="$cache/target"
+    export ENZUI_WGSL_TARGET_DIR="$cache/wgsl"
+fi
+export CARGO_TARGET_DIR="$(realpath -m -- "${CARGO_TARGET_DIR:-$root/target}")"
+if [[ -z ${RUSTFLAGS+x} && -z ${CARGO_ENCODED_RUSTFLAGS+x} ]] && command -v mold >/dev/null; then
+    export RUSTFLAGS="-C link-arg=-fuse-ld=mold"
+fi
 "$root/scripts/setup-sources"
 source=$(python3 - "$root" <<'PY'
 import hashlib, json, subprocess, sys
@@ -63,9 +74,9 @@ mv -f "$out/.enzui-fingerprint-state.new" "$out/enzui-fingerprint-state"
 mv -f "$out/.enzimos-face-camera.new" "$out/enzimos-face-camera"
 "$root/scripts/build-enzwall"
 for name in "${binaries[@]}"; do
-    install -m 0755 "$root/target/release/$name" "$out/.$name.new" && mv -f "$out/.$name.new" "$out/$name"
+    install -m 0755 "$CARGO_TARGET_DIR/release/$name" "$out/.$name.new" && mv -f "$out/.$name.new" "$out/$name"
 done
-install -m 0755 "$root/enzwall/target/release/enzwall" "$out/.enzwall.new" && mv -f "$out/.enzwall.new" "$out/enzwall"
+install -m 0755 "$CARGO_TARGET_DIR/release/enzwall" "$out/.enzwall.new" && mv -f "$out/.enzwall.new" "$out/enzwall"
 # Embedded font subsets travel with their OFL notices and pinned provenance.
 install -d "$out/font-licenses"
 for font_license in "$root"/shell/assets/lock-fonts/*-OFL.txt; do

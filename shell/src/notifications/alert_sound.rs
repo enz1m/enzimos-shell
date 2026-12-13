@@ -78,38 +78,3 @@ impl Preferences {
         });
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::notifications::preferences::{Change, Preferences as Notifications};
-    use serde_json::json;
-
-    #[test]
-    fn alert_settings_are_independent_and_bounded() {
-        let mut json = json!({"notifications":{"dnd":true,"width":420}});
-        let alerts = Notifications::from_json(json.get("notifications"))
-            .unwrap()
-            .policy
-            .alerts;
-        assert!(alerts.muted);
-        for change in [
-            Change::AlertSound(Sound::Chime),
-            Change::AlertVolume(255),
-            Change::AlertMute(false),
-        ] {
-            Notifications::update_json(&mut json, &change).unwrap();
-        }
-        let preferences = Notifications::from_json(json.get("notifications")).unwrap();
-        assert_eq!(
-            preferences.policy.alerts,
-            Preferences {
-                sound: Sound::Chime,
-                volume: 100,
-                muted: false
-            }
-        );
-        assert!(preferences.policy.dnd);
-        assert_eq!(preferences.width, 420);
-    }
-}

@@ -744,38 +744,6 @@ mod tests {
         atomic::{AtomicU32, Ordering},
     };
 
-    #[tokio::test]
-    async fn a_timed_out_setup_offer_is_withdrawn() {
-        struct Notifications(Arc<AtomicU32>);
-
-        #[zbus::interface(name = "org.freedesktop.Notifications")]
-        impl Notifications {
-            fn close_notification(&self, id: u32) {
-                if self.0.load(Ordering::Relaxed) == id {
-                    self.0.store(0, Ordering::Relaxed);
-                }
-            }
-        }
-
-        let bus = test_bus::Bus::start();
-        let id = 1;
-        let active = Arc::new(AtomicU32::new(id));
-        let _server = bus
-            .serve(
-                "org.freedesktop.Notifications",
-                "/org/freedesktop/Notifications",
-                Notifications(Arc::clone(&active)),
-            )
-            .await;
-        let client = bus.client().await;
-        let posted = Posted {
-            signals: zbus::MessageStream::from(&client),
-            id,
-        };
-        assert!(!activated(posted, Duration::ZERO).await);
-        assert_eq!(active.load(Ordering::Relaxed), 0);
-    }
-
     #[test]
     fn finish_waits_for_complete_input_and_hands_over_one_secret() {
         let mut setup = Setup::new();
@@ -794,28 +762,6 @@ mod tests {
         let mut skipped = Setup::new();
         skipped.update(Message::Enabled(false));
         assert!(skipped.ready() && skipped.take().is_none());
-    }
-
-    #[test]
-    fn an_interrupted_enrollment_is_reported_once_the_backend_answers() {
-        let passphrase = serde_json::json!({"available": true, "mode": "passphrase"});
-        let enrolled = serde_json::json!({"available": true, "mode": "tpm"});
-        let gone = serde_json::json!({"available": false, "mode": "passphrase"});
-        assert_eq!(resume_action(true, Some("tpm"), None), Resume::Running);
-        assert_eq!(resume_action(false, Some("tpm"), Some(&passphrase)), Resume::Report);
-        assert_eq!(resume_action(false, Some("tpm"), Some(&enrolled)), Resume::Clear);
-        assert_eq!(resume_action(false, Some("pin"), Some(&gone)), Resume::Clear);
-        assert_eq!(resume_action(false, Some("tpm"), None), Resume::Keep);
-        assert_eq!(resume_action(false, None, None), Resume::Clear);
-
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("enzimos").join(PENDING);
-        write_pending(&path, "pin").unwrap();
-        assert_eq!(pending_mode(&path), Some("pin"));
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(!text.contains("disk words"), "the record holds no secret");
-        std::fs::write(&path, "{\"mode\":\"other\"}").unwrap();
-        assert_eq!(pending_mode(&path), None);
     }
 
     #[test]

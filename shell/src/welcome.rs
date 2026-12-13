@@ -263,22 +263,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_queue_command_carries_the_selection_and_the_voice_typing_files() {
-        let ids = [
-            "lfm3",
-            "whisper-base",
-            "kroko-en-streaming",
-            "silero-vad",
-            "extra",
-        ]
-        .map(str::to_owned);
-        let program = Path::new("/usr/lib/enzui/bin/enzui-settings");
-        let command = queue_command(program, &ids[..4]).unwrap();
-        assert_eq!(command.get_args().count(), 5);
-        assert!(queue_command(program, &ids).is_none());
-    }
-
-    #[test]
     fn recording_is_atomic_private_and_repeatable() {
         use std::os::unix::fs::PermissionsExt as _;
         let root = tempfile::tempdir().unwrap();

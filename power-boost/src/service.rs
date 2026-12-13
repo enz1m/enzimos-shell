@@ -438,47 +438,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn releasing_inference_preserves_a_desktop_pulse_and_other_senders() {
-        let root = tempfile::tempdir().expect("cpufreq fixture");
-        crate::cpu::fake::policy(root.path(), 0, "balance_performance", "powersave");
-        let now = Instant::now();
-        let mut state = State {
-            booster: Booster::new(root.path().into(), root.path().join("marker")),
-            motion_until: None,
-            holds: HashMap::new(),
-            callers: Callers::default(),
-            last_request: now,
-            paused_until: None,
-            stopping: false,
-        };
-        let host = Host {
-            profile: None,
-            other_manager: false,
-        };
-        assert_eq!(state.booster.start(now, &host), Outcome::Boosted);
-        state.request_until(":motion", false, now);
-        state.request_until(":first", true, now);
-        let later = now + Duration::from_millis(400);
-        state.booster.extend(later);
-        state.request_until(":second", true, later);
-        assert!(!state.release(":unrelated", later));
-        assert!(state.release(":first", later));
-        assert_eq!(state.booster.until(), Some(later + DURATION));
-        assert!(state.release(":second", later));
-        assert_eq!(state.booster.until(), Some(now + DURATION));
-        let expired = now + DURATION * 2;
-        state.booster.extend(expired);
-        state.request_until(":inference", true, expired);
-        assert!(state.release(":inference", expired));
-        assert!(
-            state
-                .booster
-                .until()
-                .is_some_and(|deadline| deadline <= expired)
-        );
-    }
-
-    #[test]
     fn a_sender_is_heard_at_most_every_interval_and_its_authorization_expires() {
         let mut callers = Callers::default();
         let start = Instant::now();

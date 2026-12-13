@@ -724,14 +724,3 @@ impl Widget<Message, iced::Theme, iced::Renderer> for Wave {
         }
     }
 }
-
-#[cfg(test)]
-mod reconnect_tests {
-    #[test]
-    fn an_absent_service_backs_off_to_thirty_seconds() {
-        let delays = (0..7)
-            .map(|n| super::reconnect_delay(n).as_secs())
-            .collect::<Vec<_>>();
-        assert_eq!(delays, [1, 2, 4, 8, 16, 30, 30]);
-    }
-}

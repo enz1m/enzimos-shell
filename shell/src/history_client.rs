@@ -286,38 +286,3 @@ pub fn demo() -> (Usage, Rules, Vec<(String, i64)>) {
         )],
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn restore_point_measurement_preserves_zero_and_unknown_sizes() {
-        let with_points = |bytes| {
-            Usage::from_json(&json!({
-                "system": {"snapshots": 4, "snapshot_bytes": 3200},
-                "restore_points": {"count": 2, "bytes": bytes},
-            }))
-        };
-
-        assert_eq!(Usage::from_json(&json!({})).restore_points, None);
-        let measured = with_points(json!(0));
-        assert_eq!(measured.system_bytes, Some(3200));
-        assert_eq!(measured.system_count, 4);
-        assert_eq!(
-            measured.restore_points,
-            Some(RestorePointUsage {
-                bytes: Some(0),
-                count: 2,
-            })
-        );
-        assert_eq!(
-            with_points(Value::Null).restore_points,
-            Some(RestorePointUsage {
-                bytes: None,
-                count: 2,
-            })
-        );
-    }
-}

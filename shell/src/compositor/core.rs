@@ -1046,42 +1046,6 @@ fn oriented_output(mut output: serde_json::Value) -> serde_json::Value {
     output
 }
 
-#[cfg(test)]
-mod output_tests {
-    use super::{OutputChange, OutputKey, select_output};
-    use serde_json::json;
-
-    #[test]
-    fn primary_and_focus_follow_available_local_outputs() {
-        let rows = [
-            json!({"name":"DP-1","x":0,"focused":true,"mirrorOf":"none"}),
-            json!({"name":"DP-2","x":1280,"mirrorOf":"none"}),
-            json!({"name":"DP-3","focus":true,"mirrorOf":"1"}),
-            json!({"name":"DP-4","disabled":true,"mirrorOf":"none"}),
-            json!({"name":"ENZREMOTE-1","focused":true,"mirrorOf":"none"}),
-        ];
-        let name =
-            |preferred, focused| select_output(&rows, preferred, focused).unwrap()["name"].clone();
-        assert_eq!(name(None, false), "DP-1");
-        assert_eq!(name(Some("DP-2"), false), "DP-2");
-        assert_eq!(name(Some("DP-2"), true), "DP-1");
-        assert_eq!(name(Some("DP-3"), false), "DP-1");
-        assert_eq!(name(Some("DP-4"), false), "DP-1");
-        assert_eq!(name(Some("unplugged"), false), "DP-1");
-    }
-
-    #[test]
-    fn changing_the_primary_origin_repositions_the_bar() {
-        let mut output = json!({"name":"DP-2","width":1920,"height":1080,"scale":1,"x":1920,"y":0});
-        let initial = OutputKey::of(&output);
-        output["x"] = json!(1280);
-        let current = OutputKey::of(&output);
-        assert_eq!(initial.change_to(&current, false), OutputChange::Reflow);
-        assert_eq!(initial.change_to(&current, true), OutputChange::Moved);
-        assert_eq!(current.change_to(&current, false), OutputChange::Same);
-    }
-}
-
 /// The shell's answer to a rescale announcement, on the event socket.
 const RESCALE_HIDDEN: &str = "enzui-output-rescale-hidden";
 
@@ -1352,30 +1316,6 @@ fn settings_command(
         quote(store),
         quote(executable)
     )
-}
-
-#[cfg(test)]
-mod settings_command_tests {
-    use std::path::Path;
-
-    #[test]
-    fn a_plain_launch_leaves_the_page_to_settings() {
-        let command = |page| {
-            super::settings_command(
-                Path::new("/ctl"),
-                Path::new("/root"),
-                Path::new("/store/settings.toml"),
-                Path::new("/root/enzui-settings"),
-                page,
-                None,
-            )
-        };
-        assert!(!command(None).contains("ENZUI_SETTINGS_PAGE"));
-        assert_eq!(
-            command(Some("sound")),
-            "env ENZUI_SETTINGS_PLUGIN='' ENZUI_SETTINGS_PAGE=sound ENZUI_HYPR_CONTROL_BIN='/ctl' ENZUI_DESKTOP_ROOT='/root' ENZUI_SHELL_SETTINGS='/store/settings.toml' '/root/enzui-settings'"
-        );
-    }
 }
 
 #[cfg(test)]

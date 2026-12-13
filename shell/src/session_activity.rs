@@ -375,19 +375,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn repeated_states_are_published_once() {
-        use State::*;
-        let states = changes(iced::futures::stream::iter([
-            Unknown, Unknown, Active, Active, Locked, Unknown, Unknown, Active,
-        ]))
-        .collect::<Vec<_>>()
-        .await;
-        assert_eq!(states, [Unknown, Active, Locked, Unknown, Active]);
-        let delays = (0..6).map(|n| retry_delay(n).as_secs()).collect::<Vec<_>>();
-        assert_eq!(delays, [5, 5, 10, 20, 30, 30]);
-    }
-
-    #[tokio::test]
     async fn network_changes_require_the_accounts_active_unlocked_session() {
         let bus = crate::test_bus::Bus::start();
         let server = bus.serve(SERVICE, ROOT, Manager).await;

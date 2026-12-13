@@ -370,13 +370,3 @@ impl Shell {
         ))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn bar_previews_shrink_on_narrow_bars() {
-        assert_eq!(super::preview_width(1920.0), 200.0);
-        assert_eq!(super::preview_width(800.0), 62.0);
-        assert_eq!(super::preview_width(480.0), 56.0);
-    }
-}

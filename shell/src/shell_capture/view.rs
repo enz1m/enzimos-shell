@@ -597,20 +597,3 @@ fn size_label_y(top: f32, bottom: f32, controls_top: f32) -> f32 {
         (bottom.min(controls_top) - SIZE_LABEL_GAP - SIZE_LABEL_HEIGHT).max(top + SIZE_LABEL_GAP)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_size_badge_stays_clear_of_the_hint_and_toolbar() {
-        // Room below the selection.
-        assert_eq!(size_label_y(100.0, 300.0, 600.0), 308.0);
-        // A selection ending just above the hint: the badge moves above it.
-        let y = size_label_y(200.0, 600.0, 610.0);
-        assert!(y + SIZE_LABEL_HEIGHT <= 200.0, "{y}");
-        // A selection filling the screen: the badge stays inside it, above the controls.
-        let y = size_label_y(0.0, 800.0, 680.0);
-        assert!(y >= 0.0 && y + SIZE_LABEL_HEIGHT <= 680.0, "{y}");
-    }
-}

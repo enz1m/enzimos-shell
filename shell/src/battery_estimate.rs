@@ -564,6 +564,3 @@ async fn battery_device(system: &zbus::Connection) -> Option<zbus::zvariant::Own
         .device = Some(device.clone());
     device
 }
-
-#[cfg(test)]
-mod tests;

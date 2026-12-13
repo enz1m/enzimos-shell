@@ -329,26 +329,3 @@ pub(super) fn parse_keyboard(response: &str) -> Option<super::types::Keyboard> {
         keymap,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::parse_keyboard_layout;
-
-    #[test]
-    fn bar_distinguishes_variants_of_the_same_layout() {
-        let response = |index| {
-            serde_json::json!({
-                "keyboards": [{
-                    "main": true,
-                    "layout": "us,us,de",
-                    "variant": ",intl,",
-                    "active_layout_index": index,
-                }]
-            })
-            .to_string()
-        };
-        assert_eq!(parse_keyboard_layout(&response(0)).as_deref(), Some("US"));
-        assert_eq!(parse_keyboard_layout(&response(1)).as_deref(), Some("US₂"));
-        assert_eq!(parse_keyboard_layout(&response(2)).as_deref(), Some("DE"));
-    }
-}

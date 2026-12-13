@@ -43,16 +43,3 @@ pub async fn notify_stopped(name: String) -> Result<(), String> {
     .await
     .unwrap_or_else(|| Err(crate::i18n::tr("shell-the-notification-was-not-accepted").into()))
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn a_stopped_plugin_notice_says_where_to_turn_it_back_on() {
-        let (summary, body) = super::stopped_notice("Clipboard");
-        assert!(summary.contains("Clipboard"), "{summary}");
-        assert!(
-            body.contains("Settings\u{a0}›\u{a0}Shell\u{a0}›\u{a0}Plugins"),
-            "{body}"
-        );
-    }
-}

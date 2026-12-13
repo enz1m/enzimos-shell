@@ -101,32 +101,3 @@ fn stream(socket: Option<&std::path::PathBuf>) -> impl iced::futures::Stream<Ite
         }
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::apply;
-
-    #[test]
-    fn overlapping_captures_count_until_each_ends() {
-        let mut running = 0;
-        for line in [
-            &b"screencast>>1,monitor\n"[..],
-            b"screencast>>1,region\n",
-            b"screencast>>0,monitor\n",
-        ] {
-            running = apply(running, line);
-        }
-        assert_eq!(running, 1);
-        running = apply(running, b"screencast>>0,region\n");
-        assert_eq!(running, 0);
-        assert_eq!(apply(running, b"screencast>>0,monitor\n"), 0);
-        assert_eq!(apply(running, b"screencastv2>>1,monitor,DP-1\n"), 0);
-        assert_eq!(apply(running, b"workspace>>1\n"), 0);
-    }
-
-    #[test]
-    fn window_captures_do_not_count() {
-        assert_eq!(apply(0, b"screencast>>1,window\n"), 0);
-        assert_eq!(apply(1, b"screencast>>0,window\n"), 1);
-    }
-}

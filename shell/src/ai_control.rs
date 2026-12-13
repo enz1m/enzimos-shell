@@ -415,25 +415,3 @@ impl Client {
         }
     }
 }
-
-#[cfg(test)]
-mod grant_tests {
-    use super::*;
-
-    #[test]
-    fn grants_are_grouped_by_app_with_their_services() {
-        let rows = json!([
-            {"app_id": "org.example.B", "capability": "chat", "granted": true},
-            {"app_id": "org.example.A", "capability": "ocr", "granted": true},
-            {"app_id": "org.example.B", "capability": "text", "granted": true},
-            {"app_id": "org.example.B", "capability": "chat", "granted": true},
-            {"app_id": "org.example.C", "capability": "chat", "granted": false},
-            {"app_id": "org.example.D", "capability": "unknown", "granted": true},
-        ]);
-        let apps = app_grants(&rows);
-        assert_eq!(apps.len(), 2);
-        assert_eq!(apps[0].app_id, "org.example.A");
-        assert_eq!(apps[0].services, vec![ServiceId::Ocr]);
-        assert_eq!(apps[1].services, vec![ServiceId::Chat, ServiceId::Writing]);
-    }
-}

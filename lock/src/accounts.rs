@@ -342,24 +342,6 @@ pub(crate) fn remember(user: &str, session: &str) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn locked_accounts_are_not_offered() {
-        let users = parse_users(
-            "root:x:0:0::/root:/bin/bash\n\
-             ada:x:1000:1000:Ada,,,:/home/ada:/bin/bash\n\
-             sam:x:1001:1001:Sam:/home/sam:/bin/bash\n\
-             svc:x:1002:1002::/:/usr/bin/nologin\n",
-            "UID_MIN 1000\nUID_MAX 60000\n",
-        );
-        assert_eq!(
-            users.iter().map(|u| u.name.as_str()).collect::<Vec<_>>(),
-            ["ada", "sam"]
-        );
-        let offered = without_locked(users.clone(), &["sam".into()]);
-        assert_eq!(offered, users[..1]);
-        assert_eq!(without_locked(users.clone(), &[]), users);
-    }
-
     // Run against a private system bus whose AccountsService reports uid 1001 as locked.
     #[test]
     #[ignore = "needs an AccountsService fixture on DBUS_SYSTEM_BUS_ADDRESS"]

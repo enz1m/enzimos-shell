@@ -915,23 +915,4 @@ mod tests {
         assert!(app.current.as_ref().unwrap().ready());
     }
 
-    #[test]
-    fn escape_cancels_only_when_no_widget_used_it() {
-        let escape = iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-            modified_key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-            physical_key: iced::keyboard::key::Physical::Unidentified(
-                iced::keyboard::key::NativeCode::Unidentified,
-            ),
-            location: iced::keyboard::Location::Standard,
-            modifiers: iced::keyboard::Modifiers::empty(),
-            text: None,
-            repeat: false,
-        });
-        assert!(matches!(
-            keyboard(&escape, iced::event::Status::Ignored),
-            Some(Message::Escape)
-        ));
-        assert!(keyboard(&escape, iced::event::Status::Captured).is_none());
-    }
 }

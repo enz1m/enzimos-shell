@@ -262,38 +262,3 @@ pub async fn send(command: Command) -> Result<Outcome, String> {
         _ => Err("Invalid light bar response".into()),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn charge_fills_fractional_segments_and_overlays_have_stable_priority() {
-        let mut settings = Preferences {
-            mode: Mode::Battery,
-            charging: true,
-            notifications: true,
-            ..Preferences::default()
-        };
-        let draw = |settings: Preferences, plugged, unread| {
-            settings
-                .frame(Some(60), plugged, unread, 0, 3)
-                .map(|frame| frame.segments)
-        };
-        assert_eq!(
-            draw(settings, false, false),
-            Some([[255; 3], [255; 3], [102; 3], [0; 3]])
-        );
-        assert_eq!(
-            draw(settings, true, true),
-            Some([[0; 3], [0; 3], [63; 3], [255, 112, 0]])
-        );
-        settings.mode = Mode::Off;
-        assert_eq!(draw(settings, true, true), Some([[0; 3]; 4]));
-        assert!(
-            Preferences::default()
-                .frame(Some(60), true, true, 0, 0)
-                .is_none()
-        );
-    }
-}

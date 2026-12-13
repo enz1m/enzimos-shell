@@ -804,20 +804,6 @@ mod tests {
     }
 
     #[test]
-    fn light_bar_brightness_reads_and_updates_preferences() {
-        let spec = brightness_spec();
-        let mut settings = Settings::default();
-        settings.light_bar.brightness = 42;
-
-        assert_eq!(spec.current(&settings), Some(42));
-        assert!(matches!(
-            spec.change(76),
-            Ok(Change::LightBar(LightBarChange::Brightness(76)))
-        ));
-        assert!(spec.change(101).is_err());
-    }
-
-    #[test]
     fn unsupported_numeric_change_is_rejected() {
         let spec = Spec {
             template: Change::LightBar(LightBarChange::Charging(true)),

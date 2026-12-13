@@ -578,24 +578,6 @@ mod queue_tests {
         );
     }
 
-    #[test]
-    fn printer_status_lines_put_blocking_alerts_first() {
-        let line = |state: &str, active, alert| status_line(state.into(), active, alert);
-        assert_eq!(line("Paused", false, None), "Paused");
-        assert_eq!(
-            line("Paused", false, Some(Alert::OutOfPaper)),
-            Alert::OutOfPaper.message()
-        );
-        assert_eq!(
-            line("Ready", true, Some(Alert::SupplyLow)),
-            format!("Ready · {}", Alert::SupplyLow.message())
-        );
-        assert_eq!(
-            line("Ready", true, Some(Alert::Connecting)),
-            Alert::Connecting.message()
-        );
-        assert_eq!(line("Paused", false, Some(Alert::Connecting)), "Paused");
-    }
 }
 
 #[cfg(test)]

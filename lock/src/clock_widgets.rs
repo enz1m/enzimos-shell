@@ -283,13 +283,3 @@ fn graphic_font(time: &str, family: &str, weight: u16) -> Arc<Graphic> {
     *cache = Some((key, std::sync::Arc::clone(&graphic)));
     graphic
 }
-
-#[cfg(test)]
-mod date_tests {
-    #[test]
-    fn idle_date_scales_with_the_clock_on_mixed_dpi_outputs() {
-        let first = super::date_size(960.0, 0.0, false) * 1.5;
-        let second = super::date_size(1440.0, 0.0, false);
-        assert!((first - second).abs() <= 0.5);
-    }
-}

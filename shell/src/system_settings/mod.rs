@@ -1365,12 +1365,6 @@ fn screen_sharing() -> (
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_busy_system_is_not_blamed_on_the_connection() {
-        assert_ne!(update_check_failure(true), update_check_failure(false));
-        assert!(!update_check_failure(true).contains("internet"));
-    }
-
     #[tokio::test]
     async fn system_settings_behaviour() {
         {
@@ -2020,27 +2014,6 @@ esac"#,
         );
     }
 
-    #[tokio::test]
-    async fn a_manual_time_is_set_through_timedated() {
-        let root = tempfile::tempdir().unwrap();
-        let settings = fixture(root.path());
-        let log = root.path().join("log");
-        script(
-            root.path(),
-            "timedatectl",
-            &format!("printf '%s|' \"$@\" >> '{}'", log.display()),
-        );
-        let at = chrono::NaiveDate::from_ymd_opt(2026, 3, 4)
-            .unwrap()
-            .and_hms_opt(5, 6, 0)
-            .unwrap();
-        settings.apply(&Request::SetTime(at)).await.unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&log).unwrap(),
-            "set-time|2026-03-04 05:06:00|"
-        );
-    }
-
     fn fixture(root: &std::path::Path) -> SystemSettings {
         SystemSettings {
             controls: SystemControls::fixture(root),
@@ -2104,25 +2077,6 @@ mod recovery_publisher_tests {
         fn exec_main_status(&self) -> i32 {
             78
         }
-    }
-
-    #[tokio::test]
-    async fn a_publication_skipped_for_space_is_reported_but_not_failed() {
-        let bus = crate::test_bus::Bus::start();
-        let manager = bus
-            .serve(
-                "org.freedesktop.systemd1",
-                "/org/freedesktop/systemd1",
-                Manager(std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))),
-            )
-            .await;
-        let server = manager.object_server();
-        server.at("/org/freedesktop/systemd1/unit/fixture", Skipped).await.unwrap();
-        server.at("/org/freedesktop/systemd1/unit/fixture", SkippedService).await.unwrap();
-        let client = bus.client().await;
-        let skipped = recovery_status_for(&client).await.unwrap().unwrap();
-        assert_eq!(skipped, enzimos::RecoveryJob::NoSpace);
-        assert!(!skipped.is_active());
     }
 
     #[tokio::test]

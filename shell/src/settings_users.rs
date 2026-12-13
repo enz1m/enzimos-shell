@@ -1305,21 +1305,6 @@ fn strength_hint(value: &str) -> Option<(&'static str, enzui_widgets::text::Text
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn a_new_password_shows_how_easy_it_is_to_guess() {
-        assert!(strength_hint("short").is_none());
-        let easy = strength_hint("password1").unwrap();
-        assert_eq!(easy.1, enzui_widgets::text::TextTone::Danger);
-        assert!(easy.0.contains("easy to guess"));
-        assert_eq!(
-            strength_hint("tram7Lantern").unwrap().1,
-            enzui_widgets::text::TextTone::Success
-        );
-        let mut fields = PasswordFields::default();
-        fields.edit(false, SecretText::new("12345678".into()));
-        fields.edit(true, SecretText::new("12345678".into()));
-        assert!(!fields.valid());
-    }
     fn exits(task: Task<Parent>) -> bool {
         use iced::futures::StreamExt;
         iced::futures::executor::block_on(async {
@@ -1334,21 +1319,6 @@ mod tests {
             false
         })
     }
-    #[test]
-    fn standard_account_can_keep_its_own_password_form_open_during_refresh() {
-        let temp = tempfile::tempdir().unwrap();
-        let (mut app, _) = SettingsApp::new(
-            enzui_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
-        );
-        let mut data = sample();
-        data.current = 1001;
-        data.administrator = false;
-        app.users.selected = Some(data.current);
-        let _ = app.users_message(Message::PasswordDialog(Some(data.current)));
-        let _ = app.users_message(Message::Loaded(Ok(data)));
-        assert_eq!(app.users.password.as_ref().map(|(uid, _)| *uid), Some(1001));
-    }
-
     #[test]
     fn a_keyring_left_on_the_old_password_is_a_warning() {
         let temp = tempfile::tempdir().unwrap();

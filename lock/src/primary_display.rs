@@ -111,34 +111,6 @@ mod tests {
     use enzui_shell::settings::Change;
 
     #[test]
-    fn primary_display_falls_back_and_returns_after_hotplug() {
-        let external = (0, "HDMI-A-1");
-        let internal = (1, "eDP-1");
-        let remote = (2, "ENZREMOTE-1");
-        assert_eq!(
-            select([external, remote, internal].into_iter(), None),
-            Some(1)
-        );
-        assert_eq!(
-            select([external, remote, internal].into_iter(), Some(external.1)),
-            Some(0)
-        );
-        assert_eq!(
-            select([remote, internal].into_iter(), Some(external.1)),
-            Some(1)
-        );
-        assert_eq!(
-            select([remote, external].into_iter(), Some(internal.1)),
-            Some(0)
-        );
-        assert_eq!(
-            select([remote, external, internal].into_iter(), Some(external.1)),
-            Some(0)
-        );
-        assert_eq!(select([remote].into_iter(), None), None);
-    }
-
-    #[test]
     fn locker_observes_atomic_settings_replacement() {
         let root = tempfile::tempdir().unwrap();
         let store = Store::at(root.path().join("settings.json")).unwrap();

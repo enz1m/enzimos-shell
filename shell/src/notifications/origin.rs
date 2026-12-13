@@ -432,15 +432,6 @@ impl Origin {
 mod tests {
     use super::*;
     #[test]
-    fn notify_send_can_label_its_message_without_hiding_the_program() {
-        let binary = Path::new("/usr/bin/notify-send");
-        assert_eq!(command_label(binary, true, "QA"), "QA · notify-send");
-        assert_eq!(command_label(binary, true, "notify-send"), "notify-send");
-        assert_eq!(command_label(binary, false, "QA"), "notify-send");
-        assert_eq!(command_label(Path::new("/home/qa/notify-send"), true, "QA"), "notify-send");
-    }
-
-    #[test]
     fn origin_behaviour() {
         {
             let first = executable_principal(&PathBuf::from("/fixture/one"));

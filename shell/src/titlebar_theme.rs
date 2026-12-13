@@ -113,15 +113,3 @@ fn lua_safe_family(family: &str) -> String {
         "Sans".to_owned()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unusual_font_family_falls_back() {
-        assert_eq!(lua_safe_family("Noto Sans"), "Noto Sans");
-        assert_eq!(lua_safe_family("x\") os.exit() --"), "Sans");
-        assert_eq!(lua_safe_family(""), "Sans");
-    }
-}

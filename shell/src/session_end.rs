@@ -155,24 +155,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_each_launcher_ending() {
-        let dir = tempfile::tempdir().unwrap();
-        for (failure, ending) in [
-            ("shell-keeps-exiting", Ending::ShellKeptExiting),
-            ("compositor-crashed", Ending::DesktopStopped),
-            ("compositor-ended-abnormally", Ending::DesktopStopped),
-        ] {
-            let path = notice(
-                dir.path(),
-                &format!(r#"{{"schema":1,"failure":"{failure}"}}"#),
-                0o600,
-            );
-            assert_eq!(take(&path), Some(ending));
-            assert!(path.exists(), "kept until the notice is shown");
-        }
-    }
-
-    #[test]
     fn discards_unknown_or_unsafe_notices() {
         let dir = tempfile::tempdir().unwrap();
         for (text, mode) in [

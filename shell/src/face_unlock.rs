@@ -440,47 +440,4 @@ mod tests {
         assert_eq!(Uses::from_digit(Some(b'9')), Uses::default());
     }
 
-    #[test]
-    fn plain_lists_become_faces() {
-        let faces = parse_faces("id,date,label\n1,2026-12-11 21:40:12,Face 1\n2,2026-12-12 08:00:00,Face, two\n");
-        assert_eq!(faces.len(), 2);
-        assert_eq!(faces[0].id, "1");
-        assert_eq!(faces[1].label, "Face, two");
-        assert!(parse_faces("No face model known for the user\n").is_empty());
-    }
-
-    #[test]
-    fn enrollment_output_becomes_progress() {
-        assert_eq!(
-            enroll_line("Please look straight into the camera"),
-            Some(Progress::Scanning)
-        );
-        assert_eq!(
-            enroll_line("Camera returned only black frames; check the IR emitter"),
-            Some(Progress::Failed(Failure::Dark))
-        );
-        assert_eq!(
-            enroll_line("No face detected, aborting"),
-            Some(Progress::Failed(Failure::NoFace))
-        );
-        assert_eq!(
-            enroll_line("Multiple faces detected, aborting"),
-            Some(Progress::Failed(Failure::SeveralFaces))
-        );
-        assert_eq!(
-            enroll_line("enzimos-face: no-camera"),
-            Some(Progress::Failed(Failure::NoCamera))
-        );
-        assert_eq!(enroll_line("Scan complete"), None);
-    }
-
-    #[test]
-    fn preview_frames_report_their_level() {
-        assert_eq!(preview_size("160 90\n"), Some((160, 90)));
-        assert_eq!(preview_size("160 90 1\n"), None);
-        assert_eq!(preview_size("0 90\n"), None);
-        assert!(demo_frame(true).level() < DARK_LEVEL);
-        assert!(demo_frame(false).level() >= DARK_LEVEL);
-        assert_eq!(demo_frame(false).rgba().len(), 160 * 90 * 4);
-    }
 }

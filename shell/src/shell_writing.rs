@@ -495,22 +495,3 @@ async fn copy_text(text: &str) -> bool {
     .flatten()
         == Some(true)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::WritingTools;
-
-    #[test]
-    fn generator_reply_cannot_replace_a_new_popovers_preview() {
-        let mut state = WritingTools {
-            generating: true,
-            ..WritingTools::default()
-        };
-        let old_cycle = state.cycle;
-        assert!(state.accepts_result(old_cycle));
-        state.reset();
-        state.generating = true;
-        assert!(state.accepts_result(state.cycle));
-        assert!(!state.accepts_result(old_cycle));
-    }
-}

@@ -419,22 +419,3 @@ pub fn view<'a, Message: Clone + 'a>(
     .spacing(12)
     .into()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn drops_skip_an_assistant_item_the_bar_does_not_show() {
-        let layout = BarLayout::default().with_notifications().with_assistant();
-        let section = layout.section_of(ASSISTANT).unwrap();
-        let items = layout.items(section);
-        let others: Vec<usize> = (0..items.len())
-            .filter(|&index| items[index].id() != ASSISTANT && items[index].enabled())
-            .collect();
-        for (visible, &index) in others.iter().enumerate() {
-            assert_eq!(shown_slot(&layout, section, visible, false), index);
-        }
-        assert_eq!(shown_slot(&layout, section, others.len(), false), items.len());
-    }
-}

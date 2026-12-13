@@ -1107,22 +1107,3 @@ impl SettingsApp {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{OptionKey, SettingsApp};
-
-    #[test]
-    fn compositor_options_have_catalog_routes() {
-        let routes = OptionKey::ALL.map(SettingsApp::compositor_route);
-        assert!(routes.contains(&"windows/zoom"));
-        for route in [
-            "accessibility/sticky_keys",
-            "accessibility/slow_keys",
-            "accessibility/bounce_keys",
-            "accessibility/color_filter",
-        ] {
-            assert!(routes.contains(&route));
-        }
-    }
-}

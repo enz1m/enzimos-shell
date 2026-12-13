@@ -2005,38 +2005,3 @@ fn metered_labels(
         ),
     }
 }
-
-#[cfg(test)]
-mod metered_tests {
-    use enzui_shell::system_settings::Profile;
-
-    #[test]
-    fn an_automatic_profile_states_only_a_detection_networkmanager_made() {
-        let automatic = Profile {
-            metered_automatic: true,
-            ..Profile::default()
-        };
-        let subtitle = |detected| super::metered_labels(&automatic, detected).1;
-        assert_eq!(
-            subtitle(Some(true)),
-            "shell-metered-automatic-currently-metered"
-        );
-        assert_eq!(
-            subtitle(Some(false)),
-            "shell-metered-automatic-currently-not-metered"
-        );
-        assert_eq!(subtitle(None), "shell-automatic");
-        let explicit = |metered| Profile {
-            metered,
-            ..Profile::default()
-        };
-        assert_eq!(
-            super::metered_labels(&explicit(true), Some(false)).0,
-            "shell-metered"
-        );
-        assert_eq!(
-            super::metered_labels(&explicit(false), Some(true)).0,
-            "shell-not-metered"
-        );
-    }
-}

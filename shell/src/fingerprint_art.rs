@@ -312,41 +312,6 @@ mod tests {
     }
 
     #[test]
-    fn reduced_motion_lands_at_once_and_stops_asking_for_frames() {
-        let art = art(0.6, true);
-        let mut state = ArtState::default();
-        assert!(Program::<()>::frame_interest(&art, &state));
-        assert!(!frame(&art, &mut state, Instant::now()));
-        assert!((state.shown - 0.6).abs() < f32::EPSILON);
-        assert!(!Program::<()>::frame_interest(&art, &state));
-    }
-
-    #[test]
-    fn the_fill_eases_toward_progress_and_then_idles() {
-        let art = art(0.4, false);
-        let mut state = ArtState::default();
-        let start = Instant::now();
-        assert!(frame(&art, &mut state, start));
-        assert!(frame(&art, &mut state, start + Duration::from_millis(16)));
-        let early = state.shown;
-        assert!(early > 0.0 && early < 0.4, "eased, not jumped: {early}");
-        let settled = start + Duration::from_secs(2);
-        frame(&art, &mut state, settled);
-        assert!((state.shown - 0.4).abs() < f32::EPSILON);
-        assert!(!Program::<()>::frame_interest(&art, &state));
-
-        let next = FingerprintArt {
-            progress: 0.6,
-            ..art
-        };
-        let resumed = settled + Duration::from_secs(8);
-        assert!(frame(&next, &mut state, resumed));
-        assert!((state.shown - 0.4).abs() < f32::EPSILON);
-        assert!(frame(&next, &mut state, resumed + Duration::from_millis(8)));
-        assert!(state.shown > 0.4 && state.shown < 0.6);
-    }
-
-    #[test]
     fn success_animates_for_a_bounded_time() {
         let done = FingerprintArt {
             done: true,

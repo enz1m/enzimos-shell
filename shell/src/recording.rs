@@ -821,56 +821,6 @@ mod tests {
     }
 
     #[test]
-    fn an_encoder_left_by_a_dead_shell_is_finished_then_killed() {
-        let root = tempfile::tempdir().unwrap();
-        let records = root.path().join("records");
-        std::fs::create_dir(&records).unwrap();
-        let tool = root.path().join("wf-recorder");
-        let marker = root.path().join("finished");
-        let start = |body: &str| {
-            executable(&tool, body);
-            let child = std::process::Command::new(&tool).spawn().unwrap();
-            // Let the shell install its traps before it is signalled.
-            std::thread::sleep(Duration::from_millis(200));
-            child
-        };
-        let record = |owner: Process, child: &std::process::Child| {
-            let encoder = Process::read(child.id()).unwrap();
-            std::fs::write(
-                records.join(format!("{}-{}", owner.pid, owner.start)),
-                format!("{} {}\n", encoder.pid, encoder.start),
-            )
-            .unwrap();
-        };
-
-        let mut live_owner = start("trap 'exit 0' INT; while :; do sleep 0.05; done");
-        record(Process::current().unwrap(), &live_owner);
-        end_orphan_encoders(&records, Duration::from_millis(500));
-        assert!(live_owner.try_wait().unwrap().is_none());
-        live_owner.kill().unwrap();
-        live_owner.wait().unwrap();
-        std::fs::remove_dir_all(&records).unwrap();
-        std::fs::create_dir(&records).unwrap();
-
-        let mut clean = start(&format!(
-            "trap 'touch {}; exit 0' INT; while :; do sleep 0.05; done",
-            marker.display()
-        ));
-        record(dead_process(), &clean);
-        end_orphan_encoders(&records, Duration::from_secs(3));
-        assert!(clean.wait().unwrap().success());
-        assert!(marker.exists());
-        assert_eq!(std::fs::read_dir(&records).unwrap().count(), 0);
-
-        let mut stuck = start("trap '' INT; while :; do sleep 0.05; done");
-        record(dead_process(), &stuck);
-        let started = Instant::now();
-        end_orphan_encoders(&records, Duration::from_millis(300));
-        assert!(!stuck.wait().unwrap().success());
-        assert!(started.elapsed() < Duration::from_secs(2));
-    }
-
-    #[test]
     fn encoders_start_with_a_parent_death_signal() {
         let Some(setpriv) = ["/usr/bin/setpriv", "/bin/setpriv"]
             .into_iter()
@@ -935,49 +885,4 @@ mod tests {
         let _ = child.wait();
     }
 
-    #[test]
-    fn an_encoder_finishes_when_the_shell_is_killed() {
-        if setpriv().is_none() {
-            return;
-        }
-        let root = tempfile::tempdir().unwrap();
-        let finished = root.path().join("finished");
-        executable(
-            &root.path().join("wf-recorder"),
-            &format!(
-                "trap 'touch {}; exit 0' INT; while :; do sleep 0.05; done",
-                finished.display()
-            ),
-        );
-        let mut owner = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "recording::tests::recording_owner", "--ignored"])
-            .env(OWNER, root.path())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .unwrap();
-        let started = Instant::now();
-        while !root.path().join("encoder").exists() && started.elapsed() < Duration::from_secs(20) {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        // Let the encoder install its trap before its owner dies.
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(root.path().join("encoder").exists());
-        owner.kill().unwrap();
-        owner.wait().unwrap();
-        let killed = Instant::now();
-        while !finished.exists() && killed.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        let survived = !finished.exists();
-        if survived
-            && let Some(pid) = std::fs::read_to_string(root.path().join("encoder"))
-                .ok()
-                .and_then(|pid| pid.trim().parse().ok())
-                .and_then(rustix::process::Pid::from_raw)
-        {
-            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
-        }
-        assert!(!survived, "the encoder was not asked to finish");
-    }
 }

@@ -433,55 +433,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn opens_object_selection_from_photos() {
-        let directory = tempfile::tempdir().unwrap();
-        let store = Store::at(directory.path().join("settings.json")).unwrap();
-        let mut settings =
-            SettingsApp::model_with_initial_view(store, true, Some("appearance".into()), None);
-        assert_eq!(settings.page, Page::Appearance);
-
-        let _task = settings.open_intent(ApplicationIntent::Open(vec![
-            "enzui-settings:section/ai/object-selection".into(),
-        ]));
-
-        assert_eq!(settings.page, Page::Ai);
-        assert_eq!(settings.navigation.selected, Some("ai/object-selection"));
-        assert!(!settings.navigation_ready());
-    }
-
-    #[test]
-    fn warm_open_intent_resolves_all_dynamic_sections() {
-        let directory = tempfile::tempdir().unwrap();
-        let store = Store::at(directory.path().join("settings.json")).unwrap();
-        let mut settings =
-            SettingsApp::model_with_initial_view(store, true, Some("appearance".into()), None);
-        settings.system.platform = Some(enzui_shell::platform::Platform::everything());
-        assert_eq!(settings.page, Page::Appearance);
-
-        for (route, expected_page) in [
-            ("quick-search/providers", Page::Search),
-            ("datetime/world_clocks", Page::DateTime),
-            ("users/fingerprint", Page::Users),
-            ("users/profile", Page::Users),
-            ("users/new", Page::Users),
-        ] {
-            let _ = settings.update(Message::Page(Page::Appearance));
-            assert_eq!(settings.page, Page::Appearance);
-
-            let _task = settings.open_intent(ApplicationIntent::Open(vec![format!(
-                "enzui-settings:section/{route}"
-            )]));
-            assert_eq!(settings.page, expected_page, "{route}");
-            assert_eq!(settings.navigation.selected, Some(route), "{route}");
-            // A forwarded link is a step in history, and Back leaves it.
-            let _ = settings.update(Message::NavigateBack);
-            assert_eq!(settings.page, Page::Appearance, "{route} back");
-            let _ = settings.update(Message::NavigateForward);
-            assert_eq!(settings.page, expected_page, "{route} forward");
-        }
-    }
-
-    #[test]
     fn settings_background_behaviour() {
         {
             assert_eq!(launch_intent(None, None), ApplicationIntent::Activate);

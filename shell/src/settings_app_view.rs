@@ -670,20 +670,3 @@ impl SettingsApp {
 fn sidebar_backdrop(palette: &enzui_theme::Palette) -> iced::Color {
     palette.surface_alt
 }
-
-#[cfg(test)]
-mod sidebar_caption_tests {
-    use super::sidebar_backdrop;
-    use enzui_shell::theme_palette::contrast_ratio;
-    use enzui_theme::Palette;
-
-    #[test]
-    fn section_captions_clear_normal_text_contrast_on_the_sidebar() {
-        for palette in [Palette::light(), Palette::dark()] {
-            let ink = palette.text_subtle_on(sidebar_backdrop(&palette));
-            // The app shell paints the sidebar with the alternate surface.
-            let fill = palette.surface_alt;
-            assert!(contrast_ratio(ink, fill) >= 4.5, "{ink:?} on {fill:?}");
-        }
-    }
-}

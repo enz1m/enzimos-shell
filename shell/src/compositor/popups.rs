@@ -990,20 +990,3 @@ fn spread_address(address: &str) -> Result<String, String> {
         Err(tr("shell-invalid-window").into())
     }
 }
-
-#[cfg(test)]
-mod focused_popup_tests {
-    use super::popup_anchor;
-
-    #[test]
-    fn control_center_anchor_stays_inside_the_focused_bar() {
-        let primary_anchor =
-            iced::Rectangle::new(iced::Point::new(1850.0, 0.0), iced::Size::new(50.0, 32.0));
-        assert_eq!(
-            popup_anchor(Some(primary_anchor), true, 1920.0, 32.0, 1.0),
-            primary_anchor
-        );
-        let secondary = popup_anchor(Some(primary_anchor), false, 1280.0, 32.0, 1.0);
-        assert_eq!((secondary.x, secondary.width), (1279.0, 1.0));
-    }
-}

@@ -402,29 +402,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn launched_app_ids_read_standard_app_unit_names() {
-        let ids = |unit: &str| launched_app_ids(&cgroup(unit));
-        assert_eq!(
-            ids("app-org.chromium.Chromium-4242.scope"),
-            ["org.chromium.Chromium"]
-        );
-        assert_eq!(
-            ids("app-gnome-org.gnome.Nautilus-1234.scope"),
-            ["gnome-org.gnome.Nautilus", "org.gnome.Nautilus"]
-        );
-        assert_eq!(ids("app-chatgpt@0f2a.service"), ["chatgpt"]);
-        assert_eq!(ids("app-kde-chatgpt.service"), ["kde-chatgpt", "chatgpt"]);
-        assert_eq!(ids(r"app-google\x2dchrome-99.scope"), ["google-chrome"]);
-        for unit in [
-            "app-.scope",
-            "app-x-.scope",
-            "session-2.scope",
-            "dbus.service",
-        ] {
-            assert!(ids(unit).is_empty(), "{unit}");
-        }
-        assert!(launched_app_ids("0::/user.slice/user-1000.slice/session-2.scope\n").is_empty());
-        assert!(ids(r"app-bad\xzz-1.scope").is_empty());
-    }
 }

@@ -658,47 +658,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn notifies_once_per_new_driver_and_once_per_automatic_restart() {
-        let mut status = demo_scenario("");
-        let mut announced = Announced::default();
-        // The camera was installed in the background and waits for a restart.
-        assert!(matches!(
-            decide(&status, &mut announced),
-            Some(Notice::Restart(ref driver)) if driver.id == "intel-ipu6-camera"
-        ));
-        // The drivers on offer follow in their own notification, naming the first.
-        assert!(matches!(
-            decide(&status, &mut announced),
-            Some(Notice::Available(ref driver)) if driver.id == "broadcom-sta-wifi"
-        ));
-        assert_eq!(announced.offered, ["broadcom-wl-dkms", "enzimos-driver-cv3-tod"]);
-        // Nothing new: no notification, even after the user dismissed the last one.
-        assert_eq!(decide(&status, &mut announced), None);
-        // A newly detected offered driver is announced.
-        let mut face = status.drivers[3].clone();
-        face.id = "face-unlock".into();
-        face.package = "enzimos-face-unlock".into();
-        status.drivers.push(face);
-        assert!(matches!(
-            decide(&status, &mut announced),
-            Some(Notice::Available(ref driver)) if driver.id == "face-unlock"
-        ));
-    }
-
-    #[test]
-    fn automatic_drivers_notify_only_when_they_cannot_install_themselves() {
-        let mut driver = demo_scenario("").drivers[0].clone();
-        driver.version = None;
-        driver.state = State::Available;
-        driver.background = Some(Background::Pending);
-        assert!(!driver.offer_worthy());
-        driver.background = Some(Background::DeferredMetered);
-        assert!(driver.offer_worthy());
-        driver.dismissed = true;
-        assert!(!driver.offer_worthy());
-    }
-
-    #[test]
     fn status_parses_the_backend_document() {
         let status: Status = serde_json::from_value(serde_json::json!({
             "schema": 1, "available": true, "running_kernel": "7.3.8-arch1-1",

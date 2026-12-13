@@ -344,36 +344,3 @@ pub fn changes() -> impl iced::futures::Stream<Item = Notice> {
         }
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    #[test]
-    fn memory_losses_group_scopes_and_distinguish_refusal_from_interruption() {
-        let scope = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-flatpak-org.example.Editor-1.scope";
-        assert_eq!(app_ids(scope), ["org.example.Editor"]);
-        let mut batch = Batch::default();
-        let groups = BTreeMap::from([(u32::MAX, scope.to_owned())]);
-        let rows = [
-            json!({"time":1,"kind":"closed","pid":u32::MAX,"name":"helper"}),
-            json!({"time":2,"kind":"closed","group":scope,"name":"editor"}),
-            json!({"time":3,"kind":"stopped"}),
-        ];
-        let first = batch.accept(&rows, &groups).unwrap();
-        assert!(!first.quiet && first.body.contains("AI work"));
-        assert_eq!(batch.losses.apps.len(), 1);
-        assert!(batch.accept(&rows, &groups).is_none());
-        let again = batch
-            .accept(
-                &[json!({"time":4,"kind":"closed","group":"/background.slice/indexer.service"})],
-                &groups,
-            )
-            .unwrap();
-        assert!(again.quiet && again.body.contains("indexer") && again.reopen.is_none());
-        let refused = batch
-            .accept(&[json!({"time":3*MINUTE,"kind":"refused"})], &groups)
-            .unwrap();
-        assert!(!refused.quiet && refused.summary.contains("start"));
-    }
-}

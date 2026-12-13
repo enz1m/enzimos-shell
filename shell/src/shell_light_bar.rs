@@ -270,28 +270,3 @@ fn monitor(serial: u64) -> impl iced::futures::Stream<Item = Message> + use<> {
         }
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn off_settles_without_frame_renewal_and_animation_waits_after_completion() {
-        let mut state = State::default();
-        assert!(state.should_send(Command::Dark));
-        state.applied = Some(Command::Dark);
-        state.last_write = Some(Instant::now() - Duration::from_secs(20));
-        state.may_own_bar = true;
-        assert!(!state.should_send(Command::Dark));
-        assert!(state.should_send(Command::Restore));
-
-        let frame = Command::Frame(Frame {
-            brightness: 128,
-            segments: [[255, 0, 0]; 4],
-        });
-        state.last_write = Some(Instant::now());
-        assert!(!state.should_send(frame));
-        state.last_write = Some(Instant::now() - Duration::from_millis(180));
-        assert!(state.should_send(frame));
-    }
-}

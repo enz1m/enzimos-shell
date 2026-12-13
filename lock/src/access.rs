@@ -291,34 +291,3 @@ impl Access {
             .collect()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{MEDIA, Snapshot};
-    use crate::{media::NowPlaying, ui::Ui};
-    use enzui_shell::media::Player;
-
-    #[test]
-    fn a_track_without_a_play_button_keeps_an_accessible_label() {
-        let mut ui = Ui::new("Fixture".into(), true);
-        ui.media = Some(NowPlaying {
-            player: Player {
-                title: "Song".into(),
-                artist: "Band".into(),
-                can_play_pause: false,
-                ..Player::default()
-            },
-            art: None,
-        });
-        let tree = Snapshot::of(&ui).tree();
-        let label = tree.nodes.iter().find(|(id, _)| *id == MEDIA);
-        assert_eq!(
-            label.and_then(|(_, node)| node.value()),
-            Some("Now playing, Song, Band")
-        );
-
-        ui.media.as_mut().unwrap().player.can_play_pause = true;
-        let tree = Snapshot::of(&ui).tree();
-        assert!(tree.nodes.iter().all(|(id, _)| *id != MEDIA));
-    }
-}

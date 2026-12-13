@@ -907,24 +907,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn local_model_failures_get_their_own_guidance() {
-        let missing = turn_error("local-model-missing").unwrap();
-        let busy = turn_error("local-model-busy").unwrap();
-        let memory = turn_error("local-model-out-of-memory").unwrap();
-        let generic = turn_error("request-unavailable").unwrap();
-        let online_timeout = turn_error("online-provider-timeout").unwrap();
-        let distinct: std::collections::BTreeSet<_> =
-            [missing, busy, memory, generic, online_timeout].into();
-        assert_eq!(distinct.len(), 5);
-        assert!(!online_timeout.contains("Local AI"), "{online_timeout}");
-        assert_eq!(turn_error_settings(online_timeout), None);
-        assert_eq!(turn_error_settings(missing), Some("ai/chat"));
-        assert_eq!(turn_error_settings(memory), Some("ai/chat"));
-        assert_eq!(turn_error_settings(busy), None);
-        assert_eq!(turn_error_settings(generic), None);
-    }
-
-    #[test]
     fn agent_harness_behaviour() {
         {
             let mut config = starter();

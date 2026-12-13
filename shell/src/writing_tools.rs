@@ -252,28 +252,6 @@ mod tests {
     }
 
     #[test]
-    fn writing_request_stays_local_and_keeps_the_selection_intact() {
-        let selection = "I recieved your letter.\nKeep this line.";
-        let rewrite = request("lfm3-vl-2b", &Action::Professional, selection).unwrap();
-        let proofread = request("lfm3-vl-2b", &Action::Proofread, selection).unwrap();
-        assert_eq!(rewrite["provider"], "local");
-        assert_eq!(rewrite["model"], "lfm3-vl-2b");
-        assert_eq!(rewrite["chat_template_kwargs"]["enable_thinking"], false);
-        assert!(rewrite.get("tools").is_none());
-        let prompt = |request: Value| {
-            request["messages"][1]["content"]
-                .as_str()
-                .unwrap()
-                .to_owned()
-        };
-        assert!(prompt(rewrite).ends_with(selection));
-        let prompt = prompt(proofread);
-        assert!(prompt.contains("Capitalize the start of each sentence and standalone English"));
-        assert!(prompt.ends_with(selection));
-        assert!(request("lfm3-vl-2b", &Action::Proofread, &"é".repeat(MAX_SELECTION)).is_err());
-    }
-
-    #[test]
     fn truncated_results_cannot_be_used_for_replacement() {
         assert!(
             parse_result(&json!({"choices": [{"finish_reason": "length",

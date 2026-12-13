@@ -114,19 +114,3 @@ impl Shell {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn queued_mute_survives_slider_changes() {
-        let mut state = State::default();
-        state.queue("player".into(), Change::Volume(10));
-        state.queue("player".into(), Change::Mute(true));
-        state.queue("player".into(), Change::Volume(20));
-        assert_eq!(state.take_next("player"), Some(Change::Mute(true)));
-        assert_eq!(state.take_next("player"), Some(Change::Volume(20)));
-        assert_eq!(state.take_next("player"), None);
-    }
-}

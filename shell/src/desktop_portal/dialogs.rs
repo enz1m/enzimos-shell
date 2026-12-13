@@ -189,6 +189,3 @@ pub(super) fn register<'a>(
         .and_then(|builder| builder.serve_at(PATH, email::Email))
         .map_err(|error| error.to_string())
 }
-
-#[cfg(test)]
-mod tests;

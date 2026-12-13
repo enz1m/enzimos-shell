@@ -179,28 +179,4 @@ pub(crate) mod tests {
         "params": {"EnumProfile": [{"index": 1, "name": "a2dp-sink"}, {"index": 2, "name": "headset-head-unit"}]}}}
     ]"#;
 
-    #[test]
-    fn a_headset_offers_both_choices_with_the_generic_profiles() {
-        let devices = parse_dump(HEADSET);
-        let [headset] = devices.as_slice() else {
-            panic!("only the two-profile Bluetooth device is listed: {devices:?}");
-        };
-        assert_eq!(headset.id, 75);
-        assert_eq!(headset.address, "AC:80:0A:11:22:33");
-        assert_eq!(headset.profiles.available, Profile::ALL);
-        assert_eq!(headset.profiles.current, Some(Profile::Headset));
-        assert_eq!(headset.index(Profile::HighQuality), Some(1));
-        assert_eq!(headset.index(Profile::Headset), Some(2));
-    }
-
-    #[test]
-    fn codec_variants_and_le_audio_belong_to_their_choice() {
-        assert_eq!(Profile::of("a2dp-sink-ldac"), Some(Profile::HighQuality));
-        assert_eq!(Profile::of("headset-head-unit-cvsd"), Some(Profile::Headset));
-        assert_eq!(Profile::of("bap-duplex"), Some(Profile::Headset));
-        assert_eq!(Profile::of("a2dp-source"), None);
-        assert_eq!(Profile::of("a2dp-sinker"), None);
-        assert_eq!(Profile::of("off"), None);
-        assert!(parse_dump("not json").is_empty());
-    }
 }

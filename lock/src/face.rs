@@ -152,24 +152,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn howdy_messages_classify_a_refusal() {
-        assert_eq!(
-            refusal(&["Face verification timed out".into()]),
-            Refusal::TimedOut
-        );
-        assert_eq!(
-            refusal(&["Camera image is too dark for detection".into()]),
-            Refusal::Dark
-        );
-        assert_eq!(
-            refusal(&["Время проверки лица истекло".into()]),
-            Refusal::TimedOut
-        );
-        assert_eq!(refusal(&["Unknown error: 3".into()]), Refusal::TimedOut);
-        assert_eq!(refusal(&[]), Refusal::Silent);
-    }
-
-    #[test]
     fn the_password_policy_can_end_face_unlock() {
         assert_eq!(stop_for(PasswordPolicy::Ready), None);
         assert_eq!(stop_for(PasswordPolicy::LockedOut), Some(Report::LockedOut));

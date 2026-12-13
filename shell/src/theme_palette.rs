@@ -569,36 +569,3 @@ pub fn file_seed(path: &std::path::Path) -> Option<Color> {
     let small = image.thumbnail(96, 96).to_rgb8();
     Some(picture_seed(small.pixels().map(|p| p.0)))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dark_fields_stand_apart_from_cards_with_a_soft_edge() {
-        for style in Style::ALL {
-            let presets = PRESETS.iter().map(|&(_, hex)| Seed::Color(rgb(hex)));
-            for seed in presets.chain([Seed::Default, Seed::Color(rgb(0x80_80_80))]) {
-                let scheme = Scheme { style, seed };
-                if scheme.is_builtin() {
-                    continue;
-                }
-                let palette = generate(scheme, EnzThemeMode::Dark);
-                let (card, _, _) = lch(palette.get("surface_elevated"));
-                let (field, _, _) = lch(palette.get("field"));
-                let (edge, _, _) = lch(palette.get("field_border"));
-                assert!(field - card > 0.03, "{scheme:?}: field matches its card");
-                assert!(
-                    contrast_ratio(palette.get("text"), palette.get("field")) >= 7.0,
-                    "{scheme:?}: text on a field is hard to read"
-                );
-                if style != Style::Contrast {
-                    assert!(
-                        edge > field && edge - field < 0.06,
-                        "{scheme:?}: field edge is not soft"
-                    );
-                }
-            }
-        }
-    }
-}

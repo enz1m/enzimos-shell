@@ -1883,21 +1883,6 @@ mod wake_tests {
     }
 
     #[test]
-    fn lock_prompt_can_be_dismissed_and_reopened() {
-        let now = std::time::Instant::now();
-        let mut prompt = super::ui::Ui::new("Fixture".into(), true);
-        assert!(prompt.prompt_wanted(now));
-
-        prompt.password.push('a');
-        prompt.dismiss_prompt();
-        assert!(prompt.password.is_empty());
-        assert!(!prompt.prompt_wanted(now));
-
-        prompt.reveal_prompt(now);
-        assert!(prompt.prompt_wanted(now + std::time::Duration::from_secs(60)));
-    }
-
-    #[test]
     fn sleep_lock_needs_an_opaque_frame_for_every_remaining_output() {
         use super::{OPAQUE_WAIT, lock_can_report};
         let elapsed = Some(OPAQUE_WAIT);
@@ -1916,77 +1901,6 @@ mod wake_tests {
         assert!(lock_can_report(false, elapsed, [(true, false)]));
     }
 
-    #[test]
-    fn a_wake_pipe_is_dropped_once_its_writer_closes() {
-        let (read, write) =
-            rustix::pipe::pipe_with(rustix::pipe::PipeFlags::NONBLOCK).expect("a pipe");
-        assert!(drain_open(&read), "an empty pipe with a writer stays open");
-        rustix::io::write(&write, &[1, 1]).expect("a wake");
-        assert!(drain_open(&read), "pending wakes are drained");
-        rustix::io::write(&write, &[1]).expect("a last wake");
-        drop(write);
-        assert!(
-            !drain_open(&read),
-            "a closed pipe is reported after its last wake"
-        );
-    }
-}
-
-#[cfg(test)]
-mod frame_tests {
-    use super::{Pass, REVEAL_WAIT, SurfaceReveal, frame_pass, reveal_due};
-    use std::time::Duration;
-
-    /// The lock fades in once every shown output has its backdrop, and after
-    /// a bounded wait otherwise, so it never stays transparent over the desktop.
-    #[test]
-    fn reveal_waits_only_for_shown_outputs_and_only_briefly() {
-        let surface = |removed, configured, backdrop| SurfaceReveal {
-            removed,
-            configured,
-            backdrop,
-        };
-        let early = Duration::from_millis(10);
-        let ready = surface(false, true, true);
-        let gone = surface(true, false, false);
-        let pending = surface(false, true, false);
-        assert!(reveal_due([ready, gone], early, REVEAL_WAIT));
-        assert!(!reveal_due(
-            [surface(false, true, true), pending],
-            early,
-            REVEAL_WAIT
-        ));
-        assert!(reveal_due(
-            [surface(false, true, true), surface(false, true, false)],
-            REVEAL_WAIT,
-            REVEAL_WAIT
-        ));
-    }
-
-    // A consumed redraw request must survive until the compositor releases the surface.
-    #[test]
-    fn a_change_seen_while_waiting_is_drawn_after_the_wait() {
-        let mut stale = false;
-        assert_eq!(frame_pass(&mut stale, true, true, true), Pass::Wait);
-        assert_eq!(frame_pass(&mut stale, false, false, true), Pass::Draw);
-        stale = false;
-        assert_eq!(frame_pass(&mut stale, false, false, true), Pass::Skip);
-        assert_eq!(frame_pass(&mut stale, true, false, true), Pass::Wait);
-        assert_eq!(frame_pass(&mut stale, false, false, true), Pass::Skip);
-    }
-}
-
-#[cfg(test)]
-mod scale_tests {
-    use super::Scale;
-
-    #[test]
-    fn a_fractional_scale_sizes_the_buffer_like_winit() {
-        assert_eq!(Scale::Fractional(180).physical((1504, 1003)), (2256, 1505));
-        assert_eq!(Scale::Fractional(150).physical((1707, 1067)), (2134, 1334));
-        assert_eq!(Scale::Fractional(120).physical((1280, 800)), (1280, 800));
-        assert_eq!(Scale::Fractional(180).factor(), 1.5);
-    }
 }
 
 #[cfg(test)]

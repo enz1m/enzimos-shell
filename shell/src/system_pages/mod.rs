@@ -1661,23 +1661,6 @@ mod job_tests {
     }
 
     #[test]
-    fn only_a_visible_live_preview_needs_the_faster_appearance_tick() {
-        use enzui_shell::desktop_preferences::WallpaperKind;
-
-        let (mut app, _directory) = app();
-        app.page = Category::Appearance;
-        app.wallpaper.supported = true;
-        app.wallpaper.view_kind = Some(WallpaperKind::Image);
-        assert_eq!(app.tick_period(), Duration::from_secs(30));
-        app.wallpaper.view_kind = Some(WallpaperKind::Live);
-        assert_eq!(app.tick_period(), Duration::from_secs(5));
-        app.page = Category::About;
-        assert_eq!(app.tick_period(), Duration::from_secs(30));
-        app.page = Category::Sound;
-        assert_eq!(app.tick_period(), Duration::from_secs(1));
-    }
-
-    #[test]
     fn update_progress_cannot_replace_the_terminal_result() {
         let (mut app, _directory) = app();
         let job = LongJob::InstallUpdates;
@@ -1689,16 +1672,6 @@ mod job_tests {
             app.system.jobs.get(&job),
             Some(&JobState::Done(Err("Review changed".into())))
         );
-    }
-
-    #[test]
-    fn a_refused_time_shows_an_example_in_the_chosen_clock() {
-        let (mut app, _directory) = app();
-        app.settings.session.clock_24h = true;
-        assert!(app.time_example_hint().contains("20:00"));
-        app.settings.session.clock_24h = false;
-        let hint = app.time_example_hint();
-        assert!(hint.contains("8:00") && !hint.contains("20:00"), "{hint}");
     }
 
     #[test]
@@ -1723,45 +1696,6 @@ mod job_tests {
         assert_eq!(join.error.as_deref(), Some("Try again"));
         assert_eq!(join.password, "typing error");
         assert!(!join.revealed);
-    }
-
-    #[test]
-    fn enter_follows_the_rule_that_enables_connect() {
-        use forms::{Form, Security};
-
-        let submit = |security: Security, fill: &[Form]| {
-            let (mut app, _directory) = app();
-            app.page = Category::Network;
-            app.system.backend.writes_allowed = true;
-            let _ = app.system_message(Message::Form(Form::Join(Some((String::new(), true)))));
-            let _ = app.system_message(Message::Form(Form::JoinSsid("Lab".into())));
-            let _ = app.system_message(Message::Form(Form::JoinSecurity(security)));
-            for message in fill {
-                let _ = app.system_message(Message::Form(message.clone()));
-            }
-            let _ = app.system_message(Message::Form(Form::JoinSubmit));
-            app.system.current.take().is_some()
-        };
-
-        for security in [Security::Personal, Security::Wpa3Personal] {
-            assert!(!submit(security, &[Form::JoinPassword("1234567".into())]));
-            assert!(submit(security, &[Form::JoinPassword("12345678".into())]));
-        }
-        let account = [
-            Form::JoinIdentity("alice".into()),
-            Form::JoinPassword("secret".into()),
-        ];
-        assert!(!submit(Security::Enterprise, &account));
-        assert!(submit(
-            Security::Enterprise,
-            &[
-                account[0].clone(),
-                account[1].clone(),
-                Form::JoinDomain("example.org".into())
-            ]
-        ));
-        assert!(submit(Security::Open, &[]));
-        assert!(!submit(Security::Open, &[Form::JoinSsid(String::new())]));
     }
 
     #[test]

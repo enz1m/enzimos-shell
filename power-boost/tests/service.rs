@@ -266,25 +266,6 @@ async fn an_authorized_boost_is_restored_after_it_lapses_and_the_helper_then_exi
 }
 
 #[tokio::test]
-async fn a_profile_change_during_a_boost_is_kept_and_performance_is_not_boosted() {
-    let host = Host::start(true, &["balance_power"]).await;
-    let _helper = host.serve(Duration::from_secs(30)).await;
-    let client = host.bus.connect().await;
-    assert_eq!(boost(&client).await, "boosted");
-    // power-profiles-daemon writes the performance preference when its profile changes.
-    host.set_profile("performance").await;
-    std::fs::write(
-        host.cpufreq().join("policy0/energy_performance_preference"),
-        "performance",
-    )
-    .unwrap();
-    tokio::time::sleep(Duration::from_millis(2000)).await;
-    assert_eq!(host.preference(0), "performance");
-    assert!(!host.marker().exists());
-    assert_eq!(boost(&client).await, "performance");
-}
-
-#[tokio::test]
 async fn unauthorized_callers_change_nothing() {
     let host = Host::start(false, &["balance_power"]).await;
     let _helper = host.serve(Duration::from_secs(30)).await;

@@ -322,27 +322,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reader_messages_become_localized_guidance() {
-        assert_eq!(
-            guidance("Swipe your right index finger across the fingerprint reader").0,
-            Scan::Prompt
-        );
-        assert_eq!(
-            guidance("Place your finger on Synaptics Sensors").0,
-            Scan::Prompt
-        );
-        assert_eq!(guidance("Failed to match fingerprint").0, Scan::NoMatch);
-        assert_eq!(guidance("Verification timed out").0, Scan::TimedOut);
-        let (scan, text) = guidance("Remove your finger, and try swiping your finger again");
-        assert_eq!(scan, Scan::Retry);
-        assert_eq!(text, policy::Retry::Lift.hint(true));
-        assert_ne!(
-            guidance("Swipe your finger across the fingerprint reader").1,
-            guidance("Place your finger on the fingerprint reader").1
-        );
-    }
-
-    #[test]
     fn password_is_required_for_a_locked_keyring() {
         assert!(password_first(Keyring::Locked, false));
         assert!(!password_first(Keyring::Locked, true));

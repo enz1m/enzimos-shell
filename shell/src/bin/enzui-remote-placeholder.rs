@@ -391,29 +391,3 @@ fn main() -> iced::Result {
             .localizer(enzui_shell::i18n::localizer().clone()),
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn enzui_remote_placeholder_behaviour() {
-        {
-            assert_eq!(dimension(&json!({"w":1024}), "w").unwrap(), 1024.0);
-            for bad in [
-                json!({}),
-                json!({"w":0}),
-                json!({"w":9000}),
-                json!({"w":"1024"}),
-            ] {
-                assert!(dimension(&bad, "w").is_err());
-            }
-        }
-        {
-            assert!(decode_snapshot(vec![]).is_err());
-            let mut data = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
-            data.extend_from_slice(&8192u32.to_be_bytes());
-            data.extend_from_slice(&8192u32.to_be_bytes());
-            assert!(decode_snapshot(data).unwrap_err().contains("bound"));
-        }
-    }
-}

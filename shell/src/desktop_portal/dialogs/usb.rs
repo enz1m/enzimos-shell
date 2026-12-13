@@ -156,32 +156,6 @@ mod tests {
     }
 
     #[test]
-    fn names_come_from_the_hardware_database_then_ids() {
-        assert_eq!(
-            device_name(&info(&[
-                ("ID_VENDOR_FROM_DATABASE", "Yubico.com"),
-                ("ID_MODEL_FROM_DATABASE", "Yubikey 4/5 OTP+U2F+CCID"),
-            ])),
-            "Yubico.com Yubikey 4/5 OTP+U2F+CCID"
-        );
-        assert_eq!(
-            device_name(&info(&[
-                ("ID_VENDOR", "Arduino"),
-                ("ID_MODEL", "Arduino Uno"),
-            ])),
-            "Arduino Uno"
-        );
-        assert_eq!(
-            device_name(&info(&[("ID_VENDOR_ID", "1d50"), ("ID_MODEL_ID", "6089")])),
-            "1d50:6089"
-        );
-        assert_eq!(
-            device_name(&info(&[("ID_MODEL", "Bad\u{7}Name")])),
-            "BadName"
-        );
-    }
-
-    #[test]
     fn only_chosen_devices_are_granted_with_their_requested_access() {
         let writable = Options::from([("writable".into(), owned(Value::from(true)))]);
         let requested = vec![

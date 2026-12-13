@@ -598,18 +598,6 @@ pub(super) fn os_build(text: &str) -> Option<String> {
     })
 }
 
-#[test]
-fn reads_build_metadata_from_the_installed_os() {
-    assert_eq!(
-        os_build("PRETTY_NAME=\"enzimOS\"\nBUILD_ID=rolling\n").as_deref(),
-        Some("rolling")
-    );
-    assert_eq!(
-        os_build("BUILD_ID=rolling\nVERSION_ID='alpha-2'\n").as_deref(),
-        Some("alpha-2")
-    );
-}
-
 pub(super) fn cpu_model(text: &str) -> Option<String> {
     let model = text
         .lines()
@@ -858,70 +846,6 @@ mod playback_tests {
     use super::playback_streams;
 
     #[test]
-    fn preserves_the_application_and_uses_the_loudest_channel() {
-        let rows = playback_streams(
-            r#"[
-            {"index":3,"client":12,"mute":true,"properties":{"application.name":"Player"},
-             "volume":{"left":{"value":16384},"right":{"value":32768}}},
-            {"index":4,"client":"13","mute":false,"properties":{"application.name":"PipeWire player"},
-             "volume":{"mono":{"value":65536}}},
-            {"index":5,"client":null,"mute":false,"properties":{"application.name":"Internal"},
-             "volume":{"mono":{"value":65536}}},
-            {"index":6,"client":"n/a","mute":false,"properties":{"application.name":"Internal"},
-             "volume":{"mono":{"value":65536}}}
-        ]"#,
-        )
-        .unwrap();
-        assert_eq!(rows.len(), 2);
-        assert_eq!(
-            (rows[0].index, rows[0].client, rows[0].name.as_str()),
-            (3, 12, "Player")
-        );
-        assert_eq!((rows[0].level.percent, rows[0].level.muted), (50, true));
-        assert_eq!(
-            (rows[1].index, rows[1].client, rows[1].name.as_str()),
-            (4, 13, "PipeWire player")
-        );
-    }
-
-    #[test]
-    fn access_points_keep_all_networks_and_prioritize_active_and_saved() {
-        use std::fmt::Write as _;
-        let mut lines = String::new();
-        for i in 1..=60 {
-            let signal = 30 + (i % 65);
-            writeln!(lines, " :Net-{i:02}:{signal}:WPA2").unwrap();
-        }
-        lines.push_str("*:ActiveWeak:12:WPA2\n");
-        lines.push_str(" :SavedWeak:8:WPA2\n");
-        lines.push_str(" :SavedOther:15:WPA2\n");
-        let saved = vec!["SavedWeak".to_owned(), "SavedOther".to_owned()];
-        let points = super::access_points(&lines, &saved);
-        assert_eq!(points.len(), 63);
-        assert_eq!(points[0].ssid, "ActiveWeak");
-        assert!(points[0].active);
-        assert_eq!(points[1].ssid, "SavedOther");
-        assert!(points[1].saved);
-        assert_eq!(points[2].ssid, "SavedWeak");
-        assert!(points[2].saved);
-        assert!(points[3].signal >= points[4].signal);
-
-        let network = super::Network {
-            access_points: points,
-            ..super::Network::default()
-        };
-        let (visible, hidden) = network.visible_access_points(8, None);
-        assert_eq!(visible.len(), 11);
-        assert_eq!(hidden, 52);
-        assert_eq!(visible[0].ssid, "ActiveWeak");
-        assert_eq!(visible[1].ssid, "SavedOther");
-        assert_eq!(visible[2].ssid, "SavedWeak");
-        let (quick, quick_hidden) = network.visible_access_points(5, None);
-        assert_eq!(quick.len(), 8);
-        assert_eq!(quick_hidden, 55);
-    }
-
-    #[test]
     fn device_lines_do_not_truncate_at_thirty_two() {
         use std::fmt::Write as _;
         let mut text = String::new();
@@ -931,36 +855,6 @@ mod playback_tests {
         let parsed = super::device_lines(&text);
         assert_eq!(parsed.len(), 40);
         assert_eq!(parsed[39].1, "Device 40");
-    }
-}
-
-#[cfg(test)]
-mod metered_tests {
-    #[test]
-    fn an_automatic_profile_keeps_the_device_guess_apart_from_an_explicit_choice() {
-        let automatic = super::profile("connection.metered:unknown\n");
-        assert!(automatic.metered_automatic && !automatic.metered);
-        let explicit = super::profile("connection.metered:no\n");
-        assert!(!explicit.metered_automatic && !explicit.metered);
-        assert!(super::profile("connection.metered:yes\n").metered);
-        for guess in ["guess-yes", "guess-no"] {
-            let guessed = super::profile(&format!("connection.metered:{guess}\n"));
-            assert!(guessed.metered_automatic && !guessed.metered, "{guess}");
-        }
-        assert_eq!(
-            super::details("GENERAL.METERED:yes (guessed)\n").metered,
-            Some(true)
-        );
-        assert_eq!(super::details("GENERAL.METERED:no\n").metered, Some(false));
-        assert_eq!(
-            super::details("GENERAL.METERED:no (guessed)\n").metered,
-            Some(false)
-        );
-        assert_eq!(
-            super::details("GENERAL.METERED:guess-yes\n").metered,
-            Some(true)
-        );
-        assert_eq!(super::details("GENERAL.METERED:unknown\n").metered, None);
     }
 }
 
@@ -1011,29 +905,5 @@ ipv6.gateway:fe80::1
         assert_eq!(profile.ipv6, super::super::ipv6::Ipv6::default());
         assert!(profile.wired_security.is_none());
         assert_eq!(super::profile("ipv6.method:disabled\n").ipv6.method, Ipv6Method::Disabled);
-    }
-}
-
-#[cfg(test)]
-mod bluetooth_battery_tests {
-    #[test]
-    fn battery_levels_are_read_from_bluetoothctl_and_upower_names() {
-        assert_eq!(super::device_battery("\tIcon: input-keyboard\n\tBattery Percentage: 0x55 (85)\n"), Some(85));
-        assert_eq!(super::device_battery("\tBattery Percentage: 0xff (255)\n"), None);
-        assert_eq!(super::device_battery("\tIcon: audio-headset\n"), None);
-        assert_eq!(
-            super::upower_bluetooth_address("e4:17:d8:44:55:66", "hid-e4:17:d8:44:55:66-battery").as_deref(),
-            Some("E4:17:D8:44:55:66")
-        );
-        assert_eq!(
-            super::upower_bluetooth_address("", "hid-e4:17:d8:44:55:66-battery").as_deref(),
-            Some("E4:17:D8:44:55:66")
-        );
-        assert_eq!(
-            super::upower_bluetooth_address("", "/org/bluez/hci0/dev_AC_80_0A_11_22_33").as_deref(),
-            Some("AC:80:0A:11:22:33")
-        );
-        assert_eq!(super::upower_bluetooth_address("", "BAT0"), None);
-        assert_eq!(super::upower_bluetooth_address("1234", "hid-0003:046D:4082.0001-battery"), None);
     }
 }

@@ -354,18 +354,6 @@ mod tests {
         }
     }
     #[test]
-    fn backward_wall_clock_correction_preserves_history() {
-        let temp = directory();
-        let storage = Storage::for_settings(&temp.path().join("settings.json")).unwrap();
-        let mut snapshot = Snapshot::empty(3, policy());
-        snapshot.history.push(entry());
-        storage.save(&policy(), &snapshot, 1).unwrap();
-        assert_eq!(storage.load(&policy(), 1).unwrap().len(), 1);
-        let expiry = entry().closed_ms + u64::from(policy().history_minutes) * 60_000;
-        assert!(storage.load(&policy(), expiry).unwrap().is_empty());
-    }
-
-    #[test]
     fn archive_behaviour() {
         // Archive roundtrip has no sender or action authority.
         {

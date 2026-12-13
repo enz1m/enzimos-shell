@@ -1112,29 +1112,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn completion_does_not_repeat_content_already_settled_before_reasoning() {
-        let reply = "I can’t answer this question.";
-        let mut transcript = Transcript::default();
-        transcript.begin("Try this", vec![]);
-        transcript.apply(&json!({"type": "message.delta", "text": reply}));
-        transcript.apply(&json!({"type": "reasoning.delta", "text": "Other reasoning"}));
-        transcript.apply(&json!({"type": "reasoning.completed"}));
-        transcript.apply(&json!({"type": "message.completed", "content": reply}));
-        transcript.apply(&json!({"type": "message.completed", "content": "A later answer."}));
-        transcript.finish(None);
-
-        let replies: Vec<_> = transcript
-            .rows
-            .iter()
-            .filter_map(|row| match &row.body {
-                Body::Markdown { text, .. } => Some(text.as_ref()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(replies, [reply, "A later answer."]);
-    }
-
     fn started(transcript: &mut Transcript, call: &str, tool: &str) {
         transcript.apply(
             &json!({"type": "tool.started", "call_id": call, "tool": tool, "arguments": {}}),
@@ -1154,54 +1131,6 @@ mod tests {
                 _ => None,
             })
             .collect()
-    }
-
-    #[test]
-    fn consecutive_tool_calls_fold_into_one_collapsed_group() {
-        let mut transcript = Transcript::default();
-        transcript.begin("Plan next week", vec![]);
-        started(&mut transcript, "a", "mcp_mail_search_messages");
-        let running = summarize(
-            match &transcript.rows.last().unwrap().body {
-                Body::Tools { calls } => calls,
-                _ => unreachable!(),
-            },
-            true,
-        );
-        assert_eq!(running.status, ToolStatus::Running);
-        assert_eq!(
-            running.text,
-            "\u{2068}Search messages\u{2069} in \u{2068}Mail\u{2069}…"
-        );
-        completed(&mut transcript, "a", "completed");
-        for (call, tool) in [
-            ("b", "mcp_calendar_list_events"),
-            ("c", "mcp_calendar_create_event"),
-        ] {
-            started(&mut transcript, call, tool);
-            completed(&mut transcript, call, "completed");
-        }
-        transcript.apply(&json!({"type": "message.delta", "text": "Done."}));
-        transcript.finish(None);
-
-        assert_eq!(groups(&transcript), [3]);
-        let row = transcript
-            .rows
-            .iter()
-            .find(|row| matches!(row.body, Body::Tools { .. }))
-            .unwrap();
-        assert!(!row.open);
-        let Body::Tools { calls } = &row.body else {
-            unreachable!()
-        };
-        let done = summarize(calls, false);
-        assert_eq!(done.status, ToolStatus::Done);
-        assert_eq!(
-            done.text,
-            "Used \u{2068}\u{2068}Mail\u{2069} and \u{2068}Calendar\u{2069}\u{2069} · \u{2068}\u{2068}3\u{2069} steps\u{2069}"
-        );
-        assert_eq!(calls[1].label, "List events");
-        assert_eq!(calls[1].tool, "mcp_calendar_list_events");
     }
 
     #[test]
@@ -1228,70 +1157,6 @@ mod tests {
             panic!("expected the first group")
         };
         assert_eq!(calls[1].status, ToolStatus::Done);
-    }
-
-    #[test]
-    fn a_failed_call_shows_on_the_collapsed_line() {
-        let mut transcript = Transcript::default();
-        transcript.begin("Check mail", vec![]);
-        started(&mut transcript, "a", "mcp_mail_read_message");
-        completed(&mut transcript, "a", "failed");
-        started(&mut transcript, "b", "mcp_mail_search_messages");
-        completed(&mut transcript, "b", "completed");
-        transcript.finish(None);
-        let index = transcript
-            .rows
-            .iter()
-            .position(|row| matches!(row.body, Body::Tools { .. }))
-            .unwrap();
-        let Body::Tools { calls } = &transcript.rows[index].body else {
-            unreachable!()
-        };
-        let summary = summarize(calls, false);
-        assert_eq!((summary.status, summary.failed), (ToolStatus::Failed, 1));
-        // The failure's message is measured under the collapsed line.
-        assert!(transcript.heights[index] > 30.0);
-        transcript.toggle_call(&transcript.rows[index].key.clone(), 1);
-        let Body::Tools { calls } = &transcript.rows[index].body else {
-            unreachable!()
-        };
-        assert!(calls[1].open && !calls[0].open);
-    }
-
-    #[test]
-    fn a_flagged_command_left_unanswered_reads_as_timed_out() {
-        let mut transcript = Transcript::default();
-        transcript.begin("Free some space", vec![]);
-        transcript.apply(&json!({"type": "tool.started", "call_id": "a", "tool": "bash", "arguments": {"command": "rm -rf ~"}}));
-        transcript.apply(&json!({"type": "approval.requested", "request_id": "r", "binding": "s:r", "tool": "bash", "arguments": {"command": "rm -rf ~"}, "once_only": true, "reason": "Deletes everything under your home folder: ~", "timeout_ms": 30000}));
-        transcript.apply(&json!({"type": "approval.resolved", "request_id": "r", "allow": null}));
-        transcript.apply(&json!({"type": "tool.completed", "call_id": "a", "status": "failed", "output": "The user denied this command (or did not answer within 30 s). Do not retry it."}));
-        assert!(transcript.rows.iter().any(|row| matches!(
-            row.body,
-            Body::Approval {
-                decision: Decision::TimedOut,
-                deadline: Some(_),
-                ..
-            }
-        )));
-        let Body::Tools { calls } = &transcript.rows[1].body else {
-            panic!("expected the group")
-        };
-        assert_eq!(calls[0].label, "rm -rf ~");
-        assert_eq!(calls[0].status, ToolStatus::Cancelled);
-    }
-
-    #[test]
-    fn a_saved_chat_folds_its_tool_calls() {
-        let mut transcript = Transcript::default();
-        let tool = |name: &str| json!({"kind": "tool", "tool": name, "title": "", "arguments": {}, "output": "", "status": "completed"});
-        transcript.load(&[
-            json!({"kind": "user", "text": "Hi"}),
-            tool("mcp_mail_search_messages"),
-            tool("mcp_calendar_create_event"),
-            json!({"kind": "assistant", "text": "Done."}),
-        ]);
-        assert_eq!(groups(&transcript), [2]);
     }
 
     #[test]

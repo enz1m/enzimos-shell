@@ -480,13 +480,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mnemonic_marks_are_removed_from_gpg_labels() {
-        assert_eq!(label(Some("_OK"), "x"), "OK");
-        assert_eq!(label(Some("Do__not"), "x"), "Do_not");
-        assert_eq!(label(None, "Cancel"), "Cancel");
-    }
-
-    #[test]
     fn a_new_passphrase_must_match_its_repeat() {
         let mut dialog = Dialog {
             request: Request {

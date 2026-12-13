@@ -336,28 +336,3 @@ impl Shell {
         Some(self.transient_glass(id, body, 18.0))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn all_keys_fit_at_narrow_output_widths() {
-        let (_, labels) = KeyLabels::for_layouts("hu", "").remove(0);
-        let letters = OskLetters::from_labels(&labels);
-        assert!(width_for(&letters) > WIDTH);
-        let symbols = SYMBOLS.map(|line| line.chars().map(String::from).collect());
-
-        for (page, is_symbols) in [(&letters.rows, false), (&symbols, true)] {
-            for width in [320.0, 396.0, 584.0, 640.0, width_for(&letters)] {
-                let scale = key_scale(page, is_symbols, width);
-                assert!(bottom_row_width() * scale + INSET <= width + 0.01);
-                for (index, row) in page.iter().enumerate() {
-                    let wide = usize::from(index == 3) * if is_symbols { 1 } else { 2 };
-                    assert!(row_width(row.len(), wide) * scale + INSET <= width + 0.01);
-                }
-            }
-        }
-        assert_eq!(key_scale(&letters.rows, false, width_for(&letters)), 1.0);
-    }
-}

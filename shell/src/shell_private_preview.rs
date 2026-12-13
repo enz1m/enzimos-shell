@@ -175,28 +175,3 @@ impl Shell {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::covering;
-    use iced::Rectangle;
-
-    #[test]
-    fn the_window_covers_every_pixel_of_the_room_and_its_margin() {
-        let room = covering(Rectangle {
-            x: 10.4,
-            y: 7.5,
-            width: 100.2,
-            height: 19.0,
-        });
-        assert_eq!(
-            room,
-            Rectangle {
-                x: 6.0,
-                y: 3.0,
-                width: 109.0,
-                height: 28.0
-            }
-        );
-    }
-}

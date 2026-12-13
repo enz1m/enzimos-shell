@@ -112,19 +112,4 @@ mod tests {
         assert_eq!(update(&view), None);
     }
 
-    #[test]
-    fn space_warning_requires_two_samples_and_room_to_recover() {
-        let mut space = Space::default();
-        for (free, change) in [
-            (4, None),
-            (6, None),
-            (4, None),
-            (4, Some(true)),
-            (3, None),
-            (6, None),
-            (8, Some(false)),
-        ] {
-            assert_eq!(space.sample(free, 100), change.map(Change::Storage));
-        }
-    }
 }

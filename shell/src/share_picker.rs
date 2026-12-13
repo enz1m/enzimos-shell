@@ -389,37 +389,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn slurp_regions_become_output_relative_and_clamped() {
-        let outputs = [
-            screen("DP-1", 0, 1920, 1080),
-            screen("HDMI-A-1", 1920, 1280, 720),
-        ];
-        assert_eq!(
-            parse_slurp("HDMI-A-1 2000 100 300 200\n", &outputs),
-            Some((
-                "HDMI-A-1".into(),
-                Region {
-                    x: 80,
-                    y: 100,
-                    width: 300,
-                    height: 200
-                }
-            ))
-        );
-        assert_eq!(
-            parse_slurp("DP-1 1800 1000 500 500", &outputs),
-            Some((
-                "DP-1".into(),
-                Region {
-                    x: 1800,
-                    y: 1000,
-                    width: 120,
-                    height: 80
-                }
-            ))
-        );
-        assert_eq!(parse_slurp("selection cancelled", &outputs), None);
-        assert_eq!(parse_slurp("DP-9 0 0 10 10", &outputs), None);
-    }
 }

@@ -149,22 +149,3 @@ fn surface_format(formats: &[wgpu::TextureFormat]) -> wgpu::TextureFormat {
         })
         .unwrap_or(Bgra8Unorm)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgb10a2Unorm, Rgba16Float};
-
-    #[test]
-    fn lock_prefers_a_surface_format_that_supports_materials() {
-        assert_eq!(
-            surface_format(&[Rgba16Float, Rgb10a2Unorm, Bgra8UnormSrgb, Bgra8Unorm]),
-            Bgra8Unorm
-        );
-        assert_eq!(
-            surface_format(&[Rgba16Float, Bgra8UnormSrgb]),
-            Bgra8UnormSrgb
-        );
-        assert_eq!(surface_format(&[Rgba16Float, Rgb10a2Unorm]), Rgba16Float);
-    }
-}

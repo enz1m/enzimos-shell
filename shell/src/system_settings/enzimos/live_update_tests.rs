@@ -65,7 +65,7 @@ async fn live_update_survives_backend_replacement() {
             NAME,
             PATH,
             Service {
-                admitted: Some(admitted.clone()),
+                admitted: Some(Arc::clone(&admitted)),
             },
         )
         .await;

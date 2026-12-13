@@ -1162,7 +1162,7 @@ impl Shell {
             } else {
                 state.transcript.activity()
             };
-            let label = enz_text(format!("{activity}…"))
+            let label = enz_text(format!("{}…", activity.trim_end_matches('…')))
                 .size_px(SMALL)
                 .color_resolved(move |_| {
                     let pulse = (read.get() * std::f32::consts::TAU / 1.6).sin() * 0.22 + 0.72;

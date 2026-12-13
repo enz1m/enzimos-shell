@@ -889,6 +889,9 @@ impl Shell {
                 else {
                     return Task::none();
                 };
+                if run.loading_model && resident == Some(true) {
+                    eprintln!("assistant model_ready_ms={}", run.since.elapsed().as_millis());
+                }
                 run.loading_model = resident == Some(false);
                 run.checking_model = run.loading_model;
                 if run.checking_model

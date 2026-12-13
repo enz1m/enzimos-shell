@@ -2059,26 +2059,6 @@ mod recovery_publisher_tests {
         }
     }
 
-    struct Skipped;
-
-    #[zbus::interface(name = "org.freedesktop.systemd1.Unit")]
-    impl Skipped {
-        #[zbus(property)]
-        fn active_state(&self) -> &'static str {
-            "inactive"
-        }
-    }
-
-    struct SkippedService;
-
-    #[zbus::interface(name = "org.freedesktop.systemd1.Service")]
-    impl SkippedService {
-        #[zbus(property)]
-        fn exec_main_status(&self) -> i32 {
-            78
-        }
-    }
-
     #[tokio::test]
     async fn recovery_status_distinguishes_build_publication_and_failure() {
         let bus = crate::test_bus::Bus::start();

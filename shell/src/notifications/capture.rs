@@ -472,16 +472,7 @@ fn file_uri(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        capture::{Preferences, keep},
-        notifications::{
-            archive::Storage,
-            model::{Action as Invoke, Model, Policy},
-            origin::Origin,
-            server::Snapshot,
-        },
-    };
-    use std::{os::unix::fs::PermissionsExt, time::Instant};
+    use std::os::unix::fs::PermissionsExt;
 
     fn saved(directory: &Path, name: &str, bytes: &[u8]) -> SavedFile {
         let path = directory.join(name);

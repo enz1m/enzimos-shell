@@ -222,7 +222,7 @@ pub(crate) enum Event {
 // Where the conversation goes: greetd, or a stand-in for the nested preview.
 enum Backend {
     Greetd(Client),
-    #[cfg(any(test, feature = "greeter-preview"))]
+    #[cfg(feature = "greeter-preview")]
     Preview {
         expected: String,
         asked: bool,
@@ -235,14 +235,14 @@ impl Backend {
                 client.broken = true;
                 let _ = client.stream.shutdown(std::net::Shutdown::Both);
             }
-            #[cfg(any(test, feature = "greeter-preview"))]
+            #[cfg(feature = "greeter-preview")]
             Self::Preview { asked, .. } => *asked = false,
         }
     }
     fn call(&mut self, request: Value) -> Result<Reply, String> {
         match self {
             Self::Greetd(client) => client.call(request),
-            #[cfg(any(test, feature = "greeter-preview"))]
+            #[cfg(feature = "greeter-preview")]
             Self::Preview { expected, asked } => Ok(match request["type"].as_str() {
                 Some("create_session") => {
                     *asked = true;
@@ -295,7 +295,7 @@ fn conversation(
     let control = Arc::new(Mutex::new(Control::default()));
     match &mut backend {
         Backend::Greetd(client) => client.control = Some(Arc::clone(&control)),
-        #[cfg(any(test, feature = "greeter-preview"))]
+        #[cfg(feature = "greeter-preview")]
         Backend::Preview { .. } => {}
     }
     let (tx, rx) = mpsc::channel();
@@ -349,7 +349,7 @@ fn conversation_worker(
         }
         match &mut backend {
             Backend::Greetd(client) => client.epoch = epoch,
-            #[cfg(any(test, feature = "greeter-preview"))]
+            #[cfg(feature = "greeter-preview")]
             Backend::Preview { .. } => {}
         }
         // A refused biometric attempt leaves the password to the user, without a delay.

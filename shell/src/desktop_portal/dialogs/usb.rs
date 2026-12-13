@@ -147,14 +147,6 @@ impl Usb {
 mod tests {
     use super::*;
 
-    fn info(pairs: &[(&str, &str)]) -> Options {
-        let properties: Options = pairs
-            .iter()
-            .map(|(key, value)| ((*key).into(), owned(Value::from(*value))))
-            .collect();
-        Options::from([("properties".into(), owned(Value::from(properties)))])
-    }
-
     #[test]
     fn only_chosen_devices_are_granted_with_their_requested_access() {
         let writable = Options::from([("writable".into(), owned(Value::from(true)))]);

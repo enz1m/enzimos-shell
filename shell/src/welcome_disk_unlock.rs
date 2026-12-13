@@ -22,10 +22,6 @@ use iced::{
 use std::io::{Read as _, Write as _};
 use std::time::Duration;
 
-#[cfg(test)]
-#[path = "test_bus.rs"]
-mod test_bus;
-
 /// The argument that runs the background enrollment helper.
 pub(crate) const ENROLL_ARGUMENT: &str = "--enroll-disk-unlock";
 /// The longest the helper waits for recovery to be prepared.
@@ -739,10 +735,6 @@ pub(crate) fn helper_main(mode: &str) -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{
-        Arc,
-        atomic::{AtomicU32, Ordering},
-    };
 
     #[test]
     fn finish_waits_for_complete_input_and_hands_over_one_secret() {

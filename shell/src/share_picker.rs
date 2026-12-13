@@ -325,18 +325,6 @@ pub fn app_names(windows: &[SharedWindow]) -> HashMap<String, String> {
 mod tests {
     use super::*;
 
-    fn screen(name: &str, x: i32, width: i32, height: i32) -> Output {
-        Output {
-            name: name.into(),
-            x,
-            width,
-            height,
-            pixel_width: width * 2,
-            pixel_height: height * 2,
-            ..Default::default()
-        }
-    }
-
     #[test]
     fn reply_lines_match_the_portal_protocol() {
         let screen = Selection::Screen("DP-1".into());

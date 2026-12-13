@@ -105,7 +105,7 @@ struct Host {
     sysfs: tempfile::TempDir,
     actions: Arc<Mutex<Vec<String>>>,
     _authority: zbus::Connection,
-    profiles: zbus::Connection,
+    _profiles: zbus::Connection,
 }
 
 impl Host {
@@ -158,7 +158,7 @@ impl Host {
             sysfs,
             actions,
             _authority: authority,
-            profiles,
+            _profiles: profiles,
         }
     }
 
@@ -191,15 +191,6 @@ impl Host {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         task
-    }
-
-    async fn set_profile(&self, profile: &str) {
-        let server = self.profiles.object_server();
-        let interface = server
-            .interface::<_, Profiles>("/org/freedesktop/UPower/PowerProfiles")
-            .await
-            .unwrap();
-        interface.get_mut().await.active = profile.to_owned();
     }
 
     fn preference(&self, number: u32) -> String {

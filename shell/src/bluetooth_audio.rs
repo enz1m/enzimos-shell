@@ -146,37 +146,3 @@ fn device(object: &Value) -> Option<Device> {
         indices: best.into_iter().map(|(p, index, ..)| (p, index)).collect(),
     })
 }
-
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-
-    /// A headset as PipeWire 1.x lists it, playing music.
-    pub(crate) const HEADSET: &str = r#"[
-      {"id": 31, "type": "PipeWire:Interface:Node", "info": {"props": {"media.class": "Audio/Sink"}}},
-      {"id": 75, "type": "PipeWire:Interface:Device", "info": {
-        "props": {"device.api": "bluez5", "api.bluez5.address": "ac:80:0a:11:22:33",
-                  "device.name": "bluez_card.AC_80_0A_11_22_33"},
-        "params": {
-          "EnumProfile": [
-            {"index": 0, "name": "off", "available": "yes", "priority": 0},
-            {"index": 1, "name": "a2dp-sink", "available": "yes", "priority": 16},
-            {"index": 2, "name": "headset-head-unit", "available": "yes", "priority": 1},
-            {"index": 3, "name": "a2dp-sink-sbc", "available": "yes", "priority": 17},
-            {"index": 4, "name": "a2dp-sink-aac", "available": "no", "priority": 18},
-            {"index": 5, "name": "headset-head-unit-msbc", "available": "yes", "priority": 2}
-          ],
-          "Profile": [{"index": 2, "name": "headset-head-unit"}]
-        }}},
-      {"id": 80, "type": "PipeWire:Interface:Device", "info": {
-        "props": {"device.api": "bluez5", "api.bluez5.address": "C8:7B:23:10:20:30"},
-        "params": {"EnumProfile": [
-            {"index": 0, "name": "off"},
-            {"index": 1, "name": "a2dp-sink", "available": "yes"}
-          ], "Profile": [{"index": 1, "name": "a2dp-sink"}]}}},
-      {"id": 90, "type": "PipeWire:Interface:Device", "info": {
-        "props": {"device.api": "alsa"},
-        "params": {"EnumProfile": [{"index": 1, "name": "a2dp-sink"}, {"index": 2, "name": "headset-head-unit"}]}}}
-    ]"#;
-
-}

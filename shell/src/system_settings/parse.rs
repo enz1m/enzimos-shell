@@ -843,7 +843,6 @@ pub(super) fn valid_zone(zone: &str) -> bool {
 
 #[cfg(test)]
 mod playback_tests {
-    use super::playback_streams;
 
     #[test]
     fn device_lines_do_not_truncate_at_thirty_two() {

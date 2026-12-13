@@ -409,7 +409,6 @@ pub(super) fn ringing<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read as _;
 
     // The reply must be queued before waking the event loop.
     #[test]

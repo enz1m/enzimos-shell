@@ -725,59 +725,6 @@ pub type BenchmarkKey = (String, String);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::local_ai::{InferencePreferences, download::Phase};
-    use std::collections::BTreeMap;
-
-    fn inference(models: &[&str], speech: &[&str], runtimes: &[&str], backend: &str) -> Inference {
-        Inference {
-            revision: "0".repeat(64),
-            persistent: true,
-            preferences: InferencePreferences {
-                cpu_threads: None,
-                memory_mib: 1900,
-                idle_seconds: 60,
-                context: None,
-                backend: backend.to_owned(),
-                default_model: models.first().copied().unwrap_or_default().to_owned(),
-                gpu_device: None,
-                processing_unit: None,
-            },
-            models: models.iter().map(|m| (*m).to_owned()).collect(),
-            default_context: None,
-            default_limits: None,
-            speech_models: speech.iter().map(|m| (*m).to_owned()).collect(),
-            model_titles: BTreeMap::from([("lfm3".to_owned(), "LFM3 2B".to_owned())]),
-            speech_default: None,
-            loaded_model: None,
-            backend: None,
-            jobs: 0,
-            failure: None,
-            peak_rss_mib: None,
-            installed_runtimes: runtimes.iter().map(|r| (*r).to_owned()).collect(),
-            gpus: Vec::new(),
-            processing_units: Vec::new(),
-            acceleration_hardware: Default::default(),
-        }
-    }
-
-    fn offer(id: &str, speech: bool, added: bool) -> ModelOffer {
-        ModelOffer {
-            id: id.to_owned(),
-            title: id.to_uppercase(),
-            size: "487 MB".to_owned(),
-            description: "A model".to_owned(),
-            speech,
-            streaming: false,
-            needs_runtime: false,
-            added,
-            default: false,
-            removable: added,
-        }
-    }
-
-    fn service(services: &[Service], id: ServiceId) -> &Service {
-        services.iter().find(|s| s.id == id).unwrap()
-    }
 
     #[test]
     fn service_keys_round_trip() {

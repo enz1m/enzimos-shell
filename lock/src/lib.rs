@@ -1854,7 +1854,6 @@ fn hyprland_xray() -> bool {
 
 #[cfg(test)]
 mod wake_tests {
-    use super::drain_open;
 
     #[test]
     fn resting_lock_consumes_the_wake_key_and_greeter_allows_type_through() {

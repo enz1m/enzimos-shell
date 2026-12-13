@@ -783,17 +783,6 @@ pub type Inventory = Arc<Vec<Item>>;
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn item(id: &str, title: &str) -> Item {
-        Item::new(
-            id,
-            Category::Apps,
-            title,
-            "Application",
-            "Open",
-            "app-window",
-            Some(Target::App(AppTarget::Prepared(id.into()))),
-        )
-    }
     #[test]
     fn subsequence_paths_match_reference() {
         fn reference(text: &str, token: &str) -> bool {

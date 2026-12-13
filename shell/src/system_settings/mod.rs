@@ -872,7 +872,7 @@ async fn recovery_job() -> Option<enzimos::RecoveryJob> {
                 enzimos::RecoveryJob::PublishEnvironment,
             ),
         ] {
-            if unit_state(&bus, unit).await.ok().as_deref() == Some("activating") {
+            if setup_unit_running(&bus, unit).await {
                 return Some(job);
             }
         }
@@ -942,6 +942,18 @@ async fn setup_status(include_timer: bool) -> Option<SetupWork> {
     })
     .await
     .flatten()
+}
+
+// A simple service finishes its start job before the publisher releases the
+// package lock. An exited oneshot can remain active indefinitely.
+async fn setup_unit_running(bus: &zbus::Connection, unit: &str) -> bool {
+    match unit_state(bus, unit).await.as_deref() {
+        Ok("activating") => true,
+        Ok("active") => unit_property(bus, unit, "SubState")
+            .await
+            .is_ok_and(|state| state == "running"),
+        _ => false,
+    }
 }
 
 async fn unit_state(bus: &zbus::Connection, unit: &str) -> zbus::Result<String> {
@@ -2063,13 +2075,40 @@ mod recovery_publisher_tests {
         }
     }
 
-    struct Publisher;
+    struct Publisher(&'static str, &'static str);
 
     #[zbus::interface(name = "org.freedesktop.systemd1.Unit")]
     impl Publisher {
         #[zbus(property)]
         fn active_state(&self) -> &'static str {
-            "failed"
+            self.0
+        }
+
+        #[zbus(property)]
+        fn sub_state(&self) -> &'static str {
+            self.1
+        }
+    }
+
+    #[tokio::test]
+    async fn publication_can_outlive_its_start_job() {
+        for (substate, running) in [("running", true), ("exited", false)] {
+            let bus = crate::test_bus::Bus::start();
+            let manager = bus
+                .serve(
+                    "org.freedesktop.systemd1",
+                    "/org/freedesktop/systemd1",
+                    Manager(Default::default()),
+                )
+                .await;
+            manager
+                .object_server()
+                .at("/org/freedesktop/systemd1/unit/fixture", Publisher("active", substate))
+                .await
+                .unwrap();
+            let client = bus.client().await;
+            assert!(recovery_jobs(&client).await.unwrap().is_none());
+            assert_eq!(setup_unit_running(&client, "enzimos-recovery-env-publish.service").await, running);
         }
     }
 
@@ -2103,7 +2142,7 @@ mod recovery_publisher_tests {
             .await;
         manager
             .object_server()
-            .at("/org/freedesktop/systemd1/unit/fixture", Publisher)
+            .at("/org/freedesktop/systemd1/unit/fixture", Publisher("failed", "failed"))
             .await
             .unwrap();
         let client = bus.client().await;

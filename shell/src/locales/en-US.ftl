@@ -6262,6 +6262,7 @@ ai-recommended-detail = { $count ->
 ai-recommended-download = Download all
 ai-recommended-downloading = Downloading recommended models
 ai-recommended-progress = { $done } of { $total }
+ai-service-busy = The AI service is busy. Try again in a moment.
 ai-recommended-failed = Download stopped. { $reason }
 ai-search-services = ai services models runtime local on-device download add model file benchmark status
 ai-search-chat = chat assistant language model llm text model context

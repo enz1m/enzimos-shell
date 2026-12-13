@@ -169,8 +169,19 @@ pub(super) fn cancelled(error: &zbus::Error) -> bool {
     matches!(error, zbus::Error::Failure(message) if message == "AI job cancelled")
 }
 
+const BUSY: &str = "org.enzimos.AI1.Error.Busy";
+
+fn install_delay(hint: &str, remaining: Duration) -> Option<Duration> {
+    let ms = hint.strip_prefix("retry_after_ms=")?.parse::<u32>().ok()?;
+    let delay = Duration::from_millis(u64::from(ms.max(500)));
+    (delay <= remaining).then_some(delay)
+}
+
 pub(in crate::settings_app) fn error_message(error: zbus::Error) -> String {
     match error {
+        zbus::Error::MethodError(name, ..) if name.as_str() == BUSY => {
+            enzui_shell::i18n::tr("ai-service-busy").to_owned()
+        }
         zbus::Error::MethodError(_, Some(message), _) if !message.is_empty() => message,
         error => error.to_string(),
     }
@@ -361,7 +372,21 @@ impl Client {
             .interface(JOB)?
             .build();
         let mut signals = zbus::MessageStream::for_match_rule(rule, &self.0, Some(32)).await?;
-        let path: OwnedObjectPath = self.call(method, body).await?;
+        // Busy before a job exists is safe to retry. Never resubmit an accepted job.
+        let mut remaining = Duration::from_secs(10);
+        let path: OwnedObjectPath = loop {
+            let result = self.call(method, body).await;
+            if method == "InstallModel"
+                && let Err(zbus::Error::MethodError(name, Some(hint), _)) = &result
+                && name.as_str() == BUSY
+                && let Some(delay) = install_delay(hint, remaining)
+            {
+                remaining -= delay;
+                tokio::time::sleep(delay).await;
+                continue;
+            }
+            break result?;
+        };
         let cancelled = async {
             match cancel {
                 Some(cancel) => cancel.notified().await,
@@ -413,5 +438,19 @@ impl Client {
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn install_retry_respects_the_service_hint_and_wait_budget() {
+        let budget = Duration::from_secs(2);
+        assert_eq!(install_delay("retry_after_ms=2000", budget), Some(budget));
+        assert_eq!(install_delay("retry_after_ms=2001", budget), None);
+        assert_eq!(install_delay("retry_after_ms=0", Duration::ZERO), None);
+        assert_eq!(install_delay("unavailable", budget), None);
     }
 }

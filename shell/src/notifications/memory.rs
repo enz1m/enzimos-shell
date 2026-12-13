@@ -7,8 +7,16 @@ use crate::{
     window_feed,
 };
 use iced::futures::SinkExt;
+use rustix::fs::inotify;
 use serde_json::Value;
-use std::{collections::BTreeMap, fs, path::PathBuf, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs, io,
+    os::fd::OwnedFd,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use tokio::io::unix::AsyncFd;
 
 const MINUTE: u64 = 60_000_000;
 const MANAGER: &str = "io.github.enzui.TaskManager";
@@ -93,7 +101,7 @@ impl Losses {
         }
         let mut ids = app_ids(group);
         if ids.is_empty() {
-            // A short-lived app can exit between two inventory samples.
+            // A short-lived app can exit before the wakeup arrives.
             let desktop = match name {
                 "mail-app" => Some("io.github.enzui.Mail"),
                 "calendar-app" => Some("io.github.enzui.Calendar"),
@@ -200,8 +208,8 @@ impl Losses {
     }
 }
 
-// Read only unit membership, never command lines or environments. Keep one
-// previous inventory because earlyoom logs the PID, not the unit it belonged to.
+// Capture unit membership once per burst while a signalled app may still
+// be exiting. Discard the hints after the burst so recycled PIDs cannot inherit them.
 fn inventory() -> BTreeMap<u32, String> {
     let uid = rustix::process::getuid().as_raw();
     let mut groups = BTreeMap::new();
@@ -236,17 +244,43 @@ fn inventory() -> BTreeMap<u32, String> {
     groups
 }
 
-/// Total memory stall time, or `None` where pressure information is unavailable.
-fn pressure() -> Option<u64> {
-    fs::read_to_string("/proc/pressure/memory")
-        .ok()?
-        .lines()
-        .find(|line| line.starts_with("some "))?
-        .rsplit_once("total=")?
-        .1
-        .trim()
-        .parse()
-        .ok()
+#[allow(unsafe_code)]
+fn watch(dir: &Path, flags: inotify::WatchFlags) -> io::Result<AsyncFd<OwnedFd>> {
+    let fd = inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC)?;
+    inotify::add_watch(&fd, dir, flags)?;
+    // SAFETY: AsyncFd owns the descriptor until deregistration and its number stays fixed.
+    unsafe { AsyncFd::register_with_interest(fd, tokio::io::Interest::READABLE) }
+        .map_err(Into::into)
+}
+
+// A service restart replaces the runtime directory. Watch its parent only
+// while it is missing, installing the parent watch before checking again.
+async fn listen(dir: &Path) -> io::Result<AsyncFd<OwnedFd>> {
+    use inotify::WatchFlags as Flags;
+    let events = Flags::CLOSE_WRITE | Flags::DELETE_SELF;
+    match watch(dir, events) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let parent = watch(dir.parent().ok_or(error)?, Flags::CREATE | Flags::MOVED_TO)?;
+            loop {
+                match watch(dir, events) {
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => wake(&parent).await?,
+                    result => return result,
+                }
+            }
+        }
+        result => result,
+    }
+}
+
+async fn wake(fd: &AsyncFd<OwnedFd>) -> io::Result<()> {
+    loop {
+        let mut ready = fd.readable().await?;
+        if let Ok(result) = ready.try_io(|inner| {
+            rustix::io::read(inner.get_ref(), &mut [0u8; 4096][..]).map_err(io::Error::from)
+        }) {
+            return result.map(|_| ());
+        }
+    }
 }
 
 fn now() -> u64 {
@@ -256,26 +290,38 @@ fn now() -> u64 {
 
 #[derive(Default)]
 struct Batch {
-    seen: u64,
+    since: u64,
+    seen: BTreeSet<(u64, Option<u32>)>,
+    pending: bool,
     started: u64,
     losses: Losses,
 }
 
 impl Batch {
     fn accept(&mut self, rows: &[Value], groups: &BTreeMap<u32, String>) -> Option<Notice> {
-        let mut next = self.seen;
+        self.pending = false;
+        let mut changed = false;
+        // A later loss may arrive before an earlier SIGTERM has taken effect.
+        // Keep individual receipts for the backend's two-minute lookback.
+        let cutoff = now().saturating_sub(2 * MINUTE);
+        self.seen.retain(|(time, _)| *time >= cutoff);
         let mut quiet = true;
         for row in rows {
-            let Some(time) = row["time"].as_u64().filter(|time| *time > self.seen) else {
+            let Some(time) = row["time"].as_u64().filter(|time| *time > self.since) else {
                 continue;
             };
             let pid = row["pid"].as_u64().and_then(|p| u32::try_from(p).ok());
+            if self.seen.contains(&(time, pid)) {
+                continue;
+            }
             if let Some(pid) = pid
                 && fs::metadata(format!("/proc/{pid}")).is_ok()
             {
+                self.pending = true;
                 continue;
             }
-            next = next.max(time);
+            self.seen.insert((time, pid));
+            changed = true;
             if self.started == 0 || time.saturating_sub(self.started) >= 2 * MINUTE {
                 self.started = time;
                 self.losses = Losses::default();
@@ -283,10 +329,9 @@ impl Batch {
             }
             self.losses.add(row, pid.and_then(|pid| groups.get(&pid)));
         }
-        if next == self.seen {
+        if !changed {
             return None;
         }
-        self.seen = next;
         self.losses.notice(quiet)
     }
 }
@@ -297,50 +342,136 @@ pub fn changes() -> impl iced::futures::Stream<Item = Notice> {
             return;
         }
         let mut batch = Batch {
-            seen: now(),
+            since: now(),
             ..Batch::default()
         };
-        let mut groups = tokio::task::spawn_blocking(inventory)
-            .await
-            .unwrap_or_default();
-        let mut stalls = pressure();
-        let mut asked = std::time::Instant::now();
-        loop {
-            tokio::time::sleep(Duration::from_secs(20)).await;
-            // Kills follow memory stalls. Without new stalls, ask the backend
-            // only often enough to stay inside its two-minute event window.
-            let current = pressure();
-            if current == stalls && asked.elapsed() < Duration::from_secs(100) {
-                groups = tokio::task::spawn_blocking(inventory)
-                    .await
-                    .unwrap_or_default();
-                continue;
-            }
-            stalls = current;
-            asked = std::time::Instant::now();
-            let Some(backend) = Backend::connect().await else {
-                continue;
-            };
-            let Ok(result) = backend.query("memory-events").await else {
-                continue;
-            };
-            let Ok((state, current, notice)) = tokio::task::spawn_blocking(move || {
-                let notice = result["events"]
-                    .as_array()
-                    .and_then(|rows| batch.accept(rows, &groups));
-                (batch, inventory(), notice)
-            })
-            .await
-            else {
+        let dir = Path::new("/run/enzimos-memory-events");
+        let Ok(mut fd) = listen(dir).await else {
+            return;
+        };
+        while wake(&fd).await.is_ok() {
+            // Rearm before querying so a second burst stays queued.
+            let Ok(next) = listen(dir).await else {
                 return;
             };
-            batch = state;
-            groups = current;
-            if let Some(notice) = notice
-                && output.send(notice).await.is_err()
-            {
-                return;
+            fd = next;
+            let mut groups = tokio::task::spawn_blocking(inventory)
+                .await
+                .unwrap_or_default();
+            // The journal entry may precede process exit. Retry only during
+            // this burst, including transient backend activation failures.
+            for delay in [300, 900, 1800] {
+                tokio::time::sleep(Duration::from_millis(delay)).await;
+                let Some(backend) = Backend::connect().await else {
+                    continue;
+                };
+                let Ok(result) = backend.query("memory-events").await else {
+                    continue;
+                };
+                let Ok((state, hints, notice)) = tokio::task::spawn_blocking(move || {
+                    let rows = result["events"]
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or_default();
+                    let notice = batch.accept(rows, &groups);
+                    (batch, groups, notice)
+                })
+                .await
+                else {
+                    return;
+                };
+                batch = state;
+                groups = hints;
+                if let Some(notice) = notice
+                    && output.send(notice).await.is_err()
+                {
+                    return;
+                }
+                if !batch.pending {
+                    break;
+                }
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn wake_only_after_a_write_closes() {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let dir = tempfile::tempdir().unwrap();
+                let fd = listen(dir.path()).await.unwrap();
+                let file = fs::File::create(dir.path().join("changed")).unwrap();
+                assert!(
+                    tokio::time::timeout(Duration::from_millis(25), wake(&fd))
+                        .await
+                        .is_err()
+                );
+                drop(file);
+                tokio::time::timeout(Duration::from_secs(2), wake(&fd))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert!(
+                    tokio::time::timeout(Duration::from_millis(25), wake(&fd))
+                        .await
+                        .is_err()
+                );
+            });
+    }
+
+    #[test]
+    fn reattach_after_the_runtime_directory_is_replaced() {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let parent = tempfile::tempdir().unwrap();
+                let dir = parent.path().join("events");
+                fs::create_dir(&dir).unwrap();
+                let fd = listen(&dir).await.unwrap();
+                fs::remove_dir(&dir).unwrap();
+                let limit = Duration::from_secs(2);
+                tokio::time::timeout(limit, wake(&fd))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let (fd, ()) = tokio::join!(tokio::time::timeout(limit, listen(&dir)), async {
+                    tokio::task::yield_now().await;
+                    fs::create_dir(&dir).unwrap();
+                });
+                fs::write(dir.join("changed"), []).unwrap();
+                tokio::time::timeout(limit, wake(&fd.unwrap().unwrap()))
+                    .await
+                    .unwrap()
+                    .unwrap();
+            });
+    }
+
+    #[test]
+    fn an_earlier_loss_can_finish_after_a_later_one() {
+        let mut batch = Batch::default();
+        let groups = BTreeMap::new();
+        let time = now();
+        let later = json!({"kind":"refused","time":time});
+        let earlier = json!({"kind":"stopped","time":time-1});
+        assert!(
+            !batch
+                .accept(std::slice::from_ref(&later), &groups)
+                .unwrap()
+                .quiet
+        );
+        let rows = [earlier, later];
+        assert!(batch.accept(&rows, &groups).unwrap().quiet);
+        assert!(batch.accept(&rows, &groups).is_none());
+    }
 }

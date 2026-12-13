@@ -32,6 +32,7 @@ struct Dialog {
     window: window::Id,
     height: f32,
     deciding: bool,
+    shown_at: Option<std::time::Instant>,
     notice: Option<String>,
     gate: ArmGate,
 }
@@ -98,6 +99,7 @@ impl App {
             window: window::Id::unique(),
             height: 0.0,
             deciding: false,
+            shown_at: None,
             notice: None,
             gate: ArmGate::default(),
         };
@@ -174,6 +176,7 @@ impl App {
             }
             Message::Shown(window) => {
                 if let Some(dialog) = self.current.as_mut().filter(|d| d.window == window) {
+                    dialog.shown_at.get_or_insert_with(std::time::Instant::now);
                     dialog.gate.shown(std::time::Instant::now());
                     return ArmGate::wake(Message::Armed);
                 }
@@ -201,6 +204,12 @@ impl App {
                             .any(|scope| scope == scope_key(decision)))
                 {
                     return Task::none();
+                }
+                if let Some(start) = dialog.shown_at.take() {
+                    eprintln!(
+                        "agent-consent system_approval_wait_ms={}",
+                        start.elapsed().as_millis()
+                    );
                 }
                 dialog.deciding = true;
                 dialog.notice = None;

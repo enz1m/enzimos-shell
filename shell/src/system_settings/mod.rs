@@ -900,6 +900,15 @@ const AI_FIRST_BOOT: &str = "enzimos-ai-first-boot.service";
 
 /// The setup work that is running or still scheduled, recovery first.
 pub async fn setup_work() -> Option<SetupWork> {
+    setup_status(true).await
+}
+
+/// A running setup job that needs the package manager. A waiting timer is harmless.
+pub async fn update_blocker() -> Option<SetupWork> {
+    setup_status(false).await
+}
+
+async fn setup_status(include_timer: bool) -> Option<SetupWork> {
     match recovery_job().await {
         Some(enzimos::RecoveryJob::BuildImage) => return Some(SetupWork::RecoveryImage),
         Some(_) => return Some(SetupWork::RecoveryEnvironment),
@@ -918,12 +927,17 @@ pub async fn setup_work() -> Option<SetupWork> {
             .await
             .ok()?;
         let jobs: Vec<SystemdJob> = reply.body().deserialize().ok()?;
-        let queued = jobs.iter().any(|(_, unit, ..)| unit == AI_FIRST_BOOT);
+        let queued = jobs.iter().any(|(_, unit, ..)| {
+            unit == AI_FIRST_BOOT || unit == "enzimos-ai-hardware-setup.service"
+        });
         // The timer waits until shortly after boot before it queues the service.
-        let scheduled = unit_property(&bus, "enzimos-ai-first-boot.timer", "SubState")
+        let scheduled = include_timer
+            && unit_property(&bus, "enzimos-ai-first-boot.timer", "SubState")
+                .await
+                .is_ok_and(|state| state == "waiting");
+        let running = unit_state(&bus, AI_FIRST_BOOT)
             .await
-            .is_ok_and(|state| state == "waiting");
-        let running = unit_state(&bus, AI_FIRST_BOOT).await.is_ok_and(|state| state == "activating");
+            .is_ok_and(|state| state == "activating");
         (queued || scheduled || running).then_some(SetupWork::Acceleration)
     })
     .await

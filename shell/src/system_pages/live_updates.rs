@@ -4,6 +4,7 @@ use enzui_shell::system_settings::live_updates::{
     Activation, Installed, Outcome, Overview, Point, PointState, Provider, Repair, Review, Stage,
     Switching, failure_message,
 };
+use enzui_shell::system_settings::{SetupWork, update_blocker};
 use enzui_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::widget::{Space, column, row};
@@ -16,6 +17,8 @@ pub(super) struct LiveUpdates {
     loading: bool,
     epoch: u64,
     checking: bool,
+    waiting: Option<SetupWork>,
+    successful: Option<i64>,
     check_error: Option<String>,
     install: Option<UpdateJobPhase>,
     outcome: Option<Result<Installed, String>>,
@@ -38,6 +41,8 @@ pub(in crate::settings_app) enum LiveMessage {
     Read(u64, Box<LiveRead>),
     Check,
     Checked(Result<(), String>),
+    Waiting(SetupWork),
+    RetryCheck,
     Install(String),
     Phase(UpdateJobPhase),
     Installed(Result<Installed, String>),
@@ -194,6 +199,17 @@ impl SettingsApp {
                 let poll = overview
                     .as_ref()
                     .is_some_and(|o| o.as_ref().is_ok_and(Overview::needs_poll));
+                if let Some(Ok(view)) = &overview {
+                    if matches!(
+                        view.review,
+                        Review::UpToDate
+                            | Review::Available { .. }
+                            | Review::Postponed
+                            | Review::InsufficientEfiSpace
+                    ) {
+                        state.successful = view.checked.or(state.successful);
+                    }
+                }
                 state.overview = Some(overview.transpose());
                 if poll || state.install.is_some() {
                     return self.live_poll();
@@ -217,11 +233,44 @@ impl SettingsApp {
                 state.outcome = None;
                 state.notice = None;
                 Task::perform(
-                    async move { backend.live_check(provider).await },
-                    |result| wrap(LiveMessage::Checked(result)),
+                    async move {
+                        if provider == Provider::Managed
+                            && let Some(work) = update_blocker().await
+                        {
+                            return LiveMessage::Waiting(work);
+                        }
+                        let result = backend.live_check(provider).await;
+                        // Setup can take the package lock after the initial probe.
+                        if result.is_err()
+                            && provider == Provider::Managed
+                            && let Some(work) = update_blocker().await
+                        {
+                            return LiveMessage::Waiting(work);
+                        }
+                        LiveMessage::Checked(result)
+                    },
+                    wrap,
                 )
             }
+            LiveMessage::Waiting(work) => {
+                state.waiting = Some(work);
+                Task::perform(
+                    tokio::time::sleep(std::time::Duration::from_secs(2)),
+                    |()| wrap(LiveMessage::RetryCheck),
+                )
+            }
+            LiveMessage::RetryCheck => {
+                state.checking = false;
+                if self.page != Category::Updates
+                    || !matches!(&state.overview, Some(Ok(Some(o))) if o.provider == Provider::Managed && !o.running && !o.preview && !o.restart_required())
+                {
+                    state.waiting = None;
+                    return Task::none();
+                }
+                self.live_message(LiveMessage::Check)
+            }
             LiveMessage::Checked(result) => {
+                state.waiting = None;
                 state.checking = false;
                 state.check_error = result.err();
                 self.live_read(true)
@@ -504,6 +553,15 @@ impl SettingsApp {
                         BadgeTone::Accent,
                     )),
                 )
+            } else if let Some(work) = state.waiting {
+                let key = match work {
+                    SetupWork::RecoveryImage => "shell-recovery-image-is-being-prepared",
+                    SetupWork::RecoveryEnvironment => {
+                        "shell-recovery-environment-is-being-published"
+                    }
+                    SetupWork::Acceleration => "shell-setup-acceleration",
+                };
+                (tr(key).into(), tr("shell-check-after-setup").into(), None)
             } else if state.checking && !overview.running {
                 (
                     tr("shell-updates-checking").into(),
@@ -519,6 +577,12 @@ impl SettingsApp {
                         tr("shell-live-keep-working")
                     ),
                     Some(self.status_badge(tr("shell-working"), BadgeTone::Accent)),
+                )
+            } else if let Some(error) = &state.check_error {
+                (
+                    tr("shell-live-check-failed-title").into(),
+                    error.clone(),
+                    None,
                 )
             } else if overview.interrupted
                 && (overview.preview || overview.restored.as_ref().is_some_and(|r| r.awaiting_keep))
@@ -1031,19 +1095,16 @@ impl SettingsApp {
         }
         let clock = self.settings.session.clock_24h;
         let writes = self.system_writes();
-        let checked = match &state.check_error {
-            Some(error) => error.clone(),
-            None => when_text(overview.checked, clock).map_or_else(
-                || tr("shell-update-never-checked").to_owned(),
-                |date| tr!("shell-live-last-checked", "date" => date),
-            ),
-        };
+        let checked = when_text(state.successful, clock).map_or_else(
+            || tr("shell-update-never-checked").to_owned(),
+            |date| tr!("shell-live-last-checked", "date" => date),
+        );
         let check = self.mark_setting(
             "updates/check",
             crate::settings_app::settings_row(tr("shell-check-for-updates"))
                 .icon("refresh-cw")
                 .subtitle(checked)
-                .subtitle_wrap(state.check_error.is_some())
+                .subtitle_wrap(true)
                 .action(
                     if state.checking {
                         tr("shell-updates-checking")
@@ -1419,6 +1480,38 @@ mod tests {
             !done
                 .iter()
                 .any(|label| label.contains(tr("shell-live-stage-downloading")))
+        );
+    }
+
+    #[test]
+    fn setup_and_failed_checks_replace_cached_success() {
+        let (mut app, _directory) = app();
+        let mut view = unchecked();
+        view.review = Review::UpToDate;
+        for (work, key) in [
+            (
+                SetupWork::RecoveryImage,
+                "shell-recovery-image-is-being-prepared",
+            ),
+            (SetupWork::Acceleration, "shell-setup-acceleration"),
+        ] {
+            app.system.live.waiting = Some(work);
+            let visible = labels(app.live_status_row(&view));
+            assert!(visible.iter().any(|label| label.contains(tr(key))));
+            assert!(
+                !visible
+                    .iter()
+                    .any(|label| label.contains(tr("shell-live-up-to-date-title")))
+            );
+        }
+        app.system.live.waiting = None;
+        app.system.live.check_error = Some("busy".into());
+        let visible = labels(app.live_status_row(&view));
+        assert!(visible.iter().any(|label| label.contains("busy")));
+        assert!(
+            !visible
+                .iter()
+                .any(|label| label.contains(tr("shell-live-up-to-date-title")))
         );
     }
 

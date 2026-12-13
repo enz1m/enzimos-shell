@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+# Release builds own the build lock through staging. Keep interactive builds
+# on their smaller default budget and respect explicit limits from packagers.
+if [[ ${ENZUI_BUILD_CAPPED:-0} != 1 ]]; then
+    cpus=$(nproc)
+    export ENZUI_BUILD_JOBS=${ENZUI_BUILD_JOBS:-${CARGO_BUILD_JOBS:-$((cpus < 8 ? cpus : 8))}}
+    exec "$root/scripts/with-build-budget" "$0" "$@"
+fi
 out=$root/.build/release/bin
 if (($#)); then
     if (($# != 2)) || [[ $1 != --bin-dir ]]; then
@@ -41,7 +48,7 @@ PY
 )
 install -d "$out"
 # Cargo output paths identify the worker binary paired with this shell build.
-"$root/scripts/with-build-budget" cargo build --offline --locked --release --manifest-path "$root/Cargo.toml" -p enzui-shell -p enzui-lock -p enzui-power-boost "${cargo_targets[@]}" \
+cargo build --offline --locked --release --manifest-path "$root/Cargo.toml" -p enzui-shell -p enzui-lock -p enzui-power-boost "${cargo_targets[@]}" \
     --message-format=json-render-diagnostics > "$out/.cargo-messages.json"
 worker=$(python3 -c '
 import json, sys
@@ -72,7 +79,8 @@ mv -f "$out/.enzui-fingerprint-state.new" "$out/enzui-fingerprint-state"
     -fstack-protector-strong -Wl,-z,relro,-z,now,-z,defs \
     "$root/tools/enzimos-face-camera.c" -o "$out/.enzimos-face-camera.new"
 mv -f "$out/.enzimos-face-camera.new" "$out/enzimos-face-camera"
-"$root/scripts/build-enzwall"
+# setup-sources prepared both workspaces and the portal above.
+cargo build --offline --locked --release --manifest-path "$root/enzwall/Cargo.toml" -p enzwall
 for name in "${binaries[@]}"; do
     install -m 0755 "$CARGO_TARGET_DIR/release/$name" "$out/.$name.new" && mv -f "$out/.$name.new" "$out/$name"
 done
@@ -85,7 +93,7 @@ done
 install -m 0644 "$root/shell/assets/lock-fonts/sources.json" "$out/font-licenses/sources.json"
 "$root/scripts/build-window-snapshot" > /dev/null
 install -m 0755 "$root/.build/window-snapshot/window-snapshot" "$out/.window-snapshot.new" && mv -f "$out/.window-snapshot.new" "$out/window-snapshot"
-portal=$("$root/scripts/build-remote-desktop-portal")
+portal=$(python3 "$root/tools/build-remote-desktop-portal.py")
 install -m 0755 "$portal/xdg-desktop-portal-enzui-remote" "$out/.xdg-desktop-portal-enzui-remote.new" && mv -f "$out/.xdg-desktop-portal-enzui-remote.new" "$out/xdg-desktop-portal-enzui-remote"
 install -m 0644 "$portal/remote-desktop-portal.json" "$out/remote-desktop-portal.json"
 install -m 0644 "$portal/remote-desktop.patch" "$out/remote-desktop.patch"

@@ -12,6 +12,7 @@ with tempfile.TemporaryDirectory(prefix='release-builder-test-', dir=root / '.bu
     scripts = fixture / 'scripts'
     scripts.mkdir()
     shutil.copy2(root / 'scripts/build-release', scripts / 'build-release')
+    shutil.copy2(root / 'scripts/with-build-budget', scripts / 'with-build-budget')
     setup = scripts / 'setup-sources'
     setup.write_text('#!/bin/sh\necho admitted\nexit 91\n')
     setup.chmod(0o755)

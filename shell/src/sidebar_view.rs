@@ -11,7 +11,7 @@ use enzui_shell::{
 use enzui_widgets::{motion::SlideDirection, toolbar_icon::enz_toolbar_icon};
 use iced::{
     Element, Length,
-    widget::{column, container, mouse_area, scrollable, space},
+    widget::{column, container, mouse_area, space},
 };
 
 pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Message> {
@@ -155,7 +155,7 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
         let shown = shell.chrome_shown();
         let rail = Element::new(island::Rail {
             children: [
-                scrollable(icons)
+                enzui_widgets::scrollable(icons)
                     .on_scroll(|scroll| Message::SidebarScroll(scroll.viewport.absolute_offset().y))
                     .width(Length::Fill)
                     .height(Length::Shrink)
@@ -202,7 +202,7 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
         return rail;
     }
     let content = container(
-        scrollable(icons)
+        enzui_widgets::scrollable(icons)
             .on_scroll(|scroll| Message::SidebarScroll(scroll.viewport.absolute_offset().y))
             .width(Length::Fill)
             .height(Length::Shrink),

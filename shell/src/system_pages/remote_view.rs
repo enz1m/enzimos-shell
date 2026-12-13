@@ -289,22 +289,15 @@ impl SettingsApp {
                     &draft.key_draft,
                     |t| message(RemoteMessage::KeyDraft(t)),
                 )
-                .on_submit(message(RemoteMessage::AddKey))
+                .submit_action(tr("shell-add-key"), message(RemoteMessage::AddKey))
+                .submit_action_id("remote-ssh-key-add".into())
+                .submit_action_enabled(addable)
                 .id("remote-ssh-key".into())
                 .enabled(editable);
                 if !draft.key_draft.trim().is_empty() && !addable {
                     field = field.error(tr("shell-this-is-not-an-openssh-public-key-line"));
                 }
                 keys = keys.push(field.into_element());
-                keys = keys.push(row![
-                    iced::widget::Space::new().width(iced::Length::Fill),
-                    enz_button(tr("shell-add-key"), message(RemoteMessage::AddKey))
-                        .kind(ButtonKind::Secondary)
-                        .size(ButtonSize::Sm)
-                        .id("remote-ssh-key-add".into())
-                        .enabled(editable && addable)
-                        .into_element(),
-                ]);
                 fields = fields
                     .push(keys)
                     .push(

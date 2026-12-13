@@ -848,6 +848,10 @@ impl SettingsApp {
                     .into_element(),
             );
         }
+        if let Some(query) = &self.system.forms.clock_query {
+            let picker = self.zone_picker(zones, query, true);
+            return rows.push(self.mark_setting("datetime/world_clocks", picker)).into();
+        }
         let full = self.settings.world_clocks.len() >= enzui_shell::world_clocks::MAX;
         let add = crate::settings_app::settings_row(if self.settings.world_clocks.is_empty() {
             tr("shell-no-world-clocks")
@@ -868,9 +872,6 @@ impl SettingsApp {
         )
         .into_element();
         rows = rows.push(self.mark_setting("datetime/world_clocks", add));
-        if let Some(query) = &self.system.forms.clock_query {
-            rows = rows.push(self.zone_picker(zones, query, true));
-        }
         rows.into()
     }
     fn zone_picker<'a>(
@@ -893,16 +894,28 @@ impl SettingsApp {
             .filter(|z| needle.is_empty() || z.to_lowercase().contains(&needle))
             .take(8)
             .collect();
+        let can_add = self.controls_live()
+            && self.settings.world_clocks.len() < enzui_shell::world_clocks::MAX;
+        let field = if clock {
+            let unique = match matches.as_slice() {
+                [zone] if !self.settings.world_clocks.contains(zone) => Some((*zone).clone()),
+                _ => None,
+            };
+            enzui_widgets::enz_text_field("", tr("shell-search-by-city-or-region"), query, move |q| set_query(Some(q)))
+                .id("datetime-clock-search".into())
+                .submit_action_enabled(can_add && unique.is_some())
+                .submit_action(tr("shell-add-2"), Parent::System(Message::ChooseWorldClock(unique.unwrap_or_default())))
+                .submit_action_id("datetime-clock-add".into())
+                .into_element()
+        } else {
+            enzui_widgets::search_field::enz_search_field(query, move |q| set_query(Some(q)))
+                .placeholder(tr("shell-search-by-city-or-region"))
+                .id("datetime-zone-search")
+                .into_element()
+        };
         let mut picker = column![
             iced::widget::row![
-                enzui_widgets::search_field::enz_search_field(query, move |q| set_query(Some(q)))
-                    .placeholder(tr("shell-search-by-city-or-region"))
-                    .id(if clock {
-                        "datetime-clock-search"
-                    } else {
-                        "datetime-zone-search"
-                    })
-                    .into_element(),
+                field,
                 enzui_widgets::button::enz_button(tr("shell-cancel"), set_query(None))
                     .id("datetime-search-cancel".into())
                     .kind(enzui_widgets::button::ButtonKind::Plain)
@@ -934,7 +947,7 @@ impl SettingsApp {
                     )
                     .id(format!("datetime-{}-{zone}", if clock { "pick" } else { "zone" }).into())
                     .enabled(if clock {
-                        self.controls_live()
+                        can_add && !self.settings.world_clocks.contains(zone)
                     } else {
                         self.system_writes()
                     })

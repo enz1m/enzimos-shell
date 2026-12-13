@@ -593,7 +593,7 @@ fn detail_panel<'a>(
 ) -> Element<'a, Message> {
     let _ = shell;
     let mut body = column![
-        iced::widget::scrollable(content.spacing(4).width(Length::Fill)).height(Length::Fill)
+        enzui_widgets::scrollable(content.spacing(4).width(Length::Fill)).height(Length::Fill)
     ]
     .spacing(8);
     if !actions.is_empty() {

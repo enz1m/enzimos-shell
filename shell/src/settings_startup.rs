@@ -7,7 +7,7 @@ use enzui_widgets::{
 };
 use iced::{
     Element, Length, Task,
-    widget::{column, scrollable},
+    widget::column,
 };
 
 #[derive(Default)]
@@ -102,7 +102,7 @@ impl SettingsApp {
         .into_element();
         let content = enzui_widgets::capped_dialog_body::enz_capped_dialog_body(
             vec![enz_text(tr("shell-add-startup-app")).into_element(), search],
-            scrollable(rows)
+            enzui_widgets::scrollable(rows)
                 .height(Length::Shrink)
                 .id("startup-choices"),
             vec![

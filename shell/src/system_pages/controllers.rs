@@ -272,8 +272,8 @@ impl SettingsApp {
             );
         }
         if !test.pressed.is_empty() {
-            content = content.push(iced::widget::scrollable(buttons).direction(
-                iced::widget::scrollable::Direction::Horizontal(Default::default()),
+            content = content.push(enzui_widgets::scrollable(buttons).direction(
+                iced::widget::scrollable::Direction::Horizontal(enzui_widgets::overlay_scrollbar()),
             ));
         }
         for (code, (value, min, max)) in &test.axes {

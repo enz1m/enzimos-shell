@@ -348,7 +348,7 @@ impl App {
                         .size(TextSize::Footnote)
                         .weight_rung(enzui_theme::WeightRung::Semibold)
                         .into_element(),
-                    container(iced::widget::scrollable(text()).height(Length::Fill))
+                    container(enzui_widgets::scrollable(text()).height(Length::Fill))
                         .padding(DETAILS_PADDING)
                         .height(Length::Fixed(box_height))
                         .width(Length::Fill)

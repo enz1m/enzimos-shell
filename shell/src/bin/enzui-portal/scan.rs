@@ -599,7 +599,7 @@ impl Dialog {
                 );
         }
         column![
-            row![preview, container(scrollable(controls)).width(300)]
+            row![preview, container(enzui_widgets::scrollable(controls)).width(300)]
                 .spacing(22)
                 .height(Length::Fill),
             enz_text(&self.status)

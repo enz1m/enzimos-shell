@@ -4,7 +4,7 @@ use enzui_shell::tr;
 use enzui_widgets::{clickable::enz_clickable, text::enz_text};
 use iced::{
     Element, Length,
-    widget::{column, container, mouse_area, row, scrollable},
+    widget::{column, container, mouse_area, row},
 };
 
 pub(crate) fn indicator(shell: &Shell) -> Element<'_, Message> {
@@ -175,9 +175,9 @@ pub(crate) fn overview(shell: &Shell) -> Element<'_, Message> {
         .join(f32::from(shell.metrics.radius));
     let body = mouse_area(
         container(
-            scrollable(container(cards).center_x(Length::Fill))
-                .direction(scrollable::Direction::Horizontal(
-                    scrollable::Scrollbar::new().width(4).scroller_width(4),
+            enzui_widgets::scrollable(container(cards).center_x(Length::Fill))
+                .direction(iced::widget::scrollable::Direction::Horizontal(
+                    enzui_widgets::overlay_scrollbar(),
                 ))
                 .width(Length::Fill)
                 .height(if island { Length::Shrink } else { Length::Fill }),

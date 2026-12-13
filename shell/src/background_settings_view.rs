@@ -221,7 +221,7 @@ impl SettingsApp {
             .find(|app| &app.app_id == id)?;
         let content = enzui_widgets::capped_dialog_body::enz_capped_dialog_body(
             vec![enz_text(app.title.clone()).into_element()],
-            iced::widget::scrollable(self.background_app_details(app)).id("background-app-details"),
+            enzui_widgets::scrollable(self.background_app_details(app)).id("background-app-details"),
             vec![
                 enz_button(
                     tr("shell-close"),

@@ -14,7 +14,7 @@ use enzui_widgets::{
     text::enz_text,
     text_field::enz_text_field,
 };
-use iced::widget::{Space, column, container, image, row, scrollable, svg};
+use iced::widget::{Space, column, container, image, row, svg};
 use iced::{Alignment, Element, Length, window};
 use std::path::Path;
 use std::sync::Arc;
@@ -242,7 +242,7 @@ impl Prompt {
                     column![
                         label(item.clone()),
                         search,
-                        scrollable(list).height(Length::Fill),
+                        enzui_widgets::scrollable(list).height(Length::Fill),
                     ]
                     .spacing(12)
                     .into(),

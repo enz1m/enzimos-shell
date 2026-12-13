@@ -691,22 +691,15 @@ impl SettingsApp {
             );
         }
         rows = rows.push(
-            row![
+            iced::widget::container(
                 enz_text_field("", "/home/you/Projects", &state.root, |text| {
                     ParentMessage::Assistant(Message::Root(text))
                 })
-                .on_submit(edit(Edit::AddRoot(state.root.clone())))
+                .submit_action(tr("shell-add-2"), edit(Edit::AddRoot(state.root.clone())))
+                .submit_action_id("assistant-add-root".into())
+                .submit_action_enabled(live)
                 .into_element(),
-                enz_button(
-                    enzui_shell::i18n::tr("shell-add-2"),
-                    edit(Edit::AddRoot(state.root.clone()))
-                )
-                .id("assistant-add-root".into())
-                .kind(ButtonKind::Secondary)
-                .enabled(live && !state.root.trim().is_empty())
-                .into_element(),
-            ]
-            .spacing(8)
+            )
             .padding([4, 10]),
         );
         rows = rows.push(
@@ -797,25 +790,18 @@ impl SettingsApp {
             );
         }
         rows = rows.push(
-            row![
+            iced::widget::container(
                 enz_text_field(
                     "",
                     "/home/you/.config/enzimos/skills",
                     &state.skills,
                     |text| ParentMessage::Assistant(Message::Skills(text))
                 )
-                .on_submit(edit(Edit::AddSkills(state.skills.clone())))
+                .submit_action(tr("shell-add-2"), edit(Edit::AddSkills(state.skills.clone())))
+                .submit_action_id("assistant-add-skills".into())
+                .submit_action_enabled(live)
                 .into_element(),
-                enz_button(
-                    enzui_shell::i18n::tr("shell-add-2"),
-                    edit(Edit::AddSkills(state.skills.clone()))
-                )
-                .id("assistant-add-skills".into())
-                .kind(ButtonKind::Secondary)
-                .enabled(live && !state.skills.trim().is_empty())
-                .into_element(),
-            ]
-            .spacing(8)
+            )
             .padding([4, 10]),
         );
         rows = rows.push(match &state.found {

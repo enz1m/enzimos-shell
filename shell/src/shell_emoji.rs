@@ -4,7 +4,7 @@ use enzui_shell::emoji::Emoji;
 use enzui_shell::i18n::tr;
 use enzui_shell::tr;
 use enzui_widgets::text::{TextSize, enz_text};
-use iced::widget::{column, container, row, scrollable};
+use iced::widget::{column, container, row};
 use iced::{Element, Length, Task, window};
 use std::sync::Arc;
 
@@ -290,7 +290,7 @@ impl Shell {
         }
         let content = content.push(
             column![
-                scrollable(container(grid).padding(iced::Padding {
+                enzui_widgets::scrollable(container(grid).padding(iced::Padding {
                     right: 14.0,
                     ..Default::default()
                 }))

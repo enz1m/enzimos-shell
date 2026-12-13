@@ -10,7 +10,7 @@ use enzui_widgets::{
 use iced::{
     Alignment, Element, Length, Task,
     futures::{StreamExt, stream},
-    widget::{column, container, row, scrollable, space},
+    widget::{column, container, row, space},
 };
 
 use super::{COMPOSER, Message as Assistant, message, perform};
@@ -136,7 +136,7 @@ fn event(event: Message) -> ShellMessage {
 fn reset_scroll() -> Task<ShellMessage> {
     iced::widget::operation::snap_to(
         LIST,
-        scrollable::RelativeOffset::START,
+        iced::widget::scrollable::RelativeOffset::START,
         iced::widget::operation::Animation::Instant,
     )
 }
@@ -446,6 +446,6 @@ impl Shell {
                 )
             },
         );
-        menu.push(scrollable(list).id(LIST).height(height)).into()
+        menu.push(enzui_widgets::scrollable(list).id(LIST).height(height)).into()
     }
 }

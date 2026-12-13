@@ -39,7 +39,7 @@ use enzui_widgets::{
     text_field::enz_text_field,
     toolbar_icon::enz_toolbar_icon,
 };
-use iced::widget::{Space, column, container, row, scrollable};
+use iced::widget::{Space, column, container, row};
 use iced::{Alignment, Element, Length, Subscription, Task, window};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -2203,7 +2203,7 @@ impl App {
                 !dialog.recent && dialog.folder == place.path,
             ));
         }
-        scrollable(container(sidebar).padding(8))
+        enzui_widgets::scrollable(container(sidebar).padding(8))
             .height(Length::Fill)
             .into()
     }
@@ -2821,7 +2821,7 @@ fn dialog_body<'a>(
 }
 
 fn fitted<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
-    scrollable(content).height(Length::Fill).into()
+    enzui_widgets::scrollable(content).height(Length::Fill).into()
 }
 
 // Measure before mapping because only the Shell can request a resize after compositor configure.

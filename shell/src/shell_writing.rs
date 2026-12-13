@@ -8,7 +8,7 @@ use enzui_shell::{
 use enzui_widgets::{button::enz_button, text::enz_text, text_field::enz_text_field_owned};
 use iced::{
     Element, Length, Task,
-    widget::{column, container, row, scrollable},
+    widget::{column, container, row},
     window,
 };
 use std::{process::Stdio, time::Duration};
@@ -367,7 +367,7 @@ impl Shell {
         } else {
             preview.unwrap_or("")
         };
-        body = body.push(scrollable(enz_text(content).into_element()).height(Length::Fill));
+        body = body.push(enzui_widgets::scrollable(enz_text(content).into_element()).height(Length::Fill));
         if state.result.is_some() {
             body = body.push(
                 row![

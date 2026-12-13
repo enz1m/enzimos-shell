@@ -13,7 +13,7 @@ use iced::{
     Element, Event, Length, Subscription, Task,
     event::{Interest, Status},
     keyboard::{self, Key, Modifiers, key::Physical},
-    widget::{column, container, row, scrollable},
+    widget::{column, container, row},
     window,
 };
 use std::time::Duration;
@@ -336,7 +336,7 @@ impl Shell {
                 .control(width_buttons)
                 .into_element(),
         );
-        scrollable(rows)
+        enzui_widgets::scrollable(rows)
             .width(Length::Fill)
             .height(Length::Fill)
             .into()

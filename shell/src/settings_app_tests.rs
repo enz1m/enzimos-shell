@@ -110,4 +110,3 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
         assert_eq!(app.settings.fonts.weight, Weight::Light);
     }
 }
-

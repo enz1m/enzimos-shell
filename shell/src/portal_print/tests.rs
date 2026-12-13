@@ -232,4 +232,3 @@ async fn print_interface_on_private_bus() {
     assert_eq!(response, 2);
     assert!(results.contains_key("error"));
 }
-

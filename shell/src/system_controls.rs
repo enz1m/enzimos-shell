@@ -1082,18 +1082,4 @@ mod tests {
         assert_eq!(path, "/org/bluez/hci0");
         assert!(!bool::try_from(&props["Powered"]).unwrap());
     }
-
-    fn backend(root: &Path) -> SystemControls {
-        SystemControls::fixture(root)
-    }
-    fn script(root: &Path, name: &str, body: &str) {
-        let path = root.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
-    }
-    fn attribute(root: &Path, name: &str, value: &str) {
-        let path = root.join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, value).unwrap();
-    }
 }

@@ -1,9 +1,9 @@
 use super::{Message, Shell, window_settings};
-use enzui_shell::compositor::ControlGeometry;
-use enzui_shell::i18n::tr;
-use enzui_shell::osk_letters::{OskLetters, shifted};
-use enzui_shell::shortcut_map::KeyLabels;
-use enzui_shell::virtual_keyboard::Named;
+use enzimos_shell::compositor::ControlGeometry;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::osk_letters::{OskLetters, shifted};
+use enzimos_shell::shortcut_map::KeyLabels;
+use enzimos_shell::virtual_keyboard::Named;
 use enzui_widgets::text::enz_text;
 use iced::widget::{column, container, row};
 use iced::{Element, Length, Task, window};
@@ -147,11 +147,11 @@ impl Shell {
                 // Shift applies to one key, as on a phone.
                 self.osk.shift = false;
                 send(Box::new(move || {
-                    enzui_shell::virtual_keyboard::type_text(&text)
+                    enzimos_shell::virtual_keyboard::type_text(&text)
                 }))
             }
             OskMessage::Key(key) => {
-                send(Box::new(move || enzui_shell::virtual_keyboard::press(key)))
+                send(Box::new(move || enzimos_shell::virtual_keyboard::press(key)))
             }
             OskMessage::Shift => {
                 self.osk.shift = !self.osk.shift;
@@ -240,7 +240,7 @@ impl Shell {
                     OskMessage::Shift,
                     WIDE_KEY,
                     self.osk.shift,
-                    enzui_shell::i18n::tr("shell-key-shift"),
+                    enzimos_shell::i18n::tr("shell-key-shift"),
                 ));
             }
             for c in line {
@@ -263,7 +263,7 @@ impl Shell {
                     OskMessage::Key(Named::Backspace),
                     WIDE_KEY,
                     false,
-                    enzui_shell::i18n::tr("shell-key-backspace"),
+                    enzimos_shell::i18n::tr("shell-key-backspace"),
                 ));
             }
             keys = keys.push(keyrow);
@@ -280,42 +280,42 @@ impl Shell {
                     OskMessage::Symbols,
                     symbols,
                     false,
-                    enzui_shell::i18n::tr("shell-key-symbols")
+                    enzimos_shell::i18n::tr("shell-key-symbols")
                 ),
                 key(
                     "⇥".into(),
                     OskMessage::Key(Named::Tab),
                     tab,
                     false,
-                    enzui_shell::i18n::tr("shell-tab")
+                    enzimos_shell::i18n::tr("shell-tab")
                 ),
                 key(
                     " ".into(),
                     OskMessage::Text(" ".into()),
                     space,
                     false,
-                    enzui_shell::i18n::tr("shell-key-space")
+                    enzimos_shell::i18n::tr("shell-key-space")
                 ),
                 key(
                     "←".into(),
                     OskMessage::Key(Named::Left),
                     left,
                     false,
-                    enzui_shell::i18n::tr("shell-left")
+                    enzimos_shell::i18n::tr("shell-left")
                 ),
                 key(
                     "→".into(),
                     OskMessage::Key(Named::Right),
                     right,
                     false,
-                    enzui_shell::i18n::tr("shell-right")
+                    enzimos_shell::i18n::tr("shell-right")
                 ),
                 key(
                     "↵".into(),
                     OskMessage::Key(Named::Enter),
                     enter,
                     false,
-                    enzui_shell::i18n::tr("shell-enter")
+                    enzimos_shell::i18n::tr("shell-enter")
                 ),
                 key(
                     "✕".into(),

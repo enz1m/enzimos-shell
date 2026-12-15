@@ -25,7 +25,7 @@ scripts/setup-sources
 | Shared desktop | `shared-desktop` | `nested-wayland` |
 | Remote session | `enzim` | `headless-render-node` |
 
-Installed and remote-session builds produce `enz-hyprland` and `enz-hyprctl`.
+Installed and remote-session builds produce `enzimos-hyprland` and `enzimos-hyprctl`.
 The `enzim` branch supplies compositor title bars, trusted Wayland activation,
 and retained closing-window content for animation.
 
@@ -38,9 +38,9 @@ The portal builds from the `enzim` branch of the
 `scripts/build-remote-desktop-portal` prints the output directory. It contains
 the binary, the receipt, and the upstream-to-fork diff used by the package builder.
 A preview whose `--shell-bin-dir` holds that binary as
-`xdg-desktop-portal-enzui-remote` beside `enzui-portal` registers it as its
+`xdg-desktop-portal-enzimos-remote` beside `enzimos-portal` registers it as its
 Hyprland portal backend, so screenshots and screen casts work on a host without
-`/usr/lib/xdg-desktop-portal-hyprland`. The portal asks with `enzui-share-picker`
+`/usr/lib/xdg-desktop-portal-hyprland`. The portal asks with `enzimos-share-picker`
 when that binary sits in the same directory as the portal's resolved executable,
 and with `hyprland-share-picker` otherwise; a `screencopy:custom_picker_binary`
 in `xdph.conf` overrides both. Copy or hard-link both binaries into the
@@ -66,7 +66,7 @@ Targets are `lib`, `settings`, `shell` and `welcome`. `check` performs type chec
 code generation/linking. Focused tests require a test-name filter and always use
 `--test-threads=1` because fixtures run subprocesses and private buses. Inspect
 the result count: a mistyped filter passing zero tests is not qualification.
-`build settings` compiles only `enzui-settings` and its dependencies. There is
+`build settings` compiles only `enzimos-settings` and its dependencies. There is
 no `--bins` or release build hidden in the helper.
 
 The lint policy matches the local framework policy in the workspace manifests.
@@ -121,7 +121,7 @@ A reversible UI adjustment does not automatically need a new test.
 
 ## Compilation profiles
 
-Only the local `enzui-shell` package enables incremental compilation in dev and
+Only the local `enzimos-shell` package enables incremental compilation in dev and
 test; dependency profile settings remain unchanged. Production-like dev/native
 QA keeps shell `opt-level=2`, debug=0 and the existing codegen-units. The compositor
 maximize-preview composition cost is the reason not to lower native optimization

@@ -19,7 +19,7 @@ if (($#)); then
         echo "build-release: custom destination must be absent or empty" >&2; exit 2
     fi
 fi
-binaries=(enzui-shell enzui-settings enzui-welcome enzui-shell-command enzui-idle-inhibit enzui-desktop-frame enzui-maximize-preview enzui-wallpaper enzui-polkit-agent enzui-location-agent enzui-keyring-prompt enzui-pinentry enzui-drive-unlock enzui-agent-consent enzui-share-picker enzui-network-secrets enzui-portal enzui-lock enzui-greeter enzui-dev-tools enzui-power-boost)
+binaries=(enzimos-shell enzimos-settings enzimos-welcome enzimos-shell-command enzimos-idle-inhibit enzimos-desktop-frame enzimos-maximize-preview enzimos-wallpaper enzimos-polkit-agent enzimos-location-agent enzimos-keyring-prompt enzimos-pinentry enzimos-drive-unlock enzimos-agent-consent enzimos-share-picker enzimos-network-secrets enzimos-portal enzimos-lock enzimos-greeter enzimos-dev-tools enzimos-power-boost)
 cargo_targets=()
 for name in "${binaries[@]}"; do cargo_targets+=(--bin "$name"); done
 # Keep the locked downloads and both Rust workspaces across staging runs.
@@ -48,21 +48,21 @@ PY
 )
 install -d "$out"
 # Cargo output paths identify the worker binary paired with this shell build.
-cargo build --offline --locked --release --manifest-path "$root/Cargo.toml" -p enzui-shell -p enzui-lock -p enzui-power-boost "${cargo_targets[@]}" \
+cargo build --offline --locked --release --manifest-path "$root/Cargo.toml" -p enzimos-shell -p enzimos-lock -p enzimos-power-boost "${cargo_targets[@]}" \
     --message-format=json-render-diagnostics > "$out/.cargo-messages.json"
 worker=$(python3 -c '
 import json, sys
-dirs = [m["out_dir"] for m in map(json.loads, open(sys.argv[1])) if m.get("reason") == "build-script-executed" and "#enzui-shell@" in m["package_id"]]
+dirs = [m["out_dir"] for m in map(json.loads, open(sys.argv[1])) if m.get("reason") == "build-script-executed" and "#enzimos-shell@" in m["package_id"]]
 if len(dirs) != 1:
-    sys.exit("build-release: expected one enzui-shell build script output")
-print(dirs[0] + "/enzui-plugin-worker")
+    sys.exit("build-release: expected one enzimos-shell build script output")
+print(dirs[0] + "/enzimos-plugin-worker")
 ' "$out/.cargo-messages.json")
 rm -f "$out/.cargo-messages.json"
 [ -f "$worker" ] || { echo "build-release: the plugin worker was not built (native Linux and libseccomp are required)" >&2; exit 1; }
-install -m 0755 "$worker" "$out/.enzui-plugin-worker.new" && mv -f "$out/.enzui-plugin-worker.new" "$out/enzui-plugin-worker"
-hasher=$(dirname -- "$worker")/enzui-password-hash
+install -m 0755 "$worker" "$out/.enzui-plugin-worker.new" && mv -f "$out/.enzui-plugin-worker.new" "$out/enzimos-plugin-worker"
+hasher=$(dirname -- "$worker")/enzimos-password-hash
 [ -f "$hasher" ] || { echo "build-release: the system password helper was not built" >&2; exit 1; }
-install -m 0755 "$hasher" "$out/.enzui-password-hash.new" && mv -f "$out/.enzui-password-hash.new" "$out/enzui-password-hash"
+install -m 0755 "$hasher" "$out/.enzui-password-hash.new" && mv -f "$out/.enzui-password-hash.new" "$out/enzimos-password-hash"
 "${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=3 \
     -fstack-protector-strong -fPIC -shared -Wl,-z,relro,-z,now,-z,defs \
     "$root/tools/pam_enzui_fingerprint.c" -lpam -lcrypto -o "$out/.pam_enzui_fingerprint_policy.so.new"
@@ -94,12 +94,12 @@ install -m 0644 "$root/shell/assets/lock-fonts/sources.json" "$out/font-licenses
 "$root/scripts/build-window-snapshot" > /dev/null
 install -m 0755 "$root/.build/window-snapshot/window-snapshot" "$out/.window-snapshot.new" && mv -f "$out/.window-snapshot.new" "$out/window-snapshot"
 portal=$(python3 "$root/tools/build-remote-desktop-portal.py")
-install -m 0755 "$portal/xdg-desktop-portal-enzui-remote" "$out/.xdg-desktop-portal-enzui-remote.new" && mv -f "$out/.xdg-desktop-portal-enzui-remote.new" "$out/xdg-desktop-portal-enzui-remote"
+install -m 0755 "$portal/xdg-desktop-portal-enzimos-remote" "$out/.xdg-desktop-portal-enzui-remote.new" && mv -f "$out/.xdg-desktop-portal-enzui-remote.new" "$out/xdg-desktop-portal-enzimos-remote"
 install -m 0644 "$portal/remote-desktop-portal.json" "$out/remote-desktop-portal.json"
 install -m 0644 "$portal/remote-desktop.patch" "$out/remote-desktop.patch"
 install -m 0644 "$root/vendor/xdg-desktop-portal-hyprland/LICENSE" "$out/xdg-desktop-portal-hyprland-LICENSE"
 git -C "$root" rev-parse HEAD > "$out/SOURCE_REVISION"
-names=(enzui-plugin-worker enzui-password-hash pam_enzui_fingerprint_policy.so pam_enzui_keyring_unlock.so enzui-fingerprint-state enzimos-face-camera "${binaries[@]}" enzwall window-snapshot xdg-desktop-portal-enzui-remote)
+names=(enzimos-plugin-worker enzimos-password-hash pam_enzui_fingerprint_policy.so pam_enzui_keyring_unlock.so enzui-fingerprint-state enzimos-face-camera "${binaries[@]}" enzwall window-snapshot xdg-desktop-portal-enzimos-remote)
 names+=(font-licenses/Fredoka-OFL.txt font-licenses/Nunito-OFL.txt font-licenses/Quicksand-OFL.txt font-licenses/Rubik-OFL.txt font-licenses/sources.json)
 "$root/scripts/build-receipt" write "$out/BUILD_RECEIPT.json" "$source" "${names[@]/#/$out/}"
 echo "Release executables in $out"

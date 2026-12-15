@@ -6,7 +6,7 @@ use super::{
     records::{MAX_INSTALLED, Record, Registry, Store},
     support::*,
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,

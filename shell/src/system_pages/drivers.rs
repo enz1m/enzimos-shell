@@ -1,10 +1,10 @@
 use super::*;
-use enzui_shell::hardware_drivers::{
+use enzimos_shell::hardware_drivers::{
     self as hw, Background, Change, Driver, KernelState, Licence, Policy, State, Status,
 };
-use enzui_shell::i18n::tr;
-use enzui_shell::system_settings::enzimos::Planned;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::enzimos::Planned;
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::widget::{column, row};
 

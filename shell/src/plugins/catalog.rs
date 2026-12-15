@@ -3,8 +3,8 @@
 //! review.
 
 use super::manifest::{MAX_PACKAGE_BYTES, Package};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};

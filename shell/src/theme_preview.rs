@@ -1,7 +1,7 @@
 //! Theme-choice previews rendered from the same palette and shape tokens as the desktop.
 
-use enzui_shell::theme_palette::{Scheme, shown};
-use enzui_shell::theme_presets::Choices;
+use enzimos_shell::theme_palette::{Scheme, shown};
+use enzimos_shell::theme_presets::Choices;
 use enzui_theme::EnzThemeMode;
 use std::fmt::Write as _;
 
@@ -49,7 +49,7 @@ fn outlined(
 }
 
 fn window(
-    p: &enzui_shell::theme_palette::Generated,
+    p: &enzimos_shell::theme_palette::Generated,
     choices: Choices,
     [x, y, w, h]: [f32; 4],
 ) -> String {

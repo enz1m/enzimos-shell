@@ -1,6 +1,6 @@
 use crate::search_clipboard;
-use enzui_shell::i18n::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::{
     search::{
         Category, Inventory, Item, Model, Ticket,
         compositor::{IslandPlacement, SearchGeometry, Windows},
@@ -54,7 +54,7 @@ pub(crate) struct State {
     pub preferences: Preferences,
     pub(super) browse_all_apps: bool,
     /// The recommended apps, kept above the full list while it is open.
-    pub(super) top_apps: Vec<enzui_shell::search::Item>,
+    pub(super) top_apps: Vec<enzimos_shell::search::Item>,
     pub(super) app_scroll_carry: f32,
     pub(super) epoch: u64,
     pub(super) focus_revision: u64,
@@ -110,7 +110,7 @@ pub(crate) struct State {
     pub(super) provider_generation: Arc<std::sync::atomic::AtomicU64>,
     pub(super) provider_strikes: std::collections::HashMap<String, u8>,
     // Track attempted provider activation for the current Search opening.
-    pub(super) activation: Option<Arc<enzui_shell::background_apps::Client>>,
+    pub(super) activation: Option<Arc<enzimos_shell::background_apps::Client>>,
     pub(super) activation_checked: bool,
     pub(super) activation_tried: std::collections::HashSet<String>,
     pub(super) last_press: Option<Instant>,
@@ -134,7 +134,7 @@ impl State {
     /// Whether the blank card offers apps. The overview's card keeps to the
     /// field, leaving the windows their room.
     pub(crate) fn blank_apps(&self) -> bool {
-        self.preferences.shows(enzui_shell::search::Category::Apps) && !self.overview
+        self.preferences.shows(enzimos_shell::search::Category::Apps) && !self.overview
     }
     /// The transition the shown card was presented under.
     pub(crate) fn shown_epoch(&self) -> Option<u64> {
@@ -187,20 +187,20 @@ pub(crate) enum Message {
         String,
         Option<
             Result<
-                Vec<enzui_shell::search::providers::Found>,
-                enzui_shell::search::providers::Silence,
+                Vec<enzimos_shell::search::providers::Found>,
+                enzimos_shell::search::providers::Silence,
             >,
         >,
     ),
     /// Whether the OS can start providers for search.
-    Activation(u64, Option<Arc<enzui_shell::background_apps::Client>>),
+    Activation(u64, Option<Arc<enzimos_shell::background_apps::Client>>),
     /// A provider the OS was asked to start for this query, and whether it did.
     Activated(u64, String, String, bool),
     ProviderToken(
         u64,
         window::Id,
         Ticket,
-        enzui_shell::search::Target,
+        enzimos_shell::search::Target,
         Option<String>,
     ),
     /// A press inside Search's own window.
@@ -209,7 +209,7 @@ pub(crate) enum Message {
     BarPressed,
     /// Whether the press a compositor command reported landed in Search.
     OutsideCheck(u64, Instant),
-    ClipboardTarget(u64, Result<enzui_shell::clipboard::session::Target, String>),
+    ClipboardTarget(u64, Result<enzimos_shell::clipboard::session::Target, String>),
     Clipboard(search_clipboard::Message),
     Done(u64, Result<(), String>),
     /// An app, window or Settings page chosen in a Search that has closed.

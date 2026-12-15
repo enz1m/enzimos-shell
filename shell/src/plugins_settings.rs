@@ -1,13 +1,13 @@
 use super::{Message as AppMessage, SettingsApp};
-use enzui_shell::dock::{FOLLOW_DESKTOP_ICON_SIZE, Preferences};
-use enzui_shell::i18n::tr;
-use enzui_shell::plugins::{
+use enzimos_shell::dock::{FOLLOW_DESKTOP_ICON_SIZE, Preferences};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::plugins::{
     discovery::{self, Candidate},
     manifest::{Package, Permission, SettingKind},
     store::{Record, Registry, Store},
     worker::runtime_available,
 };
-use enzui_shell::{
+use enzimos_shell::{
     search::{Item, catalogue},
     tr,
 };
@@ -152,7 +152,7 @@ impl Operation {
                 digest,
                 enabled,
             } => {
-                if id == enzui_shell::plugins::applications::DOCK_PLUGIN {
+                if id == enzimos_shell::plugins::applications::DOCK_PLUGIN {
                     store.enable_dock(digest, enabled)?;
                 } else {
                     store.enabled(&id, digest, enabled)?;
@@ -193,15 +193,15 @@ pub(super) struct State {
     error: Option<String>,
     read_error: Option<String>,
     remove: Option<(String, [u8; 32], u64)>,
-    catalog: Option<Result<Vec<enzui_shell::plugins::catalog::Entry>, String>>,
+    catalog: Option<Result<Vec<enzimos_shell::plugins::catalog::Entry>, String>>,
     catalog_busy: bool,
 }
 impl State {
-    pub(super) fn new(settings: &enzui_shell::settings::Store) -> Self {
+    pub(super) fn new(settings: &enzimos_shell::settings::Store) -> Self {
         Self {
             store: Store::for_settings(settings.clone()).ok(),
             selected: std::env::var("ENZUI_SETTINGS_PLUGIN").ok().filter(|id| {
-                enzui_shell::bar_layout::Item::new(format!("plugin:{id}/entry"), true).is_ok()
+                enzimos_shell::bar_layout::Item::new(format!("plugin:{id}/entry"), true).is_ok()
             }),
             ..Default::default()
         }
@@ -211,7 +211,7 @@ impl State {
     }
     fn dock(&self) -> Option<(&Record, &Package)> {
         let data = self.data.as_ref()?;
-        let id = enzui_shell::plugins::applications::DOCK_PLUGIN;
+        let id = enzimos_shell::plugins::applications::DOCK_PLUGIN;
         let record = data
             .registry
             .entries
@@ -223,14 +223,14 @@ impl State {
     fn dock_position(
         &self,
         record: &Record,
-        bar: enzui_shell::settings::BarEdge,
-    ) -> enzui_shell::dock::Position {
-        serde_json::from_value::<enzui_shell::dock::Position>(self.config(record, "position"))
+        bar: enzimos_shell::settings::BarEdge,
+    ) -> enzimos_shell::dock::Position {
+        serde_json::from_value::<enzimos_shell::dock::Position>(self.config(record, "position"))
             .unwrap_or_default()
             .for_bar(bar)
     }
 
-    fn dock_route_shown(&self, route: &str, bar: enzui_shell::settings::BarEdge) -> bool {
+    fn dock_route_shown(&self, route: &str, bar: enzimos_shell::settings::BarEdge) -> bool {
         self.dock().is_some_and(|(record, package)| {
             route == "enabled"
                 || self.dock_position(record, bar).shows_setting(route)
@@ -284,7 +284,7 @@ impl State {
                     id,
                     digest,
                     enabled: true,
-                } if id == enzui_shell::plugins::applications::DOCK_PLUGIN
+                } if id == enzimos_shell::plugins::applications::DOCK_PLUGIN
                     && id == record.id()
                     && *digest == record.digest()
                     && key == "visible" =>
@@ -330,9 +330,9 @@ pub(super) enum Message {
     CancelRemove,
     Remove,
     CatalogCheck,
-    CatalogChecked(Result<Vec<enzui_shell::plugins::catalog::Entry>, String>),
+    CatalogChecked(Result<Vec<enzimos_shell::plugins::catalog::Entry>, String>),
     /// Downloads a catalogue plugin through the verified client and reviews it.
-    CatalogReview(enzui_shell::plugins::catalog::Entry),
+    CatalogReview(enzimos_shell::plugins::catalog::Entry),
     CatalogReviewed(u64, Result<Arc<Package>, String>),
 }
 impl std::fmt::Debug for Message {
@@ -354,7 +354,7 @@ fn read(store: &Store) -> Result<Data, String> {
     let pins = registry
         .entries
         .iter()
-        .filter(|record| record.id() != enzui_shell::plugins::applications::DOCK_PLUGIN)
+        .filter(|record| record.id() != enzimos_shell::plugins::applications::DOCK_PLUGIN)
         .filter_map(|record| record.config()["pins"].as_array())
         .flatten()
         .filter_map(Value::as_str)
@@ -533,7 +533,7 @@ impl SettingsApp {
                 if std::mem::replace(&mut self.plugins.catalog_busy, true) {
                     return Task::none();
                 }
-                Task::perform(enzui_shell::plugins::catalog::check(), |result| {
+                Task::perform(enzimos_shell::plugins::catalog::check(), |result| {
                     message(Message::CatalogChecked(result))
                 })
             }
@@ -552,7 +552,7 @@ impl SettingsApp {
                 self.plugins.review_busy = true;
                 Task::perform(
                     async move {
-                        enzui_shell::plugins::catalog::download(&entry)
+                        enzimos_shell::plugins::catalog::download(&entry)
                             .await
                             .map(Arc::new)
                     },
@@ -751,14 +751,14 @@ impl SettingsApp {
     }
     fn catalog_view(&self, enabled: bool) -> Element<'_, AppMessage> {
         let palette = self.tokens().palette;
-        let (client, configured) = enzui_shell::plugins::catalog::available();
+        let (client, configured) = enzimos_shell::plugins::catalog::available();
         let mut list = column![].spacing(8);
         if !client {
             return self.mark_setting("plugins/catalog", iced::widget::Space::new());
         }
         if !configured {
             list = list.push(
-                enz_text(enzui_shell::i18n::tr("shell-no-plugin-catalogue-is-set-up-to-use-one-enrol-its-reviewed-root-in-config-e"))
+                enz_text(enzimos_shell::i18n::tr("shell-no-plugin-catalogue-is-set-up-to-use-one-enrol-its-reviewed-root-in-config-e"))
                     .muted_on(palette.surface)
                     .into_element(),
             );
@@ -772,7 +772,7 @@ impl SettingsApp {
                 iced::widget::Space::new().width(Length::Fill),
                 enz_button(
                     if self.plugins.catalog_busy {
-                        enzui_shell::i18n::tr("shell-checking")
+                        enzimos_shell::i18n::tr("shell-checking")
                     } else {
                         tr("shell-check-catalogue")
                     },
@@ -843,8 +843,8 @@ impl SettingsApp {
                 self.mark_setting(
                     "plugins/install",
                     enz_text_field(
-                        enzui_shell::i18n::current().text("shell-local-package"),
-                        enzui_shell::i18n::current()
+                        enzimos_shell::i18n::current().text("shell-local-package"),
+                        enzimos_shell::i18n::current()
                             .text("shell-absolute-path-to-a-enzplugin-file"),
                         &self.plugins.path,
                         |v| message(Message::Path(v)),
@@ -874,7 +874,7 @@ impl SettingsApp {
                     row![
                         enz_text(format!("{} · {}", package.name, candidate.app_id)).into_element(),
                         enz_button(
-                            enzui_shell::i18n::tr("shell-review"),
+                            enzimos_shell::i18n::tr("shell-review"),
                             message(Message::ReviewInstalled(app, id))
                         )
                         .id(format!(
@@ -959,7 +959,7 @@ impl SettingsApp {
                     .enabled(enabled)
                     .into_element(),
                     enz_button(
-                        enzui_shell::i18n::tr("shell-cancel"),
+                        enzimos_shell::i18n::tr("shell-cancel"),
                         message(Message::CancelReview)
                     )
                     .id("plugins-review-cancel".into())
@@ -1017,7 +1017,7 @@ impl SettingsApp {
                     };
                     let controls = row![
                         enz_button(
-                            enzui_shell::i18n::tr("shell-details"),
+                            enzimos_shell::i18n::tr("shell-details"),
                             message(Message::Select(id.clone()))
                         )
                         .kind(ButtonKind::Quiet)
@@ -1026,7 +1026,7 @@ impl SettingsApp {
                         .id(format!("plugin-details-{id}").into())
                         .into_element(),
                         enz_toggle(on, "", move |v| message(Message::Enable(toggle.clone(), v)))
-                            .aria_label(enzui_shell::tr!("shell-a11y-enable", "arg0" => enzui_shell::i18n::argument(&(name))))
+                            .aria_label(enzimos_shell::tr!("shell-a11y-enable", "arg0" => enzimos_shell::i18n::argument(&(name))))
                             .id_prefix(format!("plugin-enabled-{id}"))
                             .enabled(enabled && (on || (known && runtime_available())))
                             .into_element(),
@@ -1078,14 +1078,14 @@ impl SettingsApp {
         inline: bool,
     ) -> iced::widget::Column<'a, AppMessage> {
         let id = record.id();
-        let dock = id == enzui_shell::plugins::applications::DOCK_PLUGIN;
+        let dock = id == enzimos_shell::plugins::applications::DOCK_PLUGIN;
         let palette = self.tokens().palette;
         let mut rows = column![].spacing(4);
         let bar = self.settings.bar;
         let position = self.plugins.dock_position(record, bar);
         let bar_edge = match bar {
-            enzui_shell::settings::BarEdge::Top => "top",
-            enzui_shell::settings::BarEdge::Bottom => "bottom",
+            enzimos_shell::settings::BarEdge::Top => "top",
+            enzimos_shell::settings::BarEdge::Bottom => "bottom",
         };
         for spec in &package.manifest().settings {
             if dock && !position.shows_setting(&spec.key) {
@@ -1105,7 +1105,7 @@ impl SettingsApp {
             let route = dock.then(|| format!("dock/{key}"));
             let label = match route
                 .as_deref()
-                .and_then(enzui_shell::settings_catalog::find)
+                .and_then(enzimos_shell::settings_catalog::find)
             {
                 Some(entry) => entry.title(),
                 None => &spec.label,
@@ -1127,7 +1127,7 @@ impl SettingsApp {
                         );
                     }
                     for path in folders.iter().filter_map(|folder| {
-                        folder.as_str().and_then(enzui_shell::dock::folder_path)
+                        folder.as_str().and_then(enzimos_shell::dock::folder_path)
                     }) {
                         pinned = pinned.push(
                             enz_text(path.to_string_lossy().into_owned())
@@ -1165,7 +1165,7 @@ impl SettingsApp {
                                     .size(20.0)
                                     .into_element()
                             },
-                            |path| enzui_shell::icon_theme::source(path).into_element(20.0),
+                            |path| enzimos_shell::icon_theme::source(path).into_element(20.0),
                         );
                         favorites = favorites.push(
                             row![glyph, enz_text(name).single_line_elided()]
@@ -1206,7 +1206,7 @@ impl SettingsApp {
                     choices, labels, ..
                 } => {
                     let choice_label = |value: &str| {
-                        use enzui_shell::dock::{Indicator, Material, Position, Style, Visibility};
+                        use enzimos_shell::dock::{Indicator, Material, Position, Style, Visibility};
                         let translated = if dock {
                             match key.as_str() {
                                 "position" => Position::ALL
@@ -1314,7 +1314,7 @@ impl SettingsApp {
             .as_ref()
             .is_some_and(|(selected, _, _)| *selected == id)
         {
-            details=details.push(column![enz_text(enzui_shell::tr!("shell-remove-this-stops-the-plugin-and-removes-its-package-and-configuration", "arg0" => enzui_shell::i18n::argument(&(id)))).into_element(),row![enz_button(tr("shell-remove-package"),message(Message::Remove)).id("plugins-remove-confirm".into()).kind(ButtonKind::Destructive).icon("trash-2").enabled(enabled).into_element(),enz_button(enzui_shell::i18n::tr("shell-cancel"),message(Message::CancelRemove)).id("plugins-remove-cancel".into()).kind(ButtonKind::Quiet).enabled(enabled).into_element()].spacing(8)].spacing(8));
+            details=details.push(column![enz_text(enzimos_shell::tr!("shell-remove-this-stops-the-plugin-and-removes-its-package-and-configuration", "arg0" => enzimos_shell::i18n::argument(&(id)))).into_element(),row![enz_button(tr("shell-remove-package"),message(Message::Remove)).id("plugins-remove-confirm".into()).kind(ButtonKind::Destructive).icon("trash-2").enabled(enabled).into_element(),enz_button(enzimos_shell::i18n::tr("shell-cancel"),message(Message::CancelRemove)).id("plugins-remove-cancel".into()).kind(ButtonKind::Quiet).enabled(enabled).into_element()].spacing(8)].spacing(8));
         } else {
             details = details.push(
                 enz_button(
@@ -1386,7 +1386,7 @@ mod tests {
     use super::*;
     fn fixture() -> (tempfile::TempDir, SettingsApp, Arc<Package>) {
         let root = tempfile::tempdir().unwrap();
-        let store = enzui_shell::settings::Store::at(root.path().join("settings.json")).unwrap();
+        let store = enzimos_shell::settings::Store::at(root.path().join("settings.json")).unwrap();
         let (mut app, _) = SettingsApp::new(store);
         app.layout_preview = true;
         app.plugins.reading = false;

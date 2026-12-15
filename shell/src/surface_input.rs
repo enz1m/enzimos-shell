@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::{Color, Rectangle, Size, border};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use smithay_client_toolkit::reexports::client::{

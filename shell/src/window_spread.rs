@@ -4,10 +4,10 @@ mod drag;
 use super::{Message, Shell, window_settings};
 use close::{CloseState, caption_line};
 use enzui_core::semantics::{Role, Semantics};
-use enzui_shell::dock::{Geometry as DockGeometry, Position as DockPosition};
-use enzui_shell::i18n::tr;
-use enzui_shell::search::compositor::SpreadWindow;
-use enzui_shell::spread_layout::{self, Rect};
+use enzimos_shell::dock::{Geometry as DockGeometry, Position as DockPosition};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::search::compositor::SpreadWindow;
+use enzimos_shell::spread_layout::{self, Rect};
 use enzui_widgets::{
     clickable::enz_clickable,
     focus_button::focus_button,
@@ -415,9 +415,9 @@ fn picture_pixels(to: Rect, scale: f32) -> (u32, u32) {
 
 async fn load(
     root: std::path::PathBuf,
-    compositor: enzui_shell::compositor::Compositor,
-    metrics: enzui_shell::settings::Metrics,
-    bar: enzui_shell::settings::BarEdge,
+    compositor: enzimos_shell::compositor::Compositor,
+    metrics: enzimos_shell::settings::Metrics,
+    bar: enzimos_shell::settings::BarEdge,
     overview: Option<OverviewBand>,
     dock: Option<(DockPosition, DockGeometry)>,
 ) -> Result<Loaded, String> {
@@ -431,7 +431,7 @@ async fn load(
     if area[3] < band + 1.0 {
         return Err(tr("shell-invalid-spread-geometry").into());
     }
-    let (top, bottom) = if bar == enzui_shell::settings::BarEdge::Top {
+    let (top, bottom) = if bar == enzimos_shell::settings::BarEdge::Top {
         (band, 0.0)
     } else {
         (0.0, band)
@@ -454,7 +454,7 @@ async fn load(
                 insets,
                 search,
                 band,
-                bar == enzui_shell::settings::BarEdge::Bottom,
+                bar == enzimos_shell::settings::BarEdge::Bottom,
             );
             (Some(strip), bands)
         }
@@ -464,7 +464,7 @@ async fn load(
     let capture = iced::futures::future::join_all(desktop.windows.iter().zip(&places).map(
         |(window, (_, to))| {
             let (w, h) = picture_pixels(*to, desktop.scale);
-            enzui_shell::previews::capture_window(root.clone(), window.address.clone(), w, h)
+            enzimos_shell::previews::capture_window(root.clone(), window.address.clone(), w, h)
         },
     ));
     let (placed, (rounding, _), pictures) = iced::futures::join!(
@@ -529,11 +529,11 @@ fn tile_picture<'a>(
         })
         .into(),
         None => {
-            let (name, icon) = enzui_shell::search::catalogue::app_identity(&entry.window.class);
+            let (name, icon) = enzimos_shell::search::catalogue::app_identity(&entry.window.class);
             container(
                 column![
                     match icon {
-                        Some(path) => enzui_shell::icon_theme::source(&path).into_element(48.0),
+                        Some(path) => enzimos_shell::icon_theme::source(&path).into_element(48.0),
                         None => enz_icon("app-window").size(32.0).into_element(),
                     },
                     enz_text(name.unwrap_or_else(|| entry.window.class.clone()))
@@ -563,7 +563,7 @@ fn tile_picture<'a>(
 
 fn tile_label(entry: &Entry) -> String {
     if entry.window.title.is_empty() {
-        enzui_shell::search::catalogue::app_identity(&entry.window.class)
+        enzimos_shell::search::catalogue::app_identity(&entry.window.class)
             .0
             .unwrap_or_else(|| entry.window.class.clone())
     } else {
@@ -607,9 +607,9 @@ fn picture_button<'a>(
         let name = entry.shortcut.map_or_else(
             || label.to_owned(),
             |key| {
-                enzui_shell::tr!(
+                enzimos_shell::tr!(
                     "shell-overview-window-shortcut",
-                    "title" => enzui_shell::i18n::argument(&label),
+                    "title" => enzimos_shell::i18n::argument(&label),
                     "key" => key
                 )
             },
@@ -635,8 +635,8 @@ fn tile_caption<'a>(
     show_close: bool,
     palette: &enzui_theme::Palette,
 ) -> Element<'a, Message> {
-    let icon = match enzui_shell::search::catalogue::app_identity(&entry.window.class).1 {
-        Some(path) => enzui_shell::icon_theme::source(&path).into_element(18.0),
+    let icon = match enzimos_shell::search::catalogue::app_identity(&entry.window.class).1 {
+        Some(path) => enzimos_shell::icon_theme::source(&path).into_element(18.0),
         None => enz_icon("app-window").size(16.0).into_element(),
     };
     let chip_fill = if selected {
@@ -702,9 +702,9 @@ fn tile_caption<'a>(
     .spacing(4)
     .align_y(iced::Alignment::Center);
     if show_close {
-        let name = enzui_shell::tr!(
+        let name = enzimos_shell::tr!(
             "shell-overview-close-window",
-            "title" => enzui_shell::i18n::argument(&label)
+            "title" => enzimos_shell::i18n::argument(&label)
         );
         controls = controls.push(
             enz_clickable(
@@ -773,7 +773,7 @@ impl Shell {
                             generation,
                             ..Spread::default()
                         };
-                        eprintln!("enzui-shell spread: {error}");
+                        eprintln!("enzimos-shell spread: {error}");
                         self.overview_spread_failed();
                         self.refresh_overview_search()
                     }
@@ -791,7 +791,7 @@ impl Shell {
             SpreadMessage::Loaded(..) => Task::none(),
             SpreadMessage::Presented(id) => self.spread_presented(id),
             SpreadMessage::Hidden(sent, Err(error)) if sent == generation => {
-                eprintln!("enzui-shell spread: {error}");
+                eprintln!("enzimos-shell spread: {error}");
                 if self.spread.phase == Phase::Closing && self.spread.settle.is_some() {
                     self.end_spread()
                 } else {
@@ -995,7 +995,7 @@ impl Shell {
             0.0
         } else {
             DURATION
-                * enzui_shell::motion::duration_factor(
+                * enzimos_shell::motion::duration_factor(
                     self.desired_settings.compositor.animation_rate,
                 )
         };
@@ -1390,7 +1390,7 @@ impl Shell {
                         picture,
                         Message::Spread(SpreadMessage::Desktop(desktop.id)),
                     )
-                    .aria_label(enzui_shell::tr!("workspace-caption", "number" => index + 1, "windows" => desktop.windows, "current" => if active { "yes" } else { "no" }))
+                    .aria_label(enzimos_shell::tr!("workspace-caption", "number" => index + 1, "windows" => desktop.windows, "current" => if active { "yes" } else { "no" }))
                     .description(tr("shell-select-desktop"))
                     .id(drag::desktop_widget(desktop.id))
                     .tokens(tokens)
@@ -1429,7 +1429,7 @@ impl Shell {
                 }
                 self.resting_tiles(&palette, &mut layers);
             } else {
-                let direction = if self.bar == enzui_shell::settings::BarEdge::Bottom {
+                let direction = if self.bar == enzimos_shell::settings::BarEdge::Bottom {
                     1.0
                 } else {
                     -1.0

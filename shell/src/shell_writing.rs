@@ -1,5 +1,5 @@
 use super::{Message, Shell, window_settings};
-use enzui_shell::{
+use enzimos_shell::{
     compositor::Compositor,
     i18n::tr,
     local_ai, session_lock,
@@ -132,7 +132,7 @@ impl Shell {
                         } else {
                             tr("writing-copy-error")
                         };
-                        enzui_shell::backup_notices::post_shell_notice(message.into()).await
+                        enzimos_shell::backup_notices::post_shell_notice(message.into()).await
                     } else {
                         Ok(())
                     }
@@ -296,7 +296,7 @@ impl Shell {
         .spacing(10);
         if let Some(model) = &state.model {
             heading = heading.push(
-                enz_text(enzui_shell::tr!("writing-on-device-model", "model" => model.as_str()))
+                enz_text(enzimos_shell::tr!("writing-on-device-model", "model" => model.as_str()))
                     .into_element(),
             );
         }
@@ -384,7 +384,7 @@ impl Shell {
             body = body.push(enz_text(status.as_str()).into_element());
         }
         let content = container(body)
-            .padding(enzui_shell::panel_style::INSET)
+            .padding(enzimos_shell::panel_style::INSET)
             .width(Length::Fill)
             .height(Length::Fill)
             .style(move |_| container::Style {

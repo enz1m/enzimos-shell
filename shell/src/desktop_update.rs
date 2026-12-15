@@ -33,7 +33,7 @@ struct Monitor {
 
 impl Monitor {
     fn from_session() -> Option<Self> {
-        let mode = enzui_shell::desktop_session::mode();
+        let mode = enzimos_shell::desktop_session::mode();
         if !mode.managed() {
             return None;
         }
@@ -92,9 +92,9 @@ fn updates() -> impl iced::futures::Stream<Item = Message> {
             tokio::time::sleep(POLL).await;
             if monitor.ready(Instant::now()) {
                 let mut message = Message::DesktopUpdated;
-                if !enzui_shell::desktop_session::mode().nested() {
-                    use enzui_shell::notifications::maintenance::{self, Change};
-                    use enzui_shell::system_settings::SystemSettings;
+                if !enzimos_shell::desktop_session::mode().nested() {
+                    use enzimos_shell::notifications::maintenance::{self, Change};
+                    use enzimos_shell::system_settings::SystemSettings;
                     // The lock can disappear before the update worker finishes
                     // or its replacement backend takes the bus name.
                     let settings = SystemSettings::from_environment();

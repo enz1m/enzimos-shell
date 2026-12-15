@@ -1,6 +1,6 @@
 use super::{Message, Shell, window_settings};
 use enzui_core::live_region::Announcement;
-use enzui_shell::{
+use enzimos_shell::{
     compositor::ControlGeometry, i18n::tr, local_ai, reveal::Attachment, settings::BarEdge,
     system_dialog,
 };
@@ -278,7 +278,7 @@ impl Shell {
                 let geometry = match geometry {
                     Ok(geometry) => geometry,
                     Err(error) => {
-                        eprintln!("enzui-shell dictation: {error}");
+                        eprintln!("enzimos-shell dictation: {error}");
                         return Task::none();
                     }
                 };
@@ -453,7 +453,7 @@ impl Shell {
         Task::perform(
             async move {
                 if let Err(error) = send_permission(answer).await {
-                    eprintln!("enzui-shell dictation permission: {error}");
+                    eprintln!("enzimos-shell dictation permission: {error}");
                 }
             },
             |()| Message::Dictation(Event::PermissionSent),

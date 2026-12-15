@@ -4,9 +4,9 @@ use super::{
     state::{center_padding, key_id, message},
 };
 use crate::{Message as ShellMessage, Shell, region};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
+use enzimos_shell::{
     compositor::ControlGeometry,
     notifications::{
         card,
@@ -38,7 +38,7 @@ use iced::{
 fn visible_actions(
     entry: &Notification,
     toast: bool,
-) -> impl Iterator<Item = &enzui_shell::notifications::payload::Action> {
+) -> impl Iterator<Item = &enzimos_shell::notifications::payload::Action> {
     entry
         .draft
         .actions
@@ -75,7 +75,7 @@ impl Shell {
             let glass = self.glass_style(id).filter(|_| {
                 input
                     .as_ref()
-                    .is_some_and(enzui_shell::surface_input::SurfaceInput::glass_supported)
+                    .is_some_and(enzimos_shell::surface_input::SurfaceInput::glass_supported)
             });
             let lower = self
                 .desired_settings
@@ -89,7 +89,7 @@ impl Shell {
                 tokens.palette.surface
             };
             let radius = f32::from(self.metrics.radius);
-            let shadow = enzui_shell::reveal::glass_shadow(self.panel_shadow().level, tint, lower);
+            let shadow = enzimos_shell::reveal::glass_shadow(self.panel_shadow().level, tint, lower);
             let surface = card::Surface::Panel {
                 tint,
                 shadow,
@@ -123,7 +123,7 @@ impl Shell {
                     // Each card carries the gap below it, so a leaving card closes up
                     // completely; a lone card has nothing below it.
                     let gap = if several || index < last {
-                        enzui_shell::notifications::card::STACK_GAP
+                        enzimos_shell::notifications::card::STACK_GAP
                     } else {
                         0.0
                     };
@@ -141,15 +141,15 @@ impl Shell {
                 rows.push(("dismiss-all".into(), self.dismiss_all_toasts(opacity)));
             }
             let content = keyed_column(rows).width(Length::Fill);
-            let look = glass.map(|style| enzui_shell::glass_rows::Look {
-                tokens: enzui_shell::reveal::glass_tokens(style, tokens.motion.reduced_motion),
+            let look = glass.map(|style| enzimos_shell::glass_rows::Look {
+                tokens: enzimos_shell::reveal::glass_tokens(style, tokens.motion.reduced_motion),
                 tint,
                 radius,
                 inset_left: 0.0,
                 shadow,
             });
-            let button = enzui_shell::notifications::card::DISMISS_ALL_ROW
-                - enzui_shell::notifications::card::STACK_GAP;
+            let button = enzimos_shell::notifications::card::DISMISS_ALL_ROW
+                - enzimos_shell::notifications::card::STACK_GAP;
             // A faded-out button takes no input; its row stays for the layout.
             let trailing = if several {
                 Some(if opacity >= 0.5 { button } else { 0.0 })
@@ -157,11 +157,11 @@ impl Shell {
                 None
             };
             let content = if several && opacity < 0.5 {
-                enzui_shell::glass_rows::glass_rows_input_without_last(content.into(), input, look)
+                enzimos_shell::glass_rows::glass_rows_input_without_last(content.into(), input, look)
             } else {
-                enzui_shell::glass_rows::glass_rows_input(content.into(), input, look, trailing)
+                enzimos_shell::glass_rows::glass_rows_input(content.into(), input, look, trailing)
             };
-            use enzui_shell::notifications::preferences::Position;
+            use enzimos_shell::notifications::preferences::Position;
             let content: Element<'_, ShellMessage> = container(content)
                 .height(Length::Fill)
                 .align_y(if lower {
@@ -170,7 +170,7 @@ impl Shell {
                     iced::alignment::Vertical::Top
                 })
                 .into();
-            let margin = enzui_shell::notifications::card::SHADOW_MARGIN;
+            let margin = enzimos_shell::notifications::card::SHADOW_MARGIN;
             let inner = margin + self.notification.toast_overshoot;
             let edge = self.notification.toast_edge_margin;
             let start = matches!(
@@ -204,13 +204,13 @@ impl Shell {
         palette: &enzui_theme::Palette,
         gap: f32,
     ) -> Element<'a, ShellMessage> {
-        use enzui_shell::notifications::preferences::Position;
+        use enzimos_shell::notifications::preferences::Position;
         let from_left = matches!(
             self.desired_settings.notifications.position,
             Position::TopLeft | Position::BottomLeft
         );
         let travel = f32::from(self.desired_settings.notifications.width)
-            + 2.0 * enzui_shell::notifications::card::SHADOW_MARGIN;
+            + 2.0 * enzimos_shell::notifications::card::SHADOW_MARGIN;
         let timing = self.toast_timing();
         let (open, progress) = match self
             .notification
@@ -241,7 +241,7 @@ impl Shell {
             open = 1.0 - t;
         }
         let card = self.notification_card(entry, surface, true, palette);
-        enzui_shell::glass_rows::shifted_with_gap(card, dx, open, gap)
+        enzimos_shell::glass_rows::shifted_with_gap(card, dx, open, gap)
     }
     fn toast_reply_row<'a>(&'a self, entry: &'a Notification) -> Element<'a, ShellMessage> {
         let text = self
@@ -250,14 +250,14 @@ impl Shell {
             .as_ref()
             .map_or("", |reply| reply.text.as_str());
         container(self.reply_field(entry.key, Some(entry), text, "notification-toast-reply"))
-            .height(enzui_shell::notifications::card::REPLY_ROW)
+            .height(enzimos_shell::notifications::card::REPLY_ROW)
             .align_y(iced::Alignment::Center)
             .width(Length::Fill)
             .into()
     }
     fn reply_field<'a>(
         &'a self,
-        key: enzui_shell::notifications::model::Key,
+        key: enzimos_shell::notifications::model::Key,
         entry: Option<&'a Notification>,
         text: &'a str,
         id: &'static str,
@@ -267,7 +267,7 @@ impl Shell {
         let send = enz_toolbar_icon("send", message(Message::SendReply(key)))
             .size(26.0, 15.0)
             .aria_label(options.map_or_else(
-                || enzui_shell::i18n::tr("shell-send"),
+                || enzimos_shell::i18n::tr("shell-send"),
                 |o| o.submit.as_str(),
             ))
             .id(format!("{id}-send").into())
@@ -285,7 +285,7 @@ impl Shell {
             "",
             options.map_or_else(
                 || {
-                    enzui_shell::i18n::current().text(if entry.is_some() {
+                    enzimos_shell::i18n::current().text(if entry.is_some() {
                         "shell-reply-2"
                     } else {
                         "shell-notification-changed-draft-retained"
@@ -296,9 +296,9 @@ impl Shell {
             text,
             move |value| message(Message::EditReply(key, value)),
         )
-        .aria_label(enzui_shell::i18n::tr("shell-reply"))
+        .aria_label(enzimos_shell::i18n::tr("shell-reply"))
         .id(id.into())
-        .radius(enzui_shell::notifications::card::REPLY_ROW / 2.0)
+        .radius(enzimos_shell::notifications::card::REPLY_ROW / 2.0)
         .trailing(
             row![send, cancel]
                 .spacing(2)
@@ -310,8 +310,8 @@ impl Shell {
     }
     fn dismiss_all_toasts(&self, opacity: f32) -> Element<'_, ShellMessage> {
         let palette = self.tokens().palette;
-        let size = enzui_shell::notifications::card::DISMISS_ALL_ROW
-            - enzui_shell::notifications::card::STACK_GAP;
+        let size = enzimos_shell::notifications::card::DISMISS_ALL_ROW
+            - enzimos_shell::notifications::card::STACK_GAP;
         let fade = move |c: iced::Color| iced::Color {
             a: c.a * opacity,
             ..c
@@ -371,7 +371,7 @@ impl Shell {
             style.toast_lines() + 1
         }
     }
-    pub(super) fn toast_replying(&self, key: enzui_shell::notifications::model::Key) -> bool {
+    pub(super) fn toast_replying(&self, key: enzimos_shell::notifications::model::Key) -> bool {
         !self.notification.blocks_toasts()
             && self
                 .notification
@@ -545,7 +545,7 @@ impl Shell {
                 },
                 body_lines: self.toast_body_lines(toast, expanded),
                 critical: entry.draft.urgency
-                    == enzui_shell::notifications::payload::Urgency::Critical,
+                    == enzimos_shell::notifications::payload::Urgency::Critical,
                 unread: !toast && entry.unread,
                 image,
                 dismiss: Some(
@@ -633,8 +633,8 @@ impl Shell {
         .size(ButtonSize::Sm)
         .id(format!("historical-details:{}", entry.id).into())
         .into_element();
-        let card = enzui_shell::notifications::card::view(
-            enzui_shell::notifications::card::Card {
+        let card = enzimos_shell::notifications::card::view(
+            enzimos_shell::notifications::card::Card {
                 style: self.desired_settings.notifications.style,
                 surface: card::Surface::Inset,
                 text: f32::from(self.metrics.text),
@@ -697,8 +697,8 @@ impl Shell {
         let history = self.notification.history;
         let dnd = self.desired_settings.notifications.policy.dnd;
         let header = row![
-            enz_text(enzui_shell::i18n::tr("shell-notifications"))
-                .size_px(enzui_shell::panel_style::title_px(f32::from(
+            enz_text(enzimos_shell::i18n::tr("shell-notifications"))
+                .size_px(enzimos_shell::panel_style::title_px(f32::from(
                     self.metrics.text
                 )))
                 .weight_rung(enzui_theme::WeightRung::Semibold)
@@ -706,11 +706,11 @@ impl Shell {
             iced::widget::space().width(Length::Fill),
             enzui_widgets::tooltip::enz_tooltip(
                 enz_toggle(dnd, "", |value| message(Message::Dnd(value)))
-                    .aria_label(enzui_shell::i18n::current().text("shell-do-not-disturb"))
+                    .aria_label(enzimos_shell::i18n::current().text("shell-do-not-disturb"))
                     .thumb_icon("bell-off")
                     .id("notification-dnd".into())
                     .into_element(),
-                enzui_shell::i18n::current().text("shell-do-not-disturb"),
+                enzimos_shell::i18n::current().text("shell-do-not-disturb"),
                 iced::widget::tooltip::Position::Bottom,
             ),
         ]
@@ -719,8 +719,8 @@ impl Shell {
         .align_y(iced::Alignment::Center);
         let tabs = enz_view_switcher(
             vec![
-                SwitcherPage::new("current", enzui_shell::i18n::tr("shell-current")),
-                SwitcherPage::new("history", enzui_shell::i18n::tr("shell-history-2")),
+                SwitcherPage::new("current", enzimos_shell::i18n::tr("shell-current")),
+                SwitcherPage::new("history", enzimos_shell::i18n::tr("shell-history-2")),
             ],
             usize::from(history),
             |index| message(Message::History(index == 1)),
@@ -991,12 +991,12 @@ impl Shell {
 // The center's fixed rows, shared with the height its window is opened at.
 pub(super) const HEADER: f32 = 32.0;
 pub(super) const TABS: f32 = 36.0;
-pub(super) const REGION_GAP: f32 = enzui_shell::panel_style::GAP;
+pub(super) const REGION_GAP: f32 = enzimos_shell::panel_style::GAP;
 pub(super) const CLEAR_ROW: f32 = 26.0;
 pub(super) const CLEAR_GAP: f32 = 6.0;
 const SEARCH_HEIGHT: f32 = 36.0;
 /// Everything in the center but its list, with the padding inside the panel.
-pub(super) const CENTER_CHROME: f32 = 2.0 * enzui_shell::panel_style::INSET
+pub(super) const CENTER_CHROME: f32 = 2.0 * enzimos_shell::panel_style::INSET
     + HEADER
     + REGION_GAP
     + TABS

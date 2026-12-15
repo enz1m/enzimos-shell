@@ -3,7 +3,7 @@ use super::{
     session::Target,
 };
 use crate::settings::Store;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::futures::{SinkExt, Stream};
 use std::{
     path::PathBuf,

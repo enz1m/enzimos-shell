@@ -2,8 +2,8 @@
 # pinentry sources this hook before choosing a backend.
 case ":${XDG_CURRENT_DESKTOP:-}:" in
 *:enzUI:*)
-    if [[ -n "${WAYLAND_DISPLAY:-}" && -x /usr/lib/enzui/bin/enzui-pinentry ]]; then
-        exec /usr/lib/enzui/bin/enzui-pinentry "$@"
+    if [[ -n "${WAYLAND_DISPLAY:-}" && -x /usr/lib/enzui/bin/enzimos-pinentry ]]; then
+        exec /usr/lib/enzui/bin/enzimos-pinentry "$@"
     fi
     ;;
 esac

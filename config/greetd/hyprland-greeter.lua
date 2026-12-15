@@ -64,5 +64,5 @@ hl.on("hyprland.start", function()
     for _, monitor in ipairs(hl.get_monitors()) do
         hl.monitor({ output = monitor.name, scale = kiosk_scale(monitor.width, monitor.height) })
     end
-    hl.exec_cmd("enzui-greeter; \"$(command -v enz-hyprctl || command -v hyprctl)\" dispatch 'hl.dsp.exit()'")
+    hl.exec_cmd("enzimos-greeter; \"$(command -v enzimos-hyprctl || command -v hyprctl)\" dispatch 'hl.dsp.exit()'")
 end)

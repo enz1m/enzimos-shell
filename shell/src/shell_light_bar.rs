@@ -1,5 +1,5 @@
 use super::{Message, Shell};
-use enzui_shell::googlebook_light_bar::{self, Command, Frame, Mode, Outcome};
+use enzimos_shell::googlebook_light_bar::{self, Command, Frame, Mode, Outcome};
 use iced::{Subscription, Task};
 use std::time::{Duration, Instant};
 
@@ -133,7 +133,7 @@ impl Shell {
                     }
                     Err(error) => {
                         if state.last_error.as_ref() != Some(&error) {
-                            eprintln!("enzui-shell: lid light bar: {error}");
+                            eprintln!("enzimos-shell: lid light bar: {error}");
                             state.last_error = Some(error);
                         }
                         state.retry_at = Some(Instant::now() + Duration::from_secs(3));

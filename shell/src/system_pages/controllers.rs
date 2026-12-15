@@ -1,6 +1,6 @@
 use super::*;
-use enzui_shell::controllers::{Controller, Input, axis_name, button_name};
-use enzui_shell::i18n::tr;
+use enzimos_shell::controllers::{Controller, Input, axis_name, button_name};
+use enzimos_shell::i18n::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::widget::{column, container, row};
 use std::collections::BTreeMap;
@@ -13,7 +13,7 @@ pub(super) struct Test {
     pressed: BTreeMap<u16, bool>,
     axes: BTreeMap<u16, (i32, i32, i32)>,
     error: Option<String>,
-    vibration_target: Result<enzui_shell::controller_vibration::Target, String>,
+    vibration_target: Result<enzimos_shell::controller_vibration::Target, String>,
     vibration_epoch: u64,
     vibration_running: bool,
     vibration_stopping: bool,
@@ -24,7 +24,7 @@ pub(super) struct Test {
 impl Test {
     pub(super) fn new(id: String, node: PathBuf) -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        let vibration_target = enzui_shell::controller_vibration::Target::capture(&node);
+        let vibration_target = enzimos_shell::controller_vibration::Target::capture(&node);
         Self {
             id,
             node,
@@ -92,9 +92,9 @@ impl SettingsApp {
 
     pub(super) fn can_test_controllers(&self) -> bool {
         self.controller_context_active()
-            && (enzui_shell::desktop_session::mode()
-                != enzui_shell::desktop_session::Mode::Installed
-                || self.system.controller_seat == enzui_shell::session_activity::State::Active)
+            && (enzimos_shell::desktop_session::mode()
+                != enzimos_shell::desktop_session::Mode::Installed
+                || self.system.controller_seat == enzimos_shell::session_activity::State::Active)
     }
 
     pub(crate) fn controller_context_changed(&mut self) {
@@ -108,7 +108,7 @@ impl SettingsApp {
         if !self.controller_seat_needed() {
             self.system.controller_seat = Default::default();
         }
-        if self.system.controller_seat != enzui_shell::session_activity::State::Active
+        if self.system.controller_seat != enzimos_shell::session_activity::State::Active
             && let Some(test) = &mut self.system.controller_test
         {
             test.stop_vibration();
@@ -116,7 +116,7 @@ impl SettingsApp {
     }
 
     fn controller_seat_needed(&self) -> bool {
-        enzui_shell::desktop_session::mode() == enzui_shell::desktop_session::Mode::Installed
+        enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
             || self.system.controller_test.as_ref().is_some_and(|test| {
                 self.system.controllers.as_ref().is_some_and(|list| {
                     list.iter().any(|controller| {
@@ -134,10 +134,10 @@ impl SettingsApp {
         if !self.controller_context_active() {
             return iced::Subscription::none();
         }
-        let list = enzui_shell::controllers::subscription()
+        let list = enzimos_shell::controllers::subscription()
             .map(|list| Parent::System(Message::Controllers(list)));
         let seat = if self.controller_seat_needed() {
-            enzui_shell::session_activity::subscription()
+            enzimos_shell::session_activity::subscription()
                 .map(|state| Parent::System(Message::ControllerSeat(state)))
         } else {
             iced::Subscription::none()
@@ -147,7 +147,7 @@ impl SettingsApp {
                 let generation = test.generation;
                 iced::Subscription::run_with(
                     (generation, test.node.clone()),
-                    |(_, node): &(u64, PathBuf)| enzui_shell::controllers::test(node.clone()),
+                    |(_, node): &(u64, PathBuf)| enzimos_shell::controllers::test(node.clone()),
                 )
                 .with(generation)
                 .map(|(generation, input)| {
@@ -161,7 +161,7 @@ impl SettingsApp {
 
     fn can_vibrate_controller(&self) -> bool {
         self.controller_context_active()
-            && self.system.controller_seat == enzui_shell::session_activity::State::Active
+            && self.system.controller_seat == enzimos_shell::session_activity::State::Active
             && self.controls_live()
     }
 
@@ -200,7 +200,7 @@ impl SettingsApp {
         test.vibration_stopping = false;
         test.vibration_result = None;
         let (task, handle) = Task::run(
-            enzui_shell::controller_vibration::run(target),
+            enzimos_shell::controller_vibration::run(target),
             move |event| Parent::System(Message::ControllerVibration(generation, epoch, event)),
         )
         .abortable();
@@ -212,10 +212,10 @@ impl SettingsApp {
         &mut self,
         generation: u64,
         epoch: u64,
-        event: enzui_shell::controller_vibration::Event,
+        event: enzimos_shell::controller_vibration::Event,
     ) {
         if !self.controller_context_active()
-            || self.system.controller_seat != enzui_shell::session_activity::State::Active
+            || self.system.controller_seat != enzimos_shell::session_activity::State::Active
         {
             return;
         }
@@ -223,10 +223,10 @@ impl SettingsApp {
             test.generation == generation && test.vibration_epoch == epoch && test.vibration_running
         }) {
             match event {
-                enzui_shell::controller_vibration::Event::Stopping => {
+                enzimos_shell::controller_vibration::Event::Stopping => {
                     test.vibration_stopping = true;
                 }
-                enzui_shell::controller_vibration::Event::Finished(result) => {
+                enzimos_shell::controller_vibration::Event::Finished(result) => {
                     test.vibration_work = None;
                     test.vibration_running = false;
                     test.vibration_stopping = false;
@@ -342,7 +342,7 @@ impl SettingsApp {
                 .into_element(),
             );
             content = content.push(self.caption(
-                if self.system.controller_seat == enzui_shell::session_activity::State::Active {
+                if self.system.controller_seat == enzimos_shell::session_activity::State::Active {
                     tr("shell-a-brief-low-strength-pulse-on-this-controller-only")
                 } else {
                     tr("shell-vibration-requires-an-unlocked-active-local-session")
@@ -468,7 +468,7 @@ impl SettingsApp {
         .push(
             self.section_card_for(
                 "controllers/notify",
-                self.switch_setting("controllers/notify", self.settings.controller_notifications, |on| Parent::Change(enzui_shell::settings::Change::ControllerNotifications(on))),
+                self.switch_setting("controllers/notify", self.settings.controller_notifications, |on| Parent::Change(enzimos_shell::settings::Change::ControllerNotifications(on))),
             )
             .title(tr("shell-notifications"))
             .into_element(),

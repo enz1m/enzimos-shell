@@ -10,22 +10,22 @@ mod theme_preview;
 use enzui_core::semantics::{Role, Semantics};
 use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_core::wizard::Wizard;
-use enzui_shell::ai_recommended::{self, Plan};
-use enzui_shell::ai_services::ServiceId;
-use enzui_shell::i18n::tr;
-use enzui_shell::local_ai::{self, Online, ProviderEdit};
-use enzui_shell::plugins::{
+use enzimos_shell::ai_recommended::{self, Plan};
+use enzimos_shell::ai_services::ServiceId;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::local_ai::{self, Online, ProviderEdit};
+use enzimos_shell::plugins::{
     store::{Record as PluginRecord, Store as PluginStore},
     worker::runtime_available,
 };
-use enzui_shell::settings::{BarEdge, Change, Metric, Settings, Store, TextStep};
-use enzui_shell::shell_style::ShellStyle;
-use enzui_shell::shortcut_map;
-use enzui_shell::system_settings::display::{self, Displays, SCALES, supports_scale};
-use enzui_shell::theme_palette::{self, PRESETS, Scheme, Seed, Style};
-use enzui_shell::theme_presets::Choices;
-use enzui_shell::tr;
-use enzui_shell::welcome::{self, Ai, Completion, Launch};
+use enzimos_shell::settings::{BarEdge, Change, Metric, Settings, Store, TextStep};
+use enzimos_shell::shell_style::ShellStyle;
+use enzimos_shell::shortcut_map;
+use enzimos_shell::system_settings::display::{self, Displays, SCALES, supports_scale};
+use enzimos_shell::theme_palette::{self, PRESETS, Scheme, Seed, Style};
+use enzimos_shell::theme_presets::Choices;
+use enzimos_shell::tr;
+use enzimos_shell::welcome::{self, Ai, Completion, Launch};
 use enzui_theme::EnzThemeMode;
 use enzui_widgets::{
     app_shell::{ShellLayout, enz_app_shell},
@@ -226,7 +226,7 @@ impl Welcome {
         let theme = Task::perform(
             blocking(
                 || {
-                    enzui_shell::theme_store::Store::read(
+                    enzimos_shell::theme_store::Store::read(
                         &enzui_core::theme_file::ThemePaths::from_env(),
                     )
                     .choices()
@@ -332,7 +332,7 @@ impl Welcome {
         let fade = matches!(change, Change::Light(_) | Change::ThemeScheme(_))
             && !self.themes.theme().motion.reduced_motion;
         let compositor = fade
-            .then(enzui_shell::compositor::Compositor::from_environment)
+            .then(enzimos_shell::compositor::Compositor::from_environment)
             .and_then(Result::ok);
         Task::perform(
             async move {
@@ -549,7 +549,7 @@ impl Welcome {
                 Task::perform(
                     blocking(
                         move || {
-                            let mut store = enzui_shell::theme_store::Store::read(
+                            let mut store = enzimos_shell::theme_store::Store::read(
                                 &enzui_core::theme_file::ThemePaths::from_env(),
                             );
                             store.stage_from(before, after);
@@ -869,7 +869,7 @@ impl Welcome {
             _ => ("welcome-shortcuts-title", "welcome-shortcuts-subtitle"),
         };
         row![
-            enzui_shell::brand::mark(40.0).into_element(),
+            enzimos_shell::brand::mark(40.0).into_element(),
             column![
                 enz_text(tr(title)).size(TextSize::Title2).into_element(),
                 enz_text(tr(subtitle))
@@ -1602,13 +1602,13 @@ fn extended(wizard: &Wizard, steps: usize) -> Wizard {
 }
 
 async fn place_window() {
-    if let Ok(compositor) = enzui_shell::compositor::Compositor::from_environment() {
+    if let Ok(compositor) = enzimos_shell::compositor::Compositor::from_environment() {
         compositor.place_welcome(None).await;
     }
 }
 
 async fn apply_scale(layout: Vec<display::Change>) -> Result<(), String> {
-    let compositor = enzui_shell::compositor::Compositor::from_environment().ok();
+    let compositor = enzimos_shell::compositor::Compositor::from_environment().ok();
     if let Some(compositor) = &compositor {
         for change in layout.iter().filter(|change| change.enabled) {
             compositor
@@ -1674,7 +1674,7 @@ pub(crate) fn main() -> std::process::ExitCode {
         return std::process::ExitCode::SUCCESS;
     }
     let Some(store) = Store::from_environment() else {
-        eprintln!("enzui-welcome: no shell settings directory is configured");
+        eprintln!("enzimos-welcome: no shell settings directory is configured");
         return std::process::ExitCode::from(2);
     };
     use enzui_widgets::app_shell::DesktopApplicationIdentity;
@@ -1693,11 +1693,11 @@ pub(crate) fn main() -> std::process::ExitCode {
             .theme(Welcome::theme)
             .subscription(Welcome::subscription),
         enzui_widgets::app_setup::AppServices::default()
-            .localizer(enzui_shell::i18n::localizer().clone()),
+            .localizer(enzimos_shell::i18n::localizer().clone()),
     ) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("enzui-welcome: {error}");
+            eprintln!("enzimos-welcome: {error}");
             std::process::ExitCode::FAILURE
         }
     }

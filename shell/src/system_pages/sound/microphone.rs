@@ -2,7 +2,7 @@ use super::audio_test::{
     self, CaptureEvent, Clip, FLOOR_DB, Meter, PlaybackEvent, TEST_CHUNKS, TEST_SECONDS,
 };
 use super::*;
-use enzui_shell::tr;
+use enzimos_shell::tr;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     progress_bar::{ProgressTone, enz_progress_bar},

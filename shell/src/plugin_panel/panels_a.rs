@@ -3,7 +3,7 @@ use super::{
     state::{message, widget_id},
 };
 use crate::{Message as ShellMessage, Shell, region};
-use enzui_shell::{
+use enzimos_shell::{
     compositor::PopupPlacement,
     plugins::{
         protocol::Panel,
@@ -32,11 +32,11 @@ impl Shell {
             || self.recording.is_some()
             || self.recording_start.is_some()
             || self.remote_sharing.is_some()
-            || enzui_shell::desktop_session::remote()
+            || enzimos_shell::desktop_session::remote()
     }
 
     pub(crate) fn plugin_subscription(&self) -> iced::Subscription<ShellMessage> {
-        if !enzui_shell::desktop_session::mode().managed() {
+        if !enzimos_shell::desktop_session::mode().managed() {
             return iced::Subscription::none();
         }
         let service = self
@@ -93,7 +93,7 @@ impl Shell {
         let live = self.plugin.live.get(plugin)?;
         let view = live.snapshot.elements.iter().find(|e| e.id == element)?;
         let label = match (plugin, element, view.label.as_str()) {
-            ("clipboard", "history", "Clipboard") => enzui_shell::i18n::tr("shell-clipboard"),
+            ("clipboard", "history", "Clipboard") => enzimos_shell::i18n::tr("shell-clipboard"),
             _ => &view.label,
         };
         // The bar only reserves the preview's room; a surface that screen captures leave out
@@ -106,7 +106,7 @@ impl Shell {
                     let room = view::bar_preview(text, visual, budget, self.metrics, false);
                     (
                         text,
-                        enzui_shell::bounds_probe::probe(room, move |bounds| {
+                        enzimos_shell::bounds_probe::probe(room, move |bounds| {
                             ShellMessage::PrivatePreviewSlot(owner.clone(), bounds)
                         }),
                     )
@@ -155,7 +155,7 @@ impl Shell {
         let serial = self.plugin.serial;
         let id = widget_id(&format!("plugin:{}/{}", target.owner.id, target.element));
         self.plugin.preparing = Some((serial, target));
-        enzui_shell::widget_bounds::bounds(self.panel, id)
+        enzimos_shell::widget_bounds::bounds(self.panel, id)
             .map(move |anchor| message(Message::Anchor(serial, anchor)))
     }
     pub(super) fn reflow_plugin(&mut self) -> Task<ShellMessage> {
@@ -325,7 +325,7 @@ impl Shell {
         let bottom = self.bar == BarEdge::Bottom;
         let island = matches!(
             pane.geometry.attachment,
-            enzui_shell::reveal::Attachment::Island { .. }
+            enzimos_shell::reveal::Attachment::Island { .. }
         );
         let join = pane.geometry.attachment.join(radius);
         let content = iced::widget::container(content)
@@ -360,7 +360,7 @@ impl Shell {
                 attachment: pane.geometry.attachment,
                 radius,
                 color: self.tokens().palette.surface,
-                expressive: enzui_shell::motion::expressive(
+                expressive: enzimos_shell::motion::expressive(
                     self.desired_settings.compositor.animation_style,
                 ),
                 input: self.surface_inputs.get(&id).cloned(),

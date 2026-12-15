@@ -1,5 +1,5 @@
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -39,7 +39,7 @@ impl Mode {
         if self.refresh_mhz <= 0 {
             return "—".into();
         }
-        tr!("shell-hz", "arg0" => enzui_shell::i18n::number(format!("{:.0}", f64::from(self.refresh_mhz) / 1000.0)))
+        tr!("shell-hz", "arg0" => enzimos_shell::i18n::number(format!("{:.0}", f64::from(self.refresh_mhz) / 1000.0)))
     }
 }
 
@@ -1350,14 +1350,14 @@ mod tests {
     #[test]
     fn revert_guard_runs_the_program_not_its_loader() {
         let settings = std::env::current_exe().unwrap();
-        let (program, script) = guard_program(&settings, Some("enzui-settings".into()));
+        let (program, script) = guard_program(&settings, Some("enzimos-settings".into()));
         assert_eq!((program, script), (settings.clone(), None));
 
         let loader = std::path::Path::new("/usr/lib/ld-linux-x86-64.so.2");
         let (program, script) = guard_program(loader, Some(settings.clone().into()));
         assert_eq!(program, loader);
         assert_eq!(script, Some(settings.into()));
-        let (_, script) = guard_program(loader, Some("enzui-settings".into()));
+        let (_, script) = guard_program(loader, Some("enzimos-settings".into()));
         assert_eq!(script, None);
     }
 

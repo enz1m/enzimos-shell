@@ -3,7 +3,7 @@ use super::{
     policy::{control_geometry, shadowed},
 };
 use crate::settings::{AssistantCorner, BarEdge, MAX_ASSISTANT_WIDTH, Metrics};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::{Rectangle, Size};
 
 const PANEL_HEIGHT: f32 = 720.0;

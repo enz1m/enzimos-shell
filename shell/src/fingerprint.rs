@@ -2,7 +2,7 @@
 //!
 //! fprintd retains the prints and uses polkit to authorize enrollment.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::futures::{SinkExt, StreamExt};
 use std::io::{Read, Write};
 use std::net::Shutdown;
@@ -186,7 +186,7 @@ fn lock_preference() -> Option<PathBuf> {
                 .filter(|path| path.is_absolute())
                 .map(|path| path.join(".config"))
         })
-        .map(|path| path.join("enzui-shell/fingerprint-lock"))
+        .map(|path| path.join("enzimos-shell/fingerprint-lock"))
 }
 
 /// Whether enrolled prints may unlock the current session.

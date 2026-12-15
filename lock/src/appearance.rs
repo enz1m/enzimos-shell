@@ -2,7 +2,7 @@
 /// and whether motion is reduced.
 pub(crate) fn theme() -> (iced::Theme, iced::Theme, bool) {
     let store =
-        enzui_shell::theme_store::Store::read(&enzui_core::theme_file::ThemePaths::from_env());
+        enzimos_shell::theme_store::Store::read(&enzui_core::theme_file::ThemePaths::from_env());
     let mut theme = enzui_theme::EnzTheme::dark();
     store
         .document()
@@ -19,10 +19,10 @@ pub(crate) fn theme() -> (iced::Theme, iced::Theme, bool) {
 }
 
 /// Whether the desktop uses its high-contrast palette.
-pub(crate) fn high_contrast(settings: &enzui_shell::settings::Settings) -> bool {
+pub(crate) fn high_contrast(settings: &enzimos_shell::settings::Settings) -> bool {
     settings
         .theme_scheme
         .as_deref()
-        .and_then(enzui_shell::theme_palette::Scheme::from_id_str)
-        .is_some_and(|scheme| scheme.style == enzui_shell::theme_palette::Style::Contrast)
+        .and_then(enzimos_shell::theme_palette::Scheme::from_id_str)
+        .is_some_and(|scheme| scheme.style == enzimos_shell::theme_palette::Style::Contrast)
 }

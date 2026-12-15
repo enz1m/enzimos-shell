@@ -2,7 +2,7 @@ use super::{
     CAPTION_GAP, Message, Phase, RING, Rect, Spread, SpreadMessage, framed_picture, picture_button,
     tile_caption, tile_label,
 };
-use enzui_shell::presentation::{Projected, inverse_event};
+use enzimos_shell::presentation::{Projected, inverse_event};
 use iced::advanced::Renderer as _;
 use iced::advanced::{
     Layout, Shell, Widget, layout, renderer,

@@ -1,5 +1,5 @@
 //! Displays a remote application frame and forwards input over its authenticated connection.
-use enzui_shell::i18n::{self, tr};
+use enzimos_shell::i18n::{self, tr};
 use enzui_widgets::{
     enz_button, enz_card, enz_text,
     image::{EnzImageFit, enz_image_handle},
@@ -388,6 +388,6 @@ fn main() -> iced::Result {
         .theme(|_: &Placeholder, _| iced::Theme::Dark)
         .subscription(Placeholder::subscription),
         enzui_widgets::app_setup::AppServices::default()
-            .localizer(enzui_shell::i18n::localizer().clone()),
+            .localizer(enzimos_shell::i18n::localizer().clone()),
     )
 }

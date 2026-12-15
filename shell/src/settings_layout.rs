@@ -1,6 +1,6 @@
 use crate::bar_layout::{ASSISTANT, BarLayout, Item, Section};
 use enzui_core::drag::{DragOperation, DropRequest};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
@@ -191,7 +191,7 @@ fn element<'a, Message: 'a>(
         .into(),
         "plugin:clipboard/history" => row![
             icon("clipboard"),
-            words(enzui_shell::i18n::tr("shell-clipboard").into())
+            words(enzimos_shell::i18n::tr("shell-clipboard").into())
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center)

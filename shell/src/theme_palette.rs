@@ -1,6 +1,6 @@
 //! OKLCH-derived palettes with surface and text contrast constraints.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use enzui_theme::EnzThemeMode;
 use iced::Color;
 

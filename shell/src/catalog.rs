@@ -37,7 +37,7 @@ pub fn desktop_id(id: &str) -> Option<&'static str> {
 
 pub const APPS: &[App] = &[
     App {
-        id: "enzui-settings",
+        id: "enzimos-settings",
         name: "Settings",
         description: "Desktop and appearance",
         icon: "settings",
@@ -79,7 +79,7 @@ pub const APPS: &[App] = &[
 ];
 
 fn shell_binary(id: &str) -> bool {
-    id == "enzui-settings"
+    id == "enzimos-settings"
 }
 
 pub fn executable(root: &std::path::Path, id: &str) -> std::path::PathBuf {

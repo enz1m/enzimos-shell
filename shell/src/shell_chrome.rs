@@ -1,18 +1,18 @@
 use super::{Message, Shell, clock, window_settings};
-use enzui_shell::i18n::tr;
-use enzui_shell::{settings::Change as SettingChange, system_controls::Action};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::{settings::Change as SettingChange, system_controls::Action};
 use iced::{Task, window};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub(super) struct LauncherApp {
-    pub app: enzui_shell::catalog::App,
+    pub app: enzimos_shell::catalog::App,
     pub installed: bool,
     pub icon: Option<std::path::PathBuf>,
 }
 
 fn launcher_apps(root: &std::path::Path) -> Vec<LauncherApp> {
-    use enzui_shell::catalog;
+    use enzimos_shell::catalog;
     catalog::APPS
         .iter()
         .map(|&app| LauncherApp {
@@ -57,16 +57,16 @@ impl Shell {
             }
             Message::FrameStopped(result) => {
                 if let Err(error) = result {
-                    eprintln!("enzui-shell: {error}");
+                    eprintln!("enzimos-shell: {error}");
                 }
                 // The frame helper ends with its output.
                 self.frame_lost = true;
                 self.check_outputs()
             }
             Message::OutputsChecked(change) => {
-                use enzui_shell::compositor::OutputChange;
+                use enzimos_shell::compositor::OutputChange;
                 match change {
-                    OutputChange::Moved => enzui_shell::compositor::restart_for_new_output(),
+                    OutputChange::Moved => enzimos_shell::compositor::restart_for_new_output(),
                     OutputChange::Same => {
                         self.quiet = true;
                         self.sync_secondary_bars()
@@ -212,7 +212,7 @@ impl Shell {
                         }
                         self.desktops = Some(desktops);
                     }
-                    Err(error) => eprintln!("enzui-shell desktops: {error}"),
+                    Err(error) => eprintln!("enzimos-shell desktops: {error}"),
                 }
                 let refresh = if self.desktop_steps != 0 {
                     let step = self.desktop_steps.signum();
@@ -310,7 +310,7 @@ impl Shell {
                         previews,
                         self.close_controls_for_panel(),
                         self.force_close_launcher(),
-                        enzui_shell::widget_bounds::bounds(self.panel, "desktop-overview")
+                        enzimos_shell::widget_bounds::bounds(self.panel, "desktop-overview")
                             .map(move |rect| Message::OverviewAnchor(generation, rect)),
                     ])
                 }
@@ -388,7 +388,7 @@ impl Shell {
                         Err(error) => {
                             self.previews.clear();
                             self.preview_failed = true;
-                            eprintln!("enzui-shell preview: {error}");
+                            eprintln!("enzimos-shell preview: {error}");
                         }
                     }
                 }
@@ -417,7 +417,7 @@ impl Shell {
                         }
                         Err(error) => {
                             self.overview_opening = false;
-                            eprintln!("enzui-shell overview: {error}");
+                            eprintln!("enzimos-shell overview: {error}");
                             Task::none()
                         }
                     }
@@ -477,13 +477,13 @@ impl Shell {
                 };
                 let now = Instant::now();
                 let crashes = if self.schedule.crashes.due(now)
-                    && enzui_shell::desktop_session::mode()
-                        == enzui_shell::desktop_session::Mode::Installed
+                    && enzimos_shell::desktop_session::mode()
+                        == enzimos_shell::desktop_session::Mode::Installed
                 {
                     Task::batch([
-                        Task::perform(enzui_shell::crash_reports::read(), Message::Crashes),
+                        Task::perform(enzimos_shell::crash_reports::read(), Message::Crashes),
                         Task::perform(
-                            enzui_shell::session_end::explain_previous(),
+                            enzimos_shell::session_end::explain_previous(),
                             Message::CrashNotified,
                         ),
                     ])
@@ -496,10 +496,10 @@ impl Shell {
                 let screen_time = self.screen_time_tick(now);
                 // Parental controls a guardian changes apply within a minute.
                 let parental = if self.schedule.parental.due(now)
-                    && enzui_shell::desktop_session::mode()
-                        == enzui_shell::desktop_session::Mode::Installed
+                    && enzimos_shell::desktop_session::mode()
+                        == enzimos_shell::desktop_session::Mode::Installed
                 {
-                    Task::perform(enzui_shell::parental::own_filter(), Message::ParentalFilter)
+                    Task::perform(enzimos_shell::parental::own_filter(), Message::ParentalFilter)
                 } else {
                     Task::none()
                 };
@@ -569,7 +569,7 @@ impl Shell {
                     && self
                         .search
                         .preferences
-                        .shows(enzui_shell::search::Category::Apps) =>
+                        .shows(enzimos_shell::search::Category::Apps) =>
             {
                 self.search_trigger()
             }
@@ -590,7 +590,7 @@ impl Shell {
                     Task::batch([
                         self.close_controls_for_panel(),
                         self.force_close_overview(),
-                        enzui_shell::widget_bounds::bounds(self.panel, "applications")
+                        enzimos_shell::widget_bounds::bounds(self.panel, "applications")
                             .map(move |rect| Message::LauncherAnchor(generation, rect)),
                     ])
                 }
@@ -603,7 +603,7 @@ impl Shell {
                     Task::none()
                 } else {
                     self.launcher_placing = true;
-                    let placement = enzui_shell::compositor::PopupPlacement {
+                    let placement = enzimos_shell::compositor::PopupPlacement {
                         bar: self.bar,
                         left: 0,
                         right: 0,
@@ -637,7 +637,7 @@ impl Shell {
                             self.launcher_apps = apps;
                             let size = if matches!(
                                 geometry.attachment,
-                                enzui_shell::reveal::Attachment::Island { .. }
+                                enzimos_shell::reveal::Attachment::Island { .. }
                             ) {
                                 self.popover_window(&geometry)
                             } else {
@@ -650,7 +650,7 @@ impl Shell {
                             ));
                             self.launcher_geometry = matches!(
                                 geometry.attachment,
-                                enzui_shell::reveal::Attachment::Island { .. }
+                                enzimos_shell::reveal::Attachment::Island { .. }
                             )
                             .then_some(geometry);
                             self.launcher = Some(id);
@@ -843,7 +843,7 @@ impl Shell {
                 if self.control_center != Some(id) || !self.control_warming {
                     return Task::none();
                 }
-                enzui_shell::widget_bounds::natural_size(id, "control-body-extent")
+                enzimos_shell::widget_bounds::natural_size(id, "control-body-extent")
                     .map(move |size| Message::ControlsWarmMeasured(id, size))
             }
             Message::ControlsWarmMeasured(id, size) => {
@@ -913,7 +913,7 @@ impl Shell {
                 if !self.control_opening || generation != self.control_generation {
                     Task::none()
                 } else if std::mem::take(&mut self.control_reflow_pending) {
-                    enzui_shell::widget_bounds::bounds(self.panel, self.control_trigger())
+                    enzimos_shell::widget_bounds::bounds(self.panel, self.control_trigger())
                         .map(move |rect| Message::ControlsAnchor(generation, rect))
                 } else {
                     self.control_opening = false;
@@ -1010,8 +1010,8 @@ impl Shell {
                         let radius = f32::from(self.metrics.radius);
                         let preferred = self.control_content().reserved_height(
                             size.width,
-                            enzui_shell::control_layout::row_height(f32::from(self.metrics.text)),
-                            enzui_shell::panel_style::INSET,
+                            enzimos_shell::control_layout::row_height(f32::from(self.metrics.text)),
+                            enzimos_shell::panel_style::INSET,
                             self.control_attachment.join(radius),
                         );
                         if (preferred - self.control_size.height).abs() > 0.75 {
@@ -1048,7 +1048,7 @@ impl Shell {
             }
             Message::RefreshAudioDevices => {
                 if !self.control_details_open
-                    || self.control_details != Some(enzui_shell::settings::QuickAction::Volume)
+                    || self.control_details != Some(enzimos_shell::settings::QuickAction::Volume)
                 {
                     return Task::none();
                 }
@@ -1068,7 +1068,7 @@ impl Shell {
             Message::AudioDevices(epoch, result) => {
                 if epoch == self.audio_request
                     && self.control_details_open
-                    && self.control_details == Some(enzui_shell::settings::QuickAction::Volume)
+                    && self.control_details == Some(enzimos_shell::settings::QuickAction::Volume)
                 {
                     self.audio_devices = Some(result);
                 }
@@ -1080,7 +1080,7 @@ impl Shell {
                     Ok(active) => self.idle_inhibited = active,
                     Err(error) => {
                         self.idle_inhibited = false;
-                        eprintln!("enzui-shell: idle inhibition unavailable: {error}");
+                        eprintln!("enzimos-shell: idle inhibition unavailable: {error}");
                     }
                 }
                 self.quiet = true;
@@ -1093,22 +1093,22 @@ impl Shell {
             }
             Message::Idle(
                 _,
-                enzui_shell::idle::Notice {
-                    event: enzui_shell::idle::Event::Lock,
+                enzimos_shell::idle::Notice {
+                    event: enzimos_shell::idle::Event::Lock,
                     ..
                 },
             ) if !self.idle_inhibited => self.enqueue_system(Action::Lock),
             Message::Idle(
                 _,
-                enzui_shell::idle::Notice {
-                    event: enzui_shell::idle::Event::Lock,
+                enzimos_shell::idle::Notice {
+                    event: enzimos_shell::idle::Event::Lock,
                     ..
                 },
             ) => Task::none(),
             Message::Idle(
                 _,
-                enzui_shell::idle::Notice {
-                    event: enzui_shell::idle::Event::Suspend,
+                enzimos_shell::idle::Notice {
+                    event: enzimos_shell::idle::Event::Suspend,
                     ..
                 },
             ) => {
@@ -1120,23 +1120,23 @@ impl Shell {
             }
             Message::Idle(
                 _,
-                enzui_shell::idle::Notice {
-                    event: enzui_shell::idle::Event::Awake,
+                enzimos_shell::idle::Notice {
+                    event: enzimos_shell::idle::Event::Awake,
                     ..
                 },
             ) => Task::none(),
             Message::Idle(
                 _,
-                enzui_shell::idle::Notice {
-                    event: enzui_shell::idle::Event::Unavailable(error),
+                enzimos_shell::idle::Notice {
+                    event: enzimos_shell::idle::Event::Unavailable(error),
                     ..
                 },
             ) => {
-                eprintln!("enzui-shell: idle policy unavailable: {error}");
+                eprintln!("enzimos-shell: idle policy unavailable: {error}");
                 Task::none()
             }
             Message::PowerPolicy(error) => {
-                eprintln!("enzui-shell: sleep and lid policy unavailable: {error}");
+                eprintln!("enzimos-shell: sleep and lid policy unavailable: {error}");
                 Task::none()
             }
             Message::SystemAction(action) => {
@@ -1169,8 +1169,8 @@ impl Shell {
                 let task = self.enqueue_system(action);
                 if leaving
                     && self.desired_settings.restore_apps
-                    && enzui_shell::desktop_session::mode()
-                        == enzui_shell::desktop_session::Mode::Installed
+                    && enzimos_shell::desktop_session::mode()
+                        == enzimos_shell::desktop_session::Mode::Installed
                 {
                     let compositor = self.compositor.clone();
                     return Task::perform(
@@ -1206,13 +1206,13 @@ impl Shell {
                 self.power_menu = false;
                 if self.control_details_open {
                     match action {
-                        Some(enzui_shell::settings::QuickAction::Volume) => {
+                        Some(enzimos_shell::settings::QuickAction::Volume) => {
                             self.audio_devices = None;
                             Task::done(Message::RefreshAudioDevices)
                         }
                         Some(
-                            enzui_shell::settings::QuickAction::Network
-                            | enzui_shell::settings::QuickAction::Bluetooth,
+                            enzimos_shell::settings::QuickAction::Network
+                            | enzimos_shell::settings::QuickAction::Bluetooth,
                         ) => Task::done(Message::ControlConnections(
                             super::control_center::connections::Event::Refresh(false),
                         )),
@@ -1236,7 +1236,7 @@ impl Shell {
                 self.confirm_deadline =
                     Some((action.clone(), Instant::now() + Duration::from_secs(60)));
                 Task::perform(
-                    async move { enzui_shell::inhibitors::list().await.unwrap_or_default() },
+                    async move { enzimos_shell::inhibitors::list().await.unwrap_or_default() },
                     move |locks| Message::Inhibitors(action, locks),
                 )
             }
@@ -1253,7 +1253,7 @@ impl Shell {
                 self.confirm = None;
                 if self.power_menu && self.system.power {
                     Task::perform(
-                        enzui_shell::user_switch::available(),
+                        enzimos_shell::user_switch::available(),
                         Message::SwitchUserAvailable,
                     )
                 } else {
@@ -1296,13 +1296,13 @@ impl Shell {
                     && result_ok
                     && format!("{:?}", self.system) == format!("{snapshot:?}");
                 let radio_changed = match self.control_details {
-                    Some(enzui_shell::settings::QuickAction::Network) => {
+                    Some(enzimos_shell::settings::QuickAction::Network) => {
                         self.system.network.wifi_enabled != snapshot.network.wifi_enabled
                             || self.system.network.service_unavailable
                                 != snapshot.network.service_unavailable
                             || matches!(action, Some(Action::Wifi(_)))
                     }
-                    Some(enzui_shell::settings::QuickAction::Bluetooth) => {
+                    Some(enzimos_shell::settings::QuickAction::Bluetooth) => {
                         self.system.bluetooth != snapshot.bluetooth
                             || self.system.bluetooth_service_unavailable
                                 != snapshot.bluetooth_service_unavailable
@@ -1330,15 +1330,15 @@ impl Shell {
                             async move {
                                 let action = if matches!(
                                     warning,
-                                    enzui_shell::battery_warnings::Warning::Critical(_)
+                                    enzimos_shell::battery_warnings::Warning::Critical(_)
                                 ) {
-                                    enzui_shell::battery_warnings::critical_action().await
+                                    enzimos_shell::battery_warnings::critical_action().await
                                 } else {
                                     None
                                 };
                                 let (summary, body, urgent) =
-                                    enzui_shell::battery_warnings::message(warning, action);
-                                enzui_shell::battery_warnings::notify(summary, body, urgent).await
+                                    enzimos_shell::battery_warnings::message(warning, action);
+                                enzimos_shell::battery_warnings::notify(summary, body, urgent).await
                             },
                             Message::BatteryWarned,
                         )
@@ -1394,7 +1394,7 @@ impl Shell {
                 let controls = self.controls.clone();
                 Task::future(async move {
                     if let Err(error) = controls.toggle_dictation().await {
-                        eprintln!("enzui-shell dictation: {error}");
+                        eprintln!("enzimos-shell dictation: {error}");
                     }
                 })
                 .discard()
@@ -1408,7 +1408,7 @@ impl Shell {
                         self.snapshot = Some(snapshot);
                     }
                     Err(error) => {
-                        eprintln!("enzui-shell: {error}");
+                        eprintln!("enzimos-shell: {error}");
                         self.snapshot = None;
                     }
                 }
@@ -1480,12 +1480,12 @@ impl Shell {
     }
 
     fn screen_time_tick(&mut self, now: Instant) -> Task<Message> {
-        if enzui_shell::desktop_session::mode() != enzui_shell::desktop_session::Mode::Installed {
+        if enzimos_shell::desktop_session::mode() != enzimos_shell::desktop_session::Mode::Installed {
             return Task::none();
         }
         if !self.desired_settings.screen_time {
             if !std::mem::replace(&mut self.screen_time_forgotten, true) {
-                enzui_shell::screen_time::forget();
+                enzimos_shell::screen_time::forget();
             }
             return Task::none();
         }
@@ -1494,7 +1494,7 @@ impl Shell {
             return Task::none();
         }
         let seconds = self.schedule.screen_time_seconds(now);
-        if enzui_shell::session_lock::locked() {
+        if enzimos_shell::session_lock::locked() {
             return Task::none();
         }
         let compositor = self.compositor.clone();
@@ -1502,7 +1502,7 @@ impl Shell {
             async move {
                 let class = compositor.active_class().await;
                 tokio::task::spawn_blocking(move || {
-                    enzui_shell::screen_time::record(class.as_deref(), seconds)
+                    enzimos_shell::screen_time::record(class.as_deref(), seconds)
                 })
                 .await
                 .unwrap_or_else(|_| Err(tr("shell-screen-time-stopped").into()))
@@ -1532,14 +1532,14 @@ impl Shell {
 
     // Restore once after login, then remember app placement each minute while enabled.
     fn session_apps_tick(&mut self, now: Instant) -> Task<Message> {
-        if enzui_shell::desktop_session::mode() != enzui_shell::desktop_session::Mode::Installed {
+        if enzimos_shell::desktop_session::mode() != enzimos_shell::desktop_session::Mode::Installed {
             return Task::none();
         }
         let restore_due = now >= self.schedule.session_restore_at;
         if !self.desired_settings.restore_apps {
             self.session_restored |= restore_due;
             if !std::mem::replace(&mut self.session_forgotten, true)
-                && let Some(path) = enzui_shell::session_restore::path()
+                && let Some(path) = enzimos_shell::session_restore::path()
             {
                 let _ = std::fs::remove_file(path);
             }
@@ -1569,7 +1569,7 @@ impl Shell {
     // An installed shell follows primary-output changes by exiting for supervisor restart; apps
     // remain running.
     pub(crate) fn check_outputs(&mut self) -> Task<Message> {
-        if enzui_shell::desktop_session::mode() != enzui_shell::desktop_session::Mode::Installed {
+        if enzimos_shell::desktop_session::mode() != enzimos_shell::desktop_session::Mode::Installed {
             return Task::none();
         }
         self.outputs_checked = Some(Instant::now());
@@ -1632,10 +1632,10 @@ impl Shell {
     fn rescale_checked(
         &mut self,
         generation: u64,
-        change: enzui_shell::compositor::OutputChange,
+        change: enzimos_shell::compositor::OutputChange,
         settled: bool,
     ) -> Task<Message> {
-        use enzui_shell::compositor::OutputChange;
+        use enzimos_shell::compositor::OutputChange;
         let Some(hold) = self
             .rescale_hold
             .filter(|hold| hold.generation == generation)
@@ -1646,7 +1646,7 @@ impl Shell {
             self.assistant_reflow();
         }
         if change == OutputChange::Moved {
-            enzui_shell::compositor::restart_for_new_output();
+            enzimos_shell::compositor::restart_for_new_output();
         }
         let waited = hold.applied.map_or(Duration::ZERO, |at| at.elapsed());
         if !settled && waited < RESCALE_SETTLE_LIMIT {

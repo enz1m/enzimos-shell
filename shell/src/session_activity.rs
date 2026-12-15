@@ -27,7 +27,7 @@ pub async fn set_brightness(device: &str, value: u32) -> Result<(), String> {
         .await
         .ok()
         .flatten()
-        .ok_or_else(|| enzui_shell::i18n::tr("shell-no-controllable-backlight-is-available").into())
+        .ok_or_else(|| enzimos_shell::i18n::tr("shell-no-controllable-backlight-is-available").into())
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

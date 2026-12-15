@@ -2,7 +2,7 @@ use super::{
     content::{Content, Mime, SELF_MIME, choose},
     session::Target,
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     fs::{FileType, OFlags, fcntl_getfl, fcntl_setfl, fstat},

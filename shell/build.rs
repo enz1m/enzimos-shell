@@ -1,15 +1,15 @@
 //! Builds sandboxed native helpers and publishes their paths to the desktop binaries.
 use std::{env, path::PathBuf, process::Command};
 fn main() {
-    println!("cargo:rerun-if-changed=../tools/enzui-plugin-worker.c");
-    println!("cargo:rerun-if-changed=../tools/enzui-password-hash.c");
+    println!("cargo:rerun-if-changed=../tools/enzimos-plugin-worker.c");
+    println!("cargo:rerun-if-changed=../tools/enzimos-password-hash.c");
     println!("cargo:rerun-if-env-changed=CC");
     let linux = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux");
     let native = env::var("HOST").ok() == env::var("TARGET").ok();
     if linux && native {
         let directory = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
-        let output = directory.join("enzui-password-hash");
-        let temporary = directory.join("enzui-password-hash.tmp");
+        let output = directory.join("enzimos-password-hash");
+        let temporary = directory.join("enzimos-password-hash.tmp");
         let status = Command::new(env::var_os("CC").unwrap_or_else(|| "cc".into()))
             .args([
                 "-std=c11",
@@ -20,7 +20,7 @@ fn main() {
                 "-D_FORTIFY_SOURCE=3",
                 "-fstack-protector-strong",
                 "-Wl,-z,relro,-z,now",
-                "../tools/enzui-password-hash.c",
+                "../tools/enzimos-password-hash.c",
                 "-lcrypt",
                 "-o",
             ])
@@ -46,8 +46,8 @@ fn main() {
         return;
     }
     let directory = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
-    let output = directory.join("enzui-plugin-worker");
-    let temporary = directory.join("enzui-plugin-worker.tmp");
+    let output = directory.join("enzimos-plugin-worker");
+    let temporary = directory.join("enzimos-plugin-worker.tmp");
     let flags = String::from_utf8(flags.expect("pkg-config succeeded above").stdout)
         .expect("pkg-config flags must be UTF-8");
     let compiler = env::var_os("CC").unwrap_or_else(|| "cc".into());
@@ -61,7 +61,7 @@ fn main() {
             "-D_FORTIFY_SOURCE=3",
             "-fstack-protector-strong",
             "-Wl,-z,relro,-z,now",
-            "../tools/enzui-plugin-worker.c",
+            "../tools/enzimos-plugin-worker.c",
             "-o",
         ])
         .arg(&temporary)

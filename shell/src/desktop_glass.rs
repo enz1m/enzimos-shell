@@ -4,7 +4,7 @@
 //! Unsupported surfaces use solid panels. Compositor sampling excludes the app's own content.
 
 use crate::surface_input::{GlassRegion, SurfaceInput};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use enzui_theme::{EnzTheme, MaterialStyle, text_defaults::TextDefaultsScope};
 use iced::advanced::{
     Renderer as _, Shell, Widget,

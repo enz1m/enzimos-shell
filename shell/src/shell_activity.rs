@@ -1,7 +1,7 @@
 use super::{Message, Shell};
-use enzui_shell::activity::{self, Event, Snapshot, Windows};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::activity::{self, Event, Snapshot, Windows};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::{icon::enz_icon, progress_bar::enz_progress_bar, text::enz_text};
 use iced::advanced::{Layout, Widget, layout, renderer, widget::Tree};
 use iced::widget::{container, row, stack};
@@ -125,7 +125,7 @@ impl Shell {
                         .icons
                         .entry(job.app_id.clone())
                         .or_insert_with(|| {
-                            enzui_shell::search::catalogue::icon_for_app_id(&job.app_id)
+                            enzimos_shell::search::catalogue::icon_for_app_id(&job.app_id)
                         });
                 }
                 let owners: Vec<(u32, Option<String>)> = snapshot
@@ -255,7 +255,7 @@ impl Shell {
         let text = f32::from(self.metrics.text);
         let surface = self.tokens().palette.surface;
         let header = enz_text(tr("shell-live-activity"))
-            .size_px(enzui_shell::panel_style::title_px(text))
+            .size_px(enzimos_shell::panel_style::title_px(text))
             .weight_rung(enzui_theme::WeightRung::Semibold)
             .into_element();
         let jobs = self.visible_activity();
@@ -393,7 +393,7 @@ impl Shell {
 
 fn activity_trigger<'a>(
     content: Element<'a, Message>,
-    metrics: enzui_shell::settings::Metrics,
+    metrics: enzimos_shell::settings::Metrics,
     label: String,
 ) -> Element<'a, Message> {
     let content = container(content)
@@ -401,7 +401,7 @@ fn activity_trigger<'a>(
         .width(Length::Shrink.min(28.0))
         .center_y(Length::Fill);
     let content = stack![content, Element::new(ActivityMousePress)];
-    enzui_shell::bar_item::trigger(
+    enzimos_shell::bar_item::trigger(
         enzui_widgets::clickable::enz_clickable(
             content,
             Message::Notification(crate::notification_panel::Message::ToggleActivity),
@@ -464,7 +464,7 @@ impl Widget<Message, iced::Theme, iced::Renderer> for ActivityMousePress {
 }
 
 fn percent(fraction: f32) -> String {
-    tr!("shell-activity-percent", "arg0" => enzui_shell::i18n::number(format!("{:.0}", fraction * 100.0)))
+    tr!("shell-activity-percent", "arg0" => enzimos_shell::i18n::number(format!("{:.0}", fraction * 100.0)))
 }
 
 impl Shell {
@@ -473,7 +473,7 @@ impl Shell {
     pub(crate) fn controllers_changed(
         &mut self,
         generation: u64,
-        list: Vec<enzui_shell::controllers::Controller>,
+        list: Vec<enzimos_shell::controllers::Controller>,
     ) -> Task<Message> {
         if generation != self.controllers_generation
             || !self.desired_settings.controller_notifications
@@ -491,7 +491,7 @@ impl Shell {
                 let _ = write!(body, " · {}", battery.label());
             }
             tasks.push(Task::perform(
-                enzui_shell::battery_warnings::notify(
+                enzimos_shell::battery_warnings::notify(
                     tr("shell-controller-connected").into(),
                     body,
                     false,

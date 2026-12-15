@@ -3,9 +3,9 @@ use super::{
     support::{clipboard_connection, perform},
 };
 use crate::{Message as ShellMessage, Shell};
-use enzui_shell::i18n::tr;
-use enzui_shell::search::{self, Category, DesktopAction, Item, Model, Target, files};
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::search::{self, Category, DesktopAction, Item, Model, Target, files};
+use enzimos_shell::tr;
 use iced::Task;
 use std::{
     sync::{
@@ -284,10 +284,10 @@ impl Shell {
     }
     pub(super) fn search_commands(&self) -> Vec<Item> {
         let mut items = Vec::new();
-        use enzui_shell::settings_catalog::{self, SearchDestination};
+        use enzimos_shell::settings_catalog::{self, SearchDestination};
 
         let platform = self.system.platform.as_ref();
-        let shows = |route: &str| enzui_shell::platform::shows(platform, route);
+        let shows = |route: &str| enzimos_shell::platform::shows(platform, route);
         let query = &self.search.model.query;
         for group in settings_catalog::search_groups(query, |page, entry| {
             shows(page.page()) && entry.is_none_or(|entry| shows(entry.route))

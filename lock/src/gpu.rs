@@ -25,11 +25,11 @@ impl Gpu {
             })
             .ok_or_else(|| tr("shell-no-graphics-adapter-can-draw-the-lock-screen"))?;
         device.on_uncaptured_error(std::sync::Arc::new(|error: wgpu::Error| {
-            eprintln!("enzui-lock: graphics error: {error}");
+            eprintln!("enzimos-lock: graphics error: {error}");
         }));
         let info = adapter.get_info();
         eprintln!(
-            "enzui-lock: {} ({:?}, {:?})",
+            "enzimos-lock: {} ({:?}, {:?})",
             info.name, info.backend, info.device_type
         );
         Ok(Self {
@@ -84,7 +84,7 @@ fn request_device(adapter: &wgpu::Adapter) -> Option<(wgpu::Device, wgpu::Queue)
         )
         .find_map(|(required_features, required_limits)| {
             pollster_block(adapter.request_device(&wgpu::DeviceDescriptor {
-                label: Some("enzui-lock"),
+                label: Some("enzimos-lock"),
                 required_features,
                 required_limits,
                 memory_hints: wgpu::MemoryHints::MemoryUsage,

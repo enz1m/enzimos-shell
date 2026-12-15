@@ -1,5 +1,5 @@
 //! Desktop main executable.
-use enzui_shell::i18n::{self, tr};
+use enzimos_shell::i18n::{self, tr};
 mod activities;
 mod app_audio;
 mod assistant;
@@ -56,7 +56,7 @@ mod theme_cache;
 mod window_spread;
 mod workspace_view;
 
-use enzui_shell::{
+use enzimos_shell::{
     compositor::{Compositor, ControlGeometry, Snapshot},
     desktop_frame,
     settings::{
@@ -84,16 +84,16 @@ struct Shell {
     compositor: Compositor,
     plugin: plugin_panel::State,
     assistant: assistant::State,
-    controllers: enzui_shell::controllers::Notifications,
+    controllers: enzimos_shell::controllers::Notifications,
     controllers_generation: u64,
     notification: notification_panel::State,
     desktop_update_pending: bool,
     activity: shell_activity::Activity,
     osd: shell_osd::Osd,
     dictation: shell_dictation::Dictation,
-    glass_windows: std::collections::HashMap<window::Id, enzui_shell::surface_input::SurfaceInput>,
+    glass_windows: std::collections::HashMap<window::Id, enzimos_shell::surface_input::SurfaceInput>,
     glass_binding: std::collections::HashSet<window::Id>,
-    glass_inks: std::collections::HashMap<window::Id, enzui_shell::glass_ink::AdaptiveInk>,
+    glass_inks: std::collections::HashMap<window::Id, enzimos_shell::glass_ink::AdaptiveInk>,
     glass_ink_ticking: bool,
     media: shell_media::Media,
     light_bar_supported: bool,
@@ -108,19 +108,19 @@ struct Shell {
     capture: shell_capture::Capture,
     osk: shell_osk::Osk,
     clock_panel: shell_clock::ClockPanel,
-    battery_warnings: enzui_shell::battery_warnings::Warnings,
+    battery_warnings: enzimos_shell::battery_warnings::Warnings,
     input_method: Option<bool>,
     /// The engine and layout the Fcitx5 profile was last given; read from it at first use.
     input_engine: Option<(String, String)>,
-    privacy: enzui_shell::privacy::Usage,
+    privacy: enzimos_shell::privacy::Usage,
     /// Whether the compositor reports a screen or window capture.
     compositor_capture: bool,
-    remote_sharing: Option<enzui_shell::remote_access::SharingGrant>,
+    remote_sharing: Option<enzimos_shell::remote_access::SharingGrant>,
     /// The window that draws copied content over the bar, out of screen captures.
     private_preview: shell_private_preview::State,
-    recording: Option<enzui_shell::recording::Recording>,
+    recording: Option<enzimos_shell::recording::Recording>,
     recording_start: Option<bool>,
-    night_light: Option<enzui_shell::night_light::NightLight>,
+    night_light: Option<enzimos_shell::night_light::NightLight>,
     night_light_target: u16,
     search: quick_search::State,
     root: PathBuf,
@@ -153,7 +153,7 @@ struct Shell {
     error: Option<String>,
     controls: SystemControls,
     system: SystemSnapshot,
-    audio_devices: Option<Result<enzui_shell::audio_devices::Devices, String>>,
+    audio_devices: Option<Result<enzimos_shell::audio_devices::Devices, String>>,
     audio_request: u64,
     control_connections: control_center::connections::State,
     system_busy: bool,
@@ -184,7 +184,7 @@ struct Shell {
     confirm: Option<Action>,
     // Inhibitors block automatic power confirmation at the deadline.
     confirm_deadline: Option<(Action, Instant)>,
-    confirm_inhibitors: Option<Vec<enzui_shell::inhibitors::Inhibitor>>,
+    confirm_inhibitors: Option<Vec<enzimos_shell::inhibitors::Inhibitor>>,
     power_menu: bool,
     accessibility_menu: bool,
     screen_reader: Option<bool>,
@@ -202,7 +202,7 @@ struct Shell {
     focus_panels: std::collections::HashSet<window::Id>,
     screen_time_forgotten: bool,
     mirror_busy: bool,
-    control_details: Option<enzui_shell::settings::QuickAction>,
+    control_details: Option<enzimos_shell::settings::QuickAction>,
     control_menu: Option<control_center::TileMenu>,
     desktop_modes_sent: Option<(bool, std::collections::BTreeMap<u32, bool>)>,
     control_details_open: bool,
@@ -214,7 +214,7 @@ struct Shell {
     drag_maximize_ready: bool,
     drag_maximize_retry_at: Option<Instant>,
     drag_maximize_theme: Option<([u8; 3], u16)>,
-    titlebar_theme: Option<enzui_shell::titlebar_theme::TitleBarTheme>,
+    titlebar_theme: Option<enzimos_shell::titlebar_theme::TitleBarTheme>,
     panel_action: Option<(window::Id, u64, Box<Message>)>,
     panel_action_serial: u64,
     /// A compositor event arrived while the snapshot was being read.
@@ -231,10 +231,10 @@ struct Shell {
     settings_read_at: Option<Instant>,
     desired_settings: Settings,
     display_layouts: (
-        std::sync::mpsc::Sender<Vec<enzui_shell::system_settings::display::Saved>>,
-        Option<Vec<enzui_shell::system_settings::display::Saved>>,
+        std::sync::mpsc::Sender<Vec<enzimos_shell::system_settings::display::Saved>>,
+        Option<Vec<enzimos_shell::system_settings::display::Saved>>,
     ),
-    desktop_applied: Option<enzui_shell::desktop_preferences::CompositorPreferences>,
+    desktop_applied: Option<enzimos_shell::desktop_preferences::CompositorPreferences>,
     preferences_busy: bool,
     desktop_retry_at: Option<Instant>,
     settings_read_busy: bool,
@@ -271,25 +271,25 @@ struct Shell {
     rail_alpha: f32,
     /// The rail's surface for its compositor fade, in either style (on the
     /// frame it has no input surface), and whether one is being acquired.
-    rail_alpha_surface: Option<(window::Id, enzui_shell::surface_input::SurfaceInput)>,
+    rail_alpha_surface: Option<(window::Id, enzimos_shell::surface_input::SurfaceInput)>,
     rail_alpha_pending: bool,
     bar_epoch: u64,
     bar_applied_epoch: u64,
-    bar_geometry: Option<(u64, enzui_shell::bar_geometry::BarGeometry)>,
+    bar_geometry: Option<(u64, enzimos_shell::bar_geometry::BarGeometry)>,
     // The bar epoch `bar_geometry` was measured in: serials restart when
     // the islands are rebuilt (after Frame), so they order only one epoch.
     bar_geometry_epoch: u64,
     bar_regions_sent: Option<(u64, u64)>,
     bar_regions_busy: bool,
     bar_regions_retry: Option<Instant>,
-    surface_inputs: std::collections::HashMap<window::Id, enzui_shell::surface_input::SurfaceInput>,
-    surface_globals: Option<enzui_shell::surface_input::Globals>,
+    surface_inputs: std::collections::HashMap<window::Id, enzimos_shell::surface_input::SurfaceInput>,
+    surface_globals: Option<enzimos_shell::surface_input::Globals>,
     // When compositor glass is accepted, islands omit their own body fill.
-    bar_glass: Option<enzui_shell::surface_input::SurfaceInput>,
+    bar_glass: Option<enzimos_shell::surface_input::SurfaceInput>,
     bar_glass_pending: bool,
     bar_glass_on: bool,
     frame_appearance: tokio::sync::watch::Sender<desktop_frame::Appearance>,
-    sidebar: Option<enzui_shell::sidebar::Snapshot>,
+    sidebar: Option<enzimos_shell::sidebar::Snapshot>,
     sidebar_rail: Option<window::Id>,
     sidebar_input_failed: bool,
     sidebar_focused: bool,
@@ -298,25 +298,25 @@ struct Shell {
     sidebar_dirty: bool,
     sidebar_configured: Option<SidebarConfiguration>,
     metrics: Metrics,
-    sidebar_queue: VecDeque<enzui_shell::sidebar::Action>,
+    sidebar_queue: VecDeque<enzimos_shell::sidebar::Action>,
     sidebar_scroll: f32,
     control_size: iced::Size,
-    control_attachment: enzui_shell::reveal::Attachment,
+    control_attachment: enzimos_shell::reveal::Attachment,
     overview_size: iced::Size,
-    overview_attachment: enzui_shell::reveal::Attachment,
+    overview_attachment: enzimos_shell::reveal::Attachment,
     overview_prepared: Option<ControlGeometry>,
-    overview_previews: Vec<enzui_shell::previews::Preview>,
-    overview_desktops: Option<enzui_shell::workspaces::Desktops>,
+    overview_previews: Vec<enzimos_shell::previews::Preview>,
+    overview_desktops: Option<enzimos_shell::workspaces::Desktops>,
     preview_dirty: bool,
     preview_failed: bool,
     preview_revision: u64,
     preview_cached_revision: Option<u64>,
-    desktops: Option<enzui_shell::workspaces::Desktops>,
+    desktops: Option<enzimos_shell::workspaces::Desktops>,
     desktop_busy: bool,
     desktop_generation: u64,
     desktop_dirty: bool,
     desktop_steps: i32,
-    desktop_wheel: enzui_shell::workspaces::WheelNavigation,
+    desktop_wheel: enzimos_shell::workspaces::WheelNavigation,
     frame_lost: bool,
     outputs_checked: Option<Instant>,
     overview: Option<window::Id>,
@@ -324,7 +324,7 @@ struct Shell {
     overview_generation: u64,
     overview_visible: bool,
     overview_started: bool,
-    previews: Vec<enzui_shell::previews::Preview>,
+    previews: Vec<enzimos_shell::previews::Preview>,
     preview_generation: u64,
     preview_busy: bool,
     /// Counts waits for windows to settle before previews are taken.
@@ -345,7 +345,7 @@ impl Shell {
         let (panel, open) = window::open(window_settings("dev.enzim.Desktop", bar_width, 36.0));
         let settings_store = SettingsStore::from_environment();
         if let Err(error) = seed_first_run(settings_store.as_ref(), &root) {
-            eprintln!("enzui-shell: first-run theme: {error}");
+            eprintln!("enzimos-shell: first-run theme: {error}");
         }
         let light = false;
         let (frame_appearance, appearance) =
@@ -359,7 +359,7 @@ impl Shell {
                 let output = frame_compositor.prepare_desktop_frame().await?;
                 let executable = std::env::current_exe()
                     .map_err(|_| tr("shell-cannot-locate-desktop-frame"))?
-                    .with_file_name("enzui-desktop-frame");
+                    .with_file_name("enzimos-desktop-frame");
                 desktop_frame::run(&executable, &output, appearance).await
             },
             Message::FrameStopped,
@@ -382,10 +382,10 @@ impl Shell {
             glass_inks: std::collections::HashMap::new(),
             glass_ink_ticking: false,
             media: Default::default(),
-            light_bar_supported: enzui_shell::desktop_session::mode()
-                == enzui_shell::desktop_session::Mode::Installed
-                && !enzui_shell::desktop_session::remote()
-                && enzui_shell::googlebook_light_bar::available(),
+            light_bar_supported: enzimos_shell::desktop_session::mode()
+                == enzimos_shell::desktop_session::Mode::Installed
+                && !enzimos_shell::desktop_session::remote()
+                && enzimos_shell::googlebook_light_bar::available(),
             light_bar: Default::default(),
             switcher: Default::default(),
             spread: Default::default(),
@@ -407,7 +407,7 @@ impl Shell {
             recording: None,
             recording_start: None,
             night_light: None,
-            night_light_target: enzui_shell::night_light::NEUTRAL,
+            night_light_target: enzimos_shell::night_light::NEUTRAL,
             search: Default::default(),
             root,
             panel,
@@ -432,7 +432,7 @@ impl Shell {
             light,
             renderer_font: None,
             theme_document: std::sync::Arc::new(
-                enzui_shell::theme_store::Store::read(
+                enzimos_shell::theme_store::Store::read(
                     &enzui_core::theme_file::ThemePaths::from_env(),
                 )
                 .into_document(),
@@ -508,9 +508,9 @@ impl Shell {
             network_watched: false,
             audio_watched: false,
             idle_inhibited: false,
-            idle_inhibition_ready: enzui_shell::desktop_session::mode()
-                != enzui_shell::desktop_session::Mode::Installed
-                || enzui_shell::desktop_session::remote(),
+            idle_inhibition_ready: enzimos_shell::desktop_session::mode()
+                != enzimos_shell::desktop_session::Mode::Installed
+                || enzimos_shell::desktop_session::remote(),
             settings_watch: shell_settings_io::watch(settings_store.as_ref()),
             settings_read_at: None,
             settings_store,
@@ -521,7 +521,7 @@ impl Shell {
                 let restore_initial =
                     std::env::var_os("ENZUI_KEEP_ACTIVE_DISPLAY_LAYOUT").is_none();
                 std::thread::spawn(move || {
-                    enzui_shell::system_settings::display::restore_on_connect(
+                    enzimos_shell::system_settings::display::restore_on_connect(
                         receiver,
                         restore_initial,
                     );
@@ -631,7 +631,7 @@ impl Shell {
             Some(text) if !text.trim().is_empty() => Task::batch([
                 task,
                 Task::perform(
-                    enzui_shell::backup_notices::post_shell_notice(text),
+                    enzimos_shell::backup_notices::post_shell_notice(text),
                     Message::NoticePosted,
                 ),
             ]),
@@ -652,7 +652,7 @@ impl Shell {
                 window::invalidate(window::Invalidation::none()),
             ]);
         }
-        if let Message::OverviewSwipe(enzui_shell::commands::OverviewSwipe::Update(progress)) =
+        if let Message::OverviewSwipe(enzimos_shell::commands::OverviewSwipe::Update(progress)) =
             message
         {
             self.update_activities_swipe(progress);
@@ -665,7 +665,7 @@ impl Shell {
             && let Message::DesktopsRead(generation, result) = &message
         {
             eprintln!(
-                "enzui-shell desktop-read: generation={generation} accepted={} known_before={} success={} count={} dirty={} steps={}",
+                "enzimos-shell desktop-read: generation={generation} accepted={} known_before={} success={} count={} dirty={} steps={}",
                 *generation == self.desktop_generation,
                 self.desktops.is_some(),
                 result.is_ok(),
@@ -725,13 +725,13 @@ impl Shell {
                 | Message::SettingsPage(_)
                 | Message::SettingsPlugin(_)
                 | Message::Command(
-                    enzui_shell::commands::Command::SwitchNext
-                        | enzui_shell::commands::Command::SwitchPrevious
-                        | enzui_shell::commands::Command::SwitchAppNext
+                    enzimos_shell::commands::Command::SwitchNext
+                        | enzimos_shell::commands::Command::SwitchPrevious
+                        | enzimos_shell::commands::Command::SwitchAppNext
                 )
         );
         if opens_surface || matches!(&message, Message::ShowPower | Message::ToggleTheme) {
-            enzui_shell::power_boost::request();
+            enzimos_shell::power_boost::request();
         }
         if opens_surface || self.panel_action.as_ref().is_some_and(|(owner, _, _)| {
             matches!(&message, Message::Escape(id) | Message::Window(id, window::Event::CloseRequested | window::Event::Closed) if id == owner)
@@ -777,7 +777,7 @@ impl Shell {
                 );
                 self.quiet = true;
                 if let Some(channel) = &self.plugin.channel {
-                    let _ = channel.try_send(enzui_shell::plugins::service::Command::Refresh);
+                    let _ = channel.try_send(enzimos_shell::plugins::service::Command::Refresh);
                 }
                 if self.settings_read_busy || self.settings_save_busy {
                     // An atomic replace reports more than once; the read
@@ -803,25 +803,25 @@ impl Shell {
             Message::Controllers(generation, list) => self.controllers_changed(generation, list),
             Message::ControllerNotified(result) => {
                 if let Err(error) = result {
-                    eprintln!("enzui-shell: controller notification: {error}");
+                    eprintln!("enzimos-shell: controller notification: {error}");
                 }
                 Task::none()
             }
             Message::PluginStopNotified(result) => {
                 if let Err(error) = result {
-                    eprintln!("enzui-shell: plugin notification: {error}");
+                    eprintln!("enzimos-shell: plugin notification: {error}");
                 }
                 Task::none()
             }
             Message::Connectivity(connectivity) => {
                 let refresh = if let Some(devices) = connectivity.devices {
-                    let network: enzui_shell::system_controls::Network = devices.into();
+                    let network: enzimos_shell::system_controls::Network = devices.into();
                     let changed = network.wifi_enabled != self.system.network.wifi_enabled
                         || network.wifi_connected != self.system.network.wifi_connected
                         || network.ethernet != self.system.network.ethernet
                         || network.service_unavailable != self.system.network.service_unavailable;
                     if network.wifi_enabled == Some(false)
-                        && self.control_details == Some(enzui_shell::settings::QuickAction::Network)
+                        && self.control_details == Some(enzimos_shell::settings::QuickAction::Network)
                     {
                         self.control_connections.clear_forms();
                     }
@@ -829,18 +829,18 @@ impl Shell {
                     self.network_watched = true;
                     changed
                         && self.control_details_open
-                        && self.control_details == Some(enzui_shell::settings::QuickAction::Network)
+                        && self.control_details == Some(enzimos_shell::settings::QuickAction::Network)
                 } else if self.network_watched {
                     self.network_watched = false;
-                    self.system.network = enzui_shell::system_controls::Network {
+                    self.system.network = enzimos_shell::system_controls::Network {
                         service_unavailable: true,
-                        ..enzui_shell::system_controls::Network::default()
+                        ..enzimos_shell::system_controls::Network::default()
                     };
-                    if self.control_details == Some(enzui_shell::settings::QuickAction::Network) {
+                    if self.control_details == Some(enzimos_shell::settings::QuickAction::Network) {
                         self.control_connections.clear_forms();
                     }
                     self.control_details_open
-                        && self.control_details == Some(enzui_shell::settings::QuickAction::Network)
+                        && self.control_details == Some(enzimos_shell::settings::QuickAction::Network)
                 } else {
                     false
                 };
@@ -881,47 +881,47 @@ impl Shell {
             }
             Message::CaptureShortcut(..) => Task::none(),
             Message::BackupCheck => Task::perform(
-                enzui_shell::backup_notices::check(self.notification.channel.clone()),
+                enzimos_shell::backup_notices::check(self.notification.channel.clone()),
                 Message::BackupChecked,
             ),
             Message::NoticePosted(result) => {
                 if let Err(error) = result {
-                    eprintln!("enzui-shell: notice: {error}");
+                    eprintln!("enzimos-shell: notice: {error}");
                 }
                 Task::none()
             }
             Message::BackupChecked(result) => {
                 if let Err(error) = result {
-                    eprintln!("enzui-shell: backup status: {error}");
+                    eprintln!("enzimos-shell: backup status: {error}");
                 }
                 Task::none()
             }
             Message::ThermalWarningFailed(error) => {
-                eprintln!("enzui-shell: thermal warning: {error}");
+                eprintln!("enzimos-shell: thermal warning: {error}");
                 Task::none()
             }
             Message::BatteryWarned(result) => {
                 if let Err(error) = result {
-                    eprintln!("enzui-shell: battery warning: {error}");
+                    eprintln!("enzimos-shell: battery warning: {error}");
                 }
                 Task::none()
             }
-            Message::Drive(enzui_shell::drives::Event::Open(folder)) => {
+            Message::Drive(enzimos_shell::drives::Event::Open(folder)) => {
                 let compositor = self.compositor.clone();
                 Task::perform(
                     async move { compositor.open_folder(&folder).await },
                     Message::DriveOpened,
                 )
             }
-            Message::Drive(enzui_shell::drives::Event::Error(error))
+            Message::Drive(enzimos_shell::drives::Event::Error(error))
             | Message::DriveOpened(Err(error)) => {
-                eprintln!("enzui-shell: drives: {error}");
+                eprintln!("enzimos-shell: drives: {error}");
                 Task::none()
             }
             Message::DriveOpened(Ok(())) => Task::none(),
             Message::Inhibitors(action, locks) => {
                 if self.confirm.as_ref() == Some(&action) {
-                    self.confirm_inhibitors = Some(enzui_shell::inhibitors::relevant(
+                    self.confirm_inhibitors = Some(enzimos_shell::inhibitors::relevant(
                         &locks,
                         action == Action::LogOut,
                     ));
@@ -938,7 +938,7 @@ impl Shell {
                         self.crashes_seen = Some(
                             reports
                                 .iter()
-                                .map(enzui_shell::crash_reports::Report::key)
+                                .map(enzimos_shell::crash_reports::Report::key)
                                 .collect(),
                         );
                         Vec::new()
@@ -947,7 +947,7 @@ impl Shell {
                 // Coalesce crash-loop notifications.
                 Task::batch(fresh.into_iter().rev().take(3).map(|report| {
                     Task::perform(
-                        async move { enzui_shell::crash_reports::notify(&report).await },
+                        async move { enzimos_shell::crash_reports::notify(&report).await },
                         Message::CrashNotified,
                     )
                 }))
@@ -956,25 +956,25 @@ impl Shell {
             Message::SessionApps(Ok(())) => Task::none(),
             Message::FocusReturned(result) => {
                 if let Err(error) = result {
-                    eprintln!("enzui-shell: focus: {error}");
+                    eprintln!("enzimos-shell: focus: {error}");
                 }
                 Task::none()
             }
             Message::OverviewBackdrop(result) => {
                 if let Err(error) = result {
-                    eprintln!("enzui-shell: desktop switcher backdrop: {error}");
+                    eprintln!("enzimos-shell: desktop switcher backdrop: {error}");
                 }
                 Task::none()
             }
             Message::ScreenTimeRecorded(result) => {
                 if let Err(error) = result {
-                    eprintln!("enzui-shell: screen time: {error}");
+                    eprintln!("enzimos-shell: screen time: {error}");
                 }
                 Task::none()
             }
             Message::ParentalFilter(filter) => {
-                let changed = enzui_shell::parental::current() != filter;
-                enzui_shell::parental::set_current(filter);
+                let changed = enzimos_shell::parental::current() != filter;
+                enzimos_shell::parental::set_current(filter);
                 if changed {
                     self.search_message(quick_search::Message::Refresh)
                 } else {
@@ -985,16 +985,16 @@ impl Shell {
                 self.mirror_busy = false;
                 match result {
                     Ok(()) => self.mirror_applied = Some(on),
-                    Err(error) => eprintln!("enzui-shell: mirroring: {error}"),
+                    Err(error) => eprintln!("enzimos-shell: mirroring: {error}"),
                 }
                 Task::none()
             }
             Message::SessionApps(Err(error)) => {
-                eprintln!("enzui-shell: reopening apps: {error}");
+                eprintln!("enzimos-shell: reopening apps: {error}");
                 Task::none()
             }
             Message::CrashNotified(Err(error)) => {
-                eprintln!("enzui-shell: crash report: {error}");
+                eprintln!("enzimos-shell: crash report: {error}");
                 Task::none()
             }
             Message::SwitchUserAvailable(available) => {
@@ -1006,7 +1006,7 @@ impl Shell {
                 let close = self.force_close_controls();
                 Task::batch([
                     close,
-                    Task::perform(enzui_shell::user_switch::switch(), Message::SwitchedUser),
+                    Task::perform(enzimos_shell::user_switch::switch(), Message::SwitchedUser),
                 ])
             }
             Message::SwitchedUser(result) => {
@@ -1017,7 +1017,7 @@ impl Shell {
             }
             Message::RecordingTick => self.recording_tick(),
             Message::RecordOutput(output) => match output {
-                Ok(output) => self.start_recording(enzui_shell::recording::Target::Output(output)),
+                Ok(output) => self.start_recording(enzimos_shell::recording::Target::Output(output)),
                 Err(error) => {
                     self.notice = Some(error);
                     Task::none()
@@ -1029,10 +1029,10 @@ impl Shell {
                 Task::batch([stop, self.return_app_focus()])
             }
             Message::RecordingSaved(ending) => {
-                let capture = enzui_shell::notifications::capture::CaptureNotice::recording(ending);
+                let capture = enzimos_shell::notifications::capture::CaptureNotice::recording(ending);
                 let fallback = capture.fallback().to_owned();
                 if !self.notification.send(
-                    enzui_shell::notifications::server::Command::PostCapture(capture),
+                    enzimos_shell::notifications::server::Command::PostCapture(capture),
                 ) {
                     self.notice = Some(fallback);
                 }
@@ -1068,7 +1068,7 @@ impl Shell {
             }
             Message::InputMethodApplied(result) => {
                 if let Err(error) = result {
-                    eprintln!("enzui-shell: {error}");
+                    eprintln!("enzimos-shell: {error}");
                 }
                 Task::none()
             }
@@ -1255,15 +1255,15 @@ impl Shell {
         let tokens = self.base_tokens();
         let (scale, _) = enzui_theme::text_scale::TextScale::admit(self.metrics.text_scale());
         let scaled = enzui_theme::text_scale::publish(scale);
-        let published = enzui_shell::font_settings::publish_text_defaults(&tokens) | scaled;
-        let font = enzui_shell::font_settings::renderer_default(&tokens);
+        let published = enzimos_shell::font_settings::publish_text_defaults(&tokens) | scaled;
+        let font = enzimos_shell::font_settings::renderer_default(&tokens);
         let renderer_font = if self.renderer_font == Some(font) && !published {
             Task::none()
         } else {
             self.renderer_font = Some(font);
             iced::font::set_defaults(
                 font,
-                enzui_shell::font_settings::renderer_text_size(&tokens),
+                enzimos_shell::font_settings::renderer_text_size(&tokens),
             )
         };
         if [
@@ -1295,10 +1295,10 @@ impl Shell {
 
 fn seed_first_run(settings: Option<&SettingsStore>, root: &std::path::Path) -> Result<(), String> {
     if let Some(settings) = settings {
-        enzui_shell::theme_store::seed_first_run(
+        enzimos_shell::theme_store::seed_first_run(
             settings,
             &enzui_core::theme_file::ThemePaths::from_env(),
-            Some(&root.join(enzui_shell::desktop_preferences::FIRST_RUN_WALLPAPER)),
+            Some(&root.join(enzimos_shell::desktop_preferences::FIRST_RUN_WALLPAPER)),
         )?;
     }
     Ok(())
@@ -1310,7 +1310,7 @@ fn main() -> iced::Result {
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .unwrap_or_else(|| {
-            eprintln!("enzui-shell: missing desktop installation root");
+            eprintln!("enzimos-shell: missing desktop installation root");
             std::process::exit(2);
         });
     if std::env::args_os()
@@ -1318,7 +1318,7 @@ fn main() -> iced::Result {
         .is_some_and(|argument| argument == "--seed-first-run")
     {
         if let Err(error) = seed_first_run(SettingsStore::from_environment().as_ref(), &root) {
-            eprintln!("enzui-shell: first-run theme: {error}");
+            eprintln!("enzimos-shell: first-run theme: {error}");
             std::process::exit(1);
         }
         return Ok(());
@@ -1326,65 +1326,65 @@ fn main() -> iced::Result {
     #[cfg(feature = "frame-report")]
     frame_report();
     let compositor = Compositor::from_environment().unwrap_or_else(|error| {
-        eprintln!("enzui-shell: {error}");
+        eprintln!("enzimos-shell: {error}");
         std::process::exit(2);
     });
-    if enzui_shell::desktop_session::mode() == enzui_shell::desktop_session::Mode::Installed
-        && let Err(error) = enzui_shell::default_apps::retire_assistant_default()
+    if enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
+        && let Err(error) = enzimos_shell::default_apps::retire_assistant_default()
     {
-        eprintln!("enzui-shell: could not retire the Assistant default: {error}");
+        eprintln!("enzimos-shell: could not retire the Assistant default: {error}");
     }
-    if enzui_shell::desktop_session::mode() == enzui_shell::desktop_session::Mode::Installed
-        && let Err(error) = enzui_shell::default_apps::widen_video_choice()
+    if enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
+        && let Err(error) = enzimos_shell::default_apps::widen_video_choice()
     {
-        eprintln!("enzui-shell: could not extend the video player choice: {error}");
+        eprintln!("enzimos-shell: could not extend the video player choice: {error}");
     }
     // Nested previews leave the host session's polkit agent in control.
-    if !enzui_shell::desktop_session::mode().nested()
+    if !enzimos_shell::desktop_session::mode().nested()
         && let Some(agent) = std::env::var_os("ENZUI_SHELL_BIN_DIR")
             .map(PathBuf::from)
             .or_else(|| std::env::current_exe().ok()?.parent().map(PathBuf::from))
-            .map(|dir| dir.join("enzui-polkit-agent"))
+            .map(|dir| dir.join("enzimos-polkit-agent"))
             .filter(|path| path.is_file())
     {
-        enzui_shell::polkit_agent::supervise(agent);
+        enzimos_shell::polkit_agent::supervise(agent);
     }
     // Nested previews leave the host NetworkManager secret agent in control.
-    if !enzui_shell::desktop_session::mode().nested()
+    if !enzimos_shell::desktop_session::mode().nested()
         && let Some(secrets) = std::env::var_os("ENZUI_SHELL_BIN_DIR")
             .map(PathBuf::from)
             .or_else(|| std::env::current_exe().ok()?.parent().map(PathBuf::from))
-            .map(|dir| dir.join("enzui-network-secrets"))
+            .map(|dir| dir.join("enzimos-network-secrets"))
             .filter(|path| path.is_file())
     {
-        enzui_shell::polkit_agent::supervise(secrets);
+        enzimos_shell::polkit_agent::supervise(secrets);
     }
-    if !enzui_shell::desktop_session::mode().nested()
+    if !enzimos_shell::desktop_session::mode().nested()
         && let Some(location) = std::env::var_os("ENZUI_SHELL_BIN_DIR")
             .map(PathBuf::from)
             .or_else(|| std::env::current_exe().ok()?.parent().map(PathBuf::from))
-            .map(|dir| dir.join("enzui-location-agent"))
+            .map(|dir| dir.join("enzimos-location-agent"))
             .filter(|path| path.is_file())
     {
-        enzui_shell::polkit_agent::supervise(location);
+        enzimos_shell::polkit_agent::supervise(location);
     }
     // MCP Center denies unanswered requests even when the consent dialog is unavailable.
-    if enzui_shell::desktop_session::mode().managed()
+    if enzimos_shell::desktop_session::mode().managed()
         && let Some(consent) = std::env::var_os("ENZUI_SHELL_BIN_DIR")
             .map(PathBuf::from)
             .or_else(|| std::env::current_exe().ok()?.parent().map(PathBuf::from))
-            .map(|dir| dir.join("enzui-agent-consent"))
+            .map(|dir| dir.join("enzimos-agent-consent"))
             .filter(|path| path.is_file())
     {
-        enzui_shell::polkit_agent::supervise(consent);
+        enzimos_shell::polkit_agent::supervise(consent);
     }
-    enzui_shell::desktop_control::start(compositor.clone(), root.clone());
+    enzimos_shell::desktop_control::start(compositor.clone(), root.clone());
     // A shell that died while recording left its encoder and sound mix behind.
     let _ = std::thread::Builder::new()
         .name("recording-recovery".into())
         .spawn(|| {
-            enzui_shell::recording::recover_orphans(
-                &enzui_shell::system_controls::SystemControls::from_environment(),
+            enzimos_shell::recording::recover_orphans(
+                &enzimos_shell::system_controls::SystemControls::from_environment(),
             );
         });
     let result = enzui_widgets::app_setup::run_with_services(
@@ -1399,6 +1399,6 @@ fn main() -> iced::Result {
         .subscription(Shell::subscription),
         enzui_widgets::app_setup::AppServices::default().localizer(i18n::localizer().clone()),
     );
-    enzui_shell::idle::restore_outputs();
+    enzimos_shell::idle::restore_outputs();
     result
 }

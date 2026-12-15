@@ -1,4 +1,4 @@
-use enzui_shell::{
+use enzimos_shell::{
     i18n::tr,
     settings::Change,
     shortcut_map::{self, AssistantShortcut, KeyLabels},

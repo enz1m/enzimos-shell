@@ -1,5 +1,5 @@
 use super::{forms::Form, *};
-use enzui_shell::scanner::{self, Device};
+use enzimos_shell::scanner::{self, Device};
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
     text_field::enz_text_field,

@@ -1,8 +1,8 @@
 use super::{Message, Shell, window_settings};
 use enzui_core::semantics::Live;
-use enzui_shell::commands::Command;
-use enzui_shell::search::compositor::{SwitchEntry, SwitcherSnapshot};
-use enzui_shell::tr;
+use enzimos_shell::commands::Command;
+use enzimos_shell::search::compositor::{SwitchEntry, SwitcherSnapshot};
+use enzimos_shell::tr;
 use enzui_widgets::{
     icon::enz_icon,
     listbox_shape::{listbox, listbox_option},
@@ -143,7 +143,7 @@ impl Shell {
         let accent = palette.accent;
         let visible = visible_entries(self.switcher.entries.len(), self.switcher.selected);
         let total = self.switcher.entries.len();
-        let mut announcement = enzui_shell::i18n::tr("shell-switch-windows").to_owned();
+        let mut announcement = enzimos_shell::i18n::tr("shell-switch-windows").to_owned();
         let tiles: Vec<Element<'_, Message>> = self.switcher.entries.iter().enumerate().skip(visible.start).take(visible.len()).map(|(index, entry)| {
             let selected = index == self.switcher.selected;
             let icon: Element<'_, Message> = match &entry.image {
@@ -152,7 +152,7 @@ impl Shell {
                 None => enz_icon("app-window").size(40.0).into_element(),
             };
             // Tiles name the app; the selected window's own title is the caption below the row.
-            let label = enzui_shell::search::catalogue::app_identity(&entry.class)
+            let label = enzimos_shell::search::catalogue::app_identity(&entry.class)
                 .0
                 .unwrap_or_else(|| if entry.title.is_empty() { entry.class.clone() } else { entry.title.clone() });
             let tile = container(column![container(icon).center_x(Length::Fill), enz_text(label.clone()).size_px(enzui_theme::text_scale::effective().apply_px(12.0)).single_line_elided().into_element()].spacing(8).align_x(iced::Alignment::Center))
@@ -189,7 +189,7 @@ impl Shell {
             .entries
             .get(self.switcher.selected)
             .and_then(|entry| {
-                let name = enzui_shell::search::catalogue::app_identity(&entry.class).0;
+                let name = enzimos_shell::search::catalogue::app_identity(&entry.class).0;
                 // The tile already identifies the app, so omit the app suffix from the caption.
                 let title = entry
                     .title

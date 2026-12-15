@@ -20,7 +20,7 @@ impl Timing {
         let scale = if reduced {
             0.0
         } else {
-            enzui_shell::motion::duration_factor(rate)
+            enzimos_shell::motion::duration_factor(rate)
         };
         let ms = |value: u64| Duration::from_secs_f64(value as f64 * f64::from(scale) / 1000.0);
         Self {
@@ -40,7 +40,7 @@ impl Timing {
     // Bloom keeps the panels' shortened duration; the row push and exit keep
     // their bounded curves.
     pub(super) fn with_style(mut self, style: u8, rate: u16) -> Self {
-        self.curve = enzui_shell::motion::expressive(style).filter(|_| !self.reduced);
+        self.curve = enzimos_shell::motion::expressive(style).filter(|_| !self.reduced);
         if let Some(curve) = self.curve {
             let base = if curve == ExpressiveMotion::SlowSpatial {
                 350.0
@@ -48,7 +48,7 @@ impl Timing {
                 curve.base_ms()
             };
             self.slide = Duration::from_micros(
-                (base * enzui_shell::motion::duration_factor(rate) * 1000.0).round() as u64,
+                (base * enzimos_shell::motion::duration_factor(rate) * 1000.0).round() as u64,
             );
         }
         self
@@ -96,9 +96,9 @@ impl crate::Shell {
     }
     pub(super) fn toast_overshoot(&self) -> f32 {
         let travel = f32::from(self.desired_settings.notifications.width)
-            + 2.0 * enzui_shell::notifications::card::SHADOW_MARGIN;
+            + 2.0 * enzimos_shell::notifications::card::SHADOW_MARGIN;
         (travel * self.toast_timing().overshoot())
             .ceil()
-            .min(enzui_shell::compositor::MAX_TOAST_OVERSHOOT)
+            .min(enzimos_shell::compositor::MAX_TOAST_OVERSHOOT)
     }
 }

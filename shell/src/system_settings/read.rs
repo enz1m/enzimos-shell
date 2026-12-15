@@ -1,5 +1,5 @@
 use super::*;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 
 impl SystemSettings {
     pub(super) async fn sound(&self) -> Sound {

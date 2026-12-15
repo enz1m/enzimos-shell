@@ -4,8 +4,8 @@
 //! to unlock them.
 
 use crate::auth;
-use enzui_shell::fingerprint::{self as policy, PasswordPolicy};
-use enzui_shell::i18n::tr;
+use enzimos_shell::fingerprint::{self as policy, PasswordPolicy};
+use enzimos_shell::i18n::tr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -234,7 +234,7 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
         return;
     };
     wait_for_resume(&runtime);
-    if !runtime.block_on(enzui_shell::fingerprint::has_enrolled()) {
+    if !runtime.block_on(enzimos_shell::fingerprint::has_enrolled()) {
         return;
     }
     let password_tried = marker().is_some_and(|path| path.exists());

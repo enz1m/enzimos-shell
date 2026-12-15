@@ -3,11 +3,11 @@
 
 use super::{Message, SettingsApp};
 use enzui_core::theme_file::ModePreference;
-use enzui_shell::app_theme::{Change, File, SETTINGS, Target, targets};
-use enzui_shell::i18n::tr;
-use enzui_shell::theme_palette::{self, PRESETS};
-use enzui_shell::theme_presets::Corners;
-use enzui_shell::tr;
+use enzimos_shell::app_theme::{Change, File, SETTINGS, Target, targets};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::theme_palette::{self, PRESETS};
+use enzimos_shell::theme_presets::Corners;
+use enzimos_shell::tr;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     color_swatch::enz_color_swatch,
@@ -84,13 +84,13 @@ impl SettingsApp {
         let live = self.controls_live() && state.file.unusable().is_none();
         let app = self.choice_setting(
             "appearance/app_style",
-            enzui_shell::i18n::label(state.app.name),
+            enzimos_shell::i18n::label(state.app.name),
             state
                 .targets
                 .iter()
                 .map(|target| {
                     (
-                        enzui_shell::i18n::label(target.name).to_owned(),
+                        enzimos_shell::i18n::label(target.name).to_owned(),
                         Message::AppStyle(Action::Select(target.id)),
                     )
                 })

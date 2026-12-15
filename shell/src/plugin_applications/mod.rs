@@ -1,9 +1,9 @@
 pub(crate) mod dock_scroll;
 use crate::{Message, Shell};
-use enzui_shell::clipboard::transport::Authority;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
-use enzui_shell::{
+use enzimos_shell::clipboard::transport::Authority;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
+use enzimos_shell::{
     dock::{Change, Preferences},
     plugins::{applications, manifest::Permission, service::Owner, store::Store},
 };
@@ -258,7 +258,7 @@ impl Shell {
                             claim.revision = revision;
                             claim.preferences = preferences;
                         }
-                        self.plugin_command(enzui_shell::plugins::service::Command::Refresh);
+                        self.plugin_command(enzimos_shell::plugins::service::Command::Refresh);
                     }
                     Err(error) => {
                         self.notice = Some(error);

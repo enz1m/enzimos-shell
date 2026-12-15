@@ -20,7 +20,7 @@ impl MessageTrace {
                 .iter()
                 .map(|(kind, (all, quiet))| format!("{kind} {all}/{quiet}q"))
                 .collect();
-            eprintln!("enzui-shell trace 10s: {}", report.join(" | "));
+            eprintln!("enzimos-shell trace 10s: {}", report.join(" | "));
             *state = (Instant::now(), Default::default());
         }
     }

@@ -1,4 +1,4 @@
-use enzui_shell::settings::Store;
+use enzimos_shell::settings::Store;
 use rustix::fs::inotify;
 use std::mem::MaybeUninit;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -108,7 +108,7 @@ impl Preference {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use enzui_shell::settings::Change;
+    use enzimos_shell::settings::Change;
 
     #[test]
     fn locker_observes_atomic_settings_replacement() {

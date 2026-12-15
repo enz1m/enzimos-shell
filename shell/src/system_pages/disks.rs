@@ -1,7 +1,7 @@
 use super::*;
-use enzui_shell::disks::{Disk, FILESYSTEMS, size_text, valid_label};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::disks::{Disk, FILESYSTEMS, size_text, valid_label};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::widget::{column, container, row};
 use iced::{Alignment, Length};
@@ -121,7 +121,7 @@ impl SettingsApp {
         let state = &mut self.system.disks;
         if self.system.backend.demo {
             if state.disks.is_none() {
-                state.disks = Some(Ok(enzui_shell::disks::demo()));
+                state.disks = Some(Ok(enzimos_shell::disks::demo()));
             }
             return Task::none();
         }
@@ -136,7 +136,7 @@ impl SettingsApp {
         };
         state.epoch = epoch;
         state.loading = true;
-        Task::perform(enzui_shell::disks::read(), move |result| {
+        Task::perform(enzimos_shell::disks::read(), move |result| {
             wrap(DisksMessage::Read(epoch, result))
         })
     }
@@ -272,10 +272,10 @@ impl SettingsApp {
                         let target = target.ok_or_else(|| tr("shell-disks-changed").to_owned())?;
                         match form {
                             Form::Check { path, repair, .. } => {
-                                return enzui_shell::disks::check(&target, &path, repair).await;
+                                return enzimos_shell::disks::check(&target, &path, repair).await;
                             }
                             Form::Format { path, .. } => {
-                                enzui_shell::disks::format(&target, &path, &fs, &label).await
+                                enzimos_shell::disks::format(&target, &path, &fs, &label).await
                             }
                             Form::Create {
                                 disk,
@@ -283,16 +283,16 @@ impl SettingsApp {
                                 offset,
                                 ..
                             } => {
-                                enzui_shell::disks::create(
+                                enzimos_shell::disks::create(
                                     &target, &disk, &table, offset, size, &fs, &label,
                                 )
                                 .await
                             }
                             Form::Delete { path, .. } => {
-                                enzui_shell::disks::delete(&target, &path).await
+                                enzimos_shell::disks::delete(&target, &path).await
                             }
                             Form::Erase { disk, .. } => {
-                                enzui_shell::disks::erase(&target, &disk, &table).await
+                                enzimos_shell::disks::erase(&target, &disk, &table).await
                             }
                         }
                         .map(|()| tr("shell-disks-done").to_owned())

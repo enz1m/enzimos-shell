@@ -1,7 +1,7 @@
 use super::{Message, State, message};
 use crate::{Message as ShellMessage, Shell};
-use enzui_shell::i18n::tr;
-use enzui_shell::search::{Category, Target};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::search::{Category, Target};
 use enzui_widgets::{
     icon::enz_icon,
     listbox_shape::{listbox, listbox_notice, listbox_option},
@@ -170,7 +170,7 @@ impl Shell {
             let cell = container(
                 row![
                     container(match &item.image {
-                        Some(path) => enzui_shell::icon_theme::source(path)
+                        Some(path) => enzimos_shell::icon_theme::source(path)
                             .into_element(if compact { 28.0 } else { 32.0 }),
                         None => enz_icon(&item.icon).size(20.0).into_element(),
                     })
@@ -247,7 +247,7 @@ impl Shell {
                 .preferences
                 .animations
                 .then(|| {
-                    enzui_shell::motion::expressive(
+                    enzimos_shell::motion::expressive(
                         self.desired_settings.compositor.animation_style,
                     )
                 })

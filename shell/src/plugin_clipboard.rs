@@ -1,7 +1,7 @@
 use crate::{Message as ShellMessage, Shell, plugin_panel};
-use enzui_shell::i18n::tr;
-use enzui_shell::plugins::view::Visual;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::plugins::view::Visual;
+use enzimos_shell::{
     clipboard::{
         content::Kind,
         history::History,
@@ -37,7 +37,7 @@ pub(super) struct State {
     next_request: u64,
     phone: Option<crate::phone_clipboard::Handle>,
     phone_collecting: bool,
-    phone_pending: Option<Arc<enzui_shell::clipboard::content::Content>>,
+    phone_pending: Option<Arc<enzimos_shell::clipboard::content::Content>>,
 }
 #[derive(Clone)]
 pub(super) enum Message {
@@ -403,8 +403,8 @@ impl Shell {
                 state.error = None;
             }
             if let Some(text) = notice.text {
-                state.phone_pending = enzui_shell::clipboard::content::Content::decode(
-                    enzui_shell::clipboard::content::Mime::Text,
+                state.phone_pending = enzimos_shell::clipboard::content::Content::decode(
+                    enzimos_shell::clipboard::content::Mime::Text,
                     text.into_bytes(),
                 )
                 .ok()
@@ -480,7 +480,7 @@ impl Shell {
             }
             Message::Event(_, Event::Copied { content, started }) => {
                 if self.plugin.clipboard.phone_collecting
-                    && matches!(content.mime, enzui_shell::clipboard::content::Mime::Text)
+                    && matches!(content.mime, enzimos_shell::clipboard::content::Mime::Text)
                     && content.bytes.len() <= 48 * 1024
                     && let Some(phone) = self
                         .plugin
@@ -531,7 +531,7 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use enzui_shell::clipboard::content::{Content, Mime};
+    use enzimos_shell::clipboard::content::{Content, Mime};
     use std::os::unix::fs::PermissionsExt;
     fn shell(root: &std::path::Path) -> (Shell, mpsc::Receiver<PluginCommand>) {
         std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -539,7 +539,7 @@ mod tests {
         std::fs::create_dir_all(&runtime).unwrap();
         std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
         let compositor =
-            enzui_shell::compositor::Compositor::new("/usr/bin/true".into(), "fixture".into())
+            enzimos_shell::compositor::Compositor::new("/usr/bin/true".into(), "fixture".into())
                 .unwrap();
         let (mut shell, _) = Shell::new(compositor, "/".into());
         let (tx, rx) = mpsc::channel(32);

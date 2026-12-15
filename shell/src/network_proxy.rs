@@ -1,7 +1,7 @@
 //! Per-account proxy settings shared by native GIO and the portal resolver.
 
 use crate::system_controls::SystemControls;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{collections::HashMap, net::IpAddr, time::Duration};
 
 const PATH: &str = "/system/proxy/";

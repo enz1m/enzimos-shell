@@ -1,6 +1,6 @@
 //! BlueZ pairing agent forwarding passkey and PIN questions to Settings.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::oneshot;

@@ -1,7 +1,7 @@
 use super::{Parent, SettingsApp};
-use enzui_shell::i18n::tr;
-use enzui_shell::system_settings::{Agents, Panel, Reading, Request};
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::{Agents, Panel, Reading, Request};
+use enzimos_shell::tr;
 use enzui_widgets::{
     badge::BadgeTone,
     button::{ButtonKind, ButtonSize, enz_button},
@@ -12,7 +12,7 @@ fn when(unix_ms: u64, clock_24h: bool) -> String {
     i64::try_from(unix_ms)
         .ok()
         .and_then(chrono::DateTime::from_timestamp_millis)
-        .map(|t| enzui_shell::i18n::local_timestamp(t, clock_24h))
+        .map(|t| enzimos_shell::i18n::local_timestamp(t, clock_24h))
         .unwrap_or_default()
 }
 
@@ -100,8 +100,8 @@ impl SettingsApp {
                             function: permission.function_id.clone(),
                         }),
                     )
-                    .aria_label(enzui_shell::tr!("shell-a11y-forget-this-decision-for", "arg0" => enzui_shell::i18n::argument(&(permission.function_id))))
-                    .tooltip(enzui_shell::i18n::tr("shell-forget"))
+                    .aria_label(enzimos_shell::tr!("shell-a11y-forget-this-decision-for", "arg0" => enzimos_shell::i18n::argument(&(permission.function_id))))
+                    .tooltip(enzimos_shell::i18n::tr("shell-forget"))
                     .id(format!("agent-permission-forget-{index}").into())
                     .enabled(live)
                     .into_element(),
@@ -205,7 +205,7 @@ impl SettingsApp {
                     ),
                 ));
             }
-            for (index, event) in enzui_shell::agent_center::latest_per_request(&agents.activity)
+            for (index, event) in enzimos_shell::agent_center::latest_per_request(&agents.activity)
                 .into_iter()
                 .take(50)
                 .enumerate()

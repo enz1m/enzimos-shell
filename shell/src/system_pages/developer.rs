@@ -1,7 +1,7 @@
 use super::*;
-use enzui_shell::developer_tools::{Operation, Overview, Profile, Review};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::developer_tools::{Operation, Overview, Profile, Review};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::widget::{column, container, row};
 
@@ -25,7 +25,7 @@ pub(super) struct Developer {
     pub reviewing: Option<(u64, Operation, String)>,
     pub epoch: u64,
     pub job: Option<Job>,
-    pub handlers: Option<(Option<String>, Vec<enzui_shell::default_apps::App>)>,
+    pub handlers: Option<(Option<String>, Vec<enzimos_shell::default_apps::App>)>,
     pub handler_error: Option<String>,
     pub tools_expanded: std::collections::HashSet<String>,
 }
@@ -40,7 +40,7 @@ impl Developer {
         self.handler_pending = None;
         self.handler_epoch = self.handler_epoch.saturating_add(1);
         if self.job.as_ref().is_some_and(|job| {
-            job.outcome.is_some() || enzui_shell::developer_tools::cancellable(&job.state)
+            job.outcome.is_some() || enzimos_shell::developer_tools::cancellable(&job.state)
         }) {
             self.job = None;
         }
@@ -50,12 +50,12 @@ impl Developer {
 #[derive(Clone, Debug)]
 pub(in crate::settings_app) enum DeveloperMessage {
     Read(u64, Result<Option<Overview>, String>),
-    Handlers(u64, Option<String>, Vec<enzui_shell::default_apps::App>),
+    Handlers(u64, Option<String>, Vec<enzimos_shell::default_apps::App>),
     Review(Operation, String),
     Reviewed(u64, Result<Review, String>),
     Start(u64),
     Discard(u64),
-    Progress(u64, enzui_shell::developer_tools::Progress),
+    Progress(u64, enzimos_shell::developer_tools::Progress),
     SetHandler(String),
     HandlerSet(u64, Result<(), String>),
     Tools(String, bool),
@@ -74,10 +74,10 @@ fn profile_icon(id: &str) -> &'static str {
 pub(super) fn size_text(bytes: u64) -> String {
     match bytes {
         b if b >= 1 << 30 => {
-            tr!("shell-gb-3", "arg0" => enzui_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1u32 << 30))))
+            tr!("shell-gb-3", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1u32 << 30))))
         }
         b if b >= 1 << 20 => {
-            tr!("shell-mb-5", "arg0" => enzui_shell::i18n::number(format!("{:.0}", b as f64 / f64::from(1u32 << 20))))
+            tr!("shell-mb-5", "arg0" => enzimos_shell::i18n::number(format!("{:.0}", b as f64 / f64::from(1u32 << 20))))
         }
         b => tr!("shell-kb-3", "arg0" => format!("{:}", b.div_ceil(1024))),
     }
@@ -100,9 +100,9 @@ fn demo_overview(installed: &[&str]) -> Overview {
         packages: packages.iter().map(|p| (*p).to_owned()).collect(),
         tools: packages
             .iter()
-            .map(|p| enzui_shell::developer_tools::Tool {
+            .map(|p| enzimos_shell::developer_tools::Tool {
                 package: (*p).into(),
-                status: enzui_shell::developer_tools::PackageStatus::Unknown,
+                status: enzimos_shell::developer_tools::PackageStatus::Unknown,
             })
             .collect(),
         installed: installed.contains(&id),
@@ -143,7 +143,7 @@ impl SettingsApp {
             let state = &mut self.system.developer;
             if state.overview.is_none() {
                 state.overview = Some(Ok(Some(demo_overview(&["build"]))));
-                let app = |id: &str, name: &str| enzui_shell::default_apps::App {
+                let app = |id: &str, name: &str| enzimos_shell::default_apps::App {
                     id: id.into(),
                     name: name.into(),
                     program: None,
@@ -173,12 +173,12 @@ impl SettingsApp {
         state.read_epoch = epoch;
         state.loading = true;
         Task::batch([
-            Task::perform(enzui_shell::developer_tools::read(), move |result| {
+            Task::perform(enzimos_shell::developer_tools::read(), move |result| {
                 Parent::System(Message::Developer(DeveloperMessage::Read(epoch, result)))
             }),
             Task::perform(
                 async {
-                    tokio::task::spawn_blocking(enzui_shell::default_apps::project_handlers)
+                    tokio::task::spawn_blocking(enzimos_shell::default_apps::project_handlers)
                         .await
                         .unwrap_or_default()
                 },
@@ -265,9 +265,9 @@ impl SettingsApp {
                         others: vec!["libslirp".into(), "conmon".into()],
                         download_bytes: (operation != Operation::Remove).then_some(84 << 20),
                         installed: if operation == Operation::Install {
-                            enzui_shell::developer_tools::Space::Known(310 << 20)
+                            enzimos_shell::developer_tools::Space::Known(310 << 20)
                         } else {
-                            enzui_shell::developer_tools::Space::NotReported
+                            enzimos_shell::developer_tools::Space::NotReported
                         },
                         free_bytes: Some(24 << 30),
                         cache_free_bytes: Some(24 << 30),
@@ -277,7 +277,7 @@ impl SettingsApp {
                     )));
                 }
                 Task::perform(
-                    enzui_shell::developer_tools::review(operation, profile),
+                    enzimos_shell::developer_tools::review(operation, profile),
                     move |result| {
                         Parent::System(Message::Developer(DeveloperMessage::Reviewed(
                             epoch, result,
@@ -336,7 +336,7 @@ impl SettingsApp {
                         )))
                     };
                     return Task::batch([
-                        Task::done(finish(enzui_shell::developer_tools::Progress::State(
+                        Task::done(finish(enzimos_shell::developer_tools::Progress::State(
                             if download {
                                 "downloading".into()
                             } else {
@@ -344,7 +344,7 @@ impl SettingsApp {
                             },
                         ))),
                         Task::perform(tokio::time::sleep(Duration::from_secs(3)), move |()| {
-                            finish(enzui_shell::developer_tools::Progress::Finished(Ok(())))
+                            finish(enzimos_shell::developer_tools::Progress::Finished(Ok(())))
                         }),
                     ]);
                 }
@@ -366,17 +366,17 @@ impl SettingsApp {
                     return Task::none();
                 };
                 match progress {
-                    enzui_shell::developer_tools::Progress::State(now) => {
+                    enzimos_shell::developer_tools::Progress::State(now) => {
                         job.state = now;
                         job.transfer = None;
                         Task::none()
                     }
-                    enzui_shell::developer_tools::Progress::Transfer { bytes, total_bytes } => {
+                    enzimos_shell::developer_tools::Progress::Transfer { bytes, total_bytes } => {
                         job.state = "downloading".into();
                         job.transfer = Some((bytes, total_bytes));
                         Task::none()
                     }
-                    enzui_shell::developer_tools::Progress::Finished(result) => {
+                    enzimos_shell::developer_tools::Progress::Finished(result) => {
                         if self.system.backend.demo
                             && result.is_ok()
                             && job.review.operation != Operation::Download
@@ -427,7 +427,7 @@ impl SettingsApp {
                 Task::perform(
                     async move {
                         tokio::task::spawn_blocking(move || {
-                            if !enzui_shell::default_apps::project_handlers()
+                            if !enzimos_shell::default_apps::project_handlers()
                                 .1
                                 .iter()
                                 .any(|app| app.id == id)
@@ -437,7 +437,7 @@ impl SettingsApp {
                                 )
                                 .into());
                             }
-                            enzui_shell::default_apps::set_project_handler(&id)
+                            enzimos_shell::default_apps::set_project_handler(&id)
                         })
                         .await
                         .unwrap_or_else(|_| Err(tr("shell-settings-stopped").into()))
@@ -492,7 +492,7 @@ impl SettingsApp {
             Some(job) if job.outcome.is_none() && !self.system.backend.demo => {
                 iced::Subscription::run_with(
                     (job.epoch, job.review.clone()),
-                    |(_, review): &(u64, Review)| enzui_shell::developer_tools::run(review.clone()),
+                    |(_, review): &(u64, Review)| enzimos_shell::developer_tools::run(review.clone()),
                 )
                 .with(job.epoch)
                 .map(|(epoch, progress)| {
@@ -531,7 +531,7 @@ impl SettingsApp {
             let cached = review.operation == Operation::Install
                 && matches!(
                     review.installed,
-                    enzui_shell::developer_tools::Space::Known(_)
+                    enzimos_shell::developer_tools::Space::Known(_)
                 );
             lines = lines.push(self.caption(if cached { tr!("shell-uses-of-packages-already-downloaded-and-verified", "arg0" => size_text(bytes)) } else { tr!("shell-downloads-2", "arg0" => size_text(bytes)) }));
             if review.operation == Operation::Download
@@ -541,7 +541,7 @@ impl SettingsApp {
             }
         }
         match review.installed {
-            enzui_shell::developer_tools::Space::Known(bytes) if bytes > 0 => {
+            enzimos_shell::developer_tools::Space::Known(bytes) if bytes > 0 => {
                 lines =
                     lines.push(self.caption(
                         tr!("shell-needs-on-the-system-drive", "arg0" => size_text(bytes)),
@@ -550,7 +550,7 @@ impl SettingsApp {
                     lines = lines.push(self.caption(tr!("shell-only-is-free-on-the-system-drive-free-up-space-before-setting-up-or-se", "arg0" => size_text(free))));
                 }
             }
-            enzui_shell::developer_tools::Space::Unknown => {
+            enzimos_shell::developer_tools::Space::Unknown => {
                 lines = lines.push(self.caption(tr(
                     "shell-the-space-it-needs-is-shown-once-the-packages-are-downloaded",
                 )));
@@ -769,10 +769,10 @@ impl SettingsApp {
         }) {
             let line: Element<'a, Parent> = match &job.outcome {
                 None => {
-                    let mut line = row![enzui_widgets::spinner::enz_spinner().size(14.0).into_element(), self.caption(job.transfer.map_or_else(|| enzui_shell::developer_tools::state_label(&job.state).to_owned(), |(bytes, total)| enzui_shell::tr!("shell-downloading-of", "arg0" => enzui_shell::i18n::argument(&(size_text(bytes))), "arg1" => enzui_shell::i18n::argument(&(size_text(total))))))]
+                    let mut line = row![enzui_widgets::spinner::enz_spinner().size(14.0).into_element(), self.caption(job.transfer.map_or_else(|| enzimos_shell::developer_tools::state_label(&job.state).to_owned(), |(bytes, total)| enzimos_shell::tr!("shell-downloading-of", "arg0" => enzimos_shell::i18n::argument(&(size_text(bytes))), "arg1" => enzimos_shell::i18n::argument(&(size_text(total))))))]
                         .spacing(8)
                         .align_y(iced::Alignment::Center);
-                    if enzui_shell::developer_tools::cancellable(&job.state) {
+                    if enzimos_shell::developer_tools::cancellable(&job.state) {
                         line = line.push(iced::widget::Space::new().width(iced::Length::Fill)).push(
                             enz_button(tr("shell-cancel"), Parent::System(Message::Developer(DeveloperMessage::Discard(job.epoch)))).kind(ButtonKind::Secondary).size(ButtonSize::Sm).id("developer-job-cancel".into()).into_element(),
                         );
@@ -823,13 +823,13 @@ impl SettingsApp {
             );
             for tool in &profile.tools {
                 let status = match &tool.status {
-                    enzui_shell::developer_tools::PackageStatus::Installed(version) => {
+                    enzimos_shell::developer_tools::PackageStatus::Installed(version) => {
                         version.as_str()
                     }
-                    enzui_shell::developer_tools::PackageStatus::Missing => {
+                    enzimos_shell::developer_tools::PackageStatus::Missing => {
                         tr("shell-not-installed")
                     }
-                    enzui_shell::developer_tools::PackageStatus::Unknown => tr("shell-unknown"),
+                    enzimos_shell::developer_tools::PackageStatus::Unknown => tr("shell-unknown"),
                 };
                 tools = tools.push(self.caption(format!("{} — {status}", tool.package)));
             }

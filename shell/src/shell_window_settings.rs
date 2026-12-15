@@ -9,7 +9,7 @@ pub(super) fn resize_chrome(id: window::Id, size: iced::Size) -> Task<Message> {
         .chain(window::resize(id, size))
 }
 
-pub(super) fn clock(session: &enzui_shell::session_preferences::SessionPreferences) -> String {
+pub(super) fn clock(session: &enzimos_shell::session_preferences::SessionPreferences) -> String {
     {
         let now = chrono::Local::now();
         format!(

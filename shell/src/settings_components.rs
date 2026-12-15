@@ -1,6 +1,6 @@
 use super::{Message, SettingsApp};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     stepper::enz_stepper,
@@ -31,7 +31,7 @@ impl SettingsApp {
             enzui_widgets::enz_icon("eye")
                 .size(enzui_theme::text_scale::effective().apply_px(14.0))
                 .into_element(),
-            enzui_widgets::enz_text(enzui_shell::i18n::tr("shell-preview"))
+            enzui_widgets::enz_text(enzimos_shell::i18n::tr("shell-preview"))
                 .size_px(enzui_theme::text_scale::effective().apply_px(12.0))
                 .weight_rung(enzui_theme::WeightRung::Semibold)
                 .muted_on(palette.background)
@@ -131,11 +131,11 @@ impl SettingsApp {
         note: &'static str,
         on_change: impl Fn(bool) -> Message + 'a,
     ) -> Element<'a, Message> {
-        let entry = enzui_shell::settings_catalog::find(key).expect("Registered switch setting");
+        let entry = enzimos_shell::settings_catalog::find(key).expect("Registered switch setting");
         self.mark_setting(
             key,
             crate::settings_app::settings_row(entry.title())
-                .icon(enzui_shell::settings_catalog::icon(key).unwrap_or(""))
+                .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
                 .subtitle(note)
                 .id_prefix(format!("control-{key}"))
                 .switch(value, on_change)
@@ -152,14 +152,14 @@ impl SettingsApp {
         unit: &str,
         on_change: impl Fn(i32) -> Message + 'a,
     ) -> Element<'a, Message> {
-        let Some(entry) = enzui_shell::settings_catalog::find(key) else {
+        let Some(entry) = enzimos_shell::settings_catalog::find(key) else {
             return iced::widget::space().into();
         };
         if matches!(key, "quick-search/rows" | "notifications/count") {
             return self.mark_setting(
                 key,
                 crate::settings_app::settings_row(entry.title())
-                    .icon(enzui_shell::settings_catalog::icon(key).unwrap_or(""))
+                    .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
                     .control(
                         enz_stepper(value, on_change)
                             .min(min)
@@ -198,11 +198,11 @@ impl SettingsApp {
         kind: ButtonKind,
         on_click: Message,
     ) -> Element<'a, Message> {
-        let entry = enzui_shell::settings_catalog::find(key).expect("Registered action setting");
+        let entry = enzimos_shell::settings_catalog::find(key).expect("Registered action setting");
         self.mark_setting(
             key,
             crate::settings_app::settings_row(entry.title())
-                .icon(enzui_shell::settings_catalog::icon(key).unwrap_or(""))
+                .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
                 .id_prefix(format!("control-{key}"))
                 .control(
                     enz_button(verb, on_click)
@@ -222,7 +222,7 @@ impl SettingsApp {
         current: impl Into<String>,
         choices: Vec<(String, Message)>,
     ) -> Element<'a, Message> {
-        let entry = enzui_shell::settings_catalog::find(key).expect("Registered choice setting");
+        let entry = enzimos_shell::settings_catalog::find(key).expect("Registered choice setting");
         let current = current.into();
         let width = value_menu_width(
             std::iter::once(current.as_str())
@@ -231,7 +231,7 @@ impl SettingsApp {
         self.mark_setting(
             key,
             crate::settings_app::settings_row(entry.title())
-                .icon(enzui_shell::settings_catalog::icon(key).unwrap_or(""))
+                .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
                 .subtitle(match key {
                     "windows/compose_key" => self.compose_altgr_note().unwrap_or_default(),
                     _ => self.row_note(key).unwrap_or("").into(),
@@ -251,7 +251,7 @@ impl SettingsApp {
     }
 
     fn compose_altgr_note(&self) -> Option<std::borrow::Cow<'static, str>> {
-        use enzui_shell::desktop_preferences::ComposeKey;
+        use enzimos_shell::desktop_preferences::ComposeKey;
 
         let preferences = &self.settings.compositor;
         if ComposeKey::from_value(preferences.compose_key.into()) != ComposeKey::RightAlt {
@@ -293,7 +293,7 @@ impl SettingsApp {
             "shell/material" => tr("shell-material-description"),
             "shell/assistant_entry"
                 if self.settings.assistant_entry()
-                    == enzui_shell::settings::AssistantEntry::Corner =>
+                    == enzimos_shell::settings::AssistantEntry::Corner =>
             {
                 tr("shell-assistant-entry-note")
             }

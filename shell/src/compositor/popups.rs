@@ -8,7 +8,7 @@ use super::{
         ToastPlacement,
     },
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 
 fn popup_anchor(
     anchor: Option<iced::Rectangle>,

@@ -1,7 +1,7 @@
 use super::Secret;
 use super::nm_bus::{Settings, WIFI, proxy, string};
 use crate::{bus, session_activity};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{collections::HashMap, time::Duration};
 use zbus::{
     Connection, Proxy,

@@ -1,6 +1,6 @@
 //! Settings › AI › Translation: try an installed translation model.
 use super::{Message as ParentMessage, local_ai_settings, settings_row};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     combo_box::enz_combo_box,
@@ -262,7 +262,7 @@ impl State {
         if let Some(result) = &self.result {
             rows = rows.push(match result {
                 Ok((text, ms)) => settings_row(text.clone())
-                    .subtitle(enzui_shell::tr!("ai-translation-took", "arg0" => ms.to_string()))
+                    .subtitle(enzimos_shell::tr!("ai-translation-took", "arg0" => ms.to_string()))
                     .subtitle_wrap(true)
                     .into_element(),
                 Err(error) => settings_row(tr("ai-translation-failed"))

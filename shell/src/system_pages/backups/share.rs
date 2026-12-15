@@ -3,9 +3,9 @@
 use super::*;
 use enzui_core::form::SecretText;
 use enzui_core::menu_model::{MenuEntryModel, MenuModel, MenuState};
-use enzui_shell::i18n::tr;
-use enzui_shell::system_settings::backup_remote::{self, RemoteShare, ShareInput, Tested};
-use enzui_shell::system_settings::files_shares::{self, FilesShare};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::backup_remote::{self, RemoteShare, ShareInput, Tested};
+use enzimos_shell::system_settings::files_shares::{self, FilesShare};
 use enzui_widgets::banner::{BannerTone, enz_banner};
 use enzui_widgets::menu_button::{MenuButtonEvent, apply_event, enz_kebab_menu_button};
 use enzui_widgets::modal_host::ModalHostEvent;
@@ -77,7 +77,7 @@ impl Form {
 }
 
 fn backup_setup_password_ok(password: &SecretText) -> bool {
-    enzui_shell::system_settings::backup_setup::validate_password(password).is_ok()
+    enzimos_shell::system_settings::backup_setup::validate_password(password).is_ok()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -775,7 +775,7 @@ impl SettingsApp {
             return None;
         }
         let form = self.system.backups.share.form.as_ref()?;
-        let current = enzui_shell::i18n::current();
+        let current = enzimos_shell::i18n::current();
         let enabled = !form.working;
         let field =
             |field: Field, label: String, placeholder: String, value: &'a str, id: &'static str| {

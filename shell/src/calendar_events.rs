@@ -1,7 +1,7 @@
 //! Calendar events through MCP Center's read-only list_events call and per-agent consent.
 //! The adapter session persists for the shell's lifetime.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -86,7 +86,7 @@ impl Client {
             next: 1,
         };
         client
-            .request("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "enzui-shell", "version": "1"}}))
+            .request("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "enzimos-shell", "version": "1"}}))
             .await?;
         client
             .send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))

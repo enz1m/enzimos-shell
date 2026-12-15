@@ -1,5 +1,5 @@
 use super::{Message, Shell, SidebarConfiguration, resize_chrome, window_settings};
-use enzui_shell::{desktop_frame, settings::BarEdge};
+use enzimos_shell::{desktop_frame, settings::BarEdge};
 use iced::{Task, window};
 
 /// How long a new style's rail stays hidden before it fades in: long enough
@@ -30,7 +30,7 @@ impl Shell {
 
     pub(crate) fn refresh_sidebar(
         &mut self,
-        action: Option<enzui_shell::sidebar::Action>,
+        action: Option<enzimos_shell::sidebar::Action>,
     ) -> Task<Message> {
         if self.sidebar_busy || self.bar_busy || !self.bar_ready {
             if let Some(action) = action
@@ -82,13 +82,13 @@ impl Shell {
     pub(crate) fn sidebar_read(
         &mut self,
         placement: Option<SidebarConfiguration>,
-        result: Result<enzui_shell::sidebar::Snapshot, String>,
+        result: Result<enzimos_shell::sidebar::Snapshot, String>,
     ) -> Task<Message> {
         self.sidebar_busy = false;
         let state = match result {
             Ok(state) => state,
             Err(error) => {
-                eprintln!("enzui-shell sidebar: {error}");
+                eprintln!("enzimos-shell sidebar: {error}");
                 // Retry placement after the closing pane settles. Explicitly refused actions are
                 // still reported.
                 if placement.is_none() {
@@ -403,7 +403,7 @@ impl Shell {
             Task::perform(
                 async move {
                     tokio::task::spawn_blocking(move || {
-                        enzui_shell::surface_input::acquire_for_glass(payload, shared)
+                        enzimos_shell::surface_input::acquire_for_glass(payload, shared)
                     })
                     .await
                     .unwrap_or_else(|_| Err("surface worker stopped".into()))
@@ -416,7 +416,7 @@ impl Shell {
     pub(crate) fn rail_alpha_surface_ready(
         &mut self,
         id: window::Id,
-        result: Result<enzui_shell::surface_input::SurfaceInput, String>,
+        result: Result<enzimos_shell::surface_input::SurfaceInput, String>,
     ) -> Task<Message> {
         self.rail_alpha_pending = false;
         if let Ok(input) = result
@@ -465,7 +465,7 @@ impl Shell {
     }
 
     pub(crate) fn update_frame(&self) {
-        enzui_shell::reveal::set_glass_tweaks(enzui_shell::reveal::GlassTweaks {
+        enzimos_shell::reveal::set_glass_tweaks(enzimos_shell::reveal::GlassTweaks {
             still: self.tokens().motion.reduced_motion,
             ..self.desired_settings.chrome.glass()
         });

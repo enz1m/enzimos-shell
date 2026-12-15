@@ -1,11 +1,11 @@
 mod parent;
 
 use super::{Message, window};
-use enzui_shell::arm_delay::ArmGate;
-use enzui_shell::desktop_portal::print_portal::{
+use enzimos_shell::arm_delay::ArmGate;
+use enzimos_shell::desktop_portal::print_portal::{
     DialogAnswer, DialogRequest, Duplex, Orientation, Pages,
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     combo_box::enz_combo_box,
@@ -271,7 +271,7 @@ impl Dialog {
             copies
         } else {
             copies
-                .error(enzui_shell::tr!("shell-print-copies-error", "max" => printer.max_copies()))
+                .error(enzimos_shell::tr!("shell-print-copies-error", "max" => printer.max_copies()))
         };
         let mut fields = column![
             field(

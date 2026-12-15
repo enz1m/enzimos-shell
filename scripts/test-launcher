@@ -103,7 +103,7 @@ class LauncherTests(unittest.TestCase):
 
     def test_legacy_assistant_launch_opens_the_shell_panel(self):
         launcher = LAUNCHER.parent / 'scripts/launch-desktop-app'
-        self.script(self.root / 'enzui-shell-command', 'printf "%s\\n" "$@"')
+        self.script(self.root / 'enzimos-shell-command', 'printf "%s\\n" "$@"')
         (self.runtime / 'instance').write_text('owned-instance')
         (self.runtime / 'wayland-display').write_text('wayland-owned')
         env = {**self.env, 'HYPRLAND_INSTANCE_SIGNATURE': 'owned-instance',

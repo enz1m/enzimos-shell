@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-BIN=$ROOT/target/debug/enzui-plugin-probe
-[[ -x "$BIN" ]] || { printf 'Build enzui-plugin-probe first.\n' >&2; exit 2; }
-if find "$ROOT/shell/src/plugins" "$ROOT/shell/src/bin/enzui-plugin-probe.rs" "$ROOT/shell/build.rs" "$ROOT/tools/enzui-plugin-worker.c" "$ROOT/shell/Cargo.toml" "$ROOT/Cargo.lock" -type f -newer "$BIN" -print -quit | grep -q .; then
+BIN=$ROOT/target/debug/enzimos-plugin-probe
+[[ -x "$BIN" ]] || { printf 'Build enzimos-plugin-probe first.\n' >&2; exit 2; }
+if find "$ROOT/shell/src/plugins" "$ROOT/shell/src/bin/enzimos-plugin-probe.rs" "$ROOT/shell/build.rs" "$ROOT/tools/enzimos-plugin-worker.c" "$ROOT/shell/Cargo.toml" "$ROOT/Cargo.lock" -type f -newer "$BIN" -print -quit | grep -q .; then
     printf 'Plugin probe is older than its inputs; rebuild it first.\n' >&2
     exit 2
 fi

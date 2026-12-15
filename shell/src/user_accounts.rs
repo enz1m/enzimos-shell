@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 mod password;
 mod strength;
 pub use enzui_core::form::SecretText;
@@ -123,8 +123,8 @@ async fn user(c: &Connection, uid: u32) -> Result<Proxy<'_>, String> {
     Proxy::new(c, SERVICE, path, USER).await.map_err(failure)
 }
 /// Persist the desktop language for the installed login screen.
-pub async fn set_language(language: enzui_shell::i18n::Language) -> Result<(), String> {
-    use enzui_shell::i18n::Language;
+pub async fn set_language(language: enzimos_shell::i18n::Language) -> Result<(), String> {
+    use enzimos_shell::i18n::Language;
     let locale = match language {
         Language::Automatic => "",
         Language::English => "en_US.UTF-8",

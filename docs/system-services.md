@@ -26,7 +26,7 @@ environment variables, settings files or public JSON status.
 | Account administration | AccountsService and polkit | [Account client](../shell/src/user_accounts.rs) |
 | Controller testing | Seat-authorized kernel event nodes | [Controller reader](../shell/src/controllers.rs) |
 | Desktop game request | `com.feralinteractive.GameMode` | [GameMode client](../shell/src/game_mode.rs) |
-| Animation power boost | `dev.enzim.PowerBoost1` (`enzui-power-boost`) | [Boost client](../shell/src/power_boost.rs), [helper](../power-boost/src/lib.rs) |
+| Animation power boost | `dev.enzim.PowerBoost1` (`enzimos-power-boost`) | [Boost client](../shell/src/power_boost.rs), [helper](../power-boost/src/lib.rs) |
 | Device firmware | fwupd (`org.freedesktop.fwupd`, `fwupdmgr`) | [Firmware client](../shell/src/firmware.rs) |
 | Location | GeoClue agent and `dev.enzim.Location` | [Location agent](../shell/src/location.rs) |
 | Thunderbolt approval | bolt (`org.freedesktop.bolt`) | [Thunderbolt client](../shell/src/thunderbolt.rs) |
@@ -139,7 +139,7 @@ amd-pstate), under a `performance` or `power-saver` profile, with a
 `auto-epp` runs. It never bus-activates power-profiles-daemon. A value is
 restored only if it is still `performance`, the governor is unchanged and the
 profile is unchanged; otherwise the newer choice stays and boosts pause for a
-minute. A marker under `/run/enzui-power-boost` lets a restarted helper end a
+minute. A marker under `/run/enzimos-power-boost` lets a restarted helper end a
 boost its crashed predecessor began, under the same rule. One-shot managers
 such as TLP keep working: a value they write during a boost wins.
 
@@ -159,13 +159,13 @@ and [compositor admission](privileged-clients.md).
   from fwupd's D-Bus interface; "Check now" runs `fwupdmgr refresh` and Install
   runs `fwupdmgr update <device>`, which download, verify and ask polkit.
   Nothing is checked automatically.
-- **Location** (Settings > Apps > Location): `enzui-location-agent`, supervised
+- **Location** (Settings > Apps > Location): `enzimos-location-agent`, supervised
   by the shell like the polkit agent, is the only GeoClue agent the enzimOS
   policy accepts. It registers only once GeoClue runs (it never starts it) and
   caps apps at city level (Approximate) or allows nearby Wi-Fi (Precise); Off
   keeps it unregistered, so GeoClue refuses every app. Settings changes the
   choice through `dev.enzim.Location` on the session bus, or saves it in
-  `enzui-shell/location.json` when the agent is not running.
+  `enzimos-shell/location.json` when the agent is not running.
 - **Thunderbolt** (Settings > Thunderbolt, only with a Thunderbolt controller):
   bolt's devices and security level; Allow enrolls a device (remembered), Forget
   removes it; bolt asks polkit.
@@ -205,7 +205,7 @@ and [compositor admission](privileged-clients.md).
   cannot confirm the action being authorized.
 - **Saved passwords**: oo7 provides the Secret Service. In an enzUI session
   it sends every graphical password prompt, whether to unlock a keyring,
-  create one or change its password, to `enzui-keyring-prompt` over
+  create one or change its password, to `enzimos-keyring-prompt` over
   `dev.enzim.SecretPrompter1`. The dialog names the asking app from its
   systemd unit and accepts requests only from the owner of
   `org.freedesktop.secrets`. The GNOME prompter is not used in enzUI.

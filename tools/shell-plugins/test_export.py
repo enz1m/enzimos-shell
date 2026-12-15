@@ -23,7 +23,7 @@ app-id = "dev.enzim.Fixture"
 contributions = [{manifest = "plugin/manifest.json", program = "plugin/main.py"}]
 '''
 EXPECTED = {"share/enzui/shell-plugins/fixture.cpu.enzplugin",
-            "share/enzui-shell/plugins/fixture.cpu.enzplugin",
+            "share/enzimos-shell/plugins/fixture.cpu.enzplugin",
             "share/enzui/shell-plugin-contributions.json"}
 
 
@@ -54,7 +54,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(actual, EXPECTED)
         canonical = self.destination / "share/enzui/shell-plugins/fixture.cpu.enzplugin"
         data = canonical.read_bytes()
-        self.assertEqual(data, (self.destination / "share/enzui-shell/plugins/fixture.cpu.enzplugin").read_bytes())
+        self.assertEqual(data, (self.destination / "share/enzimos-shell/plugins/fixture.cpu.enzplugin").read_bytes())
         self.assertEqual(json.loads(data), {**SOURCE, "program": "print('worker source')\n"})
         record = json.loads((self.destination / "share/enzui/shell-plugin-contributions.json").read_bytes())
         self.assertEqual(record["app-id"], APP_ID)

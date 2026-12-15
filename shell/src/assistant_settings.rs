@@ -1,7 +1,7 @@
 use super::{Message as ParentMessage, SettingsApp};
-use enzui_shell::agent_harness::{self, ApprovalMode, Edit, Server, Summary};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::agent_harness::{self, ApprovalMode, Edit, Server, Summary};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::modal_host::ModalHostEvent;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
@@ -465,7 +465,7 @@ impl SettingsApp {
             "agents/assistant-close-on-blur",
             self.settings.assistant_close_on_blur,
             tr("shell-assistant-pinned-exception"),
-            |enabled| ParentMessage::Change(enzui_shell::settings::Change::AssistantCloseOnBlur(
+            |enabled| ParentMessage::Change(enzimos_shell::settings::Change::AssistantCloseOnBlur(
                 enabled
             )),
         )]
@@ -867,7 +867,7 @@ impl SettingsApp {
                         on,
                     )))
                 })
-                .aria_label(enzui_shell::tr!("shell-a11y-use", "arg0" => enzui_shell::i18n::argument(&(name))))
+                .aria_label(enzimos_shell::tr!("shell-a11y-use", "arg0" => enzimos_shell::i18n::argument(&(name))))
                 .enabled(live)
                 .into_element(),
                 enzui_widgets::toolbar_icon::enz_toolbar_icon(
@@ -875,8 +875,8 @@ impl SettingsApp {
                     edit(Edit::RemoveServer(name.clone()))
                 )
                 .id(format!("assistant-server-remove-{name}").into())
-                .aria_label(enzui_shell::tr!("shell-remove-3", "arg0" => enzui_shell::i18n::argument(&(name))))
-                .tooltip(enzui_shell::i18n::tr("shell-remove"))
+                .aria_label(enzimos_shell::tr!("shell-remove-3", "arg0" => enzimos_shell::i18n::argument(&(name))))
+                .tooltip(enzimos_shell::i18n::tr("shell-remove"))
                 .enabled(live)
                 .into_element(),
             ]
@@ -935,7 +935,7 @@ impl SettingsApp {
         ) = if let Some(draft) = &state.server {
             let mut body = column![
                 enz_text_field(
-                    enzui_shell::i18n::current().text("shell-name"),
+                    enzimos_shell::i18n::current().text("shell-name"),
                     "docs",
                     &draft.name,
                     field(Field::Name)
@@ -946,7 +946,7 @@ impl SettingsApp {
                     vec![
                         enzui_widgets::view_switcher::SwitcherPage::new(
                             "program",
-                            enzui_shell::i18n::tr("shell-program")
+                            enzimos_shell::i18n::tr("shell-program")
                         )
                         .with_icon("terminal"),
                         enzui_widgets::view_switcher::SwitcherPage::new(
@@ -964,17 +964,17 @@ impl SettingsApp {
             .spacing(12);
             if draft.web {
                 body = body
-                    .push(enz_text_field(enzui_shell::i18n::current().text("shell-address"), "https://example.org/mcp", &draft.url, field(Field::Url)).id("assistant-server-url".into()).into_element())
+                    .push(enz_text_field(enzimos_shell::i18n::current().text("shell-address"), "https://example.org/mcp", &draft.url, field(Field::Url)).id("assistant-server-url".into()).into_element())
                     .push(
                         enzui_widgets::secure_field::enz_secure_field(&draft.authorization, |text| ParentMessage::Assistant(Message::Field(Field::Authorization(Secret(text)))), draft.reveal, ParentMessage::Assistant(Message::Reveal))
-                            .label(enzui_shell::i18n::current().text("shell-authorization-optional"))
+                            .label(enzimos_shell::i18n::current().text("shell-authorization-optional"))
                             .id("assistant-server-authorization".into()).into_element(),
                     )
                     .push(enz_text(tr("shell-sent-as-the-authorization-header-and-stored-only-in-your-private-configurati")).size_px(self.text_px(12.0)).muted_on(palette.surface).wrap(true).into_element());
             } else {
                 body = body
-                    .push(enz_text_field(enzui_shell::i18n::current().text("shell-program"), "/usr/bin/enzui-mcp", &draft.program, field(Field::Program)).id("assistant-server-program".into()).into_element())
-                    .push(enzui_widgets::text_area::enz_text_area(&draft.arguments, |action| ParentMessage::Assistant(Message::Field(Field::Arguments(action)))).label(enzui_shell::i18n::current().text("shell-arguments-one-per-line")).rows(3).id("assistant-server-arguments").into_element())
+                    .push(enz_text_field(enzimos_shell::i18n::current().text("shell-program"), "/usr/bin/enzui-mcp", &draft.program, field(Field::Program)).id("assistant-server-program".into()).into_element())
+                    .push(enzui_widgets::text_area::enz_text_area(&draft.arguments, |action| ParentMessage::Assistant(Message::Field(Field::Arguments(action)))).label(enzimos_shell::i18n::current().text("shell-arguments-one-per-line")).rows(3).id("assistant-server-arguments").into_element())
                     .push(enz_text(tr("shell-the-program-runs-with-your-own-permissions-outside-the-command-sandbox-whene")).size_px(self.text_px(12.0)).muted_on(palette.surface).wrap(true).into_element());
             }
             if let Some(error) = &draft.error {
@@ -987,12 +987,12 @@ impl SettingsApp {
             }
             let footer = row![
                 iced::widget::space::horizontal(),
-                enz_button(enzui_shell::i18n::tr("shell-cancel"), close.clone())
+                enz_button(enzimos_shell::i18n::tr("shell-cancel"), close.clone())
                     .id("assistant-server-cancel".into())
                     .kind(ButtonKind::Secondary)
                     .into_element(),
                 enz_button(
-                    enzui_shell::i18n::tr("shell-add-2"),
+                    enzimos_shell::i18n::tr("shell-add-2"),
                     ParentMessage::Assistant(Message::SaveServer)
                 )
                 .id("assistant-server-save".into())
@@ -1029,7 +1029,7 @@ impl SettingsApp {
                 .unwrap_or_default();
             let mut body = column![
                 enz_text_field(
-                    enzui_shell::i18n::current().text("shell-name"),
+                    enzimos_shell::i18n::current().text("shell-name"),
                     "release-notes",
                     &draft.name,
                     field(Field::SkillName)
@@ -1037,8 +1037,8 @@ impl SettingsApp {
                 .id("assistant-skill-name".into())
                 .into_element(),
                 enz_text_field(
-                    enzui_shell::i18n::current().text("shell-description"),
-                    enzui_shell::i18n::current().text("shell-when-to-use-it-in-one-line"),
+                    enzimos_shell::i18n::current().text("shell-description"),
+                    enzimos_shell::i18n::current().text("shell-when-to-use-it-in-one-line"),
                     &draft.description,
                     field(Field::Description)
                 )
@@ -1047,7 +1047,7 @@ impl SettingsApp {
                 enzui_widgets::text_area::enz_text_area(&draft.instructions, |action| {
                     ParentMessage::Assistant(Message::Field(Field::Instructions(action)))
                 })
-                .label(enzui_shell::i18n::current().text("shell-instructions"))
+                .label(enzimos_shell::i18n::current().text("shell-instructions"))
                 .rows(8)
                 .id("assistant-skill-instructions")
                 .into_element(),
@@ -1096,16 +1096,16 @@ impl SettingsApp {
             }
             let footer = row![
                 iced::widget::space::horizontal(),
-                enz_button(enzui_shell::i18n::tr("shell-cancel"), close.clone())
+                enz_button(enzimos_shell::i18n::tr("shell-cancel"), close.clone())
                     .id("assistant-skill-cancel".into())
                     .kind(ButtonKind::Secondary)
                     .enabled(!draft.busy)
                     .into_element(),
                 enz_button(
                     if draft.busy {
-                        enzui_shell::i18n::tr("shell-creating")
+                        enzimos_shell::i18n::tr("shell-creating")
                     } else {
-                        enzui_shell::i18n::tr("shell-create")
+                        enzimos_shell::i18n::tr("shell-create")
                     },
                     ParentMessage::Assistant(Message::CreateSkill)
                 )

@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     net::{
@@ -199,7 +199,7 @@ impl Target {
             return Err(failure("build"));
         }
         // Accept prepared roots that use the legacy Hyprland executable name.
-        let expected = fs::metadata(build.join("hyprland-current-build/enz-hyprland"))
+        let expected = fs::metadata(build.join("hyprland-current-build/enzimos-hyprland"))
             .or_else(|_| fs::metadata(build.join("hyprland-current-build/Hyprland")))
             .map_err(failure)?;
         let actual = fs::metadata(format!("/proc/{pid}/exe")).map_err(failure)?;

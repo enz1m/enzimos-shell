@@ -1,6 +1,6 @@
 use super::*;
-use enzui_shell::i18n::{self, tr};
-use enzui_shell::tr;
+use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::tr;
 use iced::widget::prewarm::intent;
 
 /// Vertical padding around a sidebar section label.
@@ -40,7 +40,7 @@ impl SettingsApp {
             |themes| themes.theme().clone(),
         );
         if self.themes.is_none() {
-            enzui_shell::settings::apply_text_scale(
+            enzimos_shell::settings::apply_text_scale(
                 &mut theme,
                 self.settings.effective_metrics().text_scale(),
             );
@@ -68,7 +68,7 @@ impl SettingsApp {
             window::open_events().map(Message::Opened),
             self.shortcut_capture_subscription(),
             if self.page == Page::Keyboard {
-                enzui_shell::shortcut_map::key_labels_subscription().map(|labels| {
+                enzimos_shell::shortcut_map::key_labels_subscription().map(|labels| {
                     Message::Shortcuts(shortcuts_settings::Message::KeyLabels(labels))
                 })
             } else {
@@ -160,13 +160,13 @@ impl SettingsApp {
             self.background_subscription(),
             self.remote_subscription(),
             if self.page == Page::Network {
-                enzui_shell::network_connectivity::subscription().map(|_| Message::Connectivity)
+                enzimos_shell::network_connectivity::subscription().map(|_| Message::Connectivity)
             } else {
                 Subscription::none()
             },
             if self.page == Page::Updates && !self.closing {
                 Subscription::batch([
-                    enzui_shell::session_activity::subscription().map(|activity| {
+                    enzimos_shell::session_activity::subscription().map(|activity| {
                         Message::System(system_pages::Message::Live(
                             system_pages::LiveMessage::Session(activity),
                         ))
@@ -357,7 +357,7 @@ impl SettingsApp {
                                 &self.filter,
                                 Message::Filter,
                             );
-                            use enzui_shell::settings_catalog::SearchDestination;
+                            use enzimos_shell::settings_catalog::SearchDestination;
                             match first {
                                 Some(SearchDestination::Page(page)) => {
                                     field.on_submit(Message::Page(page))
@@ -377,7 +377,7 @@ impl SettingsApp {
             })
             .sidebar_titlebar(|| enz_title_bar().title(tr("shell-settings")).into_element())
             .sidebar(move || {
-                use enzui_shell::settings_catalog::Category;
+                use enzimos_shell::settings_catalog::Category;
                 let theme = &sidebar_theme;
                 let mut categories = enz_sidebar_content().spacing_scale(theme.spacing);
                 let mut group = None;
@@ -532,7 +532,7 @@ impl SettingsApp {
     }
     fn sidebar_sections(
         &self,
-        entries: Vec<enzui_shell::settings_catalog::Section>,
+        entries: Vec<enzimos_shell::settings_catalog::Section>,
         indent: f32,
         tokens: enzui_widgets::sidebar_row::SidebarRowTokens,
         palette: &enzui_theme::Palette,
@@ -657,7 +657,7 @@ impl SettingsApp {
     }
     pub(super) fn page_view(
         &self,
-        groups: &[enzui_shell::settings_catalog::SearchGroup],
+        groups: &[enzimos_shell::settings_catalog::SearchGroup],
     ) -> Element<'_, Message> {
         let page = self.settings_page(groups);
         iced::widget::prewarm::prewarm(page)

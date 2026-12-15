@@ -1,6 +1,6 @@
 use super::manifest::{Manifest, Permission};
 use crate::bar_layout::{Item, Section};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 

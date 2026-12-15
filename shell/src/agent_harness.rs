@@ -1,8 +1,8 @@
 //! Configuration and private-socket client for the enzimOS agent harness.
 //! The harness owns sessions, tool execution and approval decisions.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Read, Write},

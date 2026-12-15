@@ -2,7 +2,7 @@
 
 use super::{SystemSettings, backup_setup, enzimos};
 use enzui_core::form::SecretText;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::{os::fd::OwnedFd, time::Duration};
 

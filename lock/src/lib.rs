@@ -5,8 +5,8 @@
 //! `unlocked` after an ordinary unlock.
 //! The greeter authenticates through greetd before starting the selected session.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 mod access;
 mod accounts;
 mod appearance;
@@ -585,7 +585,7 @@ fn add_lock_surface(
 pub(crate) fn renderer_settings() -> iced::advanced::renderer::Settings {
     iced::advanced::renderer::Settings {
         font: iced::Font {
-            family: iced::font::Family::Name(enzui_shell::font_settings::default_sans()),
+            family: iced::font::Family::Name(enzimos_shell::font_settings::default_sans()),
             ..Default::default()
         },
         ..Default::default()
@@ -708,7 +708,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
     // surface, so surfaces are created and drawn before waiting for it.
     let lock = manager.lock(&qh, ());
     let locking = Instant::now();
-    enzui_shell::power_boost::request();
+    enzimos_shell::power_boost::request();
     state.lock = Some(lock.clone());
     while state.surfaces.len() < state.outputs.len() {
         add_lock_surface(&mut state, &compositor, &lock, &qh);
@@ -761,22 +761,22 @@ pub fn run(mode: Mode) -> Result<(), String> {
         None if early_clock => None,
         Some(Ok(gpu)) => Some(gpu),
         Some(Err(error)) => {
-            eprintln!("enzui-lock: {error}; using tiny-skia software rendering");
+            eprintln!("enzimos-lock: {error}; using tiny-skia software rendering");
             None
         }
         None if software => {
-            eprintln!("enzui-lock: using tiny-skia software rendering after a crash");
+            eprintln!("enzimos-lock: using tiny-skia software rendering after a crash");
             None
         }
         None => {
             eprintln!(
-                "enzui-lock: graphics are still starting; using tiny-skia software rendering"
+                "enzimos-lock: graphics are still starting; using tiny-skia software rendering"
             );
             None
         }
     };
 
-    let settings_store = enzui_shell::settings::Store::from_environment();
+    let settings_store = enzimos_shell::settings::Store::from_environment();
     let settings = settings_store
         .as_ref()
         .and_then(|s| s.load().ok())
@@ -842,7 +842,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         settings.light,
     );
     let use_live_wallpaper = mode != Mode::Greeter
-        || settings.wallpaper.kind != enzui_shell::desktop_preferences::WallpaperKind::Default;
+        || settings.wallpaper.kind != enzimos_shell::desktop_preferences::WallpaperKind::Default;
     let late_backdrops = (backdrops_tx.clone(), wallpaper.clone());
     std::thread::spawn(move || {
         for (index, (width, height)) in sizes {
@@ -887,7 +887,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
     let waiting_for_password = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut finger_wake = (mode == Mode::Lock
         && auth::fingerprint_offered()
-        && enzui_shell::fingerprint::unlock_enabled())
+        && enzimos_shell::fingerprint::unlock_enabled())
     .then(|| {
         rustix::pipe::pipe_with(
             rustix::pipe::PipeFlags::NONBLOCK | rustix::pipe::PipeFlags::CLOEXEC,
@@ -910,7 +910,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
     let (face_trigger, face_triggers) = mpsc::channel::<()>();
     let mut face_wake = (mode == Mode::Lock
         && auth::face_offered()
-        && enzui_shell::face_unlock::uses().lock)
+        && enzimos_shell::face_unlock::uses().lock)
     .then(|| {
         rustix::pipe::pipe_with(
             rustix::pipe::PipeFlags::NONBLOCK | rustix::pipe::PipeFlags::CLOEXEC,
@@ -1063,7 +1063,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     pending_gpu = None;
                 }
                 Ok(Err(error)) => {
-                    eprintln!("enzui-lock: {error}; keeping software rendering");
+                    eprintln!("enzimos-lock: {error}; keeping software rendering");
                     pending_gpu = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => pending_gpu = None,
@@ -1231,7 +1231,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 }
                 fingerprint::Report::Matched => {
                     ui.reader = Some(ui::Reader::Matched);
-                    enzui_shell::power_boost::request();
+                    enzimos_shell::power_boost::request();
                     ui.phase = ui::Phase::Leaving(Instant::now());
                 }
                 fingerprint::Report::LockedOut => {
@@ -1259,7 +1259,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 face::Report::Matched => {
                     ui.face = Some(ui::FaceGlyph::Matched);
                     ui.face_text = None;
-                    enzui_shell::power_boost::request();
+                    enzimos_shell::power_boost::request();
                     ui.phase = ui::Phase::Leaving(now);
                 }
                 face::Report::NotRecognized => {
@@ -1297,7 +1297,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 if waiting_for_password.load(std::sync::atomic::Ordering::Acquire) {
                     fingerprint::password_used_for_keyring();
                 }
-                enzui_shell::power_boost::request();
+                enzimos_shell::power_boost::request();
                 ui.phase = ui::Phase::Leaving(Instant::now());
             } else if !matches!(ui.phase, ui::Phase::Leaving(_)) {
                 ui.phase = ui::Phase::Idle;
@@ -1331,7 +1331,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 mode == Mode::Lock && matches!(state.keys.first(), Some(keys::Key::Escape));
             if !dismissing {
                 if resting || !state.keys.is_empty() {
-                    enzui_shell::power_boost::request();
+                    enzimos_shell::power_boost::request();
                 }
                 if take_wake_key(mode, resting, &mut state.keys) && state.keys.is_empty() {
                     state.held = None;
@@ -1598,7 +1598,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     }
                     wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Validation => {
                         eprintln!(
-                            "enzui-lock: falling back to software after a lock surface error"
+                            "enzimos-lock: falling back to software after a lock surface error"
                         );
                         surface.gpu = Some(SurfaceGpu::software(physical));
                         surface.drawn = None;
@@ -1666,9 +1666,9 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     else {
                         return;
                     };
-                    if let Err(error) = runtime.block_on(enzui_shell::media::control(bus, control))
+                    if let Err(error) = runtime.block_on(enzimos_shell::media::control(bus, control))
                     {
-                        eprintln!("enzui-lock: {error}");
+                        eprintln!("enzimos-lock: {error}");
                     }
                 });
             }
@@ -1691,7 +1691,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         } else if forwarded.contains(&ui::Message::SwitchUser) {
             std::thread::spawn(|| {
                 if let Err(error) = switch::open_greeter() {
-                    eprintln!("enzui-lock: {error}");
+                    eprintln!("enzimos-lock: {error}");
                     *SWITCH_FAILED
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
@@ -1710,7 +1710,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         if let (Some(id), true) = (returning, submit && ui.phase == ui::Phase::Idle) {
             std::thread::spawn(move || {
                 if let Err(error) = switch::activate_existing(&id) {
-                    eprintln!("enzui-greeter: {error}");
+                    eprintln!("enzimos-greeter: {error}");
                 }
             });
         } else if let (Some((requests, ..)), true) = (
@@ -1729,7 +1729,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 let checked = auth::check(&password);
                 let ok = checked == auth::Check::Accepted;
                 if ok && auth::fingerprint_offered() {
-                    enzui_shell::fingerprint::record_password(&password);
+                    enzimos_shell::fingerprint::record_password(&password);
                 }
                 drop(password);
                 if !ok {

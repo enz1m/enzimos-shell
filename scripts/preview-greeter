@@ -9,7 +9,7 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 UNIT = "enzui-greeter-design-preview.service"
-BINARY = ROOT / "target/debug/enzui-greeter-preview"
+BINARY = ROOT / "target/debug/enzimos-greeter-preview"
 PROFILE = ROOT / ".build/greeter-preview/settings.json"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "enzui-greeter-design-preview"
 
@@ -73,7 +73,7 @@ def main():
             print("Clock Settings is already open."); return
         if not args.no_build:
             run(str(ROOT / "scripts/shell-iterate"), "build", "settings")
-        os.execvp("systemd-run", ["systemd-run", "--user", "--scope", "--quiet", "--unit=enzui-greeter-clock-settings", "-p", "MemoryMax=1100M", "-p", "MemorySwapMax=0", "dbus-run-session", "--", "env", "ENZUI_SHELL_SETTINGS=" + str(PROFILE), "ENZUI_SETTINGS_PAGE=datetime", "ENZUI_SYSTEM_SETTINGS_DEMO=1", "XDG_CONFIG_HOME=" + str(RUNTIME / "config"), "ENZUI_DESKTOP_ROOT=" + str(ROOT), str(ROOT / "target/debug/enzui-settings")])
+        os.execvp("systemd-run", ["systemd-run", "--user", "--scope", "--quiet", "--unit=enzui-greeter-clock-settings", "-p", "MemoryMax=1100M", "-p", "MemorySwapMax=0", "dbus-run-session", "--", "env", "ENZUI_SHELL_SETTINGS=" + str(PROFILE), "ENZUI_SETTINGS_PAGE=datetime", "ENZUI_SYSTEM_SETTINGS_DEMO=1", "XDG_CONFIG_HOME=" + str(RUNTIME / "config"), "ENZUI_DESKTOP_ROOT=" + str(ROOT), str(ROOT / "target/debug/enzimos-settings")])
     if args.action == "status":
         print(json.dumps(status(), indent=2)); return
     if args.action == "stop":
@@ -83,7 +83,7 @@ def main():
     elif status().get("ActiveState") == "active":
         print("Login preview is already open. Use reload after editing lock/src/ui.rs."); return
     if not args.no_build:
-        run(str(ROOT / "scripts/with-build-budget"), "cargo", "build", "--offline", "--locked", "-p", "enzui-lock", "--features", "greeter-preview", "--bin", "enzui-greeter-preview", cwd=ROOT)
+        run(str(ROOT / "scripts/with-build-budget"), "cargo", "build", "--offline", "--locked", "-p", "enzimos-lock", "--features", "greeter-preview", "--bin", "enzimos-greeter-preview", cwd=ROOT)
     if not BINARY.is_file():
         raise SystemExit("Preview binary is missing; omit --no-build")
     display = os.environ.get("WAYLAND_DISPLAY", "")

@@ -1,8 +1,8 @@
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::system_settings::enzimos::{RecoveryJob, RecoveryPreparation, RollingUpdate};
-use enzui_shell::system_settings::{Backed, LongJob};
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::enzimos::{RecoveryJob, RecoveryPreparation, RollingUpdate};
+use enzimos_shell::system_settings::{Backed, LongJob};
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::widget::{Space, column};
 
@@ -176,7 +176,7 @@ impl SettingsApp {
             (_, None | Some(JobState::Done(Ok(false)))) => match (rolling, available) {
                 (_, Some((summary, install))) => (summary, Some((start, install, writes))),
                 (Some(RollingUpdate::Failed(message)), _) => (
-                    enzui_shell::system_settings::enzimos::update_refusal_message(message)
+                    enzimos_shell::system_settings::enzimos::update_refusal_message(message)
                         .unwrap_or_else(|| tr("shell-rolling-update-check-failed"))
                         .into(),
                     None,
@@ -203,7 +203,7 @@ impl SettingsApp {
                     && matches!(&message, Parent::System(Message::StartJob(..)));
                 row = row.control(
                     enz_button(label, message)
-                        .kind(if label == enzui_shell::i18n::tr("shell-restart-now") {
+                        .kind(if label == enzimos_shell::i18n::tr("shell-restart-now") {
                             ButtonKind::Primary
                         } else {
                             ButtonKind::Secondary
@@ -305,7 +305,7 @@ pub(super) fn marked_row<'a>(row: Element<'a, Parent>) -> Element<'a, Parent> {
     iced::widget::row![
         iced::widget::container(
             iced::widget::container(
-                enzui_shell::brand::mark(tokens.icon_size + 2.0).into_element()
+                enzimos_shell::brand::mark(tokens.icon_size + 2.0).into_element()
             )
             .center_x(tokens.icon_slot)
         )

@@ -4,8 +4,8 @@ use crate::{
     system_controls::SystemSnapshot,
 };
 use enzui_core::semantics::{Role, Semantics, Toggle};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     focus_button::{FocusStatus, focus_button_maybe},
@@ -220,7 +220,7 @@ impl Info {
                     },
                     |presence| {
                         if presence.connected > 0 {
-                            let connected = enzui_shell::i18n::count(
+                            let connected = enzimos_shell::i18n::count(
                                 "amount-phones-connected",
                                 presence.connected,
                             );
@@ -298,7 +298,7 @@ impl Info {
                             if mode.requested {
                                 tr("shell-desktop-request-click-to-release").into()
                             } else if mode.active() {
-                                enzui_shell::i18n::count("amount-game-clients", mode.clients)
+                                enzimos_shell::i18n::count("amount-game-clients", mode.clients)
                             } else {
                                 tr("shell-off-click-to-request").into()
                             }
@@ -490,7 +490,7 @@ pub fn detail_preview<'a, Message: Clone + 'a>(
                 .single_line_elided()
                 .width(Length::Fill)
                 .into_element(),
-            enz_text(enzui_shell::i18n::tr("shell-example"))
+            enz_text(enzimos_shell::i18n::tr("shell-example"))
                 .size_px(enzui_theme::text_scale::effective().apply_px(11.0))
                 .muted_on(p.surface_alt)
                 .into_element()
@@ -807,8 +807,8 @@ pub fn view<'a, Message: Clone + 'a>(
             icon,
             column![
                 enz_text(match info.action {
-                    QuickAction::Volume => enzui_shell::i18n::tr("shell-volume"),
-                    QuickAction::PowerMode if narrow => enzui_shell::i18n::tr("shell-power"),
+                    QuickAction::Volume => enzimos_shell::i18n::tr("shell-volume"),
+                    QuickAction::PowerMode if narrow => enzimos_shell::i18n::tr("shell-power"),
                     _ => info.title,
                 })
                 .size_px(if narrow && info.title.chars().count() > 10 {

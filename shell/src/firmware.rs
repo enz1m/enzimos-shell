@@ -3,7 +3,7 @@
 //! Explicit checks and installs delegate downloads, signature verification, and authorization to
 //! fwupd.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::collections::HashMap;
 use std::time::Duration;
 use zbus::zvariant::OwnedValue;

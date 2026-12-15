@@ -1,5 +1,5 @@
 use super::{Message, Shell, resize_chrome};
-use enzui_shell::tr;
+use enzimos_shell::tr;
 use iced::{Task, window};
 use std::time::{Duration, Instant};
 
@@ -73,7 +73,7 @@ impl Shell {
                                 && self
                                     .sidebar
                                     .as_ref()
-                                    .is_some_and(enzui_shell::sidebar::Snapshot::visible)
+                                    .is_some_and(enzimos_shell::sidebar::Snapshot::visible)
                             {
                                 input.reset();
                             }
@@ -204,7 +204,7 @@ impl Shell {
                         self.refresh_bar_glass()
                     }
                     Err(error) => {
-                        eprintln!("enzui-shell bar glass: {error}");
+                        eprintln!("enzimos-shell bar glass: {error}");
                         Task::none()
                     }
                 }
@@ -320,7 +320,7 @@ impl Shell {
 impl Shell {
     pub(crate) fn sync_secondary_bars(&mut self) -> Task<Message> {
         if !self.bar_ready
-            || !enzui_shell::desktop_session::mode().managed()
+            || !enzimos_shell::desktop_session::mode().managed()
             || (!self.desired_settings.bar_all_displays
                 && self.secondary_bars.is_empty()
                 && !self.secondary_busy)
@@ -346,7 +346,7 @@ impl Shell {
 
     fn secondary_bars_ready(
         &mut self,
-        result: Result<Vec<enzui_shell::compositor::ControlGeometry>, String>,
+        result: Result<Vec<enzimos_shell::compositor::ControlGeometry>, String>,
     ) -> Task<Message> {
         self.secondary_busy = false;
         let mut tasks = Vec::new();

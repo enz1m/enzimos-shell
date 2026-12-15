@@ -1,6 +1,6 @@
 //! Text mode of the capture overlay: recognizes the text in the chosen area
 //! with the on-device OCR service and lets the user select and copy it.
-use enzui_shell::capture::Rect;
+use enzimos_shell::capture::Rect;
 use iced::Point;
 
 /// One recognized word, in overlay (logical) coordinates.

@@ -2,8 +2,8 @@
 //! connection to the reviewing owner; disconnect cancels cache acquisition or
 //! prevents a future commit, never rollback. The OS owns caller checks and polkit.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde_json::{Value, json};
 use std::time::Duration;
 

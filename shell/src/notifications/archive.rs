@@ -4,7 +4,7 @@ use super::{
     server::Snapshot,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde::{
     Deserialize, Deserializer, Serialize,
     de::{Error, SeqAccess, Visitor},

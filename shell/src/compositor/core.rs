@@ -1,5 +1,5 @@
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -254,7 +254,7 @@ impl Compositor {
         if !root.is_absolute() || !crate::catalog::executable(root, id).is_file() {
             return Err(tr("shell-application-is-not-installed").into());
         }
-        if id == "enzui-settings" {
+        if id == "enzimos-settings" {
             return self.launch_settings(root).await;
         }
         let quote =
@@ -477,7 +477,7 @@ impl Compositor {
         if page.is_some_and(|page| !crate::settings_catalog::valid_route(page)) {
             return Err(tr("shell-unknown-settings-page").into());
         }
-        let executable = crate::catalog::executable(root, "enzui-settings");
+        let executable = crate::catalog::executable(root, "enzimos-settings");
         if !root.is_absolute() || !executable.is_file() {
             return Err(tr("shell-settings-executable-is-unavailable").into());
         }
@@ -545,7 +545,7 @@ impl Compositor {
     pub async fn install_drag_maximize(&self, accent: [u8; 3], radius: u16) -> Result<(), String> {
         let executable = std::env::current_exe()
             .map_err(|_| tr("shell-cannot-locate-the-maximize-preview-helper"))?
-            .with_file_name("enzui-maximize-preview");
+            .with_file_name("enzimos-maximize-preview");
         if !executable.is_file() {
             return Err(tr("shell-maximize-preview-helper-is-unavailable").into());
         }
@@ -739,7 +739,7 @@ impl Compositor {
     ) -> Result<(), String> {
         let executable = std::env::current_exe()
             .map_err(|_| tr("shell-cannot-locate-shortcut-helper"))?
-            .with_file_name("enzui-shell-command");
+            .with_file_name("enzimos-shell-command");
         if !executable.is_file() {
             return Err(tr("shell-notification-shortcut-helper-is-unavailable").into());
         }
@@ -759,7 +759,7 @@ impl Compositor {
         Ok(())
     }
     pub async fn install_settings_shortcut(&self, root: &std::path::Path) -> Result<(), String> {
-        let executable = crate::catalog::executable(root, "enzui-settings");
+        let executable = crate::catalog::executable(root, "enzimos-settings");
         if !root.is_absolute() || !executable.is_file() {
             return Err(tr("shell-settings-recovery-executable-is-unavailable").into());
         }
@@ -1133,7 +1133,7 @@ pub fn restart_for_new_output() -> ! {
             .truncate(true)
             .open(runtime.join("outputs-changed"));
     }
-    eprintln!("enzui-shell: the primary output changed; restarting on the new one");
+    eprintln!("enzimos-shell: the primary output changed; restarting on the new one");
     crate::idle::restore_outputs();
     std::process::exit(0)
 }

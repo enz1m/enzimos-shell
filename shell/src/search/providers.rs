@@ -1,7 +1,7 @@
 //! Bounded enzUI and GNOME D-Bus search providers; declarations follow
 //! docs/search-providers.md.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -612,7 +612,7 @@ pub fn app_name(desktop_id: &str, data_dirs: &[PathBuf]) -> Option<String> {
     }
     // Another desktop's own tools (GNOME's Settings) are not offered here,
     // as Search's app list leaves them out.
-    let current = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "enzUI".into());
+    let current = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "enzimOS:enzUI".into());
     if !crate::search::catalogue::shown_in(
         fields.get("OnlyShowIn").copied(),
         fields.get("NotShowIn").copied(),

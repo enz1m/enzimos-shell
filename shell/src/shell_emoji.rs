@@ -1,8 +1,8 @@
 use super::{Message, Shell, window_settings};
-use enzui_shell::compositor::ControlGeometry;
-use enzui_shell::emoji::Emoji;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::compositor::ControlGeometry;
+use enzimos_shell::emoji::Emoji;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::text::{TextSize, enz_text};
 use iced::widget::{column, container, row};
 use iced::{Element, Length, Task, window};
@@ -46,16 +46,16 @@ impl Shell {
             return self.close_emoji_picker();
         }
         if self.emoji.all.is_empty() {
-            self.emoji.all = Arc::new(enzui_shell::emoji::load());
+            self.emoji.all = Arc::new(enzimos_shell::emoji::load());
         }
         if self.emoji.all.is_empty() {
             self.notice = Some(tr("shell-emoji-are-not-installed-unicode-emoji").into());
             return Task::none();
         }
-        self.emoji.recent = enzui_shell::emoji::recent();
+        self.emoji.recent = enzimos_shell::emoji::recent();
         self.emoji.query.clear();
         self.emoji.selected = 0;
-        self.emoji.can_type = enzui_shell::virtual_keyboard::available();
+        self.emoji.can_type = enzimos_shell::virtual_keyboard::available();
         self.emoji.placing = true;
         let compositor = self.compositor.clone();
         let (metrics, bar) = (self.metrics, self.bar);
@@ -109,7 +109,7 @@ impl Shell {
             list.truncate(SHOWN);
             return list;
         }
-        enzui_shell::emoji::search(&self.emoji.all, &self.emoji.query)
+        enzimos_shell::emoji::search(&self.emoji.all, &self.emoji.query)
             .into_iter()
             .take(SHOWN)
             .map(|e| e.text.clone())
@@ -161,7 +161,7 @@ impl Shell {
                 Task::none()
             }
             EmojiMessage::Choose(text) => {
-                enzui_shell::emoji::remember(&text);
+                enzimos_shell::emoji::remember(&text);
                 if !self.emoji.can_type {
                     // Written while the picker still has focus, so the
                     // compositor accepts it as this desktop's selection.
@@ -176,7 +176,7 @@ impl Shell {
                     async move {
                         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
                         tokio::task::spawn_blocking(move || {
-                            enzui_shell::virtual_keyboard::type_text(&typed)
+                            enzimos_shell::virtual_keyboard::type_text(&typed)
                         })
                         .await
                         .unwrap_or_else(|_| Err(tr("shell-typing-stopped").into()))
@@ -187,7 +187,7 @@ impl Shell {
             }
             EmojiMessage::Typed(_, Ok(())) => Task::none(),
             EmojiMessage::Typed(text, Err(error)) => {
-                eprintln!("enzui-shell: emoji: {error}");
+                eprintln!("enzimos-shell: emoji: {error}");
                 self.notice = Some(tr!("shell-could-not-be-typed-here", "arg0" => text));
                 Task::none()
             }
@@ -265,7 +265,7 @@ impl Shell {
         };
         let mut content = column![
             enz_text(tr("shell-emoji"))
-                .size_px(enzui_shell::panel_style::title_px(f32::from(
+                .size_px(enzimos_shell::panel_style::title_px(f32::from(
                     self.metrics.text
                 )))
                 .weight_rung(enzui_theme::WeightRung::Semibold)
@@ -279,7 +279,7 @@ impl Shell {
             .width(Length::Fill)
             .into_element(),
         ]
-        .spacing(enzui_shell::panel_style::GAP);
+        .spacing(enzimos_shell::panel_style::GAP);
         if let Some(heading) = heading {
             content = content.push(
                 enz_text(heading)
@@ -303,7 +303,7 @@ impl Shell {
             .spacing(10),
         );
         let body = container(content)
-            .padding(enzui_shell::panel_style::INSET)
+            .padding(enzimos_shell::panel_style::INSET)
             .width(Length::Fill)
             .height(Length::Fill)
             .style(move |_| container::Style {

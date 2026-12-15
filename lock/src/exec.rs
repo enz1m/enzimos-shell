@@ -1,8 +1,8 @@
 //! Desktop Entry `Exec` values for sessions: the Desktop Entry
 //! Specification's quoting and field codes, and the command handed to greetd.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 /// What field codes may refer to.
 pub(crate) struct Entry<'a> {
     pub name: &'a str,

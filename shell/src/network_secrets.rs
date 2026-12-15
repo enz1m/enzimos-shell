@@ -4,8 +4,8 @@
 //! service-owner replacement withdraws pending questions.
 
 use enzui_security::secret::SecretText;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

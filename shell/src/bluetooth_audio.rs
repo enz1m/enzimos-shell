@@ -18,14 +18,14 @@ impl Profile {
     pub const ALL: [Self; 2] = [Self::HighQuality, Self::Headset];
 
     pub fn label(self) -> &'static str {
-        enzui_shell::i18n::tr(match self {
+        enzimos_shell::i18n::tr(match self {
             Self::HighQuality => "shell-bluetooth-profile-high-quality",
             Self::Headset => "shell-bluetooth-profile-headset",
         })
     }
 
     pub fn detail(self) -> &'static str {
-        enzui_shell::i18n::tr(match self {
+        enzimos_shell::i18n::tr(match self {
             Self::HighQuality => "shell-bluetooth-profile-high-quality-detail",
             Self::Headset => "shell-bluetooth-profile-headset-detail",
         })

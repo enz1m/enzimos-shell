@@ -1,7 +1,7 @@
 use super::{Message, SettingsApp};
-use enzui_shell::i18n::tr;
-use enzui_shell::session_preferences::{ClockSize, LockLayout, LockMaterial, SessionChange};
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::session_preferences::{ClockSize, LockLayout, LockMaterial, SessionChange};
+use enzimos_shell::tr;
 use enzui_widgets::{
     anchored_overlay::dismissible_anchored_menu,
     button::{ButtonKind, ButtonSize, enz_button},
@@ -17,7 +17,7 @@ use iced::{
 };
 
 fn change(value: SessionChange) -> Message {
-    Message::Change(enzui_shell::settings::Change::Session(value))
+    Message::Change(enzimos_shell::settings::Change::Session(value))
 }
 
 impl SettingsApp {
@@ -38,7 +38,7 @@ impl SettingsApp {
 
     pub(super) fn lock_clock_settings(&self) -> Element<'_, Message> {
         let p = &self.settings.session.lock_clock;
-        enzui_shell::lock_fonts::load();
+        enzimos_shell::lock_fonts::load();
         let rows = column![
             self.lock_mockup(),
             self.choice_setting(
@@ -67,7 +67,7 @@ impl SettingsApp {
             ),
             self.mark_setting(
                 "datetime/lock_font",
-                super::settings_row(enzui_shell::i18n::tr("shell-font"))
+                super::settings_row(enzimos_shell::i18n::tr("shell-font"))
                     .icon("type")
                     .control(self.lock_font_select())
                     .into_element()
@@ -75,7 +75,7 @@ impl SettingsApp {
         ]
         .spacing(4);
         let mut rows = rows;
-        let weights = enzui_shell::lock_fonts::weights(p.font_family());
+        let weights = enzimos_shell::lock_fonts::weights(p.font_family());
         rows = rows.push(
             self.choice_setting(
                 "datetime/lock_weight",
@@ -111,7 +111,7 @@ impl SettingsApp {
                         .control(
                             row![
                                 enz_button(
-                                    enzui_shell::i18n::tr("shell-desktop"),
+                                    enzimos_shell::i18n::tr("shell-desktop"),
                                     change(SessionChange::LockBackground(None))
                                 )
                                 .id("lock-background-desktop".into())
@@ -120,7 +120,7 @@ impl SettingsApp {
                                 .enabled(self.controls_live() && p.background.is_some())
                                 .into_element(),
                                 enz_button(
-                                    enzui_shell::i18n::tr("shell-image-2"),
+                                    enzimos_shell::i18n::tr("shell-image-2"),
                                     Message::LockBackgroundChoose
                                 )
                                 .id("lock-background-image".into())
@@ -309,7 +309,7 @@ impl SettingsApp {
                     row![
                         container(
                             text(font_label(name))
-                                .font(enzui_shell::lock_fonts::font(name, 400))
+                                .font(enzimos_shell::lock_fonts::font(name, 400))
                                 .size(18)
                                 .wrapping(iced::widget::text::Wrapping::None)
                         )
@@ -385,8 +385,8 @@ impl SettingsApp {
             LockLayout::Corner => (190.0, 38.0, 265.0, false, 475.0, 133.0),
         };
         let time = if stacked { "09\n41" } else { "09:41" };
-        let (paths, fw, _) = enzui_shell::lock_fonts::outlines(p.font_family(), p.weight, time)
-            .or_else(|| enzui_shell::lock_fonts::outlines("Fredoka", 600, time))
+        let (paths, fw, _) = enzimos_shell::lock_fonts::outlines(p.font_family(), p.weight, time)
+            .or_else(|| enzimos_shell::lock_fonts::outlines("Fredoka", 600, time))
             .expect("bundled clock font");
         let scale = w / fw;
         let opacity = match p.material() {
@@ -426,11 +426,11 @@ impl SettingsApp {
             .as_deref()
             .or_else(|| {
                 (self.settings.wallpaper.kind
-                    == enzui_shell::desktop_preferences::WallpaperKind::Image)
+                    == enzimos_shell::desktop_preferences::WallpaperKind::Image)
                     .then_some(self.settings.wallpaper.image.as_deref())
                     .flatten()
             })
-            .and_then(|path| enzui_shell::profile_image::handle(std::path::Path::new(path)));
+            .and_then(|path| enzimos_shell::profile_image::handle(std::path::Path::new(path)));
         if background.is_some() {
             doc = doc.replace(
                 "<rect width='640' height='250' rx='18' fill='url(#bg)'/>",
@@ -439,7 +439,7 @@ impl SettingsApp {
         }
         if p.background.is_none()
             && self.settings.wallpaper.kind
-                == enzui_shell::desktop_preferences::WallpaperKind::Color
+                == enzimos_shell::desktop_preferences::WallpaperKind::Color
         {
             doc = doc.replace(
                 "fill='url(#bg)'",
@@ -487,18 +487,18 @@ impl SettingsApp {
 }
 fn font_label(family: &str) -> String {
     if family == "Fredoka" {
-        enzui_shell::i18n::tr("shell-fredoka-default").into()
+        enzimos_shell::i18n::tr("shell-fredoka-default").into()
     } else {
         family.into()
     }
 }
 
 fn lock_font_options() -> Vec<&'static str> {
-    let recommended = enzui_shell::lock_fonts::RECOMMENDED;
+    let recommended = enzimos_shell::lock_fonts::RECOMMENDED;
     recommended
         .into_iter()
         .chain(
-            enzui_shell::lock_fonts::families()
+            enzimos_shell::lock_fonts::families()
                 .iter()
                 .copied()
                 .filter(|family| !recommended.contains(family)),

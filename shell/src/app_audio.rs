@@ -107,7 +107,7 @@ impl Shell {
                     Change::Mute(muted) => controls.set_stream_mute(&nodes, muted).await,
                 };
                 if let Err(error) = result {
-                    eprintln!("enzui-shell: app volume: {error}");
+                    eprintln!("enzimos-shell: app volume: {error}");
                 }
             },
             move |()| Message::AppAudioApplied(key),

@@ -1,5 +1,5 @@
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use iced::widget::image::Handle;
 use raster::{ImageDecoder, ImageFormat, ImageReader, Limits};
 use sha2::{Digest, Sha256};
@@ -94,11 +94,11 @@ impl Content {
                 let count = paths.len();
                 let preview = match (count, folders) {
                     (1, _) => name.clone(),
-                    (_, 0) => enzui_shell::i18n::count("shell-clipboard-files", count),
+                    (_, 0) => enzimos_shell::i18n::count("shell-clipboard-files", count),
                     (_, f) if f == count => {
-                        enzui_shell::i18n::count("shell-clipboard-folders", count)
+                        enzimos_shell::i18n::count("shell-clipboard-folders", count)
                     }
-                    _ => enzui_shell::i18n::count("shell-clipboard-items", count),
+                    _ => enzimos_shell::i18n::count("shell-clipboard-items", count),
                 };
                 let kind = Kind::Files {
                     name,

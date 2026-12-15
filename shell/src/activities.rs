@@ -5,7 +5,7 @@
 use super::{Message, Shell};
 use crate::quick_search::Message as SearchMessage;
 use crate::window_spread::{OverviewBand, SpreadMessage};
-use enzui_shell::{commands::OverviewSwipe, desktop_preferences::SuperKey};
+use enzimos_shell::{commands::OverviewSwipe, desktop_preferences::SuperKey};
 use iced::Task;
 
 #[derive(Debug, Clone, Copy)]
@@ -87,7 +87,7 @@ impl Shell {
         }
         let interactive =
             !self.window_tokens(None).motion.reduced_motion && !self.overview_uses_search_only();
-        enzui_shell::power_boost::request();
+        enzimos_shell::power_boost::request();
         let mut mode = SwipeMode::Discrete;
         let prepare = if interactive && opening && !self.search.showing {
             let (from, prepare) = self.prepare_overview_swipe();

@@ -1,9 +1,9 @@
 use super::{Message, Shell};
 use enzui_core::calendar_nav::MonthController;
 use enzui_core::civil_date::{Date, DateBounds, Weekday};
-use enzui_shell::calendar_events::{Client, Event, Failure};
-use enzui_shell::i18n::{self, tr};
-use enzui_shell::world_clocks::WorldTime;
+use enzimos_shell::calendar_events::{Client, Event, Failure};
+use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::world_clocks::WorldTime;
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
     calendar::{CalendarEvent, enz_calendar},
@@ -100,7 +100,7 @@ impl Shell {
         let h24 = self.desired_settings.session.clock_24h;
         Task::perform(
             async move {
-                tokio::task::spawn_blocking(move || enzui_shell::world_clocks::now(&zones, h24))
+                tokio::task::spawn_blocking(move || enzimos_shell::world_clocks::now(&zones, h24))
                     .await
                     .unwrap_or_default()
             },
@@ -184,7 +184,7 @@ impl Shell {
 
     /// Opens the installed app whose desktop entry is `id`, as Search does.
     fn open_desktop_app(&mut self, id: &str) -> Task<Message> {
-        use enzui_shell::search::{AppTarget, Target, catalogue};
+        use enzimos_shell::search::{AppTarget, Target, catalogue};
         let Some(path) = catalogue::installed_entry(id) else {
             self.notice = Some(tr("shell-application-is-no-longer-installed").into());
             return Task::none();

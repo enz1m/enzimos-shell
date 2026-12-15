@@ -2,7 +2,7 @@
 
 use super::payload::{Action, Draft, Image, Urgency};
 use crate::{capture::Saved, recording::Ending, search::catalogue::FileIdentity};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},

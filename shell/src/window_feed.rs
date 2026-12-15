@@ -2,7 +2,7 @@
 //! Mapped counts include minimized windows; known is false until a complete successful
 //! observation.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -313,7 +313,7 @@ pub fn stream(compositor: crate::compositor::Compositor) -> impl iced::futures::
         1,
         async move |_output: iced::futures::channel::mpsc::Sender<()>| {
             if let Err(error) = serve(compositor).await {
-                eprintln!("enzui-shell windows feed: {error}");
+                eprintln!("enzimos-shell windows feed: {error}");
             }
             std::future::pending::<()>().await;
         },

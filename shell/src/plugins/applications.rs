@@ -1,6 +1,6 @@
 use super::manifest::{Manifest, Package, SettingKind};
 use crate::dock::{Change, Preferences};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::Value;
 use std::collections::BTreeSet;
 

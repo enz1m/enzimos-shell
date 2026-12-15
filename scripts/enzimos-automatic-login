@@ -187,7 +187,7 @@ def vendor_config(path=CONFIG):
 def initial_session(config, name, service="greetd"):
     # The validated username alphabet and constant command need no shell quoting.
     return (config.rstrip() + '\n\n[initial_session]\n'
-            + f'command = "/usr/bin/enzui-session"\nuser = "{name}"\nservice = "{service}"\n')
+            + f'command = "/usr/bin/enzimos-session"\nuser = "{name}"\nservice = "{service}"\n')
 
 
 def atomic_write(path, value, mode):

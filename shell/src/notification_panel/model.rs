@@ -1,4 +1,4 @@
-use enzui_shell::{
+use enzimos_shell::{
     compositor::ControlGeometry,
     notifications::{
         model::Key,
@@ -56,7 +56,7 @@ pub(crate) struct State {
     pub(super) toast_count: usize,
     // Retain outgoing toast rows until their slide and collapse finish before shrinking the
     // window.
-    pub(super) toast_shown: Vec<Arc<enzui_shell::notifications::model::Notification>>,
+    pub(super) toast_shown: Vec<Arc<enzimos_shell::notifications::model::Notification>>,
     pub(super) toast_leaving: BTreeMap<(u64, u32), std::time::Instant>,
     pub(super) toast_requested: usize,
     pub(super) toast_overshoot: f32,
@@ -84,7 +84,7 @@ pub(crate) struct State {
     pub(super) expanded_history: Option<u64>,
     pub(super) focus_reply: bool,
     pub(super) preferences: Option<Arc<Preferences>>,
-    pub(super) effective_policy: Option<enzui_shell::notifications::model::Policy>,
+    pub(super) effective_policy: Option<enzimos_shell::notifications::model::Policy>,
     pub(super) content: Content,
     pub(super) activity: ActivityPreview,
     pub(super) setup_watched: bool,
@@ -117,12 +117,12 @@ impl Drop for State {
 #[derive(Clone)]
 pub(crate) enum Message {
     Runtime(runtime::Event),
-    AiComponent(Option<enzui_shell::ai_components::Component>),
-    Memory(enzui_shell::notifications::memory::Notice),
-    Maintenance(enzui_shell::notifications::maintenance::Change),
-    Drivers(Option<enzui_shell::hardware_drivers::Notice>),
-    SetupWork(Option<enzui_shell::system_settings::SetupWork>),
-    Shortcut(enzui_shell::shortcuts::Event),
+    AiComponent(Option<enzimos_shell::ai_components::Component>),
+    Memory(enzimos_shell::notifications::memory::Notice),
+    Maintenance(enzimos_shell::notifications::maintenance::Change),
+    Drivers(Option<enzimos_shell::hardware_drivers::Notice>),
+    SetupWork(Option<enzimos_shell::system_settings::SetupWork>),
+    Shortcut(enzimos_shell::shortcuts::Event),
     ShortcutBound(Result<(), String>),
     CenterFocused(u64, u8, Result<(), String>),
     RetryActivityFocus(u64, u8),

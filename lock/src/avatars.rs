@@ -15,7 +15,7 @@ pub(crate) fn view<'a, Message: 'a>(
         Some(name) => name,
         None => crate::auth::login_name(),
     };
-    enzui_shell::default_avatar::element(login, display, picture(login), !light, side, alpha)
+    enzimos_shell::default_avatar::element(login, display, picture(login), !light, side, alpha)
 }
 
 // The lock redraws every frame, so look the picture up once per account.
@@ -26,7 +26,7 @@ fn picture(login: &str) -> Option<image::Handle> {
     if let Some(handle) = cache.get(login) {
         return handle.clone();
     }
-    let handle = enzui_shell::default_avatar::account_picture(login);
+    let handle = enzimos_shell::default_avatar::account_picture(login);
     if cache.len() >= 64 {
         cache.clear();
     }

@@ -7,7 +7,7 @@ use super::{
     },
 };
 use crate::{Message as ShellMessage, Shell};
-use enzui_shell::search::{
+use enzimos_shell::search::{
     Category,
     compositor::{IslandPlacement, SearchGeometry},
 };
@@ -138,7 +138,7 @@ impl Shell {
             });
         // A floating card's window keeps room around it for its shadow.
         if let Some(island) = self.search.island {
-            let m = enzui_shell::reveal::margins(island.bottom, island.attachment);
+            let m = enzimos_shell::reveal::margins(island.bottom, island.attachment);
             size.width += m.left + m.right;
             size.height += m.top + m.bottom;
         }
@@ -171,7 +171,7 @@ impl Shell {
                 to,
                 started: Instant::now(),
                 duration: Duration::from_secs_f32(
-                    0.15 * enzui_shell::motion::duration_factor(
+                    0.15 * enzimos_shell::motion::duration_factor(
                         self.desired_settings.compositor.animation_rate,
                     ),
                 ),
@@ -392,7 +392,7 @@ impl Shell {
         let epoch = self.search.epoch;
         let compositor = self.compositor.clone();
         let (metrics, edge) = (self.metrics, self.bar);
-        enzui_shell::widget_bounds::bounds(self.panel, "applications").then(move |anchor| {
+        enzimos_shell::widget_bounds::bounds(self.panel, "applications").then(move |anchor| {
             let compositor = compositor.clone();
             perform(
                 async move { compositor.search_geometry(metrics, edge, anchor).await },

@@ -166,12 +166,12 @@ impl SettingsApp {
         }
         fields = fields.push(
             enz_text_field(
-                enzui_shell::i18n::current().text("shell-allowed-networks"),
+                enzimos_shell::i18n::current().text("shell-allowed-networks"),
                 "192.168.1.0/24",
                 &draft.networks,
                 |t| message(RemoteMessage::Networks(t)),
             )
-            .description(enzui_shell::i18n::current().text(
+            .description(enzimos_shell::i18n::current().text(
                 "shell-only-computers-on-these-networks-can-connect-separate-several-with-commas",
             ))
             .id(format!("{id}-networks").into())
@@ -180,7 +180,7 @@ impl SettingsApp {
         );
         fields = fields.push(
             enz_text_field(
-                enzui_shell::i18n::current().text("shell-port"),
+                enzimos_shell::i18n::current().text("shell-port"),
                 if draft.kind == Kind::Ssh {
                     "22"
                 } else {
@@ -218,7 +218,7 @@ impl SettingsApp {
                                 .width(iced::Length::Fill)
                                 .into_element(),
                             enz_button(
-                                enzui_shell::i18n::tr("shell-remove"),
+                                enzimos_shell::i18n::tr("shell-remove"),
                                 message(RemoteMessage::RemoveKey(index))
                             )
                             .kind(ButtonKind::Plain)
@@ -284,7 +284,7 @@ impl SettingsApp {
                 }
                 let addable = remote::key_fingerprint(draft.key_draft.trim()).is_some();
                 let mut field = enz_text_field(
-                    enzui_shell::i18n::current().text("shell-add-a-public-key"),
+                    enzimos_shell::i18n::current().text("shell-add-a-public-key"),
                     "ssh-ed25519 AAAA… you@laptop",
                     &draft.key_draft,
                     |t| message(RemoteMessage::KeyDraft(t)),
@@ -349,7 +349,7 @@ impl SettingsApp {
                         .id(format!("{id}-cancel").into())
                         .into_element(),
                     enz_button(
-                        enzui_shell::i18n::tr("shell-review-2"),
+                        enzimos_shell::i18n::tr("shell-review-2"),
                         message(RemoteMessage::ReviewDraft)
                     )
                     .id(format!("{id}-review").into())
@@ -606,7 +606,7 @@ impl SettingsApp {
                             .subtitle_wrap(true)
                             .id_prefix("control-remote-sharing-indicator")
                             .switch(self.settings.sharing_indicator, |on| {
-                                Parent::Change(enzui_shell::settings::Change::SharingIndicator(on))
+                                Parent::Change(enzimos_shell::settings::Change::SharingIndicator(on))
                             })
                             .into_element(),
                     );
@@ -637,16 +637,16 @@ impl SettingsApp {
                                 row![
                                     small(
                                         if state.show_password {
-                                            enzui_shell::i18n::tr("shell-hide")
+                                            enzimos_shell::i18n::tr("shell-hide")
                                         } else {
-                                            enzui_shell::i18n::tr("shell-show")
+                                            enzimos_shell::i18n::tr("shell-show")
                                         },
                                         RemoteMessage::ShowPassword(!state.show_password),
                                         "remote-sharing-password-show",
                                         true
                                     ),
                                     small(
-                                        enzui_shell::i18n::tr("shell-copy"),
+                                        enzimos_shell::i18n::tr("shell-copy"),
                                         RemoteMessage::Copy(credentials.password.clone()),
                                         "remote-sharing-password-copy",
                                         true

@@ -1,6 +1,6 @@
 //! Length-prefixed greetd JSON IPC on a worker thread, keeping PAM off the UI thread.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;

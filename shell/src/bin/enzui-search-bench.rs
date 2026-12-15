@@ -3,8 +3,8 @@
     clippy::print_stdout,
     reason = "This command writes its result or probe protocol to stdout; diagnostics use stderr."
 )]
-use enzui_shell::i18n;
-use enzui_shell::search::{
+use enzimos_shell::i18n;
+use enzimos_shell::search::{
     self, Category, Item, Target, calculator, files, preferences::Preferences,
 };
 use serde_json::{Value, json};
@@ -183,7 +183,7 @@ fn main() -> Result<()> {
     let preparation_ns = start.elapsed().as_nanos();
     let app_rank = rank_cases(&items, Category::Apps, options.samples, &preferences);
     let mut desktop_items = items;
-    for (name, id) in [("Calculator", "calculator"), ("Settings", "enzui-settings")] {
+    for (name, id) in [("Calculator", "calculator"), ("Settings", "enzimos-settings")] {
         desktop_items.push(Item::new(
             format!("app:{id}"),
             Category::Apps,
@@ -198,9 +198,9 @@ fn main() -> Result<()> {
         .into_iter()
         .map(|query| {
             let settings = || {
-                enzui_shell::settings_catalog::search_groups(query, |_, _| true)
+                enzimos_shell::settings_catalog::search_groups(query, |_, _| true)
                     .into_iter()
-                    .take(enzui_shell::settings_catalog::DESKTOP_GROUP_LIMIT)
+                    .take(enzimos_shell::settings_catalog::DESKTOP_GROUP_LIMIT)
                     .map(|group| {
                         Item::new(
                             group.destination.id(),

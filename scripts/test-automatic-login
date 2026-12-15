@@ -25,7 +25,7 @@ class AutomaticLoginTests(unittest.TestCase):
         config = (root / "config/greetd/config.toml").read_text()
         original = tomllib.loads(config)
         generated = tomllib.loads(app.initial_session(config, "example"))
-        self.assertEqual(generated.pop("initial_session"), {"command": "/usr/bin/enzui-session", "user": "example", "service": "greetd"})
+        self.assertEqual(generated.pop("initial_session"), {"command": "/usr/bin/enzimos-session", "user": "example", "service": "greetd"})
         self.assertEqual(generated, original)
 
     def test_boot_preserves_the_recovery_session_configuration(self):
@@ -137,7 +137,7 @@ class AutomaticLoginTests(unittest.TestCase):
         greeter, runtime, grant, calls, status = self.run_boot({"tpm_only": True})
         self.assertFalse(greeter)
         self.assertEqual(runtime["initial_session"],
-                         {"command": "/usr/bin/enzui-session", "user": "owner", "service": "enzui-greetd"})
+                         {"command": "/usr/bin/enzimos-session", "user": "owner", "service": "enzui-greetd"})
         self.assertEqual(grant, "1000 owner " + "ab" * 32 + " " + "b" * 36 + "\n")
         self.assertIn(("enable", 1000), calls)
         self.assertIn('"tpm_only_boot": true', status)

@@ -5,8 +5,8 @@ use accesskit::{
     Action, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Node, NodeId,
     Role, TreeId, TreeInfo, TreeUpdate,
 };
-use enzui_shell::i18n::{self, tr};
-use enzui_shell::tr;
+use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::tr;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -70,7 +70,7 @@ impl Snapshot {
                     Target::Face if ui.greeter.as_ref().is_some_and(|g| g.face_waiting) => tr("shell-fingerprint-use-password").to_owned(),
                     Target::Face if ui.greeter.is_some() => tr("shell-face-use-sign-in-action").to_owned(),
                     Target::Face => tr("shell-face-try").to_owned(),
-                    Target::Layout => tr!("shell-keyboard-layout-press-to-switch", "layout" => ui.layout_badge.as_ref().map_or_else(String::new, |(_, name)| enzui_shell::osk_letters::layout_name_translator()(name).to_owned())),
+                    Target::Layout => tr!("shell-keyboard-layout-press-to-switch", "layout" => ui.layout_badge.as_ref().map_or_else(String::new, |(_, name)| enzimos_shell::osk_letters::layout_name_translator()(name).to_owned())),
                     Target::NextUser => tr("shell-next-account").to_owned(),
                     Target::Keyboard if ui.keyboard => tr("shell-hide-on-screen-keyboard").to_owned(),
                     Target::Keyboard => tr("shell-show-on-screen-keyboard").to_owned(),
@@ -83,7 +83,7 @@ impl Snapshot {
                     Target::MediaPrevious => tr("shell-previous-track").to_owned(),
                     // The track rides on the play button, the card's one stop for most readers.
                     Target::MediaPlayPause => ui.media.as_ref().map_or_else(String::new, |now| {
-                        let action = if now.player.status == enzui_shell::media::Status::Playing { tr("shell-a11y-pause") } else { tr("shell-key-play") };
+                        let action = if now.player.status == enzimos_shell::media::Status::Playing { tr("shell-a11y-pause") } else { tr("shell-key-play") };
                         let (title, subtitle) = now.lines();
                         [action, title].into_iter().chain(subtitle).filter(|words| !words.is_empty()).collect::<Vec<_>>().join(", ")
                     }),

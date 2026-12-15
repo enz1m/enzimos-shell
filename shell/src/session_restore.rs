@@ -233,7 +233,7 @@ pub fn launch_lua(
             std::env::var("ENZUI_SHELL_BIN_DIR")
                 .unwrap_or_else(|_| "/usr/lib/enzui/bin".into())
                 .trim_end_matches('/')
-                .replace('\'', "'\\''") + "/enzui-shell-command"
+                .replace('\'', "'\\''") + "/enzimos-shell-command"
         )
     } else {
         String::new()

@@ -3,7 +3,7 @@
 //! desktop). The bar only reserves the room; this window draws the preview over it.
 
 use super::{Message, Shell, resize_chrome, window_settings};
-use enzui_shell::plugins::view;
+use enzimos_shell::plugins::view;
 use iced::{Element, Length, Rectangle, Subscription, Task, widget::container, window};
 
 pub(crate) const CLASS: &str = "dev.enzim.ClipboardPreview";
@@ -110,7 +110,7 @@ impl Shell {
         let room = match result {
             Ok(room) => room,
             Err(error) => {
-                eprintln!("enzui-shell: clipboard preview placement: {error}");
+                eprintln!("enzimos-shell: clipboard preview placement: {error}");
                 self.private_preview.refused = self.private_preview_wanted();
                 return Task::none();
             }
@@ -162,7 +162,7 @@ impl Shell {
             return Subscription::none();
         }
         iced::Subscription::run_with(self.compositor.event_socket(), |socket| {
-            enzui_shell::workspaces::dock_events(socket.clone())
+            enzimos_shell::workspaces::dock_events(socket.clone())
         })
         .map(|()| Message::PrivatePreviewCheckFullscreen)
     }

@@ -1,10 +1,10 @@
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 mod icon;
 mod island;
 
 use crate::{Message, Shell};
-use enzui_shell::{
+use enzimos_shell::{
     settings::SidebarEdge,
     sidebar::{Action, Snapshot},
 };
@@ -41,7 +41,7 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
             .app
             .map_or_else(|| tr("shell-application"), |app| app.display_name());
         let shown = state.shown == Some(entry.id);
-        let label = tr!("shell-miniapp", "arg0" => (if shown { enzui_shell::i18n::tr("shell-hide") } else { enzui_shell::i18n::tr("shell-show") }).to_owned(), "arg1" => name.to_owned());
+        let label = tr!("shell-miniapp", "arg0" => (if shown { enzimos_shell::i18n::tr("shell-hide") } else { enzimos_shell::i18n::tr("shell-show") }).to_owned(), "arg1" => name.to_owned());
         let press = Message::SidebarAction(Action::Toggle(
             entry.id,
             state.icon_center(
@@ -196,7 +196,7 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
                 .cloned(),
             // Remove glass when the rail fades because it does not follow the content opacity.
             glass: shell.chrome_glass().filter(|_| shown).map(|style| {
-                enzui_shell::reveal::glass_tokens(style, shell.tokens().motion.reduced_motion)
+                enzimos_shell::reveal::glass_tokens(style, shell.tokens().motion.reduced_motion)
             }),
         });
         return rail;
@@ -236,14 +236,14 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
     } else {
         SlideDirection::Right
     };
-    let reveal = enzui_shell::reveal::Reveal {
+    let reveal = enzimos_shell::reveal::Reveal {
         shape_input: false,
         shape: if shell.metrics.islands.is_some() {
-            enzui_shell::reveal::Shape::FloatingRail {
+            enzimos_shell::reveal::Shape::FloatingRail {
                 right: state.side == SidebarEdge::Right,
             }
         } else {
-            enzui_shell::reveal::Shape::Rail {
+            enzimos_shell::reveal::Shape::Rail {
                 right: state.side == SidebarEdge::Right,
                 frame: f32::from(shell.metrics.frame),
             }
@@ -262,7 +262,7 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
         },
     };
     if state.native_rail() {
-        enzui_shell::presentation::attached_source(
+        enzimos_shell::presentation::attached_source(
             content.into(),
             state.visible(),
             direction,
@@ -270,7 +270,7 @@ pub(crate) fn rail<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
             reveal,
         )
     } else {
-        enzui_shell::presentation::attached(
+        enzimos_shell::presentation::attached(
             content.into(),
             state.visible(),
             direction,
@@ -320,7 +320,7 @@ pub(crate) fn pane<'a>(shell: &'a Shell, state: &'a Snapshot) -> Element<'a, Mes
     if state.native {
         return content.into();
     }
-    container(enzui_shell::presentation::slide(
+    container(enzimos_shell::presentation::slide(
         content.into(),
         state.pane_visible(),
         if left {
@@ -353,7 +353,7 @@ fn app_icon_button<'a>(
     let pressed = tokens.active_background;
     let ring = tokens.active_color;
     let icon: Element<'a, Message> =
-        container(enzui_shell::icon_theme::source(path).into_element(glyph))
+        container(enzimos_shell::icon_theme::source(path).into_element(glyph))
             .center_x(size)
             .center_y(size)
             .into();

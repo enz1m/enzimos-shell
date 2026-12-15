@@ -10,7 +10,7 @@ use crate::{
     compositor::Compositor,
     desktop_portal::{BUS_NAME, portal_notification},
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::futures::StreamExt;
 use std::{
     collections::BTreeMap,
@@ -1140,7 +1140,7 @@ async fn notification_owner(connection: &zbus::Connection) -> Option<String> {
 
 /// What the notification center says when `program` holds notifications.
 fn held_by(program: &str) -> String {
-    enzui_shell::tr!("shell-notifications-are-handled-by-another-program", "arg0" => program.to_owned())
+    enzimos_shell::tr!("shell-notifications-are-handled-by-another-program", "arg0" => program.to_owned())
 }
 
 const MANAGER: &str = "open-task-manager";

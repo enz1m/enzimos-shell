@@ -1,6 +1,6 @@
 use super::wire::BoundedSocket;
 use crate::clipboard::session::{self, private_bytes, private_text};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     net::{

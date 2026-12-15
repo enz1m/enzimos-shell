@@ -68,11 +68,11 @@ neighbour, hiding the optical rim along their shared seam.
 Build the sample explicitly under the normal budget:
 
 ```sh
-scripts/with-build-budget cargo build --offline --locked -j1 -p enzui-shell --bin enzui-glass-sample
+scripts/with-build-budget cargo build --offline --locked -j1 -p enzimos-shell --bin enzimos-glass-sample
 scripts/build-glass-demo
 ```
 
-`enzui-glass-sample` switches style/appearance live. `glass-demo pattern` and
+`enzimos-glass-sample` switches style/appearance live. `glass-demo pattern` and
 `glass-demo ticker` supply static and changing backdrops. Run these only inside
 an owned preview. `scripts/test-liquid-glass` and
 `scripts/test-material-readback-live` are native gates requiring a prepared

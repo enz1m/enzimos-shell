@@ -1,7 +1,7 @@
 //! Static Flatpak sandbox edits through the shared OS permissions worker.
 //! Computed policy stays authoritative; only advertised user-override edits are writable.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
 

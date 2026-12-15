@@ -4,12 +4,12 @@
 
 use super::{ControlChange, Message, State, control, send};
 use crate::settings_app::{Message as ParentMessage, SettingsApp, settings_row};
-use enzui_shell::ai_services::{
+use enzimos_shell::ai_services::{
     self, Availability, HttpInputs, Service as AiService, ServiceId, gigabytes,
 };
-use enzui_shell::i18n::tr;
-use enzui_shell::local_ai::{self, Change, Failure, Inference, Service};
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::local_ai::{self, Change, Failure, Inference, Service};
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, enz_button};
 use enzui_widgets::combo_box::enz_combo_box;
 use iced::{Element, widget::column};
@@ -27,7 +27,7 @@ fn availability_text(availability: &Availability) -> String {
         Availability::Unsupported => tr("ai-status-unsupported").to_owned(),
         // The AI service refuses an updated Settings until it restarts.
         Availability::NeedsUpdate
-            if enzui_shell::system_settings::live_updates::executable_replaced() =>
+            if enzimos_shell::system_settings::live_updates::executable_replaced() =>
         {
             tr("shell-settings-restart").to_owned()
         }
@@ -83,7 +83,7 @@ impl SettingsApp {
     // `None` until the Assistant is set up.
     fn assistant_provider(&self) -> Option<String> {
         match &self.assistant.config {
-            Some(Ok(Some(config))) => Some(enzui_shell::agent_harness::summary(config).provider),
+            Some(Ok(Some(config))) => Some(enzimos_shell::agent_harness::summary(config).provider),
             _ => None,
         }
     }
@@ -91,7 +91,7 @@ impl SettingsApp {
     fn assistant_local_model(&self) -> Option<String> {
         match &self.assistant.config {
             Some(Ok(Some(config))) => {
-                let summary = enzui_shell::agent_harness::summary(config);
+                let summary = enzimos_shell::agent_harness::summary(config);
                 (summary.provider == "local" && !summary.model.is_empty()).then_some(summary.model)
             }
             _ => None,
@@ -517,13 +517,13 @@ impl SettingsApp {
                 }
                 (None, false, _)
                     if component.automatic
-                        == Some(enzui_shell::ai_components::Automatic::Pending) =>
+                        == Some(enzimos_shell::ai_components::Automatic::Pending) =>
                 {
                     "ai-component-automatic-pending"
                 }
                 (None, false, _)
                     if component.automatic
-                        == Some(enzui_shell::ai_components::Automatic::Failed) =>
+                        == Some(enzimos_shell::ai_components::Automatic::Failed) =>
                 {
                     "ai-component-automatic-failed"
                 }
@@ -555,7 +555,7 @@ impl SettingsApp {
             if !installed || component.removable {
                 let label = if installed {
                     tr("shell-remove").to_owned()
-                } else if component.automatic == Some(enzui_shell::ai_components::Automatic::Failed)
+                } else if component.automatic == Some(enzimos_shell::ai_components::Automatic::Failed)
                 {
                     tr("ai-component-retry").to_owned()
                 } else {
@@ -584,8 +584,8 @@ impl SettingsApp {
             (&state.component_job, &state.component_plan)
         {
             let field = if *install { "packages" } else { "removals" };
-            if let Some(details) = enzui_shell::ai_components::package_details(plan, field) {
-                let count = enzui_shell::ai_components::package_count(plan, field) as i64;
+            if let Some(details) = enzimos_shell::ai_components::package_details(plan, field) {
+                let count = enzimos_shell::ai_components::package_count(plan, field) as i64;
                 let size = status
                     .components
                     .iter()
@@ -667,8 +667,8 @@ impl SettingsApp {
             "ai-threads",
             vec![
                 tr("shell-automatic").to_owned(),
-                enzui_shell::i18n::count("processor-thread-count", 1),
-                enzui_shell::i18n::count("processor-thread-count", 2),
+                enzimos_shell::i18n::count("processor-thread-count", 1),
+                enzimos_shell::i18n::count("processor-thread-count", 2),
             ],
             threads.iter().position(|t| *t == p.cpu_threads),
             live,
@@ -769,7 +769,7 @@ impl SettingsApp {
     /// after it stopped short.
     fn recommended_row<'a>(&self) -> Option<Element<'a, ParentMessage>> {
         use super::model_downloads::Phase;
-        use enzui_shell::ai_recommended::{self, BATCH};
+        use enzimos_shell::ai_recommended::{self, BATCH};
         let state = &self.local_ai;
         if !state.enabled {
             return None;
@@ -864,7 +864,7 @@ impl SettingsApp {
             details.push(tr!("shell-on-2", "arg0" => runtime_title(backend)));
         }
         if inference.jobs > 0 {
-            details.push(enzui_shell::i18n::count(
+            details.push(enzimos_shell::i18n::count(
                 "amount-requests-running",
                 inference.jobs,
             ));
@@ -1041,7 +1041,7 @@ impl SettingsApp {
     ) -> Option<Element<'a, ParentMessage>> {
         // An updated Settings is refused by the AI service until it restarts.
         if service.availability == Availability::NeedsUpdate
-            && enzui_shell::system_settings::live_updates::executable_replaced()
+            && enzimos_shell::system_settings::live_updates::executable_replaced()
         {
             return Some(
                 settings_row(tr("shell-settings-updated-title"))

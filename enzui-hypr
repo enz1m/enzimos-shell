@@ -9,16 +9,16 @@ BUILDROOT=${ENZUI_HYPR_BUILDROOT:-$ROOT/.build/desktop}
 BUILD_PREFIX=$BUILDROOT/prefix
 HYPR_BUILD=$BUILDROOT/hyprland-current-build
 # Accept prepared roots that use the legacy Hyprland executable name.
-HYPR_BIN=$HYPR_BUILD/enz-hyprland
+HYPR_BIN=$HYPR_BUILD/enzimos-hyprland
 [[ -e $HYPR_BIN ]] || HYPR_BIN=$HYPR_BUILD/Hyprland
-HYPRCTL_BIN=$HYPR_BUILD/hyprctl/enz-hyprctl
+HYPRCTL_BIN=$HYPR_BUILD/hyprctl/enzimos-hyprctl
 [[ -e $HYPRCTL_BIN ]] || HYPRCTL_BIN=$HYPR_BUILD/hyprctl/hyprctl
 HYPR_PID=$RUNROOT/hyprland.pid
 HYPR_LOG=$RUNROOT/hyprland.log
 INSTANCE_FILE=$RUNROOT/instance
 DISPLAY_FILE=$RUNROOT/wayland-display
 HOST_DISPLAY_FILE=$RUNROOT/host-wayland-display
-SHELL_BIN=$ROOT/target/debug/enzui-shell
+SHELL_BIN=$ROOT/target/debug/enzimos-shell
 # Admission compares a client's LD_LIBRARY_PATH with the compositor's verbatim,
 # so a path that already names the prefix is passed through unchanged.
 case ":${LD_LIBRARY_PATH:-}:" in
@@ -123,7 +123,7 @@ instance() { [[ -s "$INSTANCE_FILE" ]] || die 'compositor is not running'; print
 # An installed login names itself enzUI, so portals and applications pick
 # the enzUI backends; a preview keeps Hyprland's own name.
 if [[ ${ENZUI_DESKTOP_SESSION:-} == installed ]]; then
-    DESKTOP_NAMES=enzUI:Hyprland SESSION_DESKTOP=enzUI
+    DESKTOP_NAMES=enzimOS:enzUI:Hyprland SESSION_DESKTOP=enzimOS
 else
     DESKTOP_NAMES=Hyprland SESSION_DESKTOP=Hyprland
 fi
@@ -279,7 +279,7 @@ ensure_shell() {
     fi
     printf 'Building ICED shell; log: %s\n' "$BUILDROOT/shell-build.log"
     "$ROOT/scripts/with-build-budget" env CARGO_TARGET_DIR="$ROOT/target" \
-        cargo build --locked --manifest-path "$ROOT/Cargo.toml" -p enzui-shell \
+        cargo build --locked --manifest-path "$ROOT/Cargo.toml" -p enzimos-shell \
         > "$BUILDROOT/shell-build.log" 2>&1 || { tail -n 50 "$BUILDROOT/shell-build.log" >&2; die 'shell build failed'; }
 }
 shell_bar() {

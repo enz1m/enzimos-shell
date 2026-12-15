@@ -3,7 +3,7 @@ use crate::{
     compositor::Compositor,
     search::{Target as SearchTarget, catalogue::FileIdentity},
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{
     path::Path,
     sync::{

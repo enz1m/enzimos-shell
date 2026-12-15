@@ -123,7 +123,7 @@ The app side uses the pinned framework's search-provider helper. It serves `dev.
 
 ## 6. Testing a provider
 
-`enzui-search-probe <declaration.ini> [query…]` (a shell binary) does the following against the running session bus:
+`enzimos-search-probe <declaration.ini> [query…]` (a shell binary) does the following against the running session bus:
 
 - reads the declaration and names the app it belongs to;
 - checks that the bus name is running or activatable (Search itself only asks running apps, so start the app before probing);

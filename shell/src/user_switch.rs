@@ -1,6 +1,6 @@
 //! Locks with compositor acknowledgement before requesting a greeter on another VT.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 const SERVICE: &str = "dev.enzim.UserSwitch1";
 
 async fn bus() -> Option<zbus::Proxy<'static>> {

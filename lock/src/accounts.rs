@@ -1,6 +1,6 @@
 //! Who can sign in and into which session, for the greeter.
 
-use enzui_shell::i18n;
+use enzimos_shell::i18n;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,7 +141,7 @@ fn locked(users: &[User]) -> Vec<String> {
 }
 
 pub(crate) fn preferences(name: &str) -> (i18n::Language, Option<String>) {
-    use enzui_shell::settings::{LOGIN_DISPLAY_INTERFACE, valid_primary_display};
+    use enzimos_shell::settings::{LOGIN_DISPLAY_INTERFACE, valid_primary_display};
     use zbus::zvariant::OwnedObjectPath;
     const SERVICE: &str = "org.freedesktop.Accounts";
     let read = async {
@@ -316,7 +316,7 @@ fn state_file() -> Option<PathBuf> {
         .filter(|c| c.is_absolute())
         .or(home)
         .unwrap_or_else(|| PathBuf::from("/var/cache"));
-    Some(cache.join("enzui-greeter/last"))
+    Some(cache.join("enzimos-greeter/last"))
 }
 
 pub(crate) fn last() -> (Option<String>, Option<String>) {

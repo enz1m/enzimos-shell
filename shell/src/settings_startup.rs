@@ -1,5 +1,5 @@
 use super::{Message as Parent, SettingsApp};
-use enzui_shell::{i18n::tr, startup_apps::Candidate, system_settings::Request};
+use enzimos_shell::{i18n::tr, startup_apps::Candidate, system_settings::Request};
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     modal_host::ModalHostEvent,

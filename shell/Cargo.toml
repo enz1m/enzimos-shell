@@ -1,6 +1,6 @@
 [package]
-name = "enzui-shell"
-default-run = "enzui-shell"
+name = "enzimos-shell"
+default-run = "enzimos-shell"
 version = "0.2.34"
 edition.workspace = true
 rust-version = "1.97.1"
@@ -13,72 +13,72 @@ x11 = ["iced/x11", "enzui-widgets/x11", "dep:x11rb"]
 frame-report = ["iced/performance-observer"]
 
 [[bin]]
-name = "enzui-agent-consent"
-path = "src/bin/enzui-agent-consent.rs"
+name = "enzimos-agent-consent"
+path = "src/bin/enzimos-agent-consent.rs"
 test = false
 
 [[bin]]
-name = "enzui-agent-mock"
-path = "src/bin/enzui-agent-mock.rs"
+name = "enzimos-agent-mock"
+path = "src/bin/enzimos-agent-mock.rs"
 test = false
 
 [[bin]]
-name = "enzui-clipboard-probe"
-path = "src/bin/enzui-clipboard-probe.rs"
+name = "enzimos-clipboard-probe"
+path = "src/bin/enzimos-clipboard-probe.rs"
 test = false
 
 [[bin]]
-name = "enzui-ctm-probe"
-path = "src/bin/enzui-ctm-probe.rs"
+name = "enzimos-ctm-probe"
+path = "src/bin/enzimos-ctm-probe.rs"
 test = false
 
 [[bin]]
-name = "enzui-dev-tools"
-path = "src/bin/enzui-dev-tools.rs"
+name = "enzimos-dev-tools"
+path = "src/bin/enzimos-dev-tools.rs"
 test = false
 
 [[bin]]
-name = "enzui-drive-unlock"
-path = "src/bin/enzui-drive-unlock.rs"
+name = "enzimos-drive-unlock"
+path = "src/bin/enzimos-drive-unlock.rs"
 test = false
 
 [[bin]]
-name = "enzui-glass-sample"
-path = "src/bin/enzui-glass-sample.rs"
+name = "enzimos-glass-sample"
+path = "src/bin/enzimos-glass-sample.rs"
 test = false
 
 [[bin]]
-name = "enzui-idle-inhibit"
-path = "src/bin/enzui-idle-inhibit.rs"
+name = "enzimos-idle-inhibit"
+path = "src/bin/enzimos-idle-inhibit.rs"
 test = false
 
 [[bin]]
-name = "enzui-keyring-prompt"
-path = "src/bin/enzui-keyring-prompt.rs"
+name = "enzimos-keyring-prompt"
+path = "src/bin/enzimos-keyring-prompt.rs"
 
 [[bin]]
-name = "enzui-location-agent"
-path = "src/bin/enzui-location-agent.rs"
+name = "enzimos-location-agent"
+path = "src/bin/enzimos-location-agent.rs"
 test = false
 
 [[bin]]
-name = "enzui-maximize-preview"
-path = "src/bin/enzui-maximize-preview.rs"
+name = "enzimos-maximize-preview"
+path = "src/bin/enzimos-maximize-preview.rs"
 test = false
 
 [[bin]]
-name = "enzui-network-secrets"
-path = "src/bin/enzui-network-secrets.rs"
+name = "enzimos-network-secrets"
+path = "src/bin/enzimos-network-secrets.rs"
 test = false
 
 [[bin]]
-name = "enzui-notification-probe"
-path = "src/bin/enzui-notification-probe.rs"
+name = "enzimos-notification-probe"
+path = "src/bin/enzimos-notification-probe.rs"
 test = false
 
 [[bin]]
-name = "enzui-plugin-probe"
-path = "src/bin/enzui-plugin-probe.rs"
+name = "enzimos-plugin-probe"
+path = "src/bin/enzimos-plugin-probe.rs"
 test = false
 
 [[bin]]
@@ -92,28 +92,28 @@ path = "src/bin/enzui-search-demo-provider.rs"
 test = false
 
 [[bin]]
-name = "enzui-search-probe"
-path = "src/bin/enzui-search-probe.rs"
+name = "enzimos-search-probe"
+path = "src/bin/enzimos-search-probe.rs"
 test = false
 
 [[bin]]
-name = "enzui-share-picker"
-path = "src/bin/enzui-share-picker.rs"
+name = "enzimos-share-picker"
+path = "src/bin/enzimos-share-picker.rs"
 test = false
 
 [[bin]]
-name = "enzui-shell-command"
-path = "src/bin/enzui-shell-command.rs"
+name = "enzimos-shell-command"
+path = "src/bin/enzimos-shell-command.rs"
 test = false
 
 [[bin]]
-name = "enzui-wallpaper"
-path = "src/bin/enzui-wallpaper.rs"
+name = "enzimos-wallpaper"
+path = "src/bin/enzimos-wallpaper.rs"
 test = false
 
 [[bin]]
-name = "enzui-welcome"
-path = "src/bin/enzui-welcome.rs"
+name = "enzimos-welcome"
+path = "src/bin/enzimos-welcome.rs"
 
 [dependencies]
 ab_glyph = "=0.2.32"

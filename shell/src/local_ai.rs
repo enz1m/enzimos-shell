@@ -1,8 +1,8 @@
 //! Revision-bound preferences and status for OS local-AI services.
 //! Conflicts and lost replies require a fresh read before another mutation.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::path::PathBuf;

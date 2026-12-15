@@ -258,7 +258,7 @@ fn cancelled() -> Response {
 
 fn failure(error: impl std::fmt::Display) -> Response {
     let error = error.to_string();
-    eprintln!("enzui-portal: Print: {error}");
+    eprintln!("enzimos-portal: Print: {error}");
     (2, Dict::from([("error".into(), owned(Value::from(error)))]))
 }
 

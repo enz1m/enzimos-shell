@@ -1,10 +1,10 @@
-use enzui_shell::clipboard::{
+use enzimos_shell::clipboard::{
     content::{Content, Kind},
     session::Target,
     transport::{self, Authority, Command, CommandSender, Event},
 };
-use enzui_shell::i18n::tr;
-use enzui_shell::search::{Category, Item, Target as SearchTarget};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::search::{Category, Item, Target as SearchTarget};
 use iced::{
     Subscription,
     futures::{SinkExt, Stream},

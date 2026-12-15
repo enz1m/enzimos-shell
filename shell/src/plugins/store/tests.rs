@@ -213,7 +213,7 @@ fn dock_upgrade_keeps_an_enabled_installation_and_its_previous_preferences() {
                 "app:enzim-files",
                 "app:enzui-assistant",
                 "app:desktop/dev.enzim.Assistant.desktop",
-                "app:enzui-settings"
+                "app:enzimos-settings"
             ]),
         )
         .unwrap();
@@ -225,7 +225,7 @@ fn dock_upgrade_keeps_an_enabled_installation_and_its_previous_preferences() {
     assert_eq!(upgraded.config()["radius"], 32);
     assert_eq!(
         upgraded.config()["pins"],
-        json!(["app:enzim-files", "app:enzui-settings"])
+        json!(["app:enzim-files", "app:enzimos-settings"])
     );
     assert!(!store.initialize_defaults().unwrap());
     for (key, value) in configured.config().as_object().unwrap() {

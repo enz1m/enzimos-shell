@@ -237,7 +237,7 @@ pub async fn run(connection: zbus::Connection, config: Config) -> zbus::Result<(
     use tokio::signal::unix::{SignalKind, signal};
     let booster = Booster::new(config.cpufreq, config.marker);
     if let Some(ending) = booster.recover(profile(&connection).await.as_deref()) {
-        eprintln!("enzui-power-boost: ended a boost left by an earlier process: {ending:?}");
+        eprintln!("enzimos-power-boost: ended a boost left by an earlier process: {ending:?}");
     }
     let state = Arc::new(Mutex::new(State {
         booster,

@@ -2,7 +2,7 @@
 //! section stores it.
 
 use super::types::{Secret, ServerCheck};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 
 /// The outer EAP method.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

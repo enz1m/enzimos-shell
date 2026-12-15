@@ -1,7 +1,7 @@
 //! Read-mostly system settings with missing tools reported as unavailable.
 //! Host mutations beyond audio require explicit permission through writes_allowed.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 const VPN_LOCK: &str = "enzimos-vpn-lock.service";
 
 mod actions;
@@ -63,7 +63,7 @@ impl Reading {
     }
 }
 
-const MICROPHONE_CLEANUP_UNIT: &str = "enzui-microphone-cleanup.service";
+const MICROPHONE_CLEANUP_UNIT: &str = "enzimos-microphone-cleanup.service";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
@@ -804,7 +804,7 @@ const PROFILE_SERVICES: [(&str, &str, &str); 2] = [
 
 /// Localized failure shown when NetworkManager cannot configure the address.
 pub fn wifi_address_error() -> &'static str {
-    enzui_shell::i18n::tr("shell-the-network-could-not-assign-an-ip-address")
+    enzimos_shell::i18n::tr("shell-the-network-could-not-assign-an-ip-address")
 }
 
 #[derive(Clone)]

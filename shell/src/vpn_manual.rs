@@ -3,7 +3,7 @@
 //! User passwords are requested at connect time. Group and pre-shared secrets are kept in
 //! NetworkManager's root-only store.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 
 /// The kind of VPN.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

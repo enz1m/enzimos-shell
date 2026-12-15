@@ -1,5 +1,5 @@
 use super::{Message, SettingsApp};
-use enzui_shell::{
+use enzimos_shell::{
     googlebook_light_bar::{self, Change, Mode, WHITE},
     i18n::tr,
     settings,

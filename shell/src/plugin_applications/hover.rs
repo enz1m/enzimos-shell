@@ -2,9 +2,9 @@ use crate::{
     Message, Shell,
     dock_ui::{self, Origin},
 };
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
+use enzimos_shell::{
     dock::{Position, Window},
     search::WindowTarget,
 };
@@ -400,7 +400,7 @@ impl iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for WheelTarge
 
 pub(super) fn window_context(
     window: &Window,
-    snapshot: &enzui_shell::dock::Snapshot,
+    snapshot: &enzimos_shell::dock::Snapshot,
 ) -> Option<String> {
     if window.minimized {
         return Some(tr("shell-minimized").to_owned());
@@ -487,7 +487,7 @@ impl Shell {
                     self.dock.window
                 };
                 window.map_or_else(Task::none, |window| {
-                    enzui_shell::widget_bounds::bounds(window, format!("dock-app-{id}"))
+                    enzimos_shell::widget_bounds::bounds(window, format!("dock-app-{id}"))
                         .map(move |bounds| message(Event::Bounds(serial, origin, bounds)))
                 })
             }
@@ -530,7 +530,7 @@ impl Shell {
                     .collect::<Vec<_>>();
                 let mut body = g.body;
                 let position = if self.dock.preferences.position == Position::Bar {
-                    if self.bar == enzui_shell::settings::BarEdge::Top {
+                    if self.bar == enzimos_shell::settings::BarEdge::Top {
                         body.y = point.y;
                         body.height = f32::from(self.metrics.bar) / 2.0;
                         Position::Top
@@ -684,7 +684,7 @@ impl Shell {
                 {
                     picture = tokio::time::timeout(
                         Duration::from_millis(650),
-                        enzui_shell::previews::capture_window(
+                        enzimos_shell::previews::capture_window(
                             root,
                             target.address.clone(),
                             pixels[0],
@@ -841,7 +841,7 @@ impl Shell {
                     radius: radius.into(),
                     width: 1.0,
                     color: if glass {
-                        enzui_shell::reveal::glass_rim(palette.surface)
+                        enzimos_shell::reveal::glass_rim(palette.surface)
                     } else {
                         palette.border
                     },

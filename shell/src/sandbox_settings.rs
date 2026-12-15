@@ -1,7 +1,7 @@
 use super::{Message as ParentMessage, SettingsApp};
-use enzui_shell::i18n::tr;
-use enzui_shell::sandbox_policy::{self, Category, Edit, Entry, Grant, Portals, Snapshot, Source};
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::sandbox_policy::{self, Category, Edit, Entry, Grant, Portals, Snapshot, Source};
+use enzimos_shell::tr;
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
     text::enz_text,
@@ -116,9 +116,9 @@ impl SettingsApp {
             && self.sandbox.open.as_deref() != Some(app)
             && (!self.controls_live()
                 || !self
-                    .reading(enzui_shell::system_settings::Panel::Apps)
+                    .reading(enzimos_shell::system_settings::Panel::Apps)
                     .is_some_and(|reading| match reading {
-                        enzui_shell::system_settings::Reading::Apps(apps) => apps
+                        enzimos_shell::system_settings::Reading::Apps(apps) => apps
                             .permissions
                             .apps
                             .as_ref()
@@ -491,7 +491,7 @@ impl SettingsApp {
                                         Some(allow),
                                     ))
                                 })
-                                .aria_label(enzui_shell::tr!("shell-a11y-allow", "arg0" => enzui_shell::i18n::argument(&(grant.label()))))
+                                .aria_label(enzimos_shell::tr!("shell-a11y-allow", "arg0" => enzimos_shell::i18n::argument(&(grant.label()))))
                                 .enabled(
                                     self.controls_live()
                                         && self.sandbox.pending.is_none()
@@ -499,7 +499,7 @@ impl SettingsApp {
                                 )
                                 .into_element(),
                                 enz_button(
-                                    enzui_shell::i18n::tr("shell-forget"),
+                                    enzimos_shell::i18n::tr("shell-forget"),
                                     ParentMessage::Sandbox(Message::Answer(
                                         generation,
                                         forget_token,
@@ -592,7 +592,7 @@ impl SettingsApp {
                         if detail == "own" {
                             tr("shell-can-own-the-name")
                         } else if detail == "none" {
-                            enzui_shell::i18n::tr("shell-blocked")
+                            enzimos_shell::i18n::tr("shell-blocked")
                         } else {
                             tr("shell-can-talk-to-it")
                         }

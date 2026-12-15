@@ -2,8 +2,8 @@
 mod controls;
 use controls::*;
 
-use enzui_shell::i18n::{self, tr};
-use enzui_shell::session_preferences::{LockLayout, LockMaterial};
+use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::session_preferences::{LockLayout, LockMaterial};
 use iced::{
     Alignment, Border, Color, Element, Length, Rectangle, Shadow, Vector,
     widget::{Space, button, column, container, image, row, stack, text},
@@ -29,7 +29,7 @@ pub(crate) enum Message {
     Osk(Osk),
     SwitchUser,
     NextLayout,
-    Media(enzui_shell::media::Control),
+    Media(enzimos_shell::media::Control),
 }
 
 /// A key of the on-screen keyboard.
@@ -78,9 +78,9 @@ impl Target {
             Self::PowerMenu => Message::TogglePower,
             Self::PowerOff => Message::PowerOff,
             Self::SwitchUser => Message::SwitchUser,
-            Self::MediaPrevious => Message::Media(enzui_shell::media::Control::Previous),
-            Self::MediaPlayPause => Message::Media(enzui_shell::media::Control::PlayPause),
-            Self::MediaNext => Message::Media(enzui_shell::media::Control::Next),
+            Self::MediaPrevious => Message::Media(enzimos_shell::media::Control::Previous),
+            Self::MediaPlayPause => Message::Media(enzimos_shell::media::Control::PlayPause),
+            Self::MediaNext => Message::Media(enzimos_shell::media::Control::Next),
         }
     }
 }
@@ -192,13 +192,13 @@ pub(crate) struct Ui {
     power_reveal: f32,
     keyboard_reveal: f32,
     motion_targets: (f32, f32, f32),
-    pub clock: enzui_shell::session_preferences::LockClock,
+    pub clock: enzimos_shell::session_preferences::LockClock,
     pub shift: bool,
     pub symbols: bool,
     /// The active keyboard layout's code and name, shown when there are several.
     pub layout_badge: Option<(String, String)>,
     /// The active layout's letter keys for the on-screen keyboard.
-    pub letters: Option<std::sync::Arc<enzui_shell::osk_letters::OskLetters>>,
+    pub letters: Option<std::sync::Arc<enzimos_shell::osk_letters::OskLetters>>,
     /// The OS can open a greeter for another user (lock screen only).
     pub can_switch: bool,
     /// The theme the glass takes over a light backdrop.
@@ -720,7 +720,7 @@ impl Ui {
             // Use the full clock face to choose the date and digit ink so their tone stays
             // consistent.
             let face = width
-                / enzui_shell::lock_fonts::aspect(
+                / enzimos_shell::lock_fonts::aspect(
                     self.clock.font_family(),
                     self.clock.weight,
                     stacked,
@@ -1240,7 +1240,7 @@ impl Ui {
         keyboard: f32,
         alpha: f32,
     ) -> Option<Element<'a, Message>> {
-        use enzui_shell::media::Status;
+        use enzimos_shell::media::Status;
         const ART: f32 = 56.0;
         const HEIGHT: f32 = ART + 20.0;
         const RADIUS: f32 = 18.0;
@@ -1257,7 +1257,7 @@ impl Ui {
         let (left, top, width) = crate::clock_widgets::geometry(size, &self.clock, focus, keyboard);
         let digits = if self.clock.show_time {
             width
-                / enzui_shell::lock_fonts::aspect(
+                / enzimos_shell::lock_fonts::aspect(
                     self.clock.font_family(),
                     self.clock.weight,
                     stacked,

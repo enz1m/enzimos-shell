@@ -1,5 +1,5 @@
 use super::*;
-use enzui_shell::i18n;
+use enzimos_shell::i18n;
 
 /// Requests to greetd, its replies, and the socket that turns readable when a
 /// reply arrives, so a login screen waiting for nothing sleeps.
@@ -76,10 +76,10 @@ fn begin(ui: &mut ui::Ui, requests: &mpsc::Sender<greetd::Request>) {
     let Some(user) = greeter.users.get(greeter.user) else {
         return;
     };
-    greeter.fingerprint = enzui_shell::fingerprint::startup_supported()
-        && enzui_shell::fingerprint::startup_for(user.uid);
-    greeter.face = enzui_shell::face_unlock::greeter_supported()
-        && enzui_shell::face_unlock::greeter_ready(user.uid);
+    greeter.fingerprint = enzimos_shell::fingerprint::startup_supported()
+        && enzimos_shell::fingerprint::startup_for(user.uid);
+    greeter.face = enzimos_shell::face_unlock::greeter_supported()
+        && enzimos_shell::face_unlock::greeter_ready(user.uid);
     // Already signed in on this seat (fast user switching): its own lock
     // screen asks for the password, so no second desktop is started.
     if switch::available()
@@ -294,7 +294,7 @@ pub(super) fn greeter_event(
                 greeter.face = greeter
                     .users
                     .get(greeter.user)
-                    .is_some_and(|user| enzui_shell::face_unlock::greeter_ready(user.uid));
+                    .is_some_and(|user| enzimos_shell::face_unlock::greeter_ready(user.uid));
                 let said = greeter.notice.take();
                 greeter.notice = Some(match said {
                     Some(text) if greeter.face => text,
@@ -315,7 +315,7 @@ pub(super) fn greeter_event(
                 greeter.fingerprint = greeter
                     .users
                     .get(greeter.user)
-                    .is_some_and(|user| enzui_shell::fingerprint::startup_for(user.uid));
+                    .is_some_and(|user| enzimos_shell::fingerprint::startup_for(user.uid));
                 greeter.notice = Some(
                     tr(fingerprint_outcome(
                         greeter.fingerprint,

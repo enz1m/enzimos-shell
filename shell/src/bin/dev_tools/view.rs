@@ -44,8 +44,8 @@ impl App {
         let mut body = column![
             enz_view_switcher(
                 vec![
-                    SwitcherPage::new("ports", enzui_shell::i18n::tr("shell-ports-servers")),
-                    SwitcherPage::new("containers", enzui_shell::i18n::tr("shell-containers"))
+                    SwitcherPage::new("ports", enzimos_shell::i18n::tr("shell-ports-servers")),
+                    SwitcherPage::new("containers", enzimos_shell::i18n::tr("shell-containers"))
                 ],
                 usize::from(self.options.containers),
                 Message::Containers
@@ -54,7 +54,7 @@ impl App {
             row![
                 enz_checkbox(
                     self.options.system,
-                    enzui_shell::i18n::current().text("shell-system-listeners"),
+                    enzimos_shell::i18n::current().text("shell-system-listeners"),
                     Message::System
                 )
                 .id("developer-system-listeners".into())
@@ -152,7 +152,7 @@ impl App {
             } else {
                 body = body.push(
                     enz_text_field(
-                        enzui_shell::i18n::current().text("shell-look-up-a-port"),
+                        enzimos_shell::i18n::current().text("shell-look-up-a-port"),
                         "1–65535",
                         &self.port_query,
                         Message::PortQuery,
@@ -427,7 +427,7 @@ impl App {
                         client.clone()
                     ),
                     enz_button(
-                        enzui_shell::i18n::tr("shell-logs"),
+                        enzimos_shell::i18n::tr("shell-logs"),
                         Message::Logs(Target::Process(process.identity), client.clone())
                     )
                     .id(format!("dev-tools-logs-{row_key}").into())
@@ -435,7 +435,7 @@ impl App {
                     .enabled(!self.busy && !self.explicit_pending)
                     .into_element(),
                     enz_button(
-                        enzui_shell::i18n::tr("shell-inspect"),
+                        enzimos_shell::i18n::tr("shell-inspect"),
                         Message::Inspect(process.identity, client.clone())
                     )
                     .id(format!("dev-tools-inspect-{row_key}").into())
@@ -468,7 +468,7 @@ impl App {
                         .enabled(
                             !self.busy
                                 && !self.explicit_pending
-                                && !enzui_shell::desktop_session::mode().nested()
+                                && !enzimos_shell::desktop_session::mode().nested()
                         )
                         .into_element(),
                         enz_button(
@@ -484,8 +484,8 @@ impl App {
                         .enabled(
                             !self.busy
                                 && !self.explicit_pending
-                                && enzui_shell::desktop_session::mode()
-                                    == enzui_shell::desktop_session::Mode::Installed
+                                && enzimos_shell::desktop_session::mode()
+                                    == enzimos_shell::desktop_session::Mode::Installed
                         )
                         .into_element()
                     ]
@@ -525,7 +525,7 @@ impl App {
                     .enabled(
                         !self.busy
                             && !self.explicit_pending
-                            && !enzui_shell::desktop_session::mode().nested(),
+                            && !enzimos_shell::desktop_session::mode().nested(),
                     )
                     .into_element(),
                 );
@@ -586,7 +586,7 @@ impl App {
             rows = rows.push(
                 enz_text(tr("shell-no-accessible-docker-or-podman-endpoints")).into_element(),
             );
-            if enzui_shell::dev_monitor::podman::api_off() {
+            if enzimos_shell::dev_monitor::podman::api_off() {
                 rows = rows.push(enz_text(tr("shell-podman-is-installed-but-its-api-socket-for-your-account-is-off-dev-tools-rea"))
                     .size(TextSize::Footnote).into_element());
                 rows = rows.push(
@@ -842,7 +842,7 @@ impl App {
                                 .enabled(
                                     !self.busy
                                         && !self.explicit_pending
-                                        && !enzui_shell::desktop_session::mode().nested()
+                                        && !enzimos_shell::desktop_session::mode().nested()
                                 )
                                 .into_element(),
                                 enz_button(
@@ -854,8 +854,8 @@ impl App {
                                 .enabled(
                                     !self.busy
                                         && !self.explicit_pending
-                                        && enzui_shell::desktop_session::mode()
-                                            == enzui_shell::desktop_session::Mode::Installed
+                                        && enzimos_shell::desktop_session::mode()
+                                            == enzimos_shell::desktop_session::Mode::Installed
                                 )
                                 .into_element()
                             ]

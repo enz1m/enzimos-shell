@@ -1,7 +1,7 @@
 use super::*;
 use crate::system_controls::{Action, Failure};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::time::Duration;
 
 // polkit may ask an administrator for their password first.

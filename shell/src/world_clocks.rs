@@ -1,6 +1,6 @@
 //! Account-selected IANA world clocks resolved through system time-zone data.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::path::Path;
 
 /// At most this many clocks are kept.

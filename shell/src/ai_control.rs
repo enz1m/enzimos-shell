@@ -1,4 +1,4 @@
-use enzui_shell::ai_services::{self, Service, ServiceId};
+use enzimos_shell::ai_services::{self, Service, ServiceId};
 use serde::Serialize;
 use serde_json::{Value as Json, json};
 use std::collections::HashMap;
@@ -180,7 +180,7 @@ fn install_delay(hint: &str, remaining: Duration) -> Option<Duration> {
 pub(in crate::settings_app) fn error_message(error: zbus::Error) -> String {
     match error {
         zbus::Error::MethodError(name, ..) if name.as_str() == BUSY => {
-            enzui_shell::i18n::tr("ai-service-busy").to_owned()
+            enzimos_shell::i18n::tr("ai-service-busy").to_owned()
         }
         zbus::Error::MethodError(_, Some(message), _) if !message.is_empty() => message,
         error => error.to_string(),

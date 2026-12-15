@@ -3,8 +3,8 @@ use super::{
     catalogue::{FileIdentity, display_text},
 };
 use crate::{clipboard::session, compositor::Compositor};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::{os::unix::fs::MetadataExt, path::Path};
 
 #[derive(Clone, Copy, Debug)]
@@ -904,14 +904,14 @@ impl Compositor {
                 if !crate::parental::program_allowed(&crate::catalog::executable(root, &id)) {
                     return Err(tr("shell-this-app-is-not-allowed-on-this-account").into());
                 }
-                if (focus_existing || id == "enzui-settings")
+                if (focus_existing || id == "enzimos-settings")
                     && self
                         .focus_catalogue_app(root, &AppTarget::Prepared(id.clone()))
                         .await?
                 {
                     return Ok(());
                 }
-                if id == "enzui-settings" {
+                if id == "enzimos-settings" {
                     return self.launch_settings(root).await;
                 }
                 let launcher = root.join("scripts/launch-desktop-app");

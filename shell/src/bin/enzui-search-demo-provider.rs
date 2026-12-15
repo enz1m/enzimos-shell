@@ -5,7 +5,7 @@
     reason = "This command writes its result or probe protocol to stdout; diagnostics use stderr."
 )]
 
-use enzui_shell::i18n;
+use enzimos_shell::i18n;
 use std::collections::HashMap;
 use std::io::Write;
 use zbus::zvariant::{OwnedValue, Value};

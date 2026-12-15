@@ -1,7 +1,7 @@
 use super::*;
 use enzui_agent::center::{InvocationEvent, test_invocation};
-use enzui_shell::settings::{BarEdge, Change, Store};
-use enzui_shell::system_settings::Clock;
+use enzimos_shell::settings::{BarEdge, Change, Store};
+use enzimos_shell::system_settings::Clock;
 
 fn app() -> (SettingsApp, Store, tempfile::TempDir) {
     let directory = tempfile::tempdir().unwrap();
@@ -128,7 +128,7 @@ fn settings_app_center_behaviour() {
         // polkit answered before the withdrawal reached it.
         let _ = app.update(Message::AgentApproved(
             1,
-            Ok(enzui_shell::authorization::Approval::Approved),
+            Ok(enzimos_shell::authorization::Approval::Approved),
             None,
         ));
         assert!(

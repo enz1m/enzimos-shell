@@ -1,7 +1,7 @@
 use super::automatic_login;
 use super::{ImagePurpose, Message as Parent, SettingsApp};
-use enzui_shell::i18n::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::{
     settings_catalog::Category,
     user_accounts::{self, Account, Accounts, Action, SecretText},
 };
@@ -161,8 +161,8 @@ impl SettingsApp {
                     fields.revealed[0],
                     reveal(false)
                 )
-                .label(enzui_shell::i18n::current().text("shell-password"))
-                .placeholder(enzui_shell::i18n::current().text("shell-at-least-8-characters"))
+                .label(enzimos_shell::i18n::current().text("shell-password"))
+                .placeholder(enzimos_shell::i18n::current().text("shell-at-least-8-characters"))
                 .id(format!("{prefix}-secret").into())
                 .enabled(!self.users.busy && self.system_writes_allowed() && !self.closing)
                 .into_element()
@@ -175,8 +175,8 @@ impl SettingsApp {
                     fields.revealed[1],
                     reveal(true)
                 )
-                .label(enzui_shell::i18n::current().text("shell-confirm-password"))
-                .placeholder(enzui_shell::i18n::current().text("shell-enter-the-same-password"))
+                .label(enzimos_shell::i18n::current().text("shell-confirm-password"))
+                .placeholder(enzimos_shell::i18n::current().text("shell-enter-the-same-password"))
                 .id(format!("{prefix}-confirmation").into())
                 .enabled(!self.users.busy && self.system_writes_allowed() && !self.closing)
                 .into_element()
@@ -650,8 +650,8 @@ impl SettingsApp {
         let picture = account
             .icon
             .as_deref()
-            .and_then(|path| enzui_shell::profile_image::avatar(std::path::Path::new(path)));
-        enzui_shell::default_avatar::element(
+            .and_then(|path| enzimos_shell::profile_image::avatar(std::path::Path::new(path)));
+        enzimos_shell::default_avatar::element(
             &account.name,
             &account.display,
             picture,
@@ -676,8 +676,8 @@ impl SettingsApp {
             .unwrap_or(&account.display);
         let uid = account.uid;
         let field = enz_text_field(
-            enzui_shell::i18n::current().text("shell-full-name"),
-            enzui_shell::i18n::current().text("shell-name"),
+            enzimos_shell::i18n::current().text("shell-full-name"),
+            enzimos_shell::i18n::current().text("shell-name"),
             name,
             move |s| {
                 msg(if own {
@@ -1030,7 +1030,7 @@ impl SettingsApp {
             };
             return body
                 .push(self.user_section("users/profile",enz_text(tr("shell-select-an-available-account-to-edit-its-profile")).into_element()).title(tr("shell-profile")).into_element())
-                .push(self.user_section("users/accounts",column![enz_text(notice).into_element(),enz_button(enzui_shell::i18n::tr("shell-retry"),msg(Message::Refresh)).id("users-retry".into()).enabled(!u.busy).into_element()].spacing(10)).title(tr("shell-accounts")).into_element())
+                .push(self.user_section("users/accounts",column![enz_text(notice).into_element(),enz_button(enzimos_shell::i18n::tr("shell-retry"),msg(Message::Refresh)).id("users-retry".into()).enabled(!u.busy).into_element()].spacing(10)).title(tr("shell-accounts")).into_element())
                 .push(self.user_section("users/new",enz_text(tr("shell-account-creation-needs-the-system-account-service-and-administrator-authoriz")).into_element()).title(tr("shell-add-user")).into_element()).into();
         };
         let writable =
@@ -1080,7 +1080,7 @@ impl SettingsApp {
         let mut people = column![].spacing(2);
         for account in &data.users {
             let own = account.uid == data.current;
-            let subtitle = enzui_shell::tr!(
+            let subtitle = enzimos_shell::tr!(
                 "account-summary",
                 "name" => account.name.as_str(),
                 "role" => if account.admin { tr("shell-administrator") } else { tr("shell-standard") },
@@ -1150,8 +1150,8 @@ impl SettingsApp {
                     "users/new",
                     column![
                         enz_text_field(
-                            enzui_shell::i18n::current().text("shell-full-name"),
-                            enzui_shell::i18n::current().text("shell-alex-morgan"),
+                            enzimos_shell::i18n::current().text("shell-full-name"),
+                            enzimos_shell::i18n::current().text("shell-alex-morgan"),
                             &n.display,
                             |v| msg(Message::NewDisplay(v))
                         )
@@ -1159,20 +1159,20 @@ impl SettingsApp {
                         .enabled(writable)
                         .into_element(),
                         enz_text_field(
-                            enzui_shell::i18n::current().text("shell-username"),
+                            enzimos_shell::i18n::current().text("shell-username"),
                             "alex",
                             &n.name,
                             |v| msg(Message::NewName(v))
                         )
                         .description(
-                            enzui_shell::i18n::current()
+                            enzimos_shell::i18n::current()
                                 .text("shell-lowercase-letters-numbers-hyphens-or-underscores")
                         )
                         .id("user-new-name".into())
                         .enabled(writable)
                         .into_element(),
                         self.password_fields(&n.passwords, true),
-                        super::settings_row(enzui_shell::i18n::tr("shell-administrator"))
+                        super::settings_row(enzimos_shell::i18n::tr("shell-administrator"))
                             .subtitle(tr("shell-can-install-software-and-manage-other-accounts"))
                             .switch(n.admin, |v| msg(Message::NewAdmin(v)))
                             .enabled(writable)
@@ -1208,7 +1208,7 @@ impl SettingsApp {
         {
             body = body.push(
                 self.user_section("users/manage", self.manage_editor(data, account, writable))
-                    .title(&enzui_shell::tr!("shell-manage-account-named", "arg0" => account.display.clone()))
+                    .title(&enzimos_shell::tr!("shell-manage-account-named", "arg0" => account.display.clone()))
                     .into_element(),
             );
         }
@@ -1323,7 +1323,7 @@ mod tests {
     fn a_keyring_left_on_the_old_password_is_a_warning() {
         let temp = tempfile::tempdir().unwrap();
         let (mut app, _) = SettingsApp::new(
-            enzui_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
+            enzimos_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
         );
         let _ = app.users_message(Message::OwnPasswordChanged(Ok(
             user_accounts::PasswordChange::KeyringNotUpdated,
@@ -1364,7 +1364,7 @@ mod tests {
         {
             let temp = tempfile::tempdir().unwrap();
             let (mut app, _) = SettingsApp::new(
-                enzui_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
+                enzimos_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
             );
             app.users.new = Some(NewUser::default());
             let _ = app.users_message(Message::NewSecret(
@@ -1395,7 +1395,7 @@ mod tests {
         {
             let temp = tempfile::tempdir().unwrap();
             let (mut app, _) = SettingsApp::new(
-                enzui_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
+                enzimos_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
             );
             app.users.pending = Some(Pending::Create("sam".into()));
             app.users.busy = true;

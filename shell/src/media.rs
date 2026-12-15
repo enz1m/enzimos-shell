@@ -1,6 +1,6 @@
 //! Event-driven MPRIS player controls; album art accepts local files only.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use zbus::zvariant::OwnedValue;

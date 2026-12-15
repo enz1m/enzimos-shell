@@ -1,6 +1,6 @@
 //! Read-only, bounded file-chooser places from user folders, pins, mounts and recent files.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::path::{Path, PathBuf};
 
 /// A sidebar entry.

@@ -1,11 +1,11 @@
 use super::forms::{CertificateFor, Form, Security};
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::system_settings::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::{
     AccessPoint, Details, Eap, InnerAuth, Interface, InterfaceKind, Ipv6Field, Ipv6Method,
     LinkState, Network, WiredField,
 };
-use enzui_shell::tr;
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use enzui_widgets::icon::enz_icon;
 use enzui_widgets::text::enz_text;
@@ -98,7 +98,7 @@ impl SettingsApp {
                     Parent::Menu("network/trust".into(), false),
                     vec![
                         (tr("shell-trusted-home-or-work").into(), choice(true)),
-                        (enzui_shell::i18n::tr("shell-public").into(), choice(false)),
+                        (enzimos_shell::i18n::tr("shell-public").into(), choice(false)),
                     ],
                 )
                 .enabled(writes && !uuid.is_empty())
@@ -107,15 +107,15 @@ impl SettingsApp {
         let dns: Element<'a, Parent> = match &self.system.forms.dns {
             Some((target, text)) if *target == connection => container(
                 column![
-                    enz_text_field(enzui_shell::i18n::current().text("shell-dns-servers"), "1.1.1.1, 9.9.9.9", text, |t| form(Form::DnsEdit(t)))
-                        .description(enzui_shell::i18n::current().text("shell-separate-addresses-with-commas-leave-empty-to-use-the-network-s-own-servers"))
+                    enz_text_field(enzimos_shell::i18n::current().text("shell-dns-servers"), "1.1.1.1, 9.9.9.9", text, |t| form(Form::DnsEdit(t)))
+                        .description(enzimos_shell::i18n::current().text("shell-separate-addresses-with-commas-leave-empty-to-use-the-network-s-own-servers"))
                         .on_submit(form(Form::DnsSave))
                         .id("network-dns".into())
                         .into_element(),
                     row![
                         iced::widget::Space::new().width(Length::Fill),
                         enz_button(tr("shell-cancel"), form(Form::Dns(None))).id("network-dns-cancel".into()).kind(ButtonKind::Plain).into_element(),
-                        enz_button(enzui_shell::i18n::tr("shell-save"), form(Form::DnsSave)).id("network-dns-save".into()).enabled(writes).into_element(),
+                        enz_button(enzimos_shell::i18n::tr("shell-save"), form(Form::DnsSave)).id("network-dns-save".into()).enabled(writes).into_element(),
                     ]
                     .spacing(8),
                 ]
@@ -201,7 +201,7 @@ impl SettingsApp {
         }
         let mut panel = column![].spacing(2);
         // Trust is a firewalld zone; without firewalld it would change nothing.
-        if self.offers(enzui_shell::platform::Feature::NetworkTrust) {
+        if self.offers(enzimos_shell::platform::Feature::NetworkTrust) {
             panel = panel.push(trust);
         }
         let ipv6 = self.ipv6_editor(&connection, &profile, writes);
@@ -219,7 +219,7 @@ impl SettingsApp {
     fn ipv4_editor<'a>(
         &'a self,
         connection: &str,
-        profile: &enzui_shell::system_settings::Profile,
+        profile: &enzimos_shell::system_settings::Profile,
         writes: bool,
     ) -> Element<'a, Parent> {
         let Some(edit) = self
@@ -230,7 +230,7 @@ impl SettingsApp {
             .filter(|e| e.connection == connection)
         else {
             let current = match &profile.ipv4 {
-                None => enzui_shell::i18n::tr("shell-automatic-dhcp").to_owned(),
+                None => enzimos_shell::i18n::tr("shell-automatic-dhcp").to_owned(),
                 Some(m) if m.gateway.is_empty() => {
                     tr!("shell-manual", "arg0" => m.address.clone())
                 }
@@ -274,26 +274,26 @@ impl SettingsApp {
                         && !edit.gateway.trim().is_empty()
             });
             let mut address = enz_text_field(
-                enzui_shell::i18n::current().text("shell-address"),
+                enzimos_shell::i18n::current().text("shell-address"),
                 "192.168.1.20/24",
                 &edit.address,
                 |t| form(Form::Ipv4Address(t)),
             )
             .description(
-                enzui_shell::i18n::current()
+                enzimos_shell::i18n::current()
                     .text("shell-the-address-and-its-prefix-length-after-the-slash"),
             )
             .on_submit(form(Form::Ipv4Save))
             .id("network-ipv4-address".into())
             .enabled(!saving);
             let mut gateway = enz_text_field(
-                enzui_shell::i18n::current().text("shell-gateway"),
+                enzimos_shell::i18n::current().text("shell-gateway"),
                 "192.168.1.1",
                 &edit.gateway,
                 |t| form(Form::Ipv4Gateway(t)),
             )
             .description(
-                enzui_shell::i18n::current()
+                enzimos_shell::i18n::current()
                     .text("shell-the-router-s-address-leave-empty-on-a-network-without-one"),
             )
             .on_submit(form(Form::Ipv4Save))
@@ -320,9 +320,9 @@ impl SettingsApp {
                     .into_element(),
                 enz_button(
                     if saving {
-                        enzui_shell::i18n::tr("shell-applying")
+                        enzimos_shell::i18n::tr("shell-applying")
                     } else {
-                        enzui_shell::i18n::tr("shell-apply")
+                        enzimos_shell::i18n::tr("shell-apply")
                     },
                     form(Form::Ipv4Save)
                 )
@@ -337,7 +337,7 @@ impl SettingsApp {
     fn ipv6_editor<'a>(
         &'a self,
         connection: &str,
-        profile: &enzui_shell::system_settings::Profile,
+        profile: &enzimos_shell::system_settings::Profile,
         writes: bool,
     ) -> Element<'a, Parent> {
         let Some(edit) = self
@@ -597,7 +597,7 @@ impl SettingsApp {
         else {
             let target = Some((device.clone(), interface.connection_uuid.clone()));
             return crate::settings_app::settings_row(tr("shell-wired-8021x"))
-                .subtitle(stored.map_or_else(|| tr("shell-off").to_owned(), enzui_shell::system_settings::Wired8021x::summary))
+                .subtitle(stored.map_or_else(|| tr("shell-off").to_owned(), enzimos_shell::system_settings::Wired8021x::summary))
                 .control(
                     enz_button(
                         if stored.is_some() { tr("shell-edit") } else { tr("shell-wired-set-up") },
@@ -751,7 +751,7 @@ impl SettingsApp {
                 row![
                     enz_icon("shield-check").size(20.0).into_element(),
                     column![
-                        enz_text(enzui_shell::tr!("shell-is-a-trusted-network", "arg0" => enzui_shell::i18n::argument(&(ssid)))).weight_rung(enzui_theme::WeightRung::Semibold).into_element(),
+                        enz_text(enzimos_shell::tr!("shell-is-a-trusted-network", "arg0" => enzimos_shell::i18n::argument(&(ssid)))).weight_rung(enzui_theme::WeightRung::Semibold).into_element(),
                         self.caption(tr("shell-choose-trusted-for-home-or-work-nearby-devices-can-find-this-computer-to-sha")),
                     ]
                     .spacing(4)
@@ -783,8 +783,8 @@ impl SettingsApp {
         let mut fields = column![].spacing(8);
         if join.hidden {
             let mut name = enz_text_field(
-                enzui_shell::i18n::current().text("shell-network-name"),
-                enzui_shell::i18n::current().text("shell-exact-name-including-capitals"),
+                enzimos_shell::i18n::current().text("shell-network-name"),
+                enzimos_shell::i18n::current().text("shell-exact-name-including-capitals"),
                 &join.ssid,
                 |t| form(Form::JoinSsid(t)),
             )
@@ -832,8 +832,8 @@ impl SettingsApp {
             fields = fields.push(self.eap_menus(join.eap, join.inner, false, !joining));
             fields = fields.push(
                 enz_text_field(
-                    enzui_shell::i18n::current().text("shell-username"),
-                    enzui_shell::i18n::current().text("shell-your-account-at-this-organisation"),
+                    enzimos_shell::i18n::current().text("shell-username"),
+                    enzimos_shell::i18n::current().text("shell-your-account-at-this-organisation"),
                     &join.identity,
                     |t| form(Form::JoinIdentity(t)),
                 )
@@ -882,14 +882,14 @@ impl SettingsApp {
             }
         }
         let placeholder = if tls {
-            enzui_shell::i18n::current().text("shell-wired-private-key-password-placeholder")
+            enzimos_shell::i18n::current().text("shell-wired-private-key-password-placeholder")
         } else if join.enterprise() {
-            enzui_shell::i18n::current().text("shell-your-account-password")
+            enzimos_shell::i18n::current().text("shell-your-account-password")
         } else {
-            enzui_shell::i18n::current().text("shell-network-password")
+            enzimos_shell::i18n::current().text("shell-network-password")
         };
         let mut password = enz_text_field(
-            enzui_shell::i18n::current().text(if tls {
+            enzimos_shell::i18n::current().text(if tls {
                 "shell-wired-private-key-password"
             } else {
                 "shell-password"
@@ -906,9 +906,9 @@ impl SettingsApp {
             )
             .id("network-join-reveal".into())
             .aria_label(if join.revealed {
-                enzui_shell::i18n::current().text("shell-hide-password")
+                enzimos_shell::i18n::current().text("shell-hide-password")
             } else {
-                enzui_shell::i18n::current().text("shell-show-password")
+                enzimos_shell::i18n::current().text("shell-show-password")
             })
             .into_element(),
         )
@@ -942,9 +942,9 @@ impl SettingsApp {
                     .into_element(),
                 enz_button(
                     if joining {
-                        enzui_shell::i18n::tr("shell-connecting")
+                        enzimos_shell::i18n::tr("shell-connecting")
                     } else {
-                        enzui_shell::i18n::tr("shell-connect")
+                        enzimos_shell::i18n::tr("shell-connect")
                     },
                     form(Form::JoinSubmit)
                 )
@@ -1068,7 +1068,7 @@ impl SettingsApp {
         let trailing: Element<'a, Parent> = if point.active {
             let open = self.system.forms.details.as_deref() == Some(point.ssid.as_str());
             row![
-                self.status_badge(enzui_shell::i18n::tr("shell-connected"), BadgeTone::Success),
+                self.status_badge(enzimos_shell::i18n::tr("shell-connected"), BadgeTone::Success),
                 enz_toolbar_icon(
                     if open { "chevron-up" } else { "chevron-down" },
                     form(Form::Details(Some(point.ssid.clone())))
@@ -1078,7 +1078,7 @@ impl SettingsApp {
                 } else {
                     tr("shell-show-network-details")
                 })
-                .tooltip(enzui_shell::i18n::tr("shell-details"))
+                .tooltip(enzimos_shell::i18n::tr("shell-details"))
                 .id(format!("wifi-details-{}", point.ssid).into())
                 .into_element(),
             ]
@@ -1428,8 +1428,8 @@ impl SettingsApp {
                                     }))
                                 )
                                 .id(format!("vpn-settings-{}", vpn.uuid).into())
-                                .aria_label(enzui_shell::tr!("shell-a11y-options-for", "arg0" => enzui_shell::i18n::argument(&(vpn.name))))
-                                .tooltip(enzui_shell::i18n::tr("shell-options"))
+                                .aria_label(enzimos_shell::tr!("shell-a11y-options-for", "arg0" => enzimos_shell::i18n::argument(&(vpn.name))))
+                                .tooltip(enzimos_shell::i18n::tr("shell-options"))
                                 .into_element(),
                                 {
                                     let toggle =
@@ -1458,8 +1458,8 @@ impl SettingsApp {
                         let details =
                             vpn.vpn
                                 .clone()
-                                .unwrap_or(enzui_shell::system_settings::Vpn {
-                                    service: enzui_shell::system_settings::VpnService::Other,
+                                .unwrap_or(enzimos_shell::system_settings::Vpn {
+                                    service: enzimos_shell::system_settings::VpnService::Other,
                                     route_all: true,
                                     metered: false,
                                     split_by_peers: false,
@@ -1471,11 +1471,11 @@ impl SettingsApp {
                         let sign_in = details.sign_in.as_ref().map(|current| {
                             let uuid = vpn.uuid.clone();
                             let editing: Option<&str> = self.system.forms.vpn_username.as_ref().filter(|(id, _)| *id == uuid).map(|(_, name)| name.as_str());
-                            let changed = editing.is_some_and(|name| Some(name.trim()) != current.as_deref() && enzui_shell::system_settings::valid_vpn_username(name));
+                            let changed = editing.is_some_and(|name| Some(name.trim()) != current.as_deref() && enzimos_shell::system_settings::valid_vpn_username(name));
                             let field_uuid = uuid.clone();
                             let placeholder = if current.is_some() { tr("shell-type-a-new-name-to-change-it") } else { tr("shell-the-name-your-vpn-provider-gave-you") };
                             let mut block = column![
-                                enz_text_field(enzui_shell::i18n::current().text("shell-sign-in-name"), placeholder, editing.unwrap_or(""), move |t| form(Form::VpnUsername(field_uuid.clone(), t)))
+                                enz_text_field(enzimos_shell::i18n::current().text("shell-sign-in-name"), placeholder, editing.unwrap_or(""), move |t| form(Form::VpnUsername(field_uuid.clone(), t)))
                                     .on_submit(form(Form::VpnUsernameSave))
                                     .id(format!("vpn-username-{uuid}").into())
                                     .enabled(writes)
@@ -1489,7 +1489,7 @@ impl SettingsApp {
                             if changed {
                                 block = block.push(row![
                                     iced::widget::Space::new().width(Length::Fill),
-                                    enz_button(enzui_shell::i18n::tr("shell-save"), form(Form::VpnUsernameSave)).kind(ButtonKind::Accent).size(ButtonSize::Sm).id(format!("vpn-username-save-{uuid}").into()).enabled(writes).into_element(),
+                                    enz_button(enzimos_shell::i18n::tr("shell-save"), form(Form::VpnUsernameSave)).kind(ButtonKind::Accent).size(ButtonSize::Sm).id(format!("vpn-username-save-{uuid}").into()).enabled(writes).into_element(),
                                 ]);
                             }
                             Element::from(container(block).padding([4, 12]))
@@ -1580,9 +1580,9 @@ impl SettingsApp {
                                         .into_element(),
                                     enz_button(
                                         if importing {
-                                            enzui_shell::i18n::tr("shell-importing")
+                                            enzimos_shell::i18n::tr("shell-importing")
                                         } else {
-                                            enzui_shell::i18n::tr("shell-import")
+                                            enzimos_shell::i18n::tr("shell-import")
                                         },
                                         form(Form::VpnSubmit)
                                     )
@@ -1607,7 +1607,7 @@ impl SettingsApp {
     }
     fn vpn_manual_form<'a>(&'a self, writes: bool) -> Element<'a, Parent> {
         use super::forms::VpnField;
-        use enzui_shell::vpn_manual::Kind;
+        use enzimos_shell::vpn_manual::Kind;
         let Some(spec) = &self.system.forms.vpn_manual else {
             return crate::settings_app::settings_row(tr("shell-vpn-add-manually"))
                 .subtitle(tr("shell-vpn-add-manually-detail"))
@@ -1689,8 +1689,8 @@ impl SettingsApp {
             );
         }
         let secret = match fields.secret {
-            Some(enzui_shell::vpn_manual::Secret::PreShared) => Some(tr("shell-vpn-psk")),
-            Some(enzui_shell::vpn_manual::Secret::Group) => Some(tr("shell-vpn-group-secret")),
+            Some(enzimos_shell::vpn_manual::Secret::PreShared) => Some(tr("shell-vpn-psk")),
+            Some(enzimos_shell::vpn_manual::Secret::Group) => Some(tr("shell-vpn-group-secret")),
             None if spec.kind == Kind::Ikev2 && spec.psk => Some(tr("shell-vpn-psk")),
             None => None,
         };
@@ -1751,7 +1751,7 @@ impl SettingsApp {
             .into()
     }
     fn internet_card<'a>(&'a self, network: Option<&Network>) -> Element<'a, Parent> {
-        use enzui_shell::network_connectivity::State;
+        use enzimos_shell::network_connectivity::State;
         let route = "network/internet";
         let mut rows = column![].spacing(2);
         let writes = self.system_writes();
@@ -1971,7 +1971,7 @@ impl SettingsApp {
                 .push(self.proxy_card(network.as_ref()))
                 .push(self.vpn_card(network.as_ref()))
         };
-        if self.offers(enzui_shell::platform::Feature::FirewallSwitch) {
+        if self.offers(enzimos_shell::platform::Feature::FirewallSwitch) {
             body.push(self.firewall_card(network.as_ref()))
         } else {
             body
@@ -1982,7 +1982,7 @@ impl SettingsApp {
 /// The metered row's value and subtitle message keys. An automatic profile
 /// shows NetworkManager's current decision, and none while it has not made one.
 fn metered_labels(
-    profile: &enzui_shell::system_settings::Profile,
+    profile: &enzimos_shell::system_settings::Profile,
     detected: Option<bool>,
 ) -> (&'static str, &'static str) {
     match (profile.metered_automatic, profile.metered, detected) {

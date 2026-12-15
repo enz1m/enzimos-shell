@@ -1,5 +1,5 @@
 use super::{ImagePurpose, Message as Parent, SettingsApp};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use enzui_widgets::file_chooser::{
     self, CancelReason, ChooserOptions, DbusBackend, FallbackBackend, FileFilter, FileRequest,
     FileResult, PendingRequest, PortalBackend, PortalOperation, PortalOutcome, PortalParent,
@@ -187,7 +187,7 @@ impl SettingsApp {
                         ))
                 } else if let Purpose::Certificate(target) = purpose {
                     use super::system_pages::CertificateFor;
-                    use enzui_shell::system_settings::WiredField;
+                    use enzimos_shell::system_settings::WiredField;
                     let (title, extensions): (_, &[&str]) = match target {
                         CertificateFor::JoinFile(WiredField::PrivateKey)
                         | CertificateFor::Wired(WiredField::PrivateKey) => (

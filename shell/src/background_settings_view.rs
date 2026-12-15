@@ -1,6 +1,6 @@
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use iced::widget::{column, row};
 
 impl SettingsApp {
@@ -328,7 +328,7 @@ impl SettingsApp {
                             && self.background.snapshot.as_ref().is_some_and(|snapshot| {
                                 snapshot.as_ref().is_ok_and(|snapshot| {
                                     !snapshot.policy_operation.as_ref().is_some_and(
-                                        enzui_shell::background_apps::PolicyOperation::pending,
+                                        enzimos_shell::background_apps::PolicyOperation::pending,
                                     )
                                 })
                             }),
@@ -403,9 +403,9 @@ impl SettingsApp {
                         body = body.push(self.caption(format!(
                             "{name}: {}",
                             if *value {
-                                enzui_shell::i18n::tr("shell-on")
+                                enzimos_shell::i18n::tr("shell-on")
                             } else {
-                                enzui_shell::i18n::tr("shell-off")
+                                enzimos_shell::i18n::tr("shell-off")
                             }
                         )));
                     }

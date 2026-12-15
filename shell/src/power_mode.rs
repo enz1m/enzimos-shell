@@ -1,7 +1,7 @@
 //! Power-profile client supporting either power-profiles-daemon bus name.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use zbus::zvariant::OwnedValue;
 
 const SERVICES: [(&str, &str, &str); 2] = [

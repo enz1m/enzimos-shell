@@ -3,8 +3,8 @@
 
 use crate::theme_presets::{self, Choices};
 use enzui_core::theme_file::{MAX_THEME_FILE_BYTES, ThemeDocument, ThemePaths, save_theme_atomic};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::path::PathBuf;
 
 /// What Settings knows about the theme file right now.

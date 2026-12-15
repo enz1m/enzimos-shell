@@ -1,5 +1,5 @@
 use super::*;
-use enzui_shell::system_settings::{
+use enzimos_shell::system_settings::{
     Discovered, Eap, Enterprise, InnerAuth, Ipv6, Ipv6Field, Ipv6Method, ManualIpv4, Secret,
     ServerCheck, Wired8021x, WiredField,
 };
@@ -13,7 +13,7 @@ pub(super) struct Forms {
     pub ipv4: Option<Ipv4Edit>,
     pub ipv6: Option<Ipv6Edit>,
     pub wired: Option<WiredEdit>,
-    pub proxy: Option<enzui_shell::network_proxy::Configuration>,
+    pub proxy: Option<enzimos_shell::network_proxy::Configuration>,
     pub hotspot: Option<HotspotEdit>,
     pub vpn_path: Option<String>,
     /// The VPN (by UUID) whose options are shown.
@@ -21,7 +21,7 @@ pub(super) struct Forms {
     /// The sign-in name being edited for that VPN.
     pub vpn_username: Option<(String, String)>,
     /// A VPN being added by hand.
-    pub vpn_manual: Option<enzui_shell::vpn_manual::Spec>,
+    pub vpn_manual: Option<enzimos_shell::vpn_manual::Spec>,
     pub vpn_manual_error: Option<&'static str>,
     /// The shared key is shown in clear.
     pub vpn_manual_reveal: bool,
@@ -37,7 +37,7 @@ pub(super) struct Forms {
     pub hostname: Option<String>,
     pub clock: Option<ClockEdit>,
     // Questions from the pairing agent, oldest first.
-    pub pair_prompts: Vec<enzui_shell::system_settings::pairing::Prompt>,
+    pub pair_prompts: Vec<enzimos_shell::system_settings::pairing::Prompt>,
     pub pin: String,
 }
 
@@ -194,9 +194,9 @@ impl Ipv6Edit {
     pub(super) fn config(&self) -> Ipv6 {
         Ipv6 {
             method: self.method,
-            addresses: enzui_shell::system_settings::split_list(&self.addresses),
+            addresses: enzimos_shell::system_settings::split_list(&self.addresses),
             gateway: self.gateway.trim().to_owned(),
-            dns: enzui_shell::system_settings::split_list(&self.dns),
+            dns: enzimos_shell::system_settings::split_list(&self.dns),
         }
     }
 }
@@ -350,7 +350,7 @@ pub(crate) enum Form {
     ChooseCertificate(CertificateFor),
     CertificateChosen(CertificateFor, String),
     ProxyEdit(bool),
-    ProxyMode(enzui_shell::network_proxy::Mode),
+    ProxyMode(enzimos_shell::network_proxy::Mode),
     ProxyHost(String),
     ProxyPort(String),
     ProxyBypass(String),
@@ -367,7 +367,7 @@ pub(crate) enum Form {
     VpnUsernameSave,
     /// Open (`true`) or close the form for adding a VPN by hand.
     VpnManual(bool),
-    VpnManualKind(enzui_shell::vpn_manual::Kind),
+    VpnManualKind(enzimos_shell::vpn_manual::Kind),
     VpnManualField(VpnField, String),
     VpnManualPsk(bool),
     VpnManualReveal,
@@ -437,7 +437,7 @@ impl SettingsApp {
                     && let Some(proxy) = forms
                         .proxy
                         .clone()
-                        .filter(enzui_shell::network_proxy::Configuration::valid)
+                        .filter(enzimos_shell::network_proxy::Configuration::valid)
                 {
                     return self.system_message(Message::Request(Request::Proxy(proxy)));
                 }
@@ -464,7 +464,7 @@ impl SettingsApp {
             Form::HotspotStart => {
                 if network_writes
                     && let Some(hotspot) = &forms.hotspot
-                    && enzui_shell::system_settings::hotspot::valid_credentials(&hotspot.ssid, &hotspot.password.0)
+                    && enzimos_shell::system_settings::hotspot::valid_credentials(&hotspot.ssid, &hotspot.password.0)
                 {
                     let request = Request::HotspotStart {
                         ssid: hotspot.ssid.clone(),
@@ -940,7 +940,7 @@ impl SettingsApp {
                 return self.system_message(Message::Request(Request::VpnUsername { uuid, name }));
             }
             Form::VpnManual(open) => {
-                forms.vpn_manual = open.then(enzui_shell::vpn_manual::Spec::default);
+                forms.vpn_manual = open.then(enzimos_shell::vpn_manual::Spec::default);
                 forms.vpn_manual_error = None;
                 forms.vpn_manual_reveal = false;
                 return Task::none();
@@ -984,7 +984,7 @@ impl SettingsApp {
                 if spec.name.trim().is_empty() {
                     spec.gateway.trim().clone_into(&mut spec.name);
                 }
-                if let Err(problem) = enzui_shell::vpn_manual::validate(&spec) {
+                if let Err(problem) = enzimos_shell::vpn_manual::validate(&spec) {
                     forms.vpn_manual_error = Some(problem);
                     return Task::none();
                 }
@@ -1066,8 +1066,8 @@ impl SettingsApp {
             }
             Form::AddManualPrinter => {
                 if let Some((name, address)) = &forms.printer_address
-                    && let Some(name) = enzui_shell::cups_admin::display_name(name)
-                    && let Some(uri) = enzui_shell::cups_admin::manual_uri(address)
+                    && let Some(name) = enzimos_shell::cups_admin::display_name(name)
+                    && let Some(uri) = enzimos_shell::cups_admin::manual_uri(address)
                 {
                     return self.system_message(Message::Request(Request::PrinterAdd(
                         Discovered {
@@ -1188,7 +1188,7 @@ impl SettingsApp {
             }
             _ => false,
         };
-        let trust = self.offers(enzui_shell::platform::Feature::NetworkTrust);
+        let trust = self.offers(enzimos_shell::platform::Feature::NetworkTrust);
         let forms = &mut self.system.forms;
         match (request, result) {
             (Request::Proxy(_), Ok(())) => {
@@ -1214,7 +1214,7 @@ impl SettingsApp {
                 true
             }
             (Request::WifiJoin { ssid, .. }, Err(error))
-                if error.as_str() == enzui_shell::system_settings::wifi_address_error() =>
+                if error.as_str() == enzimos_shell::system_settings::wifi_address_error() =>
             {
                 if forms.join.as_ref().is_some_and(|join| join.ssid == *ssid) {
                     forms.join = None;
@@ -1320,12 +1320,12 @@ impl SettingsApp {
             .unwrap_or_default()
             // "8:00 PM" stays on one line when the hint wraps.
             .replace(' ', "\u{a0}");
-        enzui_shell::tr!("shell-type-a-time-like", "arg0" => example)
+        enzimos_shell::tr!("shell-type-a-time-like", "arg0" => example)
     }
 
     pub(super) fn clock_format(&self) -> enzui_core::time_of_day::TimeFormat {
         use enzui_core::time_of_day::{DayPeriodLabels, HourCycle, TimeFormat};
-        let localizer = enzui_shell::i18n::current();
+        let localizer = enzimos_shell::i18n::current();
         TimeFormat::new(if self.settings.session.clock_24h {
             HourCycle::H23
         } else {

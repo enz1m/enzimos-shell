@@ -2,7 +2,7 @@
 //! The helper authenticates with polkitd; this client only relays questions and answers.
 
 use enzui_security::secret::SecretText;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
@@ -517,7 +517,7 @@ async fn register_with_retries(system: &zbus::Connection, session: &str) {
         match register(system, session).await {
             Ok(()) => return,
             Err(error) if attempt == REREGISTER_ATTEMPTS => {
-                eprintln!("enzui-polkit-agent: {error}");
+                eprintln!("enzimos-polkit-agent: {error}");
             }
             Err(_) => tokio::time::sleep(REREGISTER_DELAY * attempt).await,
         }
@@ -649,7 +649,7 @@ pub fn supervise(binary: std::path::PathBuf) {
                 failures + 1
             };
             if failures >= 5 {
-                eprintln!("enzui-shell: {} keeps exiting; giving up", binary.display());
+                eprintln!("enzimos-shell: {} keeps exiting; giving up", binary.display());
                 return;
             }
             std::thread::sleep(std::time::Duration::from_secs(2 * u64::from(failures)));

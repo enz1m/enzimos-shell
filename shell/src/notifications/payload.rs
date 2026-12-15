@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::widget::image::Handle;
 use std::collections::{BTreeSet, HashMap};
 use zbus::zvariant::{OwnedValue, Structure};

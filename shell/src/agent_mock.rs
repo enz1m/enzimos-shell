@@ -20,13 +20,13 @@ use tokio::{
 
 const MAX_FRAME: usize = 1 << 20;
 
-/// Where the mock listens: `$XDG_RUNTIME_DIR/enzui-agent-mock/service.sock`.
+/// Where the mock listens: `$XDG_RUNTIME_DIR/enzimos-agent-mock/service.sock`.
 #[must_use]
 pub fn socket_path() -> Option<PathBuf> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())?;
-    Some(runtime.join("enzui-agent-mock/service.sock"))
+    Some(runtime.join("enzimos-agent-mock/service.sock"))
 }
 
 #[derive(Clone, Debug)]

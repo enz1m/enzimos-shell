@@ -1,6 +1,6 @@
 use crate::search::{AppTarget, Item, Target, WindowTarget};
 use crate::shell_style::ShellStyle;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::{Rectangle, Size};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -419,7 +419,7 @@ impl App {
                 classes.push(
                     crate::catalog::desktop_id(id)
                         .unwrap_or(match id.as_str() {
-                            "enzui-settings" => "dev.enzim.Settings",
+                            "enzimos-settings" => "dev.enzim.Settings",
                             _ => id,
                         })
                         .into(),
@@ -449,7 +449,7 @@ impl App {
                     "accessories-text-editor",
                     "text-editor",
                 ],
-                "enzui-settings" => &["dev.enzim.Settings", "preferences-system"],
+                "enzimos-settings" => &["dev.enzim.Settings", "preferences-system"],
                 "enzim-task-manager" => &["dev.enzim.TaskManager", "utilities-system-monitor"],
                 _ => &["application-x-executable"],
             };

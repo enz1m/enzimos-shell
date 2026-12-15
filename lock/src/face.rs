@@ -6,8 +6,8 @@
 //! the password receipt and the failure count.
 
 use crate::auth;
-use enzui_shell::fingerprint::{self as policy, PasswordPolicy};
-use enzui_shell::i18n::tr;
+use enzimos_shell::fingerprint::{self as policy, PasswordPolicy};
+use enzimos_shell::i18n::tr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;

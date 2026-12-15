@@ -1,5 +1,5 @@
 use super::*;
-use enzui_shell::osk_letters::{OskLetters, shifted};
+use enzimos_shell::osk_letters::{OskLetters, shifted};
 use iced::widget::{column, row, stack};
 
 impl Ui {
@@ -79,13 +79,13 @@ impl Ui {
                     true
                 ),
                 key(
-                    enzui_shell::i18n::tr("shell-key-space").into(),
+                    enzimos_shell::i18n::tr("shell-key-space").into(),
                     Some(Message::Osk(Osk::Text(" ".into()))),
                     314.0,
                     false
                 ),
                 key(
-                    enzui_shell::i18n::tr("shell-enter").into(),
+                    enzimos_shell::i18n::tr("shell-enter").into(),
                     Some(Message::Submit),
                     64.0,
                     true
@@ -528,13 +528,13 @@ impl Ui {
                 column![
                     option(
                         "moon",
-                        enzui_shell::i18n::tr("shell-sleep"),
+                        enzimos_shell::i18n::tr("shell-sleep"),
                         Target::Sleep,
                         false
                     ),
                     option(
                         "rotate-cw",
-                        enzui_shell::i18n::tr("shell-restart"),
+                        enzimos_shell::i18n::tr("shell-restart"),
                         Target::Restart,
                         false
                     ),

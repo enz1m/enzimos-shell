@@ -1,11 +1,11 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 
-use enzui_shell::tr;
+use enzimos_shell::tr;
 #[path = "settings_preview_scene.rs"]
 mod scene;
 
 use super::{Message, SettingsApp};
-use enzui_shell::{
+use enzimos_shell::{
     notifications::preferences::{Change as NotificationChange, Style},
     settings::Change,
     shell_style::ShellStyle,
@@ -184,8 +184,8 @@ impl SettingsApp {
         };
         let rows = enz_card(
             column![
-                row("wifi", "Wi-Fi", enzui_shell::i18n::tr("place-home")),
-                row("bluetooth", "Bluetooth", enzui_shell::i18n::tr("shell-on"))
+                row("wifi", "Wi-Fi", enzimos_shell::i18n::tr("place-home")),
+                row("bluetooth", "Bluetooth", enzimos_shell::i18n::tr("shell-on"))
             ]
             .spacing(2),
         )
@@ -315,7 +315,7 @@ impl SettingsApp {
                     enz_text(if own == 1 {
                         tr("shell-1-desktop-has-its-own-layout").to_owned()
                     } else {
-                        enzui_shell::tr!("shell-desktops-have-their-own-layout", "arg0" => enzui_shell::i18n::argument(&(own)))
+                        enzimos_shell::tr!("shell-desktops-have-their-own-layout", "arg0" => enzimos_shell::i18n::argument(&(own)))
                     })
                     .size_px(enzui_theme::text_scale::effective().apply_px(12.0))
                     .into_element(),
@@ -343,16 +343,16 @@ impl SettingsApp {
         let mut palette = self.tokens().palette;
         let chrome = settings.chrome.color.tint(light, palette.accent);
         let tint = chrome.unwrap_or_else(|| {
-            let [r, g, b] = enzui_shell::panel_style::themed_surface(
+            let [r, g, b] = enzimos_shell::panel_style::themed_surface(
                 settings.theme_scheme.as_deref(),
                 self.theme.document(),
                 light,
             )
-            .unwrap_or_else(|| enzui_shell::desktop_frame::color(light));
+            .unwrap_or_else(|| enzimos_shell::desktop_frame::color(light));
             iced::Color::from_rgb8(r, g, b)
         });
         if let Some(chrome) = chrome
-            && enzui_shell::chrome_style::is_light(chrome) != light
+            && enzimos_shell::chrome_style::is_light(chrome) != light
         {
             palette = if light {
                 enzui_theme::Palette::dark()
@@ -366,7 +366,7 @@ impl SettingsApp {
         };
         let metrics = settings.effective_metrics();
         let shadow = settings.panel_shadow.min(if metrics.islands.is_some() {
-            enzui_shell::reveal::ISLAND_PANEL_SHADOW_MAX
+            enzimos_shell::reveal::ISLAND_PANEL_SHADOW_MAX
         } else {
             4
         });
@@ -378,12 +378,12 @@ impl SettingsApp {
                 .enabled(!self.closing && !self.preview_notification_busy)
                 .into_element()
         };
-        let card = enzui_shell::notifications::card::view(
-            enzui_shell::notifications::card::Card {
+        let card = enzimos_shell::notifications::card::view(
+            enzimos_shell::notifications::card::Card {
                 style: p.style,
-                surface: enzui_shell::notifications::card::Surface::Panel {
+                surface: enzimos_shell::notifications::card::Surface::Panel {
                     tint,
-                    shadow: enzui_shell::reveal::glass_shadow(
+                    shadow: enzimos_shell::reveal::glass_shadow(
                         shadow,
                         tint,
                         p.position.is_bottom(settings.bar),
@@ -415,7 +415,7 @@ impl SettingsApp {
         column![
             self.preview_frame(
                 container(container(card).width(Length::Fixed(f32::from(p.width))))
-                    .padding(enzui_shell::notifications::card::SHADOW_MARGIN)
+                    .padding(enzimos_shell::notifications::card::SHADOW_MARGIN)
                     .center_x(Length::Fill),
             ),
             self.choice_setting(

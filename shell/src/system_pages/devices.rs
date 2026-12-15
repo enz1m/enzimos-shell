@@ -1,8 +1,8 @@
 use super::forms::Form;
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::system_settings::{Bluetooth, PrinterState, Printers};
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::{Bluetooth, PrinterState, Printers};
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::widget::column;
 
@@ -27,9 +27,9 @@ impl SettingsApp {
                 .control(
                     enz_button(
                         if searching {
-                            enzui_shell::i18n::tr("shell-searching")
+                            enzimos_shell::i18n::tr("shell-searching")
                         } else {
-                            enzui_shell::i18n::tr("shell-search")
+                            enzimos_shell::i18n::tr("shell-search")
                         },
                         Self::request(Request::BluetoothSearch)
                     )
@@ -88,9 +88,9 @@ impl SettingsApp {
         &'a self,
         index: usize,
         address: &str,
-        audio: &enzui_shell::bluetooth_audio::Profiles,
+        audio: &enzimos_shell::bluetooth_audio::Profiles,
     ) -> Element<'a, Parent> {
-        use enzui_shell::bluetooth_audio::Profile;
+        use enzimos_shell::bluetooth_audio::Profile;
         let menu = format!("bluetooth/profile/{address}");
         let choices: Vec<_> = audio
             .available
@@ -239,7 +239,7 @@ impl SettingsApp {
                                     "x",
                                     Self::request(Request::BluetoothRemove(device.address.clone()))
                                 )
-                                .aria_label(enzui_shell::tr!("shell-forget-2", "arg0" => enzui_shell::i18n::argument(&(device.name))))
+                                .aria_label(enzimos_shell::tr!("shell-forget-2", "arg0" => enzimos_shell::i18n::argument(&(device.name))))
                                 .tooltip(tr("shell-forget-device"))
                                 .id(format!("bluetooth-remove-{index}").into())
                                 .enabled(self.system_writes())
@@ -365,7 +365,7 @@ impl SettingsApp {
                             tr("shell-stopped-by-an-error-on-the-printer").to_owned()
                         }
                     };
-                    let state = enzui_shell::cups_admin::status_line(
+                    let state = enzimos_shell::cups_admin::status_line(
                         state,
                         matches!(printer.state, PrinterState::Idle | PrinterState::Printing),
                         printer.alert,
@@ -391,7 +391,7 @@ impl SettingsApp {
                             "file-text",
                             Self::request(Request::PrinterTest(printer.name.clone()))
                         )
-                        .aria_label(enzui_shell::tr!("shell-a11y-print-a-test-page-on", "arg0" => enzui_shell::i18n::argument(&(printer.name))))
+                        .aria_label(enzimos_shell::tr!("shell-a11y-print-a-test-page-on", "arg0" => enzimos_shell::i18n::argument(&(printer.name))))
                         .tooltip(tr("shell-print-test-page"))
                         .id(format!("printer-test-{index}").into())
                         .enabled(self.system_writes())
@@ -402,7 +402,7 @@ impl SettingsApp {
                         )
                         .aria_label(format!(
                             "{} {}",
-                            if paused { enzui_shell::i18n::tr("shell-resume") } else { enzui_shell::i18n::tr("shell-a11y-pause") },
+                            if paused { enzimos_shell::i18n::tr("shell-resume") } else { enzimos_shell::i18n::tr("shell-a11y-pause") },
                             printer.name
                         ))
                         .tooltip(if paused {
@@ -411,13 +411,13 @@ impl SettingsApp {
                             tr("shell-pause-printing")
                         })
                         .id(format!("printer-pause-{index}").into())
-                        .enabled(self.system_writes() && enzui_shell::cups_admin::pause_available())
+                        .enabled(self.system_writes() && enzimos_shell::cups_admin::pause_available())
                         .into_element(),
                         enzui_widgets::toolbar_icon::enz_toolbar_icon(
                             "trash-2",
                             Self::request(Request::PrinterRemove(printer.name.clone()))
                         )
-                        .aria_label(enzui_shell::tr!("shell-remove-3", "arg0" => enzui_shell::i18n::argument(&(printer.name))))
+                        .aria_label(enzimos_shell::tr!("shell-remove-3", "arg0" => enzimos_shell::i18n::argument(&(printer.name))))
                         .tooltip(tr("shell-remove-printer"))
                         .id(format!("printer-remove-{index}").into())
                         .enabled(self.system_writes() && p.admin)
@@ -535,9 +535,9 @@ impl SettingsApp {
     }
     fn pairing_prompt<'a>(
         &'a self,
-        prompt: &enzui_shell::system_settings::pairing::Prompt,
+        prompt: &enzimos_shell::system_settings::pairing::Prompt,
     ) -> Element<'a, Parent> {
-        enzui_shell::system_settings::pairing::prompt_view(
+        enzimos_shell::system_settings::pairing::prompt_view(
             prompt,
             &self.system.forms.pin,
             self.tokens().palette,
@@ -560,9 +560,9 @@ impl SettingsApp {
                 .control(
                     enz_button(
                         if forms.printer_search {
-                            enzui_shell::i18n::tr("shell-searching")
+                            enzimos_shell::i18n::tr("shell-searching")
                         } else {
-                            enzui_shell::i18n::tr("shell-search")
+                            enzimos_shell::i18n::tr("shell-search")
                         },
                         form(Form::SearchPrinters)
                     )
@@ -577,8 +577,8 @@ impl SettingsApp {
         ]
         .spacing(2);
         let manual: Element<'a, Parent> = if let Some((name, address)) = &forms.printer_address {
-            let valid = enzui_shell::cups_admin::display_name(name).is_some()
-                && enzui_shell::cups_admin::manual_uri(address).is_some();
+            let valid = enzimos_shell::cups_admin::display_name(name).is_some()
+                && enzimos_shell::cups_admin::manual_uri(address).is_some();
             column![
                 enzui_widgets::text_field::enz_text_field(
                     tr("shell-printer-manual-name"),
@@ -633,7 +633,7 @@ impl SettingsApp {
                 // answers: offer to trust the network this computer is on.
                 let public = match self.reading(Panel::Network) {
                     Some(Reading::Network(network)) => {
-                        use enzui_shell::system_settings::{InterfaceKind, LinkState};
+                        use enzimos_shell::system_settings::{InterfaceKind, LinkState};
                         network
                             .interfaces
                             .iter()

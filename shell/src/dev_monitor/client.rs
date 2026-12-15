@@ -1,6 +1,6 @@
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::fmt::Write as _;
 
 #[derive(Clone, Debug)]

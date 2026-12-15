@@ -4,7 +4,7 @@
 //! enzimOS ships a user unit for Fcitx5. Elsewhere an installed `fcitx5`
 //! runs as a transient user unit of this desktop.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

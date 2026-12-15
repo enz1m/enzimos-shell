@@ -1,5 +1,5 @@
 use crate::bar_layout::{Item, Section};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, sync::Arc};

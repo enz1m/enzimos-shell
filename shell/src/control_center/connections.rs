@@ -1,5 +1,5 @@
 use super::{Message, Shell, detail_panel, option_row, section_label};
-use enzui_shell::{
+use enzimos_shell::{
     i18n::tr,
     settings::QuickAction,
     system_settings::{
@@ -219,7 +219,7 @@ fn finished(
     state.prompt = None;
     state.pin.clear();
     if result.is_ok()
-        || result.as_ref().is_err_and(|error| error.as_str() == enzui_shell::system_settings::wifi_address_error())
+        || result.as_ref().is_err_and(|error| error.as_str() == enzimos_shell::system_settings::wifi_address_error())
     {
         state.join = None;
     }
@@ -443,7 +443,7 @@ const QUICK_WIFI_OTHER: usize = 5;
 
 /// The network details' height for the rows they show, up to the fixed maximum.
 pub(super) fn network_detail_height(shell: &Shell) -> f32 {
-    let maximum = enzui_shell::control_tile::detail_height(QuickAction::Network);
+    let maximum = enzimos_shell::control_tile::detail_height(QuickAction::Network);
     let state = &shell.control_connections;
     let font = f32::from(shell.metrics.text);
     let small = (font - 2.0).max(10.0);
@@ -633,7 +633,7 @@ pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
                                 shell,
                                 "quick-wifi-more".into(),
                                 "settings",
-                                enzui_shell::i18n::count(
+                                enzimos_shell::i18n::count(
                                     "shell-more-networks-count",
                                     hidden as u64,
                                 ),
@@ -766,7 +766,7 @@ pub(super) fn bluetooth(shell: &Shell) -> Element<'_, Message> {
 #[cfg(test)]
 #[test]
 fn changing_panels_drops_credentials_and_late_results() {
-    use enzui_shell::compositor::Compositor;
+    use enzimos_shell::compositor::Compositor;
     use std::path::PathBuf;
 
     let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();

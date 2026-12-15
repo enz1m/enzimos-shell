@@ -1,4 +1,4 @@
-use enzui_shell::dock::{Group, Slots};
+use enzimos_shell::dock::{Group, Slots};
 use enzui_theme::{MotionScale, MotionToken};
 use std::time::Instant;
 

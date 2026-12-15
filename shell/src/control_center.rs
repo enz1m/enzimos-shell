@@ -4,9 +4,9 @@ use enzui_core::{
     context_menu::{InvocationKind, Point as MenuPoint},
     menu_model::{CheckState, EntryId, MenuEntryModel, MenuModel},
 };
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
+use enzimos_shell::{
     control_grid::{Detail, Grid},
     control_layout::Shape,
     control_tile::{self, Info, ValueControl},
@@ -116,12 +116,12 @@ pub(crate) fn status_button(shell: &Shell) -> Element<'_, Message> {
     }
     if s.game_mode
         .as_ref()
-        .is_some_and(enzui_shell::game_mode::Status::active)
+        .is_some_and(enzimos_shell::game_mode::Status::active)
     {
         icons = icons.push(enz_icon("gamepad-2").size(size).into_element());
     }
     icons = icons.push(enz_icon("sliders-horizontal").size(size).into_element());
-    enzui_shell::bar_item::trigger(enz_clickable(icons, Message::ToggleControls), shell.metrics)
+    enzimos_shell::bar_item::trigger(enz_clickable(icons, Message::ToggleControls), shell.metrics)
         .aria_label(tr("shell-control-center-2"))
         .description(if shell.privacy.any() {
             shell.privacy.describe()
@@ -134,8 +134,8 @@ pub(crate) fn status_button(shell: &Shell) -> Element<'_, Message> {
         .into_element()
 }
 /// "62% · About 3 h 20 min left", or the percentage alone.
-fn battery_summary(battery: &enzui_shell::system_controls::Battery) -> String {
-    match enzui_shell::battery_estimate::describe(battery.estimate) {
+fn battery_summary(battery: &enzimos_shell::system_controls::Battery) -> String {
+    match enzimos_shell::battery_estimate::describe(battery.estimate) {
         Some(time) => format!("{}% · {time}", battery.percent),
         None => format!("{}%", battery.percent),
     }
@@ -192,7 +192,7 @@ fn primary(shell: &Shell, action: QuickAction) -> Message {
         QuickAction::Lock => Message::SystemAction(Action::Lock),
         QuickAction::Power => Message::ShowPower,
         QuickAction::NightLight => Message::QuickSetting(
-            enzui_shell::settings::Change::NightLight(enzui_shell::night_light::Change::Enabled(
+            enzimos_shell::settings::Change::NightLight(enzimos_shell::night_light::Change::Enabled(
                 !shell.desired_settings.night_light.enabled,
             )),
         ),
@@ -235,14 +235,14 @@ fn primary(shell: &Shell, action: QuickAction) -> Message {
                 .or_else(|| drives.first())
         }) {
             Some(drive) => match &drive.mount {
-                Some(mount) => Message::Drive(enzui_shell::drives::Event::Open(mount.clone())),
+                Some(mount) => Message::Drive(enzimos_shell::drives::Event::Open(mount.clone())),
                 None => Message::SystemAction(Action::Mount(drive.clone())),
             },
             None => Message::RegionInterior,
         },
     }
 }
-fn keyboard(shell: &Shell) -> Option<&enzui_shell::compositor::Keyboard> {
+fn keyboard(shell: &Shell) -> Option<&enzimos_shell::compositor::Keyboard> {
     shell
         .snapshot
         .as_ref()
@@ -383,14 +383,14 @@ pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
                 Message::ControlMenuOpen(action, at)
             }
         };
-        let child = enzui_shell::secondary_press::secondary_press(
+        let child = enzimos_shell::secondary_press::secondary_press(
             child,
             ((details || menu) && secondary_enabled).then_some(open),
         )
         .hold(holds_open_details(shell, action))
         .feedback(
             tile_theme.palette.text,
-            enzui_shell::control_layout::row_height(font) / 2.0,
+            enzimos_shell::control_layout::row_height(font) / 2.0,
         )
         .reduced_motion(tile_theme.motion.reduced_motion);
         let child: Element<'_, Message> = if details || menu {
@@ -419,7 +419,7 @@ pub(super) fn controls(shell: &Shell) -> Element<'_, Message> {
         Grid::new(
             std::sync::Arc::clone(&shell.desired_settings.controls),
             items,
-            enzui_shell::control_layout::row_height(font),
+            enzimos_shell::control_layout::row_height(font),
             &theme,
             false,
             |_| Message::RegionInterior,
@@ -460,7 +460,7 @@ fn details(shell: &Shell, action: QuickAction) -> Element<'_, Message> {
             ],
             vec![
                 enz_button(
-                    enzui_shell::i18n::tr("shell-restart-2"),
+                    enzimos_shell::i18n::tr("shell-restart-2"),
                     Message::Confirm(Action::Restart),
                 )
                 .kind(ButtonKind::Quiet)
@@ -536,7 +536,7 @@ fn privacy_list(shell: &Shell) -> Option<Element<'_, Message>> {
         list = list.push(
             row![
                 enz_icon(icon).size(16.0).tint(color).into_element(),
-                enz_text(enzui_shell::tr!("shell-in-use-by", "arg0" => enzui_shell::i18n::argument(&(what)), "arg1" => enzui_shell::i18n::argument(&(names))))
+                enz_text(enzimos_shell::tr!("shell-in-use-by", "arg0" => enzimos_shell::i18n::argument(&(what)), "arg1" => enzimos_shell::i18n::argument(&(names))))
                     .size_px((font - 1.0).max(10.0))
                     .wrap(true)
                     .into_element(),
@@ -551,10 +551,10 @@ fn privacy_list(shell: &Shell) -> Option<Element<'_, Message>> {
         .filter(|_| !shell.desired_settings.sharing_indicator);
     if let Some(access) = sharing {
         let permission = match access {
-            enzui_shell::remote_access::SharingGrant::ViewOnly => {
+            enzimos_shell::remote_access::SharingGrant::ViewOnly => {
                 tr("shell-viewers-can-watch-this-desktop")
             }
-            enzui_shell::remote_access::SharingGrant::Control => {
+            enzimos_shell::remote_access::SharingGrant::Control => {
                 tr("shell-viewers-can-watch-and-control-this-desktop")
             }
         };
@@ -691,7 +691,7 @@ fn section_label<'a>(shell: &Shell, title: &'static str) -> Element<'a, Message>
 }
 
 fn quick_details(shell: &Shell, action: QuickAction) -> Option<Element<'_, Message>> {
-    use enzui_shell::settings::Change;
+    use enzimos_shell::settings::Change;
     let p = shell.window_tokens(shell.control_center).palette;
     let font = f32::from(shell.metrics.text);
     let note = |text: String| -> Element<'_, Message> {
@@ -714,7 +714,7 @@ fn quick_details(shell: &Shell, action: QuickAction) -> Option<Element<'_, Messa
     };
     Some(match action {
         QuickAction::NightLight => {
-            use enzui_shell::night_light::{COOLEST, Change as Night, WARMEST};
+            use enzimos_shell::night_light::{COOLEST, Change as Night, WARMEST};
             let night = shell.desired_settings.night_light;
             let schedule = if night.scheduled {
                 tr!("shell-scheduled-from-to", "arg0" => format!("{:02}", night.from / 60), "arg1" => format!("{:02}", night.from % 60), "arg2" => format!("{:02}", night.to / 60), "arg3" => format!("{:02}", night.to % 60))
@@ -805,13 +805,13 @@ fn quick_details(shell: &Shell, action: QuickAction) -> Option<Element<'_, Messa
                     ));
                 }
             }
-            if enzui_shell::input_method::available() {
+            if enzimos_shell::input_method::available() {
                 let on = shell.desired_settings.input_method.unwrap_or(false);
                 body = body.push(
                     container(
                         enzui_widgets::toggle::enz_toggle(
                             on,
-                            enzui_shell::i18n::current().text("shell-input-method"),
+                            enzimos_shell::i18n::current().text("shell-input-method"),
                             move |value| Message::QuickSetting(Change::InputMethod(value)),
                         )
                         .id("keyboard-input-method".into())
@@ -833,7 +833,7 @@ fn quick_details(shell: &Shell, action: QuickAction) -> Option<Element<'_, Messa
                         let action: Element<'_, Message> = match &drive.mount {
                             Some(mount) => enz_toolbar_icon(
                                 "folder-open",
-                                Message::Drive(enzui_shell::drives::Event::Open(mount.clone())),
+                                Message::Drive(enzimos_shell::drives::Event::Open(mount.clone())),
                             )
                             .aria_label(tr!("shell-open-3", "arg0" => drive.label.clone()))
                             .tooltip(tr("shell-open"))
@@ -874,8 +874,8 @@ fn quick_details(shell: &Shell, action: QuickAction) -> Option<Element<'_, Messa
                                         "arrow-up-from-line",
                                         Message::SystemAction(Action::Eject(drive.clone()))
                                     )
-                                    .aria_label(enzui_shell::tr!("shell-a11y-eject", "arg0" => enzui_shell::i18n::argument(&(drive.label))))
-                                    .tooltip(enzui_shell::i18n::tr("shell-eject"))
+                                    .aria_label(enzimos_shell::tr!("shell-a11y-eject", "arg0" => enzimos_shell::i18n::argument(&(drive.label))))
+                                    .tooltip(enzimos_shell::i18n::tr("shell-eject"))
                                     .enabled(writes)
                                     .id(format!("drive-eject-{index}").into())
                                     .into_element(),
@@ -947,21 +947,21 @@ fn device_row<'a>(
 
 fn app_audio_row<'a>(
     shell: &'a Shell,
-    app: &'a enzui_shell::privacy::AppAudio,
+    app: &'a enzimos_shell::privacy::AppAudio,
 ) -> Element<'a, Message> {
     let p = shell.window_tokens(shell.control_center).palette;
     let font = f32::from(shell.metrics.text);
     let identity = app
         .ids
         .iter()
-        .map(|id| enzui_shell::search::catalogue::app_identity(id))
+        .map(|id| enzimos_shell::search::catalogue::app_identity(id))
         .find(|(_, icon)| icon.is_some());
     let name = identity
         .as_ref()
         .and_then(|(name, _)| name.clone())
         .unwrap_or_else(|| app.name.clone());
     let glyph: Element<'a, Message> = match identity.and_then(|(_, icon)| icon) {
-        Some(path) => enzui_shell::icon_theme::source(&path).into_element(20.0),
+        Some(path) => enzimos_shell::icon_theme::source(&path).into_element(20.0),
         None => enz_icon("app-window")
             .size(18.0)
             .tint(p.text_muted)
@@ -1057,7 +1057,7 @@ pub(super) fn audio_detail_height(shell: &Shell) -> f32 {
 }
 
 fn audio_devices(shell: &Shell) -> Element<'_, Message> {
-    use enzui_shell::audio_devices::Kind;
+    use enzimos_shell::audio_devices::Kind;
     let p = shell.window_tokens(shell.control_center).palette;
     let note = |text: String| -> Element<'_, Message> {
         container(
@@ -1157,7 +1157,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
     let header_button = |button| round(button, header_fill, header_control);
     let leading = if shell.accessibility_menu {
         row![
-            enz_text(enzui_shell::i18n::tr("shell-accessibility"))
+            enz_text(enzimos_shell::i18n::tr("shell-accessibility"))
                 .size_px(font + 2.0)
                 .weight_rung(enzui_theme::WeightRung::Semibold)
                 .into_element(),
@@ -1172,7 +1172,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                     .id("control-back".into())
                     .into_element()
             ),
-            enz_text(enzui_shell::i18n::tr("shell-power"))
+            enz_text(enzimos_shell::i18n::tr("shell-power"))
                 .size_px(font + 2.0)
                 .weight_rung(enzui_theme::WeightRung::Semibold)
                 .into_element(),
@@ -1333,20 +1333,20 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                     press: Message,
                     enabled: bool,
                     height: f32| {
-            container(enzui_shell::control_tile::action_tile(
+            container(enzimos_shell::control_tile::action_tile(
                 icon, label, press, id, &theme, enabled, font,
             ))
             .width(Length::Fill)
             .height(height)
             .into()
         };
-        let gap = enzui_shell::control_layout::GAP;
+        let gap = enzimos_shell::control_layout::GAP;
         let small = 84.0;
         let mut entries = column![
             iced::widget::Row::from_vec(vec![
                 tile(
                     "lock-keyhole",
-                    enzui_shell::i18n::tr("shell-lock"),
+                    enzimos_shell::i18n::tr("shell-lock"),
                     "power-lock",
                     Message::SystemAction(Action::Lock),
                     lock_ready,
@@ -1354,7 +1354,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                 ),
                 tile(
                     "moon",
-                    enzui_shell::i18n::tr("shell-suspend"),
+                    enzimos_shell::i18n::tr("shell-suspend"),
                     "power-suspend",
                     Message::SystemAction(Action::Suspend),
                     enabled,
@@ -1374,7 +1374,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
                 let mut row = vec![
                     tile(
                         "rotate-cw",
-                        enzui_shell::i18n::tr("shell-restart"),
+                        enzimos_shell::i18n::tr("shell-restart"),
                         "power-restart",
                         Message::Confirm(Action::Restart),
                         enabled,
@@ -1461,7 +1461,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
     let content = iced::widget::mouse_area(
         container(
             enz_scroll_view(container(body.width(Length::Fill)).id("control-body-extent"))
-                .inset(enzui_shell::panel_style::INSET)
+                .inset(enzimos_shell::panel_style::INSET)
                 .scrollbar_tokens(shell.tokens().scrollbar)
                 .backdrop(p.surface)
                 .into_element(),
@@ -1470,10 +1470,10 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
         .height(Length::Fill),
     )
     .on_press(Message::RegionInterior);
-    let bottom = shell.bar == enzui_shell::settings::BarEdge::Bottom;
+    let bottom = shell.bar == enzimos_shell::settings::BarEdge::Bottom;
     let island = matches!(
         shell.control_attachment,
-        enzui_shell::reveal::Attachment::Island { .. }
+        enzimos_shell::reveal::Attachment::Island { .. }
     );
     let join = shell.control_attachment.join(radius);
     let panel = container(content)

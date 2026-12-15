@@ -11,11 +11,11 @@ runtime=${ENZUI_HYPR_RUNROOT:-$XDG_RUNTIME_DIR/enzui-desktop}
 [[ -s "$runtime/instance" && "$(<"$runtime/instance")" == "$HYPRLAND_INSTANCE_SIGNATURE" ]] || { echo 'Wrong desktop instance' >&2; exit 2; }
 [[ -s "$runtime/wayland-display" && "$(<"$runtime/wayland-display")" == "$WAYLAND_DISPLAY" ]] || { echo 'Wrong desktop display' >&2; exit 2; }
 if [[ $app == enzui-assistant ]]; then
-  exec "${ENZUI_SHELL_BIN_DIR:-/usr/lib/enzui/bin}/enzui-shell-command" assistant-open
+  exec "${ENZUI_SHELL_BIN_DIR:-/usr/lib/enzui/bin}/enzimos-shell-command" assistant-open
 fi
 proxy_launch=()
-if [[ ${ENZUI_DESKTOP_SESSION:-} == installed && -x ${ENZUI_SHELL_BIN_DIR:-/usr/lib/enzui/bin}/enzui-shell-command ]]; then
-  proxy_launch=("${ENZUI_SHELL_BIN_DIR:-/usr/lib/enzui/bin}/enzui-shell-command" proxy-run --)
+if [[ ${ENZUI_DESKTOP_SESSION:-} == installed && -x ${ENZUI_SHELL_BIN_DIR:-/usr/lib/enzui/bin}/enzimos-shell-command ]]; then
+  proxy_launch=("${ENZUI_SHELL_BIN_DIR:-/usr/lib/enzui/bin}/enzimos-shell-command" proxy-run --)
 fi
 apps=$ROOT/.build/apps/bin
 if [[ -f "$ROOT/installed.json" ]]; then apps=$(python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["apps"]; assert a.startswith("/"); print(a)' "$ROOT/installed.json"); fi

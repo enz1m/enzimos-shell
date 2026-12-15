@@ -9,11 +9,11 @@ use enzui_agent::center::{
     CommitReportOutcome, CommitReported, CompletionDisposition, ConnectorEvent, ConsentScope,
     FunctionRisk, FunctionSpec,
 };
-use enzui_shell::authorization::{Approval, Authority, Change as ClockChange};
-use enzui_shell::i18n::tr;
-use enzui_shell::settings_agent::{self, Context, Entry, Scope, Target};
-use enzui_shell::system_settings::{Panel, Reading, Request};
-use enzui_shell::tr;
+use enzimos_shell::authorization::{Approval, Authority, Change as ClockChange};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::settings_agent::{self, Context, Entry, Scope, Target};
+use enzimos_shell::system_settings::{Panel, Reading, Request};
+use enzimos_shell::tr;
 use iced::{Subscription, Task};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -85,7 +85,7 @@ struct SetArgs {
 }
 
 pub(super) fn registry() -> AppFunctionRegistry<AgentCall> {
-    enzui_shell::i18n::canonical(|| {
+    enzimos_shell::i18n::canonical(|| {
         let [
             (list_in, list_out),
             (get_in, get_out),
@@ -256,7 +256,7 @@ fn desktop_functions() -> Vec<AppFunction<AgentCall>> {
 }
 
 pub(super) fn metadata() -> AppMetadata {
-    enzui_shell::i18n::canonical(|| AppMetadata {
+    enzimos_shell::i18n::canonical(|| AppMetadata {
         id: settings_agent::APP_ID.into(),
         name: tr("shell-settings").into(),
         description: tr("shell-desktop-and-computer-settings").into(),
@@ -314,7 +314,7 @@ impl Agent {
         let host = CenterProvision::discover(settings_agent::APP_ID).and_then(|provision| {
             CenterHost::spawn(provision, metadata(), registry())
                 .map_err(|error| {
-                    eprintln!("enzui-settings: MCP Center connection disabled: {error}");
+                    eprintln!("enzimos-settings: MCP Center connection disabled: {error}");
                 })
                 .ok()
         });
@@ -412,7 +412,7 @@ impl Agent {
         let receipt = host.complete_with_receipt(call, json!({"key": key, "value": value}));
         if receipt.disposition != CompletionDisposition::Queued {
             eprintln!(
-                "enzui-settings: {key} was changed for invocation {}, which could not be answered ({:?})",
+                "enzimos-settings: {key} was changed for invocation {}, which could not be answered ({:?})",
                 receipt.call.invocation_id(),
                 receipt.disposition
             );
@@ -447,7 +447,7 @@ impl Agent {
                 Err(CommitReportError::Unavailable) => false,
                 Err(error) => {
                     eprintln!(
-                        "enzui-settings: the commit of invocation {} was not reported ({error:?})",
+                        "enzimos-settings: the commit of invocation {} was not reported ({error:?})",
                         report.call.invocation_id()
                     );
                     false
@@ -474,7 +474,7 @@ impl Agent {
                 }
                 outcome => {
                     eprintln!(
-                        "enzui-settings: the broker did not store the commit of invocation {} ({outcome:?})",
+                        "enzimos-settings: the broker did not store the commit of invocation {} ({outcome:?})",
                         answer.call.invocation_id()
                     );
                     false
@@ -519,7 +519,7 @@ fn refusal(refusal: settings_agent::Refusal) -> CenterFailure {
 impl SettingsApp {
     fn agent_context<'a>(
         &self,
-        clock: Option<&'a enzui_shell::system_settings::Clock>,
+        clock: Option<&'a enzimos_shell::system_settings::Clock>,
     ) -> Context<'a> {
         Context {
             clock,
@@ -528,7 +528,7 @@ impl SettingsApp {
         }
     }
 
-    fn agent_clock(&self) -> Option<enzui_shell::system_settings::Clock> {
+    fn agent_clock(&self) -> Option<enzimos_shell::system_settings::Clock> {
         match self.reading(Panel::DateTime) {
             Some(Reading::DateTime(clock)) => Some(clock),
             _ => None,
@@ -661,7 +661,7 @@ impl SettingsApp {
             AgentCall::Desktop { tool, arguments } => {
                 let reference = call.reference();
                 let (task, handle) = Task::future(async move {
-                    let result = enzui_shell::desktop_control::settings_tool(tool, arguments).await;
+                    let result = enzimos_shell::desktop_control::settings_tool(tool, arguments).await;
                     Message::DesktopToolResult(reference, result)
                 })
                 .abortable();
@@ -730,7 +730,7 @@ impl SettingsApp {
         &mut self,
         call: CenterCall,
         entry: &'static Entry,
-        change: enzui_shell::settings::Change,
+        change: enzimos_shell::settings::Change,
     ) -> Task<Message> {
         if let Err(error) = self.settings.clone().preview(change.clone()) {
             self.agent

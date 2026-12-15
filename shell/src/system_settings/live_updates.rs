@@ -2,7 +2,7 @@
 //! (System1 `live-updates`) and the plain Pacman provider of other Arch systems.
 
 use super::{SystemSettings, UpdateJobPhase, enzimos};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -866,10 +866,10 @@ mod tests {
     fn only_an_unlinked_executable_counts_as_replaced() {
         use std::path::Path;
         assert!(replaced(Some(Path::new(
-            "/usr/lib/enzui/bin/enzui-settings (deleted)"
+            "/usr/lib/enzui/bin/enzimos-settings (deleted)"
         ))));
         assert!(!replaced(Some(Path::new(
-            "/usr/lib/enzui/bin/enzui-settings"
+            "/usr/lib/enzui/bin/enzimos-settings"
         ))));
         assert!(!replaced(None));
     }

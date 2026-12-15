@@ -1,8 +1,8 @@
 use super::model::Content;
 use super::model::{Message, Pane, State};
 use crate::Message as ShellMessage;
-use enzui_shell::i18n::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::{
     compositor::ControlGeometry,
     notifications::{
         model::{Archived, Key, Notification},
@@ -31,12 +31,12 @@ pub(super) fn center_padding(
     radius: f32,
 ) -> iced::Padding {
     let size = iced::Size::new(geometry.width, geometry.height);
-    let clip = enzui_shell::reveal::Reveal::popup(
+    let clip = enzimos_shell::reveal::Reveal::popup(
         bar == BarEdge::Bottom,
         geometry.attachment,
         radius,
         iced::Color::TRANSPARENT,
-        enzui_shell::reveal::PanelShadow {
+        enzimos_shell::reveal::PanelShadow {
             room: true,
             ..Default::default()
         },
@@ -44,10 +44,10 @@ pub(super) fn center_padding(
     .panel_frame(size, 1.0)
     .clip;
     iced::Padding {
-        top: clip.y + enzui_shell::panel_style::INSET,
-        right: size.width - clip.x - clip.width + enzui_shell::panel_style::INSET,
-        bottom: size.height - clip.y - clip.height + enzui_shell::panel_style::INSET,
-        left: clip.x + enzui_shell::panel_style::INSET,
+        top: clip.y + enzimos_shell::panel_style::INSET,
+        right: size.width - clip.x - clip.width + enzimos_shell::panel_style::INSET,
+        bottom: size.height - clip.y - clip.height + enzimos_shell::panel_style::INSET,
+        left: clip.x + enzimos_shell::panel_style::INSET,
     }
 }
 pub(super) fn key_id(key: Key) -> String {
@@ -157,7 +157,7 @@ impl State {
         let Some(snapshot) = &self.snapshot else {
             return Vec::new();
         };
-        enzui_shell::notifications::presentation::grouped_order(
+        enzimos_shell::notifications::presentation::grouped_order(
             snapshot
                 .active
                 .iter()
@@ -175,13 +175,13 @@ impl State {
             .history
             .iter()
             .filter(|entry| {
-                enzui_shell::notifications::presentation::history_matches(
+                enzimos_shell::notifications::presentation::history_matches(
                     entry,
                     &self.history_query,
                 )
             })
             .collect();
-        enzui_shell::notifications::presentation::grouped_order(
+        enzimos_shell::notifications::presentation::grouped_order(
             entries.iter().map(|entry| entry.principal.as_str()),
         )
         .into_iter()

@@ -395,7 +395,7 @@ def run():
             args = live_arguments(value, config, identity_now, output, live_socket)
         try:
             if not live:
-                args = static_arguments(value, Path(config["shell_bin_dir"]) / "enzui-wallpaper",
+                args = static_arguments(value, Path(config["shell_bin_dir"]) / "enzimos-wallpaper",
                                         settings, runtime / "wallpaper-images", animate, images)
             locale_env = dict(os.environ)
             if value.get("language", "auto") != "auto":

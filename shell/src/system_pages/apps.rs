@@ -1,7 +1,7 @@
 use super::*;
-use enzui_shell::default_apps::Kind;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::default_apps::Kind;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
     icon::enz_icon,
@@ -58,7 +58,7 @@ impl SettingsApp {
         &'a self,
         body: iced::widget::Column<'a, Parent>,
     ) -> iced::widget::Column<'a, Parent> {
-        if self.offers(enzui_shell::platform::Feature::BackgroundApps) {
+        if self.offers(enzimos_shell::platform::Feature::BackgroundApps) {
             body.push(self.background_card())
         } else {
             body
@@ -66,7 +66,7 @@ impl SettingsApp {
     }
     fn default_app_row<'a>(
         &'a self,
-        apps: &enzui_shell::system_settings::Apps,
+        apps: &enzimos_shell::system_settings::Apps,
         kind: Kind,
     ) -> Element<'a, Parent> {
         let candidates = apps.defaults.apps.get(&kind).map_or(&[][..], Vec::as_slice);
@@ -125,7 +125,7 @@ impl SettingsApp {
                     .map(|(index, app)| {
                         let message = match (kind, &app.program) {
                             (Kind::Terminal, Some(program)) => Parent::Change(
-                                enzui_shell::settings::Change::Terminal(program.clone()),
+                                enzimos_shell::settings::Change::Terminal(program.clone()),
                             ),
                             _ => Self::request(Request::DefaultApp {
                                 kind,
@@ -149,7 +149,7 @@ impl SettingsApp {
         let palette = self.tokens().palette;
         let icon: Element<'a, Parent> = match current.and_then(|at| candidates[at].icon.as_deref())
         {
-            Some(path) => enzui_shell::icon_theme::source(path).into_element(26.0),
+            Some(path) => enzimos_shell::icon_theme::source(path).into_element(26.0),
             None => enz_icon(glyph).size(18.0).tint(palette.text).into_element(),
         };
         Self::with_app_icon(icon, row)
@@ -172,7 +172,7 @@ impl SettingsApp {
     }
     fn startup_card<'a>(
         &'a self,
-        inventory: &enzui_shell::startup_apps::Inventory,
+        inventory: &enzimos_shell::startup_apps::Inventory,
     ) -> Element<'a, Parent> {
         let route = "apps/startup";
         let mut rows = column![].spacing(2);
@@ -237,14 +237,14 @@ impl SettingsApp {
     }
     fn screen_time_card<'a>(
         &'a self,
-        history: &enzui_shell::screen_time::History,
+        history: &enzimos_shell::screen_time::History,
         names: &std::collections::BTreeMap<String, String>,
     ) -> Element<'a, Parent> {
-        use enzui_shell::screen_time::duration_text;
+        use enzimos_shell::screen_time::duration_text;
         let route = "apps/screen_time";
         let on = self.settings.screen_time;
         let mut rows = column![self.switch_setting(route, on, |on| Parent::Change(
-            enzui_shell::settings::Change::ScreenTime(on)
+            enzimos_shell::settings::Change::ScreenTime(on)
         ))]
         .spacing(2);
         if on {
@@ -292,7 +292,7 @@ impl SettingsApp {
                 .iter()
                 .rev()
                 .filter_map(|(date, day)| {
-                    enzui_shell::screen_time::date_label(date)
+                    enzimos_shell::screen_time::date_label(date)
                         .map(|label| format!("{label} {}", duration_text(day.total)))
                 })
                 .take(7)
@@ -313,7 +313,7 @@ impl SettingsApp {
     }
     fn parental_card<'a>(
         &'a self,
-        supervised: Option<&[enzui_shell::parental::Account]>,
+        supervised: Option<&[enzimos_shell::parental::Account]>,
     ) -> Element<'a, Parent> {
         use enzui_widgets::button::{ButtonKind, enz_button};
         let route = "apps/parental";
@@ -436,9 +436,9 @@ impl SettingsApp {
                                     .into_element(),
                                 enz_button(
                                     if edit.saving {
-                                        enzui_shell::i18n::tr("shell-saving")
+                                        enzimos_shell::i18n::tr("shell-saving")
                                     } else {
-                                        enzui_shell::i18n::tr("shell-save")
+                                        enzimos_shell::i18n::tr("shell-save")
                                     },
                                     Parent::System(Message::ParentalSave)
                                 )
@@ -461,7 +461,7 @@ impl SettingsApp {
     }
     fn permissions_card<'a>(
         &'a self,
-        permissions: &enzui_shell::app_permissions::Permissions,
+        permissions: &enzimos_shell::app_permissions::Permissions,
     ) -> Element<'a, Parent> {
         let route = "apps/permissions";
         let mut rows = column![].spacing(2);
@@ -521,7 +521,7 @@ impl SettingsApp {
                         },
                     ),
                 );
-                let shown = enzui_shell::app_permissions::matching(apps, self.sandbox_filter());
+                let shown = enzimos_shell::app_permissions::matching(apps, self.sandbox_filter());
                 if shown.is_empty() {
                     rows = rows.push(self.info_row(
                         "search",
@@ -541,9 +541,9 @@ impl SettingsApp {
     }
     fn location_card<'a>(
         &'a self,
-        permissions: &enzui_shell::app_permissions::Permissions,
+        permissions: &enzimos_shell::app_permissions::Permissions,
     ) -> Element<'a, Parent> {
-        use enzui_shell::location::Mode;
+        use enzimos_shell::location::Mode;
         let route = "apps/location";
         if !permissions.location_provider {
             let row = self.info_row(
@@ -614,10 +614,10 @@ impl SettingsApp {
     }
     fn screen_sharing_card<'a>(
         &'a self,
-        listing: &enzui_shell::screencast_grants::Listing,
+        listing: &enzimos_shell::screencast_grants::Listing,
         names: &std::collections::BTreeMap<String, String>,
     ) -> Element<'a, Parent> {
-        use enzui_shell::screencast_grants::Source;
+        use enzimos_shell::screencast_grants::Source;
         let route = "apps/screen_sharing";
         let mut rows = column![].spacing(2);
         if let Some(error) = &listing.error {
@@ -690,11 +690,11 @@ impl SettingsApp {
     }
     fn permission_app_row<'a>(
         &'a self,
-        app: &enzui_shell::app_permissions::App,
+        app: &enzimos_shell::app_permissions::App,
     ) -> Element<'a, Parent> {
         let palette = self.tokens().palette;
         let icon: Element<'a, Parent> = match &app.icon {
-            Some(path) => enzui_shell::icon_theme::source(path).into_element(26.0),
+            Some(path) => enzimos_shell::icon_theme::source(path).into_element(26.0),
             None => enz_icon("package")
                 .size(18.0)
                 .tint(palette.text)
@@ -744,7 +744,7 @@ impl SettingsApp {
             .find(|app| app.id == id)?
             .clone();
         let palette = self.tokens().palette;
-        let worker = enzui_shell::sandbox_policy::worker().is_some();
+        let worker = enzimos_shell::sandbox_policy::worker().is_some();
         let close = Parent::Sandbox(super::super::sandbox_settings::Message::Host(
             self.sandbox_generation(),
             enzui_widgets::modal_host::ModalHostEvent::Dismissed(
@@ -752,7 +752,7 @@ impl SettingsApp {
             ),
         ));
         let icon: Element<'_, Parent> = match &app.icon {
-            Some(path) => enzui_shell::icon_theme::source(path).into_element(40.0),
+            Some(path) => enzimos_shell::icon_theme::source(path).into_element(40.0),
             None => enz_icon("package")
                 .size(32.0)
                 .tint(palette.text_muted)
@@ -785,12 +785,12 @@ impl SettingsApp {
                         .into_element()
                 ]
                 .spacing(4);
-                for kind in enzui_shell::app_permissions::Kind::ALL {
+                for kind in enzimos_shell::app_permissions::Kind::ALL {
                     let row = crate::settings_app::settings_row(kind.label())
                         .id_prefix(format!("permission-{kind:?}"));
                     let row = match app.grants.iter().find(|(known, _)| *known == kind) {
                         Some((_, allowed)) => {
-                            row.subtitle(if *allowed { enzui_shell::i18n::tr("shell-remembered-allowed") } else { enzui_shell::i18n::tr("shell-remembered-denied") })
+                            row.subtitle(if *allowed { enzimos_shell::i18n::tr("shell-remembered-allowed") } else { enzimos_shell::i18n::tr("shell-remembered-denied") })
                         }
                         None => row.subtitle(if apps.permissions.portal_error.is_some() { tr("shell-remembered-answer-unavailable") } else { tr("shell-no-recognized-yes-no-answer-full-details-need-the-permissions-service") }),
                     };

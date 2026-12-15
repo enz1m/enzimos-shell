@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::futures::{SinkExt, channel::mpsc};
 use std::time::Duration;
 use std::{io, path::Path, process::Stdio, sync::Arc};

@@ -1,5 +1,5 @@
 use crate::Message;
-use enzui_shell::presentation::FitHeight;
+use enzimos_shell::presentation::FitHeight;
 use enzui_widgets::motion::SlideDirection;
 use iced::{
     Element, Length,
@@ -16,8 +16,8 @@ pub(crate) fn view<'a>(
     direction: SlideDirection,
     hidden: Message,
     theme: &iced::Theme,
-    reveal: enzui_shell::reveal::Reveal,
-    input: Option<enzui_shell::surface_input::SurfaceInput>,
+    reveal: enzimos_shell::reveal::Reveal,
+    input: Option<enzimos_shell::surface_input::SurfaceInput>,
     expressive: Option<enzui_theme::ExpressiveMotion>,
 ) -> Element<'a, Message> {
     view_fitted(
@@ -35,20 +35,20 @@ pub(crate) fn view_fitted<'a>(
     direction: SlideDirection,
     hidden: Message,
     theme: &iced::Theme,
-    reveal: enzui_shell::reveal::Reveal,
-    input: Option<enzui_shell::surface_input::SurfaceInput>,
+    reveal: enzimos_shell::reveal::Reveal,
+    input: Option<enzimos_shell::surface_input::SurfaceInput>,
     fit: Option<FitHeight>,
     glass: Option<enzui_theme::MaterialStyle>,
     expressive: Option<enzui_theme::ExpressiveMotion>,
 ) -> Element<'a, Message> {
     let fit = fit.or_else(|| {
         matches!(&hidden, Message::ControlsHidden(_)).then(|| {
-            let inset = enzui_shell::panel_style::INSET * 2.0 + reveal.join();
+            let inset = enzimos_shell::panel_style::INSET * 2.0 + reveal.join();
             FitHeight {
                 targets: vec![
                     (
                         "control-grid-extent".into(),
-                        inset + enzui_shell::control_layout::ACTIONS_ROW,
+                        inset + enzimos_shell::control_layout::ACTIONS_ROW,
                     ),
                     ("control-body-extent".into(), inset),
                 ],
@@ -58,7 +58,7 @@ pub(crate) fn view_fitted<'a>(
     });
     let margins = reveal.margins();
     mouse_area(
-        container(enzui_shell::presentation::attached_fitted(
+        container(enzimos_shell::presentation::attached_fitted(
             container(mouse_area(content).on_press(Message::RegionInterior))
                 .padding(margins)
                 .into(),
@@ -89,13 +89,13 @@ pub(crate) struct Popup {
     pub bottom: bool,
     pub hidden: Message,
     pub theme: iced::Theme,
-    pub attachment: enzui_shell::reveal::Attachment,
+    pub attachment: enzimos_shell::reveal::Attachment,
     pub radius: f32,
     pub color: iced::Color,
     pub expressive: Option<enzui_theme::ExpressiveMotion>,
-    pub input: Option<enzui_shell::surface_input::SurfaceInput>,
+    pub input: Option<enzimos_shell::surface_input::SurfaceInput>,
     /// The panel's shadow and the room its window keeps for one.
-    pub shadow: enzui_shell::reveal::PanelShadow,
+    pub shadow: enzimos_shell::reveal::PanelShadow,
     /// Liquid glass for a floating panel's body, when the compositor paints it.
     pub glass: Option<enzui_theme::MaterialStyle>,
 }
@@ -122,7 +122,7 @@ fn popup_with_input_shape<'a>(
     fit: Option<FitHeight>,
     shape_input: bool,
 ) -> Element<'a, Message> {
-    let mut reveal = enzui_shell::reveal::Reveal::popup(
+    let mut reveal = enzimos_shell::reveal::Reveal::popup(
         popup.bottom,
         popup.attachment,
         popup.radius,

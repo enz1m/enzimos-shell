@@ -1,6 +1,6 @@
 use super::{Message, Request, Shell};
-use enzui_shell::i18n::tr;
-use enzui_shell::system_controls::Action;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::system_controls::Action;
 use iced::{Task, window};
 use std::time::Instant;
 
@@ -67,9 +67,9 @@ impl Shell {
     }
 
     pub(crate) fn titlebar_theme(&mut self) -> Task<Message> {
-        let theme = enzui_shell::titlebar_theme::TitleBarTheme::new(
+        let theme = enzimos_shell::titlebar_theme::TitleBarTheme::new(
             &self.app_theme(),
-            enzui_shell::titlebar_theme::buttons(),
+            enzimos_shell::titlebar_theme::buttons(),
         );
         if self.titlebar_theme.as_ref() == Some(&theme) {
             return Task::none();
@@ -154,7 +154,7 @@ impl Shell {
             self.desired_settings.dock.enabled = false;
             self.dock.window = None;
             self.dock.menu = None;
-            window::close(id).chain(self.dock_save(enzui_shell::dock::Change::Enabled(false)))
+            window::close(id).chain(self.dock_save(enzimos_shell::dock::Change::Enabled(false)))
         } else if self.assistant.owns_trigger(id) {
             self.assistant_input_failed(id)
         } else if !self.island_panel(id) {
@@ -200,7 +200,7 @@ impl Shell {
             Task::perform(
                 async move {
                     tokio::task::spawn_blocking(move || {
-                        enzui_shell::surface_input::acquire(payload, shared)
+                        enzimos_shell::surface_input::acquire(payload, shared)
                     })
                     .await
                     .unwrap_or_else(|_| Err(tr("shell-input-region-worker-stopped").into()))

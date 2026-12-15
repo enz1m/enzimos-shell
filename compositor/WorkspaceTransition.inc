@@ -15,7 +15,7 @@ static SP<Render::ITexture> wallpaperTexture() {
         // The live layer stays in place and renders its own desktop parallax.
         if (layer->m_namespace == "enzui-live-wallpaper")
             return {};
-        if (layer->m_namespace != "enzui-wallpaper" && layer->m_namespace != "wallpaper")
+        if (layer->m_namespace != "enzimos-wallpaper" && layer->m_namespace != "wallpaper")
             continue;
         auto resource = layer->m_layerSurface.lock();
         auto surface = resource ? resource->m_surface.lock() : nullptr;

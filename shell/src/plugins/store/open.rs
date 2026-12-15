@@ -7,7 +7,7 @@ use super::{
     support::*,
 };
 use crate::settings;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::Value;
 use std::{
     fs::{self, File, OpenOptions},

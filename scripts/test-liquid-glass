@@ -6,7 +6,7 @@ the glass filters the stripes behind it, its rim is lit, its shadow falls
 outside it, and the same window without glass leaves the backdrop alone. A
 window of several differently shaped regions then moves for 40 frames, and
 the session's shared memory (where GPU buffers are charged) must not grow.
-Last, the enzUI app enzui-glass-sample (desktop_glass) must filter the
+Last, the enzUI app enzimos-glass-sample (desktop_glass) must filter the
 stripes behind its sidebar too.
 
   test-liquid-glass [--build-root .build/release-scene-7] [--shell-bin-dir .build/release/bin]
@@ -53,7 +53,7 @@ try:
     instance = (run / "instance").read_text().strip()
     xdg = next(p.parent.parent for p in Path(f"/run/user/{os.getuid()}").glob(f"*/hypr/{instance}"))
     env = dict(os.environ, XDG_RUNTIME_DIR=str(xdg), WAYLAND_DISPLAY=(run / "wayland-display").read_text().strip())
-    control = build / "hyprland-current-build/hyprctl/enz-hyprctl"
+    control = build / "hyprland-current-build/hyprctl/enzimos-hyprctl"
     if not control.is_file():
         control = control.with_name("hyprctl")
     hyprctl = [str(control), "-i", instance]
@@ -143,7 +143,7 @@ try:
     restored = shot("restored")
     if abs(luma(restored, x1 + 120, row) - luma(plain, x1 + 120, row)) > 3:
         failures.append("closing the glass window did not restore the backdrop")
-    sample = Path(args.shell_bin_dir) / "enzui-glass-sample"
+    sample = Path(args.shell_bin_dir) / "enzimos-glass-sample"
     hypr("dispatch", f"hl.dsp.exec_cmd('{sample}')")
     time.sleep(3.0)
     hypr("dispatch", "hl.dsp.window.move({x=300,y=120})")

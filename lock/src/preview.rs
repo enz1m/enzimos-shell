@@ -1,6 +1,6 @@
 use crate::{accounts, background, handle, ui};
 use enzui_core::app_runtime::{self, AccessibilityWake};
-use enzui_shell::i18n::{self, tr};
+use enzimos_shell::i18n::{self, tr};
 use enzui_widgets::a11y_actions::{apply_accessibility_wake, apply_pending_accessibility_actions};
 use iced::{
     Element, Subscription, Task,
@@ -32,7 +32,7 @@ struct Preview {
     accepted: bool,
     capture_pending: bool,
     preferences_read: Instant,
-    wallpaper: Option<enzui_shell::desktop_preferences::Wallpaper>,
+    wallpaper: Option<enzimos_shell::desktop_preferences::Wallpaper>,
     live: Option<crate::live_background::Live>,
     live_policy: (bool, bool),
     theme: iced::Theme,
@@ -54,11 +54,11 @@ struct Preview {
 type Layouts = Vec<(
     String,
     String,
-    std::sync::Arc<enzui_shell::osk_letters::OskLetters>,
+    std::sync::Arc<enzimos_shell::osk_letters::OskLetters>,
 )>;
 
 fn preview_layouts(layouts: &str) -> Layouts {
-    use enzui_shell::{
+    use enzimos_shell::{
         osk_letters::{OskLetters, badges_for_names},
         shortcut_map::KeyLabels,
     };
@@ -66,7 +66,7 @@ fn preview_layouts(layouts: &str) -> Layouts {
     let (codes, variants): (Vec<_>, Vec<_>) = layouts
         .split(',')
         .map(|entry| {
-            let (code, variant) = enzui_shell::system_settings::split_layout_entry(entry);
+            let (code, variant) = enzimos_shell::system_settings::split_layout_entry(entry);
             (code, variant.unwrap_or_default())
         })
         .unzip();
@@ -286,7 +286,7 @@ impl Preview {
             return;
         }
         if key == keyboard::Key::Named(Named::F7) {
-            use enzui_shell::{
+            use enzimos_shell::{
                 session_preferences::{LockMaterial, SessionChange},
                 settings::{Change, Store},
             };
@@ -432,7 +432,7 @@ impl Preview {
             Message::Tick(now) => {
                 if now.saturating_duration_since(self.preferences_read) >= Duration::from_secs(1) {
                     if let Some(settings) =
-                        enzui_shell::settings::Store::from_environment().and_then(|s| s.load().ok())
+                        enzimos_shell::settings::Store::from_environment().and_then(|s| s.load().ok())
                     {
                         let wallpaper = background::selected(
                             &settings.wallpaper,
@@ -548,7 +548,7 @@ impl Preview {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        use enzui_shell::session_preferences::ClockStyle;
+        use enzimos_shell::session_preferences::ClockStyle;
         use iced::{
             Alignment, Length,
             widget::{column, container, stack, text},
@@ -674,7 +674,7 @@ fn screenshot() -> Task<Message> {
 }
 
 fn fixture() -> ui::Ui {
-    let settings = enzui_shell::settings::Store::from_environment()
+    let settings = enzimos_shell::settings::Store::from_environment()
         .and_then(|s| s.load().ok())
         .unwrap_or_default();
     let mut ui = ui::Ui::new(tr("shell-alex-morgan").into(), settings.session.clock_24h);
@@ -772,7 +772,7 @@ pub fn run() -> iced::Result {
             ))
             .window_size(size)
             .font(iced::Font {
-                family: iced::font::Family::Name(enzui_shell::font_settings::default_sans()),
+                family: iced::font::Family::Name(enzimos_shell::font_settings::default_sans()),
                 ..Default::default()
             })
             .subscription(Preview::subscription)
@@ -781,7 +781,7 @@ pub fn run() -> iced::Result {
     )
 }
 
-async fn tokio_backdrop(wallpaper: enzui_shell::desktop_preferences::Wallpaper) -> ui::Images {
+async fn tokio_backdrop(wallpaper: enzimos_shell::desktop_preferences::Wallpaper) -> ui::Images {
     let (sender, receiver) = iced::futures::channel::oneshot::channel();
     std::thread::spawn(move || {
         let b = background::load(&wallpaper, 1366, 768);

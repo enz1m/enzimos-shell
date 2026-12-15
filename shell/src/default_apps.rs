@@ -1,7 +1,7 @@
 //! XDG MIME defaults from installed desktop entries; terminal choice uses compositor
 //! preferences.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -324,7 +324,7 @@ pub fn app_identity(id: &str) -> Option<(String, Option<PathBuf>)> {
             fields.entry(key.trim()).or_insert_with(|| value.trim());
         }
     }
-    let name: String = enzui_shell::i18n::desktop_text(&fields, "Name")?
+    let name: String = enzimos_shell::i18n::desktop_text(&fields, "Name")?
         .chars()
         .filter(|c| !c.is_control())
         .take(64)

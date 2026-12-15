@@ -1,6 +1,6 @@
 use super::{Message, Shell, window_settings};
-use enzui_shell::compositor::ControlGeometry;
-use enzui_shell::i18n::tr;
+use enzimos_shell::compositor::ControlGeometry;
+use enzimos_shell::i18n::tr;
 use enzui_widgets::{icon::enz_icon, progress_bar::enz_progress_bar, text::enz_text};
 use iced::widget::{container, row};
 use iced::{Element, Task, window};

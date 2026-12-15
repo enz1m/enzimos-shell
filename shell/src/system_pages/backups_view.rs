@@ -59,7 +59,7 @@ impl SettingsApp {
                 safety
                     .run_code
                     .as_deref()
-                    .map(enzui_shell::system_settings::backup_remote::error_message)
+                    .map(enzimos_shell::system_settings::backup_remote::error_message)
                     .unwrap_or_default(),
                 Some((tr("shell-failed"), BadgeTone::Error)),
             )
@@ -214,8 +214,8 @@ impl SettingsApp {
         };
         let tabs = enz_view_switcher(
             vec![
-                SwitcherPage::new("home", enzui_shell::tr!("shell-home-folder-2", "arg0" => enzui_shell::i18n::argument(&(home.len())))),
-                SwitcherPage::new("system", enzui_shell::tr!("shell-system-2", "arg0" => enzui_shell::i18n::argument(&(system.len())))),
+                SwitcherPage::new("home", enzimos_shell::tr!("shell-home-folder-2", "arg0" => enzimos_shell::i18n::argument(&(home.len())))),
+                SwitcherPage::new("system", enzimos_shell::tr!("shell-system-2", "arg0" => enzimos_shell::i18n::argument(&(system.len())))),
             ],
             usize::from(state.system_tab),
             |index| send(BackupsMessage::SystemTab(index == 1)),
@@ -291,7 +291,7 @@ impl SettingsApp {
                 crate::settings_app::settings_row(tr("shell-go-back-to-an-earlier-system"))
                     .subtitle(tr("shell-each-update-is-kept-as-its-own-version-start-an-earlier-one-from-updates-you"))
                     .icon("rotate-ccw")
-                    .control(enz_button(tr("shell-versions"), Parent::Page(enzui_shell::settings_catalog::Category::Updates)).id("backups-versions".into()).kind(ButtonKind::Secondary).size(ButtonSize::Sm).into_element())
+                    .control(enz_button(tr("shell-versions"), Parent::Page(enzimos_shell::settings_catalog::Category::Updates)).id("backups-versions".into()).kind(ButtonKind::Secondary).size(ButtonSize::Sm).into_element())
                     .into_element(),
             );
         }
@@ -389,7 +389,7 @@ impl SettingsApp {
         .tab_id_prefix("backup-restore-kind")
         .into_element();
         let mut field = enz_text_field(
-            enzui_shell::i18n::current().text("shell-its-place-in-your-home-folder"),
+            enzimos_shell::i18n::current().text("shell-its-place-in-your-home-folder"),
             if form.folder {
                 "Pictures/Holiday 2026"
             } else {
@@ -439,7 +439,7 @@ impl SettingsApp {
             "backups/points",
             iced::widget::container(
                 column![
-                    enz_text(enzui_shell::tr!("shell-restore-from-the-backup-made", "arg0" => enzui_shell::i18n::argument(&(from))))
+                    enz_text(enzimos_shell::tr!("shell-restore-from-the-backup-made", "arg0" => enzimos_shell::i18n::argument(&(from))))
                         .weight_rung(enzui_theme::WeightRung::Semibold)
                         .into_element(),
                     kind,
@@ -595,7 +595,7 @@ impl SettingsApp {
                     ))
                 },
             )
-            .aria_label(enzui_shell::i18n::tr("shell-backup-retention-preset"))
+            .aria_label(enzimos_shell::i18n::tr("shell-backup-retention-preset"))
             .id("backup-retention-preset".into())
             .width(210)
             .enabled(!asking)
@@ -636,9 +636,9 @@ impl SettingsApp {
                 .into_element(),
                 enz_button(
                     if asking {
-                        enzui_shell::i18n::tr("shell-waiting")
+                        enzimos_shell::i18n::tr("shell-waiting")
                     } else {
-                        enzui_shell::i18n::tr("shell-apply")
+                        enzimos_shell::i18n::tr("shell-apply")
                     },
                     send(BackupsMessage::ApplyRetention)
                 )
@@ -845,7 +845,7 @@ impl SettingsApp {
                     .enabled(delivery_enabled)
                     .into_element()
             };
-            use enzui_shell::system_settings::backup_recovery::Delivery;
+            use enzimos_shell::system_settings::backup_recovery::Delivery;
             backups = backups.push(
                 crate::settings_app::settings_row(tr("shell-recovery-password"))
                     .subtitle(detail)

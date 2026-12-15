@@ -2,7 +2,7 @@ use crate::Message;
 use enzui_core::drag::{
     DestinationProposal, DragOperation, DragSession, SessionOutcome, SourceCapabilities,
 };
-use enzui_shell::sidebar::Action;
+use enzimos_shell::sidebar::Action;
 use iced::advanced::{
     Shell, Widget,
     layout::{self, Layout},

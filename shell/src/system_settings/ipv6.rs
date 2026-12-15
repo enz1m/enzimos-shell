@@ -1,6 +1,6 @@
 //! A connection's IPv6 addressing as NetworkManager stores it.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::net::Ipv6Addr;
 
 /// NetworkManager's `ipv6.method`.
@@ -93,7 +93,7 @@ fn address(text: &str) -> Result<(Ipv6Addr, u8), String> {
         .parse()
         .ok()
         .filter(|ip| unicast(*ip))
-        .ok_or_else(|| enzui_shell::tr!("shell-is-not-an-ipv6-address", "arg0" => ip.trim().to_owned()))?;
+        .ok_or_else(|| enzimos_shell::tr!("shell-is-not-an-ipv6-address", "arg0" => ip.trim().to_owned()))?;
     let prefix: u8 = prefix
         .trim()
         .parse()
@@ -140,7 +140,7 @@ impl Ipv6 {
             let ip: Ipv6Addr = gateway.parse().ok().filter(|ip| unicast(*ip)).ok_or_else(|| {
                 (
                     Ipv6Field::Gateway,
-                    enzui_shell::tr!("shell-is-not-an-ipv6-address", "arg0" => gateway.to_owned()),
+                    enzimos_shell::tr!("shell-is-not-an-ipv6-address", "arg0" => gateway.to_owned()),
                 )
             })?;
             // A router often answers on its link-local address, so the
@@ -161,7 +161,7 @@ impl Ipv6 {
             let ip: Ipv6Addr = server.trim().parse().ok().filter(|ip| unicast(*ip)).ok_or_else(|| {
                 (
                     Ipv6Field::Dns,
-                    enzui_shell::tr!("shell-is-not-an-ipv6-address", "arg0" => server.trim().to_owned()),
+                    enzimos_shell::tr!("shell-is-not-an-ipv6-address", "arg0" => server.trim().to_owned()),
                 )
             })?;
             dns.push(ip.to_string());
@@ -193,10 +193,10 @@ impl Ipv6 {
     pub fn summary(&self) -> String {
         match (self.method, self.addresses.first()) {
             (Ipv6Method::Manual, Some(address)) if self.gateway.is_empty() => {
-                enzui_shell::tr!("shell-manual", "arg0" => address.clone())
+                enzimos_shell::tr!("shell-manual", "arg0" => address.clone())
             }
             (Ipv6Method::Manual, Some(address)) => {
-                enzui_shell::tr!("shell-manual-via", "arg0" => address.clone(), "arg1" => self.gateway.clone())
+                enzimos_shell::tr!("shell-manual-via", "arg0" => address.clone(), "arg1" => self.gateway.clone())
             }
             (method, _) => method.label().to_owned(),
         }

@@ -1,4 +1,4 @@
-use enzui_shell::{desktop_session, i18n::tr};
+use enzimos_shell::{desktop_session, i18n::tr};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::Command;

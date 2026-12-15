@@ -1,6 +1,6 @@
 //! logind shutdown inhibitors displayed before power-action confirmation.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 #[derive(Clone, Debug, PartialEq, Eq)]
 
 pub struct Inhibitor {

@@ -1,4 +1,4 @@
-use enzui_shell::{agent_harness, i18n::tr, local_ai, welcome};
+use enzimos_shell::{agent_harness, i18n::tr, local_ai, welcome};
 use enzui_widgets::{
     icon::enz_icon,
     popover::enz_popover,

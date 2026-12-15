@@ -1,7 +1,7 @@
 use crate::{Message as ShellMessage, Shell, plugin_panel};
-use enzui_shell::clipboard::transport::Authority;
-use enzui_shell::i18n::tr;
-use enzui_shell::{
+use enzimos_shell::clipboard::transport::Authority;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::{
     notifications::server::Snapshot,
     plugins::{
         budget::MAX_WORKERS,

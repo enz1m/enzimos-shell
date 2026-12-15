@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 mod accessibility;
 mod agents;
 mod apps;
@@ -30,8 +30,8 @@ mod sound;
 mod thunderbolt;
 
 use super::{Message as Parent, SettingsApp};
-use enzui_shell::settings_catalog::Category;
-use enzui_shell::system_settings::{
+use enzimos_shell::settings_catalog::Category;
+use enzimos_shell::system_settings::{
     LongJob, Panel, Reading, Request, SystemSettings, UpdateJobPhase,
 };
 use enzui_widgets::{
@@ -58,7 +58,7 @@ pub(super) struct State {
     layouts: Option<Layouts>,
     layouts_loading: bool,
     /// The keyboard the sign-in screen reads, once layouts are loaded.
-    pub(super) sign_in: Option<enzui_shell::desktop_preferences::SystemKeyboard>,
+    pub(super) sign_in: Option<enzimos_shell::desktop_preferences::SystemKeyboard>,
     pub(super) sign_in_busy: bool,
     pub(super) sign_in_error: Option<String>,
     all_wifi: bool,
@@ -73,7 +73,7 @@ pub(super) struct State {
     // A change finished while a reading was in flight; that reading may
     // predate it, so read once more.
     reread: bool,
-    pub(super) platform: Option<enzui_shell::platform::Platform>,
+    pub(super) platform: Option<enzimos_shell::platform::Platform>,
     platform_at: Option<Instant>,
     platform_busy: bool,
     jobs: HashMap<LongJob, JobState>,
@@ -86,9 +86,9 @@ pub(super) struct State {
     display_drag: Option<(String, Option<iced::Point>, iced::Point)>,
     display_pointer: Option<iced::Point>,
     parental: Option<ParentalEdit>,
-    controllers: Option<Vec<enzui_shell::controllers::Controller>>,
+    controllers: Option<Vec<enzimos_shell::controllers::Controller>>,
     controller_test: Option<controllers::Test>,
-    controller_seat: enzui_shell::session_activity::State,
+    controller_seat: enzimos_shell::session_activity::State,
     controller_notice: Option<&'static str>,
     developer: developer::Developer,
     firmware: firmware::Firmware,
@@ -102,7 +102,7 @@ pub(super) struct State {
     fingerprint: fingerprint::Fingerprint,
     face: face_unlock::FaceUnlock,
     backup_space: backup_space::BackupSpace,
-    location: enzui_shell::location::Mode,
+    location: enzimos_shell::location::Mode,
     location_error: Option<String>,
     backups: backups::Backups,
     remote: remote::Remote,
@@ -115,10 +115,10 @@ pub(super) struct State {
 }
 
 pub(super) struct ParentalEdit {
-    account: enzui_shell::parental::Account,
-    apps: Vec<(enzui_shell::default_apps::Launchable, String)>,
+    account: enzimos_shell::parental::Account,
+    apps: Vec<(enzimos_shell::default_apps::Launchable, String)>,
     // `None` while reading (which may ask for an administrator).
-    controls: Option<Result<enzui_shell::parental::Controls, String>>,
+    controls: Option<Result<enzimos_shell::parental::Controls, String>>,
     saving: bool,
     saved: Option<Result<(), String>>,
 }
@@ -138,7 +138,7 @@ impl JobState {
 impl State {
     /// The localized name of a layout entry such as `de` or `us(intl)`.
     pub(super) fn layout_label(&self, code: &str) -> String {
-        let localized = enzui_shell::osk_letters::layout_name_translator();
+        let localized = enzimos_shell::osk_letters::layout_name_translator();
         self.layouts
             .iter()
             .flat_map(|(all, _)| all)
@@ -207,7 +207,7 @@ impl State {
             fingerprint: fingerprint::Fingerprint::default(),
             face: face_unlock::FaceUnlock::default(),
             backup_space: backup_space::BackupSpace::default(),
-            location: enzui_shell::location::load(),
+            location: enzimos_shell::location::load(),
             location_error: None,
             backups: backups::Backups::default(),
             remote: remote::Remote::default(),
@@ -232,12 +232,12 @@ pub(super) enum Message {
     RefreshPanel,
     ShowAllWifi(bool),
     ShowAllVpns(bool),
-    Controllers(Vec<enzui_shell::controllers::Controller>),
+    Controllers(Vec<enzimos_shell::controllers::Controller>),
     TestController(Option<String>),
-    ControllerInput(u64, enzui_shell::controllers::Input),
-    ControllerSeat(enzui_shell::session_activity::State),
+    ControllerInput(u64, enzimos_shell::controllers::Input),
+    ControllerSeat(enzimos_shell::session_activity::State),
     VibrateController(u64),
-    ControllerVibration(u64, u64, enzui_shell::controller_vibration::Event),
+    ControllerVibration(u64, u64, enzimos_shell::controller_vibration::Event),
     Developer(developer::DeveloperMessage),
     Firmware(firmware::FirmwareMessage),
     Drivers(drivers::DriversMessage),
@@ -250,8 +250,8 @@ pub(super) enum Message {
     Fingerprint(fingerprint::FingerprintMessage),
     Face(face_unlock::FaceMessage),
     BackupSpace(backup_space::SpaceMessage),
-    Location(enzui_shell::location::Mode),
-    LocationSaved(enzui_shell::location::Mode, Result<(), String>),
+    Location(enzimos_shell::location::Mode),
+    LocationSaved(enzimos_shell::location::Mode, Result<(), String>),
     Remote(remote::RemoteMessage),
     Phone(phone_link::PhoneMessage),
     ScreenReader(accessibility::ScreenReaderMessage),
@@ -264,14 +264,14 @@ pub(super) enum Message {
     UseLayoutsAtSignIn,
     SignInSaved(Result<(), String>),
     SelectDisplay(String),
-    SetDisplay(Vec<enzui_shell::system_settings::display::Change>),
+    SetDisplay(Vec<enzimos_shell::system_settings::display::Change>),
     KeepDisplay,
     RevertDisplay,
     Form(forms::Form),
     VpnProfileSelected(String),
     CertificateSelected(CertificateFor, String),
     Pairing(Pairing),
-    Platform(Box<enzui_shell::platform::Platform>),
+    Platform(Box<enzimos_shell::platform::Platform>),
     StartJob(LongJob, Option<String>),
     UpdateJobPhase(LongJob, UpdateJobPhase),
     JobDone(LongJob, Result<bool, String>),
@@ -285,13 +285,13 @@ pub(super) enum Message {
     DisplayDragStart,
     DisplayDragMove(iced::Point),
     DisplayDragEnd(bool),
-    ParentalOpen(enzui_shell::parental::Account),
+    ParentalOpen(enzimos_shell::parental::Account),
     ParentalLoaded(
         u32,
         Result<
             (
-                enzui_shell::parental::Controls,
-                Vec<(enzui_shell::default_apps::Launchable, String)>,
+                enzimos_shell::parental::Controls,
+                Vec<(enzimos_shell::default_apps::Launchable, String)>,
             ),
             String,
         >,
@@ -305,8 +305,8 @@ pub(super) enum Message {
 
 #[derive(Clone, Debug)]
 pub(super) enum Pairing {
-    Ask(enzui_shell::system_settings::pairing::Prompt),
-    Answer(enzui_shell::system_settings::pairing::Answer),
+    Ask(enzimos_shell::system_settings::pairing::Prompt),
+    Answer(enzimos_shell::system_settings::pairing::Answer),
     Done(Result<(), String>),
 }
 
@@ -390,7 +390,7 @@ impl SettingsApp {
             return false;
         }
         let panel =
-            enzui_shell::settings_catalog::find(route).and_then(|entry| panel(entry.category()));
+            enzimos_shell::settings_catalog::find(route).and_then(|entry| panel(entry.category()));
         panel.is_none_or(|panel| self.system.readings.contains_key(&panel))
             && (!matches!(
                 route,
@@ -420,7 +420,7 @@ impl SettingsApp {
         })
     }
     /// Shows the page until platform detection establishes that its backend is unavailable.
-    pub(super) fn offers(&self, feature: enzui_shell::platform::Feature) -> bool {
+    pub(super) fn offers(&self, feature: enzimos_shell::platform::Feature) -> bool {
         self.system
             .platform
             .as_ref()
@@ -430,7 +430,7 @@ impl SettingsApp {
         if category == Category::PrivacySecurity {
             self.system.disk_unlock.available()
         } else {
-            enzui_shell::platform::shows(self.system.platform.as_ref(), category.page())
+            enzimos_shell::platform::shows(self.system.platform.as_ref(), category.page())
         }
     }
     pub(super) fn disk_unlock_fell_back(&self) -> bool {
@@ -442,22 +442,22 @@ impl SettingsApp {
         Some(if services.is_empty() {
             tr("shell-no-network-service-is-running").to_owned()
         } else {
-            enzui_shell::tr!("shell-managed-by", "arg0" => services.join(", "))
+            enzimos_shell::tr!("shell-managed-by", "arg0" => services.join(", "))
         })
     }
     /// Whether a catalog route is listed: its page and the setting itself.
-    pub(super) fn route_shown(&self, entry: enzui_shell::settings_catalog::Entry) -> bool {
+    pub(super) fn route_shown(&self, entry: enzimos_shell::settings_catalog::Entry) -> bool {
         self.category_available(entry.category())
             && self.local_ai_route_shown(entry.route)
             && ((entry.route == "display/brightness" && self.system.is_demo())
-                || enzui_shell::platform::shows(self.system.platform.as_ref(), entry.route))
+                || enzimos_shell::platform::shows(self.system.platform.as_ref(), entry.route))
     }
     /// Whether a launch request or search choice for `route` is refused:
     /// only once the platform is known to lack it, so a request that
     /// arrives before detection opens and is moved on when it finishes.
     pub(super) fn route_refused(&self, route: &str) -> bool {
         (self.system.platform.is_some() || route.split('/').next() == Some("googlebook"))
-            && !enzui_shell::platform::shows(self.system.platform.as_ref(), route)
+            && !enzimos_shell::platform::shows(self.system.platform.as_ref(), route)
     }
     pub(super) fn microphone_window_events(&self) -> iced::Subscription<Parent> {
         iced::window::events().filter_map(|(id, event)| {
@@ -608,7 +608,7 @@ impl SettingsApp {
             self.system.layouts_loading = true;
             let backend = self.system.backend.clone();
             return Task::perform(
-                async move { enzui_shell::system_settings::keyboard_layouts(&backend).await },
+                async move { enzimos_shell::system_settings::keyboard_layouts(&backend).await },
                 |(layouts, system)| Parent::System(Message::Layouts(layouts, system)),
             );
         }
@@ -776,7 +776,7 @@ impl SettingsApp {
             Message::ChooseWorldClock(zone) => {
                 self.system.forms.clock_query = None;
                 self.update(Parent::Change(
-                    enzui_shell::settings::Change::WorldClockAdd(zone),
+                    enzimos_shell::settings::Change::WorldClockAdd(zone),
                 ))
             }
             Message::NightTime(from, event) => {
@@ -796,11 +796,11 @@ impl SettingsApp {
                         self.system.night_error = None;
                         let minutes = (time.seconds_since_midnight() / 60) as u16;
                         let change = if from {
-                            enzui_shell::night_light::Change::From(minutes)
+                            enzimos_shell::night_light::Change::From(minutes)
                         } else {
-                            enzui_shell::night_light::Change::To(minutes)
+                            enzimos_shell::night_light::Change::To(minutes)
                         };
-                        self.update(Parent::Change(enzui_shell::settings::Change::NightLight(
+                        self.update(Parent::Change(enzimos_shell::settings::Change::NightLight(
                             change,
                         )))
                     }
@@ -881,7 +881,7 @@ impl SettingsApp {
                 self.system
                     .forms
                     .pair_prompts
-                    .retain(enzui_shell::system_settings::pairing::Prompt::needs_answer);
+                    .retain(enzimos_shell::system_settings::pairing::Prompt::needs_answer);
                 self.system.forms.pair_prompts.push(prompt);
                 Task::none()
             }
@@ -891,7 +891,7 @@ impl SettingsApp {
                     .forms
                     .pair_prompts
                     .iter()
-                    .position(enzui_shell::system_settings::pairing::Prompt::needs_answer)
+                    .position(enzimos_shell::system_settings::pairing::Prompt::needs_answer)
                 {
                     self.system.forms.pair_prompts.remove(index).answer(answer);
                 }
@@ -917,13 +917,13 @@ impl SettingsApp {
                 });
                 Task::perform(
                     async move {
-                        let controls = enzui_shell::parental::controls(&account).await?;
+                        let controls = enzimos_shell::parental::controls(&account).await?;
                         let apps = tokio::task::spawn_blocking(|| {
-                            let refs = enzui_shell::parental::flatpak_refs();
-                            enzui_shell::default_apps::launchable()
+                            let refs = enzimos_shell::parental::flatpak_refs();
+                            enzimos_shell::default_apps::launchable()
                                 .into_iter()
                                 .filter_map(|app| {
-                                    Some((enzui_shell::parental::key(&app, &refs)?, app))
+                                    Some((enzimos_shell::parental::key(&app, &refs)?, app))
                                 })
                                 .map(|(key, app)| (app, key))
                                 .collect()
@@ -991,7 +991,7 @@ impl SettingsApp {
                 let account = edit.account.clone();
                 let uid = account.uid;
                 Task::perform(
-                    async move { enzui_shell::parental::set_controls(&account, &controls).await },
+                    async move { enzimos_shell::parental::set_controls(&account, &controls).await },
                     move |result| Parent::System(Message::ParentalSaved(uid, result)),
                 )
             }
@@ -1067,8 +1067,8 @@ impl SettingsApp {
                 };
                 let save = match self.system.readings.get(&Panel::Display) {
                     Some(Reading::Display(d)) => {
-                        let saved = enzui_shell::system_settings::display::saved(d, &layout);
-                        self.update(Parent::Change(enzui_shell::settings::Change::Displays(
+                        let saved = enzimos_shell::system_settings::display::saved(d, &layout);
+                        self.update(Parent::Change(enzimos_shell::settings::Change::Displays(
                             saved,
                         )))
                     }
@@ -1096,7 +1096,7 @@ impl SettingsApp {
             Message::SetLayouts(layouts) => {
                 self.system.layout_query = None;
                 self.update(Parent::Change(
-                    enzui_shell::settings::Change::KeyboardLayouts(layouts),
+                    enzimos_shell::settings::Change::KeyboardLayouts(layouts),
                 ))
             }
             Message::Controllers(list) => {
@@ -1109,9 +1109,9 @@ impl SettingsApp {
                 Task::none()
             }
             Message::TestController(id) => {
-                if id.is_some() && enzui_shell::controller_vibration::has_pending_job() {
+                if id.is_some() && enzimos_shell::controller_vibration::has_pending_job() {
                     self.system.controller_notice =
-                        Some(enzui_shell::controller_vibration::STOPPING);
+                        Some(enzimos_shell::controller_vibration::STOPPING);
                     return Task::none();
                 }
                 self.system.controller_notice = None;
@@ -1184,7 +1184,7 @@ impl SettingsApp {
                     self.system.location = mode;
                     return Task::none();
                 }
-                Task::perform(enzui_shell::location::set(mode), move |result| {
+                Task::perform(enzimos_shell::location::set(mode), move |result| {
                     Parent::System(Message::LocationSaved(mode, result))
                 })
             }
@@ -1214,7 +1214,7 @@ impl SettingsApp {
             Message::Layouts(layouts, system) => {
                 self.system.layouts_loading = false;
                 self.system.layouts = Some((layouts, system));
-                self.system.sign_in = Some(enzui_shell::desktop_preferences::system_keyboard());
+                self.system.sign_in = Some(enzimos_shell::desktop_preferences::system_keyboard());
                 Task::none()
             }
             Message::UseLayoutsAtSignIn => {
@@ -1226,7 +1226,7 @@ impl SettingsApp {
                 let keyboard = self.settings.compositor.sign_in_keyboard();
                 Task::perform(
                     async move {
-                        enzui_shell::desktop_preferences::set_sign_in_keyboard(&keyboard).await
+                        enzimos_shell::desktop_preferences::set_sign_in_keyboard(&keyboard).await
                     },
                     |result| Parent::System(Message::SignInSaved(result)),
                 )
@@ -1234,12 +1234,12 @@ impl SettingsApp {
             Message::SignInSaved(result) => {
                 self.system.sign_in_busy = false;
                 self.system.sign_in_error = result.err().filter(|error| !error.is_empty());
-                self.system.sign_in = Some(enzui_shell::desktop_preferences::system_keyboard());
+                self.system.sign_in = Some(enzimos_shell::desktop_preferences::system_keyboard());
                 // The computer's default layout may have changed with it.
                 self.system.layouts_loading = true;
                 let backend = self.system.backend.clone();
                 Task::perform(
-                    async move { enzui_shell::system_settings::keyboard_layouts(&backend).await },
+                    async move { enzimos_shell::system_settings::keyboard_layouts(&backend).await },
                     |(layouts, system)| Parent::System(Message::Layouts(layouts, system)),
                 )
             }
@@ -1332,13 +1332,13 @@ impl SettingsApp {
     }
     /// Resolves stale install progress when the idle backend reports an interrupted update.
     fn settle_interrupted_update(&mut self, reading: &Reading) {
-        let Reading::Updates(enzui_shell::system_settings::Backed::Ready(state)) = reading else {
+        let Reading::Updates(enzimos_shell::system_settings::Backed::Ready(state)) = reading else {
             return;
         };
-        use enzui_shell::system_settings::enzimos::UpdateRecovery;
+        use enzimos_shell::system_settings::enzimos::UpdateRecovery;
         if state.update_recovery == UpdateRecovery::None
             || state.rolling_update
-                == Some(enzui_shell::system_settings::enzimos::RollingUpdate::InProgress)
+                == Some(enzimos_shell::system_settings::enzimos::RollingUpdate::InProgress)
         {
             return;
         }
@@ -1367,7 +1367,7 @@ impl SettingsApp {
                         let _ = events.try_send(Message::UpdateJobPhase(job, phase));
                     })
                     .await;
-                use enzui_shell::system_settings::LongJobOutcome;
+                use enzimos_shell::system_settings::LongJobOutcome;
                 let review_changed = matches!(result, Ok(LongJobOutcome::ReviewChanged));
                 let result = result.and_then(|outcome| match outcome {
                     LongJobOutcome::Completed(changed) => Ok(changed),
@@ -1700,7 +1700,7 @@ mod job_tests {
 
     #[test]
     fn a_hidden_network_joins_with_the_chosen_security() {
-        use enzui_shell::system_settings::ServerCheck;
+        use enzimos_shell::system_settings::ServerCheck;
         use forms::{Form, Security};
 
         let join = |security: Security, fill: &[Form]| {
@@ -1746,7 +1746,7 @@ mod job_tests {
                 ..
             })
         ));
-        use enzui_shell::system_settings::{Eap, InnerAuth, WiredField};
+        use enzimos_shell::system_settings::{Eap, InnerAuth, WiredField};
         let account = [
             Form::JoinIdentity("alice".into()),
             Form::JoinDomain("radius.example.org".into()),

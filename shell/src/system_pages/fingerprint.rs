@@ -1,7 +1,7 @@
 use super::*;
-use enzui_shell::fingerprint::{self as reader, FINGERS, Overview, Progress, Retry, finger_label};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::fingerprint::{self as reader, FINGERS, Overview, Progress, Retry, finger_label};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::Length;
 use iced::widget::{column, row};
@@ -72,7 +72,7 @@ impl SettingsApp {
         let state = &mut self.system.fingerprint;
         if self.system.backend.demo {
             if state.overview.is_none() {
-                state.overview = Some(Ok(enzui_shell::fingerprint::demo()));
+                state.overview = Some(Ok(enzimos_shell::fingerprint::demo()));
                 state.unlock = true;
                 state.keyring.supported = true;
             }
@@ -597,8 +597,8 @@ impl SettingsApp {
         let progress = total.map_or(0.0, |total| {
             enrolling.passed.min(total) as f32 / total as f32
         });
-        let art = enzui_shell::fingerprint_art::fingerprint_art(
-            enzui_shell::fingerprint_art::FingerprintArt {
+        let art = enzimos_shell::fingerprint_art::fingerprint_art(
+            enzimos_shell::fingerprint_art::FingerprintArt {
                 progress,
                 retries: enrolling.retries,
                 done: enrolling.done,

@@ -6,7 +6,7 @@
 //! boot, home or swap, directly or through encryption) is shown but never
 //! offered for a change here.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::collections::HashMap;
 use std::time::Duration;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
@@ -651,7 +651,7 @@ pub fn size_text(bytes: u64) -> String {
     } else {
         format!("{value:.1}")
     };
-    format!("{} {}", enzui_shell::i18n::number(number), UNITS[unit])
+    format!("{} {}", enzimos_shell::i18n::number(number), UNITS[unit])
 }
 
 /// Sample data for the Settings preview.

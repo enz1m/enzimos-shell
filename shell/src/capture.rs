@@ -1,7 +1,7 @@
 //! Screenshot encoding and capture preferences.
 //! Window capture uses ext-foreign-toplevel; recording is delegated to wf-recorder.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -20,7 +20,7 @@ impl ImageFormat {
         match self {
             Self::Png => "PNG",
             Self::Jpeg => "JPEG",
-            Self::Webp => enzui_shell::i18n::tr("shell-webp-lossless"),
+            Self::Webp => enzimos_shell::i18n::tr("shell-webp-lossless"),
         }
     }
     #[must_use]

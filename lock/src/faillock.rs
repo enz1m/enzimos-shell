@@ -5,7 +5,7 @@
 //! files are readable by root alone. PAM translates it with the daemon's locale, so the
 //! templates come from every installed Linux-PAM catalog.
 
-use enzui_shell::gettext::catalog;
+use enzimos_shell::gettext::catalog;
 use std::sync::OnceLock;
 
 /// A temporary lockout and, when PAM said so, the minutes until it ends.
@@ -94,9 +94,9 @@ impl Notices {
 pub(crate) fn message(lockout: Lockout) -> String {
     match lockout.minutes {
         Some(minutes) => {
-            enzui_shell::tr!("shell-too-many-attempts-try-again-in", "minutes" => minutes.max(1))
+            enzimos_shell::tr!("shell-too-many-attempts-try-again-in", "minutes" => minutes.max(1))
         }
-        None => enzui_shell::i18n::tr("shell-too-many-attempts-try-again-later").into(),
+        None => enzimos_shell::i18n::tr("shell-too-many-attempts-try-again-later").into(),
     }
 }
 

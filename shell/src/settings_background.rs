@@ -10,11 +10,11 @@ use enzui_agent_app::{
     LifecycleCallers, SearchProvider, SearchRequest, SearchResult,
 };
 use enzui_core::activation::{ActivationContext, dbus::APPLICATION_CALL_CAPACITY};
-use enzui_shell::i18n::tr;
-use enzui_shell::settings::Store;
-use enzui_shell::settings_agent::APP_ID;
-use enzui_shell::settings_catalog::{self, Category as Page, SearchDestination};
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::settings::Store;
+use enzimos_shell::settings_agent::APP_ID;
+use enzimos_shell::settings_catalog::{self, Category as Page, SearchDestination};
+use enzimos_shell::tr;
 use iced::{Subscription, Task};
 use std::sync::Arc;
 use std::time::Instant;
@@ -26,8 +26,8 @@ use std::time::Instant;
         reason = "Windowless lifecycle declarations are exercised by the app-scoped tests."
     )
 )]
-pub(super) const INSTALLED_EXECUTABLE: &str = "/usr/lib/enzui/bin/enzui-settings";
-const URI_SCHEME: &str = "enzui-settings:";
+pub(super) const INSTALLED_EXECUTABLE: &str = "/usr/lib/enzui/bin/enzimos-settings";
+const URI_SCHEME: &str = "enzimos-settings:";
 
 // Settings' window needs the person's ordinary desktop rights (wallpapers,
 // autostart entries, plugins, recovery files), so the unit is a desktop unit.
@@ -79,7 +79,7 @@ pub(super) fn background_json() -> Result<Vec<u8>, String> {
     )
 )]
 pub(super) fn desktop_entry() -> String {
-    use enzui_shell::i18n::{english, translated_labels};
+    use enzimos_shell::i18n::{english, translated_labels};
     use std::fmt::Write;
 
     let mut desktop = String::from("[Desktop Entry]\nType=Application\n");
@@ -121,7 +121,7 @@ pub(super) fn unit() -> Result<String, String> {
     )
 )]
 pub(super) fn background_declaration() -> BackgroundDeclaration {
-    enzui_shell::i18n::canonical(|| BackgroundDeclaration {
+    enzimos_shell::i18n::canonical(|| BackgroundDeclaration {
         title: tr("shell-settings").into(),
         purpose: tr(
             "shell-answers-approved-agent-requests-about-desktop-and-computer-settings-without",
@@ -187,7 +187,7 @@ pub(super) fn opened_share(uri: &str) -> Option<String> {
 }
 
 fn plugin_id(id: &str) -> bool {
-    !id.is_empty() && enzui_shell::bar_layout::Item::new(format!("plugin:{id}/entry"), true).is_ok()
+    !id.is_empty() && enzimos_shell::bar_layout::Item::new(format!("plugin:{id}/entry"), true).is_ok()
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -215,11 +215,11 @@ pub(super) fn opened(uri: &str) -> Option<(Target, Option<String>)> {
 
 fn search_provider() -> SearchProvider {
     SearchProvider::blocking(|query| {
-        let platform = enzui_shell::platform::latest();
+        let platform = enzimos_shell::platform::latest();
         settings_catalog::search_groups(&query.text, |page, entry| {
-            enzui_shell::platform::shows(platform.as_ref(), page.page())
+            enzimos_shell::platform::shows(platform.as_ref(), page.page())
                 && entry.is_none_or(|entry| {
-                    enzui_shell::platform::shows(platform.as_ref(), entry.route)
+                    enzimos_shell::platform::shows(platform.as_ref(), entry.route)
                 })
         })
         .into_iter()
@@ -240,10 +240,10 @@ fn search_provider() -> SearchProvider {
 impl SettingsApp {
     pub(super) fn serve_desktop(&mut self) {
         if let Err(error) = self.process.serve_search(search_provider()) {
-            eprintln!("enzui-settings: search provider not served: {error}");
+            eprintln!("enzimos-settings: search provider not served: {error}");
         }
         if let Err(error) = self.process.serve_lifecycle(LifecycleCallers::installed()) {
-            eprintln!("enzui-settings: graceful stop not served: {error}");
+            eprintln!("enzimos-settings: graceful stop not served: {error}");
         }
         // Stopping interrupts nothing a person started: writes are short and
         // an agent call in flight keeps the process until it ends.
@@ -463,7 +463,7 @@ mod tests {
                 opened(&uris[0]),
                 Some((Target::Section("dock/enabled"), None))
             );
-            let ocr = enzui_shell::ai_services::ServiceId::Ocr.row_route();
+            let ocr = enzimos_shell::ai_services::ServiceId::Ocr.row_route();
             let ApplicationIntent::Open(uris) = launch_intent(Some(ocr), None) else {
                 panic!("the text recognition setting opens")
             };
@@ -472,10 +472,10 @@ mod tests {
                 Some((Target::Entry("ai/service-ocr"), None))
             );
             assert_eq!(
-                opened("enzui-settings:section/ai/object-selection"),
+                opened("enzimos-settings:section/ai/object-selection"),
                 Some((Target::Section("ai/object-selection"), None))
             );
-            assert_eq!(opened("enzui-settings:section/dock/style"), None);
+            assert_eq!(opened("enzimos-settings:section/dock/style"), None);
             let ApplicationIntent::Open(uris) =
                 launch_intent(Some("plugins/installed"), Some("clipboard"))
             else {
@@ -486,33 +486,33 @@ mod tests {
                 Some((Target::Entry("plugins/installed"), Some("clipboard".into())))
             );
             assert_eq!(
-                opened_share("enzui-settings:backups/destination?share=net-0906ea0a378ba969"),
+                opened_share("enzimos-settings:backups/destination?share=net-0906ea0a378ba969"),
                 Some("net-0906ea0a378ba969".into())
             );
             assert_eq!(
-                opened_share("enzui-settings:backups/destination?plugin=clipboard&share=../x"),
+                opened_share("enzimos-settings:backups/destination?plugin=clipboard&share=../x"),
                 None,
                 "a share id is a plain location id"
             );
             assert_eq!(
-                opened_share("enzui-settings:network/wifi?share=net-1"),
+                opened_share("enzimos-settings:network/wifi?share=net-1"),
                 None,
                 "only a backups page sets up a share"
             );
             assert_eq!(
-                opened_share("enzui-settings:backups?share=net-1"),
+                opened_share("enzimos-settings:backups?share=net-1"),
                 Some("net-1".into())
             );
             assert_eq!(
-                opened("enzui-settings:backups/destination?share=net-1").map(|(target, _)| target),
+                opened("enzimos-settings:backups/destination?share=net-1").map(|(target, _)| target),
                 Some(Target::Entry("backups/destination"))
             );
             assert_eq!(
-                opened("enzui-settings:plugins/installed?plugin=../x"),
+                opened("enzimos-settings:plugins/installed?plugin=../x"),
                 Some((Target::Entry("plugins/installed"), None))
             );
             assert_eq!(opened("file:///etc/passwd"), None);
-            assert_eq!(opened("enzui-settings:nowhere"), None);
+            assert_eq!(opened("enzimos-settings:nowhere"), None);
         }
         // Regenerate with ENZUI_REGENERATE_AGENT_PACKAGING=1 after a registry change.
         {

@@ -1,16 +1,16 @@
 use super::SecretText;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{path::PathBuf, process::Stdio, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn helper() -> Option<PathBuf> {
     std::env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|d| d.join("enzui-password-hash")))
+        .and_then(|p| p.parent().map(|d| d.join("enzimos-password-hash")))
         .filter(|p| p.is_file())
         .or_else(|| {
             [
-                "/usr/lib/enzui/bin/enzui-password-hash",
+                "/usr/lib/enzui/bin/enzimos-password-hash",
                 env!("ENZUI_PASSWORD_HASHER"),
             ]
             .into_iter()

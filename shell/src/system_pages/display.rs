@@ -1,9 +1,9 @@
 use super::*;
-use enzui_shell::i18n::{self, tr};
-use enzui_shell::system_settings::display::{
+use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::system_settings::display::{
     self, Change, Displays, Mode, Output, Rotation, SCALES, Side, supports_scale,
 };
-use enzui_shell::tr;
+use enzimos_shell::tr;
 use enzui_widgets::pressable::{PressableStyle, enz_pressable};
 use iced::{
     Alignment, Length,
@@ -391,11 +391,11 @@ impl SettingsApp {
             );
             let choices = std::iter::once((
                 tr("shell-primary-display-automatic").to_owned(),
-                Parent::Change(enzui_shell::settings::Change::PrimaryDisplay(None)),
+                Parent::Change(enzimos_shell::settings::Change::PrimaryDisplay(None)),
             ))
             .chain(displays.outputs.iter().filter(|o| o.enabled).map(|o| (
                 o.title(),
-                Parent::Change(enzui_shell::settings::Change::PrimaryDisplay(Some(o.name.clone()))),
+                Parent::Change(enzimos_shell::settings::Change::PrimaryDisplay(Some(o.name.clone()))),
             )))
             .collect();
             let preferred = self.settings.primary_display.as_deref();
@@ -430,7 +430,7 @@ impl SettingsApp {
                         .icon("monitor")
                         .id_prefix("control-display/bar-all-displays")
                         .switch(self.settings.bar_all_displays, |on| {
-                            Parent::Change(enzui_shell::settings::Change::BarAllDisplays(on))
+                            Parent::Change(enzimos_shell::settings::Change::BarAllDisplays(on))
                         })
                         .enabled(self.controls_live())
                         .into_element(),
@@ -565,21 +565,21 @@ impl SettingsApp {
             .push(self.choice_setting("display/scale", scale_label(output.scale), scale_choices))
             .push(self.choice_setting("display/rotation", output.rotation.label(), rotation_choices))
             .push(color)
-            .push(container(self.caption(tr!("shell-apps-see-a-desktop-on-this-display", "arg0" => enzui_shell::i18n::number(format!("{lw:.0}")), "arg1" => enzui_shell::i18n::number(format!("{lh:.0}"))))).padding([4, 12]))
+            .push(container(self.caption(tr!("shell-apps-see-a-desktop-on-this-display", "arg0" => enzimos_shell::i18n::number(format!("{lw:.0}")), "arg1" => enzimos_shell::i18n::number(format!("{lh:.0}"))))).padding([4, 12]))
             .into()
     }
     fn color_row<'a>(&self, name: &str) -> Element<'a, Parent> {
-        use enzui_shell::desktop_preferences::DisplayChange;
+        use enzimos_shell::desktop_preferences::DisplayChange;
         let Some(support) = self.display_colors.iter().find(|s| s.name == name) else {
             return self.mark_control_anchor("display/color", Space::new());
         };
         let label = |mode: &str| match mode {
             "wide" => tr("shell-wide-colour"),
             "hdr" => "HDR",
-            _ => enzui_shell::i18n::tr("shell-standard-srgb"),
+            _ => enzimos_shell::i18n::tr("shell-standard-srgb"),
         };
         let set = |mode: Option<&str>| {
-            Parent::Change(enzui_shell::settings::Change::Display(
+            Parent::Change(enzimos_shell::settings::Change::Display(
                 DisplayChange::ColorMode {
                     output: name.to_owned(),
                     mode: mode.map(str::to_owned),
@@ -660,7 +660,7 @@ impl SettingsApp {
                 tr("shell-keep-these-display-settings"),
                 enzui_widgets::toast::ToastTone::Warning,
             )
-            .description(enzui_shell::tr!("shell-reverting-in-s-if-you-do-nothing", "arg0" => enzui_shell::i18n::argument(&(left))))
+            .description(enzimos_shell::tr!("shell-reverting-in-s-if-you-do-nothing", "arg0" => enzimos_shell::i18n::argument(&(left))))
             .action(tr("shell-keep-changes"), Parent::System(Message::KeepDisplay))
             .secondary_action(tr("shell-revert"), Parent::System(Message::RevertDisplay)),
         )
@@ -725,7 +725,7 @@ impl SettingsApp {
                 }
                 let mirror = if d.outputs.len() > 1 || self.settings.display_mirror {
                     self.switch_setting("display/mirror", self.settings.display_mirror, |on| {
-                        Parent::Change(enzui_shell::settings::Change::DisplayMirror(on))
+                        Parent::Change(enzimos_shell::settings::Change::DisplayMirror(on))
                     })
                 } else {
                     self.mark_control_anchor("display/mirror", Space::new())
@@ -766,12 +766,12 @@ impl SettingsApp {
                 .into_element(),
         )
         .push({
-            use enzui_shell::desktop_preferences::DisplayChange;
+            use enzimos_shell::desktop_preferences::DisplayChange;
             let sharp = self.switch_setting_noted(
                 "display/x11_sharp",
                 self.settings.compositor.x11_sharp,
                 tr("shell-they-may-then-look-small-unless-they-have-their-own-size-setting"),
-                |on| Parent::Change(enzui_shell::settings::Change::Display(DisplayChange::X11Sharp(on))),
+                |on| Parent::Change(enzimos_shell::settings::Change::Display(DisplayChange::X11Sharp(on))),
             );
             self.section_card_for("display/x11_sharp", sharp)
                 .title(tr("shell-legacy-apps"))
@@ -812,9 +812,9 @@ impl SettingsApp {
 
     fn night_light_rows(&self) -> Element<'_, Parent> {
         use enzui_core::time_of_day::{HourCycle, TimeFormat, TimeOfDay};
-        use enzui_shell::night_light::{COOLEST, Change as Night, WARMEST};
+        use enzimos_shell::night_light::{COOLEST, Change as Night, WARMEST};
         let night = self.settings.night_light;
-        let change = |c: Night| Parent::Change(enzui_shell::settings::Change::NightLight(c));
+        let change = |c: Night| Parent::Change(enzimos_shell::settings::Change::NightLight(c));
         let format = TimeFormat::new(if self.settings.session.clock_24h {
             HourCycle::H23
         } else {

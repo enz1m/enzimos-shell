@@ -1,6 +1,6 @@
 use crate::audio_devices::Devices;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Panel {
@@ -234,11 +234,11 @@ impl VpnService {
         match self {
             Self::WireGuard => "WireGuard",
             Self::OpenVpn => "OpenVPN",
-            Self::OpenConnect => enzui_shell::i18n::tr("shell-cisco-compatible-openconnect"),
-            Self::Vpnc => enzui_shell::i18n::tr("shell-vpn-kind-vpnc"),
-            Self::L2tp => enzui_shell::i18n::tr("shell-vpn-kind-l2tp"),
-            Self::Ikev2 => enzui_shell::i18n::tr("shell-vpn-kind-ikev2"),
-            Self::Pptp => enzui_shell::i18n::tr("shell-vpn-kind-pptp"),
+            Self::OpenConnect => enzimos_shell::i18n::tr("shell-cisco-compatible-openconnect"),
+            Self::Vpnc => enzimos_shell::i18n::tr("shell-vpn-kind-vpnc"),
+            Self::L2tp => enzimos_shell::i18n::tr("shell-vpn-kind-l2tp"),
+            Self::Ikev2 => enzimos_shell::i18n::tr("shell-vpn-kind-ikev2"),
+            Self::Pptp => enzimos_shell::i18n::tr("shell-vpn-kind-pptp"),
             Self::Other => "VPN",
         }
     }

@@ -1,11 +1,11 @@
 //! Desktop main executable.
-use enzui_shell::i18n;
+use enzimos_shell::i18n;
 fn main() -> std::process::ExitCode {
     i18n::initialize();
-    match enzui_lock::run(enzui_lock::Mode::Lock) {
+    match enzimos_lock::run(enzimos_lock::Mode::Lock) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("enzui-lock: {error}");
+            eprintln!("enzimos-lock: {error}");
             std::process::ExitCode::FAILURE
         }
     }

@@ -18,7 +18,7 @@ env = {**os.environ, "XDG_RUNTIME_DIR": config["xdg_runtime"],
        "WAYLAND_DISPLAY": ready["display"]}
 env.pop("LD_LIBRARY_PATH", None)
 ctl_env = {**env, "LD_LIBRARY_PATH": config["build"] + "/prefix/lib"}
-control = Path(config["build"]) / "hyprland-current-build/hyprctl/enz-hyprctl"
+control = Path(config["build"]) / "hyprland-current-build/hyprctl/enzimos-hyprctl"
 if not control.is_file():
     control = control.with_name("hyprctl")
 ctl = [str(control), "-i", ready["instance"]]

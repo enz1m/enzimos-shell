@@ -36,7 +36,7 @@ try:
     instance = (run / 'instance').read_text().strip()
     env = dict(os.environ, XDG_RUNTIME_DIR=config['xdg_runtime'], WAYLAND_DISPLAY=(run / 'wayland-display').read_text().strip())
     henv = dict(env, LD_LIBRARY_PATH=str(build / 'prefix/lib'))
-    control = build / 'hyprland-current-build/hyprctl/enz-hyprctl'
+    control = build / 'hyprland-current-build/hyprctl/enzimos-hyprctl'
     if not control.is_file():
         control = control.with_name('hyprctl')
     def hypr(*args):

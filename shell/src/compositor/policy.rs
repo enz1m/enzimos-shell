@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 pub(super) fn launcher_rule_selection(islands: bool) -> &'static str {
     // Named Lua rules merge effects; independent style rules prevent stale placement.
     if islands {

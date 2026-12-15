@@ -4,7 +4,7 @@
 //! finishes.
 
 use enzui_core::form::SecretText;
-use enzui_shell::{
+use enzimos_shell::{
     i18n::tr,
     session_activity::{self, State},
     system_settings::enzimos::{Backend, Refusal},
@@ -283,7 +283,7 @@ fn start(enrollment: &Enrollment) -> Result<(), String> {
 }
 
 fn pending_path() -> Option<std::path::PathBuf> {
-    Some(enzui_shell::welcome::record_path()?.parent()?.join(PENDING))
+    Some(enzimos_shell::welcome::record_path()?.parent()?.join(PENDING))
 }
 
 fn write_pending(path: &std::path::Path, mode: &str) -> std::io::Result<()> {
@@ -405,7 +405,7 @@ pub(crate) fn resume_main() -> std::process::ExitCode {
                 let _ = std::fs::remove_file(&path);
             }
             Resume::Report => {
-                eprintln!("enzui-welcome: disk unlock setup was interrupted");
+                eprintln!("enzimos-welcome: disk unlock setup was interrupted");
                 let deadline = tokio::time::Instant::now() + NOTIFY_WAIT;
                 let posted = loop {
                     if let Some(posted) = notify(
@@ -437,7 +437,7 @@ pub(crate) fn resume_main() -> std::process::ExitCode {
 }
 
 fn open_settings() {
-    let _ = std::process::Command::new(enzui_shell::welcome::settings_program())
+    let _ = std::process::Command::new(enzimos_shell::welcome::settings_program())
         .env("ENZUI_SETTINGS_PAGE", SETTINGS_PAGE)
         .stdin(std::process::Stdio::null())
         .spawn();
@@ -471,7 +471,7 @@ async fn notify(summary: &str, body: &str, action: Option<&str>) -> Option<Poste
     let mut hints = std::collections::HashMap::<&str, zbus::zvariant::Value<'_>>::new();
     hints.insert(
         "desktop-entry",
-        zbus::zvariant::Value::from(enzui_shell::welcome::APP_ID),
+        zbus::zvariant::Value::from(enzimos_shell::welcome::APP_ID),
     );
     hints.insert("category", zbus::zvariant::Value::from("device"));
     let actions = action.map_or_else(Vec::new, |label| vec!["default", label, BUTTON, label]);
@@ -595,7 +595,7 @@ async fn settle(deadline: tokio::time::Instant) -> bool {
         if tokio::time::Instant::now() >= deadline {
             return false;
         }
-        let waiting = if enzui_shell::system_settings::recovery_preparing().await {
+        let waiting = if enzimos_shell::system_settings::recovery_preparing().await {
             Some("recovery to be prepared")
         } else if matches!(
             session_activity::current().await,
@@ -609,7 +609,7 @@ async fn settle(deadline: tokio::time::Instant) -> bool {
             return true;
         };
         if reported != Some(waiting) {
-            eprintln!("enzui-welcome: disk unlock waits for {waiting}");
+            eprintln!("enzimos-welcome: disk unlock waits for {waiting}");
             reported = Some(waiting);
         }
         tokio::time::sleep(RECOVERY_POLL).await;
@@ -637,7 +637,7 @@ async fn enroll(mode: &str, password: SecretText, pin: Option<SecretText>) -> Re
             Ok(_) => return Err(Outcome::Refused(Refusal::Uncertain)),
             Err(error) => error,
         };
-        eprintln!("enzui-welcome: disk unlock refused: {error:?}");
+        eprintln!("enzimos-welcome: disk unlock refused: {error:?}");
         let session = session_activity::current().await;
         match after_refusal(&error, session, &mut retries) {
             Next::Retry => tokio::time::sleep(RETRY_DELAY).await,
@@ -705,16 +705,16 @@ pub(crate) fn helper_main(mode: &str) -> std::process::ExitCode {
         clear_pending();
         match outcome {
             Ok(()) => {
-                eprintln!("enzui-welcome: disk unlock set to {mode}");
+                eprintln!("enzimos-welcome: disk unlock set to {mode}");
                 notify(tr("welcome-tpm-done-title"), tr("welcome-tpm-done"), None).await;
                 std::process::ExitCode::SUCCESS
             }
             Err(Outcome::Declined) => {
-                eprintln!("enzui-welcome: disk unlock setup closed by the user");
+                eprintln!("enzimos-welcome: disk unlock setup closed by the user");
                 std::process::ExitCode::FAILURE
             }
             Err(Outcome::Refused(error)) => {
-                eprintln!("enzui-welcome: disk unlock not set up: {error:?}");
+                eprintln!("enzimos-welcome: disk unlock not set up: {error:?}");
                 let body = format!("{} {}", error.message(), tr("welcome-tpm-settings"));
                 if let Some(posted) = notify(
                     tr("welcome-tpm-failed-title"),

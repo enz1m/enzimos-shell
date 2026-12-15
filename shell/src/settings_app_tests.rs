@@ -1,5 +1,5 @@
 use super::*;
-use enzui_shell::settings::{Metric, QuickAction};
+use enzimos_shell::settings::{Metric, QuickAction};
 
 #[test]
 fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
@@ -79,7 +79,7 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
         assert!(!app.busy);
         assert!(app.closing);
 
-        use enzui_shell::font_settings::{FontChange, Slot, Weight};
+        use enzimos_shell::font_settings::{FontChange, Slot, Weight};
         let store = Store::at(temp.path().join("fonts.json")).unwrap();
         let mut app = SettingsApp::model(store);
         let _ = app.update(Message::Change(Change::Font(FontChange::Family(

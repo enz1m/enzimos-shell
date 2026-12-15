@@ -1,6 +1,6 @@
 use super::{Message, Request, Shell};
-use enzui_shell::i18n::{self, tr};
-use enzui_shell::settings::{Change as SettingChange, Settings};
+use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::settings::{Change as SettingChange, Settings};
 use iced::Task;
 use std::time::{Duration, Instant};
 
@@ -72,7 +72,7 @@ impl Shell {
         let language_changed = i18n::select(settings.language);
         i18n::select_formats(settings.formats);
         let publish_locale = if settings.language != self.desired_settings.language
-            && enzui_shell::desktop_session::mode() == enzui_shell::desktop_session::Mode::Installed
+            && enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
             && let Some(store) = self.settings_store.clone()
         {
             Task::future(publish_language(store)).discard()
@@ -96,11 +96,11 @@ impl Shell {
         let mirror_changed = self.desired_settings.display_mirror != settings.display_mirror;
         let primary_changed = self.desired_settings.primary_display != settings.primary_display;
         let publish_display = if (primary_changed || !self.chrome_styled)
-            && enzui_shell::desktop_session::mode() == enzui_shell::desktop_session::Mode::Installed
+            && enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
             && let Some(store) = self.settings_store.clone()
         {
             Task::future(async move {
-                if let Err(error) = enzui_shell::settings::publish_login_display(store).await {
+                if let Err(error) = enzimos_shell::settings::publish_login_display(store).await {
                     eprintln!("Unable to publish primary display to the login screen: {error}");
                 }
             })
@@ -142,12 +142,12 @@ impl Shell {
         // Re-read on the same poll that carries Settings' own changes, so a
         // saved accent reaches the bar without restarting the shell.
         let document =
-            enzui_shell::theme_store::Store::read(&enzui_core::theme_file::ThemePaths::from_env())
+            enzimos_shell::theme_store::Store::read(&enzui_core::theme_file::ThemePaths::from_env())
                 .into_document();
         if *self.theme_document != document {
             self.theme_document = std::sync::Arc::new(document);
         }
-        let icons = if enzui_shell::icon_theme::select(settings.icon_theme.as_deref())
+        let icons = if enzimos_shell::icon_theme::select(settings.icon_theme.as_deref())
             || language_changed
         {
             self.dock.apps_busy = false;
@@ -245,8 +245,8 @@ impl Shell {
     }
 
     pub(crate) fn sync_night_light(&mut self) {
-        use enzui_shell::night_light::{NightLight, local_minutes};
-        if !enzui_shell::desktop_session::mode().managed() {
+        use enzimos_shell::night_light::{NightLight, local_minutes};
+        if !enzimos_shell::desktop_session::mode().managed() {
             return;
         }
         let target = self.desired_settings.night_light.target_at(local_minutes());
@@ -256,14 +256,14 @@ impl Shell {
         self.night_light_target = target;
         self.night_light
             .get_or_insert_with(|| {
-                NightLight::start(|error| eprintln!("enzui-shell: night light: {error}"))
+                NightLight::start(|error| eprintln!("enzimos-shell: night light: {error}"))
             })
             .set(target);
     }
 
     fn sync_input_method(&mut self) -> Task<Message> {
-        use enzui_shell::input_method;
-        if enzui_shell::desktop_session::mode() != enzui_shell::desktop_session::Mode::Installed
+        use enzimos_shell::input_method;
+        if enzimos_shell::desktop_session::mode() != enzimos_shell::desktop_session::Mode::Installed
             || !input_method::available()
         {
             return Task::none();
@@ -276,7 +276,7 @@ impl Shell {
                 .layouts()
                 .first()
                 .map(
-                    |entry| match enzui_shell::system_settings::split_layout_entry(entry) {
+                    |entry| match enzimos_shell::system_settings::split_layout_entry(entry) {
                         (layout, Some(variant)) => format!("{layout}-{variant}"),
                         (layout, None) => layout.to_owned(),
                     },
@@ -336,7 +336,7 @@ impl Shell {
                             status["shell_style_version"] = serde_json::json!(1);
                         }
                         status["owner"] =
-                            serde_json::to_value(enzui_shell::motion::Owner::current())?;
+                            serde_json::to_value(enzimos_shell::motion::Owner::current())?;
                         let path = store.path().with_file_name("compositor-status.json");
                         let mut file = tempfile::NamedTempFile::new_in(
                             path.parent().ok_or(std::io::ErrorKind::NotFound)?,
@@ -376,7 +376,7 @@ impl Shell {
     }
 }
 
-async fn publish_language(store: enzui_shell::settings::Store) {
+async fn publish_language(store: enzimos_shell::settings::Store) {
     static PUBLICATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _publication = PUBLICATION.lock().await;
     let Ok(Ok(settings)) = tokio::task::spawn_blocking(move || store.load()).await else {
@@ -391,13 +391,13 @@ async fn publish_language(store: enzui_shell::settings::Store) {
         Ok(Ok(status)) if status.success() => {}
         result => eprintln!("Unable to publish desktop language to the session: {result:?}"),
     }
-    if let Err(error) = enzui_shell::user_accounts::set_language(settings.language).await {
+    if let Err(error) = enzimos_shell::user_accounts::set_language(settings.language).await {
         eprintln!("Unable to publish desktop language to the login screen: {error}");
     }
 }
 
 pub(crate) fn watch(
-    store: Option<&enzui_shell::settings::Store>,
+    store: Option<&enzimos_shell::settings::Store>,
 ) -> Option<enzui_core::file_tree_watch::DirectoryWatchService> {
     use enzui_core::file_tree_watch::{DirectoryWatchService, linux::LinuxInotifyBackend};
     let settings = store?.path().parent()?.to_path_buf();
@@ -418,7 +418,7 @@ pub(crate) fn watch(
 
 pub(crate) fn watch_plugins(
     service: Option<&enzui_core::file_tree_watch::DirectoryWatchService>,
-    store: Option<&enzui_shell::settings::Store>,
+    store: Option<&enzimos_shell::settings::Store>,
 ) {
     let Some((service, directory)) = service.zip(store.and_then(|store| store.path().parent()))
     else {

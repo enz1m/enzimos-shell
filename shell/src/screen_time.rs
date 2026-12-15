@@ -1,8 +1,8 @@
 //! Opt-in account-local screen-time history; retains two weeks and deletes history when
 //! disabled.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Read;

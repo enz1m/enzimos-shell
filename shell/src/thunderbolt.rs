@@ -3,7 +3,7 @@
 //! Firmware policy can require approval before a device connects. bolt remembers approvals and
 //! uses polkit to authorize changes.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::collections::HashMap;
 use std::time::Duration;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};

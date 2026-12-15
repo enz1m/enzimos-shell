@@ -4,8 +4,8 @@
 //! Existing/internal volumes stay untouched; polkit owns authorization.
 
 use enzui_security::secret::SecretText;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use iced::futures::StreamExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -101,9 +101,9 @@ pub fn volume(path: &str, interfaces: &Interfaces) -> Option<Volume> {
 fn size_text(bytes: u64) -> String {
     let gigabytes = bytes as f64 / 1e9;
     if gigabytes >= 1.0 {
-        tr!("shell-gb-3", "arg0" => enzui_shell::i18n::number(format!("{gigabytes:.0}")))
+        tr!("shell-gb-3", "arg0" => enzimos_shell::i18n::number(format!("{gigabytes:.0}")))
     } else {
-        tr!("shell-mb-5", "arg0" => enzui_shell::i18n::number(format!("{:.0}", bytes as f64 / 1e6)))
+        tr!("shell-mb-5", "arg0" => enzimos_shell::i18n::number(format!("{:.0}", bytes as f64 / 1e6)))
     }
 }
 
@@ -864,7 +864,7 @@ fn unlock_dialog(
         return Err(tr("shell-unexpected-drive").into());
     }
     let program = std::env::var_os("ENZUI_SHELL_BIN_DIR")
-        .map(|dir| PathBuf::from(dir).join("enzui-drive-unlock"))
+        .map(|dir| PathBuf::from(dir).join("enzimos-drive-unlock"))
         .filter(|program| program.is_file())
         .ok_or_else(|| tr("shell-the-unlock-dialog-is-not-installed"))?;
     let mut child = tokio::process::Command::new(program)

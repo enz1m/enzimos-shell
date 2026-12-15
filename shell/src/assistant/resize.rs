@@ -1,4 +1,4 @@
-use enzui_shell::{
+use enzimos_shell::{
     reveal::Attachment,
     settings::{Change, MAX_ASSISTANT_WIDTH, MIN_ASSISTANT_WIDTH},
 };

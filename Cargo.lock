@@ -1139,14 +1139,14 @@ version = "0.3.0-alpha.1"
 source = "git+https://github.com/enz1m/enzui.git?rev=191d2eaf19c33317d20122a03505fe98e12a3307#191d2eaf19c33317d20122a03505fe98e12a3307"
 
 [[package]]
-name = "enzui-lock"
+name = "enzimos-lock"
 version = "0.2.0"
 dependencies = [
  "accesskit",
  "accesskit_unix",
  "chrono",
  "enzui-core",
- "enzui-shell",
+ "enzimos-shell",
  "enzui-theme",
  "enzui-widgets",
  "iced",
@@ -1176,7 +1176,7 @@ version = "0.3.0-alpha.1"
 source = "git+https://github.com/enz1m/enzui.git?rev=191d2eaf19c33317d20122a03505fe98e12a3307#191d2eaf19c33317d20122a03505fe98e12a3307"
 
 [[package]]
-name = "enzui-power-boost"
+name = "enzimos-power-boost"
 version = "0.2.0"
 dependencies = [
  "serde",
@@ -1209,7 +1209,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "enzui-shell"
+name = "enzimos-shell"
 version = "0.2.34"
 dependencies = [
  "ab_glyph",

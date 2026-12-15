@@ -196,7 +196,7 @@
         "app:desktop/dev.enzim.Browser.desktop",
         "app:enzim-files",
         "app:desktop/dev.enzim.Store.desktop",
-        "app:enzui-settings"
+        "app:enzimos-settings"
       ]
     },
     {

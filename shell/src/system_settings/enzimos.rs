@@ -1,7 +1,7 @@
 //! JSON-metadata client for dev.enzim.System1 reviewed jobs.
 //! Recovery export owns a sealed descriptor; uncertain outcomes never trigger automatic retry.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant, SystemTime};
 

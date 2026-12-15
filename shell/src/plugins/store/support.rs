@@ -4,7 +4,7 @@ use super::super::{
 };
 use super::records::{MAX_INSTALLED, Record, Registry};
 use crate::bar_layout::Item;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,

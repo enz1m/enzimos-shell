@@ -4,8 +4,8 @@
 //! Without a tag, any window of that PID counts as the origin. Metadata grants no launch
 //! authority.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde::Deserialize;
 use std::time::{Duration, Instant};
 

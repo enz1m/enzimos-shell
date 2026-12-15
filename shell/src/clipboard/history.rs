@@ -1,7 +1,7 @@
 use super::content::Content;
 use super::transport::Authority;
 use crate::plugins::service::Owner;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{
     collections::BTreeMap,
     io::Read,

@@ -2,9 +2,9 @@
 //! into rows the panel draws and the list can measure.
 
 use enzui_core::virtual_sequence::{ItemProvider, KeyedProvider, SequenceKey, VariableHeightModel};
-use enzui_shell::agent_mock::Item;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::agent_mock::Item;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::{markdown::EnzMarkdownBlock, row_measure::RowMeasurement};
 use serde_json::Value;
 use std::cell::OnceCell;
@@ -98,8 +98,8 @@ pub(crate) struct Call {
 impl Call {
     fn new(call: String, tool: String, title: &str, app: &str, arguments: &Value) -> Self {
         Self {
-            app: enzui_shell::assistant_tools::app(&tool, app),
-            label: enzui_shell::assistant_tools::action(&tool, title, app, arguments),
+            app: enzimos_shell::assistant_tools::app(&tool, app),
+            label: enzimos_shell::assistant_tools::action(&tool, title, app, arguments),
             call,
             tool,
             arguments: pretty(arguments),
@@ -152,7 +152,7 @@ pub(crate) fn summarize(calls: &[Call], running: bool) -> Summary {
     let text = if apps.is_empty() {
         tr!("shell-assistant-tools-used", "count" => count)
     } else {
-        tr!("shell-assistant-tools-used-apps", "apps" => enzui_shell::assistant_tools::join(&apps), "count" => count)
+        tr!("shell-assistant-tools-used-apps", "apps" => enzimos_shell::assistant_tools::join(&apps), "count" => count)
     };
     let status = if failed > 0 {
         ToolStatus::Failed
@@ -864,8 +864,8 @@ impl Transcript {
                 let seconds = event["duration_ms"].as_u64().unwrap_or(0) as f32 / 1000.0;
                 let tokens = event["usage"]["output_tokens"].as_u64().unwrap_or(0);
                 self.finish(Some(match event["status"].as_str() {
-                    Some("cancelled") => tr!("shell-stopped-after-s", "arg0" => enzui_shell::i18n::number(format!("{seconds:.1}"))),
-                    _ if tokens > 0 => tr!("shell-s-tokens", "arg0" => enzui_shell::i18n::number(format!("{seconds:.1}")), "arg1" => compact(tokens)),
+                    Some("cancelled") => tr!("shell-stopped-after-s", "arg0" => enzimos_shell::i18n::number(format!("{seconds:.1}"))),
+                    _ if tokens > 0 => tr!("shell-s-tokens", "arg0" => enzimos_shell::i18n::number(format!("{seconds:.1}")), "arg1" => compact(tokens)),
                     _ => format!("{seconds:.1} s"),
                 }));
             }

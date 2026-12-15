@@ -1,6 +1,6 @@
 use enzui_activity::{Job, Outcome, Progress, Publisher, Status, Unit, Visibility};
-use enzui_shell::ai_recommended::{self, BATCH};
-use enzui_shell::{i18n::tr, local_ai};
+use enzimos_shell::ai_recommended::{self, BATCH};
+use enzimos_shell::{i18n::tr, local_ai};
 pub(super) use local_ai::download::{Phase, Reading, reading};
 use local_ai::download::{runtime_path, started};
 
@@ -460,7 +460,7 @@ fn report_exit(result: Result<(), String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            let _ = writeln!(std::io::stderr(), "enzui-settings: {error}");
+            let _ = writeln!(std::io::stderr(), "enzimos-settings: {error}");
             ExitCode::FAILURE
         }
     }

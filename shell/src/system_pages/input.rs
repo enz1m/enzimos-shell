@@ -1,9 +1,9 @@
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::osk_letters::{layout_badges, layout_name_translator};
-use enzui_shell::settings::Change;
-use enzui_shell::system_settings::split_layout_entry;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::osk_letters::{layout_badges, layout_name_translator};
+use enzimos_shell::settings::Change;
+use enzimos_shell::system_settings::split_layout_entry;
+use enzimos_shell::tr;
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
     toolbar_icon::enz_toolbar_icon,
@@ -140,7 +140,7 @@ impl SettingsApp {
                 row
             });
         }
-        if current.len() < enzui_shell::desktop_preferences::MAX_LAYOUTS {
+        if current.len() < enzimos_shell::desktop_preferences::MAX_LAYOUTS {
             let base = if current.is_empty() {
                 vec![system.clone().unwrap_or_else(|| "us".into())]
             } else {
@@ -266,7 +266,7 @@ impl SettingsApp {
     /// The Fcitx5 engine that Ctrl+Space switches to, among those installed.
     fn input_engine_row<'a>(&self) -> Option<iced::Element<'a, Parent>> {
         const MENU: &str = "keyboard/input_engine";
-        let installed = enzui_shell::input_method::installed_engines();
+        let installed = enzimos_shell::input_method::installed_engines();
         if installed.is_empty() {
             return None;
         }
@@ -274,9 +274,9 @@ impl SettingsApp {
             .settings
             .input_method_engine
             .clone()
-            .unwrap_or_else(|| enzui_shell::input_method::initial_engine().to_owned());
+            .unwrap_or_else(|| enzimos_shell::input_method::initial_engine().to_owned());
         let mut choices = vec![(String::new(), tr("shell-input-engine-none"))];
-        for (id, label) in enzui_shell::input_method::ENGINES {
+        for (id, label) in enzimos_shell::input_method::ENGINES {
             if installed.contains(&id) {
                 choices.push((id.to_owned(), tr(label)));
             }
@@ -331,8 +331,8 @@ impl SettingsApp {
         .spacing(2);
         let several = self.settings.compositor.layouts().len() > 1;
         // Shown inactive without the OS's Fcitx5 service, so it can be found.
-        let available = enzui_shell::input_method::available();
-        let on = available && enzui_shell::input_method::wanted(self.settings.input_method);
+        let available = enzimos_shell::input_method::available();
+        let on = available && enzimos_shell::input_method::wanted(self.settings.input_method);
         let input_method = self.dependent(available, || {
             let note = if available {
                 tr("shell-chinese-japanese-korean-and-other-scripts-with-fcitx5-ctrl-space-switches-be")
@@ -345,7 +345,7 @@ impl SettingsApp {
             self.layouts_view(),
             // Built inside `dependent` so it is inert with a single layout.
             self.dependent(several, || self.compositor_row(
-                enzui_shell::desktop_preferences::OptionKey::LayoutSwitch
+                enzimos_shell::desktop_preferences::OptionKey::LayoutSwitch
             )),
             input_method
         ]

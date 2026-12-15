@@ -5,7 +5,7 @@
     clippy::missing_panics_doc,
     reason = "This unpublished application library shares implementation between desktop binaries, not an external API; document non-local contracts rather than internal fields."
 )]
-extern crate self as enzui_shell;
+extern crate self as enzimos_shell;
 
 pub mod activity;
 pub mod agent_center;

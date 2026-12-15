@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 
 pub enum BarEdge {

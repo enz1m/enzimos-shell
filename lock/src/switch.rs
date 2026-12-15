@@ -1,7 +1,7 @@
 //! User switching through dev.enzim.UserSwitch1, preserving locked sessions across VT
 //! changes.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 

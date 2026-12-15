@@ -1,5 +1,5 @@
 use super::{Message as ShellMessage, Shell, window_settings};
-use enzui_shell::{i18n::tr, shortcut_map};
+use enzimos_shell::{i18n::tr, shortcut_map};
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     key_badge::enz_key_badge,

@@ -1,5 +1,5 @@
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 pub(crate) fn uptime(started: Option<&str>, now: chrono::DateTime<chrono::Utc>) -> String {
     let Some(started) = started.and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
     else {

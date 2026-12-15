@@ -175,7 +175,7 @@ impl Shell {
         let wallpaper = self.desired_settings.wallpaper.clone();
         Task::perform(
             async move {
-                enzui_shell::previews::capture(root, compositor, desktops, wallpaper, cancel).await
+                enzimos_shell::previews::capture(root, compositor, desktops, wallpaper, cancel).await
             },
             move |result| Message::PreviewsReady(generation, revision, result),
         )

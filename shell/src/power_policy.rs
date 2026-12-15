@@ -2,7 +2,7 @@
 //! logind Unlock never bypasses lock-screen authentication; previews hold no host inhibitors.
 
 use crate::session_preferences::LidAction;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::futures::StreamExt;
 use std::time::Duration;
 use zbus::zvariant::OwnedFd;
@@ -358,7 +358,7 @@ async fn run_sleep() -> Result<(), String> {
                                 false
                             }
                             Err(error) => {
-                                eprintln!("enzui-shell: lock before sleep: {error}");
+                                eprintln!("enzimos-shell: lock before sleep: {error}");
                                 true
                             }
                         };
@@ -407,7 +407,7 @@ async fn attach_resume_locker() {
     if let Err(error) =
         crate::session_lock::lock_for_sleep(crate::session_lock::SLEEP_LOCK_LIMIT).await
     {
-        eprintln!("enzui-shell: lock on resume: {error}");
+        eprintln!("enzimos-shell: lock on resume: {error}");
     }
 }
 

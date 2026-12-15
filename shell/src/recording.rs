@@ -5,7 +5,7 @@
 //! encoder and sound mix a dead shell left behind.
 
 use crate::{notifications::capture::SavedFile, search::catalogue::FileIdentity};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

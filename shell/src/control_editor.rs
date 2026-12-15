@@ -1,6 +1,6 @@
 use super::{Message as Parent, Page, SettingsApp};
-use enzui_shell::i18n::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::{
     control_grid::{Detail, Edit, Grid},
     control_layout::{Layout, Shape, row_height},
     control_tile::{self, Info, ValueControl},
@@ -55,10 +55,10 @@ pub(super) enum Message {
     BrightnessApplied(u8, Result<(), String>),
 }
 fn shape_choices() -> &'static [RadioChoice<'static, Shape>] {
-    const LANGUAGES: usize = enzui_shell::i18n::LABEL_LANGUAGES;
+    const LANGUAGES: usize = enzimos_shell::i18n::LABEL_LANGUAGES;
     static CHOICES: [OnceLock<[RadioChoice<'static, Shape>; Shape::ALL.len()]>; LANGUAGES] =
         [const { OnceLock::new() }; LANGUAGES];
-    CHOICES[enzui_shell::i18n::current_label_index()]
+    CHOICES[enzimos_shell::i18n::current_label_index()]
         .get_or_init(|| Shape::ALL.map(|shape| RadioChoice::new(shape.key(), shape, shape.label())))
 }
 
@@ -143,7 +143,7 @@ impl SettingsApp {
             return Task::perform(
                 async move {
                     system
-                        .apply(&enzui_shell::system_controls::Action::Brightness(percent))
+                        .apply(&enzimos_shell::system_controls::Action::Brightness(percent))
                         .await
                 },
                 move |result| Parent::Controls(Message::BrightnessApplied(percent, result)),
@@ -157,7 +157,7 @@ impl SettingsApp {
                 return Task::perform(
                     async move {
                         system
-                            .apply(&enzui_shell::system_controls::Action::Brightness(next))
+                            .apply(&enzimos_shell::system_controls::Action::Brightness(next))
                             .await
                     },
                     move |result| Parent::Controls(Message::BrightnessApplied(next, result)),
@@ -186,7 +186,7 @@ impl SettingsApp {
             Message::Grid(Edit::Select(action)) => {
                 self.controls.selected = Some(action);
                 self.highlighted =
-                    enzui_shell::settings_catalog::find(&format!("controls/{}", action.key()))
+                    enzimos_shell::settings_catalog::find(&format!("controls/{}", action.key()))
                         .map(|entry| entry.route);
                 self.controls.focus_pending = Some("controls-size".into());
                 return Task::none();
@@ -275,7 +275,7 @@ impl SettingsApp {
         let mut hidden = column![].spacing(2);
         let (mut hidden_count, mut unavailable_count) = (0_usize, 0_usize);
         for action in QuickAction::ALL {
-            let route = enzui_shell::settings_catalog::find(&format!("controls/{}", action.key()))
+            let route = enzimos_shell::settings_catalog::find(&format!("controls/{}", action.key()))
                 .expect("the action belongs to the normalized controls catalog")
                 .route;
             let visible = self.settings.shows(action) && system.available(action);
@@ -449,7 +449,7 @@ impl SettingsApp {
                 .into_element();
         let panel = container(
             container(Element::from(grid))
-                .width(enzui_shell::control_layout::grid_width_for(font, columns)),
+                .width(enzimos_shell::control_layout::grid_width_for(font, columns)),
         )
         .padding(14)
         .style(move |_| container::Style {
@@ -525,7 +525,7 @@ impl SettingsApp {
                     ))
                 )
                 .id(format!("controls-move-{}--1", action.key()).into())
-                .aria_label(enzui_shell::tr!("shell-a11y-move-earlier", "arg0" => enzui_shell::i18n::argument(&(action.label()))))
+                .aria_label(enzimos_shell::tr!("shell-a11y-move-earlier", "arg0" => enzimos_shell::i18n::argument(&(action.label()))))
                 .tooltip(tr("shell-move-earlier"))
                 .enabled(previous.is_some() && !self.closing)
                 .into_element(),
@@ -538,7 +538,7 @@ impl SettingsApp {
                     ))
                 )
                 .id(format!("controls-move-{}-1", action.key()).into())
-                .aria_label(enzui_shell::tr!("shell-a11y-move-later", "arg0" => enzui_shell::i18n::argument(&(action.label()))))
+                .aria_label(enzimos_shell::tr!("shell-a11y-move-later", "arg0" => enzimos_shell::i18n::argument(&(action.label()))))
                 .tooltip(tr("shell-move-later"))
                 .enabled(next.is_some() && !self.closing)
                 .into_element(),
@@ -547,7 +547,7 @@ impl SettingsApp {
                     Parent::Controls(Message::Visible(action, false, self.settings.quick_actions))
                 )
                 .id(format!("controls-hide-{}", action.key()).into())
-                .aria_label(enzui_shell::tr!("shell-a11y-hide", "arg0" => enzui_shell::i18n::argument(&(action.label()))))
+                .aria_label(enzimos_shell::tr!("shell-a11y-hide", "arg0" => enzimos_shell::i18n::argument(&(action.label()))))
                 .tooltip(tr("shell-hide-control"))
                 .enabled(!self.closing)
                 .into_element()

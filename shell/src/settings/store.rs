@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{
     fs::{File, OpenOptions},
     io::{Read, Write},
@@ -35,7 +35,7 @@ impl Store {
                     .map(PathBuf::from)
                     .filter(|p| p.is_absolute())
                     .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
-                    .map(|p| p.join("enzui-shell/settings.json"))
+                    .map(|p| p.join("enzimos-shell/settings.json"))
             })
             .and_then(|path| Self::at(path).ok())
     }

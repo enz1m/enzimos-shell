@@ -1,8 +1,8 @@
 use crate::legibility::{Etch, etched};
 use crate::ui::Message;
 use enzui_core::semantics::{Role, Semantics};
-use enzui_shell::i18n;
-use enzui_shell::session_preferences::{ClockStyle, LockClock, LockLayout};
+use enzimos_shell::i18n;
+use enzimos_shell::session_preferences::{ClockStyle, LockClock, LockLayout};
 use enzui_widgets::{
     adaptive_glass::{AdaptiveGlass, GlassRelief, GlassSilhouette, enz_adaptive_glass},
     semantics_container::SemanticsContainer,
@@ -35,7 +35,7 @@ pub(crate) fn view(
         })
         .to_string();
     let style = prefs.material().style();
-    let font = enzui_shell::lock_fonts::font(
+    let font = enzimos_shell::lock_fonts::font(
         prefs.font_family(),
         if etch.outline {
             prefs.weight.saturating_sub(100).clamp(400, 600)
@@ -142,7 +142,7 @@ pub(crate) fn geometry(
     } else {
         hero
     };
-    let aspect = enzui_shell::lock_fonts::aspect(prefs.font_family(), prefs.weight, stacked);
+    let aspect = enzimos_shell::lock_fonts::aspect(prefs.font_family(), prefs.weight, stacked);
     let hero = hero
         .max(100.0)
         .min(output.width - 40.0)
@@ -207,7 +207,7 @@ pub(crate) fn probe(style: ClockStyle, width: f32) -> Element<'static, Message> 
         )
         .width(width)
         .fallback_color(Color::from_rgb8(235, 237, 245)),
-        Semantics::new(Role::Image).label(enzui_shell::i18n::tr(
+        Semantics::new(Role::Image).label(enzimos_shell::i18n::tr(
             "shell-comparison-pill-using-the-clock-lens",
         )),
     )
@@ -267,8 +267,8 @@ fn graphic_font(time: &str, family: &str, weight: u16) -> Arc<Graphic> {
     {
         return std::sync::Arc::clone(graphic);
     }
-    let (paths, width, height) = enzui_shell::lock_fonts::outlines(family, weight, time)
-        .or_else(|| enzui_shell::lock_fonts::outlines("Fredoka", 600, time))
+    let (paths, width, height) = enzimos_shell::lock_fonts::outlines(family, weight, time)
+        .or_else(|| enzimos_shell::lock_fonts::outlines("Fredoka", 600, time))
         .expect("bundled numeral outlines");
     let document = format!(
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {width} {height}'><g fill='white'>{paths}</g></svg>"

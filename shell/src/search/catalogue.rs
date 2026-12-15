@@ -1,5 +1,5 @@
 use super::{AppTarget, Category, Item, Target};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -140,7 +140,7 @@ fn desktop_entry(
         || !shown_in(
             fields.get("OnlyShowIn").copied(),
             fields.get("NotShowIn").copied(),
-            &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "enzUI".into()),
+            &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "enzimOS:enzUI".into()),
         )
     {
         return None;

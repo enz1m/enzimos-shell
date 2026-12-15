@@ -5,8 +5,8 @@ mod key_labels;
 pub use key_labels::{KeyLabels, modifier_labels, subscription as key_labels_subscription};
 
 use enzui_core::{Modifier, NamedKey, Shortcut, ShortcutKey, ShortcutValidity};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

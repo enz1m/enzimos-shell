@@ -6,9 +6,9 @@ use enzui_core::{
     menu_model::{CheckState, EntryId, MenuEntryModel, MenuModel},
     semantics::{Role, Semantics},
 };
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
+use enzimos_shell::{
     dock::{
         self, Action, App, Builtin, Change, Geometry, Group, Indicator, Position, Snapshot, Style,
     },
@@ -56,7 +56,7 @@ fn dock_menu_anchor(point: iced::Point, body: iced::Rectangle, edge: Position) -
     }
 }
 
-struct JoinedDock(enzui_shell::reveal::FrameJoin);
+struct JoinedDock(enzimos_shell::reveal::FrameJoin);
 
 impl iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for JoinedDock {
     fn size(&self) -> iced::Size<Length> {
@@ -94,14 +94,14 @@ pub(crate) enum Origin {
 #[derive(Clone, Debug)]
 pub(crate) enum Event {
     Changed,
-    Badges(u64, enzui_shell::launcher_badges::Snapshot),
+    Badges(u64, enzimos_shell::launcher_badges::Snapshot),
     Preview(crate::dock_hover::Event),
     Apps(u64, Vec<App>),
     Loaded(u64, Result<Snapshot, String>),
     Prepared(u64, Result<(), String>),
     IconsReady(window::Id),
     Hover(bool),
-    Edge(enzui_shell::commands::EdgeContact),
+    Edge(enzimos_shell::commands::EdgeContact),
     /// A native drag entered (`true`) or left one of the dock's drop
     /// targets, named by the second field.
     DragHover(String, bool),
@@ -116,7 +116,7 @@ pub(crate) enum Event {
     DropOnApp(String, FileDrop),
     Reorder(enzui_core::drag::DropRequest),
     Folders(
-        enzui_shell::plugins::service::Owner,
+        enzimos_shell::plugins::service::Owner,
         FileDrop,
         Vec<String>,
         Option<String>,
@@ -127,7 +127,7 @@ pub(crate) enum Event {
     IconBounds(u64, String, Origin, Option<iced::Rectangle>),
     Done(u64, Result<(), String>),
     PolicyPublished(Result<(), String>),
-    Search(Box<enzui_shell::search::Item>, ContextMenuEvent),
+    Search(Box<enzimos_shell::search::Item>, ContextMenuEvent),
     SearchSaved(Result<(), String>),
 }
 pub(crate) fn message(event: Event) -> Message {
@@ -151,14 +151,14 @@ struct KeyboardNavigation {
 }
 
 pub(crate) struct State {
-    pub badges: enzui_shell::launcher_badges::Snapshot,
+    pub badges: enzimos_shell::launcher_badges::Snapshot,
     pub badges_generation: u64,
     pub claim: Option<crate::plugin_applications::Claim>,
-    pub surface_element: Option<(enzui_shell::plugins::service::Owner, String)>,
-    pub synced_owner: Option<(enzui_shell::plugins::service::Owner, String)>,
+    pub surface_element: Option<(enzimos_shell::plugins::service::Owner, String)>,
+    pub synced_owner: Option<(enzimos_shell::plugins::service::Owner, String)>,
     pub request_serial: u64,
     pub writes: std::collections::VecDeque<Change>,
-    pub writing: Option<(enzui_shell::plugins::service::Owner, u64)>,
+    pub writing: Option<(enzimos_shell::plugins::service::Owner, u64)>,
     pub write_serial: u64,
     pub pending_pin_order: Option<Vec<String>>,
     pub preview: crate::dock_hover::State,
@@ -209,14 +209,14 @@ pub(crate) struct State {
         Option<iced::Rectangle>,
     )>,
     layout: Option<(
-        enzui_shell::settings::BarEdge,
-        enzui_shell::settings::Metrics,
+        enzimos_shell::settings::BarEdge,
+        enzimos_shell::settings::Metrics,
         (u32, u32),
         bool,
     )>,
     search_saving: bool,
-    pub search_offer: Option<Box<enzui_shell::plugins::store::Record>>,
-    pub search_item: Option<enzui_shell::search::Item>,
+    pub search_offer: Option<Box<enzimos_shell::plugins::store::Record>>,
+    pub search_item: Option<enzimos_shell::search::Item>,
     pub search_state: ContextMenuState,
 }
 impl Default for State {
@@ -469,9 +469,9 @@ fn group_icon<'a>(
     backing: bool,
 ) -> Element<'a, Message> {
     let glyph = if matches!(group.builtin, Some(Builtin::Action(Action::Applications))) {
-        enzui_shell::brand::mark(size).into_element()
+        enzimos_shell::brand::mark(size).into_element()
     } else if let Some(image) = &group.image {
-        enzui_shell::icon_theme::source(image).into_element(size)
+        enzimos_shell::icon_theme::source(image).into_element(size)
     } else {
         enzui_widgets::icon::enz_icon(&group.icon)
             .size(size)
@@ -520,7 +520,7 @@ fn window_row(window: &dock::Window, snapshot: &Snapshot) -> MenuEntryModel {
 }
 
 /// A desktop-entry action's menu row; its command is `action:<id>`.
-pub(crate) fn action_row(action: &enzui_shell::search::EntryAction) -> MenuEntryModel {
+pub(crate) fn action_row(action: &enzimos_shell::search::EntryAction) -> MenuEntryModel {
     let row = MenuEntryModel::command(format!("action:{}", action.id), &action.name);
     match action.id.as_str() {
         "new-window" => row.icon("app-window"),
@@ -570,7 +570,7 @@ fn model(group: &Group, p: &dock::Preferences, snapshot: &Snapshot) -> MenuModel
         if group.windows.is_empty() || !own_new_window {
             let label = if group.windows.is_empty() {
                 tr("shell-open")
-            } else if matches!(app, AppTarget::Prepared(id) if id != "enzui-settings") {
+            } else if matches!(app, AppTarget::Prepared(id) if id != "enzimos-settings") {
                 tr("shell-new-window")
             } else {
                 tr("shell-launch-application")
@@ -625,7 +625,7 @@ fn model(group: &Group, p: &dock::Preferences, snapshot: &Snapshot) -> MenuModel
 impl Shell {
     fn dock_folder_target<'a>(&self, content: Element<'a, Message>) -> Element<'a, Message> {
         if self.dock_owner().is_none_or(|claim| {
-            claim.owner.id != enzui_shell::plugins::applications::DOCK_PLUGIN
+            claim.owner.id != enzimos_shell::plugins::applications::DOCK_PLUGIN
                 || self.dock.preferences.folders.len() == dock::MAX_FOLDERS
         }) {
             return content;
@@ -843,9 +843,9 @@ impl Shell {
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
-                    enzui_shell::search::catalogue::scan(
+                    enzimos_shell::search::catalogue::scan(
                         &root,
-                        &enzui_shell::search::catalogue::directories(),
+                        &enzimos_shell::search::catalogue::directories(),
                     )
                     .into_iter()
                     .filter_map(App::from_item)
@@ -1166,7 +1166,7 @@ impl Shell {
         Subscription::batch([
             animation,
             touch,
-            enzui_shell::launcher_badges::subscription(generation)
+            enzimos_shell::launcher_badges::subscription(generation)
                 .map(|(generation, badges)| message(Event::Badges(generation, badges))),
             self.compositor
                 .focus_changes()
@@ -1336,7 +1336,7 @@ impl Shell {
                 self.dock.opening = false;
                 if let Err(error) = result {
                     if self.dock.error.as_ref() != Some(&error) {
-                        eprintln!("enzui-shell dock: {error}");
+                        eprintln!("enzimos-shell dock: {error}");
                     }
                     self.notice = Some(error.clone());
                     self.dock.error = Some(error);
@@ -1371,7 +1371,7 @@ impl Shell {
                 self.dock_pointer_hover()
             }
             Event::Edge(contact) => {
-                use enzui_shell::commands::EdgeContact;
+                use enzimos_shell::commands::EdgeContact;
                 if !self.dock_active() || self.dock.fullscreen {
                     return Task::none();
                 }
@@ -1494,7 +1494,7 @@ impl Shell {
                     };
                     self.dock.menu_serial = self.dock.menu_serial.wrapping_add(1);
                     let serial = self.dock.menu_serial;
-                    return enzui_shell::widget_bounds::bounds(window, format!("dock-app-{id}"))
+                    return enzimos_shell::widget_bounds::bounds(window, format!("dock-app-{id}"))
                         .map(move |bounds| {
                             message(Event::IconBounds(serial, id.clone(), origin, bounds))
                         });
@@ -1555,14 +1555,14 @@ impl Shell {
                 };
                 let (body, edge) = match (origin, self.bar) {
                     (Origin::Dock, _) => (geometry.body, self.dock.preferences.position),
-                    (Origin::Bar, enzui_shell::settings::BarEdge::Top) => (
+                    (Origin::Bar, enzimos_shell::settings::BarEdge::Top) => (
                         iced::Rectangle {
                             height: f32::from(self.metrics.bar_band()),
                             ..iced::Rectangle::default()
                         },
                         Position::Top,
                     ),
-                    (Origin::Bar, enzui_shell::settings::BarEdge::Bottom) => (
+                    (Origin::Bar, enzimos_shell::settings::BarEdge::Bottom) => (
                         iced::Rectangle {
                             y: geometry.screen.height - f32::from(self.metrics.bar_band()),
                             ..iced::Rectangle::default()
@@ -1651,7 +1651,7 @@ impl Shell {
                 self.dock.publishing_policy = false;
                 self.quiet = true;
                 if let Err(error) = result {
-                    eprintln!("enzui-shell dock: {error}");
+                    eprintln!("enzimos-shell dock: {error}");
                 }
                 Task::none()
             }
@@ -1663,7 +1663,7 @@ impl Shell {
                 self.quiet = serial == 0 && self.dock.error == error;
                 self.dock.error = error;
                 if let Some(error) = &self.dock.error {
-                    eprintln!("enzui-shell dock: {error}");
+                    eprintln!("enzimos-shell dock: {error}");
                     if serial != 0 {
                         self.notice = Some(error.clone());
                     }
@@ -1679,7 +1679,7 @@ impl Shell {
                 self.dock.search_saving = false;
                 match result {
                     Ok(()) => {
-                        self.plugin_command(enzui_shell::plugins::service::Command::Refresh);
+                        self.plugin_command(enzimos_shell::plugins::service::Command::Refresh);
                     }
                     Err(error) => self.notice = Some(error),
                 }
@@ -1714,7 +1714,7 @@ impl Shell {
         let Some(claim) = self.dock_owner() else {
             return Task::none();
         };
-        if claim.owner.id != enzui_shell::plugins::applications::DOCK_PLUGIN
+        if claim.owner.id != enzimos_shell::plugins::applications::DOCK_PLUGIN
             || self.dock.preferences.folders.len() == dock::MAX_FOLDERS
         {
             return app.map_or_else(Task::none, |id| self.dock_open_files(&id, drop));
@@ -1729,7 +1729,7 @@ impl Shell {
                         .take(dock::MAX_FOLDERS * 4)
                         .filter_map(|path| path.canonicalize().ok())
                         .filter(|path| path.is_dir())
-                        .map(|path| enzui_shell::desktop_portal::uri(&path))
+                        .map(|path| enzimos_shell::desktop_portal::uri(&path))
                         .filter(|uri| dock::folder_path(uri).is_some())
                         .collect()
                 })
@@ -1819,7 +1819,7 @@ impl Shell {
                 if !authority.is_active() {
                     return Err(tr("shell-plugin-authority-changed").into());
                 }
-                let app = enzui_shell::search::catalogue::refresh_dock_target(app)?;
+                let app = enzimos_shell::search::catalogue::refresh_dock_target(app)?;
                 if new {
                     compositor.launch_dock_app(&root, app).await
                 } else {
@@ -1834,7 +1834,7 @@ impl Shell {
     /// Runs an app's desktop-entry action; from the dock only while its plugin holds authority.
     fn dock_launch_action(
         &mut self,
-        action: enzui_shell::search::EntryAction,
+        action: enzimos_shell::search::EntryAction,
         from_dock: bool,
     ) -> Task<Message> {
         let authority = self
@@ -1853,7 +1853,7 @@ impl Shell {
                     return Err(tr("shell-plugin-authority-changed").into());
                 }
                 let action = if from_dock {
-                    enzui_shell::search::catalogue::refresh_dock_action(action)?
+                    enzimos_shell::search::catalogue::refresh_dock_action(action)?
                 } else {
                     action
                 };
@@ -2018,8 +2018,8 @@ impl Shell {
         let size = slots.icon;
         let target = slots.target;
         let edge = match (p.position, self.bar) {
-            (Position::Bar, enzui_shell::settings::BarEdge::Top) => Position::Top,
-            (Position::Bar, enzui_shell::settings::BarEdge::Bottom) => Position::Bottom,
+            (Position::Bar, enzimos_shell::settings::BarEdge::Top) => Position::Top,
+            (Position::Bar, enzimos_shell::settings::BarEdge::Bottom) => Position::Bottom,
             (position, _) => position,
         };
         let spacing = self.tokens().spacing;
@@ -2104,8 +2104,8 @@ impl Shell {
             .desired_settings
             .theme_scheme
             .as_deref()
-            .and_then(enzui_shell::theme_palette::Scheme::from_id_str)
-            .is_some_and(|scheme| scheme.style == enzui_shell::theme_palette::Style::Contrast);
+            .and_then(enzimos_shell::theme_palette::Scheme::from_id_str)
+            .is_some_and(|scheme| scheme.style == enzimos_shell::theme_palette::Style::Contrast);
         let visible_ink = |ink| enzui_theme::Palette::with_contrast_on(plane, ink, 3.0);
         let muted_ink = visible_ink(palette.text_muted);
         let mut pressable = PressableTokens::from_palette(&palette);
@@ -2154,7 +2154,7 @@ impl Shell {
             Position::Left => Tooltip::Right,
             Position::Right => Tooltip::Left,
             Position::Top => Tooltip::Bottom,
-            Position::Bar if self.bar == enzui_shell::settings::BarEdge::Top => Tooltip::Bottom,
+            Position::Bar if self.bar == enzimos_shell::settings::BarEdge::Top => Tooltip::Bottom,
             _ => Tooltip::Top,
         };
         let tip = enzui_widgets::tooltip::TooltipTokens {
@@ -2168,7 +2168,7 @@ impl Shell {
             .dock
             .entries
             .iter()
-            .filter_map(|entry| enzui_shell::launcher_badges::group_id(&entry.group))
+            .filter_map(|entry| enzimos_shell::launcher_badges::group_id(&entry.group))
             .fold(
                 std::collections::HashMap::<_, usize>::new(),
                 |mut counts, id| {
@@ -2216,7 +2216,7 @@ impl Shell {
             let active = group.windows.iter().any(|w| w.active);
             let active_background = p.active_background;
             let running = !group.windows.is_empty();
-            let desktop_id = enzui_shell::launcher_badges::group_id(group);
+            let desktop_id = enzimos_shell::launcher_badges::group_id(group);
             let badge = desktop_id
                 .as_ref()
                 .and_then(|id| self.dock.badges.get(id))
@@ -2643,7 +2643,7 @@ impl Shell {
             radius
         };
         let mask = if self.dock.menu.is_some() {
-            enzui_shell::desktop_glass::InputMask::Full
+            enzimos_shell::desktop_glass::InputMask::Full
         } else {
             let mut regions: Vec<_> = preview
                 .into_iter()
@@ -2657,7 +2657,7 @@ impl Shell {
                 };
                 regions.push((visible, input_radius));
             }
-            enzui_shell::desktop_glass::InputMask::Rounded {
+            enzimos_shell::desktop_glass::InputMask::Rounded {
                 regions,
                 canvas: g.screen,
             }
@@ -2668,7 +2668,7 @@ impl Shell {
             let (mut join, mut body_layer) = (None, None);
             if progress > 0.0 {
                 if g.framed {
-                    use enzui_shell::reveal::{FrameJoin, JoinEdge};
+                    use enzimos_shell::reveal::{FrameJoin, JoinEdge};
                     let inset = f32::from(self.metrics.frame);
                     let outside_frame = iced::Rectangle::new(
                         iced::Point::new(inset, inset),
@@ -2714,7 +2714,7 @@ impl Shell {
                     && glass.is_none()
                     && self.desired_settings.bar_shadow > 0
                 {
-                    let (opacity, reach) = enzui_shell::desktop_frame::island_shadow_look(
+                    let (opacity, reach) = enzimos_shell::desktop_frame::island_shadow_look(
                         self.desired_settings.bar_shadow,
                         self.chrome_light(),
                     );
@@ -2814,9 +2814,9 @@ impl Shell {
         if let Some((bounds, radius)) = preview.filter(|_| preview_glass.is_some()) {
             regions.push((bounds, radius.into()));
         }
-        enzui_shell::desktop_glass::fixed_glass_with_input(
+        enzimos_shell::desktop_glass::fixed_glass_with_input(
             view.into(),
-            enzui_shell::desktop_glass::WindowGlass {
+            enzimos_shell::desktop_glass::WindowGlass {
                 input: input.cloned(),
                 style: glass.or(preview_glass).or(menu_glass),
                 tint: self.glass_tint(id, self.tokens().palette.surface),
@@ -2824,7 +2824,7 @@ impl Shell {
                 reduced_motion: self.tokens().motion.reduced_motion,
                 shadow: (!g.framed && p.style != Style::Panel)
                     .then(|| {
-                        enzui_shell::desktop_frame::bar_glass_shadow(
+                        enzimos_shell::desktop_frame::bar_glass_shadow(
                             self.desired_settings.bar_shadow,
                             self.light,
                             p.position == Position::Bottom,
@@ -2840,7 +2840,7 @@ impl Shell {
     }
     pub(crate) fn dock_search_host<'a>(
         &'a self,
-        item: &enzui_shell::search::Item,
+        item: &enzimos_shell::search::Item,
         action: Element<'a, Message>,
     ) -> Element<'a, Message> {
         if !matches!(item.target, Some(Target::App(_)))
@@ -2868,11 +2868,11 @@ impl Shell {
         !self.dock.search_saving
             && self.dock.search_offer.is_some()
             && self.dock_owner().is_none_or(|claim| {
-                claim.owner.id == enzui_shell::plugins::applications::DOCK_PLUGIN
+                claim.owner.id == enzimos_shell::plugins::applications::DOCK_PLUGIN
             })
     }
 
-    fn dock_enable_from_search(&mut self, item: enzui_shell::search::Item) -> Task<Message> {
+    fn dock_enable_from_search(&mut self, item: enzimos_shell::search::Item) -> Task<Message> {
         if !self.dock_can_offer_opt_in() {
             return Task::none();
         }
@@ -2895,7 +2895,7 @@ impl Shell {
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
-                    let store = enzui_shell::plugins::store::Store::for_settings(settings)?;
+                    let store = enzimos_shell::plugins::store::Store::for_settings(settings)?;
                     store.enable_dock_and_pin(&offer, id).map(|_| ())
                 })
                 .await
@@ -2907,7 +2907,7 @@ impl Shell {
 
     fn dock_search_menu(
         &mut self,
-        item: enzui_shell::search::Item,
+        item: enzimos_shell::search::Item,
         event: ContextMenuEvent,
     ) -> Task<Message> {
         if let ContextMenuEvent::Invoked(invocation) = event {

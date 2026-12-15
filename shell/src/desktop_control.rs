@@ -57,7 +57,7 @@ pub async fn settings_tool(
 ) -> std::result::Result<Value, &'static str> {
     let exchange = async {
         let path = socket_path()?;
-        let shell = executable("enzui-shell").ok()?;
+        let shell = executable("enzimos-shell").ok()?;
         let stream = UnixStream::connect(path).await.ok()?;
         let peer = Peer::new(&stream, &[&shell]).ok()?;
         let mut stream = BufReader::new(stream);
@@ -103,7 +103,7 @@ pub async fn request(session: &str, action: Request) -> Result<()> {
     };
     let exchange = async {
         let path = socket_path().ok_or(("broker connection", "missing runtime directory"))?;
-        let shell = executable("enzui-shell")
+        let shell = executable("enzimos-shell")
             .map_err(|_| ("broker peer check", "cannot locate the expected Shell"))?;
         let stream = UnixStream::connect(&path)
             .await

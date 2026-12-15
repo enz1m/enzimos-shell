@@ -3,8 +3,8 @@ use crate::{
     handle,
     ui::Images,
 };
-use enzui_shell::i18n;
-use enzui_shell::{
+use enzimos_shell::i18n;
+use enzimos_shell::{
     desktop_preferences::{Wallpaper, WallpaperKind, valid_scene_id},
     session_preferences::LockClock,
 };

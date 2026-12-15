@@ -1,8 +1,8 @@
 //! Seat-authorized controller discovery and event-driven input testing.
 //! Only an explicit controller test reads input; device permissions remain OS-owned.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

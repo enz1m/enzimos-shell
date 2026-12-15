@@ -1,4 +1,4 @@
-use enzui_shell::remote_access::key_fingerprint;
+use enzimos_shell::remote_access::key_fingerprint;
 use std::{
     fs::OpenOptions,
     io::Read,

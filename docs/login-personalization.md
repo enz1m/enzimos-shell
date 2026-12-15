@@ -40,7 +40,7 @@ shared wipe-on-drop storage with redacted formatting. Leaving Users, cancelling 
 form or submitting a change clears its secure drafts. No password is written to
 settings, command arguments or environment variables.
 
-An unprivileged `enzui-password-hash` helper receives the password only on stdin,
+An unprivileged `enzimos-password-hash` helper receives the password only on stdin,
 uses the system libxcrypt default algorithm with fresh OS entropy, disables core
 dumps and wipes its buffers. Only the salted encrypted hash goes to AccountsService
 `SetPassword`. The async owner bounds output, times out and reaps the helper.
@@ -122,7 +122,7 @@ boundary, not arbitrary greeter access to a user-writable home directory.
 
 The OS must bundle AccountsService, polkit and its session agent, Python Pillow
 for the bounded image importer, bubblewrap, util-linux `prlimit`, and the
-`enzui-password-hash` executable linked against libxcrypt. A dependency installed
+`enzimos-password-hash` executable linked against libxcrypt. A dependency installed
 only in a disposable QA overlay does not qualify the installation image.
 
 Verify GPU and software rendering independently, including Settings card expansion,

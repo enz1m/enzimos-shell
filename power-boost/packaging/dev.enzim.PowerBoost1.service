@@ -1,5 +1,5 @@
 [D-BUS Service]
 Name=dev.enzim.PowerBoost1
-Exec=/usr/lib/enzui/bin/enzui-power-boost
+Exec=/usr/lib/enzui/bin/enzimos-power-boost
 User=root
-SystemdService=enzui-power-boost.service
+SystemdService=enzimos-power-boost.service

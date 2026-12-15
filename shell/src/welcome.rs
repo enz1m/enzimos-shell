@@ -176,7 +176,7 @@ pub fn settings_program() -> PathBuf {
                 .and_then(|exe| exe.parent().map(Path::to_owned))
         })
         .unwrap_or_else(|| PathBuf::from("/usr/lib/enzui/bin"))
-        .join("enzui-settings")
+        .join("enzimos-settings")
 }
 
 /// The Settings command that queues `ids` for download; `None` for an empty
@@ -252,7 +252,7 @@ fn queue(mut command: std::process::Command) -> Result<(), String> {
         .find(|line| !line.trim().is_empty())
         .unwrap_or("Settings refused the downloads")
         .trim()
-        .trim_start_matches("enzui-settings: ")
+        .trim_start_matches("enzimos-settings: ")
         .chars()
         .take(200)
         .collect())

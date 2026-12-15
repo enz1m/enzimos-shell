@@ -1,7 +1,7 @@
 //! NetworkManager connectivity status and explicit captive-portal sign-in.
 //! Sign-in uses the configured probe URL, never a network-supplied redirect.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

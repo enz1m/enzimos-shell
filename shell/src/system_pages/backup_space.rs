@@ -1,9 +1,9 @@
 //! Backups: where the space goes and what backups skip.
 use super::*;
-use enzui_shell::history_client::{self, Rules, Usage};
-use enzui_shell::i18n::tr;
-use enzui_shell::system_settings::enzimos::Safety;
-use enzui_shell::tr;
+use enzimos_shell::history_client::{self, Rules, Usage};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::enzimos::Safety;
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::Length;
 use iced::widget::{column, row};

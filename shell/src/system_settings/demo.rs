@@ -314,9 +314,9 @@ fn initial() -> State {
                 memory_bytes: Some(1_530_000),
                 protected_names: Some(vec![
                     "Hyprland".into(),
-                    "enzui-shell".into(),
-                    "enzui-lock".into(),
-                    "enzui-polkit-ag".into(),
+                    "enzimos-shell".into(),
+                    "enzimos-lock".into(),
+                    "enzimos-polkit-".into(),
                 ]),
             }),
         },

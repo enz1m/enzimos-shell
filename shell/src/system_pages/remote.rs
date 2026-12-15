@@ -4,11 +4,11 @@ mod keys;
 mod view;
 
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::remote_access::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::remote_access::{
     self as remote, Change, Credentials, Endpoint, Overview, Review, SharingRequest, SshRequest,
 };
-use enzui_shell::tr;
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use enzui_widgets::text_field::enz_text_field;
 use iced::widget::{container, row};
@@ -73,7 +73,7 @@ impl Remote {
 pub(in crate::settings_app) enum RemoteMessage {
     Read(u64, Option<Box<Overview>>, Option<Credentials>),
     Invalidated(bool),
-    SessionActivity(enzui_shell::session_activity::State),
+    SessionActivity(enzimos_shell::session_activity::State),
     Edit(Kind),
     Address(String),
     ListenAddress(String, bool),
@@ -177,7 +177,7 @@ impl SettingsApp {
             iced::Subscription::batch([
                 remote::subscription()
                     .map(|unavailable| message(RemoteMessage::Invalidated(unavailable))),
-                enzui_shell::session_activity::subscription()
+                enzimos_shell::session_activity::subscription()
                     .map(|state| message(RemoteMessage::SessionActivity(state))),
             ])
         } else {
@@ -333,7 +333,7 @@ impl SettingsApp {
         let state = &mut self.system.remote;
         match msg {
             RemoteMessage::SessionActivity(activity) => {
-                if activity != enzui_shell::session_activity::State::Active {
+                if activity != enzimos_shell::session_activity::State::Active {
                     return Task::none();
                 }
                 if state.loading {

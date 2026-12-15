@@ -1,5 +1,5 @@
 use super::types::Compositor;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 
 impl Compositor {
     #[allow(

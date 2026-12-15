@@ -3,7 +3,7 @@ use super::{
     payload::{Draft, Image, Urgency},
     toast::Toast,
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::Arc,

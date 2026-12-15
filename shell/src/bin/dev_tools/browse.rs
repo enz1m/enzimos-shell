@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 
 pub(crate) enum Section {

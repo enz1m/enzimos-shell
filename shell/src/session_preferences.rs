@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde::{Deserialize, Serialize};
 
 /// What closing the lid of an undocked laptop does.

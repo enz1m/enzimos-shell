@@ -1,5 +1,5 @@
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 
@@ -1465,7 +1465,7 @@ impl crate::compositor::Compositor {
                     .await
                     .map_or(true, |reply| reply.trim() != "ok")
                 {
-                    eprintln!("enzui-shell: keyboard layout {index} was not restored on {name}");
+                    eprintln!("enzimos-shell: keyboard layout {index} was not restored on {name}");
                 }
             }
         }

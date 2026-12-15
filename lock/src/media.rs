@@ -1,6 +1,6 @@
 //! What plays in the session, for the lock screen's media card.
 
-use enzui_shell::media::{self, Player, Status};
+use enzimos_shell::media::{self, Player, Status};
 use iced::widget::image;
 use std::path::{Path, PathBuf};
 

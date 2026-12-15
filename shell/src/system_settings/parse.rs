@@ -1,5 +1,5 @@
 use super::*;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 
 pub(super) fn terse_fields(line: &str) -> Vec<String> {
     let mut fields = vec![String::new()];

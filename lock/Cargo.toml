@@ -1,5 +1,5 @@
 [package]
-name = "enzui-lock"
+name = "enzimos-lock"
 version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -7,29 +7,29 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-x11 = ["iced/x11", "enzui-widgets/x11", "enzui-shell/x11"]
+x11 = ["iced/x11", "enzui-widgets/x11", "enzimos-shell/x11"]
 greeter-preview = []
 
 [[bin]]
-name = "enzui-greeter-preview"
-path = "src/bin/enzui-greeter-preview.rs"
+name = "enzimos-greeter-preview"
+path = "src/bin/enzimos-greeter-preview.rs"
 test = false
 required-features = ["greeter-preview"]
 
 [[bin]]
-name = "enzui-lock"
+name = "enzimos-lock"
 path = "src/main.rs"
 test = false
 
 [[bin]]
-name = "enzui-greeter"
-path = "src/bin/enzui-greeter.rs"
+name = "enzimos-greeter"
+path = "src/bin/enzimos-greeter.rs"
 test = false
 
 [dependencies]
 enzui-core = { git = "https://github.com/enz1m/enzui.git", rev = "191d2eaf19c33317d20122a03505fe98e12a3307" }
 enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "191d2eaf19c33317d20122a03505fe98e12a3307" }
-enzui-shell = { path = "../shell" }
+enzimos-shell = { path = "../shell" }
 enzui-widgets = { git = "https://github.com/enz1m/enzui.git", rev = "191d2eaf19c33317d20122a03505fe98e12a3307" }
 iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2c35c2f0acee4ba6196640b16e3cce02d51b614a", features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "tokio", "advanced", "image-without-codecs", "svg"], default-features = false }
 iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2c35c2f0acee4ba6196640b16e3cce02d51b614a" }

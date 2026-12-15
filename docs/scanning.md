@@ -30,5 +30,5 @@ Saved files remain local when the user declines sharing.
 
 For a live acquisition test, set `ENZUI_SCAN_TEST_DEVICE` to a SANE ID from
 `scanimage -L` or to a service URL prefixed with `eSCL:` or `WSD:`. Run
-`cargo test -p enzui-shell --lib live_scan -- --ignored --nocapture`.
+`cargo test -p enzimos-shell --lib live_scan -- --ignored --nocapture`.
 This operates the scanner and discards the temporary preview after decoding.

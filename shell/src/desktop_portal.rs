@@ -1,7 +1,7 @@
 //! enzimOS desktop portal backend.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -1098,7 +1098,7 @@ async fn serve_on_with_peers(
     let inhibit_connection = connection.clone();
     tokio::spawn(async move {
         if let Err(error) = inhibit.watch(&inhibit_connection).await {
-            eprintln!("enzui-portal: inhibitor monitor: {error}");
+            eprintln!("enzimos-portal: inhibitor monitor: {error}");
         }
     });
     // Install the window-feed subscription before returning so no change signal is lost.
@@ -1133,7 +1133,7 @@ pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<(), String> {
     let _scanner = match scan::serve(events.clone()).await {
         Ok(bus) => Some(bus),
         Err(error) => {
-            eprintln!("enzui-portal: scanner unavailable: {error}");
+            eprintln!("enzimos-portal: scanner unavailable: {error}");
             None
         }
     };

@@ -1,6 +1,6 @@
 use super::Port;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::net::IpAddr;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

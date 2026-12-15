@@ -1,7 +1,7 @@
 use super::{Message, SettingsApp};
-use enzui_shell::capture::{Audio, Change as Capture, Codec, Container, ImageFormat, Quality};
-use enzui_shell::i18n::tr;
-use enzui_shell::settings::Change;
+use enzimos_shell::capture::{Audio, Change as Capture, Codec, Container, ImageFormat, Quality};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::settings::Change;
 use iced::widget::{Column, column};
 
 fn change(change: Capture) -> Message {
@@ -106,11 +106,11 @@ impl SettingsApp {
             ),
             self.choice_setting(
                 "capture/framerate",
-                enzui_shell::tr!("shell-frames-a-second", "arg0" => enzui_shell::i18n::argument(&(capture.framerate))),
+                enzimos_shell::tr!("shell-frames-a-second", "arg0" => enzimos_shell::i18n::argument(&(capture.framerate))),
                 [24u8, 30, 60]
                     .into_iter()
                     .map(|rate| (
-                        enzui_shell::tr!("shell-frames-a-second", "arg0" => enzui_shell::i18n::argument(&(rate))),
+                        enzimos_shell::tr!("shell-frames-a-second", "arg0" => enzimos_shell::i18n::argument(&(rate))),
                         change(Capture::Framerate(rate))
                     ))
                     .collect()

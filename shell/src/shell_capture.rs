@@ -1,8 +1,8 @@
 use super::{Message, Shell, window_settings};
-use enzui_shell::capture::{Rect, Source};
-use enzui_shell::compositor::ControlGeometry;
-use enzui_shell::i18n::tr;
-use enzui_shell::notifications::{capture::CaptureNotice, server::Command};
+use enzimos_shell::capture::{Rect, Source};
+use enzimos_shell::compositor::ControlGeometry;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::notifications::{capture::CaptureNotice, server::Command};
 use iced::widget::image::Handle;
 use iced::{Point, Task, window};
 
@@ -128,7 +128,7 @@ pub(crate) enum CaptureMessage {
     Frozen(u64, Result<Vec<FrozenScreen>, String>),
     Placed(u64, Vec<Result<PreparedScreen, String>>),
     On(window::Id, CaptureAction),
-    StartRecording(enzui_shell::recording::Target),
+    StartRecording(enzimos_shell::recording::Target),
     Saved(Box<Result<CaptureNotice, String>>),
 }
 
@@ -241,19 +241,19 @@ impl CaptureScreen {
 }
 
 async fn window_picture(
-    controls: &enzui_shell::system_controls::SystemControls,
-    compositor: &enzui_shell::compositor::Compositor,
+    controls: &enzimos_shell::system_controls::SystemControls,
+    compositor: &enzimos_shell::compositor::Compositor,
     target: Target,
     pointer: bool,
 ) -> Result<raster::DynamicImage, String> {
-    let picture = enzui_shell::capture::grab(controls, &Source::Window(target.id), pointer).await?;
+    let picture = enzimos_shell::capture::grab(controls, &Source::Window(target.id), pointer).await?;
     if !target.rounded {
         return Ok(picture);
     }
     let (radius, power) = compositor.window_rounding().await;
     let scale = picture.width() as f32 / target.rect.width.max(1.0);
     let mut rgba = picture.into_rgba8();
-    enzui_shell::capture::round_corners(&mut rgba, radius * scale, power);
+    enzimos_shell::capture::round_corners(&mut rgba, radius * scale, power);
     Ok(raster::DynamicImage::ImageRgba8(rgba))
 }
 
@@ -484,7 +484,7 @@ impl Shell {
                             .ok_or_else(|| tr("shell-missing-output"))?
                             .to_owned();
                         let image =
-                            enzui_shell::capture::grab(&controls, &Source::Output(name), pointer)
+                            enzimos_shell::capture::grab(&controls, &Source::Output(name), pointer)
                                 .await?;
                         keep(image, preferences, &controls, preview).await
                     },
@@ -802,7 +802,7 @@ impl Shell {
             CaptureAction::GetTextModel => {
                 let close = self.close_capture();
                 close.chain(Task::done(Message::SettingsPage(
-                    enzui_shell::ai_services::ServiceId::Ocr.row_route(),
+                    enzimos_shell::ai_services::ServiceId::Ocr.row_route(),
                 )))
             }
             CaptureAction::Take => self.take_capture(id),
@@ -845,8 +845,8 @@ impl Shell {
         let close = self.close_capture();
         if record {
             let target = match kind {
-                Kind::Screen => enzui_shell::recording::Target::Output(frame.output),
-                _ => enzui_shell::recording::Target::Area(
+                Kind::Screen => enzimos_shell::recording::Target::Output(frame.output),
+                _ => enzimos_shell::recording::Target::Area(
                     selection
                         .clamped(frame.size.0, frame.size.1)
                         .geometry(frame.origin),
@@ -886,7 +886,7 @@ impl Shell {
                         .ok_or_else(|| tr("shell-the-capture-could-not-be-read"))?,
                     _ => tokio::task::spawn_blocking(move || {
                         pixels(&image).map(|picture| {
-                            enzui_shell::capture::crop(&picture, selection, frame.size.0)
+                            enzimos_shell::capture::crop(&picture, selection, frame.size.0)
                         })
                     })
                     .await
@@ -921,7 +921,7 @@ impl Shell {
             async move {
                 let crop = tokio::task::spawn_blocking(move || {
                     pixels(&image).map(|picture| {
-                        enzui_shell::capture::crop(&picture, read, width).into_rgba8()
+                        enzimos_shell::capture::crop(&picture, read, width).into_rgba8()
                     })
                 })
                 .await
@@ -989,7 +989,7 @@ impl Shell {
 }
 
 async fn freeze_screen(
-    controls: &enzui_shell::system_controls::SystemControls,
+    controls: &enzimos_shell::system_controls::SystemControls,
     output: &serde_json::Value,
     clients: &[serde_json::Value],
     index: usize,
@@ -1011,8 +1011,8 @@ async fn freeze_screen(
     );
     let source = Source::Output(name.into());
     let (plain, with_pointer) = tokio::join!(
-        enzui_shell::capture::grab(controls, &source, false),
-        enzui_shell::capture::grab(controls, &source, true),
+        enzimos_shell::capture::grab(controls, &source, false),
+        enzimos_shell::capture::grab(controls, &source, true),
     );
     Ok(FrozenScreen {
         index,
@@ -1030,13 +1030,13 @@ async fn freeze_screen(
 
 async fn keep(
     image: raster::DynamicImage,
-    preferences: enzui_shell::capture::Preferences,
-    controls: &enzui_shell::system_controls::SystemControls,
+    preferences: enzimos_shell::capture::Preferences,
+    controls: &enzimos_shell::system_controls::SystemControls,
     preview: bool,
 ) -> Result<CaptureNotice, String> {
-    let tool = enzui_shell::capture::clipboard_tool(controls);
+    let tool = enzimos_shell::capture::clipboard_tool(controls);
     tokio::task::spawn_blocking(move || {
-        let saved = enzui_shell::capture::keep(&image, &preferences, tool.as_deref())?;
+        let saved = enzimos_shell::capture::keep(&image, &preferences, tool.as_deref())?;
         Ok(CaptureNotice::screenshot(saved, &image, preview))
     })
     .await

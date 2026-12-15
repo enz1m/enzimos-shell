@@ -1,11 +1,11 @@
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::system_settings::live_updates::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::live_updates::{
     Activation, Installed, Outcome, Overview, Point, PointState, Provider, Repair, Review, Stage,
     Switching, failure_message,
 };
-use enzui_shell::system_settings::{SetupWork, update_blocker};
-use enzui_shell::tr;
+use enzimos_shell::system_settings::{SetupWork, update_blocker};
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::widget::{Space, column, row};
 
@@ -61,7 +61,7 @@ pub(in crate::settings_app) enum LiveMessage {
     /// Start the updated Settings in place of this one.
     RestartSettings,
     Refresh,
-    Session(enzui_shell::session_activity::State),
+    Session(enzimos_shell::session_activity::State),
     Poll(u64),
 }
 
@@ -79,8 +79,8 @@ fn when_text(seconds: Option<i64>, clock_24h: bool) -> Option<String> {
     let when = chrono::DateTime::from_timestamp(seconds?, 0)?.with_timezone(&chrono::Local);
     Some(format!(
         "{}, {}",
-        enzui_shell::i18n::date(when.date_naive(), false),
-        enzui_shell::i18n::time(&when, clock_24h)
+        enzimos_shell::i18n::date(when.date_naive(), false),
+        enzimos_shell::i18n::time(&when, clock_24h)
     ))
 }
 
@@ -436,7 +436,7 @@ impl SettingsApp {
                 self.live_read(true)
             }
             LiveMessage::RestartSettings => {
-                let error = enzui_shell::system_settings::live_updates::restart_self();
+                let error = enzimos_shell::system_settings::live_updates::restart_self();
                 state.notice = Some(Err(error.to_string()));
                 Task::none()
             }
@@ -455,7 +455,7 @@ impl SettingsApp {
                 Task::none()
             }
             LiveMessage::Session(activity) => {
-                use enzui_shell::session_activity::State as Activity;
+                use enzimos_shell::session_activity::State as Activity;
                 match activity {
                     Activity::Locked => {
                         state.session_locked = true;
@@ -769,7 +769,7 @@ impl SettingsApp {
                     detail.push(tr!("shell-live-removals", "count" => *removals));
                 }
                 if let Some(bytes) = download_bytes.filter(|&bytes| bytes > 0) {
-                    detail.push(enzui_shell::disks::size_text(bytes));
+                    detail.push(enzimos_shell::disks::size_text(bytes));
                 }
                 detail.push(
                     match predicted {
@@ -1129,7 +1129,7 @@ impl SettingsApp {
         .spacing(2);
         // An update replaced Settings itself; services that check their
         // caller's installed executable refuse this process until it restarts.
-        if enzui_shell::system_settings::live_updates::executable_replaced() {
+        if enzimos_shell::system_settings::live_updates::executable_replaced() {
             updates = updates.push(
                 crate::settings_app::settings_row(tr("shell-settings-updated-title"))
                     .icon("refresh-cw")
@@ -1331,7 +1331,7 @@ impl SettingsApp {
             points = self.live_point_rows(overview, points);
             let space = match overview.boot_free {
                 Some(bytes) => {
-                    tr!("shell-live-space-free", "size" => enzui_shell::disks::size_text(bytes))
+                    tr!("shell-live-space-free", "size" => enzimos_shell::disks::size_text(bytes))
                 }
                 None => tr("shell-live-space-unknown").to_owned(),
             };

@@ -1,9 +1,9 @@
 use super::*;
 mod audio_test;
 mod microphone;
-use enzui_shell::audio_devices::Kind;
-use enzui_shell::i18n::tr;
-use enzui_shell::system_settings::{Level, Sound};
+use enzimos_shell::audio_devices::Kind;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::{Level, Sound};
 use enzui_widgets::{slider::enz_slider, toolbar_icon::enz_toolbar_icon};
 use iced::{
     Alignment,
@@ -13,9 +13,9 @@ pub(super) use microphone::{Event as MicrophoneEvent, Microphone};
 
 impl SettingsApp {
     fn alert_sounds<'a>(&self) -> iced::widget::Column<'a, Parent> {
-        use enzui_shell::notifications::{alert_sound::Sound, preferences::Change};
+        use enzimos_shell::notifications::{alert_sound::Sound, preferences::Change};
         let alerts = self.settings.notifications.policy.alerts;
-        let change = |value| Parent::Change(enzui_shell::settings::Change::Notification(value));
+        let change = |value| Parent::Change(enzimos_shell::settings::Change::Notification(value));
         let preview = enz_toolbar_icon("play", Parent::PreviewAlertSound)
             .aria_label(tr("shell-test"))
             .tooltip(tr("shell-test"))
@@ -108,7 +108,7 @@ impl SettingsApp {
         on_volume: fn(u8) -> Request,
         on_mute: fn(bool) -> Request,
     ) -> Element<'a, Parent> {
-        let entry = enzui_shell::settings_catalog::find(route).expect("Registered level setting");
+        let entry = enzimos_shell::settings_catalog::find(route).expect("Registered level setting");
         let Some(level) = level else {
             return self.mark_setting(
                 route,
@@ -186,7 +186,7 @@ impl SettingsApp {
         };
         let sound = read.clone().unwrap_or_default();
         // Choosing a device needs PipeWire's `wpctl` or PulseAudio's `pactl`.
-        let devices = self.offers(enzui_shell::platform::Feature::AudioDevices);
+        let devices = self.offers(enzimos_shell::platform::Feature::AudioDevices);
         let choice = |route, kind| devices.then(|| self.device_choice(route, kind, read.as_ref()));
         let mut output = column![].spacing(2);
         if let Some(choice) = choice("sound/output", Kind::Output) {

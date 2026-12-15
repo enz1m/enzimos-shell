@@ -1,8 +1,8 @@
 //! PipeWire capture indicators for running microphone, camera and screen streams.
 
 use crate::audio_devices::{self, Devices, Kind};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -637,7 +637,7 @@ mod screen_tests {
         // The properties a portal backend's stream has in a real cast.
         let cast = serde_json::json!({
             "media.class":"Video/Source","media.name":"xdph-streaming-430180",
-            "node.name":"xdg-desktop-portal-enzui-remote"
+            "node.name":"xdg-desktop-portal-enzimos-remote"
         });
         for state in ["suspended", "idle", "running"] {
             let usage = usage(&BTreeMap::from([node(44, state, cast.clone())]));

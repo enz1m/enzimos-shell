@@ -5,8 +5,8 @@
     reason = "libxkbcommon uses owned opaque pointers behind its C ABI."
 )]
 
-use enzui_shell::osk_letters::{OskLetters, badges_for_names};
-use enzui_shell::shortcut_map::KeyLabels;
+use enzimos_shell::osk_letters::{OskLetters, badges_for_names};
+use enzimos_shell::shortcut_map::KeyLabels;
 use std::ffi::{CStr, CString, c_char};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStringExt;
@@ -246,7 +246,7 @@ impl Keyboard {
 pub(crate) fn next_layout() {
     let programs: Vec<std::ffi::OsString> = std::env::var_os("ENZUI_HYPR_CONTROL_BIN")
         .into_iter()
-        .chain(["enz-hyprctl".into(), "hyprctl".into()])
+        .chain(["enzimos-hyprctl".into(), "hyprctl".into()])
         .collect();
     std::thread::spawn(move || {
         for program in programs {
@@ -258,7 +258,7 @@ pub(crate) fn next_layout() {
                 .status()
             {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => eprintln!("enzui-lock: switching layouts failed: {error}"),
+                Err(error) => eprintln!("enzimos-lock: switching layouts failed: {error}"),
                 Ok(_) => {}
             }
             return;

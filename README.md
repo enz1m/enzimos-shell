@@ -88,7 +88,7 @@ The desktop compositor build downloads the X.Org release pinned in
 [`sources.lock.json`](sources.lock.json), checks its SHA-256, and applies
 `scripts/xwayland-xdnd.patch` from the pinned enzim-hyprland source. The
 companion uses system libraries with no ELF RUNPATH and exports beside
-`enz-hyprland` in `lib/enzui/compositor/hyprland-current-build/`. It uses the
+`enzimos-hyprland` in `lib/enzui/compositor/hyprland-current-build/`. It uses the
 system XKB data and `xkbcomp`.
 
 Arch builders need `curl`, `xz`, `xorgproto`, `xtrans`, `libxkbfile`,
@@ -117,7 +117,7 @@ notice to match the compositor receipt.
 | Area | Source |
 | --- | --- |
 | Desktop runtime, bar, dock, Search, Control Center and sidebar | [shell/src](shell/src) |
-| Settings entry point and page UI | [enzui-settings](shell/src/bin/enzui-settings.rs), [system pages](shell/src/system_pages), [settings catalog](shell/src/settings_catalog) |
+| Settings entry point and page UI | [enzimos-settings](shell/src/bin/enzimos-settings.rs), [system pages](shell/src/system_pages), [settings catalog](shell/src/settings_catalog) |
 | Lock screen, login and greeter | [lock/src](lock/src) |
 | Compositor integration, native material and private protocols | [compositor](compositor), [protocols](protocols) |
 | Default compositor configuration | [config](config) |

@@ -1,6 +1,6 @@
 use super::*;
-use enzui_shell::phone_link::{self, Request, Snapshot};
-use enzui_shell::system_settings::phone_network::Access;
+use enzimos_shell::phone_link::{self, Request, Snapshot};
+use enzimos_shell::system_settings::phone_network::Access;
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
     qr::{EnzQrData, enz_qr},
@@ -473,7 +473,7 @@ impl SettingsApp {
                 Some(Err(error)) => error.clone(),
                 Some(Ok(Access::Unfiltered)) => tr("shell-phone-network-unfiltered").to_owned(),
                 Some(Ok(Access::Other(name))) => {
-                    enzui_shell::tr!("shell-phone-network-other", "arg0" => *name)
+                    enzimos_shell::tr!("shell-phone-network-other", "arg0" => *name)
                 }
                 Some(Ok(Access::Allowed)) => tr("shell-phone-network-allowed").to_owned(),
                 Some(Ok(Access::Unverified)) => tr("shell-phone-network-unverified").to_owned(),
@@ -569,7 +569,7 @@ impl SettingsApp {
                 crate::settings_app::settings_row(pending.name.clone())
                     .accessory_width(WIDE_CONTROL)
                     .icon("smartphone")
-                    .subtitle(enzui_shell::tr!("shell-phone-wants-to-pair", "arg0" => pending.code.clone()))
+                    .subtitle(enzimos_shell::tr!("shell-phone-wants-to-pair", "arg0" => pending.code.clone()))
                     .control(
                         row![
                             button(
@@ -793,7 +793,7 @@ impl SettingsApp {
 
     fn phone_device_rows<'a>(
         &'a self,
-        device: &'a enzui_shell::phone_link::Device,
+        device: &'a enzimos_shell::phone_link::Device,
         busy: bool,
     ) -> Element<'a, Parent> {
         let small = |label: &'static str, event: PhoneMessage| {
@@ -822,7 +822,7 @@ impl SettingsApp {
             message(PhoneMessage::Ask(Confirm::Forget(device.device_id.clone()))),
         )
         .id(format!("phone-forget-{}", device.device_id).into())
-        .aria_label(enzui_shell::tr!("shell-forget-2", "arg0" => device.name.clone()))
+        .aria_label(enzimos_shell::tr!("shell-forget-2", "arg0" => device.name.clone()))
         .tooltip(tr("shell-phone-forget"))
         .enabled(!busy)
         .into_element();

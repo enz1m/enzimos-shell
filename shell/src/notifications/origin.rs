@@ -1,5 +1,5 @@
 use crate::{catalog, clipboard::session};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use sha2::{Digest, Sha256};
 use std::{
     ffi::OsString,
@@ -234,7 +234,7 @@ impl Origin {
             let start = session::start(pid).map_err(error)?;
             let meta = fs::metadata(&proc).map_err(error)?;
             let shell = fs::read_link("/proc/self/exe").map_err(error)?;
-            let backend = fs::metadata(shell.with_file_name("enzui-portal")).map_err(error)?;
+            let backend = fs::metadata(shell.with_file_name("enzimos-portal")).map_err(error)?;
             if (meta.dev(), meta.ino()) != (backend.dev(), backend.ino())
                 || uid != fs::metadata("/proc/self").map_err(error)?.uid()
                 || session::start(pid).map_err(error)? != start

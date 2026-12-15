@@ -1,5 +1,5 @@
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::sync::Arc;
 
 use super::{BarEdge, Metric, Metrics, QuickAction, SidebarEdge};
@@ -794,7 +794,7 @@ pub fn valid_primary_display(name: &str) -> bool {
 
 fn valid_input_engine(engine: &str) -> bool {
     engine.is_empty()
-        || enzui_shell::input_method::ENGINES
+        || enzimos_shell::input_method::ENGINES
             .iter()
             .any(|(id, _)| *id == engine)
 }

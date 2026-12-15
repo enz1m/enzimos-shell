@@ -1,5 +1,5 @@
 use super::css;
-use enzui_shell::{
+use enzimos_shell::{
     notifications::preferences::Position,
     settings::{BarEdge, Settings, SidebarEdge},
     shell_style::ShellStyle,
@@ -49,13 +49,13 @@ impl Scene<'_> {
         self.shadow(bounds, radius, if active { 0.28 } else { 0.14 });
         // The focused window's border in the tone chosen for it, as the
         // compositor draws it (`enzui_window_border_colors`).
-        use enzui_shell::desktop_preferences::BorderColor;
+        use enzimos_shell::desktop_preferences::BorderColor;
         let focused = match BorderColor::from_value(settings.compositor.border_color.into()) {
             BorderColor::Automatic | BorderColor::Accent => p.accent,
-            BorderColor::Neutral => enzui_shell::theme_palette::rgb(0x92969d),
+            BorderColor::Neutral => enzimos_shell::theme_palette::rgb(0x92969d),
             BorderColor::White => iced::Color::WHITE,
             BorderColor::Custom => {
-                enzui_shell::theme_palette::rgb(settings.compositor.border_custom)
+                enzimos_shell::theme_palette::rgb(settings.compositor.border_custom)
             }
         };
         self.rect(

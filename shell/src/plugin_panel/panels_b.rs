@@ -3,10 +3,10 @@ use super::{
     state::{message, requested_layout},
 };
 use crate::{Message as ShellMessage, Shell, window_settings};
-use enzui_shell::clipboard::transport::Authority;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
-use enzui_shell::{
+use enzimos_shell::clipboard::transport::Authority;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
+use enzimos_shell::{
     compositor::PopupPlacement,
     plugins::{
         protocol::{Request, ShellView, Snapshot},
@@ -35,7 +35,7 @@ impl Shell {
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
-                    enzui_shell::plugins::store::Store::for_settings(settings)?
+                    enzimos_shell::plugins::store::Store::for_settings(settings)?
                         .reconcile_layout(false)
                         .map(|_| ())
                 })
@@ -81,7 +81,7 @@ impl Shell {
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
-                    enzui_shell::plugins::store::Store::for_settings(settings)?
+                    enzimos_shell::plugins::store::Store::for_settings(settings)?
                         .transform_layout_for(&owner.id, owner.activation, |current| {
                             requested_layout(current, &request)
                         })
@@ -245,7 +245,7 @@ impl Shell {
                 );
                 // The plugin stays off until the user turns it back on, so say so once.
                 Task::perform(
-                    enzui_shell::plugins::notify_stopped(name),
+                    enzimos_shell::plugins::notify_stopped(name),
                     ShellMessage::PluginStopNotified,
                 )
             }
@@ -563,7 +563,7 @@ impl Shell {
                     return Task::none();
                 }
                 self.plugin.reflow = None;
-                let bottom_bar = self.bar == enzui_shell::settings::BarEdge::Bottom;
+                let bottom_bar = self.bar == enzimos_shell::settings::BarEdge::Bottom;
                 let Some(pane) = self
                     .plugin
                     .pane
@@ -575,7 +575,7 @@ impl Shell {
                 pane.applied_body = body;
                 match result {
                     Ok(geometry) => {
-                        let m = enzui_shell::reveal::margins(bottom_bar, geometry.attachment);
+                        let m = enzimos_shell::reveal::margins(bottom_bar, geometry.attachment);
                         let size = iced::Size::new(
                             geometry.width + m.left + m.right,
                             geometry.height + m.top + m.bottom,

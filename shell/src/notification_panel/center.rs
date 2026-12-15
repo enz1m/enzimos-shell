@@ -4,9 +4,9 @@ use super::{
     state::{bar_center_anchor, message},
 };
 use crate::{Message as ShellMessage, Shell, resize_chrome, window_settings};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
+use enzimos_shell::{
     compositor::{PopupPlacement, ToastPlacement},
     notifications::{
         model::Action,
@@ -104,7 +104,7 @@ impl Shell {
     }
 
     pub(crate) fn notification_subscription(&self) -> iced::Subscription<ShellMessage> {
-        if !enzui_shell::desktop_session::mode().managed() {
+        if !enzimos_shell::desktop_session::mode().managed() {
             return iced::Subscription::none();
         }
         let service = self
@@ -122,7 +122,7 @@ impl Shell {
             || self.notification.toast_focused
             || !self.notification.held_keys.is_empty()
         {
-            iced::time::every(enzui_shell::notifications::toast::RENEW_INTERVAL)
+            iced::time::every(enzimos_shell::notifications::toast::RENEW_INTERVAL)
                 .map(|_| message(Message::RenewToasts))
         } else {
             iced::Subscription::none()
@@ -148,11 +148,11 @@ impl Shell {
                 }
                 _ => None,
             }),
-            enzui_shell::shortcuts::subscription().map(|event| message(Message::Shortcut(event))),
+            enzimos_shell::shortcuts::subscription().map(|event| message(Message::Shortcut(event))),
         ])
     }
     pub(crate) fn notification_clock(&self) -> Element<'_, ShellMessage> {
-        enzui_shell::bar_item::trigger(
+        enzimos_shell::bar_item::trigger(
             enzui_widgets::clickable::enz_clickable(
                 row![
                     enz_text(&self.clock)
@@ -181,7 +181,7 @@ impl Shell {
                         self.system
                             .game_mode
                             .as_ref()
-                            .is_some_and(enzui_shell::game_mode::Status::active)
+                            .is_some_and(enzimos_shell::game_mode::Status::active)
                     )
                     .dnd
                 {
@@ -202,7 +202,7 @@ impl Shell {
                     .into_element(),
             );
         }
-        enzui_shell::bar_item::trigger(
+        enzimos_shell::bar_item::trigger(
             enzui_widgets::clickable::enz_clickable(content, message(Message::Toggle)),
             self.metrics,
         )
@@ -269,7 +269,7 @@ impl Shell {
             self.system
                 .game_mode
                 .as_ref()
-                .map(enzui_shell::game_mode::Status::active),
+                .map(enzimos_shell::game_mode::Status::active),
             self.notification.effective_policy.as_ref(),
         );
         let policy = preferences.effective_policy(game_active);
@@ -384,7 +384,7 @@ impl Shell {
             Content::Notifications => "notifications-trigger",
             Content::Activity => "bar-activity",
         };
-        enzui_shell::widget_bounds::bounds(panel, trigger).then(move |anchor| match anchor {
+        enzimos_shell::widget_bounds::bounds(panel, trigger).then(move |anchor| match anchor {
             Some(anchor) => Task::done(message(Message::Anchor(serial, Some(anchor)))),
             None => window::size(panel)
                 .map(move |size| message(Message::Anchor(serial, Some(bar_center_anchor(size))))),
@@ -483,7 +483,7 @@ impl Shell {
         self.notification.toast_shown = self.notification.toast_display();
         !self.notification.toast_leaving.is_empty()
     }
-    fn notification_start_leaving(&mut self, keys: &[enzui_shell::notifications::model::Key]) {
+    fn notification_start_leaving(&mut self, keys: &[enzimos_shell::notifications::model::Key]) {
         if self.notification.toast.is_none() || self.notification.blocks_toasts() {
             return;
         }
@@ -498,7 +498,7 @@ impl Shell {
     }
     fn notification_action_with_token(
         &mut self,
-        key: enzui_shell::notifications::model::Key,
+        key: enzimos_shell::notifications::model::Key,
         action: String,
     ) -> Task<ShellMessage> {
         if self.notification.action_pending(&key)
@@ -614,7 +614,7 @@ impl Shell {
         let root = self.root.clone();
         Task::perform(
             async move {
-                enzui_shell::notifications::activation::activate(
+                enzimos_shell::notifications::activation::activate(
                     &compositor,
                     &root,
                     entry.origin.clone(),
@@ -687,10 +687,10 @@ impl Shell {
         let (left, right) = self.desktop_edges();
         let start = matches!(
             self.desired_settings.notifications.position,
-            enzui_shell::notifications::preferences::Position::TopLeft
-                | enzui_shell::notifications::preferences::Position::BottomLeft
+            enzimos_shell::notifications::preferences::Position::TopLeft
+                | enzimos_shell::notifications::preferences::Position::BottomLeft
         );
-        let (_, edge_margin) = enzui_shell::notifications::card::toast_edge(
+        let (_, edge_margin) = enzimos_shell::notifications::card::toast_edge(
             if start { left } else { right },
             self.metrics.islands.is_some(),
         );
@@ -712,14 +712,14 @@ impl Shell {
             *slot = *height;
         }
         if count >= 2 {
-            stack[count - 1] += enzui_shell::notifications::card::DISMISS_ALL_ROW;
+            stack[count - 1] += enzimos_shell::notifications::card::DISMISS_ALL_ROW;
         }
         // Keep the window height to avoid recentering a stale buffer. Unused space remains
         // input-transparent.
         if let Some(pane) = &self.notification.toast {
             let used: f32 = stack[..count].iter().sum::<f32>()
-                + enzui_shell::notifications::card::STACK_GAP * (count.saturating_sub(1)) as f32
-                + 2.0 * enzui_shell::notifications::card::SHADOW_MARGIN;
+                + enzimos_shell::notifications::card::STACK_GAP * (count.saturating_sub(1)) as f32
+                + 2.0 * enzimos_shell::notifications::card::SHADOW_MARGIN;
             let floor = pane.geometry.height;
             if used < floor {
                 stack[count - 1] += floor - used;
@@ -832,7 +832,7 @@ impl Shell {
                 Task::none()
             }
             Message::Maintenance(change) => {
-                use enzui_shell::notifications::maintenance::Change;
+                use enzimos_shell::notifications::maintenance::Change;
                 self.notification.send(match change {
                     Change::Update(value) => Command::UpdateStatus(value),
                     Change::Storage(value) => Command::LowStorage(value),
@@ -845,7 +845,7 @@ impl Shell {
                 };
                 self.notification.send(Command::PostDrivers(notice));
                 // Keep listening: the next new driver or finished background install.
-                Task::perform(enzui_shell::hardware_drivers::next_notice(), |notice| {
+                Task::perform(enzimos_shell::hardware_drivers::next_notice(), |notice| {
                     message(Message::Drivers(notice))
                 })
             }
@@ -876,11 +876,11 @@ impl Shell {
                             Task::run(setup_work_changes(), |work| {
                                 message(Message::SetupWork(work))
                             }),
-                            Task::run(enzui_shell::notifications::memory::changes(), |notice| {
+                            Task::run(enzimos_shell::notifications::memory::changes(), |notice| {
                                 message(Message::Memory(notice))
                             }),
                             Task::run(
-                                enzui_shell::notifications::maintenance::changes(),
+                                enzimos_shell::notifications::maintenance::changes(),
                                 |change| message(Message::Maintenance(change)),
                             ),
                         ])
@@ -889,14 +889,14 @@ impl Shell {
                     {
                         Task::none()
                     } else {
-                        Task::perform(enzui_shell::hardware_drivers::next_notice(), |notice| {
+                        Task::perform(enzimos_shell::hardware_drivers::next_notice(), |notice| {
                             message(Message::Drivers(notice))
                         })
                     };
                     Task::batch([
                         setup,
                         drivers,
-                        Task::perform(enzui_shell::ai_components::notice(), |component| {
+                        Task::perform(enzimos_shell::ai_components::notice(), |component| {
                             message(Message::AiComponent(component))
                         }),
                     ])
@@ -1008,24 +1008,24 @@ impl Shell {
                     self.notification_refresh_toasts()
                 }
             },
-            Message::Shortcut(enzui_shell::shortcuts::Event::ReceiverInstalled(receiver)) => {
+            Message::Shortcut(enzimos_shell::shortcuts::Event::ReceiverInstalled(receiver)) => {
                 let compositor = self.compositor.clone();
                 Task::perform(
                     async move { compositor.install_notification_shortcut(receiver).await },
                     |result| message(Message::ShortcutBound(result)),
                 )
             }
-            Message::Shortcut(enzui_shell::shortcuts::Event::OpenNotifications) => Task::batch([
+            Message::Shortcut(enzimos_shell::shortcuts::Event::OpenNotifications) => Task::batch([
                 self.close_search(),
                 self.select_notification_content(Content::Notifications, false),
             ]),
-            Message::Shortcut(enzui_shell::shortcuts::Event::OpenSearch) => {
+            Message::Shortcut(enzimos_shell::shortcuts::Event::OpenSearch) => {
                 self.search_message(crate::quick_search::Message::Toggle)
             }
-            Message::Shortcut(enzui_shell::shortcuts::Event::OpenAssistant) => {
+            Message::Shortcut(enzimos_shell::shortcuts::Event::OpenAssistant) => {
                 self.open_assistant()
             }
-            Message::Shortcut(enzui_shell::shortcuts::Event::Unavailable(error)) => {
+            Message::Shortcut(enzimos_shell::shortcuts::Event::Unavailable(error)) => {
                 self.notification.shortcut_error = Some(error);
                 Task::none()
             }
@@ -1182,7 +1182,7 @@ impl Shell {
                     }
                     Ok(geometry) => {
                         let size = iced::Size::new(geometry.width, geometry.height);
-                        let fitted = enzui_shell::compositor::fitted_toasts(
+                        let fitted = enzimos_shell::compositor::fitted_toasts(
                             &self.notification.toast_heights,
                             geometry.height,
                         )
@@ -1552,7 +1552,7 @@ impl Shell {
                     return Task::none();
                 }
                 let target =
-                    match enzui_shell::notifications::activation::target(&self.root, &entry.origin)
+                    match enzimos_shell::notifications::activation::target(&self.root, &entry.origin)
                     {
                         Ok(target) => target,
                         Err(error) => {
@@ -1673,13 +1673,13 @@ enum TaskKind {
 // Yields each change in first-boot setup work, ending with `None` once it
 // finishes; yields nothing when no setup work is pending.
 fn setup_work_changes()
--> impl iced::futures::Stream<Item = Option<enzui_shell::system_settings::SetupWork>> {
-    use enzui_shell::desktop_session::{Mode, mode, remote};
+-> impl iced::futures::Stream<Item = Option<enzimos_shell::system_settings::SetupWork>> {
+    use enzimos_shell::desktop_session::{Mode, mode, remote};
 
     let installed = mode() == Mode::Installed && !remote();
     iced::futures::stream::unfold(
         (installed, None),
-        |(watching, shown): (bool, Option<enzui_shell::system_settings::SetupWork>)| async move {
+        |(watching, shown): (bool, Option<enzimos_shell::system_settings::SetupWork>)| async move {
             if !watching {
                 return None;
             }
@@ -1687,7 +1687,7 @@ fn setup_work_changes()
                 if shown.is_some() {
                     tokio::time::sleep(std::time::Duration::from_secs(3)).await;
                 }
-                let work = enzui_shell::system_settings::setup_work().await;
+                let work = enzimos_shell::system_settings::setup_work().await;
                 match (shown, work) {
                     (None, None) => return None,
                     (Some(_), None) => return Some((None, (false, None))),

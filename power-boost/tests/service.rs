@@ -4,7 +4,7 @@
     reason = "Test fixtures report failures by panicking."
 )]
 
-use enzui_power_boost::service::{self, Config};
+use enzimos_power_boost::service::{self, Config};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

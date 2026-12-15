@@ -1,5 +1,5 @@
 use super::{Message, SettingsApp};
-use enzui_shell::settings_catalog::{Category, SECTIONS, Section};
+use enzimos_shell::settings_catalog::{Category, SECTIONS, Section};
 use iced::{
     Rectangle, Subscription, Task, Vector,
     advanced::widget::{
@@ -77,11 +77,11 @@ impl SettingsApp {
             .filter(|s| s.route != "wallpaper/source" || self.wallpaper.supported)
             .filter(|s| {
                 s.route != "sizing/frame_width"
-                    || self.settings.shell_style == enzui_shell::shell_style::ShellStyle::Frame
+                    || self.settings.shell_style == enzimos_shell::shell_style::ShellStyle::Frame
             })
             .filter(|s| {
                 s.route != "appearance/islands_height"
-                    || self.settings.shell_style == enzui_shell::shell_style::ShellStyle::Islands
+                    || self.settings.shell_style == enzimos_shell::shell_style::ShellStyle::Islands
             })
             .collect()
     }
@@ -98,7 +98,7 @@ impl SettingsApp {
         }
     }
     pub(super) fn section(&mut self, route: &'static str) -> Task<Message> {
-        let Some(section) = enzui_shell::settings_catalog::find_section(route) else {
+        let Some(section) = enzimos_shell::settings_catalog::find_section(route) else {
             return Task::none();
         };
         if !self.section_available(section) {
@@ -309,7 +309,7 @@ impl SettingsApp {
         let selected = target
             .section
             .filter(|route| {
-                enzui_shell::settings_catalog::find_section(route)
+                enzimos_shell::settings_catalog::find_section(route)
                     .is_some_and(|section| section.category == target.page && self.section_available(section))
             })
             .or_else(|| self.sections(target.page).first().map(|section| section.route));
@@ -340,7 +340,7 @@ impl SettingsApp {
         // Some sections are only visible after their data loads.
         let (route, offset) = self.restore_view.take()?;
         if let Some(route) = route {
-            let section = enzui_shell::settings_catalog::find_section(route)?;
+            let section = enzimos_shell::settings_catalog::find_section(route)?;
             if section.category != self.page || !self.section_available(section) {
                 return None;
             }
@@ -791,7 +791,7 @@ pub(super) fn parse_last_view(text: &str) -> Option<(&'static str, f32)> {
     let mut lines = text.lines();
     let route = lines.next()?;
     let offset = lines.next()?.parse::<f32>().ok()?;
-    let section = enzui_shell::settings_catalog::find_section(route)?;
+    let section = enzimos_shell::settings_catalog::find_section(route)?;
     (offset.is_finite() && offset >= 0.0).then_some((section.route, offset))
 }
 
@@ -820,7 +820,7 @@ pub(super) fn save_last_view(route: &str, offset: f32) {
         .and_then(|()| std::fs::write(&staged, format!("{route}\n{offset}\n")))
         .and_then(|()| std::fs::rename(&staged, &path));
     if let Err(error) = saved {
-        eprintln!("enzui-settings: could not remember the open page: {error}");
+        eprintln!("enzimos-settings: could not remember the open page: {error}");
     }
 }
 
@@ -868,7 +868,7 @@ pub(super) fn save_window_size(size: iced::Size) {
         .and_then(|()| std::fs::write(&staged, format!("{}\n{}\n", width as u16, height as u16)))
         .and_then(|()| std::fs::rename(&staged, &path));
     if let Err(error) = saved {
-        eprintln!("enzui-settings: could not remember the window size: {error}");
+        eprintln!("enzimos-settings: could not remember the window size: {error}");
     }
 }
 

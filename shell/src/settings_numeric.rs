@@ -1,7 +1,7 @@
 use super::{Message as Parent, SettingsApp};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
+use enzimos_shell::{
     chrome_style::Change as ChromeChange,
     dock::Change as DockChange,
     googlebook_light_bar::Change as LightBarChange,
@@ -72,10 +72,10 @@ impl Spec {
             Change::Notification(NotificationChange::HistoryMiB(_)) => {
                 settings.notifications.policy.history_mib as i32
             }
-            Change::NightLight(enzui_shell::night_light::Change::Temperature(_)) => {
+            Change::NightLight(enzimos_shell::night_light::Change::Temperature(_)) => {
                 settings.night_light.temperature.into()
             }
-            Change::Capture(enzui_shell::capture::Change::JpegQuality(_)) => {
+            Change::Capture(enzimos_shell::capture::Change::JpegQuality(_)) => {
                 settings.capture.jpeg_quality.into()
             }
             Change::Chrome(ChromeChange::Opacity(_)) => settings.chrome.opacity.into(),
@@ -92,7 +92,7 @@ impl Spec {
                 .chrome
                 .glass_highlight
                 .map_or(self.value, i32::from),
-            Change::Capture(enzui_shell::capture::Change::PngCompression(_)) => {
+            Change::Capture(enzimos_shell::capture::Change::PngCompression(_)) => {
                 settings.capture.png_compression.into()
             }
             Change::LightBar(LightBarChange::Brightness(_)) => settings.light_bar.brightness.into(),
@@ -140,8 +140,8 @@ impl Spec {
             Change::Notification(NotificationChange::HistoryMiB(_)) => {
                 Change::Notification(NotificationChange::HistoryMiB(value as u32))
             }
-            Change::NightLight(enzui_shell::night_light::Change::Temperature(_)) => {
-                Change::NightLight(enzui_shell::night_light::Change::Temperature(value as u16))
+            Change::NightLight(enzimos_shell::night_light::Change::Temperature(_)) => {
+                Change::NightLight(enzimos_shell::night_light::Change::Temperature(value as u16))
             }
             Change::Chrome(ChromeChange::Opacity(_)) => {
                 Change::Chrome(ChromeChange::Opacity(value as u8))
@@ -158,11 +158,11 @@ impl Spec {
             Change::Chrome(ChromeChange::GlassHighlight(_)) => {
                 Change::Chrome(ChromeChange::GlassHighlight(Some(value as u8)))
             }
-            Change::Capture(enzui_shell::capture::Change::JpegQuality(_)) => {
-                Change::Capture(enzui_shell::capture::Change::JpegQuality(value as u8))
+            Change::Capture(enzimos_shell::capture::Change::JpegQuality(_)) => {
+                Change::Capture(enzimos_shell::capture::Change::JpegQuality(value as u8))
             }
-            Change::Capture(enzui_shell::capture::Change::PngCompression(_)) => {
-                Change::Capture(enzui_shell::capture::Change::PngCompression(value as u8))
+            Change::Capture(enzimos_shell::capture::Change::PngCompression(_)) => {
+                Change::Capture(enzimos_shell::capture::Change::PngCompression(value as u8))
             }
             Change::LightBar(LightBarChange::Brightness(_)) => {
                 Change::LightBar(LightBarChange::Brightness(value as u8))
@@ -392,17 +392,17 @@ impl SettingsApp {
                 )
                 .kind(ButtonKind::Quiet)
                 .size(ButtonSize::Sm)
-                .aria_label(enzui_shell::tr!("shell-a11y-cancel-edit", "arg0" => enzui_shell::i18n::argument(&(title))))
+                .aria_label(enzimos_shell::tr!("shell-a11y-cancel-edit", "arg0" => enzimos_shell::i18n::argument(&(title))))
                 .id(format!("numeric-cancel-{session}").into())
                 .enabled(self.controls_live())
                 .into_element(),
                 enz_button(
-                    enzui_shell::i18n::tr("shell-apply"),
+                    enzimos_shell::i18n::tr("shell-apply"),
                     Parent::Numeric(Message::Apply(session, editor.revision, spec.value))
                 )
                 .size(ButtonSize::Sm)
                 .icon("check")
-                .aria_label(enzui_shell::tr!("shell-a11y-apply", "arg0" => enzui_shell::i18n::argument(&(title))))
+                .aria_label(enzimos_shell::tr!("shell-a11y-apply", "arg0" => enzimos_shell::i18n::argument(&(title))))
                 .id(format!("numeric-apply-{session}-{}-{}", editor.revision, spec.value).into())
                 .enabled(self.controls_live())
                 .into_element(),
@@ -493,7 +493,7 @@ impl SettingsApp {
         };
         let line = crate::settings_app::settings_row(title)
             .label_min_width(self.text_px(140.0))
-            .icon(enzui_shell::settings_catalog::icon(&spec.key).unwrap_or(""))
+            .icon(enzimos_shell::settings_catalog::icon(&spec.key).unwrap_or(""))
             .control(trailing)
             .into_element();
         let mut extra = column![].spacing(6);

@@ -1,8 +1,8 @@
 //! Printer administration through cups-pk-helper and polkit.
 //! Account-local defaults, queue reads and own-job cancellation use local CUPS tools.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::process::Command;
 
@@ -395,7 +395,7 @@ pub fn jobs(text: &str, user: &str) -> Vec<Job> {
 fn human_size(bytes: &str) -> String {
     match bytes.parse::<u64>() {
         Ok(b) if b >= 1 << 20 => {
-            tr!("shell-mb-5", "arg0" => enzui_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1 << 20))))
+            tr!("shell-mb-5", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1 << 20))))
         }
         Ok(b) if b >= 1024 => tr!("shell-kb-3", "arg0" => format!("{:}", b / 1024)),
         Ok(b) => tr!("shell-bytes-2", "arg0" => format!("{:}", b)),

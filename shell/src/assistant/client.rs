@@ -1,9 +1,9 @@
 //! One-connection-per-request harness client; a streamed turn retains its connection until
 //! completion.
 
-use enzui_shell::agent_harness::{self, ApprovalMode};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::agent_harness::{self, ApprovalMode};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use iced::futures::SinkExt;
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
@@ -24,7 +24,7 @@ fn socket() -> Option<PathBuf> {
         .filter(|path| path.is_absolute())
         .or_else(|| {
             if mock() {
-                enzui_shell::agent_mock::socket_path()
+                enzimos_shell::agent_mock::socket_path()
             } else {
                 agent_harness::socket_path()
             }
@@ -432,7 +432,7 @@ pub(super) fn service() -> iced::Subscription<Service> {
                     if owns_mock() {
                         let binary = std::env::current_exe()
                             .ok()
-                            .and_then(|exe| exe.parent().map(|dir| dir.join("enzui-agent-mock")));
+                            .and_then(|exe| exe.parent().map(|dir| dir.join("enzimos-agent-mock")));
                         match binary.filter(|path| path.is_file()) {
                             Some(binary) => match tokio::process::Command::new(binary)
                                 .env("ENZUI_AGENT_MOCK_PARENT", "stdin")

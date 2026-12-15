@@ -1,4 +1,4 @@
-use enzui_shell::{i18n::tr, surface_scale::Scale};
+use enzimos_shell::{i18n::tr, surface_scale::Scale};
 use std::time::Duration;
 
 /// Milliseconds the preview takes to travel from the window to the work area.

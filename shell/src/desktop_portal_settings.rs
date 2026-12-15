@@ -1,6 +1,6 @@
 //! Desktop preferences published through the Settings portal.
 use super::{PATH, owned};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},

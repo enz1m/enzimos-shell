@@ -1,11 +1,11 @@
 use super::{Message as ParentMessage, SettingsApp, model_downloads};
-use enzui_shell::ai_services::ServiceId;
-use enzui_shell::i18n::tr;
-use enzui_shell::local_ai::{
+use enzimos_shell::ai_services::ServiceId;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::local_ai::{
     self, Change, ChatGpt, Failure, Gateway, Inference, ModelOffer, Online, PRESETS, ProviderEdit,
     Service,
 };
-use enzui_shell::{tr, writing_tools};
+use enzimos_shell::{tr, writing_tools};
 use enzui_widgets::button::{ButtonKind, enz_button};
 use enzui_widgets::combo_box::enz_combo_box;
 use enzui_widgets::text_field::enz_text_field_owned;
@@ -21,9 +21,9 @@ mod page;
 #[derive(Default)]
 pub(super) struct State {
     inference: Option<Result<Inference, Failure>>,
-    components: Option<enzui_shell::ai_components::Status>,
+    components: Option<enzimos_shell::ai_components::Status>,
     component_job: Option<(String, bool)>,
-    component_plan: Option<enzui_shell::system_settings::enzimos::Planned>,
+    component_plan: Option<enzimos_shell::system_settings::enzimos::Planned>,
     components_stale: bool,
     component_error: Option<String>,
     component_details: bool,
@@ -37,8 +37,8 @@ pub(super) struct State {
     offers: Vec<ModelOffer>,
     downloads: Vec<model_downloads::Reading>,
     /// Suggested models still missing; read while on-device AI is on.
-    recommended: enzui_shell::ai_recommended::Plan,
-    hardware: enzui_shell::ai_services::Hardware,
+    recommended: enzimos_shell::ai_recommended::Plan,
+    hardware: enzimos_shell::ai_services::Hardware,
     extensions: super::local_ai_extensions::State,
     translate: super::local_ai_translate::State,
     /// The model and runtime being measured.
@@ -46,7 +46,7 @@ pub(super) struct State {
     control_download: Option<(String, Option<u8>)>,
     benchmark_serial: u64,
     benchmarks: std::collections::BTreeMap<
-        enzui_shell::ai_services::BenchmarkKey,
+        enzimos_shell::ai_services::BenchmarkKey,
         Result<local_ai::Benchmark, String>,
     >,
     enabled: bool,
@@ -70,10 +70,10 @@ type Readings = (
     bool,
     bool,
     writing_tools::Preferences,
-    enzui_shell::ai_services::Hardware,
+    enzimos_shell::ai_services::Hardware,
     Option<control::Snapshot>,
-    Option<enzui_shell::ai_components::Status>,
-    enzui_shell::ai_recommended::Plan,
+    Option<enzimos_shell::ai_components::Status>,
+    enzimos_shell::ai_recommended::Plan,
 );
 
 #[derive(Clone, Debug)]
@@ -114,7 +114,7 @@ pub(super) enum Message {
     Queued(Result<(), String>),
     RefreshStatus,
     ComponentChange(String, bool),
-    ComponentPlanned(Result<enzui_shell::system_settings::enzimos::Planned, String>),
+    ComponentPlanned(Result<enzimos_shell::system_settings::enzimos::Planned, String>),
     ComponentConfirm,
     ComponentCancel,
     ComponentDetails(bool),
@@ -204,14 +204,14 @@ fn read() -> Task<ParentMessage> {
                 let downloads = catalog
                     .iter()
                     .map(|offer| offer.id.as_str())
-                    .chain([enzui_shell::ai_recommended::BATCH])
+                    .chain([enzimos_shell::ai_recommended::BATCH])
                     .filter_map(model_downloads::reading)
                     .collect();
                 let enabled = local_ai::enabled();
                 let recommended = if enabled && !catalog.is_empty() {
-                    enzui_shell::ai_recommended::read_with(&catalog)
+                    enzimos_shell::ai_recommended::read_with(&catalog)
                 } else {
-                    enzui_shell::ai_recommended::Plan::default()
+                    enzimos_shell::ai_recommended::Plan::default()
                 };
                 (
                     local_ai::read_inference(),
@@ -222,13 +222,13 @@ fn read() -> Task<ParentMessage> {
                     enabled,
                     local_ai::streaming_speech_enabled(),
                     writing_tools::Preferences::load(),
-                    enzui_shell::ai_services::read_hardware(),
+                    enzimos_shell::ai_services::read_hardware(),
                     recommended,
                 )
             });
             let components = tokio::time::timeout(
                 std::time::Duration::from_secs(2),
-                enzui_shell::ai_components::read(),
+                enzimos_shell::ai_components::read(),
             );
             let (legacy, control, components) = tokio::join!(legacy, control, components);
             let (
@@ -339,14 +339,14 @@ fn blocking(
 fn seconds(n: u32) -> String {
     match n {
         n if n < 60 => tr!("shell-after-seconds", "arg0" => format!("{:}", n)),
-        60 => enzui_shell::i18n::tr("shell-after-1-minute").into(),
+        60 => enzimos_shell::i18n::tr("shell-after-1-minute").into(),
         n if n < 3600 => tr!("shell-after-minutes", "arg0" => format!("{:}", n / 60)),
-        _ => enzui_shell::i18n::tr("shell-after-1-hour").into(),
+        _ => enzimos_shell::i18n::tr("shell-after-1-hour").into(),
     }
 }
 
 impl State {
-    fn update_components(&mut self, fresh: Option<enzui_shell::ai_components::Status>) -> bool {
+    fn update_components(&mut self, fresh: Option<enzimos_shell::ai_components::Status>) -> bool {
         let stale = fresh.is_none();
         let changed = self.components_stale != stale
             || fresh
@@ -489,7 +489,7 @@ impl SettingsApp {
         if self.local_ai.inference.is_some() || self.local_ai.reading {
             return Task::none();
         }
-        if enzui_shell::settings_catalog::search(&self.filter)
+        if enzimos_shell::settings_catalog::search(&self.filter)
             .iter()
             .any(|entry| !self.local_ai_route_shown(entry.route))
         {
@@ -593,7 +593,7 @@ impl SettingsApp {
                 state.component_details = false;
                 state.component_job = Some((package.clone(), install));
                 return Task::perform(
-                    enzui_shell::ai_components::plan(package, install),
+                    enzimos_shell::ai_components::plan(package, install),
                     |result| send(Message::ComponentPlanned(result)),
                 );
             }
@@ -612,7 +612,7 @@ impl SettingsApp {
                     && let Some(plan) = state.component_plan.take()
                 {
                     return Task::perform(
-                        enzui_shell::ai_components::change(plan, install),
+                        enzimos_shell::ai_components::change(plan, install),
                         |result| send(Message::ComponentChanged(result)),
                     );
                 }
@@ -924,8 +924,8 @@ impl SettingsApp {
                 }
             }
             Message::RestartSettings => {
-                let error = enzui_shell::system_settings::live_updates::restart_self();
-                eprintln!("enzui-settings: restart into the updated version failed: {error}");
+                let error = enzimos_shell::system_settings::live_updates::restart_self();
+                eprintln!("enzimos-settings: restart into the updated version failed: {error}");
             }
             Message::RevokeApp(app_id) => {
                 if !live {

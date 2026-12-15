@@ -6,7 +6,7 @@ use super::{
     worker::{Fault, Worker},
 };
 use crate::clipboard::transport::Authority;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::futures::{SinkExt, Stream};
 use serde_json::{Value, json};
 use std::{

@@ -1,7 +1,7 @@
 use enzui_core::theme_file::ThemeDocument;
-use enzui_shell::chrome_style::ChromeStyle;
-use enzui_shell::font_settings::Fonts;
-use enzui_shell::plugins::theme::Colors;
+use enzimos_shell::chrome_style::ChromeStyle;
+use enzimos_shell::font_settings::Fonts;
+use enzimos_shell::plugins::theme::Colors;
 use enzui_theme::EnzTheme;
 use iced::Color;
 use std::cell::RefCell;

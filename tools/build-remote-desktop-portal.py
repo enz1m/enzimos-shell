@@ -56,7 +56,7 @@ def main():
         receipt = json.loads((output / "remote-desktop-portal.json").read_text())
         if (receipt.get("fork_revision"), receipt.get("protocols_sha256"), receipt.get("builder_sha256"),
                 receipt.get("binary_sha256"), receipt.get("patch_sha256")) != (
-                REVISION, protocols, builder, digest(output / "xdg-desktop-portal-enzui-remote"),
+                REVISION, protocols, builder, digest(output / "xdg-desktop-portal-enzimos-remote"),
                 digest(output / "remote-desktop.patch")):
             raise SystemExit("Completed portal build changed. Choose a fresh output directory.")
         print(output)
@@ -79,7 +79,7 @@ def main():
     run(["ninja", "-C", str(build), "-j1", "xdg-desktop-portal-hyprland"], stdout=sys.stderr)
     staged = scratch / "output"
     staged.mkdir()
-    binary = staged / "xdg-desktop-portal-enzui-remote"
+    binary = staged / "xdg-desktop-portal-enzimos-remote"
     shutil.copy2(build / "xdg-desktop-portal-hyprland", binary)
     # The distro packager includes the upstream-to-fork diff with the binary.
     if subprocess.run(["git", "-C", str(SOURCE), "cat-file", "-e", f"{UPSTREAM_REVISION}^{{commit}}"],

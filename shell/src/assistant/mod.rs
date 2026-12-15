@@ -1,6 +1,6 @@
 //! Assistant corner button and chat panel backed by the harness client.
 
-use enzui_shell::{
+use enzimos_shell::{
     agent_harness::{self, ApprovalMode, Screenshots},
     i18n::tr,
 };
@@ -13,8 +13,8 @@ mod transcript;
 mod view;
 
 use crate::{Message as ShellMessage, Shell};
-use enzui_shell::compositor::{ControlGeometry, TriggerLayout};
-use enzui_shell::settings::{AssistantCorner, BarEdge, Change, Metrics};
+use enzimos_shell::compositor::{ControlGeometry, TriggerLayout};
+use enzimos_shell::settings::{AssistantCorner, BarEdge, Change, Metrics};
 use iced::{Task, widget::text_editor, window};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -59,7 +59,7 @@ pub(crate) enum Message {
     Shortcuts(bool),
     TriggerPlaced(u64, Result<(String, TriggerLayout), String>),
     Hover(bool),
-    Corner(enzui_shell::commands::EdgeContact),
+    Corner(enzimos_shell::commands::EdgeContact),
     ShowCornerDue(u64),
     HideDue(u64),
     Toggle,
@@ -308,7 +308,7 @@ fn revoke_desktop_control(session: Option<String>) -> Task<ShellMessage> {
         return Task::none();
     };
     Task::future(async move {
-        use enzui_shell::desktop_control::{Request, request};
+        use enzimos_shell::desktop_control::{Request, request};
         let _ = request(&session, Request::Revoke).await;
     })
     .discard()
@@ -352,7 +352,7 @@ fn model_residency(serial: u64, model: String, delay: Duration) -> Task<ShellMes
     perform(async move {
         tokio::time::sleep(delay).await;
         let resident =
-            tokio::task::spawn_blocking(move || enzui_shell::local_ai::text_model_resident(&model))
+            tokio::task::spawn_blocking(move || enzimos_shell::local_ai::text_model_resident(&model))
                 .await
                 .ok()
                 .flatten();
@@ -395,7 +395,7 @@ impl Shell {
                 iced::Subscription::none()
             },
             if self.assistant.shortcuts {
-                enzui_shell::shortcut_map::key_labels_subscription()
+                enzimos_shell::shortcut_map::key_labels_subscription()
                     .map(|labels| shortcuts::event(shortcuts::Message::Labels(labels)))
             } else {
                 iced::Subscription::none()
@@ -688,7 +688,7 @@ impl Shell {
                 self.assistant_reveal(false)
             }
             Message::Corner(contact) => {
-                use enzui_shell::commands::EdgeContact;
+                use enzimos_shell::commands::EdgeContact;
                 if !self.desired_settings.assistant_enabled
                     || !self.desired_settings.assistant_corner_hover
                 {
@@ -959,7 +959,7 @@ impl Shell {
                         }
                         self.assistant.transcript.apply(&event);
                         if event["type"] == "approval.requested" {
-                            return enzui_shell::arm_delay::ArmGate::wake(message(Message::Tick));
+                            return enzimos_shell::arm_delay::ArmGate::wake(message(Message::Tick));
                         }
                         Task::none()
                     }
@@ -1236,7 +1236,7 @@ impl Shell {
                 self.assistant.choosing_approval = false;
                 self.assistant.error = None;
                 perform(async move {
-                    use enzui_shell::desktop_control::{Request, request};
+                    use enzimos_shell::desktop_control::{Request, request};
                     let result = request(&id, Request::Allow).await;
                     Message::DesktopControlFinished(id, result)
                 })
@@ -1339,7 +1339,7 @@ impl Shell {
             }
             Message::Placed(result) => {
                 if let Err(error) = result {
-                    eprintln!("enzui-shell assistant: {error}");
+                    eprintln!("enzimos-shell assistant: {error}");
                 }
                 Task::none()
             }
@@ -1352,7 +1352,7 @@ impl Shell {
                             trigger.placed = true;
                         }
                     }
-                    Err(error) => eprintln!("enzui-shell assistant: {error}"),
+                    Err(error) => eprintln!("enzimos-shell assistant: {error}"),
                 }
                 Task::none()
             }
@@ -1360,12 +1360,12 @@ impl Shell {
                 self.assistant.now = Some(Instant::now());
                 let picker = &mut self.assistant.model_picker;
                 if let Some(id) = &picker.download
-                    && let Some(reading) = enzui_shell::local_ai::download::reading(id)
+                    && let Some(reading) = enzimos_shell::local_ai::download::reading(id)
                 {
                     if reading.pending() {
                         picker.progress = Some(reading);
                     } else {
-                        if let enzui_shell::local_ai::download::Phase::Failed(error) = reading.phase
+                        if let enzimos_shell::local_ai::download::Phase::Failed(error) = reading.phase
                         {
                             self.assistant.error = Some(error);
                         }
@@ -1573,7 +1573,7 @@ impl Shell {
     }
 
     fn assistant_window(&self, geometry: &ControlGeometry) -> iced::Size {
-        let m = enzui_shell::reveal::margins(
+        let m = enzimos_shell::reveal::margins(
             self.desired_settings.assistant_corner.bottom(),
             geometry.attachment,
         );

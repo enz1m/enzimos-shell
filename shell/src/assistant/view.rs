@@ -4,8 +4,8 @@ use super::{
     transcript::{Body, Call, Decision, Row, ToolStatus, summarize},
 };
 use crate::{Message as ShellMessage, Shell, region};
-use enzui_shell::tr;
-use enzui_shell::{agent_harness::ApprovalMode, i18n::tr};
+use enzimos_shell::tr;
+use enzimos_shell::{agent_harness::ApprovalMode, i18n::tr};
 use enzui_theme::Palette;
 use enzui_widgets::{
     button::{ButtonIconPosition, ButtonKind, ButtonSize, ButtonSizeTokens, enz_button},
@@ -58,7 +58,7 @@ fn tool_icon(tool: &str) -> &'static str {
 }
 
 fn tool_title(tool: &str, title: &str) -> String {
-    enzui_shell::assistant_tools::summary(tool, title, &serde_json::Value::Null)
+    enzimos_shell::assistant_tools::summary(tool, title, &serde_json::Value::Null)
 }
 
 fn seconds(millis: u64) -> String {
@@ -72,7 +72,7 @@ fn seconds(millis: u64) -> String {
 fn ago(updated: i64) -> String {
     let minutes = (chrono::Utc::now().timestamp() - updated).max(0) / 60;
     match minutes {
-        0 => enzui_shell::i18n::tr("shell-now").into(),
+        0 => enzimos_shell::i18n::tr("shell-now").into(),
         1..=59 => format!("{minutes}m"),
         60..=1439 => format!("{}h", minutes / 60),
         _ => format!("{}d", minutes / 1440),
@@ -93,7 +93,7 @@ impl Shell {
         let width = self.assistant_body_width();
         let mut attachment = pane.geometry.attachment;
         if corner.right()
-            && let enzui_shell::reveal::Attachment::Island { center, .. } = &mut attachment
+            && let enzimos_shell::reveal::Attachment::Island { center, .. } = &mut attachment
         {
             *center -= pane.geometry.width - width;
         }
@@ -110,7 +110,7 @@ impl Shell {
         .enabled(pane.visible && self.assistant.attachments_available())
         .copy_only(true)
         .key((self.assistant.session.as_deref(), self.assistant.history));
-        let shadow = enzui_shell::reveal::margins(corner.bottom(), attachment);
+        let shadow = enzimos_shell::reveal::margins(corner.bottom(), attachment);
         let panel = container(region::popup_in_slot(panel.into(), popup))
             .width(width + shadow.left + shadow.right)
             .height(Length::Fill);
@@ -163,21 +163,21 @@ impl Shell {
             .tokens(quiet)
             .id("assistant-open".into())
             .aria_label(tr("shell-open-the-assistant"))
-            .width(Length::Fixed(enzui_shell::compositor::FRAME_TAB.width))
+            .width(Length::Fixed(enzimos_shell::compositor::FRAME_TAB.width))
             .into_element();
-            let mut reveal = enzui_shell::reveal::Reveal::popup(
+            let mut reveal = enzimos_shell::reveal::Reveal::popup(
                 layout.corner.bottom(),
-                enzui_shell::reveal::Attachment::Bar,
+                enzimos_shell::reveal::Attachment::Bar,
                 f32::from(self.metrics.radius),
                 palette.surface,
-                enzui_shell::reveal::PanelShadow::NONE,
+                enzimos_shell::reveal::PanelShadow::NONE,
             );
             reveal.shape_input = true;
             // The tab's body sits between its fillets; the reveal keeps a
             // radius of room on the side away from the join.
             let radius = f32::from(self.metrics.radius);
             let placed = container(
-                container(tab).height(Length::Fixed(enzui_shell::compositor::FRAME_TAB.height)),
+                container(tab).height(Length::Fixed(enzimos_shell::compositor::FRAME_TAB.height)),
             )
             .padding(Padding {
                 left: radius,
@@ -186,7 +186,7 @@ impl Shell {
             })
             .width(Length::Fixed(layout.button.width))
             .height(Length::Fixed(layout.button.height));
-            enzui_shell::presentation::attached_fitted(
+            enzimos_shell::presentation::attached_fitted(
                 container(placed)
                     .width(Length::Fill)
                     .height(Length::Fill)
@@ -206,7 +206,7 @@ impl Shell {
                 None,
             )
         } else {
-            let _commit = input.map(enzui_shell::surface_input::SurfaceInput::commit_together);
+            let _commit = input.map(enzimos_shell::surface_input::SurfaceInput::commit_together);
             if let Some(input) = input {
                 if shown {
                     input.rounded_rectangles(&[layout.button], layout.button.width / 2.0);
@@ -248,9 +248,9 @@ impl Shell {
                     };
                     input.glass(
                         &[(bounds, size / 2.0)],
-                        &enzui_shell::reveal::glass_tokens(style, tokens.motion.reduced_motion),
+                        &enzimos_shell::reveal::glass_tokens(style, tokens.motion.reduced_motion),
                         surface,
-                        enzui_shell::reveal::glass_shadow(shadow.level, surface, false),
+                        enzimos_shell::reveal::glass_shadow(shadow.level, surface, false),
                     )
                 }
                 (Some(input), _) => {
@@ -631,7 +631,7 @@ impl Shell {
             )
             .tokens(self.icon_tokens())
             .aria_label(
-                enzui_shell::tr!("shell-assistant-rename-chat", "title" => session.title.clone()),
+                enzimos_shell::tr!("shell-assistant-rename-chat", "title" => session.title.clone()),
             )
             .tooltip(tr("shell-rename"))
             .id(format!("assistant-rename-{}", session.id).into())
@@ -646,7 +646,7 @@ impl Shell {
             )
             .tokens(self.icon_tokens())
             .aria_label(
-                enzui_shell::tr!("shell-assistant-delete-chat", "title" => session.title.clone()),
+                enzimos_shell::tr!("shell-assistant-delete-chat", "title" => session.title.clone()),
             )
             .tooltip(tr("shell-assistant-delete"))
             .id(format!("assistant-delete-{}", session.id).into())
@@ -701,7 +701,7 @@ impl Shell {
                     !title.trim().is_empty(),
                 ),
                 HistoryAction::Delete { title, .. } => (
-                    enz_text(enzui_shell::tr!("shell-assistant-delete-confirmation", "title" => title.clone()))
+                    enz_text(enzimos_shell::tr!("shell-assistant-delete-confirmation", "title" => title.clone()))
                         .size_px(SMALL).wrap(true).into_element(),
                     tr("shell-assistant-delete"),
                     true,
@@ -873,7 +873,7 @@ impl Shell {
             );
         }
         let mut permissions = column![options, screenshots].spacing(8);
-        if state.session.is_some() && enzui_shell::desktop_session::mode().managed() {
+        if state.session.is_some() && enzimos_shell::desktop_session::mode().managed() {
             permissions = permissions.push(
                 enz_button(
                     tr("shell-assistant-control-allow"),
@@ -1035,7 +1035,7 @@ impl Shell {
             .id(COMPOSER)
             .aria_label(tr("shell-message-the-assistant"))
             .key_binding(move |key| {
-                use enzui_shell::shortcut_map::{AssistantShortcut as Shortcut, assistant_chord};
+                use enzimos_shell::shortcut_map::{AssistantShortcut as Shortcut, assistant_chord};
                 use text_editor::{Binding, Status};
                 if !matches!(key.status, Status::Focused { .. }) {
                     return None;
@@ -1186,10 +1186,10 @@ impl Shell {
             );
         }
         if bytes >= super::PROMPT_COUNT_THRESHOLD {
-            let count = enzui_shell::tr!(
+            let count = enzimos_shell::tr!(
                 "shell-assistant-prompt-size",
-                "used" => enzui_shell::i18n::number(bytes.to_string()),
-                "limit" => enzui_shell::i18n::number(super::MAX_PROMPT_BYTES.to_string())
+                "used" => enzimos_shell::i18n::number(bytes.to_string()),
+                "limit" => enzimos_shell::i18n::number(super::MAX_PROMPT_BYTES.to_string())
             );
             let notice: Element<'_, ShellMessage> = if too_long {
                 enz_text(tr("shell-assistant-prompt-too-long"))
@@ -1562,7 +1562,7 @@ fn assistant_row<'a>(
                             .size(11.0)
                             .tint(muted)
                             .into_element(),
-                        enz_text(enzui_shell::i18n::tr("shell-steering"))
+                        enz_text(enzimos_shell::i18n::tr("shell-steering"))
                             .size_px(TINY)
                             .color(muted)
                             .into_element()
@@ -1815,7 +1815,7 @@ fn assistant_row<'a>(
                     let idle = *decision == Decision::Pending && !expired;
                     // Like the system consent dialogs, a card that has just appeared ignores
                     // a click or key meant for whatever was under the pointer or focus.
-                    let armed = idle && shown.elapsed() >= enzui_shell::arm_delay::ARM_DELAY;
+                    let armed = idle && shown.elapsed() >= enzimos_shell::arm_delay::ARM_DELAY;
                     row![
                         space().width(Length::Fill),
                         enz_button(
@@ -1862,7 +1862,7 @@ fn assistant_row<'a>(
                         .size(13.0)
                         .tint(palette.success)
                         .into_element(),
-                    enz_text(enzui_shell::i18n::tr("shell-allowed"))
+                    enz_text(enzimos_shell::i18n::tr("shell-allowed"))
                         .size_px(SMALL)
                         .color(muted)
                         .into_element()
@@ -1872,7 +1872,7 @@ fn assistant_row<'a>(
                 .into(),
                 Decision::Denied => row![
                     enz_icon("x").size(13.0).tint(muted).into_element(),
-                    enz_text(enzui_shell::i18n::tr("shell-denied"))
+                    enz_text(enzimos_shell::i18n::tr("shell-denied"))
                         .size_px(SMALL)
                         .color(muted)
                         .into_element()
@@ -1941,7 +1941,7 @@ fn assistant_row<'a>(
                         .into_element()
                 ]
                 .spacing(6);
-                if let Some(page) = enzui_shell::agent_harness::turn_error_settings(text) {
+                if let Some(page) = enzimos_shell::agent_harness::turn_error_settings(text) {
                     actions = actions.push(
                         enz_button(
                             tr("shell-assistant-open-local-ai"),

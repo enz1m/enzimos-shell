@@ -6,8 +6,8 @@
 use crate::settings::{BarEdge, Change, Metric, Settings, SidebarEdge};
 use crate::shell_style::ShellStyle;
 use crate::system_settings::{Clock, Request};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde_json::{Value, json};
 
 /// The app id Settings registers and is enrolled under.

@@ -1,5 +1,5 @@
 use super::*;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::widget::column;
 
 #[derive(Default)]
@@ -36,9 +36,9 @@ impl SettingsApp {
         }
         Task::perform(
             async {
-                let reachable = enzui_shell::compositor::Compositor::from_environment().is_ok();
+                let reachable = enzimos_shell::compositor::Compositor::from_environment().is_ok();
                 let state =
-                    tokio::task::spawn_blocking(enzui_shell::compositor::screen_reader_state)
+                    tokio::task::spawn_blocking(enzimos_shell::compositor::screen_reader_state)
                         .await
                         .ok()
                         .flatten();
@@ -67,7 +67,7 @@ impl SettingsApp {
                     }
                     return Task::none();
                 }
-                let Ok(compositor) = enzui_shell::compositor::Compositor::from_environment() else {
+                let Ok(compositor) = enzimos_shell::compositor::Compositor::from_environment() else {
                     state.reachable = false;
                     return Task::none();
                 };
@@ -77,7 +77,7 @@ impl SettingsApp {
                         let result = compositor.toggle_screen_reader().await;
                         tokio::time::sleep(Duration::from_millis(1200)).await;
                         let state = tokio::task::spawn_blocking(
-                            enzui_shell::compositor::screen_reader_state,
+                            enzimos_shell::compositor::screen_reader_state,
                         )
                         .await
                         .ok()
@@ -132,7 +132,7 @@ impl SettingsApp {
             rows.remove(route)
                 .expect("the accessibility catalog contains each displayed row")
         };
-        use enzui_shell::desktop_preferences::OptionKey;
+        use enzimos_shell::desktop_preferences::OptionKey;
         let filters = [
             "shell-off",
             "shell-access-filter-grayscale",
@@ -151,7 +151,7 @@ impl SettingsApp {
                 .map(|(index, label)| {
                     (
                         tr(label).into(),
-                        Parent::Change(enzui_shell::settings::Change::Compositor(
+                        Parent::Change(enzimos_shell::settings::Change::Compositor(
                             filter,
                             index as i32,
                         )),
@@ -188,7 +188,7 @@ impl SettingsApp {
                 self.settings.compositor.value(key) != 0,
                 tr(note),
                 move |on| {
-                    Parent::Change(enzui_shell::settings::Change::Compositor(
+                    Parent::Change(enzimos_shell::settings::Change::Compositor(
                         key,
                         i32::from(on),
                     ))
@@ -200,18 +200,18 @@ impl SettingsApp {
             self.switch_setting("accessibility/reduce_motion", reduced, Parent::ReduceMotion);
         let typing =
             self.switch_setting("accessibility/keyboard", self.settings.osk_button, |on| {
-                Parent::Change(enzui_shell::settings::Change::OskButton(on))
+                Parent::Change(enzimos_shell::settings::Change::OskButton(on))
             });
         let menu = self.switch_setting(
             "accessibility/menu",
             self.settings.accessibility_menu,
-            |on| Parent::Change(enzui_shell::settings::Change::AccessibilityMenu(on)),
+            |on| Parent::Change(enzimos_shell::settings::Change::AccessibilityMenu(on)),
         );
         let seeing = seeing.push(motion).push(self.screen_reader_row());
         let bar = column![typing, menu].spacing(2);
         let link = |route: &'static str, title: &'static str, icon: &'static str| {
             let entry =
-                enzui_shell::settings_catalog::find(route).expect("a linked setting is registered");
+                enzimos_shell::settings_catalog::find(route).expect("a linked setting is registered");
             crate::settings_app::settings_row(tr(title))
                 .icon(icon)
                 .subtitle(entry.category().title())

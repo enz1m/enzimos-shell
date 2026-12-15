@@ -4,7 +4,7 @@ use super::{
     payload::{Action, Draft, Urgency, text},
 };
 use crate::compositor::Compositor;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde::Deserialize;
 use std::{collections::BTreeMap, time::Instant};
 

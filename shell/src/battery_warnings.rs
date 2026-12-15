@@ -1,8 +1,8 @@
 //! Discharge-level battery warnings; critical power actions remain UPower's responsibility.
 
 use crate::system_controls::Battery;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Warning {

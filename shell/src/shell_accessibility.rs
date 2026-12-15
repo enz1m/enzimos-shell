@@ -1,8 +1,8 @@
 use super::{Message, Shell};
-use enzui_shell::desktop_preferences::OptionKey;
-use enzui_shell::i18n::tr;
-use enzui_shell::settings::Change;
-use enzui_shell::tr;
+use enzimos_shell::desktop_preferences::OptionKey;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::settings::Change;
+use enzimos_shell::tr;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     clickable::enz_clickable,
@@ -17,7 +17,7 @@ const LARGE_POINTER: i32 = 48;
 const POINTER: i32 = 24;
 
 pub(crate) fn screen_reader() -> Option<bool> {
-    enzui_shell::compositor::screen_reader_state()
+    enzimos_shell::compositor::screen_reader_state()
 }
 
 impl Shell {
@@ -30,7 +30,7 @@ impl Shell {
     }
 
     pub(crate) fn accessibility_item(&self) -> Element<'_, Message> {
-        enzui_shell::bar_item::trigger(
+        enzimos_shell::bar_item::trigger(
             enz_clickable(
                 enz_icon("accessibility")
                     .size(f32::from(self.metrics.icon))
@@ -39,7 +39,7 @@ impl Shell {
             ),
             self.metrics,
         )
-        .aria_label(enzui_shell::i18n::tr("shell-accessibility"))
+        .aria_label(enzimos_shell::i18n::tr("shell-accessibility"))
         .id("accessibility-item".into())
         .into_element()
     }
@@ -65,7 +65,7 @@ impl Shell {
 
     pub(crate) fn set_reduced_motion(&mut self, reduced: bool) -> Task<Message> {
         let mut store =
-            enzui_shell::theme_store::Store::read(&enzui_core::theme_file::ThemePaths::from_env());
+            enzimos_shell::theme_store::Store::read(&enzui_core::theme_file::ThemePaths::from_env());
         if !store.stage_reduced_motion(reduced) {
             self.notice = Some(tr("shell-reduced-motion-could-not-be-set").into());
             return Task::none();
@@ -84,7 +84,7 @@ impl Shell {
     pub(crate) fn accessibility_menu(&self) -> Element<'_, Message> {
         let compositor = &self.desired_settings.compositor;
         let zoom = i32::from(compositor.zoom);
-        let zoomed = zoom > enzui_shell::desktop_preferences::ZOOM_MIN;
+        let zoomed = zoom > enzimos_shell::desktop_preferences::ZOOM_MIN;
         let large = i32::from(compositor.cursor_size) >= LARGE_POINTER;
         let reduced =
             enzui_core::theme_file::document_reduced_motion(&self.theme_document).unwrap_or(false);
@@ -108,7 +108,7 @@ impl Shell {
                     tr("shell-magnifies-around-the-pointer").into()
                 },
                 zoomed,
-                Message::Command(enzui_shell::commands::Command::ZoomReset),
+                Message::Command(enzimos_shell::commands::Command::ZoomReset),
             ),
             switch(
                 "pointer",

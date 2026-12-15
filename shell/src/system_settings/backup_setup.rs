@@ -1,6 +1,6 @@
 use super::{SystemSettings, enzimos};
 use enzui_core::form::SecretText;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::{
     io::{Seek, SeekFrom, Write},
@@ -326,10 +326,10 @@ impl Client {
         if bus
             .get_name_owner(
                 NAME.try_into()
-                    .map_err(|_| enzui_shell::i18n::tr("shell-invalid-system-service-identity"))?,
+                    .map_err(|_| enzimos_shell::i18n::tr("shell-invalid-system-service-identity"))?,
             )
             .await
-            .map_err(|_| enzui_shell::i18n::tr("shell-the-system-service-stopped"))?
+            .map_err(|_| enzimos_shell::i18n::tr("shell-the-system-service-stopped"))?
             .as_str()
             != client.owner
         {

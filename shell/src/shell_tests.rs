@@ -6,7 +6,7 @@ fn controls_shell() -> Shell {
     shell.control_center = Some(window::Id::unique());
     shell.control_started = true;
     shell.control_size = iced::Size::new(296.0, 180.0);
-    shell.control_attachment = enzui_shell::reveal::Attachment::RightFrame;
+    shell.control_attachment = enzimos_shell::reveal::Attachment::RightFrame;
     shell.control_anchor = Some(iced::Rectangle {
         x: 1350.0,
         y: 4.0,
@@ -69,7 +69,7 @@ fn shell_behaviour() {
     }
     {
         use enzui_core::menu_model::EntryId;
-        use enzui_shell::settings::QuickAction;
+        use enzimos_shell::settings::QuickAction;
         let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
         let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
         shell.snapshot = Some(Snapshot {
@@ -171,7 +171,7 @@ fn shell_behaviour() {
         shell.theme_document = std::sync::Arc::new(enzui_core::theme_file::ThemeDocument::empty());
         let mut preferences = Settings::default();
         preferences.fonts.interface = Some("Desktop Interface".into());
-        preferences.fonts.weight = enzui_shell::font_settings::Weight::Light;
+        preferences.fonts.weight = enzimos_shell::font_settings::Weight::Light;
         let _ = shell.update(Message::SettingsLoaded(3, Ok(preferences)));
         let _ = shell.update(Message::SettingsLoaded(2, Ok(Settings::default())));
         let theme = shell.base_tokens();
@@ -185,7 +185,7 @@ fn shell_behaviour() {
         assert!(shell.settings_reread);
         let mut black = shell.desired_settings.clone();
         black.light = true;
-        black.chrome.color = enzui_shell::chrome_style::ChromeColor::Custom(0x000000);
+        black.chrome.color = enzimos_shell::chrome_style::ChromeColor::Custom(0x000000);
         black.chrome.opacity = 80;
         let _ = shell.update(Message::SettingsLoaded(3, Ok(black)));
         assert!(!shell.settings_reread);
@@ -194,7 +194,7 @@ fn shell_behaviour() {
             (theme.palette.surface.r, theme.palette.surface.a),
             (0.0, 0.8)
         );
-        assert!(enzui_shell::chrome_style::is_light(theme.palette.text));
+        assert!(enzimos_shell::chrome_style::is_light(theme.palette.text));
         let frame = *shell.frame_appearance.borrow();
         assert_eq!(
             (frame.surface, frame.light, frame.transparency),
@@ -240,7 +240,7 @@ fn shell_behaviour() {
         shell.bar_ready = false;
         assert!(shell.chrome_shown());
         shell.bar_ready = true;
-        use enzui_shell::compositor::OutputChange;
+        use enzimos_shell::compositor::OutputChange;
         let placed = |shell: &mut Shell, width: f32| {
             let _ = shell.update(Message::BarApplied(
                 BarEdge::Top,
@@ -276,8 +276,8 @@ fn shell_behaviour() {
             .build()
             .unwrap();
         let _runtime = runtime.enter();
-        use enzui_shell::commands::Command;
-        use enzui_shell::compositor::OutputChange;
+        use enzimos_shell::commands::Command;
+        use enzimos_shell::compositor::OutputChange;
         let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
         let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
         let metrics = Settings::default().effective_metrics();
@@ -413,7 +413,7 @@ fn privacy_indicators_stay_on_a_bar_without_control_center() {
     assert!(shown(&shell));
     assert!(
         shell
-            .bar_zone(enzui_shell::bar_layout::Section::End, true)
+            .bar_zone(enzimos_shell::bar_layout::Section::End, true)
             .is_some()
     );
     shell.privacy.microphone.clear();
@@ -440,6 +440,6 @@ fn every_capture_source_hides_the_clipboard_preview() {
     shell.compositor_capture = true;
     assert!(shell.screen_may_be_seen());
     shell.compositor_capture = false;
-    shell.remote_sharing = Some(enzui_shell::remote_access::SharingGrant::ViewOnly);
+    shell.remote_sharing = Some(enzimos_shell::remote_access::SharingGrant::ViewOnly);
     assert!(shell.screen_may_be_seen());
 }

@@ -6,7 +6,7 @@ private configuration and runtime roots; they must not change host services.
 
 ## Startup and identity
 
-greetd selects `/usr/share/wayland-sessions/enzui.desktop`, whose `enzui-session`
+greetd selects `/usr/share/wayland-sessions/enzimos.desktop`, whose `enzimos-session`
 entry runs `/usr/share/enzui/scripts/start-shell-platform --installed`.
 The launcher refuses an inherited Wayland desktop or missing logind session.
 Installed component paths come from the exported `installed.json`.
@@ -21,18 +21,18 @@ Startup proceeds in this order:
 
 1. Start the selected compositor and its ABI-matched pointer/scene plugin.
 2. Publish the Wayland display and compositor identity to D-Bus activation and
-   the systemd user manager, using `XDG_CURRENT_DESKTOP=enzUI:Hyprland`.
-3. Start `enzui-session.target`, which also starts the oo7 credential service
+   the systemd user manager, using `XDG_CURRENT_DESKTOP=enzimOS:enzUI:Hyprland`.
+3. Start `enzimos-session.target`, which also starts the oo7 credential service
    while the password from a password login is still waiting for it, and
    apply the account's input method policy. Optional services remain
    unavailable when not installed.
 4. Start wallpaper and shell. The shell owns notifications, clipboard services,
    plugin workers and the session's authorization dialogs.
 5. Publish `ready.json` after the shell frame covers its selected output, then
-   start `enzui-session-ready.target`. The stock `graphical-session.target`
+   start `enzimos-session-ready.target`. The stock `graphical-session.target`
    and `xdg-desktop-autostart.target` refuse manual starts; the ready target
    binds the first and wants the second, so generated autostart units start
-   only after the frame is ready. Logout stops it with `enzui-session.target`,
+   only after the frame is ready. Logout stops it with `enzimos-session.target`,
    and both stock targets stop once no desktop needs them.
 
 Private receipts include compositor PID/start identity, instance, display,
@@ -139,9 +139,9 @@ not extend the blank compositor handoff.
 ## Settings and agent activation
 
 Settings is a single-instance app with a windowless mode. D-Bus activation starts
-`enzui-settings --agent-background` through
+`enzimos-settings --agent-background` through
 `enzui-agent-dev.enzim.Settings.service`; it is on demand, not enabled at login.
-Desktop launches wake the same model using `enzui-settings:ROUTE[?plugin=ID]`.
+Desktop launches wake the same model using `enzimos-settings:ROUTE[?plugin=ID]`.
 An idle background instance exits when it has no retained work.
 Opening the window starts a fresh versioned settings read. A late snapshot from
 the windowless start cannot replace it or clear its pending state, so navigation
@@ -174,9 +174,9 @@ isolated development.
 
 ## First-login Welcome
 
-`enzui-welcome` sets the desktop layout, appearance and optional AI once per
+`enzimos-welcome` sets the desktop layout, appearance and optional AI once per
 account. `/etc/xdg/autostart/dev.enzim.Welcome.desktop` starts it with
-`--first-login` through `enzui-session-ready.target`. It opens only in a local
+`--first-login` through `enzimos-session-ready.target`. It opens only in a local
 installed session and only while `$XDG_CONFIG_HOME/enzimos/welcome.json` is
 absent. systemd's generator ignores the entry's `X-GNOME-Autostart-Condition`,
 so the app's own check decides. Finishing or
@@ -188,13 +188,13 @@ theme file. A scale change uses the display path from Settings and returns to
 the previous layout after 15 seconds unless kept. On-device AI defaults to
 off when completing setup for the first time. Cancelling preserves the
 current AI preference. Providers use the gateway configuration that Settings writes.
-Chosen models are passed to `enzui-settings --queue-models ID...`. Settings
+Chosen models are passed to `enzimos-settings --queue-models ID...`. Settings
 owns those downloads and their bar progress. Welcome records completion only
 after Settings accepts the job.
 
 ## Portals and remote control
 
-`config/portal/enzui-portals.conf` selects the installed routing:
+`config/portal/enzimos-portals.conf` selects the installed routing:
 
 | Interface | Preferred backend |
 | --- | --- |
@@ -315,7 +315,7 @@ Use `-Dsun.java2d.uiScale=VALUE` per Java app if its X11 scaling needs adjustmen
 ## Desktop fonts
 
 Settings stores UI, document and monospace font choices and the weight preset
-in `enzui-shell/settings.json`, separately from themes. The Settings portal
+in `enzimos-shell/settings.json`, separately from themes. The Settings portal
 publishes these choices as Pango descriptions under
 `org.gnome.desktop.interface` (`font-name`, `document-font-name`,
 `monospace-font-name`) and emits `SettingChanged` after a saved change.

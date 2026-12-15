@@ -1,5 +1,5 @@
 use super::{Message as ParentMessage, SettingsApp, local_ai_settings, settings_row};
-use enzui_shell::{agent_harness, i18n::tr};
+use enzimos_shell::{agent_harness, i18n::tr};
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     combo_box::enz_combo_box,

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use zbus::zvariant::{OwnedValue, Value};
 
-pub const ENZUI_INTERFACE: &str = "dev.enzui.SearchProvider1";
+pub const ENZUI_INTERFACE: &str = "dev.enzim.SearchProvider1";
 pub const GNOME_INTERFACE: &str = "org.gnome.Shell.SearchProvider2";
 /// The most results Search shows from one provider.
 pub const SHOWN: usize = 5;

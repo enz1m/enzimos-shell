@@ -1,7 +1,7 @@
 function enzui_dock_window(owner)
     local found
     for _,w in ipairs(hl.get_windows()) do
-        if w.mapped and w.class=="dev.enzui.Dock" and w.pid==owner then
+        if w.mapped and w.class=="dev.enzim.Dock" and w.pid==owner then
             assert(not found,"Ambiguous dock surface");found=w
         end
     end

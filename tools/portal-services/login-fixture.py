@@ -69,7 +69,7 @@ def call(_bus, _sender, _path, _interface, method, args, invocation):
         held = any(what == "sleep" and mode == "block" and not select.select([fd], [], [], 0)[0]
                    for fd, what, mode in locks)
         if held != expected:
-            invocation.return_dbus_error("org.enzui.Test.UnexpectedLease", f"sleep lock held: {held}")
+            invocation.return_dbus_error("dev.enzim.Test.UnexpectedLease", f"sleep lock held: {held}")
             return
     invocation.return_value(None)
 
@@ -77,7 +77,7 @@ def call(_bus, _sender, _path, _interface, method, args, invocation):
 def inhibit_idle(_bus, sender, _path, _interface, _method, args, invocation):
     app, reason = args.unpack()
     if not app or reason != "Portal integration":
-        invocation.return_dbus_error("org.enzui.Test.InvalidInhibitor", f"{app}: {reason}")
+        invocation.return_dbus_error("dev.enzim.Test.InvalidInhibitor", f"{app}: {reason}")
         return
     idle_owners.add(sender)
     invocation.return_value(VAR("(u)", (1,)))

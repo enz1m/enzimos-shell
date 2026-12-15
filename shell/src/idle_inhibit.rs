@@ -373,7 +373,7 @@ mod tests {
 
     async fn inhibit(proxy: &zbus::Proxy<'_>) -> u32 {
         proxy
-            .call("Inhibit", &("org.enzui.Test", "Public idle fixture"))
+            .call("Inhibit", &("dev.enzim.Test", "Public idle fixture"))
             .await
             .unwrap()
     }

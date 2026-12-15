@@ -706,7 +706,7 @@ fn main() -> iced::Result {
     i18n::initialize();
     let mut settings = enz_window_settings(ShellLayout::TitlebarContent);
     settings.size = iced::Size::new(860.0, 640.0);
-    settings.platform_specific.application_id = "dev.enzui.DevTools".into();
+    settings.platform_specific.application_id = "dev.enzim.DevTools".into();
     enzui_widgets::app_setup::run_with_services(
         iced::application(App::new, App::update, App::view)
             .title(tr("shell-dev-tools"))

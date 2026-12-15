@@ -130,7 +130,7 @@ pub(in crate::settings_app) enum PlaybackEvent {
 fn command(tool: &Path, mode: &str, target: u64) -> Command {
     let properties = serde_json::json!({
         "application.name": tr("shell-settings"),
-        "application.id": "dev.enzui.Settings",
+        "application.id": "dev.enzim.Settings",
         "media.name": tr("shell-mic-test"),
         "media.role": "Test",
         "node.dont-fallback": true,

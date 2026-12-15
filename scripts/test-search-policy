@@ -5,8 +5,8 @@ local function window(address,pid,class)
     return {address=address,stable_id=address.."s",pid=pid,class=class,mapped=true,monitor=monitor,tags={},workspace={id=1},at={x=100,y=100},size={x=400,y=300}}
 end
 local app=window("0xa",70,"fixture")
-local search=window("0xb",42,"dev.enzui.QuickSearch")
-local panel=window("0xc",42,"dev.enzui.Desktop")
+local search=window("0xb",42,"dev.enzim.QuickSearch")
+local panel=window("0xc",42,"dev.enzim.Desktop")
 local windows={app,search,panel}
 local active,actions=app,{}
 local pointer={x=712.5,y=540.25}
@@ -67,7 +67,7 @@ assert(enzui_search_present(42,monitor.name,740,570,1).ok and enzui_search_prese
 assert(active==search and search.size.x==740 and search.at.x==350 and search.at.y==132)
 assert(app.at.x==100 and app.size.x==400)
 assert(pointer.x==712.5 and pointer.y==540.25)
-local spread=window("0xd",42,"dev.enzui.WindowSpread")
+local spread=window("0xd",42,"dev.enzim.WindowSpread")
 search.pinned=true
 active=spread
 enzui_search_refocus_spread()
@@ -109,10 +109,10 @@ search.mapped=true
 before=#actions
 assert(not pcall(enzui_search_present,42,monitor.name,740,570,7) and #actions==before)
 assert(enzui_search_park(42,8).ok)
-local other=window("0xd",99,"dev.enzui.QuickSearch")
+local other=window("0xd",99,"dev.enzim.QuickSearch")
 windows[#windows+1]=other
 assert(enzui_search_present(42,monitor.name,740,570,9).ok and other.at.x==100)
-windows[#windows+1]=window("0xe",42,"dev.enzui.QuickSearch")
+windows[#windows+1]=window("0xe",42,"dev.enzim.QuickSearch")
 before=#actions
 assert(not pcall(enzui_search_present,42,monitor.name,740,570,10) and #actions==before)
 table.remove(windows)

@@ -26,7 +26,7 @@ use std::io::Write;
 use std::os::fd::AsFd;
 use std::path::PathBuf;
 
-const APP_ID: &str = "dev.enzui.SharePicker";
+const APP_ID: &str = "dev.enzim.SharePicker";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tab {

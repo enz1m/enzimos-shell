@@ -342,7 +342,7 @@ impl Shell {
             .and_then(|value| value.parse::<u16>().ok())
             .filter(|width| (240..=16384).contains(width))
             .map_or(1440.0, f32::from);
-        let (panel, open) = window::open(window_settings("dev.enzui.Desktop", bar_width, 36.0));
+        let (panel, open) = window::open(window_settings("dev.enzim.Desktop", bar_width, 36.0));
         let settings_store = SettingsStore::from_environment();
         if let Err(error) = seed_first_run(settings_store.as_ref(), &root) {
             eprintln!("enzui-shell: first-run theme: {error}");

@@ -9,8 +9,8 @@ use tokio::process::Command;
 
 mod export;
 pub use export::{Format, save};
-pub const BUS: &str = "dev.enzui.Scanner1";
-pub const PATH: &str = "/dev/enzui/Scanner1";
+pub const BUS: &str = "dev.enzim.Scanner1";
+pub const PATH: &str = "/dev/enzim/Scanner1";
 
 pub async fn open(preferred: String) -> Result<(), String> {
     let bus = zbus::Connection::session()

@@ -345,7 +345,7 @@ fn initial() -> State {
                 created_unix_ms: at + id * 60_000,
                 agent_id: "agent.claude-code".into(),
                 agent_name: Some("Claude Code".into()),
-                app_id: "dev.enzui.Mail".into(),
+                app_id: "dev.enzim.Mail".into(),
                 app_name: Some("Mail".into()),
                 function_id: function.into(),
                 outcome: outcome.into(),
@@ -355,18 +355,18 @@ fn initial() -> State {
                 error: None,
                 identities: vec![
                     credential("agent.claude-code", "Claude Code", "agent"),
-                    credential("dev.enzui.Mail", "Mail", "app"),
+                    credential("dev.enzim.Mail", "Mail", "app"),
                 ],
                 permissions: vec![
                     permission(
                         "agent.claude-code",
-                        "dev.enzui.Mail",
+                        "dev.enzim.Mail",
                         "search_messages",
                         true,
                     ),
                     permission(
                         "agent.claude-code",
-                        "dev.enzui.Mail",
+                        "dev.enzim.Mail",
                         "delete_message",
                         false,
                     ),

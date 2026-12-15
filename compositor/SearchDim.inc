@@ -62,7 +62,7 @@ static int setSearchDim(lua_State* L) {
     for (const auto& w : Desktop::windowState()->windows())
         if (address(w) == lua_tostring(L, 2)) window = w;
     if (!window || !window->mapped() || window->backend().pid() != ownerPid ||
-        window->backend().metadata().appID != "dev.enzui.QuickSearch" ||
+        window->backend().metadata().appID != "dev.enzim.QuickSearch" ||
         window->m_monitor != output || remote(window)) return result(L, false);
     const auto epoch = static_cast<uint64_t>(lua_tointeger(L, 3));
     if (epoch < searchDim.epoch) return result(L, false);

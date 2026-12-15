@@ -575,7 +575,7 @@ impl Shell {
                         frame,
                         windows,
                     } = screen;
-                    let app_id = format!("dev.enzui.Capture-{index}");
+                    let app_id = format!("dev.enzim.Capture-{index}");
                     let (id, task) =
                         window::open(window_settings(&app_id, geometry.width, geometry.height));
                     if focus.is_none_or(|(first, _)| index < first) {

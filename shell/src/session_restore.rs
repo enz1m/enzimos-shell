@@ -290,7 +290,7 @@ mod tests {
             ]);
             let monitors = json!([{"id": 0, "name": "DP-1", "x": 0, "y": 0}, {"id": 1, "name": "HDMI-A-1", "x": 1920, "y": 0}]);
             let clients = json!([
-                {"class": "dev.enzui.Desktop", "workspace": {"id": 1}, "mapped": true},
+                {"class": "dev.enzim.Desktop", "workspace": {"id": 1}, "mapped": true},
                 {"class": "org.gnome.TextEditor", "workspace": {"id": 2}, "mapped": true, "monitor": 1, "floating": true, "at": [2020, 80], "size": [800, 600]},
                 {"class": "org.gnome.TextEditor", "workspace": {"id": 3}, "mapped": true},
                 {"class": "dev.enzim.Files", "workspace": {"id": -98}, "mapped": true},

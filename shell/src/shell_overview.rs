@@ -122,7 +122,7 @@ impl Shell {
             iced::Size::new(geometry.width, geometry.height)
         };
         let (id, open) = window::open(window_settings(
-            "dev.enzui.WorkspaceOverview",
+            "dev.enzim.WorkspaceOverview",
             size.width,
             size.height,
         ));

@@ -9,7 +9,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 use zbus::zvariant::{OwnedValue, Value};
 
-const AGENT_PATH: &str = "/dev/enzui/PolicyKit1/AuthenticationAgent";
+const AGENT_PATH: &str = "/dev/enzim/PolicyKit1/AuthenticationAgent";
 const AUTHORITY: &str = "org.freedesktop.PolicyKit1";
 const REREGISTER_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
 const REREGISTER_ATTEMPTS: u32 = 5;
@@ -666,7 +666,7 @@ mod tests {
         let bus = crate::test_bus::Bus::start();
         let (events, mut shown) = mpsc::unbounded_channel();
         let pending: Pending = Arc::default();
-        let agent_name = "dev.enzui.TestPolkitAgent";
+        let agent_name = "dev.enzim.TestPolkitAgent";
         let _agent = bus
             .serve(
                 agent_name,

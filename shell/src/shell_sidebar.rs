@@ -135,7 +135,7 @@ impl Shell {
         } else {
             let source = state.source_rect();
             let (id, open) = window::open(window_settings(
-                "dev.enzui.Sidebar",
+                "dev.enzim.Sidebar",
                 source.width as f32,
                 source.height as f32,
             ));

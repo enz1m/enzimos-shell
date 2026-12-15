@@ -89,9 +89,9 @@ try:
             assert re.search(r'TOTAL [1-9]', text), report
             if action != 'plain': assert any('decision=2' in event for event in events), report
         deadline = time.monotonic() + 8
-        while any(c['class'] == 'dev.enzui.ReadbackProbe' for c in json.loads(hypr('-j', 'clients'))) and time.monotonic() < deadline:
+        while any(c['class'] == 'dev.enzim.ReadbackProbe' for c in json.loads(hypr('-j', 'clients'))) and time.monotonic() < deadline:
             time.sleep(.2)
-        assert not any(c['class'] == 'dev.enzui.ReadbackProbe' for c in json.loads(hypr('-j', 'clients'))), 'probe should finish itself'
+        assert not any(c['class'] == 'dev.enzim.ReadbackProbe' for c in json.loads(hypr('-j', 'clients'))), 'probe should finish itself'
         time.sleep(.8)
     (scratch / 'readback-live.json').write_text(json.dumps(reports, indent=2))
 finally:

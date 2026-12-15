@@ -494,9 +494,9 @@ impl Shell {
             Event::Bounds(serial, origin, Some(bounds)) if serial == self.dock.preview.serial => {
                 let compositor = self.compositor.clone();
                 let class = if matches!(origin, Origin::Bar) {
-                    "dev.enzui.Desktop"
+                    "dev.enzim.Desktop"
                 } else {
-                    "dev.enzui.Dock"
+                    "dev.enzim.Dock"
                 };
                 let invocation = enzui_core::context_menu::InvocationKind::Keyboard(
                     enzui_core::context_menu::Rect::new(

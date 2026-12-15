@@ -2,7 +2,7 @@
 
 `lifecycle-client.c` is a public timer implementing
 `org.enzimos.ApplicationLifecycle1` for a disposable enzimOS guest. It owns
-`org.enzui.BackgroundQA` and accepts calls only from the current unique owner
+`dev.enzim.BackgroundQA` and accepts calls only from the current unique owner
 of `org.enzimos.Background1`. It requires UID >= 1000 and
 `ENZUI_BACKGROUND_QA=owned-disposable-guest`; it refuses Flatpak execution.
 
@@ -19,7 +19,7 @@ app-specific systemd user unit with `Restart=no`, `KillMode=control-group`,
 `RuntimeMaxSec=1200`, `MemoryMax=32M` and `TasksMax=8`. A root-owned Background1
 manifest must declare that exact executable and
 `graceful_stop: application-lifecycle-v1`. The lifecycle object is
-`/org/enzui/BackgroundQA`. Finish waits five seconds; cancel waits half a
+`/dev/enzim/BackgroundQA`. Finish waits five seconds; cancel waits half a
 second. Every accepted request logs its public mode. `--idle-control` runs the
 same executable without registering a lifecycle interface; give it a different
 unit and no manifest to check that another process is untouched.

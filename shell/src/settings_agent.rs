@@ -11,7 +11,7 @@ use enzui_shell::tr;
 use serde_json::{Value, json};
 
 /// The app id Settings registers and is enrolled under.
-pub const APP_ID: &str = "dev.enzui.Settings";
+pub const APP_ID: &str = "dev.enzim.Settings";
 /// The most entries one listing returns.
 pub const PAGE_LIMIT: usize = 50;
 // A choice list longer than this is left out of listings; reading the one

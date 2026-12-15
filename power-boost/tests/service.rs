@@ -248,7 +248,7 @@ async fn an_authorized_boost_is_restored_after_it_lapses_and_the_helper_then_exi
     assert!(restored >= Duration::from_millis(1300), "{restored:?}");
     assert_eq!(host.preference(1), "balance_performance");
     assert!(!host.marker().exists());
-    assert_eq!(*host.actions.lock().unwrap(), ["dev.enzui.power-boost"]);
+    assert_eq!(*host.actions.lock().unwrap(), ["dev.enzim.power-boost"]);
     tokio::time::timeout(Duration::from_secs(3), helper)
         .await
         .expect("an idle helper exits")

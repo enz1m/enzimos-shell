@@ -46,16 +46,16 @@ fn candidate(value: &serde_json::Value, monitor: i64) -> Option<Candidate> {
     if matches!(
         value["class"].as_str(),
         Some(
-            "dev.enzui.Desktop"
-                | "dev.enzui.ControlCenter"
-                | "dev.enzui.Launcher"
-                | "dev.enzui.QuickSearch"
-                | "dev.enzui.WorkspaceOverview"
-                | "dev.enzui.WindowSpread"
-                | "dev.enzui.Shortcuts"
-                | "dev.enzui.Sidebar"
-                | "dev.enzui.SidebarPane"
-                | "dev.enzui.SidebarBacking"
+            "dev.enzim.Desktop"
+                | "dev.enzim.ControlCenter"
+                | "dev.enzim.Launcher"
+                | "dev.enzim.QuickSearch"
+                | "dev.enzim.WorkspaceOverview"
+                | "dev.enzim.WindowSpread"
+                | "dev.enzim.Shortcuts"
+                | "dev.enzim.Sidebar"
+                | "dev.enzim.SidebarPane"
+                | "dev.enzim.SidebarBacking"
         )
     ) {
         return None;

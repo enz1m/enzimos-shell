@@ -225,7 +225,7 @@ fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
         .map_err(|_| tr("shell-model-download-active").to_owned())?;
     let worker = std::process::id();
     let start = started(worker).ok_or_else(unavailable)?;
-    let publisher = Publisher::new("dev.enzui.Settings").ok();
+    let publisher = Publisher::new("dev.enzim.Settings").ok();
     let mut pending: Vec<Reading> = ids
         .iter()
         .map(|id| Reading {
@@ -346,7 +346,7 @@ fn recommended_worker() -> Result<(), String> {
     for state in &pending {
         let _ = state.persist();
     }
-    let job = Publisher::new("dev.enzui.Settings")
+    let job = Publisher::new("dev.enzim.Settings")
         .ok()
         .and_then(|publisher| {
             publisher

@@ -350,7 +350,7 @@ smoke() {
     [[ -z "$errors" ]] || die "$errors"
     gpu_check
     sleep 1
-    hypr clients -j | jq -e 'any(.[]; .class == "dev.enzui.Desktop")' >/dev/null || die 'shell window missing'
+    hypr clients -j | jq -e 'any(.[]; .class == "dev.enzim.Desktop")' >/dev/null || die 'shell window missing'
     shot "$RUNROOT/smoke.png"
     printf 'Smoke passed: %s\n' "$RUNROOT/smoke.png"
 }

@@ -41,7 +41,7 @@ pub const APPS: &[App] = &[
         name: "Settings",
         description: "Desktop and appearance",
         icon: "settings",
-        theme_icon: Some("dev.enzui.Settings"),
+        theme_icon: Some("dev.enzim.Settings"),
         color: [106, 114, 130],
     },
     App {

@@ -129,7 +129,7 @@ mod tests {
     fn only_installed_flatpak_deployments_and_regular_bounded_packages_are_discovered() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("flatpak");
-        let base = root.join("app/dev.enzui.CpuMeter");
+        let base = root.join("app/dev.enzim.CpuMeter");
         let plugin_dir = base.join("x86_64/stable/commit/files/share/enzui-shell/plugins");
         fs::create_dir_all(&plugin_dir).unwrap();
         std::os::unix::fs::symlink("x86_64/stable", base.join("current")).unwrap();
@@ -146,10 +146,10 @@ mod tests {
         std::os::unix::fs::symlink(&path, plugin_dir.join("symlink.enzplugin")).unwrap();
         let found = installed_at(std::slice::from_ref(&root));
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].app_id, "dev.enzui.CpuMeter");
+        assert_eq!(found[0].app_id, "dev.enzim.CpuMeter");
         assert_eq!(found[0].package.manifest().id, "cpu-meter");
         assert!(Store::read_package(&path).is_err());
-        let evil = root.join("app/dev.enzui.Evil");
+        let evil = root.join("app/dev.enzim.Evil");
         fs::create_dir_all(&evil).unwrap();
         std::os::unix::fs::symlink(base.join("x86_64/stable"), evil.join("current")).unwrap();
         assert_eq!(installed_at(&[root]).len(), 1);

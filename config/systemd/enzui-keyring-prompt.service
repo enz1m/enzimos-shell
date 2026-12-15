@@ -6,7 +6,7 @@ After=enzui-session.target
 
 [Service]
 Type=dbus
-BusName=dev.enzui.SecretPrompter
+BusName=dev.enzim.SecretPrompter
 ExecStart=/usr/lib/enzui/bin/enzui-keyring-prompt
 NoNewPrivileges=yes
 LimitCORE=0

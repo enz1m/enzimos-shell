@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 const AGENT_PATH: &str = "/org/freedesktop/NetworkManager/SecretAgent";
-const IDENTIFIER: &str = "dev.enzui.network-secrets";
+const IDENTIFIER: &str = "dev.enzim.network-secrets";
 // NetworkManager gives up on an agent after two minutes.
 const DEADLINE: Duration = Duration::from_secs(110);
 
@@ -675,7 +675,7 @@ mod tests {
 
     use crate::test_bus::Bus;
 
-    const AGENT_NAME: &str = "dev.enzui.TestSecretAgent";
+    const AGENT_NAME: &str = "dev.enzim.TestSecretAgent";
     type Answer = (Settings,);
 
     fn wifi_request() -> (Settings, OwnedObjectPath, String, Vec<String>, u32) {

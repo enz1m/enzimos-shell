@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-pub const AGENT_ID: &str = "dev.enzui.Desktop";
+pub const AGENT_ID: &str = "dev.enzim.Desktop";
 const CALENDAR_ID: &str = "dev.enzim.Calendar";
 
 #[derive(Clone, Debug, PartialEq, Eq)]

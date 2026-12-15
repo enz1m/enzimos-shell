@@ -39,7 +39,7 @@ enum Message {
     Armed,
 }
 
-const APP_ID: &str = "dev.enzui.Authentication";
+const APP_ID: &str = "dev.enzim.Authentication";
 
 struct Dialog {
     request: AuthRequest,

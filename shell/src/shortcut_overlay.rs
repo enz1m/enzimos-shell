@@ -112,7 +112,7 @@ impl Shell {
                         self.shortcut_overlay.size = size;
                         self.shortcut_overlay.bindings = bindings;
                         let (id, open) = window::open(window_settings(
-                            "dev.enzui.Shortcuts",
+                            "dev.enzim.Shortcuts",
                             size.width,
                             size.height,
                         ));

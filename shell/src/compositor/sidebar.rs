@@ -64,7 +64,7 @@ impl Compositor {
         }
         let state = self.sidebar_snapshot().await?;
         for (class, rect, passive) in [
-            ("dev.enzui.Sidebar", state.source_rect(), !state.visible()),
+            ("dev.enzim.Sidebar", state.source_rect(), !state.visible()),
             (state.backing_class(), state.pane, true),
         ] {
             let x = rect.x - state.origin[0];

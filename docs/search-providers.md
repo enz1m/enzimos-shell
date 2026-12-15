@@ -24,7 +24,7 @@ $XDG_DATA_DIRS/enzui/search-providers/<desktop-id-without-.desktop>.ini
 [enzUI Search Provider]
 DesktopId=dev.enzim.Mail.desktop
 BusName=dev.enzim.Mail
-ObjectPath=/io/github/enzui/Mail/SearchProvider
+ObjectPath=/dev/enzim/Mail/SearchProvider
 Version=1
 # Optional:
 MinQueryLength=2
@@ -45,7 +45,7 @@ allowed in Settings › Apps › Background apps. Without that capability or
 permission it is queried only while running. GNOME providers are always
 queried only while running. Enabling a provider is not a user-launch or MCP grant.
 
-## 2. The interface: `dev.enzui.SearchProvider1`
+## 2. The interface: `dev.enzim.SearchProvider1`
 
 All calls go to `BusName` at `ObjectPath`.
 
@@ -119,7 +119,7 @@ markup.
 
 ## 5. Writing a provider in an enzUI app
 
-The app side uses the pinned framework's search-provider helper. It serves `dev.enzui.SearchProvider1` from the app's existing session-bus connection. It turns `Activate` and `LaunchSearch` into app messages through the same wake/drain route as the app's other runtime events. It also writes the `.ini` file at packaging time. The app supplies a function from a query to results over its own index, for example a mail store's full-text index. Searching must be cheap: Search calls it on every pause in typing.
+The app side uses the pinned framework's search-provider helper. It serves `dev.enzim.SearchProvider1` from the app's existing session-bus connection. It turns `Activate` and `LaunchSearch` into app messages through the same wake/drain route as the app's other runtime events. It also writes the `.ini` file at packaging time. The app supplies a function from a query to results over its own index, for example a mail store's full-text index. Searching must be cheap: Search calls it on every pause in typing.
 
 ## 6. Testing a provider
 

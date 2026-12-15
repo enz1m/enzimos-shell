@@ -26,7 +26,7 @@ const PAUSE: Duration = Duration::from_millis(120);
 const STRIKES: u8 = 3;
 
 // Settings has a native provider ID without a catalogue desktop entry.
-const SETTINGS_PROVIDER: &str = "dev.enzui.Settings";
+const SETTINGS_PROVIDER: &str = "dev.enzim.Settings";
 
 fn native_desktop_id(id: &str) -> Option<&'static str> {
     if id == "enzui-settings" {

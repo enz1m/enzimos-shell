@@ -788,7 +788,7 @@ async fn mapped_apps(connection: &zbus::Connection) -> Option<Vec<String>> {
         .call_method(
             Some(crate::window_feed::SERVICE),
             crate::window_feed::PATH,
-            Some("dev.enzui.Shell.Windows1"),
+            Some("dev.enzim.Shell.Windows1"),
             "GetApps",
             &(),
         )
@@ -1108,7 +1108,7 @@ async fn serve_on_with_peers(
         .await
         && let Ok(rule) = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
-            .interface("dev.enzui.Shell.Windows1")
+            .interface("dev.enzim.Shell.Windows1")
             .and_then(|rule| rule.member("Changed"))
         && let Ok(mut changes) =
             zbus::MessageStream::for_match_rule(rule.build(), &connection, Some(16)).await
@@ -1384,7 +1384,7 @@ mod tests {
 
     struct MockWindowsFeed(std::sync::Arc<Mutex<MockFeedState>>);
 
-    #[zbus::interface(name = "dev.enzui.Shell.Windows1")]
+    #[zbus::interface(name = "dev.enzim.Shell.Windows1")]
     impl MockWindowsFeed {
         fn get_apps(&self) -> (u64, bool, Vec<WindowFeedRow>) {
             let state = self

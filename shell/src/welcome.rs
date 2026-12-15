@@ -7,7 +7,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 /// The app id Welcome registers its window and desktop entry under.
-pub const APP_ID: &str = "dev.enzui.Welcome";
+pub const APP_ID: &str = "dev.enzim.Welcome";
 /// The argument the autostart entry passes.
 pub const FIRST_LOGIN_ARGUMENT: &str = "--first-login";
 /// Completion record relative to the user's configuration directory.

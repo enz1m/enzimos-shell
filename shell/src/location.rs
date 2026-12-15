@@ -11,8 +11,8 @@ use zbus::object_server::SignalEmitter;
 /// The agent's desktop identity, which GeoClue's configuration allows.
 pub const AGENT_ID: &str = "enzui-location-agent";
 /// Session-bus name and object of the agent's control interface.
-pub const CONTROL_NAME: &str = "dev.enzui.Location";
-pub const CONTROL_PATH: &str = "/dev/enzui/Location";
+pub const CONTROL_NAME: &str = "dev.enzim.Location";
+pub const CONTROL_PATH: &str = "/dev/enzim/Location";
 const GEOCLUE: &str = "org.freedesktop.GeoClue2";
 const AGENT_PATH: &str = "/org/freedesktop/GeoClue2/Agent";
 
@@ -136,7 +136,7 @@ struct Control {
     changed: tokio::sync::watch::Sender<Mode>,
 }
 
-#[zbus::interface(name = "dev.enzui.Location")]
+#[zbus::interface(name = "dev.enzim.Location")]
 impl Control {
     #[zbus(property)]
     fn mode(&self) -> String {

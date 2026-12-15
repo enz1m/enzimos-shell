@@ -125,10 +125,10 @@ fn retained_popup_focus(value: &serde_json::Value, pid: u32, popup: &str) -> boo
     value["pid"].as_u64() == Some(u64::from(pid))
         && value["class"]
             .as_str()
-            .is_some_and(|class| class == "dev.enzui.Desktop" || class == popup)
+            .is_some_and(|class| class == "dev.enzim.Desktop" || class == popup)
 }
 fn retained_search_focus(value: &serde_json::Value, pid: u32) -> bool {
-    retained_popup_focus(value, pid, "dev.enzui.QuickSearch")
+    retained_popup_focus(value, pid, "dev.enzim.QuickSearch")
 }
 /// A window of the window spread, in global logical pixels.
 #[derive(Clone, Debug, PartialEq)]
@@ -279,7 +279,7 @@ impl Compositor {
         let pid = std::process::id();
         Ok(retained_search_focus(&value, pid)
             || overview
-                && (retained_popup_focus(&value, pid, "dev.enzui.WindowSpread")
+                && (retained_popup_focus(&value, pid, "dev.enzim.WindowSpread")
                     || value["pid"]
                         .as_u64()
                         .and_then(|pid| u32::try_from(pid).ok())
@@ -293,7 +293,7 @@ impl Compositor {
         Ok(retained_popup_focus(
             &value,
             std::process::id(),
-            "dev.enzui.Launcher",
+            "dev.enzim.Launcher",
         ))
     }
 

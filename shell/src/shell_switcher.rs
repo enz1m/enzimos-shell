@@ -104,7 +104,7 @@ impl Shell {
                     return close;
                 }
                 let (id, open) = window::open(window_settings(
-                    "dev.enzui.Switcher",
+                    "dev.enzim.Switcher",
                     state.size.width,
                     state.size.height,
                 ));

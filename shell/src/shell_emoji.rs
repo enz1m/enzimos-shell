@@ -62,7 +62,7 @@ impl Shell {
         Task::perform(
             async move {
                 compositor
-                    .prepare_overlay("dev.enzui.EmojiPicker", WIDTH, HEIGHT, true, metrics, bar)
+                    .prepare_overlay("dev.enzim.EmojiPicker", WIDTH, HEIGHT, true, metrics, bar)
                     .await
             },
             |result| Message::Emoji(EmojiMessage::Placed(result)),
@@ -151,7 +151,7 @@ impl Shell {
                     return Task::none();
                 }
                 let (id, open) =
-                    window::open(window_settings("dev.enzui.EmojiPicker", WIDTH, HEIGHT));
+                    window::open(window_settings("dev.enzim.EmojiPicker", WIDTH, HEIGHT));
                 self.emoji.window = Some(id);
                 open.map(Message::Opened)
             }

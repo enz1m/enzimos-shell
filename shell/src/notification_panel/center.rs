@@ -1155,7 +1155,7 @@ impl Shell {
                             return resize_chrome(pane.window, size);
                         }
                         let (id, open) = window::open(window_settings(
-                            "dev.enzui.NotificationCenter",
+                            "dev.enzim.NotificationCenter",
                             size.width,
                             size.height,
                         ));
@@ -1207,7 +1207,7 @@ impl Shell {
                             let (id, open) = window::open(window::Settings {
                                 resizable: true,
                                 ..window_settings(
-                                    "dev.enzui.NotificationToasts",
+                                    "dev.enzim.NotificationToasts",
                                     size.width,
                                     size.height,
                                 )

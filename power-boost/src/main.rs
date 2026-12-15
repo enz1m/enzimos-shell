@@ -1,4 +1,4 @@
-//! `enzui-power-boost`: the D-Bus-activated `dev.enzui.PowerBoost1` helper.
+//! `enzui-power-boost`: the D-Bus-activated `dev.enzim.PowerBoost1` helper.
 
 use enzui_power_boost::{cpu, service};
 use std::process::ExitCode;

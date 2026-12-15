@@ -6,7 +6,7 @@ function enzui_apply_reservations(monitor,reserved)
     if dock and dock.amount>0 then
         local alive=false
         for _,window in ipairs(hl.get_windows()) do
-            if window.mapped and window.class=="dev.enzui.Dock" and window.pid==dock.owner then alive=true;break end
+            if window.mapped and window.class=="dev.enzim.Dock" and window.pid==dock.owner then alive=true;break end
         end
         if not alive then dock.amount=0 end
     end

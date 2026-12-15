@@ -235,7 +235,7 @@ impl Placeholder {
                     transparent: false,
                     exit_on_close_request: false,
                     platform_specific: window::settings::PlatformSpecific {
-                        application_id: "dev.enzui.RemotePlaceholder".into(),
+                        application_id: "dev.enzim.RemotePlaceholder".into(),
                         ..Default::default()
                     },
                     ..Default::default()

@@ -31,7 +31,7 @@ def hypr(*args):
     return run(*ctl, *args, environment=env)
 
 def app():
-    matches = [w for w in json.loads(hypr("-j", "clients")) if w["class"] == "dev.enzui.Settings"]
+    matches = [w for w in json.loads(hypr("-j", "clients")) if w["class"] == "dev.enzim.Settings"]
     assert len(matches) <= 1, "multiple Settings windows in QA runtime"
     return matches[0] if matches else None
 

@@ -140,7 +140,7 @@ not extend the blank compositor handoff.
 
 Settings is a single-instance app with a windowless mode. D-Bus activation starts
 `enzui-settings --agent-background` through
-`enzui-agent-dev.enzui.Settings.service`; it is on demand, not enabled at login.
+`enzui-agent-dev.enzim.Settings.service`; it is on demand, not enabled at login.
 Desktop launches wake the same model using `enzui-settings:ROUTE[?plugin=ID]`.
 An idle background instance exits when it has no retained work.
 Opening the window starts a fresh versioned settings read. A late snapshot from
@@ -175,7 +175,7 @@ isolated development.
 ## First-login Welcome
 
 `enzui-welcome` sets the desktop layout, appearance and optional AI once per
-account. `/etc/xdg/autostart/dev.enzui.Welcome.desktop` starts it with
+account. `/etc/xdg/autostart/dev.enzim.Welcome.desktop` starts it with
 `--first-login` through `enzui-session-ready.target`. It opens only in a local
 installed session and only while `$XDG_CONFIG_HOME/enzimos/welcome.json` is
 absent. systemd's generator ignores the entry's `X-GNOME-Autostart-Condition`,

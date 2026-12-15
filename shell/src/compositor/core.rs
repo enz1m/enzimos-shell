@@ -530,7 +530,7 @@ impl Compositor {
             .filter(|window| {
                 crate::search::compositor::local_client(window)
                     && window["mapped"] == true
-                    && window["class"] == "dev.enzui.Settings"
+                    && window["class"] == "dev.enzim.Settings"
             })
             .filter_map(|window| {
                 let target = crate::search::compositor::target(window)?;
@@ -629,13 +629,13 @@ impl Compositor {
     }
     pub async fn focus_notification_center(&self) -> Result<(), String> {
         self.focus_owned_popup(
-            "dev.enzui.NotificationCenter",
+            "dev.enzim.NotificationCenter",
             tr("shell-notification-center"),
         )
         .await
     }
     pub async fn focus_dock(&self) -> Result<(), String> {
-        self.focus_owned_popup("dev.enzui.Dock", "dock").await
+        self.focus_owned_popup("dev.enzim.Dock", "dock").await
     }
     pub async fn focus_control_center(&self) -> Result<(), String> {
         self.cache_control_center("true").await
@@ -669,7 +669,7 @@ impl Compositor {
         Ok(())
     }
     pub async fn focus_overview(&self) -> Result<(), String> {
-        self.focus_owned_popup("dev.enzui.WorkspaceOverview", "overview")
+        self.focus_owned_popup("dev.enzim.WorkspaceOverview", "overview")
             .await
     }
     /// Lifts the desktop switcher's scrim as the switcher starts hiding, or
@@ -682,14 +682,14 @@ impl Compositor {
         self.request(&["eval", &lua]).await.map(drop)
     }
     pub async fn focus_plugin_panel(&self) -> Result<(), String> {
-        self.focus_owned_popup("dev.enzui.PluginPanel", tr("shell-plugin-panel"))
+        self.focus_owned_popup("dev.enzim.PluginPanel", tr("shell-plugin-panel"))
             .await
     }
     pub async fn focus_desktop_bar(&self) -> Result<(), String> {
-        self.focus_owned_popup("dev.enzui.Desktop", "bar").await
+        self.focus_owned_popup("dev.enzim.Desktop", "bar").await
     }
     pub async fn restore_bar_from_dock(&self) -> Result<(), String> {
-        self.focus_owned_popup_if("dev.enzui.Desktop", "bar", Some("dev.enzui.Dock"))
+        self.focus_owned_popup_if("dev.enzim.Desktop", "bar", Some("dev.enzim.Dock"))
             .await
     }
     async fn focus_owned_popup(&self, class: &str, name: &str) -> Result<(), String> {
@@ -779,7 +779,7 @@ impl Compositor {
             .as_str()
             .ok_or_else(|| tr("shell-missing-settings-output"))?;
         let lua = format!(
-            "{}\nif enzui_settings_binding then enzui_settings_binding:remove() end; enzui_settings_binding=hl.bind(\"SUPER + code:59\",function() for _,w in ipairs(hl.get_windows()) do if w.pid=={} and (w.class==\"dev.enzui.PluginPanel\" or w.class==\"dev.enzui.ControlCenter\" or w.class==\"dev.enzui.WorkspaceOverview\" or w.class==\"dev.enzui.Launcher\" or w.class==\"dev.enzui.QuickSearch\" or w.class==\"dev.enzui.NotificationCenter\") then hl.dispatch(hl.dsp.window.close({{window=w}})) end end; return hl.dispatch(hl.dsp.exec_cmd(enzui_settings_command({}, {}))) end)",
+            "{}\nif enzui_settings_binding then enzui_settings_binding:remove() end; enzui_settings_binding=hl.bind(\"SUPER + code:59\",function() for _,w in ipairs(hl.get_windows()) do if w.pid=={} and (w.class==\"dev.enzim.PluginPanel\" or w.class==\"dev.enzim.ControlCenter\" or w.class==\"dev.enzim.WorkspaceOverview\" or w.class==\"dev.enzim.Launcher\" or w.class==\"dev.enzim.QuickSearch\" or w.class==\"dev.enzim.NotificationCenter\") then hl.dispatch(hl.dsp.window.close({{window=w}})) end end; return hl.dispatch(hl.dsp.exec_cmd(enzui_settings_command({}, {}))) end)",
             concat!(
                 "\n",
                 include_str!("../../../config/output-size.lua"),
@@ -945,9 +945,9 @@ impl Compositor {
     /// coordinates, before the window maps.
     pub async fn prepare_private_preview(&self, room: iced::Rectangle) -> Result<(), String> {
         let lua = format!(
-            "for _,b in ipairs(hl.get_windows()) do if b.mapped and b.pid=={pid} and b.class=='dev.enzui.Desktop' then \
+            "for _,b in ipairs(hl.get_windows()) do if b.mapped and b.pid=={pid} and b.class=='dev.enzim.Desktop' then \
              local m=b.monitor local s='{w} {h}' \
-             hl.window_rule({{name='desktop-clipboard-preview-place',match={{class='^dev[.]enzui[.]ClipboardPreview$'}},monitor=m.name,\
+             hl.window_rule({{name='desktop-clipboard-preview-place',match={{class='^dev[.]enzim[.]ClipboardPreview$'}},monitor=m.name,\
              move=string.format('%d %d',b.at.x-m.x+{x},b.at.y-m.y+{y}),size=s,min_size=s,max_size=s}}) return 'ok' end end return 'no bar'",
             pid = std::process::id(),
             x = room.x.round(),
@@ -967,7 +967,7 @@ impl Compositor {
     pub async fn move_private_preview(&self, room: iced::Rectangle) {
         let lua = format!(
             "local bar,preview for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} then \
-             if w.class=='dev.enzui.Desktop' then bar=w elseif w.class=='dev.enzui.ClipboardPreview' then preview=w end end end \
+             if w.class=='dev.enzim.Desktop' then bar=w elseif w.class=='dev.enzim.ClipboardPreview' then preview=w end end end \
              if bar and preview then hl.dispatch(hl.dsp.window.resize({{window=preview,x={w},y={h}}})) \
              hl.dispatch(hl.dsp.window.move({{window=preview,x=bar.at.x+{x},y=bar.at.y+{y}}})) \
              hl.dispatch(hl.dsp.window.alter_zorder({{window=preview,mode='top'}})) end",
@@ -1322,8 +1322,8 @@ fn settings_command(
 mod center_tests {
     #[test]
     fn the_dialog_script_quotes_both_classes() {
-        let lua = super::center_dialog_lua("dev.enzui.KeyringPrompt", "io.github.\"x\\", 42);
-        assert!(lua.contains("w.pid == 42 and w.class == \"dev.enzui.KeyringPrompt\""));
+        let lua = super::center_dialog_lua("dev.enzim.KeyringPrompt", "io.github.\"x\\", 42);
+        assert!(lua.contains("w.pid == 42 and w.class == \"dev.enzim.KeyringPrompt\""));
         assert!(lua.contains("w.class == \"io.github.\\\"x\\\\\""));
     }
 }

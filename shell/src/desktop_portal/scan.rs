@@ -31,7 +31,7 @@ async fn caller_name(connection: &zbus::Connection, sender: &str) -> Option<Stri
     .ok()?
 }
 
-#[zbus::interface(name = "dev.enzui.Scanner1")]
+#[zbus::interface(name = "dev.enzim.Scanner1")]
 impl Scanner {
     /// Open a local save dialog. The caller never receives document data.
     fn open(&self, preferred: String) -> zbus::fdo::Result<()> {

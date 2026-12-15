@@ -6,7 +6,7 @@ use super::{Message, Shell, resize_chrome, window_settings};
 use enzui_shell::plugins::view;
 use iced::{Element, Length, Rectangle, Subscription, Task, widget::container, window};
 
-pub(crate) const CLASS: &str = "dev.enzui.ClipboardPreview";
+pub(crate) const CLASS: &str = "dev.enzim.ClipboardPreview";
 
 #[derive(Debug, Default)]
 pub(crate) struct State {

@@ -264,10 +264,10 @@ static void init(HANDLE handle) {
             alignResizeBacking(w.lock());
         const bool liveResize = active && owned() && !foreign && !failed && resizeReattach && (detached || !started);
         const bool bg = w && w->mapped() && w->backend().pid() == ownerPid &&
-                        w->backend().metadata().appID == "dev.enzui.SidebarBacking" && w->m_monitor == output &&
+                        w->backend().metadata().appID == "dev.enzim.SidebarBacking" && w->m_monitor == output &&
                         g_pHyprRenderer->m_renderData.pMonitor == output && !(liveResize && !detached);
         const bool railWindow = w && w->mapped() && w->backend().pid() == ownerPid &&
-                                w->backend().metadata().appID == "dev.enzui.Sidebar" && w->m_monitor == output &&
+                                w->backend().metadata().appID == "dev.enzim.Sidebar" && w->m_monitor == output &&
                                 g_pHyprRenderer->m_renderData.pMonitor == output;
         const bool controlShape = shapedControl(w.lock()) && g_pHyprRenderer->m_renderData.pMonitor == output;
         const bool target = active && owned() && !foreign && !(restoring && failed) && w == app &&

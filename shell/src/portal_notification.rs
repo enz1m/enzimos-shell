@@ -17,7 +17,7 @@ use zbus::{
     zvariant::{self, OwnedValue, Structure, Value},
 };
 
-pub(crate) const BRIDGE: &str = "dev.enzui.Shell.PortalNotification1";
+pub(crate) const BRIDGE: &str = "dev.enzim.Shell.PortalNotification1";
 const INTERFACE: &str = "org.freedesktop.impl.portal.Notification";
 type Options = HashMap<String, OwnedValue>;
 

@@ -25,8 +25,8 @@ local a,b,c=window("a",0),window("b",1),window("c",2,"other")
 windows={a,b,c};focused=a
 local sidebar=window("d",3);sidebar.tags={"enzui-sidebar-1"};windows[#windows+1]=sidebar
 local remote=window("e",4);remote.monitor.name="ENZREMOTE-test";windows[#windows+1]=remote
-local shell=window("f",5,"dev.enzui.Desktop");windows[#windows+1]=shell
-local dock=window("i",8,"dev.enzui.Dock");windows[#windows+1]=dock
+local shell=window("f",5,"dev.enzim.Desktop");windows[#windows+1]=shell
+local dock=window("i",8,"dev.enzim.Dock");windows[#windows+1]=dock
 local hidden=window("g",6);hidden.hidden=true;windows[#windows+1]=hidden
 local foreign=window("h",7);foreign.workspace.addressable_name="2";windows[#windows+1]=foreign
 assert(not enzui_switcher.active)

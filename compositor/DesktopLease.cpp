@@ -106,7 +106,7 @@ void CDesktopLease::prepare() {
     auto monitor = m_originalMonitor.lock();
     if (!monitor) throw std::runtime_error("Desktop output disappeared");
     lua("hl.workspace_rule({workspace=" + Json("name:"+m_stagingWorkspace).dump()+",monitor="+Json(monitor->m_name).dump()+"})");
-    lua("hl.window_rule({name=\"enzremote-placeholder\",match={class=\"^dev[.]enzui[.]RemotePlaceholder$\"},float=true,workspace="+
+    lua("hl.window_rule({name=\"enzremote-placeholder\",match={class=\"^dev[.]enzim[.]RemotePlaceholder$\"},float=true,workspace="+
         Json("name:"+m_stagingWorkspace+" silent").dump()+",no_initial_focus=true,no_anim=true})");
     lua("hl.window_rule({name=\"enzremote-transfer-guard\",match={tag="+Json("enzremote-guard-"+m_id).dump()+"},no_anim=true,no_focus=true})");
     lua("hl.window_rule({name=\"enzremote-mobile-style\",match={tag="+Json("enzremote-mobile-"+m_id).dump()+"},border_size=0,rounding=0,decorate=false,no_shadow=true})");
@@ -447,7 +447,7 @@ void CDesktopLease::tick() {
     }
     if (m_phase==Phase::PREPARING && m_uiPid>0 && !m_placeholder) {
         for (auto& w : Desktop::windowState()->windows())
-            if (w && w->mapped() && w->backend().pid()==m_uiPid && w->metadata().appID()=="dev.enzui.RemotePlaceholder") { m_placeholder=w; geometry(w,m_originalBox); break; }
+            if (w && w->mapped() && w->backend().pid()==m_uiPid && w->metadata().appID()=="dev.enzim.RemotePlaceholder") { m_placeholder=w; geometry(w,m_originalBox); break; }
     }
     const bool dialogsReady=m_phase==Phase::PREPARING || settleDialogs(m_phase==Phase::RESTORING);
     if (m_phase==Phase::ACTIVE && (!m_inputWindow || !m_inputWindow->mapped())) focusInput(inputWindow());

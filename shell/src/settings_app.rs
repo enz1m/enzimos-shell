@@ -425,7 +425,7 @@ impl SettingsApp {
         }
         let read = self.refresh_settings_read();
         let theme_boot = if self.themes.is_none() {
-            let (themes, boot) = match enzui_core::app_data::AppId::new("dev.enzui.Settings") {
+            let (themes, boot) = match enzui_core::app_data::AppId::new("dev.enzim.Settings") {
                 Ok(app) => enzui_core::theme_file::integration::ThemeIntegration::boot_for(app),
                 Err(_) => enzui_core::theme_file::integration::ThemeIntegration::boot(),
             };
@@ -655,7 +655,7 @@ fn run_gui(presented: Option<SettingsApp>) -> std::process::ExitCode {
     ) {
         settings.size = size;
     }
-    settings.platform_specific.application_id = "dev.enzui.Settings".into();
+    settings.platform_specific.application_id = "dev.enzim.Settings".into();
     settings.exit_on_close_request = false;
     let pending = std::cell::RefCell::new(presented);
     let service = std::cell::RefCell::new(service);

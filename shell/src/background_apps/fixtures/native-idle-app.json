@@ -6,7 +6,7 @@
         "user": true
       },
       "agent_tool_consent_required": true,
-      "app_id": "org.enzui.BackgroundQA",
+      "app_id": "dev.enzim.BackgroundQA",
       "autostart_state": "disabled",
       "autostart_supported": true,
       "background": true,

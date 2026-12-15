@@ -29,8 +29,8 @@ local monitor={name="WAYLAND-1"};local other={name="ENZREMOTE-APP"};local active
 local function window(id,class,mon,tags)
     return {mapped=true,workspace={id=id},monitor=mon or monitor,class=class or "app",tags=tags}
 end
-local windows={window(1,"dev.enzui.Desktop"),window(1),window(5,nil,other),window(1,nil,nil,{"enzremote-guard-abc"}),window(1,nil,nil,{"enzui-sidebar-one"}),window(-2)}
-windows[#windows+1]=window(1,"dev.enzui.PluginPanel")
+local windows={window(1,"dev.enzim.Desktop"),window(1),window(5,nil,other),window(1,nil,nil,{"enzremote-guard-abc"}),window(1,nil,nil,{"enzui-sidebar-one"}),window(-2)}
+windows[#windows+1]=window(1,"dev.enzim.PluginPanel")
 local focused={}
 hl={dsp={}}
 function hl.get_active_workspace(output)assert(output==nil or output==monitor.name);return{id=active,monitor=monitor}end
@@ -70,9 +70,9 @@ local before=#focused;keys["SUPER + code:18"]();assert(#focused==before)
 enzui_install_workspace_keys();assert(removed==9)
 local older,recent=window(2),window(2)
 older.focus_history_id=8;recent.focus_history_id=2
-local panel=window(2,"dev.enzui.Desktop");panel.focus_history_id=0
+local panel=window(2,"dev.enzim.Desktop");panel.focus_history_id=0
 local parked=window(2,nil,nil,{"enzui-sidebar-one"});parked.focus_history_id=1
-local plugin=window(2,"dev.enzui.PluginPanel");plugin.focus_history_id=0
+local plugin=window(2,"dev.enzim.PluginPanel");plugin.focus_history_id=0
 windows={older,recent,panel,parked,plugin}
 enzui_workspace_focus("WAYLAND-1",2);assert(focused_window==recent)
 -- The switch neither warps the cursor nor leaves the pointer with the app.

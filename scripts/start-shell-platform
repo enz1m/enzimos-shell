@@ -667,7 +667,7 @@ def wait_for_desktop_frame(config, identity, binaries, output, shell, ticks):
         expected = (binaries / "enzui-shell").stat()
         same_exe = (actual.st_dev, actual.st_ino) == (expected.st_dev, expected.st_ino)
         clients = json.loads(control(config, identity, "-j", "clients"))
-        if same_exe and any(c["pid"] == shell and c["class"] == "dev.enzui.Desktop" for c in clients):
+        if same_exe and any(c["pid"] == shell and c["class"] == "dev.enzim.Desktop" for c in clients):
             break
         time.sleep(.05)
     else:
@@ -692,7 +692,7 @@ def exited_within(pid, ticks, seconds, clock=time.monotonic):
 
 
 def incomplete_shell_startup(shell, same_exe, clients):
-    own = sorted({str(c.get("class", "")) for c in clients if c.get("pid") == shell and str(c.get("class", "")).startswith("dev.enzui.")})
+    own = sorted({str(c.get("class", "")) for c in clients if c.get("pid") == shell and str(c.get("class", "")).startswith("dev.enzim.")})
     return (f"Shell startup is incomplete (shell executable {'verified' if same_exe else 'mismatched'}; "
             f"compositor clients {len(clients)}; shell surfaces {','.join(own)[:120] or 'none'})")
 
@@ -1196,7 +1196,7 @@ def enroll(config_home, kind, identity, name, folder):
 def enroll_components(config_home):
     enroll(config_home, "app", "dev.enzim.Calendar", "Calendar", "apps")
     enroll(config_home, "app", "dev.enzim.Files", "Files", "apps")
-    enroll(config_home, "agent", "dev.enzui.Desktop", "Desktop clock", "agents")
+    enroll(config_home, "agent", "dev.enzim.Desktop", "Desktop clock", "agents")
     start_session_target()
 
 

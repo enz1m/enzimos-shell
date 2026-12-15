@@ -242,7 +242,7 @@ fn settings_behaviour() {
         );
         let shared = paths.user_path().unwrap();
         std::fs::create_dir_all(shared.parent().unwrap()).unwrap();
-        let app = shared.with_file_name("dev.enzui.Test.toml");
+        let app = shared.with_file_name("dev.enzim.Test.toml");
         let app_bytes = "version = 1\n[fonts]\nui = \"Private Font\"\n";
         std::fs::write(&app, app_bytes).unwrap();
         let old = "version = 1\n# Keep this comment\n[fonts]\nui = \"Old Interface\"\ndocument = \"Old Prose\"\nmonospace = \"Old Mono\"\n[typography]\nweight_regular = 300\nweight_medium = 400\nweight_semibold = 500\nweight_bold = 600\nweight_extrabold = 700\n[future]\nchoice = 42\n";

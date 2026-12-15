@@ -2,12 +2,12 @@
 -- Hyprland has no window-moved event; sample positions only while the pointer button is held.
 
 local shell_classes = {
-    ["dev.enzui.Desktop"] = true, ["dev.enzui.Launcher"] = true, ["dev.enzui.QuickSearch"] = true,
-    ["dev.enzui.ControlCenter"] = true, ["dev.enzui.WorkspaceOverview"] = true,
-    ["dev.enzui.Sidebar"] = true, ["dev.enzui.SidebarPane"] = true, ["dev.enzui.SidebarBacking"] = true,
-    ["dev.enzui.PluginPanel"] = true, ["dev.enzui.NotificationCenter"] = true,
-    ["dev.enzui.AssistantPanel"] = true, ["dev.enzui.AssistantTrigger"] = true,
-    ["dev.enzui.NotificationToasts"] = true, ["dev.enzui.RemotePlaceholder"] = true,
+    ["dev.enzim.Desktop"] = true, ["dev.enzim.Launcher"] = true, ["dev.enzim.QuickSearch"] = true,
+    ["dev.enzim.ControlCenter"] = true, ["dev.enzim.WorkspaceOverview"] = true,
+    ["dev.enzim.Sidebar"] = true, ["dev.enzim.SidebarPane"] = true, ["dev.enzim.SidebarBacking"] = true,
+    ["dev.enzim.PluginPanel"] = true, ["dev.enzim.NotificationCenter"] = true,
+    ["dev.enzim.AssistantPanel"] = true, ["dev.enzim.AssistantTrigger"] = true,
+    ["dev.enzim.NotificationToasts"] = true, ["dev.enzim.RemotePlaceholder"] = true,
 }
 
 -- Arm within this depth below the reserved top band.

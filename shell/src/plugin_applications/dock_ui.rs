@@ -1351,7 +1351,7 @@ impl Shell {
                     .as_ref()
                     .map_or(iced::Size::new(1440.0, 900.0), |g| g.screen);
                 let (id, open) =
-                    window::open(window_settings("dev.enzui.Dock", size.width, size.height));
+                    window::open(window_settings("dev.enzim.Dock", size.width, size.height));
                 self.dock.window = Some(id);
                 self.dock.icons_ready = false;
                 open.map(Message::Opened)
@@ -1699,8 +1699,8 @@ impl Shell {
         self.dock.pending = Some((id, origin, invocation));
         let compositor = self.compositor.clone();
         let class = match origin {
-            Origin::Dock => "dev.enzui.Dock",
-            Origin::Bar => "dev.enzui.Desktop",
+            Origin::Dock => "dev.enzim.Dock",
+            Origin::Bar => "dev.enzim.Desktop",
         };
         Task::perform(
             async move { compositor.dock_menu_point(class, invocation).await },

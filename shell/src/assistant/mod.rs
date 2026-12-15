@@ -670,7 +670,7 @@ impl Shell {
                             replace = self.finish_panel_close(old);
                         }
                         let (id, open) = window::open(crate::window_settings(
-                            "dev.enzui.AssistantTrigger",
+                            "dev.enzim.AssistantTrigger",
                             size.width,
                             size.height,
                         ));
@@ -758,7 +758,7 @@ impl Shell {
                     Ok(geometry) => {
                         let size = self.assistant_window(&geometry);
                         let mut settings = crate::window_settings(
-                            "dev.enzui.AssistantPanel",
+                            "dev.enzim.AssistantPanel",
                             size.width,
                             size.height,
                         );

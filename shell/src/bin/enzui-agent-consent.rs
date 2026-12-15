@@ -47,7 +47,7 @@ struct App {
 }
 
 const ICON: &str = "shield-question-mark";
-const APP_ID: &str = "dev.enzui.AgentConsent";
+const APP_ID: &str = "dev.enzim.AgentConsent";
 const DETAILS_HEIGHT: f32 = 120.0;
 const DETAILS_PADDING: f32 = 10.0;
 

@@ -40,15 +40,15 @@ local function window(address, class)
     return { address = address, class = class or "app", mapped = true, hidden = false,
         pinned = false, fullscreen = 0, floating = true, at = {x = 30, y = 70}, size = {x = 800, y = 600} }
 end
-local app, panel, launcher, fullscreen, hidden, pinned = window("1"), window("2", "dev.enzui.Desktop"), window("3", "dev.enzui.Launcher"), window("4"), window("5"), window("6")
+local app, panel, launcher, fullscreen, hidden, pinned = window("1"), window("2", "dev.enzim.Desktop"), window("3", "dev.enzim.Launcher"), window("4"), window("5"), window("6")
 fullscreen.fullscreen = 1; hidden.hidden = true; pinned.pinned = true
-local controls = window("9", "dev.enzui.ControlCenter")
-local welcome = window("15", "dev.enzui.Welcome")
-local plugin = window("12", "dev.enzui.PluginPanel")
-local center = window("13", "dev.enzui.NotificationCenter")
-local toasts = window("14", "dev.enzui.NotificationToasts")
+local controls = window("9", "dev.enzim.ControlCenter")
+local welcome = window("15", "dev.enzim.Welcome")
+local plugin = window("12", "dev.enzim.PluginPanel")
+local center = window("13", "dev.enzim.NotificationCenter")
+local toasts = window("14", "dev.enzim.NotificationToasts")
 local parked=window("10");parked.tags={"enzui-sidebar-1"}
-local rail=window("11","dev.enzui.Sidebar")
+local rail=window("11","dev.enzim.Sidebar")
 windows = {app, panel, launcher, fullscreen, hidden, pinned, controls, welcome, parked, rail, plugin, center, toasts}
 dofile(path)
 assert(not rules['desktop-floating-default'].enabled)
@@ -75,7 +75,7 @@ assert(enzui_set_tiling(false) == "ok")
 assert(replacement.at.x == 400 and replacement.size.x == 900 and replacement.floating)
 assert(next(enzui_desktop.saved) == nil)
 assert(not pcall(enzui_set_tiling, "false"))
-local loan, placeholder = window('7'), window('8', 'dev.enzui.RemotePlaceholder')
+local loan, placeholder = window('7'), window('8', 'dev.enzim.RemotePlaceholder')
 windows = {loan}
 enzui_set_tiling(true)
 loan.tags = {'enzremote-guard-abc'}; loan.fullscreen = 1; loan.floating = true
@@ -133,8 +133,8 @@ assert(enzui_set_desktop_modes(false, {}) == "ok")
 assert(enzui_spread_hide({ '0x30', '0x31', '0x32', '0x9' }) == "ok")
 assert(front.opacity == "0" and front.opacity_inactive == "0" and back.opacity == "0")
 assert(elsewhere.opacity == nil and controls.opacity == nil, "only this desktop's app windows")
-local spread_surface = window('0x33', "dev.enzui.WindowSpread")
-local search_surface = window('0x34', "dev.enzui.QuickSearch")
+local spread_surface = window('0x33', "dev.enzim.WindowSpread")
+local search_surface = window('0x34', "dev.enzim.QuickSearch")
 spread_surface.pid = 42; search_surface.pid = 42
 spread_surface.workspace = { id = 1 }; search_surface.workspace = { id = 1 }
 windows = { front, back, elsewhere, controls, spread_surface, search_surface }
@@ -194,7 +194,7 @@ small.at = { x = 570, y = 300 }; small.size = { x = 300, y = 300 }
 windows = { big, small }
 enzui_desktop_cascade(small)
 assert(small.at.x == 610 and small.at.y == 340, "steps away from the window it is centred on")
-small.class = "dev.enzui.Switcher"
+small.class = "dev.enzim.Switcher"
 small.at = { x = 570, y = 300 }
 enzui_desktop_cascade(small)
 assert(small.at.x == 570 and small.at.y == 300, "the transient switcher stays centred")

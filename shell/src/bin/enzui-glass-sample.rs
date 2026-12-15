@@ -55,7 +55,7 @@ impl Sample {
             transparent: true,
             decorations: false,
             platform_specific: window::settings::PlatformSpecific {
-                application_id: "dev.enzui.GlassSample".into(),
+                application_id: "dev.enzim.GlassSample".into(),
                 ..Default::default()
             },
             ..Default::default()

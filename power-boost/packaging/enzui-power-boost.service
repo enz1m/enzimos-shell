@@ -3,7 +3,7 @@ Description=enzUI animation power boost
 
 [Service]
 Type=dbus
-BusName=dev.enzui.PowerBoost1
+BusName=dev.enzim.PowerBoost1
 ExecStart=/usr/lib/enzui/bin/enzui-power-boost
 Restart=on-failure
 RestartSec=1

@@ -144,7 +144,7 @@ impl App {
         };
         let height = system_dialog::height(self.measured(&dialog), 300.0);
         let (window, open) =
-            window::open(system_dialog::window_settings("dev.enzui.Pinentry", height));
+            window::open(system_dialog::window_settings("dev.enzim.Pinentry", height));
         dialog.window = window;
         let focus = match dialog.request.kind {
             Kind::Passphrase => iced::widget::operation::focus(PASSPHRASE),

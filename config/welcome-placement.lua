@@ -3,7 +3,7 @@
 -- area is whole on both sides of the change, so no frame shows it cut off.
 function enzui_place_welcome(owner, output, scale)
     for _, window in ipairs(hl.get_windows()) do
-        if window.mapped and window.pid == owner and window.class == "dev.enzui.Welcome" and window.monitor then
+        if window.mapped and window.pid == owner and window.class == "dev.enzim.Welcome" and window.monitor then
             local monitor = window.monitor
             if scale then
                 if monitor.name ~= output or scale <= monitor.scale then return { ok = true } end

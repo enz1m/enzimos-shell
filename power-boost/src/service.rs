@@ -1,4 +1,4 @@
-//! The `dev.enzui.PowerBoost1` system-bus service.
+//! The `dev.enzim.PowerBoost1` system-bus service.
 
 use crate::boost::{Booster, DURATION, Ending, Host, Outcome};
 use std::collections::HashMap;
@@ -9,11 +9,11 @@ use tokio::sync::Notify;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 /// The well-known bus name.
-pub const NAME: &str = "dev.enzui.PowerBoost1";
+pub const NAME: &str = "dev.enzim.PowerBoost1";
 /// The object path serving [`NAME`]'s interface.
-pub const PATH: &str = "/dev/enzui/PowerBoost1";
+pub const PATH: &str = "/dev/enzim/PowerBoost1";
 /// The polkit action a caller needs; granted to active local sessions.
-pub const ACTION: &str = "dev.enzui.power-boost";
+pub const ACTION: &str = "dev.enzim.power-boost";
 
 const SENDER_INTERVAL: Duration = Duration::from_millis(100);
 const AUTHORIZATION_LIFETIME: Duration = Duration::from_secs(5);
@@ -137,7 +137,7 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[zbus::interface(name = "dev.enzui.PowerBoost1")]
+#[zbus::interface(name = "dev.enzim.PowerBoost1")]
 impl Service {
     /// Raises the CPU energy-performance preference for a moment and returns
     /// the outcome: `boosted`, `extended`, `performance`, `power-saving`,

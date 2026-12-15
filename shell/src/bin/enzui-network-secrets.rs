@@ -90,7 +90,7 @@ impl App {
         };
         let height = system_dialog::height(self.measured(&dialog), 320.0);
         let (window, open) = window::open(system_dialog::window_settings(
-            "dev.enzui.NetworkSecrets",
+            "dev.enzim.NetworkSecrets",
             height,
         ));
         dialog.window = window;

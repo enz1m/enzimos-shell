@@ -312,7 +312,7 @@ impl Compositor {
         let (width, height, origin_x, origin_y) = screen(&output)?;
         let layout = trigger_layout(Size::new(width, height), metrics, bar, corner);
         self.place(
-            "dev.enzui.AssistantTrigger",
+            "dev.enzim.AssistantTrigger",
             "desktop-assistant-trigger",
             &name,
             layout.window,
@@ -367,7 +367,7 @@ impl Compositor {
         );
         let window = Rectangle::new(iced::Point::new(x, y as f32), Size::new(w, h));
         self.place(
-            "dev.enzui.AssistantPanel",
+            "dev.enzim.AssistantPanel",
             "desktop-assistant-panel",
             &name,
             window,

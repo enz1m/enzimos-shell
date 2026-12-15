@@ -1,6 +1,6 @@
 #!/usr/bin/env lua
 local root=arg[0]:match("^(.*)/").."/../config/"
-local dock={class="dev.enzui.Dock",mapped=true,pid=7,at={x=0,y=0},size={x=1440,y=900},monitor={name="QA"}}
+local dock={class="dev.enzim.Dock",mapped=true,pid=7,at={x=0,y=0},size={x=1440,y=900},monitor={name="QA"}}
 local app={class="app",mapped=true,pid=8,stable_id="stable",workspace={id=2},at={x=100,y=100},size={x=400,y=300},monitor=dock.monitor,tags={}}
 local windows={dock,app};local warps=false;local dispatched={};local timer
 local monitor={name="QA",enabled=true,dpms_status=true,is_mirror=false,width=1440,height=900,x=0,y=0,refresh_rate=60,scale=1,transform=0,reserved={left=12,right=12,top=12,bottom=50}}

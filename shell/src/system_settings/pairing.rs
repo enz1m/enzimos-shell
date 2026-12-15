@@ -7,7 +7,7 @@ use tokio::sync::oneshot;
 use zbus::fdo::ManagedObjects as Objects;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath};
 
-const AGENT_PATH: &str = "/dev/enzui/settings/pairing";
+const AGENT_PATH: &str = "/dev/enzim/settings/pairing";
 
 /// A question BlueZ asks while pairing.
 #[derive(Clone, Debug, PartialEq, Eq)]

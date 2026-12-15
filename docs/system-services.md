@@ -26,9 +26,9 @@ environment variables, settings files or public JSON status.
 | Account administration | AccountsService and polkit | [Account client](../shell/src/user_accounts.rs) |
 | Controller testing | Seat-authorized kernel event nodes | [Controller reader](../shell/src/controllers.rs) |
 | Desktop game request | `com.feralinteractive.GameMode` | [GameMode client](../shell/src/game_mode.rs) |
-| Animation power boost | `dev.enzui.PowerBoost1` (`enzui-power-boost`) | [Boost client](../shell/src/power_boost.rs), [helper](../power-boost/src/lib.rs) |
+| Animation power boost | `dev.enzim.PowerBoost1` (`enzui-power-boost`) | [Boost client](../shell/src/power_boost.rs), [helper](../power-boost/src/lib.rs) |
 | Device firmware | fwupd (`org.freedesktop.fwupd`, `fwupdmgr`) | [Firmware client](../shell/src/firmware.rs) |
-| Location | GeoClue agent and `dev.enzui.Location` | [Location agent](../shell/src/location.rs) |
+| Location | GeoClue agent and `dev.enzim.Location` | [Location agent](../shell/src/location.rs) |
 | Thunderbolt approval | bolt (`org.freedesktop.bolt`) | [Thunderbolt client](../shell/src/thunderbolt.rs) |
 | Disks and partitions | UDisks2 | [Disks client](../shell/src/disks.rs) |
 | Fingerprints | fprintd (`net.reactivated.Fprint`); lock screen PAM `enzui-fingerprint` | [Fingerprint client](../shell/src/fingerprint.rs) |
@@ -121,7 +121,7 @@ only selected general keys, preserving unrelated options and scripts.
 
 ### Animation power boost
 
-The Shell and lock ask `dev.enzui.PowerBoost1` for a boost when motion starts:
+The Shell and lock ask `dev.enzim.PowerBoost1` for a boost when motion starts:
 panels, launcher, overview and window switching, compositor window and desktop
 changes, lock start, waking the lock prompt, typing and unlocking. The
 bus-activated root helper sets every cpufreq policy's energy-performance
@@ -129,7 +129,7 @@ preference (EPP) to `performance` for 1.5 s after the latest request, then
 writes the previous value back. Clients send at most one request per 500 ms.
 The helper exits after a minute without requests.
 
-polkit grants `dev.enzui.power-boost` only to active local sessions, so any
+polkit grants `dev.enzim.power-boost` only to active local sessions, so any
 process there, including a Flatpak with system-bus access, can keep the boost
 alive by repeating requests, as power-profiles-daemon already lets it switch to
 the performance profile. The helper
@@ -164,7 +164,7 @@ and [compositor admission](privileged-clients.md).
   policy accepts. It registers only once GeoClue runs (it never starts it) and
   caps apps at city level (Approximate) or allows nearby Wi-Fi (Precise); Off
   keeps it unregistered, so GeoClue refuses every app. Settings changes the
-  choice through `dev.enzui.Location` on the session bus, or saves it in
+  choice through `dev.enzim.Location` on the session bus, or saves it in
   `enzui-shell/location.json` when the agent is not running.
 - **Thunderbolt** (Settings > Thunderbolt, only with a Thunderbolt controller):
   bolt's devices and security level; Allow enrolls a device (remembered), Forget
@@ -206,7 +206,7 @@ and [compositor admission](privileged-clients.md).
 - **Saved passwords**: oo7 provides the Secret Service. In an enzUI session
   it sends every graphical password prompt, whether to unlock a keyring,
   create one or change its password, to `enzui-keyring-prompt` over
-  `dev.enzui.SecretPrompter1`. The dialog names the asking app from its
+  `dev.enzim.SecretPrompter1`. The dialog names the asking app from its
   systemd unit and accepts requests only from the owner of
   `org.freedesktop.secrets`. The GNOME prompter is not used in enzUI.
 - **VPNs**: hand-added L2TP/IPsec, IKEv2, Cisco IPsec, PPTP and OpenConnect

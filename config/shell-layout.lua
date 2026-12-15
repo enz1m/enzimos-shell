@@ -8,7 +8,7 @@ function enzui_panels_onto(output,owner)
     assert(monitor and not monitor.is_mirror, "Unsupported shell output")
     local elsewhere=false
     for _,window in ipairs(hl.get_windows()) do
-        if window.mapped and window.class=="dev.enzui.Desktop" and window.pid==owner and not (window.monitor and window.monitor.name==output) then
+        if window.mapped and window.class=="dev.enzim.Desktop" and window.pid==owner and not (window.monitor and window.monitor.name==output) then
             local result=hl.dispatch(hl.dsp.window.move({window=window,monitor=output,follow=false}))
             assert(result and result.ok==true, "Could not move desktop panel")
             result=hl.dispatch(hl.dsp.window.move({window=window,x=monitor.x,y=monitor.y}))
@@ -25,7 +25,7 @@ enzui_settings_fits=enzui_settings_fits or {}
 
 local function fitted_size(window,available_width,available_height)
     local width,height=window.size.x,window.size.y
-    if window.class~="dev.enzui.Settings" or not window.stable_id then
+    if window.class~="dev.enzim.Settings" or not window.stable_id then
         return math.min(width,available_width),math.min(height,available_height)
     end
     local id=window.stable_id
@@ -69,7 +69,7 @@ end
 local function desktop_panels()
     local panels={}
     for _,window in ipairs(hl.get_windows()) do
-        if window.mapped and window.class=="dev.enzui.Desktop" then
+        if window.mapped and window.class=="dev.enzim.Desktop" then
             panels[#panels+1]=window
         end
     end
@@ -148,7 +148,7 @@ function enzui_apply_shell_layout(output,edge,metrics)
         end
     end
     pcall(enzui_fit_windows,monitor,reserved,panels)
-    hl.window_rule({name="desktop-panel",match={class="^dev[.]enzui[.]Desktop$"},monitor=output,
+    hl.window_rule({name="desktop-panel",match={class="^dev[.]enzim[.]Desktop$"},monitor=output,
         move=string.format("0 %.0f",y),size=string.format("%.0f %d",width,metrics.bar),
         min_size=string.format("%.0f %d",width,metrics.bar),max_size=string.format("%.0f %d",width,metrics.bar)})
     for _,window in ipairs(panels) do
@@ -202,13 +202,13 @@ function enzui_layout_secondary_bars(primary,edge,metrics,owner,outputs)
         if monitor and name~=primary and not name:match("^ENZREMOTE%-") then
             local width,height=enzui_output_w(monitor),enzui_output_h(monitor)
             local y=edge=="top" and 0 or height-metrics.bar
-            local class="dev.enzui.SecondaryBar-"..slot
+            local class="dev.enzim.SecondaryBar-"..slot
             local band={left=0,right=0,top=0,bottom=0}
             band[edge]=metrics.bar
             local key=table.concat({edge,width,height,metrics.bar,slot,monitor.x,monitor.y,owner},":")
             if previous[name]~=key then
                 enzui_apply_reservations(monitor,band)
-                hl.window_rule({name="desktop-secondary-bar-"..slot,match={class="^dev[.]enzui[.]SecondaryBar-"..slot.."$"},
+                hl.window_rule({name="desktop-secondary-bar-"..slot,match={class="^dev[.]enzim[.]SecondaryBar-"..slot.."$"},
                     monitor=name,move="0 "..y,size=width.." "..metrics.bar,min_size=width.." "..metrics.bar,max_size=width.." "..metrics.bar,
                     float=true,pin=true,border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_initial_focus=true,no_xdg_drags=true})
                 for _,window in ipairs(hl.get_windows()) do

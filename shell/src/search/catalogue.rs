@@ -87,9 +87,9 @@ fn exec_accepts_files(exec: &str) -> bool {
 fn launcher_excluded(id: &str, fields: &BTreeMap<&str, &str>) -> bool {
     matches!(
         id,
-        "dev.enzui.Welcome.desktop"
-            | "dev.enzui.Welcome.autostart.desktop"
-            | "org.enzimos.Recovery.desktop"
+        "dev.enzim.Welcome.desktop"
+            | "dev.enzim.Welcome.autostart.desktop"
+            | "dev.enzim.Recovery.desktop"
     ) || fields.get("Terminal") == Some(&"true")
 }
 
@@ -924,8 +924,8 @@ mod tests {
             let background_entry = user.join("background.desktop");
             fs::write(&background_entry, format!("[Desktop Entry]\nType=Application\nNoDisplay=true\nName=Background service\nExec={} settings\n", background.display())).unwrap();
             for (id, flags) in [
-                ("dev.enzui.Welcome.desktop", ""),
-                ("org.enzimos.Recovery.desktop", ""),
+                ("dev.enzim.Welcome.desktop", ""),
+                ("dev.enzim.Recovery.desktop", ""),
                 ("htop.desktop", "Terminal=true"),
                 ("other-desktop.desktop", "OnlyShowIn=OtherDesktop;"),
             ] {

@@ -54,7 +54,7 @@ impl Shell {
                 async move {
                     compositor
                         .prepare_overlay(
-                            "dev.enzui.Osd",
+                            "dev.enzim.Osd",
                             WIDTH + 2.0 * SHADOW_ROOM,
                             HEIGHT + 2.0 * SHADOW_ROOM,
                             false,
@@ -77,7 +77,7 @@ impl Shell {
                     return Task::none();
                 }
                 let (id, open) = window::open(window_settings(
-                    "dev.enzui.Osd",
+                    "dev.enzim.Osd",
                     WIDTH + 2.0 * SHADOW_ROOM,
                     HEIGHT + 2.0 * SHADOW_ROOM,
                 ));

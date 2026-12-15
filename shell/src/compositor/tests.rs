@@ -66,7 +66,7 @@ async fn compositor_async_behaviour() {
         assert_eq!(windows.tagged, vec![(42, "origin".into())]);
         assert!(compositor.switch_workspace(0).await.is_err());
         // A close completion must not steal focus from a popup opened meanwhile.
-        std::fs::write(&executable, "#!/bin/sh\ncase \"$4\" in activewindow) printf '%s' '{\"class\":\"dev.enzui.ControlCenter\",\"mapped\":true,\"visible\":true}';; *) exit 71;; esac\n").unwrap();
+        std::fs::write(&executable, "#!/bin/sh\ncase \"$4\" in activewindow) printf '%s' '{\"class\":\"dev.enzim.ControlCenter\",\"mapped\":true,\"visible\":true}';; *) exit 71;; esac\n").unwrap();
         compositor.return_focus_to_app().await.unwrap();
         assert!(Compositor::new(executable, "".into()).is_err());
     }

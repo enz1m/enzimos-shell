@@ -9,7 +9,7 @@ static OverviewBackdrop overviewBackdrop;
 static PHLWINDOW overviewWindow() {
     for (const auto& w : Desktop::windowState()->windows())
         if (w->mapped() && !w->isHidden() && w->backend().pid() == ownerPid &&
-            w->backend().metadata().appID == "dev.enzui.WorkspaceOverview" &&
+            w->backend().metadata().appID == "dev.enzim.WorkspaceOverview" &&
             w->m_monitor == output && w->m_workspace == output->m_activeWorkspace && !remote(w))
             return w;
     return nullptr;

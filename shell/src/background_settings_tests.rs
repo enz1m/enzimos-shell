@@ -2,7 +2,7 @@ use super::*;
 use crate::settings_app::Store;
 
 fn pending(operation: u64) -> Pending {
-    let app = serde_json::from_value(serde_json::json!({"schema":1,"app_id":"org.enzui.BackgroundQA","title":"Background QA","purpose":"Public fixture",
+    let app = serde_json::from_value(serde_json::json!({"schema":1,"app_id":"dev.enzim.BackgroundQA","title":"Background QA","purpose":"Public fixture",
         "running":true,"unit_observation_known":true,"visibility":"windowless","window_count":0,"minimized_window_count":0,
         "work_observation_known":false,"work":[],"activation_policy":{"user":true,"autostart":false},
         "autostart_supported":true,"autostart_state":"disabled","graceful_stop_supported":false,"force_stop_supported":true,"identity_verified":true})).unwrap();

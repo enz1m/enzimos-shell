@@ -39,7 +39,7 @@ local function corner_owned(assistant)
     if not workspace then return false end
     local windows, shell = hl.get_windows(), {}
     for _, window in ipairs(windows) do
-        if window.class == "dev.enzui.Desktop" and window.pid then shell[window.pid] = true end
+        if window.class == "dev.enzim.Desktop" and window.pid then shell[window.pid] = true end
     end
     for _, window in ipairs(windows) do
         local mode = window.fullscreen or 0

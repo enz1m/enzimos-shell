@@ -95,7 +95,7 @@ pub(super) fn desktop_entry() -> String {
     }
     let _ = write!(
         desktop,
-        "Icon=dev.enzui.Settings\nExec={INSTALLED_EXECUTABLE}\nDBusActivatable=true\n\
+        "Icon=dev.enzim.Settings\nExec={INSTALLED_EXECUTABLE}\nDBusActivatable=true\n\
          Categories=Settings;System;\nOnlyShowIn=enzUI;\n"
     );
     desktop
@@ -521,7 +521,7 @@ mod tests {
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../config/agent");
             let files = [
                 (
-                    "dev.enzui.Settings.json",
+                    "dev.enzim.Settings.json",
                     installed::manifest(
                         &settings_app_center::registry(),
                         settings_app_center::metadata(),
@@ -529,24 +529,24 @@ mod tests {
                     .unwrap(),
                 ),
                 (
-                    "enzui-agent-dev.enzui.Settings.service",
+                    "enzui-agent-dev.enzim.Settings.service",
                     unit().unwrap().into_bytes(),
                 ),
                 (
-                    "dev.enzui.Settings.service",
+                    "dev.enzim.Settings.service",
                     installed::dbus_service(APP_ID, INSTALLED_EXECUTABLE)
                         .unwrap()
                         .into_bytes(),
                 ),
                 (
-                    "dev.enzui.Settings.background.json",
+                    "dev.enzim.Settings.background.json",
                     background_json().unwrap(),
                 ),
                 (
-                    "dev.enzui.Settings.search-provider.ini",
+                    "dev.enzim.Settings.search-provider.ini",
                     enzui_agent_app::search_provider_ini(APP_ID, Some(2)).into_bytes(),
                 ),
-                ("dev.enzui.Settings.desktop", desktop_entry().into_bytes()),
+                ("dev.enzim.Settings.desktop", desktop_entry().into_bytes()),
             ];
             let spanish = enzui_core::localization::Localizer::new(
                 enzui_core::localization::CatalogBuilder::new().build(),

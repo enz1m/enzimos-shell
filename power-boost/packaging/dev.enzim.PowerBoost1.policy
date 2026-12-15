@@ -3,7 +3,7 @@
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
   <vendor>enzimOS</vendor>
-  <action id="dev.enzui.power-boost">
+  <action id="dev.enzim.power-boost">
     <description>Raise processor performance briefly while the desktop animates</description>
     <message>Authentication is required to raise processor performance</message>
     <defaults>

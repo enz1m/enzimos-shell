@@ -366,7 +366,7 @@ impl Shell {
                         if let Some(bar) = previous {
                             tasks.push(window::close(bar.id));
                         }
-                        let app_id = format!("dev.enzui.SecondaryBar-{slot}");
+                        let app_id = format!("dev.enzim.SecondaryBar-{slot}");
                         let (id, open) =
                             window::open(super::window_settings(&app_id, size.width, size.height));
                         tasks.push(open.map(Message::Opened));

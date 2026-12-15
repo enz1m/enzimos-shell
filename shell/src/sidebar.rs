@@ -289,9 +289,9 @@ impl Snapshot {
     }
     pub fn backing_class(&self) -> &'static str {
         if self.scene_version >= 2 {
-            "dev.enzui.SidebarBacking"
+            "dev.enzim.SidebarBacking"
         } else {
-            "dev.enzui.SidebarPane"
+            "dev.enzim.SidebarPane"
         }
     }
     pub fn visible(&self) -> bool {

@@ -65,7 +65,7 @@ impl App {
     fn open(&mut self) -> Task<Message> {
         self.height = system_dialog::height(self.measured(), 260.0);
         let (window, open) = window::open(system_dialog::window_settings(
-            "dev.enzui.DriveUnlock",
+            "dev.enzim.DriveUnlock",
             self.height,
         ));
         self.window = window;
@@ -106,7 +106,7 @@ impl App {
                     Refit::Keep => focus,
                     Refit::Shrink(height) => {
                         self.height = height;
-                        focus.chain(system_dialog::shrink("dev.enzui.DriveUnlock", height))
+                        focus.chain(system_dialog::shrink("dev.enzim.DriveUnlock", height))
                     }
                     Refit::Reopen(_) => {
                         let close = window::close(self.window);

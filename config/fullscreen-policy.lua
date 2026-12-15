@@ -2,28 +2,28 @@ local chrome_tag = "enzui-fullscreen-chrome-hidden"
 local borderless_tag = "enzui-borderless-fullscreen"
 local idle_tag = "enzui-fullscreen-idle"
 local shell_helpers = {
-    ["dev.enzui.AgentConsent"] = true,
-    ["dev.enzui.AssistantTrigger"] = true,
-    ["dev.enzui.Authentication"] = true,
-    ["dev.enzui.ClipboardPreview"] = true,
-    ["dev.enzui.Desktop"] = true,
-    ["dev.enzui.DriveUnlock"] = true,
-    ["dev.enzui.Dock"] = true,
-    ["dev.enzui.FileChooser"] = true,
-    ["dev.enzui.KeyringPrompt"] = true,
-    ["dev.enzui.Pinentry"] = true,
-    ["dev.enzui.Launcher"] = true,
-    ["dev.enzui.NetworkSecrets"] = true,
-    ["dev.enzui.NotificationCenter"] = true,
-    ["dev.enzui.NotificationToasts"] = true,
-    ["dev.enzui.PluginPanel"] = true,
-    ["dev.enzui.PortalDialog"] = true,
-    ["dev.enzui.PortalPrint"] = true,
-    ["dev.enzui.PortalAccess"] = true,
-    ["dev.enzui.QuickSearch"] = true,
-    ["dev.enzui.RemotePlaceholder"] = true,
-    ["dev.enzui.SharePicker"] = true,
-    ["dev.enzui.WorkspaceOverview"] = true,
+    ["dev.enzim.AgentConsent"] = true,
+    ["dev.enzim.AssistantTrigger"] = true,
+    ["dev.enzim.Authentication"] = true,
+    ["dev.enzim.ClipboardPreview"] = true,
+    ["dev.enzim.Desktop"] = true,
+    ["dev.enzim.DriveUnlock"] = true,
+    ["dev.enzim.Dock"] = true,
+    ["dev.enzim.FileChooser"] = true,
+    ["dev.enzim.KeyringPrompt"] = true,
+    ["dev.enzim.Pinentry"] = true,
+    ["dev.enzim.Launcher"] = true,
+    ["dev.enzim.NetworkSecrets"] = true,
+    ["dev.enzim.NotificationCenter"] = true,
+    ["dev.enzim.NotificationToasts"] = true,
+    ["dev.enzim.PluginPanel"] = true,
+    ["dev.enzim.PortalDialog"] = true,
+    ["dev.enzim.PortalPrint"] = true,
+    ["dev.enzim.PortalAccess"] = true,
+    ["dev.enzim.QuickSearch"] = true,
+    ["dev.enzim.RemotePlaceholder"] = true,
+    ["dev.enzim.SharePicker"] = true,
+    ["dev.enzim.WorkspaceOverview"] = true,
 }
 
 hl.window_rule({
@@ -57,7 +57,7 @@ end
 
 function enzui_desktop_fullscreen()
     for _, window in ipairs(hl.get_windows()) do
-        if window.class == "dev.enzui.Desktop" and enzui_fullscreen_chrome_hidden(window) then return true end
+        if window.class == "dev.enzim.Desktop" and enzui_fullscreen_chrome_hidden(window) then return true end
     end
     return false
 end
@@ -76,7 +76,7 @@ end
 local function shell_pids(windows)
     local owners = {}
     for _, window in ipairs(windows) do
-        if window.class == "dev.enzui.Desktop" and window.pid and window.pid > 0 then
+        if window.class == "dev.enzim.Desktop" and window.pid and window.pid > 0 then
             owners[window.pid] = true
         end
     end
@@ -116,8 +116,8 @@ local function refresh(closing)
         end
     end
     for _, window in ipairs(windows) do
-        if window.class == "dev.enzui.Desktop" or window.class == "dev.enzui.AssistantTrigger"
-            or (window.class or ""):match("^dev%.enzui%.SecondaryBar%-%d+$") then
+        if window.class == "dev.enzim.Desktop" or window.class == "dev.enzim.AssistantTrigger"
+            or (window.class or ""):match("^dev%.enzim%.SecondaryBar%-%d+$") then
             set_tag(window, chrome_tag, window.monitor ~= nil and covered[window.monitor.name] == true)
         end
     end

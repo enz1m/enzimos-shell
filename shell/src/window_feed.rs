@@ -7,8 +7,8 @@ use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub const SERVICE: &str = "dev.enzui.Shell";
-pub const PATH: &str = "/dev/enzui/Shell/Windows";
+pub const SERVICE: &str = "dev.enzim.Shell";
+pub const PATH: &str = "/dev/enzim/Shell/Windows";
 const LIMIT: usize = 256;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -211,7 +211,7 @@ struct Feed(Arc<Mutex<State>>);
 // Wire tuple: app ID, unit, main PID, start ticks, mapped count, minimized count.
 type AppRow = (String, String, u32, u64, u32, u32);
 
-#[zbus::interface(name = "dev.enzui.Shell.Windows1")]
+#[zbus::interface(name = "dev.enzim.Shell.Windows1")]
 impl Feed {
     fn get_apps(&self) -> (u64, bool, Vec<AppRow>) {
         let state = self
@@ -332,9 +332,9 @@ async fn serve(compositor: crate::compositor::Compositor) -> Result<(), String> 
     let reply = connection
         .request_name_with_flags(SERVICE, zbus::fdo::RequestNameFlags::DoNotQueue.into())
         .await
-        .map_err(|_| tr("shell-another-shell-owns-dev-enzui-shell"))?;
+        .map_err(|_| tr("shell-another-shell-owns-dev-enzim-shell"))?;
     if reply != zbus::fdo::RequestNameReply::PrimaryOwner {
-        return Err(tr("shell-another-shell-owns-dev-enzui-shell").into());
+        return Err(tr("shell-another-shell-owns-dev-enzim-shell").into());
     }
     let user = zbus::Connection::session()
         .await

@@ -97,7 +97,7 @@ impl Shell {
                 let letters = OskLetters::from_labels(&KeyLabels::read(&compositor).await);
                 let width = width_for(&letters);
                 let placed = compositor
-                    .prepare_overlay("dev.enzui.Keyboard", width, HEIGHT, false, metrics, bar)
+                    .prepare_overlay("dev.enzim.Keyboard", width, HEIGHT, false, metrics, bar)
                     .await;
                 (placed, letters, width)
             },
@@ -133,7 +133,7 @@ impl Shell {
                         return Task::none();
                     }
                 };
-                let (id, open) = window::open(window_settings("dev.enzui.Keyboard", width, HEIGHT));
+                let (id, open) = window::open(window_settings("dev.enzim.Keyboard", width, HEIGHT));
                 self.osk.window = Some(id);
                 self.osk.letters = letters;
                 self.osk.width = width;

@@ -127,7 +127,7 @@ pub fn save(path: &Path, history: &History) -> std::io::Result<()> {
 /// The desktop's own surfaces (bar, launcher, dialogs) are not apps.
 #[must_use]
 pub fn counts_as_app(class: &str) -> bool {
-    !class.starts_with("dev.enzui.") || class == "dev.enzui.Settings"
+    !crate::shell_ids::is_shell_component(class) || class == "dev.enzim.Settings"
 }
 
 /// Records one interval (blocking).

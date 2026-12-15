@@ -1070,7 +1070,7 @@ impl App {
             decorations: false,
             exit_on_close_request: false,
             platform_specific: window::settings::PlatformSpecific {
-                application_id: "dev.enzui.PortalAccess".into(),
+                application_id: "dev.enzim.PortalAccess".into(),
                 ..Default::default()
             },
             ..Default::default()
@@ -1391,7 +1391,7 @@ impl App {
                             size: self.chooser_size,
                             position: window::Position::Centered,
                             min_size: Some(iced::Size::new(420.0, 320.0)),
-                            ..chrome_settings("dev.enzui.FileChooser", ShellLayout::TitlebarSidebarContent)
+                            ..chrome_settings("dev.enzim.FileChooser", ShellLayout::TitlebarSidebarContent)
                         });
                         let parent = request.parent.clone();
                         let modal = request.modal;
@@ -1427,7 +1427,7 @@ impl App {
                         let (window, open) = window::open(window::Settings {
                             size: iced::Size::new(820.0, 672.0),
                             min_size: Some(iced::Size::new(720.0, 500.0)),
-                            ..chrome_settings("dev.enzui.PortalDialog", ShellLayout::TitlebarContent)
+                            ..chrome_settings("dev.enzim.PortalDialog", ShellLayout::TitlebarContent)
                         });
                         let mut dialog = scan::Dialog::new(preferred, reply);
                         let find = dialog.update(window, scan::Action::Search);
@@ -1447,7 +1447,7 @@ impl App {
                         let (window, open) = window::open(window::Settings {
                             size: iced::Size::new(width, height),
                             min_size: Some(iced::Size::new(360.0, 120.0)),
-                            ..chrome_settings("dev.enzui.PortalPrint", ShellLayout::TitlebarContent)
+                            ..chrome_settings("dev.enzim.PortalPrint", ShellLayout::TitlebarContent)
                         });
                         self.prints.insert(window, dialog);
                         return open.map(Message::Shown);
@@ -1472,7 +1472,7 @@ impl App {
                             size: iced::Size::new(480.0, height),
                             resizable: false,
                             minimizable: false,
-                            ..chrome_settings("dev.enzui.PortalDialog", ShellLayout::TitlebarContent)
+                            ..chrome_settings("dev.enzim.PortalDialog", ShellLayout::TitlebarContent)
                         };
                         let (window, open) = match &request.activation_token {
                             Some(token) => window::open_with_activation(

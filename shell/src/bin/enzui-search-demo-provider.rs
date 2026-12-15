@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use std::io::Write;
 use zbus::zvariant::{OwnedValue, Value};
 
-const NAME: &str = "dev.enzui.SearchDemo";
-const PATH: &str = "/dev/enzui/SearchDemo/SearchProvider";
+const NAME: &str = "dev.enzim.SearchDemo";
+const PATH: &str = "/dev/enzim/SearchDemo/SearchProvider";
 const MESSAGES: [(&str, &str, &str); 6] = [
     (
         "m1",
@@ -47,7 +47,7 @@ fn log(line: String) {
 
 struct Demo;
 
-#[zbus::interface(name = "dev.enzui.SearchProvider1")]
+#[zbus::interface(name = "dev.enzim.SearchProvider1")]
 impl Demo {
     fn search(
         &self,
@@ -104,7 +104,7 @@ fn install(dir: &std::path::Path) -> std::io::Result<()> {
         std::fs::create_dir_all(dir.join(sub))?;
     }
     std::fs::write(
-        dir.join("enzui/search-providers/dev.enzui.SearchDemo.ini"),
+        dir.join("enzui/search-providers/dev.enzim.SearchDemo.ini"),
         format!(
             "[enzUI Search Provider]\nDesktopId={NAME}.desktop\nBusName={NAME}\nObjectPath={PATH}\nVersion=1\n"
         ),

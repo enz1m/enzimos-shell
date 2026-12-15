@@ -644,7 +644,7 @@ impl Shell {
                                 iced::Size::new(geometry.width, geometry.height)
                             };
                             let (id, open) = window::open(window_settings(
-                                "dev.enzui.Launcher",
+                                "dev.enzim.Launcher",
                                 size.width,
                                 size.height,
                             ));
@@ -924,7 +924,7 @@ impl Shell {
                             self.control_output = Some(geometry.output.clone());
                             let size = self.popover_window(&geometry);
                             let mut settings =
-                                window_settings("dev.enzui.ControlCenter", size.width, size.height);
+                                window_settings("dev.enzim.ControlCenter", size.width, size.height);
                             settings.resizable = true;
                             let (id, open) = window::open(settings);
                             self.control_center = Some(id);

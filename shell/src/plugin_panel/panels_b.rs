@@ -528,7 +528,7 @@ impl Shell {
                     Ok(geometry) => {
                         let size = self.popover_window(&geometry);
                         let mut settings =
-                            window_settings("dev.enzui.PluginPanel", size.width, size.height);
+                            window_settings("dev.enzim.PluginPanel", size.width, size.height);
                         // Fixed Wayland client hints freeze the initial size; compositor rules own the size lock.
                         settings.resizable = true;
                         let (id, open) = window::open(settings);

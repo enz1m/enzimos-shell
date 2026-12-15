@@ -584,13 +584,13 @@ mod app_audio_tests {
         let objects: Objects = [
             stream(
                 40,
-                serde_json::json!({"media.class": "Stream/Output/Audio", "application.name": "Music", "pipewire.access.portal.app_id": "dev.enzui.Music"}),
+                serde_json::json!({"media.class": "Stream/Output/Audio", "application.name": "Music", "pipewire.access.portal.app_id": "dev.enzim.Music"}),
                 &[0.125, 0.125],
                 false,
             ),
             stream(
                 41,
-                serde_json::json!({"media.class": "Stream/Output/Audio", "application.name": "Music", "pipewire.access.portal.app_id": "dev.enzui.Music"}),
+                serde_json::json!({"media.class": "Stream/Output/Audio", "application.name": "Music", "pipewire.access.portal.app_id": "dev.enzim.Music"}),
                 &[0.064],
                 true,
             ),
@@ -614,7 +614,7 @@ mod app_audio_tests {
         assert_eq!(apps[0].name, "Browser");
         assert_eq!(apps[0].ids, ["enzim-browser", "Browser"]);
         assert!(apps[0].muted);
-        assert_eq!(apps[1].key, "pipewire.access.portal.app_id:dev.enzui.Music");
+        assert_eq!(apps[1].key, "pipewire.access.portal.app_id:dev.enzim.Music");
         assert_eq!(apps[1].nodes, [40, 41]);
         assert_eq!(apps[1].percent, 50);
         assert!(!apps[1].muted);

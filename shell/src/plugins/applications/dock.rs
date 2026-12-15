@@ -315,7 +315,7 @@ impl Preferences {
     }
 }
 pub(crate) fn retired_assistant_pin(id: &str) -> bool {
-    matches!(id, "app:enzui-assistant" | "app:dev.enzui.Assistant")
+    matches!(id, "app:enzui-assistant" | "app:dev.enzim.Assistant")
         || id.strip_prefix("app:desktop/")
             == Some(crate::default_apps::RETIRED_ASSISTANT_DESKTOP_ID)
 }
@@ -419,7 +419,7 @@ impl App {
                 classes.push(
                     crate::catalog::desktop_id(id)
                         .unwrap_or(match id.as_str() {
-                            "enzui-settings" => "dev.enzui.Settings",
+                            "enzui-settings" => "dev.enzim.Settings",
                             _ => id,
                         })
                         .into(),
@@ -449,7 +449,7 @@ impl App {
                     "accessories-text-editor",
                     "text-editor",
                 ],
-                "enzui-settings" => &["dev.enzui.Settings", "preferences-system"],
+                "enzui-settings" => &["dev.enzim.Settings", "preferences-system"],
                 "task-manager-app" => &["dev.enzim.TaskManager", "utilities-system-monitor"],
                 _ => &["application-x-executable"],
             };
@@ -1166,7 +1166,7 @@ impl crate::compositor::Compositor {
     }
     pub async fn prepare_dock(&self, snapshot: &Snapshot) -> Result<(), String> {
         let lua = format!(
-            "{}\nassert(hl.plugin.enzui_sidebar_scene and hl.plugin.enzui_sidebar_scene.supports_dock and hl.plugin.enzui_sidebar_scene.supports_dock(), \"This compositor needs dock input-region support\")\nhl.window_rule({{name=\"enzui-dock\",match={{class=\"^dev[.]enzui[.]Dock$\"}},float=true,pin=true,monitor={},move=\"0 0\",size={},border_size=0,rounding=0,decorate=false,no_shadow=true,no_anim=true,no_initial_focus=true,no_xdg_drags=true}})\nreturn \"ok\"",
+            "{}\nassert(hl.plugin.enzui_sidebar_scene and hl.plugin.enzui_sidebar_scene.supports_dock and hl.plugin.enzui_sidebar_scene.supports_dock(), \"This compositor needs dock input-region support\")\nhl.window_rule({{name=\"enzui-dock\",match={{class=\"^dev[.]enzim[.]Dock$\"}},float=true,pin=true,monitor={},move=\"0 0\",size={},border_size=0,rounding=0,decorate=false,no_shadow=true,no_anim=true,no_initial_focus=true,no_xdg_drags=true}})\nreturn \"ok\"",
             include_str!("../../../../config/dock-policy.lua"),
             serde_json::to_string(&snapshot.output).expect("serializing a string cannot fail"),
             serde_json::to_string(&format!(

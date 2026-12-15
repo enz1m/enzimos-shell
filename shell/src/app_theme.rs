@@ -27,7 +27,7 @@ impl Target {
     }
 }
 
-pub const SETTINGS: Target = Target::native("Settings", "dev.enzui.Settings");
+pub const SETTINGS: Target = Target::native("Settings", "dev.enzim.Settings");
 
 /// Installed apps known to consume enzUI themes.
 pub fn targets() -> Vec<Target> {

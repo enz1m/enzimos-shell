@@ -55,7 +55,7 @@ def wait(predicate, explanation):
     for _ in range(100):
         if predicate(): return
         time.sleep(.08)
-    backing = [(w["at"], w["size"]) for w in json.loads(hypr("-j", "clients")) if w["class"] == "dev.enzui.SidebarBacking"]
+    backing = [(w["at"], w["size"]) for w in json.loads(hypr("-j", "clients")) if w["class"] == "dev.enzim.SidebarBacking"]
     failure = hypr("--batch", "repl return hl.plugin.enzui_sidebar_scene.pocket_state(enzui_sidebar.owner).failure")
     raise AssertionError(explanation + ": " + str(window()) + " sidebar=" + str(state()) + " backing=" + str(backing) + " native=" + failure)
 
@@ -146,7 +146,7 @@ try:
             image = Image.open(shot(f"resize-release-{frame}")).convert("RGB")
             color = image.getpixel(ring)
             if os.environ.get("ENZUI_QA_TRACE_BACKING"):
-                backing_windows = [w for w in json.loads(hypr("-j", "clients")) if w["class"] == "dev.enzui.SidebarBacking"]
+                backing_windows = [w for w in json.loads(hypr("-j", "clients")) if w["class"] == "dev.enzim.SidebarBacking"]
                 print("release frame", frame, "ring", color, "backing", [(w["at"], w["size"]) for w in backing_windows], "app", (window()["at"], window()["size"]), "phase", phase())
             if os.environ.get("ENZUI_QA_ASSERT_BACKGROUND"):
                 assert color[2] - color[0] < 14, f"Backing layer vanished in release frame {frame}: {color}"

@@ -14,7 +14,7 @@ const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const PROFILE: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
 const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
-const MARKER: &str = "dev.enzui.hotspot";
+const MARKER: &str = "dev.enzim.hotspot";
 const WPA2_AP: u32 = 0x40 | 0x20 | 0x08;
 const NM_ACTIVATED: u32 = 2;
 

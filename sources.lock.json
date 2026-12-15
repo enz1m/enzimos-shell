@@ -1,7 +1,7 @@
 {
   "hyprland": {
     "url": "https://github.com/enz1m/enzim-hyprland.git",
-    "revision": "f61a2258ebcb4c7d1485c39d505c1a3160b19f50",
+    "revision": "091a601727be8758bd8e0ce4574fbcc9712fd997",
     "destination": "vendor/Hyprland",
     "variants": {
       "scoped-eis": "173de69ebc7dc3fd3743257482bc416d0e2d8caf",
@@ -47,7 +47,7 @@
   },
   "phone_link_client": {
     "url": "https://github.com/enz1m/enzimos-phone-link.git",
-    "revision": "06563966362ed4e2468b8ecd1b9aa35d71316bd8",
+    "revision": "a21e44b0b7dd63fd53e284f90d00b6d56f83c95c",
     "destination": "vendor/phone-link"
   }
 }

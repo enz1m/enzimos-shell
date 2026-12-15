@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
     GKeyFile *info = g_key_file_new();
     if (!g_key_file_load_from_file(info, "/.flatpak-info", G_KEY_FILE_NONE, NULL)) return 2;
     char *id = g_key_file_get_string(info, "Application", "name", NULL);
-    gboolean owned = g_strcmp0(id, "org.enzui.PermissionsQA") == 0;
+    gboolean owned = g_strcmp0(id, "dev.enzim.PermissionsQA") == 0;
     g_free(id); g_key_file_unref(info);
     if (!owned || argc < 2) return 2;
     GError *error = NULL;

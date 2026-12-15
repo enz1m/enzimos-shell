@@ -542,7 +542,7 @@ class PlatformTests(unittest.TestCase):
                     if len(children) == 1 and phase == "client":
                         relocate()
                         return "[]"
-                    return json.dumps([{"pid": children[-1].pid, "class": "dev.enzui.Desktop"}])
+                    return json.dumps([{"pid": children[-1].pid, "class": "dev.enzim.Desktop"}])
 
                 def frame(_, __, output):
                     if len(children) == 1:
@@ -1160,10 +1160,10 @@ class PlatformTests(unittest.TestCase):
         runtime=self.root/"runtime";runtime.mkdir(mode=0o700)
         config={"unit":"enzui-platform-desktop-0123456789abcdef.service","profile":str(self.root/"profile"),"runtime":str(runtime),"installed":True}
         path=runtime/"launch.json";platform.publish(path,config);digest=hashlib.sha256(platform.read_private(path)).hexdigest()
-        failure=platform.incomplete_shell_startup(42,True,[{"pid":42,"class":"dev.enzui.Sidebar","title":"private"},{"pid":7,"class":"org.example.App"}])
-        self.assertEqual(failure,"Shell startup is incomplete (shell executable verified; compositor clients 2; shell surfaces dev.enzui.Sidebar)")
+        failure=platform.incomplete_shell_startup(42,True,[{"pid":42,"class":"dev.enzim.Sidebar","title":"private"},{"pid":7,"class":"org.example.App"}])
+        self.assertEqual(failure,"Shell startup is incomplete (shell executable verified; compositor clients 2; shell surfaces dev.enzim.Sidebar)")
         with mock.patch.object(platform,"ROOT",project),mock.patch.object(platform,"member",return_value=True),mock.patch.object(platform,"delegated_root"),mock.patch.object(platform,"session_bus",return_value=("unix:path=/fixture",{"pid":2})),mock.patch.object(platform,"prepare_desktop",side_effect=RuntimeError(failure)),mock.patch.object(platform,"compositor") as compositor:
-            with self.assertRaisesRegex(RuntimeError,"shell surfaces dev.enzui.Sidebar"):
+            with self.assertRaisesRegex(RuntimeError,"shell surfaces dev.enzim.Sidebar"):
                 platform.inner(str(path),digest)
             compositor.assert_not_called()
         self.assertEqual(json.loads((runtime/"failed.json").read_text())["error"],failure)

@@ -14,13 +14,13 @@ end
 
 local function regular(window)
     return not parked(window) and not borrowed(window) and window.mapped and not window.hidden and not window.pinned
-        and window.class ~= "dev.enzui.Dock" and window.class ~= "dev.enzui.Desktop" and window.class ~= "dev.enzui.Launcher" and window.class ~= "dev.enzui.QuickSearch"
-        and window.class ~= "dev.enzui.Welcome" and window.class ~= "dev.enzui.ControlCenter" and window.class ~= "dev.enzui.Sidebar"
-        and window.class ~= "dev.enzui.SidebarPane" and window.class ~= "dev.enzui.SidebarBacking" and window.class ~= "dev.enzui.WorkspaceOverview"
-        and window.class ~= "dev.enzui.PluginPanel" and window.class ~= "dev.enzui.WindowSpread" and window.class ~= "dev.enzui.Shortcuts"
-        and window.class ~= "dev.enzui.Switcher"
-        and window.class ~= "dev.enzui.AssistantPanel" and window.class ~= "dev.enzui.AssistantTrigger"
-        and window.class ~= "dev.enzui.NotificationCenter" and window.class ~= "dev.enzui.NotificationToasts"
+        and window.class ~= "dev.enzim.Dock" and window.class ~= "dev.enzim.Desktop" and window.class ~= "dev.enzim.Launcher" and window.class ~= "dev.enzim.QuickSearch"
+        and window.class ~= "dev.enzim.Welcome" and window.class ~= "dev.enzim.ControlCenter" and window.class ~= "dev.enzim.Sidebar"
+        and window.class ~= "dev.enzim.SidebarPane" and window.class ~= "dev.enzim.SidebarBacking" and window.class ~= "dev.enzim.WorkspaceOverview"
+        and window.class ~= "dev.enzim.PluginPanel" and window.class ~= "dev.enzim.WindowSpread" and window.class ~= "dev.enzim.Shortcuts"
+        and window.class ~= "dev.enzim.Switcher"
+        and window.class ~= "dev.enzim.AssistantPanel" and window.class ~= "dev.enzim.AssistantTrigger"
+        and window.class ~= "dev.enzim.NotificationCenter" and window.class ~= "dev.enzim.NotificationToasts"
 end
 
 local function checked(dispatcher)
@@ -108,7 +108,7 @@ function enzui_set_desktop_modes(default, modes, force)
     local source, placeholder
     for _, window in ipairs(all) do
         if window.mapped and borrowed(window) then source = window end
-        if window.mapped and window.class == "dev.enzui.RemotePlaceholder" then placeholder = window end
+        if window.mapped and window.class == "dev.enzim.RemotePlaceholder" then placeholder = window end
     end
     -- Remote loans inherit their placeholder's saved floating geometry.
     if source and placeholder then
@@ -179,7 +179,7 @@ function enzui_spread_hide(addresses)
         end
     end
     for _, window in ipairs(hl.get_windows()) do
-        if window.mapped and (window.class == "dev.enzui.Desktop" or window.class == "dev.enzui.AssistantTrigger") then
+        if window.mapped and (window.class == "dev.enzim.Desktop" or window.class == "dev.enzim.AssistantTrigger") then
             hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = window }))
         end
     end
@@ -192,9 +192,9 @@ function enzui_spread_request_close(owner, id)
         if window.mapped and window.address == address and window.stable_id == id
             and regular(window) and workspace_of(window) == active_id() then
             local active = hl.get_active_window()
-            if active and active.pid == owner and active.class == "dev.enzui.WindowSpread" then
+            if active and active.pid == owner and active.class == "dev.enzim.WindowSpread" then
                 for _, popup in ipairs(hl.get_windows()) do
-                    if popup.mapped and popup.pid == owner and popup.class == "dev.enzui.QuickSearch"
+                    if popup.mapped and popup.pid == owner and popup.class == "dev.enzim.QuickSearch"
                         and workspace_of(popup) == active_id() then
                         hl.dispatch(hl.dsp.focus({ window = popup }))
                         break
@@ -287,7 +287,7 @@ end
 if hl.on and not enzui_desktop.spread_bindings then
     enzui_desktop.spread_bindings = {
         hl.on("window.close", function(window)
-            if window and window.class == "dev.enzui.WindowSpread" then spread_gone() end
+            if window and window.class == "dev.enzim.WindowSpread" then spread_gone() end
             if window and window.stable_id then enzui_desktop.spread_closing[window.stable_id] = nil end
         end),
         hl.on("workspace.active", spread_gone),

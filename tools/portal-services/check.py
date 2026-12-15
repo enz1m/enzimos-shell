@@ -187,7 +187,7 @@ class Probe:
 
     def notification(self, ready):
         self.call("org.freedesktop.host.portal.Registry", "Register",
-                  VAR("(sa{sv})", ("org.enzui.PortalServicesQA", {})))
+                  VAR("(sa{sv})", ("dev.enzim.PortalServicesQA", {})))
         assert self.call(PROPS, "Get", VAR("(ss)", (PUBLIC + "Notification", "version"))).unpack() == (2,)
         actions, _ = self.signal(FRONTEND, PUBLIC + "Notification", "ActionInvoked")
 

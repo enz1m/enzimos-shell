@@ -989,7 +989,7 @@ impl Shell {
 
     fn open_spread_window(&mut self) -> Task<Message> {
         let area = self.spread.area;
-        let (id, open) = window::open(window_settings("dev.enzui.WindowSpread", area[2], area[3]));
+        let (id, open) = window::open(window_settings("dev.enzim.WindowSpread", area[2], area[3]));
         let reduced = self.window_tokens(None).motion.reduced_motion;
         self.spread.duration = if reduced {
             0.0

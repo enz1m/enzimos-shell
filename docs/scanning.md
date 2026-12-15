@@ -8,8 +8,8 @@ configuration for each request and do not change discovery in other clients.
 
 ## Session bus
 
-Use service and interface `dev.enzui.Scanner1` at `/dev/enzui/Scanner1`.
-Flatpaks need `--talk-name=dev.enzui.Scanner1`. No scanner device access or
+Use service and interface `dev.enzim.Scanner1` at `/dev/enzim/Scanner1`.
+Flatpaks need `--talk-name=dev.enzim.Scanner1`. No scanner device access or
 home directory permission is needed. The service uses a separate connection
 from the desktop portal backend.
 

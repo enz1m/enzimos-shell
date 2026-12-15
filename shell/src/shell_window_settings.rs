@@ -25,32 +25,32 @@ pub(super) fn window_settings(app_id: &str, width: f32, height: f32) -> window::
         size: iced::Size::new(width, height),
         resizable: false,
         decorations: false,
-        transparent: app_id.starts_with("dev.enzui.Capture-")
+        transparent: app_id.starts_with("dev.enzim.Capture-")
             || matches!(
                 app_id,
-                "dev.enzui.Dock"
-                    | "dev.enzui.Desktop"
-                    | "dev.enzui.Launcher"
-                    | "dev.enzui.ControlCenter"
-                    | "dev.enzui.QuickSearch"
-                    | "dev.enzui.NotificationCenter"
-                    | "dev.enzui.NotificationToasts"
-                    | "dev.enzui.Osd"
-                    | "dev.enzui.ClipboardPreview"
-                    | "dev.enzui.Dictation"
-                    | "dev.enzui.Switcher"
-                    | "dev.enzui.WindowSpread"
-                    | "dev.enzui.Shortcuts"
-                    | "dev.enzui.WritingTools"
-                    | "dev.enzui.EmojiPicker"
-                    | "dev.enzui.Keyboard"
-                    | "dev.enzui.PluginPanel"
-                    | "dev.enzui.AssistantPanel"
-                    | "dev.enzui.AssistantTrigger"
-                    | "dev.enzui.WorkspaceOverview"
-                    | "dev.enzui.Sidebar"
-                    | "dev.enzui.SidebarPane"
-                    | "dev.enzui.SidebarBacking"
+                "dev.enzim.Dock"
+                    | "dev.enzim.Desktop"
+                    | "dev.enzim.Launcher"
+                    | "dev.enzim.ControlCenter"
+                    | "dev.enzim.QuickSearch"
+                    | "dev.enzim.NotificationCenter"
+                    | "dev.enzim.NotificationToasts"
+                    | "dev.enzim.Osd"
+                    | "dev.enzim.ClipboardPreview"
+                    | "dev.enzim.Dictation"
+                    | "dev.enzim.Switcher"
+                    | "dev.enzim.WindowSpread"
+                    | "dev.enzim.Shortcuts"
+                    | "dev.enzim.WritingTools"
+                    | "dev.enzim.EmojiPicker"
+                    | "dev.enzim.Keyboard"
+                    | "dev.enzim.PluginPanel"
+                    | "dev.enzim.AssistantPanel"
+                    | "dev.enzim.AssistantTrigger"
+                    | "dev.enzim.WorkspaceOverview"
+                    | "dev.enzim.Sidebar"
+                    | "dev.enzim.SidebarPane"
+                    | "dev.enzim.SidebarBacking"
             ),
         exit_on_close_request: false,
         platform_specific: window::settings::PlatformSpecific {

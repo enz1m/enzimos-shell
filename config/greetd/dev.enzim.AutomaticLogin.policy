@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
-  <action id="dev.enzui.AutomaticLogin">
+  <action id="dev.enzim.AutomaticLogin">
     <description>Change automatic login</description>
     <message>Administrator authentication is required to change automatic login.</message>
     <defaults>

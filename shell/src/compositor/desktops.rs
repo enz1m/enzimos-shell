@@ -74,7 +74,7 @@ impl Compositor {
             .map(|path| path.join("hypr").join(&self.instance).join(".socket2.sock"))
     }
 
-    /// Serves `dev.enzui.Shell.Windows1` while held; see [`crate::window_feed`].
+    /// Serves `dev.enzim.Shell.Windows1` while held; see [`crate::window_feed`].
     pub fn windows_feed(&self) -> iced::Subscription<()> {
         iced::Subscription::run_with(
             (self.executable.clone(), self.instance.clone()),

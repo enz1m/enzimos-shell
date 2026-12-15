@@ -29,7 +29,7 @@ const CURRENT: &str = "keyring-current";
 const PASSWORD: &str = "keyring-password";
 const CONFIRM: &str = "keyring-confirm";
 const MAX_SECRET: usize = 4096;
-const APP_ID: &str = "dev.enzui.KeyringPrompt";
+const APP_ID: &str = "dev.enzim.KeyringPrompt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Field {
@@ -707,7 +707,7 @@ async fn center_over(app_id: Option<String>) {
     };
     for _ in 0..20 {
         if compositor
-            .center_dialog_over("dev.enzui.KeyringPrompt", &app_id)
+            .center_dialog_over("dev.enzim.KeyringPrompt", &app_id)
             .await
             .unwrap_or(true)
         {

@@ -104,8 +104,8 @@ pub(super) enum Surface {
 impl Surface {
     fn class(self) -> &'static str {
         match self {
-            Self::Indicator => "dev.enzui.Dictation",
-            Self::Permission => "dev.enzui.DictationPermission",
+            Self::Indicator => "dev.enzim.Dictation",
+            Self::Permission => "dev.enzim.DictationPermission",
         }
     }
 }

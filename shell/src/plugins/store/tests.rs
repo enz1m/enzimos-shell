@@ -212,7 +212,7 @@ fn dock_upgrade_keeps_an_enabled_installation_and_its_previous_preferences() {
             json!([
                 "app:files-app",
                 "app:enzui-assistant",
-                "app:desktop/dev.enzui.Assistant.desktop",
+                "app:desktop/dev.enzim.Assistant.desktop",
                 "app:enzui-settings"
             ]),
         )

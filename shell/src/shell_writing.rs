@@ -14,7 +14,7 @@ use iced::{
 use std::{process::Stdio, time::Duration};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-const CLASS: &str = "dev.enzui.WritingTools";
+const CLASS: &str = "dev.enzim.WritingTools";
 const WIDTH: f32 = 440.0;
 const HEIGHT: f32 = 370.0;
 

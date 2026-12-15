@@ -5,7 +5,7 @@ use enzui_shell::i18n::tr;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-pub const RETIRED_ASSISTANT_DESKTOP_ID: &str = "dev.enzui.Assistant.desktop";
+pub const RETIRED_ASSISTANT_DESKTOP_ID: &str = "dev.enzim.Assistant.desktop";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
@@ -931,12 +931,12 @@ mod tests {
         let path = folder.path().join("enzui-mimeapps.list");
         let existing = concat!(
             "[Default Applications]\r\n",
-            "text/plain=dev.enzui.Assistant.desktop;dev.enzim.Text.desktop;\r\n",
-            "text/markdown=dev.enzui.Assistant.desktop\r\n",
+            "text/plain=dev.enzim.Assistant.desktop;dev.enzim.Text.desktop;\r\n",
+            "text/markdown=dev.enzim.Assistant.desktop\r\n",
             "[Added Associations]\n",
-            "text/plain=dev.enzim.Text.desktop;dev.enzui.Assistant.desktop;\n",
+            "text/plain=dev.enzim.Text.desktop;dev.enzim.Assistant.desktop;\n",
             "[Custom]\n",
-            "text/plain=dev.enzui.Assistant.desktop",
+            "text/plain=dev.enzim.Assistant.desktop",
         );
         let expected = concat!(
             "[Default Applications]\r\n",
@@ -944,7 +944,7 @@ mod tests {
             "[Added Associations]\n",
             "text/plain=dev.enzim.Text.desktop;\n",
             "[Custom]\n",
-            "text/plain=dev.enzui.Assistant.desktop",
+            "text/plain=dev.enzim.Assistant.desktop",
         );
         std::fs::write(&path, existing).unwrap();
         retire_assistant_from(&path).unwrap();

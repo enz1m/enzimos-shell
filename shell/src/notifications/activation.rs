@@ -223,14 +223,14 @@ mod tests {
             let received = Arc::new(std::sync::Mutex::new(Vec::new()));
             let _owner = bus
                 .serve(
-                    "dev.enzui.ActivationQA",
-                    "/dev/enzui/ActivationQA",
+                    "dev.enzim.ActivationQA",
+                    "/dev/enzim/ActivationQA",
                     App(std::sync::Arc::clone(&received)),
                 )
                 .await;
             let connection = bus.client().await;
             let directory = tempfile::tempdir().unwrap();
-            let path = directory.path().join("dev.enzui.ActivationQA.desktop");
+            let path = directory.path().join("dev.enzim.ActivationQA.desktop");
             std::fs::write(&path, "[Desktop Entry]\nType=Application\nName=QA\nExec=/usr/bin/true\nDBusActivatable=true\n").unwrap();
             let target = || Target::Desktop {
                 path: path.clone(),
@@ -283,14 +283,14 @@ mod tests {
             let received = Arc::new(std::sync::Mutex::new(Vec::new()));
             let _owner = bus
                 .serve(
-                    "dev.enzui.ActivationQA",
-                    "/dev/enzui/ActivationQA",
+                    "dev.enzim.ActivationQA",
+                    "/dev/enzim/ActivationQA",
                     App(std::sync::Arc::clone(&received)),
                 )
                 .await;
             let connection = bus.client().await;
             let directory = tempfile::tempdir().unwrap();
-            let path = directory.path().join("dev.enzui.ActivationQA.desktop");
+            let path = directory.path().join("dev.enzim.ActivationQA.desktop");
             let text = "[Desktop Entry]\nType=Application\nName=QA\nExec=/usr/bin/true\nDBusActivatable=true\n";
             std::fs::write(&path, text).unwrap();
             let identity = FileIdentity::capture(&path).unwrap();

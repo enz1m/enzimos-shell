@@ -8,7 +8,7 @@
 
 static GMainLoop *loop;
 static gboolean finishing;
-static const char *app = "org.enzui.BackgroundQA";
+static const char *app = "dev.enzim.BackgroundQA";
 static const char *service = "org.enzimos.Background1";
 static const char *xml =
     "<node><interface name='org.enzimos.ApplicationLifecycle1'>"
@@ -99,7 +99,7 @@ int main(int argc, char **argv) {
     GDBusNodeInfo *info = g_dbus_node_info_new_for_xml(xml, &error);
     if (!info) { g_clear_error(&error); g_object_unref(bus); return 1; }
     static const GDBusInterfaceVTable table = { .method_call = method };
-    guint object = g_dbus_connection_register_object(bus, "/org/enzui/BackgroundQA", info->interfaces[0], &table, NULL, NULL, &error);
+    guint object = g_dbus_connection_register_object(bus, "/dev/enzim/BackgroundQA", info->interfaces[0], &table, NULL, NULL, &error);
     if (!object) { g_clear_error(&error); g_dbus_node_info_unref(info); g_object_unref(bus); return 1; }
     loop = g_main_loop_new(NULL, FALSE);
     guint owner = g_bus_own_name_on_connection(bus, app, G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE,

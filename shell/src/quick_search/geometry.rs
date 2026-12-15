@@ -415,7 +415,7 @@ impl Shell {
 
     pub(super) fn create_search_window(&mut self, size: iced::Size) -> Task<ShellMessage> {
         let (id, open) = window::open(crate::window_settings(
-            "dev.enzui.QuickSearch",
+            "dev.enzim.QuickSearch",
             size.width,
             size.height,
         ));

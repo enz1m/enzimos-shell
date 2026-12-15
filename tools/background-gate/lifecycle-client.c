@@ -9,9 +9,9 @@
 static GMainLoop *loop;
 static gboolean finishing;
 static const char *app = "dev.enzim.BackgroundQA";
-static const char *service = "org.enzimos.Background1";
+static const char *service = "dev.enzim.Background1";
 static const char *xml =
-    "<node><interface name='org.enzimos.ApplicationLifecycle1'>"
+    "<node><interface name='dev.enzim.ApplicationLifecycle1'>"
     "<method name='QueryStop'><arg type='s' direction='out'/>"
     "<arg type='a(sss)' direction='out'/></method>"
     "<method name='Stop'><arg type='s' direction='in'/><arg type='s' direction='in'/>"

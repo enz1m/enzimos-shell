@@ -114,16 +114,14 @@ impl App {
         self.schema == 1
             && app_id(&self.app_id)
             && ![
-                "dev.enzui.Desktop",
-                "dev.enzui.Compositor",
-                "org.enzimos.Background",
-                "org.enzimos.Activity",
-                "org.enzui.McpCenter",
-                "org.enzui.Desktop",
-                "org.enzui.Shell",
-                "org.enzui.Compositor",
-                "org.enzimos.Background1",
-                "org.enzimos.Activity1",
+                "dev.enzim.Desktop",
+                "dev.enzim.Compositor",
+                "dev.enzim.Shell",
+                "dev.enzim.McpCenter",
+                "dev.enzim.Background",
+                "dev.enzim.Background1",
+                "dev.enzim.Activity",
+                "dev.enzim.Activity1",
             ]
             .contains(&self.app_id.as_str())
             && text(&self.title, 160)

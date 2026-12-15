@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use std::time::Duration;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Type, Value};
 
-const PATH: &str = "/org/enzimos/AI1";
-const INTERFACE: &str = "org.enzimos.AI1.Control";
-const JOB: &str = "org.enzimos.AI1.Control.Job";
+const PATH: &str = "/dev/enzim/AI1";
+const INTERFACE: &str = "dev.enzim.AI1.Control";
+const JOB: &str = "dev.enzim.AI1.Control.Job";
 type Dict = HashMap<String, OwnedValue>;
 type Options<'a> = HashMap<&'a str, Value<'a>>;
 
@@ -162,14 +162,14 @@ fn number(json: &Json, key: &str) -> u32 {
 
 pub(super) fn unsupported(error: &zbus::Error) -> bool {
     matches!(error, zbus::Error::MethodError(name, ..)
-        if name.as_str() == "org.enzimos.AI1.Error.Unsupported")
+        if name.as_str() == "dev.enzim.AI1.Error.Unsupported")
 }
 
 pub(super) fn cancelled(error: &zbus::Error) -> bool {
     matches!(error, zbus::Error::Failure(message) if message == "AI job cancelled")
 }
 
-const BUSY: &str = "org.enzimos.AI1.Error.Busy";
+const BUSY: &str = "dev.enzim.AI1.Error.Busy";
 
 fn install_delay(hint: &str, remaining: Duration) -> Option<Duration> {
     let ms = hint.strip_prefix("retry_after_ms=")?.parse::<u32>().ok()?;

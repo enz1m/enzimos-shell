@@ -4,8 +4,8 @@ use iced::futures::StreamExt;
 use std::{fs, os::unix::fs::MetadataExt, time::Duration};
 use zbus::{Connection, MatchRule, MessageStream};
 
-const NAME: &str = "org.enzimos.Background1";
-const PATH: &str = "/org/enzimos/Background1";
+const NAME: &str = "dev.enzim.Background1";
+const PATH: &str = "/dev/enzim/Background1";
 const EXECUTABLE: &str = "/usr/lib/enzimos-background/enzimos-background-service";
 const UNAVAILABLE: &str =
     "The installed background app service is unavailable. Refresh to check again.";

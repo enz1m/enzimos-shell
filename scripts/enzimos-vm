@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A real enzimOS installation, for testing the desktop against its system
-backend (org.enzimos.System1), greetd and polkit.
+backend (dev.enzim.System1), greetd and polkit.
 
 Install a supplied enzimOS ISO onto a private disk under .build/enzimos-vm.
 The install runs offline with disposable credentials. The installed guest uses

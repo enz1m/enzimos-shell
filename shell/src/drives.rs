@@ -651,9 +651,9 @@ async fn remove_with_mount_service(path: &str) -> Option<Result<(), String>> {
     let session = crate::bus::session().await?;
     let proxy = zbus::Proxy::new(
         &session,
-        "org.enzimos.Mount1",
-        "/org/enzimos/Mount1",
-        "org.enzimos.Mount1",
+        "dev.enzim.Mount1",
+        "/dev/enzim/Mount1",
+        "dev.enzim.Mount1",
     )
     .await
     .ok()?;
@@ -669,7 +669,7 @@ async fn remove_with_mount_service(path: &str) -> Option<Result<(), String>> {
             None
         }
         Err(zbus::Error::MethodError(name, Some(message), _))
-            if name.as_str() == "org.enzimos.Mount1.Error.Busy" =>
+            if name.as_str() == "dev.enzim.Mount1.Error.Busy" =>
         {
             Some(Err(message
                 .chars()

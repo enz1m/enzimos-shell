@@ -1,9 +1,9 @@
 # Native background shutdown fixture
 
 `lifecycle-client.c` is a public timer implementing
-`org.enzimos.ApplicationLifecycle1` for a disposable enzimOS guest. It owns
+`dev.enzim.ApplicationLifecycle1` for a disposable enzimOS guest. It owns
 `dev.enzim.BackgroundQA` and accepts calls only from the current unique owner
-of `org.enzimos.Background1`. It requires UID >= 1000 and
+of `dev.enzim.Background1`. It requires UID >= 1000 and
 `ENZUI_BACKGROUND_QA=owned-disposable-guest`; it refuses Flatpak execution.
 
 Build on disk, with the VM inactive and the normal build budget:

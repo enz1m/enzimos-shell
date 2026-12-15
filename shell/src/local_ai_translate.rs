@@ -103,7 +103,7 @@ pub(super) fn refresh() -> Task<ParentMessage> {
                 .call_method(
                     (!trusted).then_some(enzui_ai::BUS_NAME),
                     enzui_ai::OBJECT_PATH,
-                    Some("org.enzimos.AI1.Translation"),
+                    Some("dev.enzim.AI1.Translation"),
                     "ListLanguagePairs",
                     &(HashMap::<&str, zbus::zvariant::Value<'_>>::new(),),
                 )

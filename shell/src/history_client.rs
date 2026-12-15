@@ -1,11 +1,11 @@
-//! Client for `org.enzimos.History1` (enzimos-history): space measurement,
+//! Client for `dev.enzim.History1` (enzimos-history): space measurement,
 //! what backups skip, removals waiting for the backup drive, and the free-space
 //! floor of home history.
 use crate::i18n::tr;
 use serde_json::Value;
 
-const NAME: &str = "org.enzimos.History1";
-const PATH: &str = "/org/enzimos/History1";
+const NAME: &str = "dev.enzim.History1";
+const PATH: &str = "/dev/enzim/History1";
 
 /// Where the space goes, as last measured in the background.
 #[derive(Clone, Debug, Default, PartialEq)]

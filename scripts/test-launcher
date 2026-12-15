@@ -62,12 +62,12 @@ class LauncherTests(unittest.TestCase):
 
     def test_app_launch_rejects_unknown_ids_and_foreign_displays(self):
         launcher = LAUNCHER.parent/'scripts/launch-desktop-app'
-        result = subprocess.run([str(launcher),'../text-app'],env=self.env,capture_output=True,text=True,timeout=5)
+        result = subprocess.run([str(launcher),'../enzim-text'],env=self.env,capture_output=True,text=True,timeout=5)
         self.assertEqual(result.returncode,2)
         (self.runtime/'instance').write_text('owned-instance')
         (self.runtime/'wayland-display').write_text('wayland-owned')
         env = {**self.env,'HYPRLAND_INSTANCE_SIGNATURE':'owned-instance','WAYLAND_DISPLAY':'wayland-other'}
-        result = subprocess.run([str(launcher),'text-app'],env=env,capture_output=True,text=True,timeout=5)
+        result = subprocess.run([str(launcher),'enzim-text'],env=env,capture_output=True,text=True,timeout=5)
         self.assertEqual(result.returncode,2)
         self.assertIn('Wrong desktop display',result.stderr)
 
@@ -78,7 +78,7 @@ class LauncherTests(unittest.TestCase):
         launcher = fake_root/'scripts/launch-desktop-app'
         launcher.write_bytes((LAUNCHER.parent/'scripts/launch-desktop-app').read_bytes())
         launcher.chmod(0o700)
-        self.script(fake_root/'.build/apps/bin/terminal-emulator',
+        self.script(fake_root/'.build/apps/bin/enzim-terminal',
                     'printf "%s\\n" "${XDG_CONFIG_HOME:-unset}" "${XDG_DATA_HOME:-unset}" "${XDG_STATE_HOME:-unset}" "${XDG_CONFIG_DIRS:-unset}"\n')
         (self.runtime/'instance').write_text('owned-instance')
         (self.runtime/'wayland-display').write_text('wayland-owned')
@@ -88,14 +88,14 @@ class LauncherTests(unittest.TestCase):
                'ENZUI_DESKTOP_SESSION':'installed','HOME':str(home),**extra}
         for name in ('XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_STATE_HOME','XDG_CONFIG_DIRS'):
             if name not in extra: env.pop(name,None)
-        result = subprocess.run([str(launcher),'terminal-emulator'],env=env,capture_output=True,text=True,timeout=5)
+        result = subprocess.run([str(launcher),'enzim-terminal'],env=env,capture_output=True,text=True,timeout=5)
         self.assertEqual(result.returncode,0,result.stderr)
         return home, result
 
     def test_installed_login_apps_use_the_accounts_own_folders(self):
         custom = self.root/'custom-data'
         home, _ = self.installed_launch({'XDG_DATA_HOME':str(custom),'XDG_CONFIG_HOME':'relative/config'})
-        log = home/'.local/state/enzui/apps/terminal-emulator.log'
+        log = home/'.local/state/enzui/apps/enzim-terminal.log'
         config, data, state, dirs = log.read_text().splitlines()[:4]
         self.assertEqual((config, data, state, dirs), ('unset', str(custom), 'unset', 'unset'))
         self.assertFalse((self.runtime/'apps/data').exists())
@@ -121,7 +121,7 @@ class LauncherTests(unittest.TestCase):
         launcher = fake_root/'scripts/launch-desktop-app'
         launcher.write_bytes((LAUNCHER.parent/'scripts/launch-desktop-app').read_bytes())
         launcher.chmod(0o700)
-        self.script(fake_root/'.build/apps/bin/text-app',
+        self.script(fake_root/'.build/apps/bin/enzim-text',
                     'printf "%s\\n" "$XDG_CONFIG_HOME" "$XDG_CONFIG_DIRS"\n')
         (self.runtime/'instance').write_text('owned-instance')
         (self.runtime/'wayland-display').write_text('wayland-owned')
@@ -131,10 +131,10 @@ class LauncherTests(unittest.TestCase):
         env = {**self.env,'HYPRLAND_INSTANCE_SIGNATURE':'owned-instance',
                'WAYLAND_DISPLAY':'wayland-owned',
                'XDG_CONFIG_HOME':str(session_config)}
-        result = subprocess.run([str(launcher),'text-app'],env=env,
+        result = subprocess.run([str(launcher),'enzim-text'],env=env,
                                 capture_output=True,text=True,timeout=5)
         self.assertEqual(result.returncode,0,result.stderr)
-        home, dirs = (self.runtime/'apps/text-app.log').read_text().splitlines()[:2]
+        home, dirs = (self.runtime/'apps/enzim-text.log').read_text().splitlines()[:2]
         self.assertEqual(home,str(self.runtime/'apps/config'))
         self.assertIn(str(session_config),dirs.split(':'))
         self.assertTrue((session_config/'enzui/theme.toml').is_file())

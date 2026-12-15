@@ -27,10 +27,10 @@ impl App {
 #[must_use]
 pub fn desktop_id(id: &str) -> Option<&'static str> {
     Some(match id {
-        "files-app" => "dev.enzim.Files",
-        "text-app" => "dev.enzim.Text",
-        "terminal-emulator" => "dev.enzim.Terminal",
-        "task-manager-app" => "dev.enzim.TaskManager",
+        "enzim-files" => "dev.enzim.Files",
+        "enzim-text" => "dev.enzim.Text",
+        "enzim-terminal" => "dev.enzim.Terminal",
+        "enzim-task-manager" => "dev.enzim.TaskManager",
         _ => return None,
     })
 }
@@ -45,7 +45,7 @@ pub const APPS: &[App] = &[
         color: [106, 114, 130],
     },
     App {
-        id: "files-app",
+        id: "enzim-files",
         name: "Files",
         description: "Folders and documents",
         icon: "folder",
@@ -53,7 +53,7 @@ pub const APPS: &[App] = &[
         color: [55, 130, 220],
     },
     App {
-        id: "text-app",
+        id: "enzim-text",
         name: "Text",
         description: "Write and edit",
         icon: "file-text",
@@ -61,7 +61,7 @@ pub const APPS: &[App] = &[
         color: [61, 151, 126],
     },
     App {
-        id: "terminal-emulator",
+        id: "enzim-terminal",
         name: "Terminal",
         description: "Command line",
         icon: "terminal",
@@ -69,7 +69,7 @@ pub const APPS: &[App] = &[
         color: [105, 104, 133],
     },
     App {
-        id: "task-manager-app",
+        id: "enzim-task-manager",
         name: "System Monitor",
         description: "Processes and resources",
         icon: "activity",

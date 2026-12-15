@@ -1048,8 +1048,8 @@ impl Compositor {
         {
             return Err(tr("shell-dock-folder-unavailable").into());
         }
-        let desktop_id = crate::catalog::desktop_id("files-app").expect("registered Files app");
-        let executable = crate::catalog::executable(root, "files-app");
+        let desktop_id = crate::catalog::desktop_id("enzim-files").expect("registered Files app");
+        let executable = crate::catalog::executable(root, "enzim-files");
         let mut command = if executable.is_file() {
             if !crate::parental::program_allowed(&executable) {
                 return Err(tr("shell-this-app-is-not-allowed-on-this-account").into());
@@ -1058,7 +1058,7 @@ impl Compositor {
                 desktop_id,
                 root.join("scripts/launch-desktop-app").as_os_str(),
             );
-            command.arg("files-app");
+            command.arg("enzim-files");
             command
         } else {
             let entry = super::catalogue::installed_entry(desktop_id)

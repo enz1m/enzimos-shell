@@ -442,15 +442,15 @@ impl App {
                 return None;
             };
             let names: &[&str] = match id.as_str() {
-                "terminal-emulator" => &["dev.enzim.Terminal", "utilities-terminal"],
-                "files-app" => &["dev.enzim.Files", "system-file-manager", "folder"],
-                "text-app" => &[
+                "enzim-terminal" => &["dev.enzim.Terminal", "utilities-terminal"],
+                "enzim-files" => &["dev.enzim.Files", "system-file-manager", "folder"],
+                "enzim-text" => &[
                     "dev.enzim.Text",
                     "accessories-text-editor",
                     "text-editor",
                 ],
                 "enzui-settings" => &["dev.enzim.Settings", "preferences-system"],
-                "task-manager-app" => &["dev.enzim.TaskManager", "utilities-system-monitor"],
+                "enzim-task-manager" => &["dev.enzim.TaskManager", "utilities-system-monitor"],
                 _ => &["application-x-executable"],
             };
             self.classes

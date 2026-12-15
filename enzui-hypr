@@ -368,7 +368,7 @@ usage() {
         '  smoke              Check config, shell and GPU rendering' \
         '  stop / restart     Stop owned processes / restart compositor' \
         '  resize WxH [SCALE] Resize its output' \
-        '  mobile [WxH] [SCALE] Minimal remote-app geometry' \
+        '  mobile [WxH] [SCALE] Minimal enzim-remote geometry' \
         '  display-info       Print machine-readable display metadata' \
         '  logs [NAME]        Tail compositor or named app log'
 }

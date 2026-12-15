@@ -212,7 +212,7 @@ pub fn pinned(standard: &[Place]) -> Vec<Place> {
     let home = home();
     let config = config_home(&home);
     pinned_from(
-        &read_bounded(&config.join("files-app/bookmarks")),
+        &read_bounded(&config.join("enzim-files/bookmarks")),
         &read_bounded(&config.join("gtk-3.0/bookmarks")),
     )
     .into_iter()

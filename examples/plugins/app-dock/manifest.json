@@ -194,7 +194,7 @@
       "kind": "applications",
       "default": [
         "app:desktop/dev.enzim.Browser.desktop",
-        "app:files-app",
+        "app:enzim-files",
         "app:desktop/dev.enzim.Store.desktop",
         "app:enzui-settings"
       ]

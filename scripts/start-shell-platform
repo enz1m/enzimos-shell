@@ -1162,7 +1162,7 @@ def installed_layout():
 def installed_terminal():
     # The login's explicit ENZUI_TERMINAL takes precedence over the exported app.
     apps = json.loads((ROOT / "installed.json").read_text()).get("apps")
-    terminal = Path(apps) / "terminal-emulator" if apps else None
+    terminal = Path(apps) / "enzim-terminal" if apps else None
     if terminal and terminal.is_absolute() and terminal.is_file() and os.access(terminal, os.X_OK):
         return str(terminal)
     return None

@@ -252,7 +252,7 @@ mod tests {
                 .unwrap()
                 .push(format!("shortcuts:{pid}:{start}"));
             format!(
-                "{{\"pid\":{pid},\"start_time\":{start},\"directory\":\"/tmp/project\",\"folder_uri\":\"file:///tmp/project\",\"folder\":{{\"argv\":[\"/usr/bin/xdg-open\",\"file:///tmp/project\"],\"directory\":\"/tmp/project\"}},\"terminal\":{{\"argv\":[\"/usr/bin/terminal-emulator\",\"--working-directory\",\"/tmp/project\"],\"directory\":\"/tmp/project\"}}}}"
+                "{{\"pid\":{pid},\"start_time\":{start},\"directory\":\"/tmp/project\",\"folder_uri\":\"file:///tmp/project\",\"folder\":{{\"argv\":[\"/usr/bin/xdg-open\",\"file:///tmp/project\"],\"directory\":\"/tmp/project\"}},\"terminal\":{{\"argv\":[\"/usr/bin/enzim-terminal\",\"--working-directory\",\"/tmp/project\"],\"directory\":\"/tmp/project\"}}}}"
             )
         }
         fn container_shortcuts(&self, engine: String, socket: String, id: String) -> String {
@@ -260,7 +260,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(format!("container-shortcuts:{engine}:{socket}:{id}"));
-            "{\"directory\":\"/tmp/project\",\"folder_uri\":\"file:///tmp/project\",\"folder\":{\"argv\":[\"/usr/bin/xdg-open\",\"file:///tmp/project\"],\"directory\":\"/tmp/project\"},\"terminal\":{\"argv\":[\"/usr/bin/terminal-emulator\",\"--working-directory\",\"/tmp/project\"],\"directory\":\"/tmp/project\"}}".into()
+            "{\"directory\":\"/tmp/project\",\"folder_uri\":\"file:///tmp/project\",\"folder\":{\"argv\":[\"/usr/bin/xdg-open\",\"file:///tmp/project\"],\"directory\":\"/tmp/project\"},\"terminal\":{\"argv\":[\"/usr/bin/enzim-terminal\",\"--working-directory\",\"/tmp/project\"],\"directory\":\"/tmp/project\"}}".into()
         }
         fn inspect(&self, pid: u32, start: u64) -> String {
             self.calls

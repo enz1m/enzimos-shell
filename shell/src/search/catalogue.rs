@@ -981,7 +981,7 @@ mod tests {
             let root = tempfile::tempdir().unwrap();
             let bin = root.path().join(".build/apps/bin");
             fs::create_dir_all(&bin).unwrap();
-            fs::write(bin.join("files-app"), "").unwrap();
+            fs::write(bin.join("enzim-files"), "").unwrap();
             let flatpak = root.path().join("flatpak");
             let native = root.path().join("native");
             fs::create_dir_all(&flatpak).unwrap();
@@ -995,7 +995,7 @@ mod tests {
                 native.join("dev.enzim.Files.desktop"),
                 format!(
                     "[Desktop Entry]\nType=Application\nName=Files\nComment=Folders and documents\nExec={}\n",
-                    bin.join("files-app").display()
+                    bin.join("enzim-files").display()
                 ),
             )
             .unwrap();
@@ -1029,7 +1029,7 @@ mod tests {
                 assert!(
                     files
                         .iter()
-                        .any(|item| item.id == "app:files-app" && item.title == "Files")
+                        .any(|item| item.id == "app:enzim-files" && item.title == "Files")
                 );
                 // App rows show no second line, so the name carries the label.
                 assert!(
@@ -1053,7 +1053,7 @@ mod tests {
             let text: Vec<_> = items.iter().filter(|item| item.title == "Text").collect();
             assert_eq!(text.len(), 1);
             assert_ne!(text[0].subtitle, tr("shell-not-installed-in-this-desktop"));
-            assert!(items.iter().any(|item| item.id == "app:files-app"
+            assert!(items.iter().any(|item| item.id == "app:enzim-files"
                 && item.subtitle == tr("shell-not-installed-in-this-desktop")));
         }
         {

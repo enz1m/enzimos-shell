@@ -52,7 +52,7 @@ fn entry(id: &str) -> Option<crate::search::Item> {
 pub(super) fn manager() -> AppTarget {
     match entry(MANAGER).and_then(|item| item.target) {
         Some(Target::App(target)) => target,
-        _ => AppTarget::Prepared("task-manager-app".into()),
+        _ => AppTarget::Prepared("enzim-task-manager".into()),
     }
 }
 
@@ -103,15 +103,15 @@ impl Losses {
         if ids.is_empty() {
             // A short-lived app can exit before the wakeup arrives.
             let desktop = match name {
-                "mail-app" => Some("dev.enzim.Mail"),
-                "calendar-app" => Some("dev.enzim.Calendar"),
-                "enz-messages" => Some("dev.enzim.Messages"),
-                "music-app" => Some("dev.enzim.Music"),
-                "enz-photos" => Some("dev.enzim.Photos"),
-                "reader-app" => Some("dev.enzim.Reader"),
-                "remote-app" => Some("dev.enzim.Remote"),
-                "store-app" => Some("dev.enzim.Store"),
-                "video-app" => Some("dev.enzim.Video"),
+                "enzim-mail" => Some("dev.enzim.Mail"),
+                "enzim-calendar" => Some("dev.enzim.Calendar"),
+                "enzim-messages" => Some("dev.enzim.Messages"),
+                "enzim-music" => Some("dev.enzim.Music"),
+                "enzim-photos" => Some("dev.enzim.Photos"),
+                "enzim-reader" => Some("dev.enzim.Reader"),
+                "enzim-remote" => Some("dev.enzim.Remote"),
+                "enzim-store" => Some("dev.enzim.Store"),
+                "enzim-video" => Some("dev.enzim.Video"),
                 "task-manager-ap" => Some(MANAGER),
                 "terminal-emulat" => Some("dev.enzim.Terminal"),
                 _ => crate::catalog::desktop_id(name),

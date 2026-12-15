@@ -114,7 +114,7 @@ fn state_path() -> Option<std::path::PathBuf> {
         .or_else(|| {
             std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".local/state"))
         })?;
-    Some(base.join("enzui/backup-notices.json"))
+    Some(base.join("enzimos/backup-notices.json"))
 }
 
 /// Check once: query the status, decide, remember and notify.

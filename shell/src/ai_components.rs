@@ -152,7 +152,7 @@ fn notice_path() -> Option<PathBuf> {
         .or_else(|| {
             std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"))
         })?;
-    Some(base.join("enzui/ai-components-notice.json"))
+    Some(base.join("enzimos/ai-components-notice.json"))
 }
 
 fn missing_for_notice(row: &Component) -> bool {

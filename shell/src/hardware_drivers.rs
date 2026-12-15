@@ -355,7 +355,7 @@ fn notice_path() -> Option<PathBuf> {
         .or_else(|| {
             std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"))
         })?;
-    Some(base.join("enzui/hardware-drivers-notice.json"))
+    Some(base.join("enzimos/hardware-drivers-notice.json"))
 }
 
 /// What was already announced: offered drivers, and drivers announced as needing a restart.

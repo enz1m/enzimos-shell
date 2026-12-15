@@ -775,7 +775,7 @@ fn state_file(name: &str) -> Option<std::path::PathBuf> {
         .or_else(|| {
             std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".local/state"))
         })?;
-    Some(state.join("enzui").join(name))
+    Some(state.join("enzimos").join(name))
 }
 
 fn last_view_path() -> Option<std::path::PathBuf> {

@@ -43,7 +43,7 @@ fn binary() -> Option<PathBuf> {
         .filter(|p| p.is_absolute() && p.is_file())
         .or_else(|| {
             [
-                "/usr/lib/enzui/bin/enzwall",
+                "/usr/lib/enzimos-desktop/bin/enzwall",
                 "/usr/libexec/enzui/enzwall",
                 "/usr/bin/enzwall",
             ]
@@ -57,7 +57,7 @@ fn scene(wallpaper: &Wallpaper) -> Option<PathBuf> {
     let root = std::env::var_os("ENZUI_DESKTOP_ROOT")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| "/usr/share/enzui".into());
+        .unwrap_or_else(|| "/usr/share/enzimos-desktop".into());
     let scenes = root.join("enzwall/scenes").canonicalize().ok()?;
     let scene = scenes.join(id).canonicalize().ok()?;
     (scene.parent() == Some(scenes.as_path()) && scene.join("scene.toml").is_file())

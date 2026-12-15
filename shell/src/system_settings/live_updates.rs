@@ -866,10 +866,10 @@ mod tests {
     fn only_an_unlinked_executable_counts_as_replaced() {
         use std::path::Path;
         assert!(replaced(Some(Path::new(
-            "/usr/lib/enzui/bin/enzimos-settings (deleted)"
+            "/usr/lib/enzimos-desktop/bin/enzimos-settings (deleted)"
         ))));
         assert!(!replaced(Some(Path::new(
-            "/usr/lib/enzui/bin/enzimos-settings"
+            "/usr/lib/enzimos-desktop/bin/enzimos-settings"
         ))));
         assert!(!replaced(None));
     }

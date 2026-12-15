@@ -63,7 +63,7 @@ pub fn path() -> Option<PathBuf> {
         .or_else(|| {
             std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"))
         })?;
-    Some(state.join("enzui/session-apps.json"))
+    Some(state.join("enzimos/session-apps.json"))
 }
 
 /// Claims this login's one restore: true the first time per logind session
@@ -231,7 +231,7 @@ pub fn launch_lua(
         format!(
             "'{}' proxy-run -- ",
             std::env::var("ENZUI_SHELL_BIN_DIR")
-                .unwrap_or_else(|_| "/usr/lib/enzui/bin".into())
+                .unwrap_or_else(|_| "/usr/lib/enzimos-desktop/bin".into())
                 .trim_end_matches('/')
                 .replace('\'', "'\\''") + "/enzimos-shell-command"
         )
@@ -324,7 +324,7 @@ mod tests {
                 ]
             );
             let directory = tempfile::tempdir().unwrap();
-            let file = directory.path().join("enzui/session-apps.json");
+            let file = directory.path().join("enzimos/session-apps.json");
             save(&file, &chosen).unwrap();
             assert_eq!(load(&file), chosen);
             std::fs::write(&file, r#"{"version":1,"apps":[{"id":"x;rm.desktop","workspace":1},{"id":"a.b.desktop","workspace":0},{"id":"c.d.desktop","workspace":1,"place":{"monitor":"a b","floating":true,"at":[0,0],"size":[1,1]}}]}"#).unwrap();

@@ -112,8 +112,8 @@ class PlatformTests(unittest.TestCase):
     def test_compositor_state_lives_apart_from_hyprlands(self):
         home = self.root / "home"
         homes = platform.compositor_state_homes({"HOME": str(home), "XDG_CACHE_HOME": str(self.root / "cache")})
-        self.assertEqual(homes, {"ENZUI_HYPR_DATA_HOME": str(home / ".local/share/enzui/compositor"),
-                                 "ENZUI_HYPR_CACHE_HOME": str(self.root / "cache/enzui/compositor")})
+        self.assertEqual(homes, {"ENZUI_HYPR_DATA_HOME": str(home / ".local/share/enzimos/compositor"),
+                                 "ENZUI_HYPR_CACHE_HOME": str(self.root / "cache/enzimos/compositor")})
         for directory in homes.values():
             self.assertEqual(Path(directory).stat().st_mode & 0o777, 0o700)
         self.assertFalse((home / ".local/share/hyprland").exists())
@@ -669,8 +669,8 @@ class PlatformTests(unittest.TestCase):
         peer = {"pid": 41, "start": 9}
         platform.publish(runtime / "session-bus-peer.json", peer)
         config = {"runtime": str(runtime), "unit": "owned.service", "xdg_runtime": str(self.root), "installed": True,
-                  "build": "/usr/lib/enzui/compositor", "settings": "/home/ann/.config/enzimos-shell/settings.json",
-                  "shell_bin_dir": "/usr/lib/enzui/bin"}
+                  "build": "/usr/lib/enzimos-desktop/compositor", "settings": "/home/ann/.config/enzimos-shell/settings.json",
+                  "shell_bin_dir": "/usr/lib/enzimos-desktop/bin"}
         identity = {"pid": 42, "start": 10, "display": "wayland-1", "instance": "owned-instance"}
         with mock.patch.dict(os.environ, {"DBUS_SESSION_BUS_ADDRESS": "unix:path=/owned-bus"}, clear=True), mock.patch.object(platform, "private_bus", return_value=peer), \
                 mock.patch.object(platform, "compositor", return_value=identity), mock.patch.object(platform, "command") as command, \
@@ -684,9 +684,9 @@ class PlatformTests(unittest.TestCase):
             self.assertIn("http_proxy=http://proxy.example:3128", args)
             self.assertIn("XDG_CURRENT_DESKTOP=enzimOS:enzUI:Hyprland", args)
             self.assertIn(b"XDG_CURRENT_DESKTOP=enzimOS:enzUI:Hyprland:GNOME\n", platform.read_private(self.root / "enzui-proxy-portal.env"))
-            for expected in ("ENZUI_PLUGIN_ISOLATION=delegated", "ENZUI_DESKTOP_SESSION=installed", "ENZUI_HYPR_CONTROL_BIN=/usr/lib/enzui/compositor/hyprland-current-build/hyprctl/hyprctl",
+            for expected in ("ENZUI_PLUGIN_ISOLATION=delegated", "ENZUI_DESKTOP_SESSION=installed", "ENZUI_HYPR_CONTROL_BIN=/usr/lib/enzimos-desktop/compositor/hyprland-current-build/hyprctl/hyprctl",
                              f"ENZUI_HYPR_RUNROOT={runtime}", "ENZUI_SHELL_SETTINGS=/home/ann/.config/enzimos-shell/settings.json",
-                             "ENZUI_SHELL_BIN_DIR=/usr/lib/enzui/bin", "WAYLAND_DISPLAY=wayland-1", "DISPLAY=:19",
+                             "ENZUI_SHELL_BIN_DIR=/usr/lib/enzimos-desktop/bin", "WAYLAND_DISPLAY=wayland-1", "DISPLAY=:19",
                              "_JAVA_AWT_WM_NONREPARENTING=1", "GDK_BACKEND=wayland,x11", "QT_QPA_PLATFORM=wayland;xcb"):
                 self.assertIn(expected, args)
 

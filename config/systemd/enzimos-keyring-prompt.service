@@ -7,7 +7,7 @@ After=enzimos-session.target
 [Service]
 Type=dbus
 BusName=dev.enzim.SecretPrompter
-ExecStart=/usr/lib/enzui/bin/enzimos-keyring-prompt
+ExecStart=/usr/lib/enzimos-desktop/bin/enzimos-keyring-prompt
 NoNewPrivileges=yes
 LimitCORE=0
 Restart=on-failure

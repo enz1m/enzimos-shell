@@ -22,8 +22,8 @@ use tokio::{
 };
 
 const FRAME: usize = 4096;
-const INSTALLED_BIN: &str = "/usr/lib/enzui/bin";
-const INSTALLED_LIB: &str = "/usr/lib/enzui/compositor/prefix/lib";
+const INSTALLED_BIN: &str = "/usr/lib/enzimos-desktop/bin";
+const INSTALLED_LIB: &str = "/usr/lib/enzimos-desktop/compositor/prefix/lib";
 type Failure = (&'static str, &'static str);
 
 fn report((stage, reason): Failure) {
@@ -292,7 +292,7 @@ mod tests {
         use crate::desktop_session::Mode;
         use std::ffi::OsStr;
 
-        let installed = b"LD_LIBRARY_PATH=/usr/lib/enzui/compositor/prefix/lib\0";
+        let installed = b"LD_LIBRARY_PATH=/usr/lib/enzimos-desktop/compositor/prefix/lib\0";
         let foreign = b"LD_LIBRARY_PATH=/tmp/foreign-library\0";
         assert!(clean_loader_environment(
             installed,

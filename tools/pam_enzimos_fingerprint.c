@@ -29,8 +29,8 @@ PAM_EXTERN int pam_sm_authenticate(pam_handle_t *pam, int flags, int argc,
 
     if (!strcmp(argv[0], "record"))
         return pam_set_data(pam, PASSWORD_TRANSACTION, (void *)&password_transaction, NULL);
-    const int face = !strcmp(service, "enzui-greetd-face");
-    if (!face && strcmp(service, "enzui-greetd-fingerprint"))
+    const int face = !strcmp(service, "enzimos-greeter-face");
+    if (!face && strcmp(service, "enzimos-greeter-fingerprint"))
         return unavailable;
 
     struct fp_account account;
@@ -65,7 +65,7 @@ PAM_EXTERN int pam_sm_setcred(pam_handle_t *pam, int flags, int argc,
         if (pam_get_data(pam, PASSWORD_TRANSACTION, &authenticated) == PAM_SUCCESS &&
             authenticated == &password_transaction &&
             pam_get_item(pam, PAM_SERVICE, &service) == PAM_SUCCESS && service &&
-            (!strcmp(service, "enzui-greetd") || !strcmp(service, "enzui-greetd-fingerprint")) &&
+            (!strcmp(service, "enzimos-greeter") || !strcmp(service, "enzimos-greeter-fingerprint")) &&
             pam_get_user(pam, &user, NULL) == PAM_SUCCESS && user &&
             fp_account(user, 0, &account))
             fp_receipt(&account, FP_PASSWORD);

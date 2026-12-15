@@ -539,7 +539,7 @@ fn query_now(mime: &str) -> Option<String> {
     (!id.is_empty() && id != RETIRED_ASSISTANT_DESKTOP_ID).then_some(id)
 }
 
-const INSTALLED_TERMINAL: &str = "/usr/lib/enzui/apps/enzim-terminal";
+const INSTALLED_TERMINAL: &str = "/usr/lib/enzimos-desktop/apps/enzim-terminal";
 
 /// The installed candidates and current choices (blocking); `terminal` is
 /// the chosen program, empty for the installed one.

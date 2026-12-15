@@ -165,8 +165,8 @@ pub(crate) fn login_name() -> &'static str {
 }
 
 fn service() -> &'static CStr {
-    if std::path::Path::new("/etc/pam.d/enzui-lock").is_file() {
-        c"enzui-lock"
+    if std::path::Path::new("/etc/pam.d/enzimos-lock").is_file() {
+        c"enzimos-lock"
     } else {
         c"login"
     }
@@ -295,15 +295,15 @@ extern "C" fn fingerprint_conversation(
 
 /// Whether this system offers fingerprint unlock at all.
 pub(crate) fn fingerprint_offered() -> bool {
-    std::path::Path::new("/etc/pam.d/enzui-fingerprint").is_file()
+    std::path::Path::new("/etc/pam.d/enzimos-fingerprint").is_file()
         && std::path::Path::new("/usr/lib/security/pam_fprintd.so").is_file()
 }
 
-// Waits for the current user's finger through the `enzui-fingerprint` PAM
+// Waits for the current user's finger through the `enzimos-fingerprint` PAM
 // service (pam_fprintd only), passing its messages to `show`. Blocking; run
 // it beside the password, off the UI thread.
 pub(crate) fn fingerprint(show: &dyn Fn(String)) -> Fingerprint {
-    match biometric(c"enzui-fingerprint", show) {
+    match biometric(c"enzimos-fingerprint", show) {
         Some(PAM_SUCCESS) => Fingerprint::Matched,
         Some(PAM_MAXTRIES) => Fingerprint::Refused,
         _ => Fingerprint::Unavailable,
@@ -320,10 +320,10 @@ pub(crate) enum Face {
     Unavailable,
 }
 
-// Looks for the current user's face through the `enzui-face` PAM service (pam_howdy only),
+// Looks for the current user's face through the `enzimos-face` PAM service (pam_howdy only),
 // passing its messages to `show`. Blocking; Howdy's own timeout bounds the camera.
 pub(crate) fn face(show: &dyn Fn(String)) -> Face {
-    match biometric(c"enzui-face", show) {
+    match biometric(c"enzimos-face", show) {
         Some(PAM_SUCCESS) => Face::Matched,
         Some(PAM_AUTH_ERR) => Face::Refused,
         _ => Face::Unavailable,
@@ -359,6 +359,6 @@ fn biometric(service: &CStr, show: &dyn Fn(String)) -> Option<c_int> {
 
 /// Whether this system offers face unlock at all.
 pub(crate) fn face_offered() -> bool {
-    std::path::Path::new("/etc/pam.d/enzui-face").is_file()
+    std::path::Path::new("/etc/pam.d/enzimos-face").is_file()
         && std::path::Path::new("/usr/lib/security/pam_howdy.so").is_file()
 }

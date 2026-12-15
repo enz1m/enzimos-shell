@@ -9,7 +9,7 @@ use tokio::process::Command;
 pub(super) const LOCAL_SERVER: &str = "/run/cups/cups.sock";
 mod ipp;
 
-const QUEUE_CONTROL: &str = "/usr/lib/enzui/enzimos-print-queue";
+const QUEUE_CONTROL: &str = "/usr/lib/enzimos-desktop/enzimos-print-queue";
 const SERVICE: &str = "org.opensuse.CupsPkHelper.Mechanism";
 
 // How long a change may wait, including the administrator dialog.

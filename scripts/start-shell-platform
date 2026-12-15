@@ -805,7 +805,7 @@ def compositor_state_homes(environ=None):
     homes = {}
     for key, xdg, default in (("ENZUI_HYPR_DATA_HOME", "XDG_DATA_HOME", ".local/share"),
                               ("ENZUI_HYPR_CACHE_HOME", "XDG_CACHE_HOME", ".cache")):
-        directory = base(xdg, default) / "enzui/compositor"
+        directory = base(xdg, default) / "enzimos/compositor"
         try:
             directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         except OSError:
@@ -1394,7 +1394,7 @@ def installed(args):
     stopping = []
     def stop(*_):
         stopping.append(True)
-    state = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "enzui"
+    state = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "enzimos"
     try:
         command(options)
         for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):

@@ -51,7 +51,7 @@ fn path() -> Option<PathBuf> {
         .or_else(|| {
             std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"))
         })?;
-    Some(state.join("enzui/session-ended.json"))
+    Some(state.join("enzimos/session-ended.json"))
 }
 
 /// Reads the launcher's notice. Only a small, private regular file owned by this user counts.

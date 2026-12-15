@@ -26,7 +26,7 @@ use std::time::Instant;
         reason = "Windowless lifecycle declarations are exercised by the app-scoped tests."
     )
 )]
-pub(super) const INSTALLED_EXECUTABLE: &str = "/usr/lib/enzui/bin/enzimos-settings";
+pub(super) const INSTALLED_EXECUTABLE: &str = "/usr/lib/enzimos-desktop/bin/enzimos-settings";
 const URI_SCHEME: &str = "enzimos-settings:";
 
 // Settings' window needs the person's ordinary desktop rights (wallpapers,

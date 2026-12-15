@@ -13,7 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define STATE_DIRECTORY "/run/enzui-fingerprint"
+#define STATE_DIRECTORY "/run/enzimos-fingerprint"
 #define PREF_DIRECTORY "/var/lib/enzimos-fingerprint-sign-in"
 #define MAX_MISMATCHES 3
 

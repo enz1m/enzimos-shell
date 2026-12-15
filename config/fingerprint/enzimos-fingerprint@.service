@@ -3,7 +3,7 @@ Description=Fingerprint password policy request
 
 [Service]
 Type=exec
-ExecStart=/usr/lib/enzui/enzui-fingerprint-state
+ExecStart=/usr/lib/enzimos-desktop/enzimos-fingerprint-state
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal

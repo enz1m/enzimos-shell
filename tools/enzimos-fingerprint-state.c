@@ -42,7 +42,7 @@ static int verify_password(const char *user, char *password)
         return 0;
     pam_handle_t *pam = NULL;
     const struct pam_conv conv = {password_conversation, password};
-    int result = pam_start("enzui-lock", user, &conv, &pam);
+    int result = pam_start("enzimos-lock", user, &conv, &pam);
     if (result != PAM_SUCCESS)
         return 0;
     result = pam_authenticate(pam, PAM_DISALLOW_NULL_AUTHTOK);

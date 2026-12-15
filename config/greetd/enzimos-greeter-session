@@ -1,0 +1,5 @@
+#!/bin/sh
+export ENZUI_DESKTOP_ROOT="${ENZUI_DESKTOP_ROOT:-/usr/share/enzimos-desktop}"
+export ENZUI_SHELL_SETTINGS="${ENZUI_SHELL_SETTINGS:-/etc/enzimos/greeter.json}"
+export XDG_SESSION_TYPE=wayland ENZUI_PLYMOUTH_HANDOFF=1
+exec enzimos-hyprland --config "${ENZUI_GREETER_CONFIG:-/usr/share/enzimos-desktop/greeter/hyprland.lua}"

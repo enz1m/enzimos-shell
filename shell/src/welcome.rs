@@ -175,7 +175,7 @@ pub fn settings_program() -> PathBuf {
                 .ok()
                 .and_then(|exe| exe.parent().map(Path::to_owned))
         })
-        .unwrap_or_else(|| PathBuf::from("/usr/lib/enzui/bin"))
+        .unwrap_or_else(|| PathBuf::from("/usr/lib/enzimos-desktop/bin"))
         .join("enzimos-settings")
 }
 

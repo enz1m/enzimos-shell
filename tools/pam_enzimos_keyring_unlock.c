@@ -14,9 +14,9 @@
 
 #define HELPER "/usr/lib/enzimos-native/enzimos-keyring-unlock"
 #define PROTOCOL "/usr/lib/oo7-enzimos/tpm-login-credential-v5"
-#define PASSWORD_SERVICE "enzui-greetd"
-#define FINGERPRINT_SERVICE "enzui-greetd-fingerprint"
-#define FACE_SERVICE "enzui-greetd-face"
+#define PASSWORD_SERVICE "enzimos-greeter"
+#define FINGERPRINT_SERVICE "enzimos-greeter-fingerprint"
+#define FACE_SERVICE "enzimos-greeter-face"
 #define BEGUN "enzui-keyring-account"
 #define CAPTURED "enzui-keyring-captured"
 #define MATCHED "enzui-keyring-fingerprint-confirmed"

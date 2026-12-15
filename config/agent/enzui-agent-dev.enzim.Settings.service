@@ -4,7 +4,7 @@ Description=enzUI agent worker for dev.enzim.Settings
 
 [Service]
 Type=exec
-ExecStart=/usr/lib/enzui/bin/enzimos-settings --agent-background
+ExecStart=/usr/lib/enzimos-desktop/bin/enzimos-settings --agent-background
 Environment=ENZUI_APP_CREDENTIAL=%S/enzui/apps/dev.enzim.Settings.credential.json
 Environment=ENZUI_CENTER_SOCKET=%t/enzui/center.sock
 Restart=no

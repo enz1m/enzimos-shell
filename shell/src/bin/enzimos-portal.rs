@@ -229,7 +229,7 @@ fn home() -> PathBuf {
 }
 
 fn last_folder_path() -> Option<PathBuf> {
-    atomic_state::xdg_state_path("enzui", "chooser-folder")
+    atomic_state::xdg_state_path("enzimos", "chooser-folder")
         .ok()
         .flatten()
 }
@@ -951,7 +951,7 @@ impl App {
             .is_some_and(|s| s.light);
         themes.set_mode_override(Some(theme_mode(light)));
         let folder_state = last_folder_path();
-        let size_state = atomic_state::xdg_state_path("enzui", "chooser-size")
+        let size_state = atomic_state::xdg_state_path("enzimos", "chooser-size")
             .ok()
             .flatten();
         let chooser_size = size_state

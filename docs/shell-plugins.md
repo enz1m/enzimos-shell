@@ -39,10 +39,10 @@ files from an old staging tree.
 The module installs these paths below `/app`, corresponding to an installed
 Flatpak deployment's `files/` directory:
 
-- `share/enzui/shell-plugins/<plugin-id>.enzplugin`: canonical location.
+- `share/enzimos-desktop/shell-plugins/<plugin-id>.enzplugin`: canonical location.
 - `share/enzimos-shell/plugins/<plugin-id>.enzplugin`: identical data for the native
   host's version-1 discovery path. Both copies are regular mode-0644 files.
-- `share/enzui/shell-plugin-contributions.json`: app ID, IDs/versions, package
+- `share/enzimos-desktop/shell-plugin-contributions.json`: app ID, IDs/versions, package
   paths, SHA-256 content identities, requested permissions, and default-off intent.
 
 The host must inspect the installed deployment. `/app` inside a running app and

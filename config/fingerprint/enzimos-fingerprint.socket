@@ -2,7 +2,7 @@
 Description=Fingerprint password policy
 
 [Socket]
-ListenStream=/run/enzui-fingerprint/control
+ListenStream=/run/enzimos-fingerprint/control
 SocketMode=0666
 DirectoryMode=0755
 Accept=yes

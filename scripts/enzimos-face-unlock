@@ -16,7 +16,7 @@ directory=/var/lib/enzimos-face-unlock
 preference=$directory/$uid
 faces=$directory/faces/$uid
 howdy=/usr/bin/howdy
-camera=/usr/lib/enzui/enzimos-face-camera
+camera=/usr/lib/enzimos-desktop/enzimos-face-camera
 umask 077
 
 verifier() {

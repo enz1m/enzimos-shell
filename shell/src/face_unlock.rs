@@ -16,12 +16,12 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 pub const PACKAGE: &str = "howdy-enzimos";
 /// The Additional drivers identifier of the package.
 pub const DRIVER: &str = "face-unlock";
-const ADMIN: &str = "/usr/lib/enzui/enzimos-face-unlock";
-const CAMERA: &str = "/usr/lib/enzui/enzimos-face-camera";
+const ADMIN: &str = "/usr/lib/enzimos-desktop/enzimos-face-unlock";
+const CAMERA: &str = "/usr/lib/enzimos-desktop/enzimos-face-camera";
 const ENGINE: &str = "/usr/bin/howdy";
 const MODULE: &str = "/usr/lib/security/pam_howdy.so";
-const LOCK_SERVICE: &str = "/etc/pam.d/enzui-face";
-const GREETER_SERVICE: &str = "/usr/lib/pam.d/enzui-greetd-face";
+const LOCK_SERVICE: &str = "/etc/pam.d/enzimos-face";
+const GREETER_SERVICE: &str = "/usr/lib/pam.d/enzimos-greeter-face";
 const FACES: &str = "/var/lib/enzimos-face-unlock/faces";
 const CALL: Duration = Duration::from_secs(150);
 /// One enrollment: the password prompt, the camera and the scan.

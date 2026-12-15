@@ -7,7 +7,7 @@ private configuration and runtime roots; they must not change host services.
 ## Startup and identity
 
 greetd selects `/usr/share/wayland-sessions/enzimos.desktop`, whose `enzimos-session`
-entry runs `/usr/share/enzui/scripts/start-shell-platform --installed`.
+entry runs `/usr/share/enzimos-desktop/scripts/start-shell-platform --installed`.
 The launcher refuses an inherited Wayland desktop or missing logind session.
 Installed component paths come from the exported `installed.json`.
 
@@ -68,7 +68,7 @@ The launcher removes the per-login runtime directory when the desktop ends and
 retires the dead compositor's verified instance directory after collecting
 diagnostics. `$XDG_STATE_HOME/enzui/last-desktop.log` keeps the startup log tail.
 After a compositor crash, an abnormal Shell exit or a startup failure, the
-launcher saves a bundle under `$XDG_STATE_HOME/enzui/desktop-failures/` with
+launcher saves a bundle under `$XDG_STATE_HOME/enzimos/desktop-failures/` with
 bounded log excerpts, the latest abnormal Shell exit status and the head of
 any compositor crash report available for that session. Bundles are owner-only,
 stay on the device and only the newest five are kept. A full state volume can
@@ -254,14 +254,14 @@ permissions, controller tests and GameMode, follow the contracts in
 set. Compilation, installation and receipt generation share that set; development
 probes are built separately. The enzUI apps are not part of this export: each is
 built from its own repository and installed by its own OS package into
-`/usr/lib/enzui/apps/`, which `installed.json` names for the shell's catalog.
+`/usr/lib/enzimos-desktop/apps/`, which `installed.json` names for the shell's catalog.
 The export sets desktop defaults for folders, text, images and video.
 
 `scripts/export-desktop` writes an empty DESTDIR from prepared components. Exported
 paths must not point into the checkout. ELF library paths are relocatable, and
 exported symlinks must be relative, contained and resolvable.
 
-`PREFIX/share/enzui/manifest.json` is the package ownership interface:
+`PREFIX/share/enzimos-desktop/manifest.json` is the package ownership interface:
 
 - `files`, `generated.path` and `owned_directories` describe the complete owned
   tree, including modes, hashes and symlink targets. The OS marks greetd/PAM files

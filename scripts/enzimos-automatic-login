@@ -179,7 +179,7 @@ def vendor_config(path=CONFIG):
     data = tomllib.loads(config)
     session = data.get("default_session", {})
     if ("initial_session" in data or session.get("user") != "greeter"
-            or session.get("command") != "/usr/lib/enzui/enzui-greeter-session"):
+            or session.get("command") != "/usr/lib/enzimos-desktop/enzimos-greeter-session"):
         raise ValueError("unsupported greetd configuration")
     return config
 
@@ -343,7 +343,7 @@ def boot_config():
         account = tpm_session()
         if account is not None:
             atomic_write(state_directory() / USED.name, BOOT_ID.read_text(), 0o600)
-            atomic_write(RUNTIME, initial_session(config, account.pw_name, "enzui-greetd"), 0o600)
+            atomic_write(RUNTIME, initial_session(config, account.pw_name, "enzimos-greeter"), 0o600)
             return RUNTIME
     except (OSError, ValueError):
         GRANT.unlink(missing_ok=True)

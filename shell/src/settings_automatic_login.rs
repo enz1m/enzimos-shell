@@ -3,7 +3,7 @@ use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::Command;
 
-const TOOL: &str = "/usr/lib/enzui/enzimos-automatic-login";
+const TOOL: &str = "/usr/lib/enzimos-desktop/enzimos-automatic-login";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum State {

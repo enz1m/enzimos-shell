@@ -29,7 +29,7 @@ pub fn config() -> Option<PathBuf> {
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(config.join("enzui/plugin-catalog.json")).filter(|path| path.is_file())
+    Some(config.join("enzimos/plugin-catalog.json")).filter(|path| path.is_file())
 }
 
 fn tool() -> Option<PathBuf> {

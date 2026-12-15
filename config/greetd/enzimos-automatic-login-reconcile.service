@@ -3,4 +3,4 @@ Description=Reconcile automatic login with account locks and disk unlock
 
 [Service]
 Type=oneshot
-ExecStart=/usr/lib/enzui/enzimos-automatic-login --reconcile
+ExecStart=/usr/lib/enzimos-desktop/enzimos-automatic-login --reconcile

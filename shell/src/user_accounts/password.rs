@@ -10,7 +10,7 @@ fn helper() -> Option<PathBuf> {
         .filter(|p| p.is_file())
         .or_else(|| {
             [
-                "/usr/lib/enzui/bin/enzimos-password-hash",
+                "/usr/lib/enzimos-desktop/bin/enzimos-password-hash",
                 env!("ENZUI_PASSWORD_HASHER"),
             ]
             .into_iter()

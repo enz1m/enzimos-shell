@@ -1,0 +1,16 @@
+#%PAM-1.0
+-auth      requisite    /usr/lib/enzimos-desktop/pam_enzimos_fingerprint_policy.so gate
+auth       requisite    pam_nologin.so
+auth       requisite    pam_shells.so
+auth       requisite    pam_faillock.so preauth silent
+-auth      [success=3 auth_err=ignore default=2] pam_howdy.so
+auth       [default=ignore] /usr/lib/enzimos-desktop/pam_enzimos_fingerprint_policy.so mismatch
+auth       [default=ignore] pam_faillock.so authfail dir=/run/enzimos-fingerprint/failures silent
+# Keep the password conversation separate so a missed face cannot count as a bad password.
+auth       requisite    pam_deny.so
+-auth      required     /usr/lib/enzimos-desktop/pam_enzimos_fingerprint_policy.so confirm
+-auth      optional     /usr/lib/enzimos-desktop/pam_enzimos_keyring_unlock.so confirm
+account    include      enzimos-greeter
+password   include      enzimos-greeter
+session    include      enzimos-greeter
+-session   optional     /usr/lib/enzimos-desktop/pam_enzimos_keyring_unlock.so unseal

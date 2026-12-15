@@ -31,7 +31,7 @@ environment variables, settings files or public JSON status.
 | Location | GeoClue agent and `dev.enzim.Location` | [Location agent](../shell/src/location.rs) |
 | Thunderbolt approval | bolt (`org.freedesktop.bolt`) | [Thunderbolt client](../shell/src/thunderbolt.rs) |
 | Disks and partitions | UDisks2 | [Disks client](../shell/src/disks.rs) |
-| Fingerprints | fprintd (`net.reactivated.Fprint`); lock screen PAM `enzui-fingerprint` | [Fingerprint client](../shell/src/fingerprint.rs) |
+| Fingerprints | fprintd (`net.reactivated.Fprint`); lock screen PAM `enzimos-fingerprint` | [Fingerprint client](../shell/src/fingerprint.rs) |
 | VPNs added by hand | NetworkManager settings service | [VPN forms](../shell/src/vpn_manual.rs) |
 
 ## Backups and recovery
@@ -176,7 +176,7 @@ and [compositor admission](privileged-clients.md).
   system are read-only here; internal disks ask polkit for an administrator.
 - **Fingerprints** (Settings > Users): fprintd reports the reader and stores
   the enrolled fingers. Polkit requires the user's password for enrollment and
-  deletion. The lock screen runs the `enzui-fingerprint` PAM service in a
+  deletion. The lock screen runs the `enzimos-fingerprint` PAM service in a
   separate thread from password authentication. A password sign-in or unlock
   opens a 48-hour window in root-owned boot state. Three unsuccessful matches
   across the lock and greeter close the window until the next password.

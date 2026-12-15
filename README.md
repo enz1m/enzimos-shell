@@ -88,7 +88,7 @@ The desktop compositor build downloads the X.Org release pinned in
 [`sources.lock.json`](sources.lock.json), checks its SHA-256, and applies
 `scripts/xwayland-xdnd.patch` from the pinned enzim-hyprland source. The
 companion uses system libraries with no ELF RUNPATH and exports beside
-`enzimos-hyprland` in `lib/enzui/compositor/hyprland-current-build/`. It uses the
+`enzimos-hyprland` in `lib/enzimos-desktop/compositor/hyprland-current-build/`. It uses the
 system XKB data and `xkbcomp`.
 
 Arch builders need `curl`, `xz`, `xorgproto`, `xtrans`, `libxkbfile`,

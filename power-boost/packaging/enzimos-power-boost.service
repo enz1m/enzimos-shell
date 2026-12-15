@@ -4,7 +4,7 @@ Description=enzUI animation power boost
 [Service]
 Type=dbus
 BusName=dev.enzim.PowerBoost1
-ExecStart=/usr/lib/enzui/bin/enzimos-power-boost
+ExecStart=/usr/lib/enzimos-desktop/bin/enzimos-power-boost
 Restart=on-failure
 RestartSec=1
 # The crash marker outlives the process so a restarted helper can end its boost.

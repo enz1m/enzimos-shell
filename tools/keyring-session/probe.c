@@ -13,7 +13,7 @@
 #define AUTOMATIC_LOGIN_GRANT grant_path
 #define BOOT_ID boot_path
 static char grant_path[64], boot_path[64];
-#include "../pam_enzui_keyring_unlock.c"
+#include "../pam_enzimos_keyring_unlock.c"
 #include <assert.h>
 
 static int has_session = 1;

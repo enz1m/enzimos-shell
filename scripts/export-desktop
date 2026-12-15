@@ -7,8 +7,8 @@
 DESTDIR must be empty or absent. Nothing is built or downloaded here: the
 compositor root comes from scripts/build-desktop-compositor and build-sidebar-scene,
 the executables from scripts/build-release. The enzUI apps are packaged from
-their own repositories and install into PREFIX/lib/enzui/apps/. The
-result is a plain file tree plus PREFIX/share/enzui/manifest.json describing
+their own repositories and install into PREFIX/lib/enzimos-desktop/apps/. The
+result is a plain file tree plus PREFIX/share/enzimos-desktop/manifest.json describing
 every owned path (files with mode, size and sha256; symlinks with their
 relative target), the exact source pins, the build receipt of every
 executable, the compositor source and plugin identity, runtime dependencies and
@@ -20,13 +20,13 @@ receipt does not describe, a receipt for another source revision or pins, and
 uncommitted source, unless --allow-unreleased is given for a development
 stage (then recorded in the manifest). Layout:
 
-  PREFIX/share/enzui/          desktop root (ENZUI_DESKTOP_ROOT): config, scripts,
+  PREFIX/share/enzimos-desktop/          desktop root (ENZUI_DESKTOP_ROOT): config, scripts,
                                assets, live wallpaper scenes, installed.json
-  PREFIX/lib/enzui/compositor/ pinned enzimos-hyprland, enzimos-hyprctl, Xwayland, private libraries, plugin
-  PREFIX/lib/enzui/bin/        shell, Settings, lock, greeter, polkit agent, helpers
+  PREFIX/lib/enzimos-desktop/compositor/ pinned enzimos-hyprland, enzimos-hyprctl, Xwayland, private libraries, plugin
+  PREFIX/lib/enzimos-desktop/bin/        shell, Settings, lock, greeter, polkit agent, helpers
   PREFIX/bin/enzimos-session     the login session command
   PREFIX/share/wayland-sessions/enzimos.desktop
-  etc/greetd/config.toml, etc/pam.d/enzui-lock, etc/pam.d/enzui-fingerprint, etc/pam.d/enzui-face, PREFIX/lib/tmpfiles.d/enzimos-greeter.conf
+  etc/greetd/config.toml, etc/pam.d/enzimos-lock, etc/pam.d/enzimos-fingerprint, etc/pam.d/enzimos-face, PREFIX/lib/tmpfiles.d/enzimos-greeter.conf
   PREFIX/share/enzui/agent-apps/, PREFIX/lib/systemd/user/ (with enzimos-session.target and enzimos-session-ready.target),
   PREFIX/share/dbus-1/services/, PREFIX/share/enzimos/background-apps/
                                Settings' on-demand agent worker (config/agent)
@@ -267,7 +267,7 @@ def main():
         problems.append("the exporting checkout has uncommitted changes")
     framework_state = receipt_state(ROOT / "vendor/enzui")
     shell_receipt = load_receipt(bin_dir / "BUILD_RECEIPT.json",
-                                 {name: bin_dir / name for name in [*EXECUTABLES, "pam_enzui_fingerprint_policy.so", "pam_enzui_keyring_unlock.so", "enzui-fingerprint-state", "enzimos-face-camera"]},
+                                 {name: bin_dir / name for name in [*EXECUTABLES, "pam_enzimos_fingerprint_policy.so", "pam_enzimos_keyring_unlock.so", "enzimos-fingerprint-state", "enzimos-face-camera"]},
                                  {"source.revision": revision, "framework.revision": lock["framework"]["revision"],
                                   "sources_lock_sha256": sha256(ROOT / "sources.lock.json")}, problems)
     compositor_pins = compositor_source(compositor, compositor / "hyprland-current-build" / compositor_name,
@@ -279,7 +279,7 @@ def main():
     def at(path):
         return destdir / Path(path).relative_to("/")
 
-    share, lib = at(prefix / "share/enzui"), at(prefix / "lib/enzui")
+    share, lib = at(prefix / "share/enzimos-desktop"), at(prefix / "lib/enzimos-desktop")
     components = {}
 
     def track(target, component):
@@ -299,7 +299,7 @@ def main():
         copy_tree(ROOT / "enzwall/scenes", share / "enzwall/scenes")
     copy(ROOT / "config/greetd/hyprland-greeter.lua", share / "greeter/hyprland.lua", 0o644)
     copy(ROOT / "sources.lock.json", share / "sources.lock.json", 0o644)
-    installed = {"compositor": str(prefix / "lib/enzui/compositor"), "bin": str(prefix / "lib/enzui/bin"), "apps": str(prefix / "lib/enzui/apps")}
+    installed = {"compositor": str(prefix / "lib/enzimos-desktop/compositor"), "bin": str(prefix / "lib/enzimos-desktop/bin"), "apps": str(prefix / "lib/enzimos-desktop/apps")}
     (share / "installed.json").write_text(json.dumps(installed, indent=2) + "\n")
     (share / "SOURCE_REVISION").write_text(revision + ("-dirty" if dirty else "") + "\n")
     for path in share.rglob("*"):
@@ -352,20 +352,20 @@ def main():
     session.parent.mkdir(parents=True, exist_ok=True)
     session.write_text(f"#!/bin/sh\n# The enzUI desktop for a login; started by greetd from wayland-sessions/enzimos.desktop.\n"
                        f"{CLEAR_TERMINAL}"
-                       "state=\"${XDG_STATE_HOME:-$HOME/.local/state}/enzui\"\n"
+                       "state=\"${XDG_STATE_HOME:-$HOME/.local/state}/enzimos\"\n"
                        "mkdir -p -m 700 \"$state\" && exec >>\"$state/session.log\" 2>&1\n"
-                       f"exec /usr/bin/python3 {prefix}/share/enzui/scripts/start-shell-platform --installed \"$@\"\n")
+                       f"exec /usr/bin/python3 {prefix}/share/enzimos-desktop/scripts/start-shell-platform --installed \"$@\"\n")
     os.chmod(session, 0o755)
     track(session, "session")
     entry = at(prefix / "share/wayland-sessions/enzimos.desktop")
     entry.parent.mkdir(parents=True, exist_ok=True)
     entry.write_text("[Desktop Entry]\nName=enzimOS\nComment=The enzimOS desktop\nExec=enzimos-session\nType=Application\nDesktopNames=enzimOS;enzUI;Hyprland;\n")
     track(entry, "session")
-    greeter = lib / "enzui-greeter-session"
+    greeter = lib / "enzimos-greeter-session"
     greeter.write_text("#!/bin/sh\n# greetd's greeter: the pinned compositor running only enzimos-greeter.\n"
                        f"{CLEAR_TERMINAL}"
-                       f"export ENZUI_DESKTOP_ROOT={prefix}/share/enzui\n"
-                       "export ENZUI_SHELL_SETTINGS=\"${ENZUI_SHELL_SETTINGS:-/etc/enzui/greeter.json}\"\n"
+                       f"export ENZUI_DESKTOP_ROOT={prefix}/share/enzimos-desktop\n"
+                       "export ENZUI_SHELL_SETTINGS=\"${ENZUI_SHELL_SETTINGS:-/etc/enzimos/greeter.json}\"\n"
                        "export XDG_SESSION_TYPE=wayland ENZUI_PLYMOUTH_HANDOFF=1\n"
                        "# The greeter user's own bus: screen readers and the greeter's AT-SPI tree meet there.\n"
                        "# Its user manager starts beside this script, so the socket may still be coming.\n"
@@ -384,21 +384,21 @@ def main():
                        "# The greeter publishes its accessibility tree from its first frame, so a screen\n"
                        "# reader started later (Super+Alt+S) finds it; it is the only application here.\n"
                        "busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true >/dev/null 2>&1 || true\n"
-                       f"export PATH={prefix}/lib/enzui/bin:{prefix}/lib/enzui/compositor/hyprland-current-build/hyprctl:$PATH\n"
-                       f"export LD_LIBRARY_PATH={prefix}/lib/enzui/compositor/prefix/lib\n"
+                       f"export PATH={prefix}/lib/enzimos-desktop/bin:{prefix}/lib/enzimos-desktop/compositor/hyprland-current-build/hyprctl:$PATH\n"
+                       f"export LD_LIBRARY_PATH={prefix}/lib/enzimos-desktop/compositor/prefix/lib\n"
                        "# The compositor logs to the journal, not to the console behind the greeter.\n"
-                       f"exec systemd-cat --identifier=enzimos-greeter {prefix}/lib/enzui/compositor/hyprland-current-build/{compositor_name} --config {prefix}/share/enzui/greeter/hyprland.lua\n")
+                       f"exec systemd-cat --identifier=enzimos-greeter {prefix}/lib/enzimos-desktop/compositor/hyprland-current-build/{compositor_name} --config {prefix}/share/enzimos-desktop/greeter/hyprland.lua\n")
     os.chmod(greeter, 0o755)
     track(greeter, "greeter")
-    greetd = (ROOT / "config/greetd/config.toml").read_text().replace("/usr/lib/enzui/enzui-greeter-session", str(prefix / "lib/enzui/enzui-greeter-session"))
+    greetd = (ROOT / "config/greetd/config.toml").read_text().replace("/usr/lib/enzimos-desktop/enzimos-greeter-session", str(prefix / "lib/enzimos-desktop/enzimos-greeter-session"))
     at("/etc/greetd/config.toml").parent.mkdir(parents=True, exist_ok=True)
     at("/etc/greetd/config.toml").write_text(greetd)
     track(at("/etc/greetd/config.toml"), "greeter")
-    for name in ("pam_enzui_fingerprint_policy.so", "pam_enzui_keyring_unlock.so", "enzui-fingerprint-state",
+    for name in ("pam_enzimos_fingerprint_policy.so", "pam_enzimos_keyring_unlock.so", "enzimos-fingerprint-state",
                  "enzimos-face-camera"):
         copy(bin_dir / name, lib / name, 0o755)
         track(lib / name, "greeter")
-    for service in ("enzui-greetd", "enzui-greetd-fingerprint", "enzui-greetd-face"):
+    for service in ("enzimos-greeter", "enzimos-greeter-fingerprint", "enzimos-greeter-face"):
         target = share / "greeter/pam" / service
         copy(ROOT / "config/pam" / service, target, 0o644)
         track(target, "greeter")
@@ -410,8 +410,8 @@ def main():
     socket.parent.mkdir(parents=True, exist_ok=True)
     socket.symlink_to("../enzimos-fingerprint.socket")
     track_link(socket, "greeter")
-    target = at(prefix / "lib/tmpfiles.d/enzui-fingerprint.conf")
-    copy(ROOT / "config/fingerprint/enzui-fingerprint.conf", target, 0o644)
+    target = at(prefix / "lib/tmpfiles.d/enzimos-fingerprint.conf")
+    copy(ROOT / "config/fingerprint/enzimos-fingerprint.conf", target, 0o644)
     track(target, "greeter")
     automatic_login = {
         ROOT / "scripts/enzimos-fingerprint-sign-in": (lib / "enzimos-fingerprint-sign-in", 0o755),
@@ -447,12 +447,12 @@ def main():
     ):
         copy(ROOT / source, target, mode)
         track(target, "desktop")
-    copy(ROOT / "config/pam/enzui-lock", at("/etc/pam.d/enzui-lock"), 0o644)
-    track(at("/etc/pam.d/enzui-lock"), "lock")
-    copy(ROOT / "config/pam/enzui-fingerprint", at("/etc/pam.d/enzui-fingerprint"), 0o644)
-    track(at("/etc/pam.d/enzui-fingerprint"), "lock")
-    copy(ROOT / "config/pam/enzui-face", at("/etc/pam.d/enzui-face"), 0o644)
-    track(at("/etc/pam.d/enzui-face"), "lock")
+    copy(ROOT / "config/pam/enzimos-lock", at("/etc/pam.d/enzimos-lock"), 0o644)
+    track(at("/etc/pam.d/enzimos-lock"), "lock")
+    copy(ROOT / "config/pam/enzimos-fingerprint", at("/etc/pam.d/enzimos-fingerprint"), 0o644)
+    track(at("/etc/pam.d/enzimos-fingerprint"), "lock")
+    copy(ROOT / "config/pam/enzimos-face", at("/etc/pam.d/enzimos-face"), 0o644)
+    track(at("/etc/pam.d/enzimos-face"), "lock")
     copy(ROOT / "config/greetd/enzimos-greeter.tmpfiles", at(prefix / "lib/tmpfiles.d/enzimos-greeter.conf"), 0o644)
     track(at(prefix / "lib/tmpfiles.d/enzimos-greeter.conf"), "greeter")
     login_display = "dev.enzim.LoginDisplay.xml"
@@ -468,12 +468,12 @@ def main():
     copy(ROOT / "config/portal/enzimos-portals.conf", at(prefix / "share/xdg-desktop-portal/enzimos-portals.conf"), 0o644)
     service = at(prefix / "share/dbus-1/services/org.freedesktop.impl.portal.desktop.enzui.service")
     service.parent.mkdir(parents=True, exist_ok=True)
-    service.write_text(f"[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.enzui\nExec={prefix}/lib/enzui/bin/enzimos-portal\n")
+    service.write_text(f"[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.enzui\nExec={prefix}/lib/enzimos-desktop/bin/enzimos-portal\n")
     # Use a separate portal bus name so the system backend retains screenshots and shortcuts.
     copy(ROOT / "config/portal/enzimos-remote.portal", at(prefix / "share/xdg-desktop-portal/portals/enzimos-remote.portal"), 0o644)
     remote = at(prefix / "share/dbus-1/services/org.freedesktop.impl.portal.desktop.enzuiremote.service")
     remote.write_text("[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.enzuiremote\n"
-                      f"Exec=/usr/bin/env XDPH_BUS_NAME=org.freedesktop.impl.portal.desktop.enzuiremote {prefix}/lib/enzui/bin/xdg-desktop-portal-enzimos-remote\n")
+                      f"Exec=/usr/bin/env XDPH_BUS_NAME=org.freedesktop.impl.portal.desktop.enzuiremote {prefix}/lib/enzimos-desktop/bin/xdg-desktop-portal-enzimos-remote\n")
     proxy = at(prefix / "lib/systemd/user/xdg-desktop-portal.service.d/75-enzui-proxy.conf")
     copy(ROOT / "config/portal/75-enzui-proxy.conf", proxy, 0o644)
     track(proxy, "portal")
@@ -490,7 +490,7 @@ def main():
                            (agent / "dev.enzim.Settings.desktop", prefix / "share/applications/dev.enzim.Settings.desktop")):
         path = at(target)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(source.read_text().replace("/usr/lib/enzui/bin/", f"{prefix}/lib/enzui/bin/"))
+        path.write_text(source.read_text().replace("/usr/lib/enzimos-desktop/bin/", f"{prefix}/lib/enzimos-desktop/bin/"))
         path.chmod(0o644)
         track(path, "agent")
 
@@ -500,7 +500,7 @@ def main():
                            (welcome / "dev.enzim.Welcome.autostart.desktop", Path("/etc/xdg/autostart/dev.enzim.Welcome.desktop"))):
         path = at(target)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(source.read_text().replace("/usr/lib/enzui/bin/", f"{prefix}/lib/enzui/bin/"))
+        path.write_text(source.read_text().replace("/usr/lib/enzimos-desktop/bin/", f"{prefix}/lib/enzimos-desktop/bin/"))
         path.chmod(0o644)
         track(path, "welcome")
 
@@ -511,7 +511,7 @@ def main():
 
     path = at(Path("/etc/pinentry/preexec"))
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text((ROOT / "config/pinentry/preexec").read_text().replace("/usr/lib/enzui/bin/", f"{prefix}/lib/enzui/bin/"))
+    path.write_text((ROOT / "config/pinentry/preexec").read_text().replace("/usr/lib/enzimos-desktop/bin/", f"{prefix}/lib/enzimos-desktop/bin/"))
     path.chmod(0o644)
     track(path, "session")
 
@@ -524,7 +524,7 @@ def main():
                            (ROOT / "config/portal/dev.enzim.SecretPrompter.service", prefix / "share/dbus-1/services/dev.enzim.SecretPrompter.service")):
         path = at(target)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(source.read_text().replace("/usr/lib/enzui/bin/", f"{prefix}/lib/enzui/bin/"))
+        path.write_text(source.read_text().replace("/usr/lib/enzimos-desktop/bin/", f"{prefix}/lib/enzimos-desktop/bin/"))
         path.chmod(0o644)
         track(path, "session")
 
@@ -535,7 +535,7 @@ def main():
                            (boost / "dev.enzim.PowerBoost1.policy", prefix / "share/polkit-1/actions/dev.enzim.PowerBoost1.policy")):
         path = at(target)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(source.read_text().replace("/usr/lib/enzui/bin/", f"{prefix}/lib/enzui/bin/"))
+        path.write_text(source.read_text().replace("/usr/lib/enzimos-desktop/bin/", f"{prefix}/lib/enzimos-desktop/bin/"))
         path.chmod(0o644)
         track(path, "power-boost")
 
@@ -617,7 +617,7 @@ def main():
     listed = {record["path"] for record in files}
     if present != listed:
         die(f"export inventory mismatch: unlisted {sorted(present - listed)[:5]}, missing {sorted(listed - present)[:5]}")
-    owned_roots = [prefix / "lib/enzui", prefix / "share/enzui", prefix / "share/licenses/enzui-desktop"]
+    owned_roots = [prefix / "lib/enzimos-desktop", prefix / "share/enzimos-desktop", prefix / "share/licenses/enzui-desktop"]
     directories = sorted({"/" + str(Path(d).relative_to(destdir)) for d, _, _ in os.walk(destdir)
                           if any(Path("/" + str(Path(d).relative_to(destdir))).is_relative_to(root) for root in owned_roots)})
     hyprland_version = subprocess.run([str(build / "hyprland-current-build" / compositor_name), "--version"], capture_output=True, text=True,

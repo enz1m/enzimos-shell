@@ -5,20 +5,20 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 cleanup() {
-    rm -f -- "$work"/pam.d/* "$work"/probe "$work"/pam_enzui_fingerprint_policy.so
+    rm -f -- "$work"/pam.d/* "$work"/probe "$work"/pam_enzimos_fingerprint_policy.so
     rmdir -- "$work/pam.d" "$work"
 }
 trap cleanup EXIT
 mkdir "$work/pam.d"
 cc=${CC:-cc}
 "$cc" -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-z,defs \
-    "$root/tools/pam_enzui_fingerprint.c" -lpam -lcrypto -o "$work/pam_enzui_fingerprint_policy.so"
+    "$root/tools/pam_enzimos_fingerprint.c" -lpam -lcrypto -o "$work/pam_enzimos_fingerprint_policy.so"
 "$cc" -std=c11 -O2 -Wall -Wextra -Werror "$root/tools/fingerprint-gate/probe.c" -lpam -o "$work/probe"
 user=$(id -un)
 
 stack() {
-    for service in enzui-greetd enzui-greetd-fingerprint enzui-greetd-face; do
-        sed "s|/usr/lib/enzui/pam_enzui_fingerprint_policy.so|$1|" "$root/config/pam/$service" \
+    for service in enzimos-greeter enzimos-greeter-fingerprint enzimos-greeter-face; do
+        sed "s|/usr/lib/enzimos-desktop/pam_enzimos_fingerprint_policy.so|$1|" "$root/config/pam/$service" \
             >"$work/pam.d/$service"
     done
     printf '%s\n' "auth $2 pam_permit.so" 'account required pam_permit.so' \
@@ -34,15 +34,15 @@ expect() {
     fi
 }
 
-stack "$work/pam_enzui_fingerprint_policy.so" required
-expect enzui-greetd-fingerprint "pam_authenticate: Authentication failure"
-expect enzui-greetd-face "pam_authenticate: Authentication failure"
-expect enzui-greetd "pam_setcred: Success"
+stack "$work/pam_enzimos_fingerprint_policy.so" required
+expect enzimos-greeter-fingerprint "pam_authenticate: Authentication failure"
+expect enzimos-greeter-face "pam_authenticate: Authentication failure"
+expect enzimos-greeter "pam_setcred: Success"
 stack "$work/missing.so" required
-expect enzui-greetd-fingerprint "pam_authenticate: Module is unknown"
-expect enzui-greetd-face "pam_authenticate: Module is unknown"
-expect enzui-greetd "pam_setcred: Success"
-stack "$work/pam_enzui_fingerprint_policy.so" requisite
+expect enzimos-greeter-fingerprint "pam_authenticate: Module is unknown"
+expect enzimos-greeter-face "pam_authenticate: Module is unknown"
+expect enzimos-greeter "pam_setcred: Success"
+stack "$work/pam_enzimos_fingerprint_policy.so" requisite
 sed -i 's/pam_permit.so/pam_deny.so/' "$work/pam.d/greetd"
-expect enzui-greetd "pam_authenticate: Authentication failure"
+expect enzimos-greeter "pam_authenticate: Authentication failure"
 echo "greeter PAM stack: ok"

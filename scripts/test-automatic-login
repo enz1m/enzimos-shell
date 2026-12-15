@@ -40,7 +40,7 @@ class AutomaticLoginTests(unittest.TestCase):
                   patch.object(app, "root_allows_login", return_value=True),
                   patch.object(app, "unlocked", return_value=True),
                   patch.object(app, "locked", return_value=False)):
-                boot.write_text(config.replace("enzui-greeter-session", "enzimos-recovery-session"))
+                boot.write_text(config.replace("enzimos-greeter-session", "enzimos-recovery-session"))
                 self.assertEqual(app.boot_config(), boot)
                 self.assertFalse(runtime.exists())
 
@@ -137,7 +137,7 @@ class AutomaticLoginTests(unittest.TestCase):
         greeter, runtime, grant, calls, status = self.run_boot({"tpm_only": True})
         self.assertFalse(greeter)
         self.assertEqual(runtime["initial_session"],
-                         {"command": "/usr/bin/enzimos-session", "user": "owner", "service": "enzui-greetd"})
+                         {"command": "/usr/bin/enzimos-session", "user": "owner", "service": "enzimos-greeter"})
         self.assertEqual(grant, "1000 owner " + "ab" * 32 + " " + "b" * 36 + "\n")
         self.assertIn(("enable", 1000), calls)
         self.assertIn('"tpm_only_boot": true', status)
@@ -177,7 +177,7 @@ class AutomaticLoginTests(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
             _, boot, _, patches = self.tpm_fixture(directory, {"tpm_only": True})
-            boot.write_text(boot.read_text().replace("enzui-greeter-session", "enzimos-recovery-session"))
+            boot.write_text(boot.read_text().replace("enzimos-greeter-session", "enzimos-recovery-session"))
             from contextlib import ExitStack
             with ExitStack() as stack:
                 for item in patches:

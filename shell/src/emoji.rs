@@ -106,7 +106,7 @@ fn recent_path() -> Option<PathBuf> {
         .or_else(|| {
             std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"))
         })?;
-    Some(state.join("enzui/emoji-recent"))
+    Some(state.join("enzimos/emoji-recent"))
 }
 
 #[must_use]

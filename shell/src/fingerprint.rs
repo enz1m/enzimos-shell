@@ -19,10 +19,10 @@ const CALL: Duration = Duration::from_secs(150);
 /// An enrollment waits this long for each touch.
 const TOUCH: Duration = Duration::from_secs(60);
 const IO: Duration = Duration::from_secs(5);
-const STARTUP_HELPER: &str = "/usr/lib/enzui/enzimos-fingerprint-sign-in";
-const POLICY_SOCKET: &str = "/run/enzui-fingerprint/control";
+const STARTUP_HELPER: &str = "/usr/lib/enzimos-desktop/enzimos-fingerprint-sign-in";
+const POLICY_SOCKET: &str = "/run/enzimos-fingerprint/control";
 const KEYRING_HELPER: &str = "/usr/lib/enzimos-native/enzimos-keyring-unlock";
-const KEYRING_SETTINGS: &str = "/usr/lib/enzui/enzimos-keyring-preference";
+const KEYRING_SETTINGS: &str = "/usr/lib/enzimos-desktop/enzimos-keyring-preference";
 
 /// The current account's password or fingerprint lockout state.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -78,7 +78,7 @@ pub(crate) fn policy_request(verb: u8, data: &[u8]) -> PasswordPolicy {
 #[must_use]
 pub fn startup_supported() -> bool {
     Path::new(STARTUP_HELPER).is_file()
-        && Path::new("/usr/lib/pam.d/enzui-greetd-fingerprint").is_file()
+        && Path::new("/usr/lib/pam.d/enzimos-greeter-fingerprint").is_file()
         && Path::new(POLICY_SOCKET).exists()
         && Path::new("/usr/bin/pkexec").is_file()
 }

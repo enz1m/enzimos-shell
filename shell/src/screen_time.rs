@@ -35,7 +35,7 @@ pub fn path() -> Option<PathBuf> {
         .or_else(|| {
             std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"))
         })?;
-    Some(state.join("enzui/screen-time.json"))
+    Some(state.join("enzimos/screen-time.json"))
 }
 
 #[must_use]

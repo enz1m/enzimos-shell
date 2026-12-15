@@ -10,9 +10,9 @@ import tomllib
 from manifest import (MAX_MANIFEST, MAX_PROGRAM, app_id, bundle, encode, fields,
                       require, sequence)
 
-CANONICAL = PurePosixPath("share/enzui/shell-plugins")
+CANONICAL = PurePosixPath("share/enzimos-desktop/shell-plugins")
 COMPATIBILITY = PurePosixPath("share/enzimos-shell/plugins")
-DEPLOYMENT = PurePosixPath("share/enzui/shell-plugin-contributions.json")
+DEPLOYMENT = PurePosixPath("share/enzimos-desktop/shell-plugin-contributions.json")
 
 
 def relative_parts(value):

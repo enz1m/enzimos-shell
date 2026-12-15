@@ -13,7 +13,7 @@
 #include "fingerprint-state.h"
 
 #define HELPER "/usr/lib/enzimos-native/enzimos-keyring-unlock"
-#define PROTOCOL "/usr/lib/enzimos-keyring/tpm-login-credential-v5"
+#define PROTOCOL "/usr/lib/oo7-enzimos/tpm-login-credential-v5"
 #define PASSWORD_SERVICE "enzui-greetd"
 #define FINGERPRINT_SERVICE "enzui-greetd-fingerprint"
 #define FACE_SERVICE "enzui-greetd-face"

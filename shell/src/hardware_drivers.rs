@@ -499,7 +499,7 @@ fn demo_scenario(scenario: &str) -> Status {
             let building = scenario == "building";
             let mut touch = demo_driver(
                 "surface-touch",
-                "enzimos-ipts-dkms",
+                "enzimos-driver-ipts",
                 Policy::Automatic,
                 free,
                 if building { State::Building } else { State::BuildFailed },
@@ -550,7 +550,7 @@ fn demo_scenario(scenario: &str) -> Status {
             fingerprint.origin = Some("user".into());
             let mut face = demo_driver(
                 "face-unlock",
-                "enzimos-face-unlock",
+                "howdy-enzimos",
                 Policy::Offered,
                 Licence::Community,
                 State::Available,
@@ -561,7 +561,7 @@ fn demo_scenario(scenario: &str) -> Status {
         _ => {
             let mut touch = demo_driver(
                 "surface-touch",
-                "enzimos-ipts-dkms",
+                "enzimos-driver-ipts",
                 Policy::Automatic,
                 free,
                 State::InUse,
@@ -664,9 +664,9 @@ mod tests {
             "kernels": [], "metered_limit_bytes": 26214400,
             "build_tools": {"packages": ["dkms"], "download_bytes": 1, "installed_bytes": 2},
             "drivers": [{
-                "id": "surface-touch", "package": "enzimos-ipts-dkms", "devices": [],
+                "id": "surface-touch", "package": "enzimos-driver-ipts", "devices": [],
                 "policy": "automatic", "licence": "free", "detected": true,
-                "version": "0.1.0-3", "installed_package": "enzimos-ipts-dkms",
+                "version": "0.1.0-3", "installed_package": "enzimos-driver-ipts",
                 "variant": "dkms", "plan": null, "state": "build-failed",
                 "kernels": [{"release": "6.18.67-1-lts", "pkgbase": "linux-lts",
                     "state": "failed", "log": "/var/lib/dkms/ipts/0.1.0/build/make.log"}],

@@ -1,6 +1,6 @@
 //! Face unlock with an infrared camera (Howdy Next).
 //!
-//! The engine comes from the `enzimos-face-unlock` driver package. Its face models stay in a
+//! The engine comes from the `howdy-enzimos` driver package. Its face models stay in a
 //! root-owned store: the lock screen reaches them through Howdy's setuid helper, and Settings
 //! changes them through a polkit-authorized helper that acts only for the calling account.
 //! Fingerprint and face share one password receipt and one failure counter.
@@ -13,7 +13,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 /// The driver package that provides the engine.
-pub const PACKAGE: &str = "enzimos-face-unlock";
+pub const PACKAGE: &str = "howdy-enzimos";
 /// The Additional drivers identifier of the package.
 pub const DRIVER: &str = "face-unlock";
 const ADMIN: &str = "/usr/lib/enzui/enzimos-face-unlock";

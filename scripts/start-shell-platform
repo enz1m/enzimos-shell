@@ -1075,7 +1075,7 @@ def control_binary(config):
     return control_path(config["build"])
 
 
-PHONE_LINK_HOST = "/usr/libexec/enzimos-phone-link/enzremote-signaling"
+PHONE_LINK_HOST = "/usr/libexec/enzimos-phone-link/phone-link-signaling"
 
 
 def privileged_clients(binaries, dev_tools=None):

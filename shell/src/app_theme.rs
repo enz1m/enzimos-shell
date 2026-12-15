@@ -32,17 +32,17 @@ pub const SETTINGS: Target = Target::native("Settings", "dev.enzui.Settings");
 /// Installed apps known to consume enzUI themes.
 pub fn targets() -> Vec<Target> {
     let extra = [
-        ("Browser", "org.enzim.Browser"),
-        ("Calculator", "org.enzimos.Calculator"),
-        ("Calendar", "io.github.enzui.Calendar"),
-        ("Mail", "io.github.enzui.Mail"),
-        ("Messages", "io.enz.Messages"),
-        ("Music", "io.github.enzui.Music"),
-        ("Photos", "org.enzimos.Photos"),
-        ("Reader", "io.github.enzui.Reader"),
-        ("Remote", "io.github.enzui.Remote"),
-        ("Store", "io.github.enzui.Store"),
-        ("Video", "io.github.enzui.Video"),
+        ("Browser", "dev.enzim.Browser"),
+        ("Calculator", "dev.enzim.Calculator"),
+        ("Calendar", "dev.enzim.Calendar"),
+        ("Mail", "dev.enzim.Mail"),
+        ("Messages", "dev.enzim.Messages"),
+        ("Music", "dev.enzim.Music"),
+        ("Photos", "dev.enzim.Photos"),
+        ("Reader", "dev.enzim.Reader"),
+        ("Remote", "dev.enzim.Remote"),
+        ("Store", "dev.enzim.Store"),
+        ("Video", "dev.enzim.Video"),
     ];
     let known = crate::catalog::APPS
         .iter()

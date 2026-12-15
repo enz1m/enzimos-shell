@@ -27,10 +27,10 @@ impl App {
 #[must_use]
 pub fn desktop_id(id: &str) -> Option<&'static str> {
     Some(match id {
-        "files-app" => "io.github.enzui.Files",
-        "text-app" => "io.github.enzui.Text",
-        "terminal-emulator" => "io.github.enzui.Terminal",
-        "task-manager-app" => "io.github.enzui.TaskManager",
+        "files-app" => "dev.enzim.Files",
+        "text-app" => "dev.enzim.Text",
+        "terminal-emulator" => "dev.enzim.Terminal",
+        "task-manager-app" => "dev.enzim.TaskManager",
         _ => return None,
     })
 }
@@ -49,7 +49,7 @@ pub const APPS: &[App] = &[
         name: "Files",
         description: "Folders and documents",
         icon: "folder",
-        theme_icon: Some("io.github.enzui.Files"),
+        theme_icon: Some("dev.enzim.Files"),
         color: [55, 130, 220],
     },
     App {
@@ -57,7 +57,7 @@ pub const APPS: &[App] = &[
         name: "Text",
         description: "Write and edit",
         icon: "file-text",
-        theme_icon: Some("io.github.enzui.Text"),
+        theme_icon: Some("dev.enzim.Text"),
         color: [61, 151, 126],
     },
     App {
@@ -65,7 +65,7 @@ pub const APPS: &[App] = &[
         name: "Terminal",
         description: "Command line",
         icon: "terminal",
-        theme_icon: Some("io.github.enzui.Terminal"),
+        theme_icon: Some("dev.enzim.Terminal"),
         color: [105, 104, 133],
     },
     App {
@@ -73,7 +73,7 @@ pub const APPS: &[App] = &[
         name: "System Monitor",
         description: "Processes and resources",
         icon: "activity",
-        theme_icon: Some("io.github.enzui.TaskManager"),
+        theme_icon: Some("dev.enzim.TaskManager"),
         color: [147, 103, 199],
     },
 ];

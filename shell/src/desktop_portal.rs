@@ -1529,7 +1529,7 @@ mod tests {
         let feed_state = std::sync::Arc::new(Mutex::new(MockFeedState {
             generation: 1,
             known: true,
-            apps: vec![calendar_row("io.github.enzui.Calendar", 1)],
+            apps: vec![calendar_row("dev.enzim.Calendar", 1)],
         }));
         let feed_conn = zbus::connection::Builder::address(bus.address.as_str())
             .expect("feed address")
@@ -1582,7 +1582,7 @@ mod tests {
             call_notify(
                 client.clone(),
                 "/org/freedesktop/portal/desktop/notify/background1",
-                "io.github.enzui.Calendar",
+                "dev.enzim.Calendar",
             ),
         )
         .await
@@ -1600,7 +1600,7 @@ mod tests {
         let mut pending = call_notify(
             client.clone(),
             "/org/freedesktop/portal/desktop/notify/background2",
-            "io.github.enzui.Calendar",
+            "dev.enzim.Calendar",
         );
         let (request_id, _kept_reply) =
             match tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
@@ -1609,7 +1609,7 @@ mod tests {
                 .expect("access event")
             {
                 Event::Access(req, reply) => {
-                    assert_eq!(req.app_id, "io.github.enzui.Calendar");
+                    assert_eq!(req.app_id, "dev.enzim.Calendar");
                     (req.id, reply)
                 }
                 other => panic!("unexpected event: {other:?}"),
@@ -1618,7 +1618,7 @@ mod tests {
         {
             let mut state = feed_state.lock().unwrap();
             state.generation = 3;
-            state.apps = vec![calendar_row("io.github.enzui.Notes", 1)];
+            state.apps = vec![calendar_row("dev.enzim.Notes", 1)];
         }
         MockWindowsFeed::changed(feed_iface.signal_emitter(), 3)
             .await
@@ -1635,8 +1635,8 @@ mod tests {
             let mut state = feed_state.lock().unwrap();
             state.generation = 4;
             state.apps = vec![
-                calendar_row("io.github.enzui.Notes", 1),
-                calendar_row("io.github.enzui.Calendar", 1),
+                calendar_row("dev.enzim.Notes", 1),
+                calendar_row("dev.enzim.Calendar", 1),
             ];
         }
         MockWindowsFeed::changed(feed_iface.signal_emitter(), 4)
@@ -1660,12 +1660,12 @@ mod tests {
             let mut state = feed_state.lock().unwrap();
             state.generation = 5;
             state.known = false;
-            state.apps = vec![calendar_row("io.github.enzui.Calendar", 1)];
+            state.apps = vec![calendar_row("dev.enzim.Calendar", 1)];
         }
         let pending = call_notify(
             client.clone(),
             "/org/freedesktop/portal/desktop/notify/background3",
-            "io.github.enzui.Calendar",
+            "dev.enzim.Calendar",
         );
         match tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
             .await
@@ -1690,7 +1690,7 @@ mod tests {
         let pending = call_notify(
             client.clone(),
             "/org/freedesktop/portal/desktop/notify/background4",
-            "io.github.enzui.Calendar",
+            "dev.enzim.Calendar",
         );
         match tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
             .await
@@ -1707,7 +1707,7 @@ mod tests {
         assert_eq!(notify_result(&reply), 0);
 
         let handle5 = "/org/freedesktop/portal/desktop/notify/background5";
-        let pending = call_notify(client.clone(), handle5, "io.github.enzui.Calendar");
+        let pending = call_notify(client.clone(), handle5, "dev.enzim.Calendar");
         let (request_id, _kept_reply) =
             match tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
                 .await
@@ -1755,7 +1755,7 @@ mod tests {
                         "AccessDialog",
                         &(
                             path,
-                            "io.github.enzui.Calendar",
+                            "dev.enzim.Calendar",
                             "",
                             "Allow access?",
                             "",

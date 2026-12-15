@@ -22,8 +22,8 @@ $XDG_DATA_DIRS/enzui/search-providers/<desktop-id-without-.desktop>.ini
 
 ```ini
 [enzUI Search Provider]
-DesktopId=io.github.enzui.Mail.desktop
-BusName=io.github.enzui.Mail
+DesktopId=dev.enzim.Mail.desktop
+BusName=dev.enzim.Mail
 ObjectPath=/io/github/enzui/Mail/SearchProvider
 Version=1
 # Optional:
@@ -31,7 +31,7 @@ MinQueryLength=2
 ```
 
 - `DesktopId` names the app. Search shows the app's own name and icon from its desktop entry, and drops the provider when that entry is missing, hidden, `NoDisplay`, or not allowed for the account by parental controls.
-- `BusName` must belong to the app: for an enzUI provider it is **exactly** the desktop ID without `.desktop` (`io.github.enzui.Mail`); for a GNOME one, that ID or a name under it (`org.gnome.Epiphany.SearchProvider`). A declaration whose bus name names another app is ignored.
+- `BusName` must belong to the app: for an enzUI provider it is **exactly** the desktop ID without `.desktop` (`dev.enzim.Mail`); for a GNOME one, that ID or a name under it (`org.gnome.Epiphany.SearchProvider`). A declaration whose bus name names another app is ignored.
 - A Flatpak app may only own names under its own ID. That is what ties a sandboxed provider to its app.
 - Files under `$XDG_DATA_HOME` override system ones with the same name. Unknown keys are ignored. Files larger than 4 KiB, or with an invalid bus name or object path, are ignored.
 

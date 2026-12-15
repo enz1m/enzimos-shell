@@ -1194,8 +1194,8 @@ def enroll(config_home, kind, identity, name, folder):
 
 
 def enroll_components(config_home):
-    enroll(config_home, "app", "io.github.enzui.Calendar", "Calendar", "apps")
-    enroll(config_home, "app", "io.github.enzui.Files", "Files", "apps")
+    enroll(config_home, "app", "dev.enzim.Calendar", "Calendar", "apps")
+    enroll(config_home, "app", "dev.enzim.Files", "Files", "apps")
     enroll(config_home, "agent", "dev.enzui.Desktop", "Desktop clock", "agents")
     start_session_target()
 

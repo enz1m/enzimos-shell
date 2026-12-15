@@ -193,9 +193,9 @@
       "label": "Favorite applications",
       "kind": "applications",
       "default": [
-        "app:desktop/org.enzim.Browser.desktop",
+        "app:desktop/dev.enzim.Browser.desktop",
         "app:files-app",
-        "app:desktop/io.github.enzui.Store.desktop",
+        "app:desktop/dev.enzim.Store.desktop",
         "app:enzui-settings"
       ]
     },

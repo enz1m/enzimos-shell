@@ -12,14 +12,14 @@ import unittest
 import contribution
 import manifest
 
-APP_ID = "io.github.enzui.Fixture"
+APP_ID = "dev.enzim.Fixture"
 SOURCE = {"format": 1, "id": "fixture.cpu", "name": "CPU", "version": "1.0",
           "description": "CPU counters", "permissions": ["shell.bar"],
           "elements": [{"id": "cpu", "section": "end", "before": "builtin.clock"}],
           "settings": []}
 DECLARATION = '''[package.metadata.enzui.shell-plugins]
 format = 1
-app-id = "io.github.enzui.Fixture"
+app-id = "dev.enzim.Fixture"
 contributions = [{manifest = "plugin/manifest.json", program = "plugin/main.py"}]
 '''
 EXPECTED = {"share/enzui/shell-plugins/fixture.cpu.enzplugin",
@@ -136,7 +136,7 @@ class ExportTests(unittest.TestCase):
 
     def test_owner_source_paths_and_duplicates(self):
         with self.assertRaisesRegex(ValueError, "owner"):
-            contribution.plan(self.crate, "io.github.enzui.Other")
+            contribution.plan(self.crate, "dev.enzim.Other")
         for path in ("/etc/passwd", "../Cargo.toml", "plugin/../Cargo.toml", "plugin//main.py"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 contribution.read_source(self.crate, path, 100)

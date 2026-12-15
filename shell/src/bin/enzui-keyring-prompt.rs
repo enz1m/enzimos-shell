@@ -777,7 +777,7 @@ mod tests {
             label: "Login".into(),
             login: true,
             app: Some(Asker {
-                id: "io.github.enzui.Music".into(),
+                id: "dev.enzim.Music".into(),
                 name: "Music".into(),
                 icon: None,
             }),

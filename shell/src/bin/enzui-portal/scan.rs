@@ -288,7 +288,7 @@ impl Dialog {
                         tokio::process::Command::new("xdg-open")
                     } else {
                         let mut cmd = tokio::process::Command::new("flatpak");
-                        cmd.args(["run", "--file-forwarding", "org.enzimos.Photos", "@@"]);
+                        cmd.args(["run", "--file-forwarding", "dev.enzim.Photos", "@@"]);
                         cmd
                     };
                     cmd.arg(target);

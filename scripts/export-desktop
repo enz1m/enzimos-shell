@@ -66,18 +66,18 @@ OPTIONAL_TOOLS = {"grim": "screenshots", "wpctl": "volume and audio devices", "n
 
 DEFAULT_TYPES = {
     # Without a default, any app whose entry claims web links becomes the browser.
-    **{mime: "org.enzim.Browser.desktop" for mime in (
+    **{mime: "dev.enzim.Browser.desktop" for mime in (
         "x-scheme-handler/http", "x-scheme-handler/https", "text/html", "application/xhtml+xml")},
-    "inode/directory": "io.github.enzui.Files.desktop",
-    "text/plain": "io.github.enzui.Text.desktop",
-    "text/markdown": "io.github.enzui.Text.desktop",
+    "inode/directory": "dev.enzim.Files.desktop",
+    "text/plain": "dev.enzim.Text.desktop",
+    "text/markdown": "dev.enzim.Text.desktop",
     # Match the Photos group in Settings' default app choices.
-    "image/jpeg": "org.enzimos.Photos.desktop",
-    "image/png": "org.enzimos.Photos.desktop",
-    "image/gif": "org.enzimos.Photos.desktop",
-    "image/webp": "org.enzimos.Photos.desktop",
+    "image/jpeg": "dev.enzim.Photos.desktop",
+    "image/png": "dev.enzim.Photos.desktop",
+    "image/gif": "dev.enzim.Photos.desktop",
+    "image/webp": "dev.enzim.Photos.desktop",
     # Video is optional; the first installed entry wins, so Photos plays videos until Video is installed.
-    **{f"video/{subtype}": "io.github.enzui.Video.desktop;org.enzimos.Photos.desktop;" for subtype in (
+    **{f"video/{subtype}": "dev.enzim.Video.desktop;dev.enzim.Photos.desktop;" for subtype in (
         "3gpp", "3gpp2", "matroska", "mp2t", "mp4", "mpeg", "ogg", "quicktime", "vnd.avi", "webm",
         "x-flv", "x-m4v", "x-matroska", "x-ms-wmv", "x-msvideo")},
 }

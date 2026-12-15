@@ -12,7 +12,7 @@ In the application's `Cargo.toml`:
 ```toml
 [package.metadata.enzui.shell-plugins]
 format = 1
-app-id = "io.github.enzui.Example"
+app-id = "dev.enzim.Example"
 contributions = [{ manifest = "packaging/cpu/manifest.json", program = "packaging/cpu/main.py" }]
 ```
 
@@ -23,9 +23,9 @@ identity is not host authority.
 
 ```sh
 python3 tools/shell-plugins/export.py --crate-root /path/to/app \
-  --app-id io.github.enzui.Example --check
+  --app-id dev.enzim.Example --check
 python3 tools/shell-plugins/export.py --crate-root /path/to/app \
-  --app-id io.github.enzui.Example --files-root /path/to/new/staging/files \
+  --app-id dev.enzim.Example --files-root /path/to/new/staging/files \
   --flatpak-module > /path/to/new/staging/plugins.module.json
 ```
 

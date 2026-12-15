@@ -394,10 +394,10 @@ mod tests {
             assert_eq!(unit_of(&cgroup(unit)), None, "{unit}");
         }
         assert_eq!(
-            unit_of(&cgroup("app-enzui-io.github.enzui.Files-7f3a.scope")),
+            unit_of(&cgroup("app-enzui-dev.enzim.Files-7f3a.scope")),
             Some((
-                "app-enzui-io.github.enzui.Files-7f3a.scope".into(),
-                "io.github.enzui.Files".into()
+                "app-enzui-dev.enzim.Files-7f3a.scope".into(),
+                "dev.enzim.Files".into()
             ))
         );
     }

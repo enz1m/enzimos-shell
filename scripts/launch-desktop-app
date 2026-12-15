@@ -39,7 +39,7 @@ else
   fi
 fi
 # MCP credentials remain in shared account config outside each app's private config root.
-case "$app" in calendar-app) center_id=io.github.enzui.Calendar ;; files-app) center_id=io.github.enzui.Files ;; *) center_id= ;; esac
+case "$app" in calendar-app) center_id=dev.enzim.Calendar ;; files-app) center_id=dev.enzim.Files ;; *) center_id= ;; esac
 if [[ -n $center_id && $shared_config == /* && -f "$shared_config/enzui/apps/$center_id.credential.json" ]]; then
   export ENZUI_CENTER_CREDENTIAL="$shared_config/enzui/apps/$center_id.credential.json"
 fi

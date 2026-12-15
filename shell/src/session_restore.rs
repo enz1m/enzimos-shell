@@ -280,11 +280,11 @@ mod tests {
                     ),
                 ),
                 (
-                    "io.github.enzui.files".to_owned(),
+                    "dev.enzim.files".to_owned(),
                     (
-                        "io.github.enzui.Files.desktop".to_owned(),
-                        PathBuf::from("/x/io.github.enzui.Files.desktop"),
-                        "io.github.enzui.Files".to_owned(),
+                        "dev.enzim.Files.desktop".to_owned(),
+                        PathBuf::from("/x/dev.enzim.Files.desktop"),
+                        "dev.enzim.Files".to_owned(),
                     ),
                 ),
             ]);
@@ -293,8 +293,8 @@ mod tests {
                 {"class": "dev.enzui.Desktop", "workspace": {"id": 1}, "mapped": true},
                 {"class": "org.gnome.TextEditor", "workspace": {"id": 2}, "mapped": true, "monitor": 1, "floating": true, "at": [2020, 80], "size": [800, 600]},
                 {"class": "org.gnome.TextEditor", "workspace": {"id": 3}, "mapped": true},
-                {"class": "io.github.enzui.Files", "workspace": {"id": -98}, "mapped": true},
-                {"class": "io.github.enzui.Files", "workspace": {"id": 1}, "mapped": true, "monitor": 0, "floating": false, "at": [0, 36], "size": [960, 1044]},
+                {"class": "dev.enzim.Files", "workspace": {"id": -98}, "mapped": true},
+                {"class": "dev.enzim.Files", "workspace": {"id": 1}, "mapped": true, "monitor": 0, "floating": false, "at": [0, 36], "size": [960, 1044]},
                 {"class": "unknown.App", "workspace": {"id": 1}, "mapped": true},
             ]);
             let chosen = choose(&clients, &monitors, &by_class);
@@ -312,7 +312,7 @@ mod tests {
                         }),
                     },
                     Saved {
-                        id: "io.github.enzui.Files.desktop".into(),
+                        id: "dev.enzim.Files.desktop".into(),
                         workspace: 1,
                         place: Some(Place {
                             monitor: "DP-1".into(),

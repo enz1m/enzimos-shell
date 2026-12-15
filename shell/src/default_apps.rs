@@ -309,7 +309,7 @@ pub(crate) fn desktop_file(id: &str) -> Option<(PathBuf, Option<String>)> {
 }
 
 /// An installed app's localized name and icon, for a desktop entry ID such
-/// as `io.github.enzui.Music.desktop`. Hidden entries still name their app.
+/// as `dev.enzim.Music.desktop`. Hidden entries still name their app.
 pub fn app_identity(id: &str) -> Option<(String, Option<PathBuf>)> {
     let (path, _) = desktop_file(id)?;
     let text = std::fs::read_to_string(path)
@@ -605,9 +605,9 @@ pub fn demo() -> Choices {
         program: program.map(str::to_owned),
         icon: crate::icon_theme::lookup(icon, 32),
     };
-    let browser = app("org.enzim.Browser", "Browser", "org.enzim.Browser", None);
+    let browser = app("dev.enzim.Browser", "Browser", "dev.enzim.Browser", None);
     let firefox = app("firefox", "Firefox", "firefox", None);
-    let mail = app("io.github.enzui.Mail", "Mail", "io.github.enzui.Mail", None);
+    let mail = app("dev.enzim.Mail", "Mail", "dev.enzim.Mail", None);
     let thunderbird = app(
         "org.mozilla.Thunderbird",
         "Thunderbird",
@@ -615,38 +615,38 @@ pub fn demo() -> Choices {
         None,
     );
     let calendar = app(
-        "io.github.enzui.Calendar",
+        "dev.enzim.Calendar",
         "Calendar",
-        "io.github.enzui.Calendar",
+        "dev.enzim.Calendar",
         None,
     );
     let music = app(
-        "io.github.enzui.Music",
+        "dev.enzim.Music",
         "Music",
-        "io.github.enzui.Music",
+        "dev.enzim.Music",
         None,
     );
     let video = app(
-        "io.github.enzui.Video",
+        "dev.enzim.Video",
         "Video",
-        "io.github.enzui.Video",
+        "dev.enzim.Video",
         None,
     );
     let mpv = app("mpv", "mpv Media Player", "mpv", None);
     let vlc = app("vlc", "VLC media player", "vlc", None);
-    let photos = app("org.enzimos.Photos", "Photos", "org.enzimos.Photos", None);
+    let photos = app("dev.enzim.Photos", "Photos", "dev.enzim.Photos", None);
     let files = app(
-        "io.github.enzui.Files",
+        "dev.enzim.Files",
         "Files",
-        "io.github.enzui.Files",
+        "dev.enzim.Files",
         None,
     );
-    let text = app("io.github.enzui.Text", "Text", "io.github.enzui.Text", None);
+    let text = app("dev.enzim.Text", "Text", "dev.enzim.Text", None);
     let zed = app("dev.zed.Zed", "Zed", "zed", None);
     let terminal = app(
-        "io.github.enzui.Terminal",
+        "dev.enzim.Terminal",
         "Terminal",
-        "io.github.enzui.Terminal",
+        "dev.enzim.Terminal",
         Some("enzui-terminal"),
     );
     let foot = app("foot", "Foot", "foot", Some("foot"));
@@ -931,18 +931,18 @@ mod tests {
         let path = folder.path().join("enzui-mimeapps.list");
         let existing = concat!(
             "[Default Applications]\r\n",
-            "text/plain=dev.enzui.Assistant.desktop;io.github.enzui.Text.desktop;\r\n",
+            "text/plain=dev.enzui.Assistant.desktop;dev.enzim.Text.desktop;\r\n",
             "text/markdown=dev.enzui.Assistant.desktop\r\n",
             "[Added Associations]\n",
-            "text/plain=io.github.enzui.Text.desktop;dev.enzui.Assistant.desktop;\n",
+            "text/plain=dev.enzim.Text.desktop;dev.enzui.Assistant.desktop;\n",
             "[Custom]\n",
             "text/plain=dev.enzui.Assistant.desktop",
         );
         let expected = concat!(
             "[Default Applications]\r\n",
-            "text/plain=io.github.enzui.Text.desktop;\r\n",
+            "text/plain=dev.enzim.Text.desktop;\r\n",
             "[Added Associations]\n",
-            "text/plain=io.github.enzui.Text.desktop;\n",
+            "text/plain=dev.enzim.Text.desktop;\n",
             "[Custom]\n",
             "text/plain=dev.enzui.Assistant.desktop",
         );
@@ -959,7 +959,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("enzui-mimeapps.list");
         let types = &["text/plain"];
-        let app = "io.github.enzui.Text.desktop";
+        let app = "dev.enzim.Text.desktop";
 
         std::fs::write(&path, [0xff]).unwrap();
         let error = update_defaults(&path, types, app).unwrap_err();
@@ -976,7 +976,7 @@ mod tests {
         update_defaults(&path, types, app).unwrap();
         assert_eq!(
             std::fs::read_to_string(path).unwrap(),
-            "[Default Applications]\ntext/plain=io.github.enzui.Text.desktop\n"
+            "[Default Applications]\ntext/plain=dev.enzim.Text.desktop\n"
         );
     }
 }

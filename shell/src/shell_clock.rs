@@ -59,7 +59,7 @@ impl Default for ClockPanel {
 }
 
 /// Calendar is installed as a Flatpak; the clock opens it by its desktop entry.
-const CALENDAR: &str = "io.github.enzui.Calendar";
+const CALENDAR: &str = "dev.enzim.Calendar";
 
 impl Shell {
     pub(crate) fn clock_refresh(&mut self) -> Task<Message> {

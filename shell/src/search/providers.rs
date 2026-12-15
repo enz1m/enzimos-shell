@@ -31,7 +31,7 @@ pub enum Protocol {
 /// One declared provider.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declaration {
-    /// The app's desktop entry ID, e.g. `io.github.enzui.Mail.desktop`.
+    /// The app's desktop entry ID, e.g. `dev.enzim.Mail.desktop`.
     pub desktop_id: String,
     pub bus_name: String,
     pub object_path: String,

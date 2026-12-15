@@ -987,12 +987,12 @@ mod tests {
             fs::create_dir_all(&flatpak).unwrap();
             fs::create_dir_all(&native).unwrap();
             fs::write(
-                flatpak.join("io.github.enzui.Files.desktop"),
-                "[Desktop Entry]\nType=Application\nName=Files\nComment=Folders and documents\nExec=flatpak run io.github.enzui.Files\nX-Flatpak=io.github.enzui.Files\n",
+                flatpak.join("dev.enzim.Files.desktop"),
+                "[Desktop Entry]\nType=Application\nName=Files\nComment=Folders and documents\nExec=flatpak run dev.enzim.Files\nX-Flatpak=dev.enzim.Files\n",
             )
             .unwrap();
             fs::write(
-                native.join("io.github.enzui.Files.desktop"),
+                native.join("dev.enzim.Files.desktop"),
                 format!(
                     "[Desktop Entry]\nType=Application\nName=Files\nComment=Folders and documents\nExec={}\n",
                     bin.join("files-app").display()
@@ -1045,7 +1045,7 @@ mod tests {
             let apps = root.path().join("apps");
             fs::create_dir_all(&apps).unwrap();
             fs::write(
-                apps.join("io.github.enzui.Text.desktop"),
+                apps.join("dev.enzim.Text.desktop"),
                 "[Desktop Entry]\nType=Application\nName=Text\nComment=Edit plain text\nExec=/usr/bin/true\n",
             )
             .unwrap();

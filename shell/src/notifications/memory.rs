@@ -19,7 +19,7 @@ use std::{
 use tokio::io::unix::AsyncFd;
 
 const MINUTE: u64 = 60_000_000;
-const MANAGER: &str = "io.github.enzui.TaskManager";
+const MANAGER: &str = "dev.enzim.TaskManager";
 
 #[derive(Clone, Debug)]
 pub struct Notice {
@@ -103,17 +103,17 @@ impl Losses {
         if ids.is_empty() {
             // A short-lived app can exit before the wakeup arrives.
             let desktop = match name {
-                "mail-app" => Some("io.github.enzui.Mail"),
-                "calendar-app" => Some("io.github.enzui.Calendar"),
-                "enz-messages" => Some("io.enz.Messages"),
-                "music-app" => Some("io.github.enzui.Music"),
-                "enz-photos" => Some("org.enzimos.Photos"),
-                "reader-app" => Some("io.github.enzui.Reader"),
-                "remote-app" => Some("io.github.enzui.Remote"),
-                "store-app" => Some("io.github.enzui.Store"),
-                "video-app" => Some("io.github.enzui.Video"),
+                "mail-app" => Some("dev.enzim.Mail"),
+                "calendar-app" => Some("dev.enzim.Calendar"),
+                "enz-messages" => Some("dev.enzim.Messages"),
+                "music-app" => Some("dev.enzim.Music"),
+                "enz-photos" => Some("dev.enzim.Photos"),
+                "reader-app" => Some("dev.enzim.Reader"),
+                "remote-app" => Some("dev.enzim.Remote"),
+                "store-app" => Some("dev.enzim.Store"),
+                "video-app" => Some("dev.enzim.Video"),
                 "task-manager-ap" => Some(MANAGER),
-                "terminal-emulat" => Some("io.github.enzui.Terminal"),
+                "terminal-emulat" => Some("dev.enzim.Terminal"),
                 _ => crate::catalog::desktop_id(name),
             };
             if let Some(id) = desktop {

@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::{Arc, Mutex};
 
-const ENZUI: &str = "[enzUI Search Provider]\nDesktopId=io.github.enzui.Mail.desktop\nBusName=io.github.enzui.Mail\nObjectPath=/io/github/enzui/Mail/SearchProvider\nVersion=1\n";
+const ENZUI: &str = "[enzUI Search Provider]\nDesktopId=dev.enzim.Mail.desktop\nBusName=dev.enzim.Mail\nObjectPath=/io/github/enzui/Mail/SearchProvider\nVersion=1\n";
 const GNOME: &str = "[Shell Search Provider]\nDesktopId=org.gnome.Calendar.desktop\nBusName=org.gnome.Calendar\nObjectPath=/org/gnome/Calendar/SearchProvider\nVersion=2\n";
 
 fn row(pairs: &[(&str, Value<'static>)]) -> HashMap<String, OwnedValue> {

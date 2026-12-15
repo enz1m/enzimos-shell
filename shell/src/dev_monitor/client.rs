@@ -233,7 +233,7 @@ mod tests {
         refuse: bool,
     }
 
-    #[zbus::interface(name = "org.enzimos.DevMonitor1")]
+    #[zbus::interface(name = "dev.enzim.DevMonitor1")]
     impl Fixture {
         #[zbus(property)]
         fn version(&self) -> u32 {

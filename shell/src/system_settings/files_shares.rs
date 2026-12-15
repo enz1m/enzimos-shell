@@ -1,4 +1,4 @@
-//! SMB shares saved in Files (`org.enzimos.Mount1`), offered as backup
+//! SMB shares saved in Files (`dev.enzim.Mount1`), offered as backup
 //! destinations, and their passwords from the user's keyring.
 
 use enzui_core::form::SecretText;
@@ -6,9 +6,9 @@ use serde_json::Value;
 use std::collections::HashMap;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value as Variant};
 
-const MOUNT: &str = "org.enzimos.Mount1";
-const MOUNT_PATH: &str = "/org/enzimos/Mount1";
-const PASSWORD_SCHEMA: &str = "org.enzimos.Mount.Password";
+const MOUNT: &str = "dev.enzim.Mount1";
+const MOUNT_PATH: &str = "/dev/enzim/Mount1";
+const PASSWORD_SCHEMA: &str = "dev.enzim.Mount.Password";
 
 /// A saved SMB location from Files.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

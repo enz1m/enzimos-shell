@@ -1,13 +1,13 @@
-//! JSON-metadata client for org.enzimos.System1 reviewed jobs.
+//! JSON-metadata client for dev.enzim.System1 reviewed jobs.
 //! Recovery export owns a sealed descriptor; uncertain outcomes never trigger automatic retry.
 
 use enzui_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant, SystemTime};
 
-const NAME: &str = "org.enzimos.System1";
-const PATH: &str = "/org/enzimos/System1";
-const REFUSED: &str = "org.enzimos.System1.Refused";
+const NAME: &str = "dev.enzim.System1";
+const PATH: &str = "/dev/enzim/System1";
+const REFUSED: &str = "dev.enzim.System1.Refused";
 
 /// Why a backend call did not give a result.
 #[derive(Clone, Debug, PartialEq, Eq)]

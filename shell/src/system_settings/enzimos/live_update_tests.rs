@@ -6,7 +6,7 @@ struct Service {
     admitted: Option<Arc<Notify>>,
 }
 
-#[zbus::interface(name = "org.enzimos.System1")]
+#[zbus::interface(name = "dev.enzim.System1")]
 impl Service {
     fn get_capabilities(&self) -> String {
         "{}".into()

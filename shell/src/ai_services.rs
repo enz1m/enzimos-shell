@@ -58,7 +58,7 @@ impl ServiceId {
         Self::ALL.into_iter().find(|id| id.key() == key)
     }
 
-    /// The service id `org.enzimos.AI1.Control` uses. Writing Tools runs on
+    /// The service id `dev.enzim.AI1.Control` uses. Writing Tools runs on
     /// the chat service there, and Voice Typing's own route is `dictation`.
     #[must_use]
     pub fn bus_id(self) -> &'static str {
@@ -405,7 +405,7 @@ fn http_service(id: ServiceId, inputs: &HttpInputs<'_>) -> Service {
     }
 }
 
-/// Builds every service row from `org.enzimos.AI1.Control`'s
+/// Builds every service row from `dev.enzim.AI1.Control`'s
 /// `ListServices` and `ListModels` answers, each an array of the entries'
 /// dictionaries. Unknown services, states and fields are ignored, as the
 /// interface asks.
@@ -633,7 +633,7 @@ pub const HTTP_MIN_MEMORY_MIB: u32 = 256;
 
 /// The AI memory limit for this much memory when nobody has changed it:
 /// 2.4 GB up to 8 GB, then 256 MB more per gigabyte, at most 6 GB
-/// (`org.enzimos.AI1.Control`, `default_cap_mib`).
+/// (`dev.enzim.AI1.Control`, `default_cap_mib`).
 #[must_use]
 pub fn default_memory_mib(ram_mib: u64) -> u32 {
     let extra = ram_mib.saturating_sub(8 * 1024) / 1024;

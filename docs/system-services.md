@@ -18,10 +18,10 @@ environment variables, settings files or public JSON status.
 
 | Consumer | Service or source | Code |
 | --- | --- | --- |
-| Backups, recovery and memory policy | `org.enzimos.System1` | [System backend](../shell/src/system_settings/enzimos.rs) |
-| Developer setup | `org.enzimos.Developer1` | [Developer client](../shell/src/developer_tools.rs) |
-| Ports, processes and containers | `org.enzimos.DevMonitor1`, version 2 | [Dev Monitor](../shell/src/dev_monitor.rs) |
-| Background app policy | `org.enzimos.Background1` | [Background client](../shell/src/background_apps/client.rs) |
+| Backups, recovery and memory policy | `dev.enzim.System1` | [System backend](../shell/src/system_settings/enzimos.rs) |
+| Developer setup | `dev.enzim.Developer1` | [Developer client](../shell/src/developer_tools.rs) |
+| Ports, processes and containers | `dev.enzim.DevMonitor1`, version 2 | [Dev Monitor](../shell/src/dev_monitor.rs) |
+| Background app policy | `dev.enzim.Background1` | [Background client](../shell/src/background_apps/client.rs) |
 | Flatpak overrides | Shared permissions worker | [Sandbox policy](../shell/src/sandbox_policy.rs) |
 | Account administration | AccountsService and polkit | [Account client](../shell/src/user_accounts.rs) |
 | Controller testing | Seat-authorized kernel event nodes | [Controller reader](../shell/src/controllers.rs) |
@@ -221,7 +221,7 @@ and [compositor admission](privileged-clients.md).
   folders, a person's exclusions, removals still waiting for the backup drive)
   and "Space" (backup drive use and limit, earlier versions and system
   snapshots on this computer, the free-space floor, where the home's space
-  goes and what is not backed up). It reads `org.enzimos.History1`
+  goes and what is not backed up). It reads `dev.enzim.History1`
   (`history_client`) and the System1 `backups` query; a drive that is not
   connected shows "Connect … to back up" instead of a failure.
 - The shell checks the backup status two minutes after login and every half

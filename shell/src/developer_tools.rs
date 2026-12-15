@@ -7,8 +7,8 @@ use enzui_shell::tr;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const SERVICE: &str = "org.enzimos.Developer1";
-const PATH: &str = "/org/enzimos/Developer1";
+const SERVICE: &str = "dev.enzim.Developer1";
+const PATH: &str = "/dev/enzim/Developer1";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PackageStatus {
@@ -184,7 +184,7 @@ async fn call_on(
             .map_err(|_| tr("shell-invalid-reply-from-the-developer-tools-service").into()),
         Ok(_) => Err(tr("shell-invalid-reply-from-the-developer-tools-service").into()),
         Err(zbus::Error::MethodError(name, message, _))
-            if name.as_str() == "org.enzimos.Developer1.Refused" =>
+            if name.as_str() == "dev.enzim.Developer1.Refused" =>
         {
             Err(explain(message.as_deref().unwrap_or_default()))
         }
@@ -685,7 +685,7 @@ mod tests {
         calls: std::sync::Arc<std::sync::Mutex<Vec<(String, String, Value)>>>,
         state: String,
     }
-    #[zbus::interface(name = "org.enzimos.Developer1")]
+    #[zbus::interface(name = "dev.enzim.Developer1")]
     impl Provider {
         fn get_capabilities(&self) -> String {
             json!({"schema":1}).to_string()

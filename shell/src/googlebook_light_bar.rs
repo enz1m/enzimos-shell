@@ -235,9 +235,9 @@ pub async fn send(command: Command) -> Result<Outcome, String> {
             .ok_or_else(|| zbus::Error::Failure("No system bus".into()))?;
         let message = connection
             .call_method(
-                Some("org.enzimos.System1"),
-                "/org/enzimos/System1",
-                Some("org.enzimos.System1"),
+                Some("dev.enzim.System1"),
+                "/dev/enzim/System1",
+                Some("dev.enzim.System1"),
                 "LightBar",
                 &(request.to_string(),),
             )

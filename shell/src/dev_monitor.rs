@@ -15,8 +15,8 @@ pub use url::UrlLaunch;
 
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
-const NAME: &str = "org.enzimos.DevMonitor1";
-const PATH: &str = "/org/enzimos/DevMonitor1";
+const NAME: &str = "dev.enzim.DevMonitor1";
+const PATH: &str = "/dev/enzim/DevMonitor1";
 const VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -1089,7 +1089,7 @@ impl SystemSettings {
     pub async fn has_enzimos(&self) -> bool {
         self.demo || self.enzimos().await.is_some()
     }
-    /// What this computer offers, with `org.enzimos.System1` asked once
+    /// What this computer offers, with `dev.enzim.System1` asked once
     /// for this backend (everything with sample data).
     pub async fn platform(&self) -> crate::platform::Platform {
         if self.demo {

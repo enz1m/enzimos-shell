@@ -9,7 +9,7 @@ use crate::local_ai::{self, MODELS_TOOL, ModelOffer};
 pub enum Source {
     /// `enzimos-inference-models fetch`: chat, transcription and Voice Typing.
     Catalog,
-    /// `org.enzimos.AI1.Control.InstallModel`: the other services.
+    /// `dev.enzim.AI1.Control.InstallModel`: the other services.
     Service,
 }
 

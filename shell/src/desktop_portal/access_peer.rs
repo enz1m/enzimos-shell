@@ -5,7 +5,7 @@ use zbus::fdo::{ConnectionCredentials, DBusProxy, Error, Result};
 use zbus::names::{BusName, OwnedUniqueName, UniqueName};
 
 pub(super) const FRONTEND: &str = "org.freedesktop.portal.Desktop";
-pub(super) const BROKER: &str = "org.enzimos.AI1";
+pub(super) const BROKER: &str = "dev.enzim.AI1";
 
 pub(super) struct Peers {
     pub(super) frontend: PathBuf,

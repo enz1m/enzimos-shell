@@ -6938,6 +6938,5 @@ shell-mesh-key-expired = Key expired
 shell-metered-updates = Download updates on metered connections
 shell-metered-updates-note = When this is off, Settings asks before it downloads an update on a metered connection, such as a phone hotspot.
 shell-metered-updates-search-keywords = metered mobile data hotspot download data limit bandwidth
-shell-live-metered-detail = Downloads { $size } on your metered connection
-shell-live-metered-detail-unknown = Downloading it uses your metered connection
+shell-live-metered-detail = Your connection is metered
 shell-live-download = Download

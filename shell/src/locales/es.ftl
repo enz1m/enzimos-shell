@@ -6886,6 +6886,5 @@ shell-mesh-key-expired = Clave caducada
 shell-metered-updates = Descargar actualizaciones con conexiones medidas
 shell-metered-updates-note = Si está desactivado, Configuración pregunta antes de descargar una actualización con una conexión medida, como un punto de acceso del móvil.
 shell-metered-updates-search-keywords = medida datos móviles punto de acceso descarga límite de datos ancho de banda
-shell-live-metered-detail = Descarga { $size } con tu conexión medida
-shell-live-metered-detail-unknown = La descarga usa tu conexión medida
+shell-live-metered-detail = Tu conexión es de uso medido
 shell-live-download = Descargar

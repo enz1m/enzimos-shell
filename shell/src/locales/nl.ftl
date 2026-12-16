@@ -6887,6 +6887,5 @@ shell-mesh-key-expired = Sleutel verlopen
 shell-metered-updates = Updates downloaden via verbindingen met datalimiet
 shell-metered-updates-note = Als dit uit staat, vraagt Instellingen eerst toestemming voordat een update wordt gedownload via een verbinding met datalimiet, zoals een hotspot van uw telefoon.
 shell-metered-updates-search-keywords = datalimiet mobiele data hotspot downloaden databundel bandbreedte
-shell-live-metered-detail = Downloadt { $size } via uw verbinding met datalimiet
-shell-live-metered-detail-unknown = De download gebruikt uw verbinding met datalimiet
+shell-live-metered-detail = Uw verbinding heeft een datalimiet
 shell-live-download = Downloaden

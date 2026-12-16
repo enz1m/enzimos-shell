@@ -6942,6 +6942,5 @@ shell-mesh-key-expired = Klucz wygasł
 shell-metered-updates = Pobieraj aktualizacje przez połączenia taryfowe
 shell-metered-updates-note = Gdy ta opcja jest wyłączona, Ustawienia pytają przed pobraniem aktualizacji przez połączenie taryfowe, na przykład hotspot w telefonie.
 shell-metered-updates-search-keywords = taryfowe dane komórkowe hotspot pobieranie limit danych przepustowość
-shell-live-metered-detail = Pobiera { $size } przez połączenie taryfowe
-shell-live-metered-detail-unknown = Pobieranie używa połączenia taryfowego
+shell-live-metered-detail = Połączenie ma limit danych
 shell-live-download = Pobierz

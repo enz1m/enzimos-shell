@@ -806,15 +806,14 @@ impl SettingsApp {
                 download_bytes,
             } = &overview.review
             {
+                let mut detail = Vec::new();
+                if let Some(bytes) = download_bytes.filter(|&bytes| bytes > 0) {
+                    detail.push(enzimos_shell::disks::size_text(bytes));
+                }
+                detail.push(tr("shell-live-metered-detail").to_owned());
                 (
                     tr!("shell-live-available-title", "count" => *count),
-                    download_bytes
-                        .filter(|&bytes| bytes > 0)
-                        .map(enzimos_shell::disks::size_text)
-                        .map_or_else(
-                            || tr("shell-live-metered-detail-unknown").to_owned(),
-                            |size| tr!("shell-live-metered-detail", "size" => size),
-                        ),
+                    detail.join(" · "),
                     Some(primary(
                         tr("shell-live-download"),
                         wrap(LiveMessage::DownloadMetered),
@@ -1155,13 +1154,9 @@ impl SettingsApp {
                 )
                 .into_element(),
         );
-        let metered = self.switch_setting("updates/metered", self.settings.metered_updates, |on| {
-            Parent::Change(enzimos_shell::settings::Change::MeteredUpdates(on))
-        });
         let mut updates = column![
             check,
-            self.mark_setting("updates/install", self.live_status_row(overview)),
-            metered
+            self.mark_setting("updates/install", self.live_status_row(overview))
         ]
         .spacing(2);
         // An update replaced Settings itself; services that check their
@@ -1231,6 +1226,14 @@ impl SettingsApp {
                     );
                 }
             }
+        }
+        // Host updates download in their own service, which ignores this choice.
+        if overview.provider == Provider::Managed {
+            updates = updates.push(self.switch_setting(
+                "updates/metered",
+                self.settings.metered_updates,
+                |on| Parent::Change(enzimos_shell::settings::Change::MeteredUpdates(on)),
+            ));
         }
         let mut card = self
             .section_card_for("updates/install", updates)

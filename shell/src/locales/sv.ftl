@@ -6887,6 +6887,5 @@ shell-mesh-key-expired = Nyckeln har gått ut
 shell-metered-updates = Hämta uppdateringar över anslutningar med datapriser
 shell-metered-updates-note = När detta är av frågar Inställningar innan en uppdatering hämtas över en anslutning med datapriser, till exempel en mobil surfzon.
 shell-metered-updates-search-keywords = datapriser mobildata surfzon hämta datamängd bandbredd
-shell-live-metered-detail = Hämtar { $size } över din anslutning med datapriser
-shell-live-metered-detail-unknown = Hämtningen använder din anslutning med datapriser
+shell-live-metered-detail = Din anslutning är begränsad
 shell-live-download = Hämta

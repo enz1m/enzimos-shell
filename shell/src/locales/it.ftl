@@ -6887,6 +6887,5 @@ shell-mesh-key-expired = Chiave scaduta
 shell-metered-updates = Scarica gli aggiornamenti sulle connessioni a consumo
 shell-metered-updates-note = Se è disattivato, Impostazioni chiede prima di scaricare un aggiornamento su una connessione a consumo, come l’hotspot del telefono.
 shell-metered-updates-search-keywords = a consumo dati mobili hotspot download limite dati larghezza di banda
-shell-live-metered-detail = Scarica { $size } sulla tua connessione a consumo
-shell-live-metered-detail-unknown = Il download usa la tua connessione a consumo
+shell-live-metered-detail = La tua connessione è a consumo
 shell-live-download = Scarica

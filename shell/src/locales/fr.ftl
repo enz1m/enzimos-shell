@@ -6887,6 +6887,5 @@ shell-mesh-key-expired = Clé expirée
 shell-metered-updates = Télécharger les mises à jour sur les connexions limitées
 shell-metered-updates-note = Si cette option est désactivée, Paramètres demande avant de télécharger une mise à jour sur une connexion limitée, comme le partage de connexion d’un téléphone.
 shell-metered-updates-search-keywords = limitée données mobiles partage de connexion téléchargement forfait bande passante
-shell-live-metered-detail = Télécharge { $size } sur votre connexion limitée
-shell-live-metered-detail-unknown = Le téléchargement utilise votre connexion limitée
+shell-live-metered-detail = Votre connexion est limitée
 shell-live-download = Télécharger

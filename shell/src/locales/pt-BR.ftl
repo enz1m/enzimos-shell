@@ -6887,6 +6887,5 @@ shell-mesh-key-expired = Chave expirada
 shell-metered-updates = Baixar atualizações em conexões limitadas
 shell-metered-updates-note = Quando desativado, Configurações pergunta antes de baixar uma atualização em uma conexão limitada, como o roteador do celular.
 shell-metered-updates-search-keywords = limitada dados móveis roteador download franquia de dados largura de banda
-shell-live-metered-detail = Baixa { $size } pela sua conexão limitada
-shell-live-metered-detail-unknown = O download usa sua conexão limitada
+shell-live-metered-detail = Sua conexão é limitada
 shell-live-download = Baixar

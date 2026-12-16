@@ -6887,6 +6887,5 @@ shell-mesh-key-expired = A kulcs lejárt
 shell-metered-updates = Frissítések letöltése forgalomkorlátos kapcsolaton
 shell-metered-updates-note = Ha ki van kapcsolva, a Beállítások rákérdez, mielőtt frissítést tölt le forgalomkorlátos kapcsolaton, például telefonos hotspoton.
 shell-metered-updates-search-keywords = forgalomkorlátos mobilnet hotspot letöltés adatkeret sávszélesség
-shell-live-metered-detail = { $size } letöltése a forgalomkorlátos kapcsolaton
-shell-live-metered-detail-unknown = A letöltés a forgalomkorlátos kapcsolatot használja
+shell-live-metered-detail = A kapcsolat forgalomkorlátos
 shell-live-download = Letöltés

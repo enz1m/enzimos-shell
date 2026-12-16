@@ -6887,6 +6887,5 @@ shell-mesh-key-expired = Schlüssel abgelaufen
 shell-metered-updates = Aktualisierungen über getaktete Verbindungen herunterladen
 shell-metered-updates-note = Wenn dies aus ist, fragt die Einstellungen-App, bevor sie eine Aktualisierung über eine getaktete Verbindung wie einen Handy-Hotspot herunterlädt.
 shell-metered-updates-search-keywords = getaktet mobile daten hotspot herunterladen datenvolumen bandbreite
-shell-live-metered-detail = Lädt { $size } über Ihre getaktete Verbindung herunter
-shell-live-metered-detail-unknown = Der Download nutzt Ihre getaktete Verbindung
+shell-live-metered-detail = Ihre Verbindung ist getaktet
 shell-live-download = Herunterladen

@@ -2,6 +2,7 @@
 mod broker;
 mod device;
 mod eis;
+pub mod handsfree;
 mod indicator;
 mod portal;
 

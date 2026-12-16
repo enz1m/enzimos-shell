@@ -51,6 +51,7 @@ const DEVICE_REMOVED: c_int = 6;
 const DEVICE_PAUSED: c_int = 7;
 const DEVICE_RESUMED: c_int = 8;
 const LEFT_BUTTON: u32 = 0x110;
+const RIGHT_BUTTON: u32 = 0x111;
 const SHIFT: u32 = 42;
 
 #[link(name = "ei")]
@@ -144,6 +145,15 @@ struct Position {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Drag {
+    x: f64,
+    y: f64,
+    to_x: f64,
+    to_y: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Scroll {
     x: i32,
     y: i32,
@@ -164,6 +174,9 @@ struct Text {
 enum Action {
     Move(Position),
     Click(Position),
+    DoubleClick(Position),
+    RightClick(Position),
+    Drag(Drag),
     Scroll(Scroll),
     Keys(Vec<Tap>),
 }
@@ -181,6 +194,24 @@ impl Action {
                 } else {
                     Self::Click(point)
                 })
+            }
+            "computer_double_click" | "computer_right_click" => {
+                let point: Position = serde_json::from_value(arguments).ok()?;
+                if !(0.0..1.0).contains(&point.x) || !(0.0..1.0).contains(&point.y) {
+                    return None;
+                }
+                Some(if name == "computer_double_click" {
+                    Self::DoubleClick(point)
+                } else {
+                    Self::RightClick(point)
+                })
+            }
+            "computer_drag" => {
+                let drag: Drag = serde_json::from_value(arguments).ok()?;
+                [drag.x, drag.y, drag.to_x, drag.to_y]
+                    .iter()
+                    .all(|value| (0.0..1.0).contains(value))
+                    .then_some(Self::Drag(drag))
             }
             "computer_scroll" => {
                 let scroll: Scroll = serde_json::from_value(arguments).ok()?;
@@ -229,6 +260,18 @@ fn parse_key(key: &str, characters: &HashMap<char, Tap>) -> Option<Tap> {
         "Down" => 108,
         "PageDown" => 109,
         "Delete" => 111,
+        "F1" => 59,
+        "F2" => 60,
+        "F3" => 61,
+        "F4" => 62,
+        "F5" => 63,
+        "F6" => 64,
+        "F7" => 65,
+        "F8" => 66,
+        "F9" => 67,
+        "F10" => 68,
+        "F11" => 87,
+        "F12" => 88,
         key if key.len() == 1 && key.as_bytes()[0].is_ascii_alphanumeric() => 0,
         _ => return None,
     };
@@ -466,6 +509,81 @@ impl Eis {
                         frame(pointer);
                         ei_device_button_button(pointer, LEFT_BUTTON, false);
                         frame(pointer);
+                    }
+                }
+                Action::DoubleClick(ref point) | Action::RightClick(ref point) => {
+                    let region = NonNull::new(ei_device_get_region(pointer, 0))
+                        .ok_or_else(unavailable)?
+                        .as_ptr();
+                    let x = f64::from(ei_region_get_x(region))
+                        + point.x * f64::from(ei_region_get_width(region));
+                    let y = f64::from(ei_region_get_y(region))
+                        + point.y * f64::from(ei_region_get_height(region));
+                    ei_device_pointer_motion_absolute(pointer, x, y);
+                    frame(pointer);
+                    let (button, clicks) = if matches!(action, Action::RightClick(_)) {
+                        (RIGHT_BUTTON, 1)
+                    } else {
+                        (LEFT_BUTTON, 2)
+                    };
+                    for click in 0..clicks {
+                        if !allowed() {
+                            return Err(unavailable());
+                        }
+                        if click > 0 {
+                            ei_dispatch(context);
+                            std::thread::sleep(std::time::Duration::from_millis(60));
+                        }
+                        ei_device_button_button(pointer, button, true);
+                        frame(pointer);
+                        ei_device_button_button(pointer, button, false);
+                        frame(pointer);
+                    }
+                }
+                Action::Drag(ref drag) => {
+                    let region = NonNull::new(ei_device_get_region(pointer, 0))
+                        .ok_or_else(unavailable)?
+                        .as_ptr();
+                    let (rx, ry) = (
+                        f64::from(ei_region_get_x(region)),
+                        f64::from(ei_region_get_y(region)),
+                    );
+                    let (rw, rh) = (
+                        f64::from(ei_region_get_width(region)),
+                        f64::from(ei_region_get_height(region)),
+                    );
+                    ei_device_pointer_motion_absolute(pointer, rx + drag.x * rw, ry + drag.y * rh);
+                    frame(pointer);
+                    ei_device_button_button(pointer, LEFT_BUTTON, true);
+                    frame(pointer);
+                    ei_dispatch(context);
+                    // Apps need intermediate motion to recognize a drag.
+                    const STEPS: u32 = 12;
+                    let mut released = false;
+                    for step in 1..=STEPS {
+                        std::thread::sleep(std::time::Duration::from_millis(16));
+                        if !allowed() {
+                            ei_device_button_button(pointer, LEFT_BUTTON, false);
+                            frame(pointer);
+                            released = true;
+                            break;
+                        }
+                        let t = f64::from(step) / f64::from(STEPS);
+                        ei_device_pointer_motion_absolute(
+                            pointer,
+                            rx + (drag.x + (drag.to_x - drag.x) * t) * rw,
+                            ry + (drag.y + (drag.to_y - drag.y) * t) * rh,
+                        );
+                        frame(pointer);
+                        ei_dispatch(context);
+                    }
+                    if !released {
+                        std::thread::sleep(std::time::Duration::from_millis(30));
+                        ei_device_button_button(pointer, LEFT_BUTTON, false);
+                        frame(pointer);
+                    }
+                    if !allowed() {
+                        return Err(unavailable());
                     }
                 }
                 Action::Scroll(scroll) => {

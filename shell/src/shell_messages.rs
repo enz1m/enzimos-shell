@@ -32,6 +32,7 @@ pub(super) enum Message {
     ShortcutOverlay(shortcut_overlay::Message),
     Osd(shell_osd::OsdMessage),
     Dictation(shell_dictation::Event),
+    HandsFree(shell_handsfree::Event),
     GlassBound(
         window::Id,
         Result<enzui_shell::surface_input::SurfaceInput, String>,

@@ -98,6 +98,7 @@ impl Shell {
             self.plugin_subscription(),
             self.notification_subscription(),
             self.dictation_subscription(),
+            self.handsfree_subscription(),
             crate::desktop_update::subscription(),
             self.assistant_subscription(),
             enzui_shell::network_connectivity::subscription().map(Message::Connectivity),
@@ -460,6 +461,9 @@ impl Shell {
             return view;
         }
         if let Some(view) = self.dictation_view(id) {
+            return view;
+        }
+        if let Some(view) = self.handsfree_view(id) {
             return view;
         }
         if let Some(view) = self.osd_view(id) {

@@ -719,6 +719,7 @@ impl Compositor {
                 | "dev.enzui.Keyboard"
                 | "dev.enzui.Dictation"
                 | "dev.enzui.DictationPermission"
+                | "dev.enzui.HandsFree"
         ) {
             return Err(tr("shell-unknown-overlay").into());
         }
@@ -727,12 +728,14 @@ impl Compositor {
         let focus = match class {
             "dev.enzui.EmojiPicker" | "dev.enzui.WritingTools" => "",
             "dev.enzui.DictationPermission" => "stay_focused=true,",
-            "dev.enzui.Keyboard" => "no_initial_focus=true,",
+            "dev.enzui.Keyboard" | "dev.enzui.HandsFree" => "no_initial_focus=true,",
             _ => "no_initial_focus=true,no_focus=true,",
         };
         // The dictation permission matches the desktop's other permission prompts.
         let frame = if class == "dev.enzui.DictationPermission" {
             "rounding=16,dim_around=true,"
+        } else if class == "dev.enzui.HandsFree" {
+            "rounding=20,"
         } else {
             "rounding=0,no_anim=true,no_shadow=true,"
         };

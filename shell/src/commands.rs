@@ -56,11 +56,15 @@ pub enum Command {
     /// overview has no window spread.
     ActivitiesSearch,
     ShowActivities,
+    /// Turns hands-free voice mode on or off.
+    HandsFreeToggle,
+    HandsFreeOn,
+    HandsFreeOff,
     DismissActivities,
 }
 
 impl Command {
-    const ALL: [(Self, &'static str); 46] = [
+    const ALL: [(Self, &'static str); 49] = [
         (Self::VolumeUp, "volume-up"),
         (Self::VolumeDown, "volume-down"),
         (Self::VolumeMute, "volume-mute"),
@@ -107,6 +111,9 @@ impl Command {
         (Self::ActivitiesSearch, "activities-search"),
         (Self::ShowActivities, "show-activities"),
         (Self::DismissActivities, "dismiss-activities"),
+        (Self::HandsFreeToggle, "handsfree-toggle"),
+        (Self::HandsFreeOn, "handsfree-on"),
+        (Self::HandsFreeOff, "handsfree-off"),
     ];
 
     #[must_use]

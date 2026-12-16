@@ -20,6 +20,8 @@ pub(super) struct Servers {
     searching: bool,
     pairing: Option<Pairing>,
     forgetting: Option<String>,
+    /// A backups switch change waiting for the server, then for System1.
+    backup_change: Option<(String, bool)>,
     busy: bool,
     error: Option<String>,
 }
@@ -74,12 +76,60 @@ pub(in crate::settings_app) enum ServersMessage {
     Cancel,
     SetFeature(String, &'static str, bool),
     FeaturesSet(Result<(), Failure>),
+    SystemBackupSet(Result<(), String>),
     Forget(String),
     ConfirmForget,
     CancelForget,
-    Forgotten(Result<(), Failure>),
+    Forgotten(Result<(), String>),
     OpenDashboard(String),
     Opened(Result<(), Failure>),
+}
+
+/// Turns system backups to the server `id` on or off. Turning them off only
+/// removes the destination when it is this server (`host`) and this
+/// computer's repository there (`device`).
+async fn system_backups(
+    backend: SystemSettings,
+    id: String,
+    host: String,
+    device: String,
+    on: bool,
+) -> Result<(), String> {
+    if on {
+        let status = match backend.enzimos().await {
+            Some(client) => client.query("backups").await.ok(),
+            None => None,
+        };
+        if !status.is_some_and(|s| s["local_configured"] == true) {
+            return Err(tr("shell-servers-backups-need-drive").to_owned());
+        }
+        let (share, identity) = server_link::system_backup_destination(id)
+            .await
+            .map_err(|e| e.message())?;
+        backend
+            .remote_server_setup(share, identity)
+            .await
+            .map(|_| ())
+    } else if !device.is_empty() && backend.backs_up_to_server(&host, &device).await {
+        backend.remote_share_remove().await
+    } else {
+        Ok(())
+    }
+}
+
+/// Forgets the server, then stops system backups to it: its certificate no
+/// longer works.
+async fn forget_server(
+    backend: SystemSettings,
+    id: String,
+    host: String,
+    device: String,
+) -> Result<(), String> {
+    server_link::forget(id).await.map_err(|e| e.message())?;
+    if !device.is_empty() && backend.backs_up_to_server(&host, &device).await {
+        backend.remote_share_remove().await?;
+    }
+    Ok(())
 }
 
 fn message(message: ServersMessage) -> Parent {
@@ -329,6 +379,9 @@ impl SettingsApp {
                 if on {
                     features.push(feature.to_owned());
                 }
+                if feature == "backups" {
+                    state.backup_change = Some((id.clone(), on));
+                }
                 state.busy = true;
                 return Task::perform(server_link::set_features(id, features), |r| {
                     message(ServersMessage::FeaturesSet(r))
@@ -336,22 +389,55 @@ impl SettingsApp {
             }
             M::FeaturesSet(result) => {
                 state.busy = false;
-                state.error = result.err().map(|e| e.message());
+                let change = state.backup_change.take();
+                if let Err(e) = result {
+                    state.error = Some(e.message());
+                    return Task::batch([self.servers_read(true), read_soon()]);
+                }
+                state.error = None;
+                // System backups follow the switch, with an administrator's approval.
+                if let Some((id, on)) = change {
+                    let (host, device) = state
+                        .servers
+                        .as_ref()
+                        .and_then(|r| r.as_ref().ok())
+                        .and_then(|servers| servers.iter().find(|s| s.id == id))
+                        .map(|s| (s.host.clone(), s.device_id.clone()))
+                        .unwrap_or_default();
+                    state.busy = true;
+                    let backend = self.system_backend();
+                    return Task::perform(system_backups(backend, id, host, device, on), |r| {
+                        message(ServersMessage::SystemBackupSet(r))
+                    });
+                }
+                return Task::batch([self.servers_read(true), read_soon()]);
+            }
+            M::SystemBackupSet(result) => {
+                state.busy = false;
+                state.error = result.err();
                 return Task::batch([self.servers_read(true), read_soon()]);
             }
             M::Forget(id) => state.forgetting = Some(id),
             M::CancelForget => state.forgetting = None,
             M::ConfirmForget => {
                 if let Some(id) = state.forgetting.take() {
+                    let (host, device) = state
+                        .servers
+                        .as_ref()
+                        .and_then(|r| r.as_ref().ok())
+                        .and_then(|servers| servers.iter().find(|s| s.id == id))
+                        .map(|s| (s.host.clone(), s.device_id.clone()))
+                        .unwrap_or_default();
                     state.busy = true;
-                    return Task::perform(server_link::forget(id), |r| {
+                    let backend = self.system_backend();
+                    return Task::perform(forget_server(backend, id, host, device), |r| {
                         message(ServersMessage::Forgotten(r))
                     });
                 }
             }
             M::Forgotten(result) => {
                 state.busy = false;
-                state.error = result.err().map(|e| e.message());
+                state.error = result.err();
                 state.nearby = None;
                 return self.servers_read(true);
             }

@@ -29,6 +29,11 @@ pub struct RemoteShare {
     pub user: String,
     pub domain: String,
     pub location: String,
+    /// `smb`, or `enzimos-server` for a paired server.
+    pub transport: String,
+    /// A paired server's host and repository (this computer's id there).
+    pub host: String,
+    pub repository: String,
     pub share_password_ready: bool,
     pub repository_password_ready: bool,
     pub repository_ready: bool,
@@ -59,6 +64,9 @@ impl RemoteShare {
             user: field(value, "user"),
             domain: field(value, "domain"),
             location: field(value, "location"),
+            transport: field(value, "transport"),
+            host: field(value, "host"),
+            repository: field(value, "repository"),
             share_password_ready: flag("share_password_ready"),
             repository_password_ready: flag("repository_password_ready"),
             repository_ready: flag("repository_ready"),
@@ -337,6 +345,43 @@ impl SystemSettings {
             .remote_call("BackupRemoteShareSetup", input.body(), fds, SETUP_PATIENCE)
             .await?;
         parse_configured(&reply)
+    }
+    /// Backs up to a paired enzimOS Server: `share` and `identity` come from
+    /// Server Link. Uses the local backup's password, so a backup drive must
+    /// be set up first.
+    pub async fn remote_server_setup(
+        &self,
+        share: Value,
+        identity: OwnedFd,
+    ) -> Result<String, String> {
+        if !self.writes_allowed || self.demo {
+            return Err(tr("shell-system-changes-are-off-in-this-preview").into());
+        }
+        let body = json!({"schema": 1, "allow_interaction": true, "share": share}).to_string();
+        let reply = self
+            .remote_call(
+                "BackupRemoteShareSetup",
+                body,
+                vec![identity],
+                SETUP_PATIENCE,
+            )
+            .await?;
+        parse_configured(&reply)
+    }
+    /// Whether System1 backs up to the paired server at `host`, into its
+    /// `repository`.
+    pub async fn backs_up_to_server(&self, host: &str, repository: &str) -> bool {
+        let Some(status) = self.enzimos().await else {
+            return false;
+        };
+        let Ok(status) = status.query("backups").await else {
+            return false;
+        };
+        let remote = RemoteShare::from_json(&status["remote"]);
+        remote.configured()
+            && remote.transport == "enzimos-server"
+            && remote.host == host
+            && remote.repository == repository
     }
     pub async fn remote_share_test(&self) -> Result<Tested, String> {
         if !self.writes_allowed {

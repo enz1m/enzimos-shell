@@ -1180,7 +1180,7 @@ fn system_action(draft: &Draft, key: &str) -> Option<Event> {
         _ => [
             (UPDATE_ATTENTION, "updates"),
             (BACKUPS, "backups"),
-            (STORAGE, "about/storage"),
+            (STORAGE, "backups/space"),
             (OPEN_AI_COMPONENTS, "ai/gpu"),
             (OPEN_DRIVERS, crate::hardware_drivers::SETTINGS_ROUTE),
             (OPEN_MESH, crate::mesh::SETTINGS_ROUTE),
@@ -1376,7 +1376,7 @@ mod tests {
             );
             assert!(system_action(&draft, LATER).is_none());
         }
-        for (key, route) in [(BACKUPS, "backups"), (STORAGE, "about/storage")] {
+        for (key, route) in [(BACKUPS, "backups"), (STORAGE, "backups/space")] {
             let draft = settings_draft(key, String::new(), String::new());
             for action in ["default", key] {
                 assert!(

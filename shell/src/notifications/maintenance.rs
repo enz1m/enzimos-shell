@@ -46,7 +46,8 @@ struct Space {
 
 impl Space {
     fn sample(&mut self, free: u64, total: u64) -> Option<Change> {
-        let threshold = (total / 20).min(2 << 30);
+        // A tenth of the disk, at least 5 GiB and at most 20 GiB.
+        let threshold = (total / 10).clamp(5 << 30, 20 << 30);
         let low = if self.low {
             free < threshold + threshold / 2
         } else {
@@ -112,4 +113,27 @@ mod tests {
         assert_eq!(update(&view), None);
     }
 
+    #[test]
+    fn low_space_needs_two_samples_and_clears_with_margin() {
+        let gib = 1u64 << 30;
+        let mut space = Space::default();
+        // A tenth of a 100 GiB disk: 10 GiB.
+        assert_eq!(space.sample(9 * gib, 100 * gib), None);
+        assert_eq!(
+            space.sample(9 * gib, 100 * gib),
+            Some(Change::Storage(true))
+        );
+        assert_eq!(space.sample(14 * gib, 100 * gib), None);
+        assert_eq!(
+            space.sample(16 * gib, 100 * gib),
+            Some(Change::Storage(false))
+        );
+        // At least 5 GiB on a small disk, at most 20 GiB on a large one.
+        let mut small = Space::default();
+        assert_eq!(small.sample(4 * gib, 32 * gib), None);
+        assert_eq!(small.sample(4 * gib, 32 * gib), Some(Change::Storage(true)));
+        let mut large = Space::default();
+        assert_eq!(large.sample(25 * gib, 2000 * gib), None);
+        assert_eq!(large.sample(25 * gib, 2000 * gib), None);
+    }
 }

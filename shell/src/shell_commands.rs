@@ -161,6 +161,15 @@ impl Shell {
             Command::ActivitiesSearch => self.activities_command(false),
             Command::ShowActivities => self.show_activities(),
             Command::DismissActivities => self.close_search(),
+            Command::HandsFreeToggle | Command::HandsFreeOn | Command::HandsFreeOff => {
+                use enzui_shell::desktop_control::handsfree::{Control, send};
+                send(match command {
+                    Command::HandsFreeOn => Control::On,
+                    Command::HandsFreeOff => Control::Off,
+                    _ => Control::Toggle,
+                });
+                Task::none()
+            }
             Command::Keyboard => self.toggle_osk(),
             Command::Lock => self.update(Message::SystemAction(Action::Lock)),
             Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => self.zoom_command(command),

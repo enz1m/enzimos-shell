@@ -29,6 +29,7 @@ mod shell_commands;
 mod shell_controls;
 mod shell_diagnostics;
 mod shell_dictation;
+mod shell_handsfree;
 mod shell_emoji;
 mod shell_light_bar;
 mod shell_media;
@@ -91,6 +92,7 @@ struct Shell {
     activity: shell_activity::Activity,
     osd: shell_osd::Osd,
     dictation: shell_dictation::Dictation,
+    handsfree: shell_handsfree::HandsFree,
     glass_windows: std::collections::HashMap<window::Id, enzui_shell::surface_input::SurfaceInput>,
     glass_binding: std::collections::HashSet<window::Id>,
     glass_inks: std::collections::HashMap<window::Id, enzui_shell::glass_ink::AdaptiveInk>,
@@ -377,6 +379,7 @@ impl Shell {
             activity: Default::default(),
             osd: Default::default(),
             dictation: Default::default(),
+            handsfree: Default::default(),
             glass_windows: std::collections::HashMap::new(),
             glass_binding: std::collections::HashSet::new(),
             glass_inks: std::collections::HashMap::new(),
@@ -858,6 +861,7 @@ impl Shell {
             Message::OverviewSwipe(swipe) => self.activities_swipe(swipe),
             Message::Osd(message) => self.osd_message(message),
             Message::Dictation(message) => self.dictation_message(message),
+            Message::HandsFree(event) => self.handsfree_message(event),
             Message::GlassBound(id, result) => self.glass_bound(id, result),
             Message::GlassBackdrop(tick) => self.glass_backdrop(tick),
             Message::Media(message) => self.media_message(message),

@@ -71,6 +71,9 @@ impl Shell {
             Message::Window(id, window::Event::Closed) if self.dictation.owns(id) => {
                 self.dictation_closed(id)
             }
+            Message::Window(id, window::Event::Closed) if self.handsfree.owns(id) => {
+                self.handsfree_closed(id)
+            }
             Message::Escape(id) | Message::Window(id, window::Event::CloseRequested)
                 if self.dictation.permission(id) =>
             {

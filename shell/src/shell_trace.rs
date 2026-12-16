@@ -18,6 +18,7 @@ impl Message {
             Self::OverviewSwipe(..) => "OverviewSwipe",
             Self::Osd(..) => "Osd",
             Self::Dictation(..) => "Dictation",
+            Self::HandsFree(..) => "HandsFree",
             Self::GlassBound(..) => "GlassBound",
             Self::GlassBackdrop(..) => "GlassBackdrop",
             Self::Media(..) => "Media",

@@ -29,18 +29,18 @@ const CHECK: Duration = Duration::from_millis(250);
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Clone)]
-pub(super) struct Cancel(watch::Sender<Option<Attempt<()>>>);
+pub(crate) struct Cancel(watch::Sender<Option<Attempt<()>>>);
 
 impl Cancel {
     fn new() -> Self {
         Self(watch::channel(None).0)
     }
 
-    fn allowed(&self) -> bool {
+    pub(crate) fn allowed(&self) -> bool {
         self.0.borrow().is_none()
     }
 
-    pub(super) fn revoke(&self) {
+    pub(crate) fn revoke(&self) {
         self.stop(Ok(()));
     }
 
@@ -58,7 +58,7 @@ impl Cancel {
         });
     }
 
-    async fn revoked(&self) -> Attempt<()> {
+    pub(super) async fn revoked(&self) -> Attempt<()> {
         let mut state = self.0.subscribe();
         (*state
             .wait_for(Option::is_some)
@@ -68,13 +68,13 @@ impl Cancel {
     }
 }
 
-struct Grant {
+pub(super) struct Grant {
     session: String,
     generation: String,
     cancel: Cancel,
 }
 
-type Slot = Rc<RefCell<Option<Grant>>>;
+pub(super) type Slot = Rc<RefCell<Option<Grant>>>;
 
 pub(super) fn run(compositor: Compositor, root: PathBuf) -> Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -110,6 +110,7 @@ async fn serve(compositor: Compositor, root: PathBuf) -> Result<()> {
     let root = Rc::new(root);
     let timers = Arc::new(Semaphore::new(16));
     let slot = Slot::default();
+    super::handsfree::spawn(compositor.clone(), Rc::clone(&root), Rc::clone(&slot));
     let limit = Arc::new(Semaphore::new(8));
     loop {
         let (stream, _) = listener.accept().await.map_err(|e| e.to_string())?;
@@ -220,8 +221,14 @@ async fn client(stream: UnixStream, peer: Peer, slot: Slot, compositor: Composit
                 let owner = Rc::clone(&slot);
                 let worker = cancel.clone();
                 tokio::task::spawn_local(async move {
-                    if let Err(error) =
-                        lifetime(&compositor, &generation, &session, worker.clone(), status).await
+                    if let Err(error) = lifetime(
+                        &compositor,
+                        &generation,
+                        Client::Harness(session.clone()),
+                        worker.clone(),
+                        status,
+                    )
+                    .await
                     {
                         report(error);
                     }
@@ -347,10 +354,47 @@ async fn compositor_events(compositor: &Compositor, generation: &str) -> Attempt
     }
 }
 
+/// Where a lease's input actions come from: the Assistant's harness
+/// conversation, or the Shell's own hands-free voice mode.
+pub(super) enum Client {
+    Harness(String),
+    Voice(tokio::sync::mpsc::Receiver<VoiceCommand>),
+}
+
+/// One hands-free input action and the channel that receives whether it ran.
+pub(super) struct VoiceCommand {
+    pub(super) tool: &'static str,
+    pub(super) arguments: serde_json::Value,
+    pub(super) reply: tokio::sync::oneshot::Sender<bool>,
+}
+
+enum Attached {
+    Harness(BufReader<UnixStream>, Peer),
+    Voice(tokio::sync::mpsc::Receiver<VoiceCommand>),
+}
+
+impl Attached {
+    async fn closed(&mut self) {
+        match self {
+            Self::Harness(harness, _) => {
+                let _ = harness.read_u8().await;
+            }
+            Self::Voice(_) => std::future::pending().await,
+        }
+    }
+
+    fn alive(&self) -> bool {
+        match self {
+            Self::Harness(_, peer) => peer.alive(),
+            Self::Voice(_) => true,
+        }
+    }
+}
+
 async fn lifetime(
     compositor: &Compositor,
     generation: &str,
-    session_id: &str,
+    client: Client,
     cancel: Cancel,
     status: tokio::sync::oneshot::Sender<()>,
 ) -> Attempt<()> {
@@ -366,7 +410,7 @@ async fn lifetime(
         biased;
         result = cancel.revoked() => result,
         result = compositor_events(compositor, generation) => result,
-        result = control(compositor, generation, session_id, &cancel, &portal, status) => result,
+        result = control(compositor, generation, client, &cancel, &portal, status) => result,
     };
     cancel.revoke();
     let _ = compositor_check(compositor, "disarm", generation).await;
@@ -377,15 +421,21 @@ async fn lifetime(
 async fn control(
     compositor: &Compositor,
     generation: &str,
-    session_id: &str,
+    client: Client,
     cancel: &Cancel,
     portal: &Portal,
     status: tokio::sync::oneshot::Sender<()>,
 ) -> Attempt<()> {
-    let (mut harness, peer) =
-        tokio::time::timeout(IO_TIMEOUT, attach_harness(session_id, generation))
-            .await
-            .map_err(|_| ("harness attachment", "connection or handshake timed out"))??;
+    let mut client = match client {
+        Client::Harness(session_id) => {
+            let (harness, peer) =
+                tokio::time::timeout(IO_TIMEOUT, attach_harness(&session_id, generation))
+                    .await
+                    .map_err(|_| ("harness attachment", "connection or handshake timed out"))??;
+            Attached::Harness(harness, peer)
+        }
+        Client::Voice(commands) => Attached::Voice(commands),
+    };
     let bus = zbus::fdo::DBusProxy::new(&portal.connection)
         .await
         .map_err(|_| ("portal backend", "could not create bus proxy"))?;
@@ -400,7 +450,7 @@ async fn control(
         .map_err(|_| ("portal session", "could not subscribe to Closed"))?;
     tokio::select! {
         biased;
-        _ = harness.read_u8() => return Err(("harness attachment", "harness closed during consent")),
+        () = client.closed() => return Err(("harness attachment", "harness closed during consent")),
         result = watch_compositor(compositor, generation, "pending") => return result,
         result = portal.start() => result?,
     }
@@ -447,31 +497,36 @@ async fn control(
         compositor_check(compositor, "scoped", generation).await?;
         Ok((indicator, eis))
     };
-    let (_indicator, mut eis) = tokio::select! {
-        biased;
-        _ = closed.next() => return Err(("portal session", "closed during setup")),
-        _ = harness.read_u8() => return Err(("harness attachment", "harness closed during setup")),
-        result = watch_compositor(compositor, generation, "pending") => return result,
-        result = pending => result?,
-    };
-    let activation = "harness activation";
-    tokio::time::timeout(IO_TIMEOUT, async {
-        write_frame(
-            harness.get_mut(),
-            &json!({"generation":generation,"activate":true}),
-        )
-        .await
-        .map_err(|_| (activation, "cannot send activation"))?;
-        let reply = read_frame(&mut harness)
-            .await
-            .map_err(|_| (activation, "invalid or incomplete acknowledgement"))?;
-        if reply["ok"] != true || reply["generation"] != generation || !peer.alive() {
-            return Err((activation, "harness refused the lease"));
+    let (_indicator, mut eis) = {
+        let closing = client.closed();
+        tokio::select! {
+            biased;
+            _ = closed.next() => return Err(("portal session", "closed during setup")),
+            () = closing => return Err(("harness attachment", "harness closed during setup")),
+            result = watch_compositor(compositor, generation, "pending") => return result,
+            result = pending => result?,
         }
-        Ok(())
-    })
-    .await
-    .map_err(|_| (activation, "acknowledgement timed out"))??;
+    };
+    if let Attached::Harness(harness, peer) = &mut client {
+        let activation = "harness activation";
+        tokio::time::timeout(IO_TIMEOUT, async {
+            write_frame(
+                harness.get_mut(),
+                &json!({"generation":generation,"activate":true}),
+            )
+            .await
+            .map_err(|_| (activation, "cannot send activation"))?;
+            let reply = read_frame(harness)
+                .await
+                .map_err(|_| (activation, "invalid or incomplete acknowledgement"))?;
+            if reply["ok"] != true || reply["generation"] != generation || !peer.alive() {
+                return Err((activation, "harness refused the lease"));
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|_| (activation, "acknowledgement timed out"))??;
+    }
     let backend_lost = async {
         while let Some(change) = owners.next().await {
             let change = change
@@ -497,31 +552,123 @@ async fn control(
         result = async {
             let stage = "active input";
             loop {
-                let mut request = {
-                    let frame = read_frame(&mut harness);
-                    tokio::pin!(frame);
-                    loop {
-                        tokio::select! {
-                            biased;
-                            result = eis.dispatch() => result.map_err(|_| (stage, "EIS connection or device lost"))?,
-                            result = &mut frame => break result.map_err(|_| (stage, "harness disconnected or sent an invalid frame"))?,
+                let (name, arguments, responder) = match &mut client {
+                    Attached::Harness(harness, _) => {
+                        let mut request = {
+                            let frame = read_frame(harness);
+                            tokio::pin!(frame);
+                            loop {
+                                tokio::select! {
+                                    biased;
+                                    result = eis.dispatch() => result.map_err(|_| (stage, "EIS connection or device lost"))?,
+                                    result = &mut frame => break result.map_err(|_| (stage, "harness disconnected or sent an invalid frame"))?,
+                                }
+                            }
+                        };
+                        if request["generation"] != generation {
+                            return Err((stage, "lease or harness is no longer valid"));
                         }
+                        let arguments = request["arguments"].take();
+                        let name = request["tool"].as_str().ok_or((stage, "missing input action"))?.to_owned();
+                        (name, arguments, None)
+                    }
+                    Attached::Voice(commands) => {
+                        let command = loop {
+                            tokio::select! {
+                                biased;
+                                result = eis.dispatch() => result.map_err(|_| (stage, "EIS connection or device lost"))?,
+                                command = commands.recv() => break command.ok_or((stage, "hands-free mode ended"))?,
+                            }
+                        };
+                        (command.tool.to_owned(), command.arguments, Some(command.reply))
                     }
                 };
-                if request["generation"] != generation || !peer.alive() || !cancel.allowed() {
+                if !client.alive() || !cancel.allowed() {
                     return Err((stage, "lease or harness is no longer valid"));
                 }
                 compositor_check(compositor, "visible", generation).await?;
-                let arguments = request["arguments"].take();
-                let name = request["tool"].as_str().ok_or((stage, "missing input action"))?;
-                let ok = eis.perform(name, arguments, || cancel.allowed())
+                let ok = eis.perform(&name, arguments, || cancel.allowed())
                     .map_err(|_| (stage, "EIS rejected an input action"))?;
-                tokio::time::timeout(IO_TIMEOUT,
-                    write_frame(harness.get_mut(), &json!({"generation":generation,"ok":ok})))
-                    .await.map_err(|_| (stage, "action reply timed out"))?
-                    .map_err(|_| (stage, "cannot send action reply"))?;
+                match (&mut client, responder) {
+                    (Attached::Harness(harness, _), _) => {
+                        tokio::time::timeout(IO_TIMEOUT,
+                            write_frame(harness.get_mut(), &json!({"generation":generation,"ok":ok})))
+                            .await.map_err(|_| (stage, "action reply timed out"))?
+                            .map_err(|_| (stage, "cannot send action reply"))?;
+                    }
+                    (_, Some(reply)) => {
+                        let _ = reply.send(ok);
+                    }
+                    (_, None) => {}
+                }
             }
         } => result,
+    }
+}
+
+/// Starts a hands-free lease: the same portal consent, indicator, compositor
+/// scoping and revocation as an Assistant conversation, with input actions
+/// sent from the Shell itself. Returns once the lease is active.
+pub(super) async fn voice_lease(
+    compositor: &Compositor,
+    slot: &Slot,
+    stop: impl std::future::Future<Output = ()>,
+) -> Attempt<(tokio::sync::mpsc::Sender<VoiceCommand>, Cancel)> {
+    if slot.borrow().is_some() {
+        return Err((
+            "request slot",
+            "another control request is pending or active",
+        ));
+    }
+    let generation = generation().map_err(|_| ("request slot", "could not allocate a lease ID"))?;
+    let cancel = Cancel::new();
+    *slot.borrow_mut() = Some(Grant {
+        session: super::handsfree::SESSION.to_owned(),
+        generation: generation.clone(),
+        cancel: cancel.clone(),
+    });
+    let (commands, receiver) = tokio::sync::mpsc::channel(4);
+    let (status, ready) = tokio::sync::oneshot::channel();
+    let (owner, worker, compositor) = (Rc::clone(slot), cancel.clone(), compositor.clone());
+    tokio::task::spawn_local(async move {
+        if let Err(error) = lifetime(
+            &compositor,
+            &generation,
+            Client::Voice(receiver),
+            worker.clone(),
+            status,
+        )
+        .await
+        {
+            report(error);
+        }
+        worker.revoke();
+        if owner
+            .borrow()
+            .as_ref()
+            .is_some_and(|grant| grant.generation == generation)
+        {
+            *owner.borrow_mut() = None;
+        }
+    });
+    let waiting = async {
+        tokio::select! {
+            biased;
+            () = stop => Err(("hands-free consent", "turned off while asking")),
+            result = cancel.revoked() => result.and(Err(("hands-free consent", "control was declined or revoked"))),
+            result = ready => result.map_err(|_| ("hands-free consent", "control was declined or ended")),
+        }
+    };
+    match tokio::time::timeout(Duration::from_secs(75), waiting).await {
+        Ok(Ok(())) => Ok((commands, cancel)),
+        Ok(Err(error)) => {
+            cancel.revoke();
+            Err(error)
+        }
+        Err(_) => {
+            cancel.revoke();
+            Err(("hands-free consent", "no answer in time"))
+        }
     }
 }
 

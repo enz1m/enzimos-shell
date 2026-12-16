@@ -1265,7 +1265,8 @@ mod tests {
         let executable = std::env::current_exe().expect("test executable");
         access_peer::Peers {
             frontend: executable.clone(),
-            broker: executable,
+            broker: executable.clone(),
+            remote: executable,
         }
     }
 

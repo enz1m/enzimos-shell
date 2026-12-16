@@ -198,9 +198,7 @@ impl Target {
         if !build.is_absolute() {
             return Err(failure("build"));
         }
-        // Accept prepared roots that use the legacy Hyprland executable name.
         let expected = fs::metadata(build.join("hyprland-current-build/enzimos-hyprland"))
-            .or_else(|_| fs::metadata(build.join("hyprland-current-build/Hyprland")))
             .map_err(failure)?;
         let actual = fs::metadata(format!("/proc/{pid}/exe")).map_err(failure)?;
         if (expected.dev(), expected.ino()) != (actual.dev(), actual.ino()) {

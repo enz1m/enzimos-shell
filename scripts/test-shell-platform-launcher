@@ -37,18 +37,6 @@ class PlatformTests(unittest.TestCase):
         self.temp.cleanup()
         os.umask(self.mask)
 
-    def test_renamed_compositor_is_preferred(self):
-        build = self.root / "build"
-        (build / "hyprland-current-build/hyprctl").mkdir(parents=True)
-        for name in ("hyprland-current-build/Hyprland", "hyprland-current-build/hyprctl/hyprctl"):
-            (build / name).touch()
-        self.assertEqual(platform.compositor_binary(build).name, "Hyprland")
-        self.assertEqual(platform.control_path(build).name, "hyprctl")
-        for name in ("hyprland-current-build/enzimos-hyprland", "hyprland-current-build/hyprctl/enzimos-hyprctl"):
-            (build / name).touch()
-        self.assertEqual(platform.compositor_binary(build).name, "enzimos-hyprland")
-        self.assertEqual(platform.control_path(build).name, "enzimos-hyprctl")
-
     def test_enzui_only_services_run_with_the_session_target(self):
         calls = []
 
@@ -684,7 +672,7 @@ class PlatformTests(unittest.TestCase):
             self.assertIn("http_proxy=http://proxy.example:3128", args)
             self.assertIn("XDG_CURRENT_DESKTOP=enzimOS:enzUI:Hyprland", args)
             self.assertIn(b"XDG_CURRENT_DESKTOP=enzimOS:enzUI:Hyprland:GNOME\n", platform.read_private(self.root / "enzui-proxy-portal.env"))
-            for expected in ("ENZUI_PLUGIN_ISOLATION=delegated", "ENZUI_DESKTOP_SESSION=installed", "ENZUI_HYPR_CONTROL_BIN=/usr/lib/enzimos-desktop/compositor/hyprland-current-build/hyprctl/hyprctl",
+            for expected in ("ENZUI_PLUGIN_ISOLATION=delegated", "ENZUI_DESKTOP_SESSION=installed", "ENZUI_HYPR_CONTROL_BIN=/usr/lib/enzimos-desktop/compositor/hyprland-current-build/hyprctl/enzimos-hyprctl",
                              f"ENZUI_HYPR_RUNROOT={runtime}", "ENZUI_SHELL_SETTINGS=/home/ann/.config/enzimos-shell/settings.json",
                              "ENZUI_SHELL_BIN_DIR=/usr/lib/enzimos-desktop/bin", "WAYLAND_DISPLAY=wayland-1", "DISPLAY=:19",
                              "_JAVA_AWT_WM_NONREPARENTING=1", "GDK_BACKEND=wayland,x11", "QT_QPA_PLATFORM=wayland;xcb"):
@@ -1344,7 +1332,7 @@ class PlatformTests(unittest.TestCase):
         default = project / "target/debug/enzimos-shell"
         default.parent.mkdir(parents=True, exist_ok=True)
         default.write_bytes(b"default fixture")
-        for item in (binaries / "enzimos-shell", binaries / "enzimos-settings", binaries / "enzimos-shell-command", binaries / "enzimos-desktop-frame", binaries / "enzimos-maximize-preview", binaries / "enzimos-wallpaper", build / "hyprland-current-build/Hyprland", build / "hyprland-current-build/hyprctl/hyprctl", build / "shell-plugins/enzui-pointer-events.so", build / "build-revisions"):
+        for item in (binaries / "enzimos-shell", binaries / "enzimos-settings", binaries / "enzimos-shell-command", binaries / "enzimos-desktop-frame", binaries / "enzimos-maximize-preview", binaries / "enzimos-wallpaper", build / "hyprland-current-build/enzimos-hyprland", build / "hyprland-current-build/hyprctl/enzimos-hyprctl", build / "shell-plugins/enzui-pointer-events.so", build / "build-revisions"):
             if item.name == missing:
                 continue
             item.parent.mkdir(parents=True, exist_ok=True)

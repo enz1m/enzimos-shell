@@ -1061,14 +1061,11 @@ def supervise_installed(config, identity):
 
 
 def compositor_binary(build):
-    """enzimos-hyprland in a build root; Hyprland in roots built before the rename."""
-    renamed = Path(build) / "hyprland-current-build/enzimos-hyprland"
-    return renamed if renamed.exists() else Path(build) / "hyprland-current-build/Hyprland"
+    return Path(build) / "hyprland-current-build/enzimos-hyprland"
 
 
 def control_path(build):
-    renamed = Path(build) / "hyprland-current-build/hyprctl/enzimos-hyprctl"
-    return renamed if renamed.exists() else Path(build) / "hyprland-current-build/hyprctl/hyprctl"
+    return Path(build) / "hyprland-current-build/hyprctl/enzimos-hyprctl"
 
 
 def control_binary(config):

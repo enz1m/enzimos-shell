@@ -37,8 +37,6 @@ try:
     env = dict(os.environ, XDG_RUNTIME_DIR=config['xdg_runtime'], WAYLAND_DISPLAY=(run / 'wayland-display').read_text().strip())
     henv = dict(env, LD_LIBRARY_PATH=str(build / 'prefix/lib'))
     control = build / 'hyprland-current-build/hyprctl/enzimos-hyprctl'
-    if not control.is_file():
-        control = control.with_name('hyprctl')
     def hypr(*args):
         result = subprocess.run([str(control), '-i', instance, *args], env=henv, capture_output=True, text=True, timeout=10)
         assert result.returncode == 0, result.stderr
@@ -46,7 +44,7 @@ try:
     cg = Path(f'/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service/app.slice/{unit}')
     def procs():
         return [int(pid) for file in cg.rglob('cgroup.procs') for pid in file.read_text().split()]
-    compositor = next(pid for pid in procs() if Path(f'/proc/{pid}/exe').resolve().name == 'Hyprland')
+    compositor = next(pid for pid in procs() if Path(f'/proc/{pid}/exe').resolve().name == 'enzimos-hyprland')
     def ticks():
         fields = Path(f'/proc/{compositor}/stat').read_text().rsplit(')', 1)[1].split()
         return int(fields[11]) + int(fields[12])

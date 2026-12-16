@@ -21,9 +21,9 @@ class LauncherTests(unittest.TestCase):
         self.record = self.root/'control-arguments'
         self.config = self.root/'private.lua'
         self.config.write_text('-- test config\n')
-        self.script(self.build/'hyprland-current-build/Hyprland',
+        self.script(self.build/'hyprland-current-build/enzimos-hyprland',
                     f'printf "%s\\n" "$*" > "{self.record}"\n')
-        self.script(self.build/'hyprland-current-build/hyprctl/hyprctl',
+        self.script(self.build/'hyprland-current-build/hyprctl/enzimos-hyprctl',
                     f'printf "%s\\n" "$*" > "{self.record}"\nprintf "[]"\n')
         (self.build/'build-revisions').write_text('prepared-pin\n')
         blockers = self.root/'bin'; blockers.mkdir()

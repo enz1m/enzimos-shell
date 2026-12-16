@@ -12,6 +12,7 @@ pub enum Category {
     Network,
     Bluetooth,
     Phone,
+    Servers,
     Remote,
     Display,
     Sound,
@@ -37,7 +38,7 @@ pub enum Category {
 }
 impl Category {
     /// Sidebar order; [`Group`] splits it into captioned runs.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Appearance,
         Self::Shell,
         Self::Windows,
@@ -47,6 +48,7 @@ impl Category {
         Self::Network,
         Self::Bluetooth,
         Self::Phone,
+        Self::Servers,
         Self::Remote,
         Self::Display,
         Self::Sound,
@@ -87,7 +89,9 @@ impl Category {
             | Self::Search
             | Self::Notifications
             | Self::Capture => Group::Desktop,
-            Self::Network | Self::Bluetooth | Self::Phone | Self::Remote => Group::Connections,
+            Self::Network | Self::Bluetooth | Self::Phone | Self::Servers | Self::Remote => {
+                Group::Connections
+            }
             Self::Display
             | Self::Sound
             | Self::Power
@@ -125,6 +129,7 @@ impl Category {
             Self::Network => "shell-network",
             Self::Bluetooth => "shell-bluetooth",
             Self::Phone => "shell-phone-link",
+            Self::Servers => "shell-servers",
             Self::Remote => "shell-remote-access",
             Self::Display => "shell-display",
             Self::Sound => "shell-sound",
@@ -160,6 +165,7 @@ impl Category {
             Self::Network => tr("shell-wi-fi-wired-connections-and-vpns"),
             Self::Bluetooth => tr("shell-the-bluetooth-adapter-and-paired-devices"),
             Self::Phone => tr("shell-phone-link-description"),
+            Self::Servers => tr("shell-servers-description"),
             Self::Remote => {
                 tr("shell-sign-in-from-another-computer-with-ssh-or-share-this-desktop")
             }
@@ -197,6 +203,7 @@ impl Category {
             Self::Network => "network",
             Self::Bluetooth => "bluetooth",
             Self::Phone => "smartphone",
+            Self::Servers => "server",
             Self::Remote => "screen-share",
             Self::Display => "monitor",
             Self::Sound => "volume-2",
@@ -232,6 +239,7 @@ impl Category {
             Self::Network => "network",
             Self::Bluetooth => "bluetooth",
             Self::Phone => "phone",
+            Self::Servers => "servers",
             Self::Remote => "remote",
             Self::Display => "display",
             Self::Sound => "sound",

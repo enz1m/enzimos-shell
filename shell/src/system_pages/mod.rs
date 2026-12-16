@@ -8,6 +8,7 @@ mod controllers;
 mod developer;
 mod devices;
 mod scanners;
+mod servers;
 mod disk_unlock;
 mod disks;
 mod display;
@@ -109,6 +110,7 @@ pub(super) struct State {
     remote: remote::Remote,
     mesh: remote_mesh::Mesh,
     phone: phone_link::Phone,
+    servers: servers::Servers,
     screen_reader: accessibility::ScreenReader,
     microphone: sound::Microphone,
     about_details: bool,
@@ -215,6 +217,7 @@ impl State {
             remote: remote::Remote::default(),
             mesh: remote_mesh::Mesh::default(),
             phone: phone_link::Phone::default(),
+            servers: servers::Servers::default(),
             screen_reader: accessibility::ScreenReader::default(),
             about_details: false,
             home_storage: None,
@@ -258,6 +261,7 @@ pub(super) enum Message {
     Remote(remote::RemoteMessage),
     Mesh(remote_mesh::MeshMessage),
     Phone(phone_link::PhoneMessage),
+    Servers(servers::ServersMessage),
     ScreenReader(accessibility::ScreenReaderMessage),
     Backups(backups::BackupsMessage),
     LayoutQuery(Option<String>),
@@ -546,6 +550,9 @@ impl SettingsApp {
         }
         if self.page == Category::Phone {
             return self.phone_read(force);
+        }
+        if self.page == Category::Servers {
+            return self.servers_read(force);
         }
         if self.page == Category::Accessibility {
             return self.screen_reader_read();
@@ -1206,6 +1213,7 @@ impl SettingsApp {
             Message::Remote(message) => self.remote_message(message),
             Message::Mesh(message) => self.mesh_message(message),
             Message::Phone(message) => self.phone_message(message),
+            Message::Servers(message) => self.servers_message(message),
             Message::ScreenReader(message) => self.screen_reader_message(message),
             Message::Backups(message) => self.backups_message(message),
             Message::RefreshPanel => self.read_panel(true),
@@ -1649,6 +1657,7 @@ impl SettingsApp {
             Category::Developer => self.developer_page(body),
             Category::Remote => self.remote_page(body),
             Category::Phone => self.phone_page(body),
+            Category::Servers => self.servers_page(body),
             _ => body,
         }
     }

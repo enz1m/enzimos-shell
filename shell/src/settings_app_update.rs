@@ -204,6 +204,7 @@ impl SettingsApp {
                 self.developer_leave();
                 self.remote_leave();
                 self.phone_leave();
+                self.servers_leave();
                 self.dev_tools_launch.cancel(false);
                 self.section(route)
             }
@@ -286,6 +287,7 @@ impl SettingsApp {
                 self.developer_leave();
                 self.remote_leave();
                 self.phone_leave();
+                self.servers_leave();
                 self.backup_setup_leave();
                 self.dev_tools_launch.cancel(false);
                 // Reuse the keyed search cards while refining a query at the top.
@@ -336,6 +338,7 @@ impl SettingsApp {
                     self.developer_leave();
                     self.remote_leave();
                     self.phone_leave();
+                    self.servers_leave();
                     self.backup_setup_leave();
                     self.navigation.reset_scroll();
                     self.navigation.cancel();
@@ -569,6 +572,7 @@ impl SettingsApp {
                 self.developer_leave();
                 self.remote_leave();
                 self.phone_leave();
+                self.servers_leave();
                 self.dev_tools_launch.cancel(false);
                 if page != Page::Backups {
                     self.backup_setup_leave();
@@ -880,6 +884,7 @@ impl SettingsApp {
                 self.developer_leave();
                 self.remote_leave();
                 self.phone_leave();
+                self.servers_leave();
                 self.dev_tools_launch.cancel(true);
                 self.backup_setup_leave();
                 self.navigation.cancel();

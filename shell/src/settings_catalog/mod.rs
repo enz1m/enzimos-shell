@@ -78,6 +78,7 @@ pub fn category(page: &str) -> Option<Category> {
         "network" => Category::Network,
         "bluetooth" => Category::Bluetooth,
         "phone" => Category::Phone,
+        "servers" => Category::Servers,
         "remote" => Category::Remote,
         "sound" => Category::Sound,
         "power" => Category::Power,

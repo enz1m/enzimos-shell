@@ -166,6 +166,9 @@ impl SettingsApp {
         if section.category != Category::Phone {
             self.phone_leave();
         }
+        if section.category != Category::Servers {
+            self.servers_leave();
+        }
         if section.category != Category::Users {
             self.users_leave();
         }
@@ -336,6 +339,7 @@ impl SettingsApp {
         self.developer_leave();
         self.remote_leave();
         self.phone_leave();
+        self.servers_leave();
         self.dev_tools_launch.cancel(false);
         if target.page != Category::Backups {
             self.backup_setup_leave();

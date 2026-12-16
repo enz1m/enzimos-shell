@@ -93,6 +93,8 @@ pub enum Feature {
     FirewallSwitch,
     Bluetooth,
     PhoneLink,
+    /// Pairing with enzimOS Servers: Server Link is installed.
+    ServerLink,
     /// Choosing the sound output and input device.
     AudioDevices,
     PowerModes,
@@ -131,6 +133,7 @@ impl Platform {
             Feature::SystemService => self.system1,
             Feature::Updates => self.system1 || self.host_updates,
             Feature::Thunderbolt => self.thunderbolt,
+            Feature::ServerLink => crate::server_link::available(),
             _ if self.is_enzimos() => true,
             Feature::Network => self.network_manager,
             Feature::NetworkTrust => self.firewall == Firewall::Firewalld,
@@ -174,6 +177,7 @@ pub fn features(route: &str) -> &'static [Feature] {
             "network" => &[Feature::Network],
             "bluetooth" => &[Feature::Bluetooth],
             "phone" => &[Feature::PhoneLink],
+            "servers" => &[Feature::ServerLink],
             "printers" => &[Feature::Printers],
             "thunderbolt" => &[Feature::Thunderbolt],
             "disks" => &[Feature::Disks],

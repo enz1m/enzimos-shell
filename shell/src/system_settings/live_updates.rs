@@ -122,6 +122,11 @@ pub enum Review {
         review_sha256: String,
         predicted: Option<Activation>,
     },
+    /// Found on a metered connection and not downloaded yet.
+    Metered {
+        count: u64,
+        download_bytes: Option<u64>,
+    },
     /// A dependency needs a later fix; nothing can be installed yet.
     Postponed,
     InsufficientEfiSpace,
@@ -272,6 +277,13 @@ fn review(value: &Value) -> Review {
                 predicted: Activation::parse(&value["predicted"]),
             },
             _ => Review::Failed,
+        },
+        Some("metered") => match value["count"].as_u64() {
+            Some(count) => Review::Metered {
+                count,
+                download_bytes: value["download_bytes"].as_u64(),
+            },
+            None => Review::Failed,
         },
         Some("postponed") => Review::Postponed,
         Some("insufficient-efi-space") => Review::InsufficientEfiSpace,
@@ -621,12 +633,14 @@ impl SystemSettings {
     }
 
     /// Resolve the full update and check that the EFI System Partition can hold it.
-    pub async fn live_check(&self, provider: Provider) -> Result<(), String> {
+    /// On a metered connection the update is only resolved unless `allow_metered`.
+    pub async fn live_check(&self, provider: Provider, allow_metered: bool) -> Result<(), String> {
         self.live_allowed()?;
         match provider {
             Provider::Managed => {
+                let selection = json!({"allow_metered": allow_metered});
                 let result = self
-                    .live_run(CHECK, "live-update-check", None, |_| {})
+                    .live_run(CHECK, "live-update-check", Some(selection), |_| {})
                     .await?;
                 if result["status"] == "failed" {
                     let key = result["message"].as_str().and_then(failure_key);
@@ -824,6 +838,18 @@ mod tests {
                 "changes":11,"kernel":"6.18.65-1-lts","kernel_changed":true}],
             "activation":{"action":"restart","reasons":["kernel","firmware"]},"job":null,"restored":null,
             "repair":"boot-files"})
+    }
+
+    #[test]
+    fn managed_review_reports_a_metered_update_without_a_download() {
+        assert_eq!(
+            review(&json!({"status":"metered","count":3,"download_bytes":567_000_000u64})),
+            Review::Metered {
+                count: 3,
+                download_bytes: Some(567_000_000)
+            }
+        );
+        assert_eq!(review(&json!({"status":"metered"})), Review::Failed);
     }
 
     #[test]

@@ -301,6 +301,7 @@ impl SettingsApp {
             "windows/focus_pointer" => tr("shell-moving-the-pointer-over-a-window-focuses-it"),
             "windows/super_key" => tr("shell-super-key-note"),
             "power/lid" => tr("shell-lid-docked-note"),
+            "updates/metered" => tr("shell-metered-updates-note"),
             "windows/restore_apps" => {
                 tr("shell-reopens-the-apps-that-were-open-when-you-last-logged-out-or-shut-down-each-o")
             }

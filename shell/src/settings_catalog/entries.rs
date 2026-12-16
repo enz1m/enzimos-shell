@@ -1943,6 +1943,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Updates,
+        "updates/metered",
+        "shell-metered-updates",
+        "shell-enzimos-section",
+        "shell-metered-updates-search-keywords"
+    ),
+    entry!(
+        Updates,
         "updates/install",
         "shell-install-updates",
         "shell-enzimos-section",

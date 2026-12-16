@@ -356,6 +356,7 @@ impl Store {
                 Change::AccessibilityMenu(on) => value["accessibility_menu"] = on.into(),
                 Change::SharingIndicator(on) => value["sharing_indicator"] = on.into(),
                 Change::RestoreApps(on) => value["restore_apps"] = on.into(),
+                Change::MeteredUpdates(on) => value["metered_updates"] = on.into(),
                 Change::DisplayMirror(on) => value["display_mirror"] = on.into(),
                 Change::PrimaryDisplay(ref output) => {
                     if output

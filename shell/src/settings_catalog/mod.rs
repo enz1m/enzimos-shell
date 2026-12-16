@@ -189,6 +189,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "windows/animation_style" => "film",
         "windows/focus_pointer" => "mouse-pointer",
         "windows/restore_apps" => "history",
+        "updates/metered" => "gauge",
         "windows/pointer_acceleration" => "trending-up",
         "windows/left_handed" => "mouse",
         "windows/natural_scroll" => "arrow-down-up",

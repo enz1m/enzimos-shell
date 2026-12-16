@@ -71,6 +71,8 @@ pub struct Settings {
     pub sharing_indicator: bool,
     /// Reopen the apps that were open when this account last left.
     pub restore_apps: bool,
+    /// Download updates on a metered connection without asking first.
+    pub metered_updates: bool,
     /// Every other display shows the main display.
     pub display_mirror: bool,
     /// Connector preferred for the bar and dock, when available.
@@ -136,6 +138,7 @@ impl Default for Settings {
             accessibility_menu: false,
             sharing_indicator: true,
             restore_apps: false,
+            metered_updates: false,
             display_mirror: false,
             primary_display: None,
             bar_all_displays: false,
@@ -316,6 +319,7 @@ impl Settings {
             Change::AccessibilityMenu(value) => self.accessibility_menu = value,
             Change::SharingIndicator(value) => self.sharing_indicator = value,
             Change::RestoreApps(value) => self.restore_apps = value,
+            Change::MeteredUpdates(value) => self.metered_updates = value,
             Change::DisplayMirror(value) => self.display_mirror = value,
             Change::PrimaryDisplay(ref value) => self.primary_display = value.clone(),
             Change::BarAllDisplays(on) => self.bar_all_displays = on,
@@ -383,6 +387,7 @@ pub enum Change {
     AccessibilityMenu(bool),
     SharingIndicator(bool),
     RestoreApps(bool),
+    MeteredUpdates(bool),
     DisplayMirror(bool),
     PrimaryDisplay(Option<String>),
     BarAllDisplays(bool),
@@ -644,6 +649,7 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         accessibility_menu: boolean("accessibility_menu")?.unwrap_or(false),
         sharing_indicator: boolean("sharing_indicator")?.unwrap_or(true),
         restore_apps: boolean("restore_apps")?.unwrap_or(false),
+        metered_updates: boolean("metered_updates")?.unwrap_or(false),
         display_mirror: boolean("display_mirror")?.unwrap_or(false),
         primary_display: value["primary_display"]
             .as_str()

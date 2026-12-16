@@ -31,6 +31,8 @@ pub(super) struct LiveUpdates {
     notice: Option<Result<String, String>>,
     session_started: Option<i64>,
     session_locked: bool,
+    /// The next check may download on a metered connection.
+    download_metered: bool,
 }
 
 /// A provider reading and when this login session started.
@@ -40,6 +42,8 @@ type LiveRead = (Option<Result<Overview, String>>, Option<i64>);
 pub(in crate::settings_app) enum LiveMessage {
     Read(u64, Box<LiveRead>),
     Check,
+    /// Check again and download the update on a metered connection.
+    DownloadMetered,
     Checked(Result<(), String>),
     Waiting(SetupWork),
     RetryCheck,
@@ -157,9 +161,11 @@ impl SettingsApp {
             _ => None,
         };
         let busy = self.system.live.busy();
+        let metered_updates = self.settings.metered_updates;
         let mutating = matches!(
             message,
             LiveMessage::Check
+                | LiveMessage::DownloadMetered
                 | LiveMessage::Install(_)
                 | LiveMessage::Try(_)
                 | LiveMessage::KeepConfirmed(_)
@@ -204,6 +210,7 @@ impl SettingsApp {
                         view.review,
                         Review::UpToDate
                             | Review::Available { .. }
+                            | Review::Metered { .. }
                             | Review::Postponed
                             | Review::InsufficientEfiSpace
                     ) {
@@ -227,7 +234,12 @@ impl SettingsApp {
                 }
                 self.live_read(true)
             }
+            LiveMessage::DownloadMetered => {
+                state.download_metered = true;
+                self.live_message(LiveMessage::Check)
+            }
             LiveMessage::Check => {
+                let allow_metered = metered_updates || state.download_metered;
                 state.checking = true;
                 state.check_error = None;
                 state.outcome = None;
@@ -239,7 +251,7 @@ impl SettingsApp {
                         {
                             return LiveMessage::Waiting(work);
                         }
-                        let result = backend.live_check(provider).await;
+                        let result = backend.live_check(provider, allow_metered).await;
                         // Setup can take the package lock after the initial probe.
                         if result.is_err()
                             && provider == Provider::Managed
@@ -270,6 +282,7 @@ impl SettingsApp {
                 self.live_message(LiveMessage::Check)
             }
             LiveMessage::Checked(result) => {
+                state.download_metered = false;
                 state.waiting = None;
                 state.checking = false;
                 state.check_error = result.err();
@@ -788,6 +801,26 @@ impl SettingsApp {
                         writes,
                     )),
                 )
+            } else if let Review::Metered {
+                count,
+                download_bytes,
+            } = &overview.review
+            {
+                (
+                    tr!("shell-live-available-title", "count" => *count),
+                    download_bytes
+                        .filter(|&bytes| bytes > 0)
+                        .map(enzimos_shell::disks::size_text)
+                        .map_or_else(
+                            || tr("shell-live-metered-detail-unknown").to_owned(),
+                            |size| tr!("shell-live-metered-detail", "size" => size),
+                        ),
+                    Some(primary(
+                        tr("shell-live-download"),
+                        wrap(LiveMessage::DownloadMetered),
+                        writes,
+                    )),
+                )
             } else if overview.review == Review::InsufficientEfiSpace {
                 (
                     tr("shell-live-efi-space-title").into(),
@@ -1122,9 +1155,13 @@ impl SettingsApp {
                 )
                 .into_element(),
         );
+        let metered = self.switch_setting("updates/metered", self.settings.metered_updates, |on| {
+            Parent::Change(enzimos_shell::settings::Change::MeteredUpdates(on))
+        });
         let mut updates = column![
             check,
-            self.mark_setting("updates/install", self.live_status_row(overview))
+            self.mark_setting("updates/install", self.live_status_row(overview)),
+            metered
         ]
         .spacing(2);
         // An update replaced Settings itself; services that check their

@@ -849,6 +849,15 @@ impl Shell {
                     message(Message::Drivers(notice))
                 })
             }
+            Message::Mesh(notice) => {
+                let Some(notice) = notice else {
+                    return Task::none();
+                };
+                self.notification.send(Command::PostMesh(notice));
+                Task::perform(enzimos_shell::mesh::next_notice(), |notice| {
+                    message(Message::Mesh(notice))
+                })
+            }
             Message::SetupWork(work) => {
                 self.notification.send(Command::SetupWork(work));
                 Task::none()
@@ -893,9 +902,17 @@ impl Shell {
                             message(Message::Drivers(notice))
                         })
                     };
+                    let mesh = if drivers.units() == 0 {
+                        Task::none()
+                    } else {
+                        Task::perform(enzimos_shell::mesh::next_notice(), |notice| {
+                            message(Message::Mesh(notice))
+                        })
+                    };
                     Task::batch([
                         setup,
                         drivers,
+                        mesh,
                         Task::perform(enzimos_shell::ai_components::notice(), |component| {
                             message(Message::AiComponent(component))
                         }),
@@ -949,6 +966,7 @@ impl Shell {
                     | server::Event::PostedMaintenance(result)
                     | server::Event::PostedAiComponent(result)
                     | server::Event::PostedDrivers(result)
+                    | server::Event::PostedMesh(result)
                     | server::Event::PostedSetupWork(result),
                 ) => {
                     if let Err(error) = result {
@@ -1551,15 +1569,16 @@ impl Shell {
                         Some(tr("shell-send-or-discard-the-reply-before-opening-this-app").into());
                     return Task::none();
                 }
-                let target =
-                    match enzimos_shell::notifications::activation::target(&self.root, &entry.origin)
-                    {
-                        Ok(target) => target,
-                        Err(error) => {
-                            self.notification.error = Some(error);
-                            return Task::none();
-                        }
-                    };
+                let target = match enzimos_shell::notifications::activation::target(
+                    &self.root,
+                    &entry.origin,
+                ) {
+                    Ok(target) => target,
+                    Err(error) => {
+                        self.notification.error = Some(error);
+                        return Task::none();
+                    }
+                };
                 let Some(id) = self.notification.action_source(key) else {
                     return Task::none();
                 };

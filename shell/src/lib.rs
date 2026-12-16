@@ -117,6 +117,7 @@ pub mod previews;
 pub mod privacy;
 pub mod profile_image;
 pub mod recording;
+pub mod mesh;
 pub mod remote_access;
 pub mod reveal;
 pub mod sandbox_policy;

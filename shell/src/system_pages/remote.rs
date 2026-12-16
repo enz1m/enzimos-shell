@@ -67,6 +67,26 @@ impl Remote {
     fn busy(&self) -> bool {
         self.reviewing.is_some() || self.applying.is_some() || self.key_work.is_some()
     }
+    /// Listen addresses of approved SSH and of running desktop sharing.
+    pub(super) fn listeners(&self) -> Option<(Vec<String>, Vec<String>)> {
+        let overview = self.overview.as_ref()?.as_ref()?;
+        let ssh = overview
+            .ssh
+            .as_ref()
+            .ok()
+            .and_then(|ssh| ssh.setup.as_ref())
+            .filter(|setup| setup.enabled)
+            .map(|setup| setup.addresses.clone())
+            .unwrap_or_default();
+        let sharing = overview
+            .sharing
+            .as_ref()
+            .ok()
+            .and_then(|sharing| sharing.setup.as_ref())
+            .map(|setup| vec![setup.endpoint.address.clone()])
+            .unwrap_or_default();
+        Some((ssh, sharing))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -179,6 +199,7 @@ impl SettingsApp {
                     .map(|unavailable| message(RemoteMessage::Invalidated(unavailable))),
                 enzimos_shell::session_activity::subscription()
                     .map(|state| message(RemoteMessage::SessionActivity(state))),
+                self.mesh_subscription(),
             ])
         } else {
             iced::Subscription::none()

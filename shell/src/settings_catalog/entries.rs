@@ -1228,6 +1228,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-remote-desktop-sharing-vnc-screen-share-control-view-help-support"
     ),
     entry!(
+        Remote,
+        "remote/mesh",
+        "shell-mesh-title",
+        "shell-mesh-title",
+        "shell-mesh-search-terms"
+    ),
+    entry!(
         Display,
         "display/arrangement",
         "shell-arrangement",

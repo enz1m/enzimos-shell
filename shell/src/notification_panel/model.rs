@@ -121,6 +121,7 @@ pub(crate) enum Message {
     Memory(enzimos_shell::notifications::memory::Notice),
     Maintenance(enzimos_shell::notifications::maintenance::Change),
     Drivers(Option<enzimos_shell::hardware_drivers::Notice>),
+    Mesh(Option<enzimos_shell::mesh::Notice>),
     SetupWork(Option<enzimos_shell::system_settings::SetupWork>),
     Shortcut(enzimos_shell::shortcuts::Event),
     ShortcutBound(Result<(), String>),

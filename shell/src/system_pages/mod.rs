@@ -26,6 +26,7 @@ mod network_sharing;
 pub(super) mod phone_link;
 mod power;
 mod remote;
+mod remote_mesh;
 mod sound;
 mod thunderbolt;
 
@@ -106,6 +107,7 @@ pub(super) struct State {
     location_error: Option<String>,
     backups: backups::Backups,
     remote: remote::Remote,
+    mesh: remote_mesh::Mesh,
     phone: phone_link::Phone,
     screen_reader: accessibility::ScreenReader,
     microphone: sound::Microphone,
@@ -211,6 +213,7 @@ impl State {
             location_error: None,
             backups: backups::Backups::default(),
             remote: remote::Remote::default(),
+            mesh: remote_mesh::Mesh::default(),
             phone: phone_link::Phone::default(),
             screen_reader: accessibility::ScreenReader::default(),
             about_details: false,
@@ -253,6 +256,7 @@ pub(super) enum Message {
     Location(enzimos_shell::location::Mode),
     LocationSaved(enzimos_shell::location::Mode, Result<(), String>),
     Remote(remote::RemoteMessage),
+    Mesh(remote_mesh::MeshMessage),
     Phone(phone_link::PhoneMessage),
     ScreenReader(accessibility::ScreenReaderMessage),
     Backups(backups::BackupsMessage),
@@ -586,7 +590,9 @@ impl SettingsApp {
 
     fn read_panel(&mut self, force: bool) -> Task<Parent> {
         if self.page == Category::Remote {
-            return self.remote_read(force);
+            let remote = self.remote_read(force);
+            let mesh = self.mesh_read(force);
+            return Task::batch([remote, mesh]);
         }
         if self.page == Category::Ai {
             let assistant = self.assistant_read();
@@ -1199,6 +1205,7 @@ impl SettingsApp {
                 Task::none()
             }
             Message::Remote(message) => self.remote_message(message),
+            Message::Mesh(message) => self.mesh_message(message),
             Message::Phone(message) => self.phone_message(message),
             Message::ScreenReader(message) => self.screen_reader_message(message),
             Message::Backups(message) => self.backups_message(message),

@@ -38,6 +38,7 @@ const STORAGE: &str = "open-storage";
 const LOG_OUT: &str = "log-out";
 const OPEN_AI_COMPONENTS: &str = "open-ai-components";
 const OPEN_DRIVERS: &str = "open-drivers";
+const OPEN_MESH: &str = "open-mesh";
 
 pub const SERVICE: &str = "org.freedesktop.Notifications";
 pub const PATH: &str = "/org/freedesktop/Notifications";
@@ -84,6 +85,7 @@ pub enum Command {
     ),
     PostAiComponent(crate::ai_components::Component),
     PostDrivers(crate::hardware_drivers::Notice),
+    PostMesh(crate::mesh::Notice),
     /// Shows the setup work still running, or resolves the notice with `None`.
     SetupWork(Option<crate::system_settings::SetupWork>),
     /// `token` is an XDG activation token from the click, handed to the app
@@ -106,6 +108,7 @@ pub enum Event {
     PostedMaintenance(Result<(), String>),
     PostedAiComponent(Result<(), String>),
     PostedDrivers(Result<(), String>),
+    PostedMesh(Result<(), String>),
     PostedSetupWork(Result<(), String>),
     Launch(crate::search::AppTarget),
     Settings(&'static str),
@@ -615,11 +618,15 @@ impl Service {
             draft.summary = notice.summary;
             draft.body = notice.body;
             draft.suppress_sound = notice.quiet;
-            draft.actions.push(button("default", "shell-memory-open-task-manager"));
+            draft
+                .actions
+                .push(button("default", "shell-memory-open-task-manager"));
             if notice.reopen.is_some() {
                 draft.actions.push(button(REOPEN, "shell-memory-reopen"));
             }
-            draft.actions.push(button(MANAGER, "shell-memory-open-task-manager"));
+            draft
+                .actions
+                .push(button(MANAGER, "shell-memory-open-task-manager"));
             if !notice.quiet && active.is_some() {
                 self.replace_notice(MANAGER, "activity", None).await?;
             }
@@ -729,6 +736,19 @@ impl Service {
                 };
                 events
                     .try_send(Event::PostedAiComponent(result))
+                    .map_err(|_| "Notification consumer is unavailable or busy")?;
+            }
+            Command::PostMesh(notice) => {
+                let posted = match Origin::internal("preferences-system") {
+                    Ok(origin) => self.post(origin, mesh_draft(&notice)).await,
+                    Err(error) => Err(error),
+                };
+                let result = match posted {
+                    Ok(posted) => close_signals(&self.connection, posted.closed).await,
+                    Err(error) => Err(error),
+                };
+                events
+                    .try_send(Event::PostedMesh(result))
                     .map_err(|_| "Notification consumer is unavailable or busy")?;
             }
             Command::PostDrivers(notice) => {
@@ -1163,6 +1183,7 @@ fn system_action(draft: &Draft, key: &str) -> Option<Event> {
             (STORAGE, "about/storage"),
             (OPEN_AI_COMPONENTS, "ai/gpu"),
             (OPEN_DRIVERS, crate::hardware_drivers::SETTINGS_ROUTE),
+            (OPEN_MESH, crate::mesh::SETTINGS_ROUTE),
         ]
         .into_iter()
         .find(|(id, _)| key == *id || key == "default" && draft.permits_action(id))
@@ -1275,6 +1296,21 @@ fn ai_component_draft(component: &crate::ai_components::Component) -> Draft {
     );
     draft.suppress_sound = true;
     draft
+}
+
+fn mesh_draft(notice: &crate::mesh::Notice) -> Draft {
+    use crate::mesh::{Notice, title};
+    let (summary, body) = match notice {
+        Notice::SignIn(id) => (
+            crate::tr!("shell-mesh-notice-sign-in", "name" => title(id)),
+            crate::tr!("shell-mesh-notice-sign-in-detail", "name" => title(id)),
+        ),
+        Notice::Expiring(id, date) => (
+            crate::tr!("shell-mesh-notice-expiring", "name" => title(id)),
+            crate::tr!("shell-mesh-notice-expiring-detail", "name" => title(id), "date" => date.clone()),
+        ),
+    };
+    settings_draft(OPEN_MESH, summary, body)
 }
 
 fn drivers_draft(notice: &crate::hardware_drivers::Notice) -> Draft {

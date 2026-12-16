@@ -389,7 +389,8 @@ impl SettingsApp {
                         self.section_card_for(sharing_route, column![row(sharing_route)])
                             .title(tr("shell-desktop-sharing"))
                             .into_element(),
-                    );
+                    )
+                    .push(self.mesh_card());
             }
         };
         let idle = !state.busy() && self.controls_live() && self.system.backend.writes_allowed;
@@ -606,7 +607,9 @@ impl SettingsApp {
                             .subtitle_wrap(true)
                             .id_prefix("control-remote-sharing-indicator")
                             .switch(self.settings.sharing_indicator, |on| {
-                                Parent::Change(enzimos_shell::settings::Change::SharingIndicator(on))
+                                Parent::Change(enzimos_shell::settings::Change::SharingIndicator(
+                                    on,
+                                ))
                             })
                             .into_element(),
                     );
@@ -682,5 +685,6 @@ impl SettingsApp {
                 .description(tr("shell-let-someone-on-your-network-see-this-screen-and-use-it-if-you-allow-over-an"))
                 .into_element(),
         )
+        .push(self.mesh_card())
     }
 }

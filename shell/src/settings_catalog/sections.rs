@@ -223,6 +223,11 @@ pub const SECTIONS: &[Section] = &[
         route: "remote/sharing",
     },
     Section {
+        category: Category::Remote,
+        label: "shell-mesh-title",
+        route: "remote/mesh",
+    },
+    Section {
         category: Category::Display,
         label: "shell-arrangement",
         route: "display/arrangement",

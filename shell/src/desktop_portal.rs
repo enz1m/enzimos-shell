@@ -1265,7 +1265,8 @@ mod tests {
         let executable = std::env::current_exe().expect("test executable");
         access_peer::Peers {
             frontend: executable.clone(),
-            broker: executable,
+            broker: executable.clone(),
+            remote: executable,
         }
     }
 
@@ -1371,6 +1372,65 @@ mod tests {
             .unwrap();
         let (response, _): (u32, HashMap<String, OwnedValue>) =
             answer.body().deserialize().unwrap();
+        assert_eq!(response, 1);
+        assert!(matches!(events_rx.try_recv(), Ok(Event::Close(id)) if id == request.id));
+    }
+
+    #[tokio::test]
+    async fn remote_desktop_backend_can_ask_for_control_and_withdraw_the_prompt() {
+        use std::time::Duration;
+
+        let bus = PrivateBus::start();
+        let builder = || zbus::connection::Builder::address(bus.address.as_str()).unwrap();
+        let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+        let _portal_conn = serve_on_with_peers(builder(), events_tx, test_access_peers())
+            .await
+            .unwrap();
+        let remote = connect_test_peer(&bus, access_peer::REMOTE).await;
+        let handle = "/org/freedesktop/portal/desktop/request/enzui_remote/r1";
+        let pending = tokio::spawn({
+            let remote = remote.clone();
+            async move {
+                remote
+                    .call_method(
+                        Some(BUS_NAME),
+                        PATH,
+                        Some("org.freedesktop.impl.portal.Access"),
+                        "AccessDialog",
+                        &(
+                            ObjectPath::try_from(handle).unwrap(),
+                            "",
+                            "",
+                            "Allow the Assistant to control this computer?",
+                            "Subtitle",
+                            "Body",
+                            HashMap::<String, OwnedValue>::new(),
+                        ),
+                    )
+                    .await
+            }
+        });
+        let Event::Access(request, _reply) =
+            tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
+                .await
+                .unwrap()
+                .unwrap()
+        else {
+            panic!("expected Access event");
+        };
+        assert_eq!(request.title, "Allow the Assistant to control this computer?");
+
+        // A session that ends while its prompt is open withdraws the prompt.
+        remote
+            .call_method(Some(BUS_NAME), handle, Some("org.freedesktop.impl.portal.Request"), "Close", &())
+            .await
+            .unwrap();
+        let answer = tokio::time::timeout(Duration::from_secs(5), pending)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let (response, _): (u32, HashMap<String, OwnedValue>) = answer.body().deserialize().unwrap();
         assert_eq!(response, 1);
         assert!(matches!(events_rx.try_recv(), Ok(Event::Close(id)) if id == request.id));
     }

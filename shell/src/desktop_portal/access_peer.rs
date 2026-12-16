@@ -6,10 +6,14 @@ use zbus::names::{BusName, OwnedUniqueName, UniqueName};
 
 pub(super) const FRONTEND: &str = "org.freedesktop.portal.Desktop";
 pub(super) const BROKER: &str = "dev.enzim.AI1";
+/// The RemoteDesktop backend asks here before granting keyboard and pointer
+/// control, including the Assistant's desktop control.
+pub(super) const REMOTE: &str = "org.freedesktop.impl.portal.desktop.enzuiremote";
 
 pub(super) struct Peers {
     pub(super) frontend: PathBuf,
     pub(super) broker: PathBuf,
+    pub(super) remote: PathBuf,
 }
 
 impl Peers {
@@ -17,6 +21,7 @@ impl Peers {
         Self {
             frontend: "/usr/lib/xdg-desktop-portal".into(),
             broker: "/usr/lib/enzimos-ai/enzimos-ai-broker".into(),
+            remote: "/usr/lib/enzimos-desktop/bin/xdg-desktop-portal-enzimos-remote".into(),
         }
     }
 
@@ -27,7 +32,11 @@ impl Peers {
     ) -> Result<OwnedUniqueName> {
         let sender = sender.ok_or_else(denied)?;
         let dbus = DBusProxy::new(connection).await?;
-        for (name, executable) in [(BROKER, &self.broker), (FRONTEND, &self.frontend)] {
+        for (name, executable) in [
+            (BROKER, &self.broker),
+            (FRONTEND, &self.frontend),
+            (REMOTE, &self.remote),
+        ] {
             let name = BusName::try_from(name).map_err(|_| denied())?;
             if !dbus
                 .get_name_owner(name.clone())
@@ -55,7 +64,7 @@ impl Peers {
 
 fn denied() -> Error {
     Error::AccessDenied(
-        "Access dialogs require the desktop portal frontend or the AI broker".into(),
+        "Access dialogs require the desktop portal frontend, the remote desktop backend or the AI broker".into(),
     )
 }
 

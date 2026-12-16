@@ -26,6 +26,8 @@ pub struct Server {
     pub host: String,
     pub account: String,
     pub device_name: String,
+    /// The server's id for this computer, which names its backup repository.
+    pub device_id: String,
     pub features: Vec<String>,
     pub online: bool,
     /// The server removed this computer.
@@ -215,6 +217,20 @@ pub async fn set_features(id: String, features: Vec<String>) -> Result<(), Failu
     call("SetFeatures", &(id.as_str(), features))
         .await
         .map(|_| ())
+}
+
+/// The system backup destination for a paired server: the `share` of a
+/// `BackupRemoteShareSetup` call and the device identity, sealed.
+pub async fn system_backup_destination(
+    id: String,
+) -> Result<(serde_json::Value, std::os::fd::OwnedFd), Failure> {
+    let reply = call("SystemBackupDestination", &(id.as_str(),)).await?;
+    let (share, fd): (String, zbus::zvariant::OwnedFd) = reply
+        .body()
+        .deserialize()
+        .map_err(|e| Failure::Other(e.to_string()))?;
+    let share = serde_json::from_str(&share).map_err(|e| Failure::Other(e.to_string()))?;
+    Ok((share, fd.into()))
 }
 
 pub async fn forget(id: String) -> Result<(), Failure> {

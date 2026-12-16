@@ -4,15 +4,12 @@ ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 : "${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is required}"
 if [[ ${1:-} == platform ]]; then shift; exec "$ROOT/scripts/start-shell-platform" "$@"; fi
 CONFIG=${ENZUI_HYPR_CONFIG:-$ROOT/config/hyprland.lua}
-RUNROOT=${ENZUI_HYPR_RUNROOT:-$XDG_RUNTIME_DIR/enzui-desktop}
+RUNROOT=${ENZUI_HYPR_RUNROOT:-$XDG_RUNTIME_DIR/enzimos-desktop}
 BUILDROOT=${ENZUI_HYPR_BUILDROOT:-$ROOT/.build/desktop}
 BUILD_PREFIX=$BUILDROOT/prefix
 HYPR_BUILD=$BUILDROOT/hyprland-current-build
-# Accept prepared roots that use the legacy Hyprland executable name.
 HYPR_BIN=$HYPR_BUILD/enzimos-hyprland
-[[ -e $HYPR_BIN ]] || HYPR_BIN=$HYPR_BUILD/Hyprland
 HYPRCTL_BIN=$HYPR_BUILD/hyprctl/enzimos-hyprctl
-[[ -e $HYPRCTL_BIN ]] || HYPRCTL_BIN=$HYPR_BUILD/hyprctl/hyprctl
 HYPR_PID=$RUNROOT/hyprland.pid
 HYPR_LOG=$RUNROOT/hyprland.log
 INSTANCE_FILE=$RUNROOT/instance

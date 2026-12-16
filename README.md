@@ -48,7 +48,7 @@ Rust dependencies. The source lock and Git submodules pin the compositor, shader
 sources, wallpaper engine and other components used for staging. [Source pins](sources.lock.json)
 
 The default nested build root is `.build/desktop`. Runtime state is under
-`$XDG_RUNTIME_DIR/enzui-desktop`. Set `ENZUI_HYPR_BUILDROOT`,
+`$XDG_RUNTIME_DIR/enzimos-desktop`. Set `ENZUI_HYPR_BUILDROOT`,
 `ENZUI_HYPR_RUNROOT` and `ENZUI_HYPR_CONFIG` to run an isolated preview alongside
 another session. Use a fresh prepared root when compositor or shader pins change.
 

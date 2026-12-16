@@ -7,7 +7,7 @@ shift
 : "${XDG_RUNTIME_DIR:?}"
 : "${WAYLAND_DISPLAY:?Launch from the managed desktop}"
 : "${HYPRLAND_INSTANCE_SIGNATURE:?Launch from the managed desktop}"
-runtime=${ENZUI_HYPR_RUNROOT:-$XDG_RUNTIME_DIR/enzui-desktop}
+runtime=${ENZUI_HYPR_RUNROOT:-$XDG_RUNTIME_DIR/enzimos-desktop}
 [[ -s "$runtime/instance" && "$(<"$runtime/instance")" == "$HYPRLAND_INSTANCE_SIGNATURE" ]] || { echo 'Wrong desktop instance' >&2; exit 2; }
 [[ -s "$runtime/wayland-display" && "$(<"$runtime/wayland-display")" == "$WAYLAND_DISPLAY" ]] || { echo 'Wrong desktop display' >&2; exit 2; }
 if [[ $app == enzui-assistant ]]; then

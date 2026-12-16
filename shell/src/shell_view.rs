@@ -415,7 +415,7 @@ impl Shell {
     }
     pub(crate) fn title(&self, id: window::Id) -> String {
         if id == self.panel {
-            tr("shell-enzui-desktop")
+            tr("shell-enzimos-desktop")
         } else if Some(id) == self.shortcut_overlay.window {
             tr("shell-keyboard-shortcuts")
         } else if self.owns_switcher(id) {

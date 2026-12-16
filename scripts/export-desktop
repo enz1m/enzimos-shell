@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage the installed enzUI desktop from already-built, pinned components.
+"""Stage the installed enzimOS desktop from already-built, pinned components.
 
   scripts/export-desktop --destdir DIR [--prefix /usr] --compositor BUILD_ROOT
                          --bin-dir DIR
@@ -350,7 +350,7 @@ def main():
 
     session = at(prefix / "bin/enzimos-session")
     session.parent.mkdir(parents=True, exist_ok=True)
-    session.write_text(f"#!/bin/sh\n# The enzUI desktop for a login; started by greetd from wayland-sessions/enzimos.desktop.\n"
+    session.write_text(f"#!/bin/sh\n# The enzimOS desktop for a login; started by greetd from wayland-sessions/enzimos.desktop.\n"
                        f"{CLEAR_TERMINAL}"
                        "state=\"${XDG_STATE_HOME:-$HOME/.local/state}/enzimos\"\n"
                        "mkdir -p -m 700 \"$state\" && exec >>\"$state/session.log\" 2>&1\n"
@@ -570,7 +570,7 @@ def main():
     copy(ROOT / "config/wireplumber/60-enzui-microphone-volume.conf", microphone_volume, 0o644)
     track(microphone_volume, "session")
 
-    notices = at(prefix / "share/licenses/enzui-desktop")
+    notices = at(prefix / "share/licenses/enzimos-desktop")
     notices.mkdir(parents=True, exist_ok=True)
     copy(xwayland_notice, notices / "Xwayland-COPYING", 0o644)
     for label, directory in [("enzimos-shell", ROOT), ("enzwall", ROOT / "enzwall"), ("Hyprland", ROOT / "vendor/Hyprland"), ("aquamarine", ROOT / "vendor/aquamarine"), ("hyprutils", ROOT / "vendor/hyprutils"),
@@ -617,7 +617,7 @@ def main():
     listed = {record["path"] for record in files}
     if present != listed:
         die(f"export inventory mismatch: unlisted {sorted(present - listed)[:5]}, missing {sorted(listed - present)[:5]}")
-    owned_roots = [prefix / "lib/enzimos-desktop", prefix / "share/enzimos-desktop", prefix / "share/licenses/enzui-desktop"]
+    owned_roots = [prefix / "lib/enzimos-desktop", prefix / "share/enzimos-desktop", prefix / "share/licenses/enzimos-desktop"]
     directories = sorted({"/" + str(Path(d).relative_to(destdir)) for d, _, _ in os.walk(destdir)
                           if any(Path("/" + str(Path(d).relative_to(destdir))).is_relative_to(root) for root in owned_roots)})
     hyprland_version = subprocess.run([str(build / "hyprland-current-build" / compositor_name), "--version"], capture_output=True, text=True,

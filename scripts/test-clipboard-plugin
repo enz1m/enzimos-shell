@@ -143,6 +143,22 @@ class ClipboardTest(unittest.TestCase):
         self.actions('clear')
         self.assertNotIn('preview', self.messages[-1]['elements'][0])
 
+    def test_bar_preview_follows_what_is_on_the_clipboard(self):
+        self.entry(1)
+        self.entry(2)
+        # A password manager's copy is never collected, so the bar must not keep the older text.
+        self.clipboard.handle({'type': 'provider', 'data': {'provider': 'clipboard', 'event': 'withheld'}})
+        self.assertNotIn('preview', self.messages[-1]['elements'][0])
+        self.assertEqual(len(self.clipboard.entries), 2)
+        self.actions(f'{1:032x}')
+        request = [m for m in self.messages if m.get('request', {}).get('operation') == 'clipboard.restore'][-1]
+        self.clipboard.handle({'type': 'response', 'id': request['id'], 'result': {'ok': True, 'error': ''}})
+        self.assertEqual(self.messages[-1]['elements'][0]['preview']['item'], f'{1:032x}')
+        self.actions('delete/' + f'{1:032x}')
+        self.assertNotIn('preview', self.messages[-1]['elements'][0])
+        self.entry(3)
+        self.assertEqual(self.messages[-1]['elements'][0]['preview']['item'], f'{3:032x}')
+
     def test_every_entry_asks_the_host_for_its_visual(self):
         self.entry(1)
         self.entry(2, image=True)

@@ -478,6 +478,22 @@ impl Shell {
                     );
                 }
             }
+            Message::Event(_, Event::Withheld { started }) => {
+                let owners: Vec<_> = self
+                    .plugin
+                    .clipboard
+                    .watchers
+                    .values()
+                    .filter(|w| w.collecting && w.since <= started && w.authority.is_active())
+                    .map(|w| w.owner.clone())
+                    .collect();
+                for owner in owners {
+                    self.clipboard_provider(
+                        owner,
+                        serde_json::json!({"provider":"clipboard","event":"withheld"}),
+                    );
+                }
+            }
             Message::Event(_, Event::Copied { content, started }) => {
                 if self.plugin.clipboard.phone_collecting
                     && matches!(content.mime, enzimos_shell::clipboard::content::Mime::Text)
@@ -635,6 +651,34 @@ mod tests {
                     .get(&owner(1), &stored.handle, now)
                     .is_none()
             );
+        }
+        // A copy the history leaves out reaches only watchers collecting since before it.
+        {
+            let root = tempfile::tempdir().unwrap();
+            let (mut shell, mut commands) = shell(root.path());
+            let started = Instant::now();
+            shell.plugin.clipboard.watchers.insert(
+                "fixture".into(),
+                Watcher {
+                    owner: owner(1),
+                    authority: Arc::new(Authority::new(true)),
+                    collecting: true,
+                    since: started,
+                },
+            );
+            let _ = shell.clipboard_message(Message::Event(1, Event::Withheld { started }));
+            let PluginCommand::Provider { owner: to, data } = commands.try_recv().unwrap() else {
+                panic!("Expected a provider event")
+            };
+            assert_eq!(to, owner(1));
+            assert_eq!(
+                data,
+                serde_json::json!({"provider":"clipboard","event":"withheld"})
+            );
+            let earlier = started - std::time::Duration::from_secs(1);
+            let _ =
+                shell.clipboard_message(Message::Event(1, Event::Withheld { started: earlier }));
+            assert!(commands.try_recv().is_err());
         }
     }
 }

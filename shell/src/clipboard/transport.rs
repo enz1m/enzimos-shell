@@ -57,6 +57,11 @@ pub enum Event {
         error: String,
         started: Instant,
     },
+    /// A new selection the history does not collect, such as a password manager's or an
+    /// unsupported type: what the history shows last is no longer on the clipboard.
+    Withheld {
+        started: Instant,
+    },
 }
 #[derive(Default)]
 struct Metadata {
@@ -146,6 +151,12 @@ impl State {
             return;
         };
         let Some((mime, name)) = choose(&meta.mimes) else {
+            // The Shell's own restore is already in the history.
+            if !meta.mimes.iter().any(|m| m == SELF_MIME) {
+                self.emit(Event::Withheld {
+                    started: Instant::now(),
+                });
+            }
             return;
         };
         let result = (|| {

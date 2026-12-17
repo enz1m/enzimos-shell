@@ -17,6 +17,8 @@ class Clipboard:
         self.request_id = 0
         self.pending = {}
         self.error = None
+        # The entry now on the clipboard; None after a copy the history leaves out.
+        self.current = None
         self.request('clipboard.subscribe', enabled=self.collecting)
         self.snapshot()
 
@@ -85,10 +87,10 @@ class Clipboard:
             'panel': {'title': 'Clipboard history', 'width': 400, 'height': height,
                       'nodes': nodes, 'header': header, 'footer': footer, 'entry_list': True},
         }
-        # The newest entry; the Shell hides it while the screen is captured or shared.
-        if self.config.get('show_preview', True) and self.collecting and self.entries:
-            key, item = next(iter(self.entries.items()))
-            element['preview'] = {'text': self.label(item, 120), 'item': key}
+        # The entry on the clipboard; the Shell hides it while the screen is captured or shared.
+        if self.config.get('show_preview', True) and self.collecting and self.current in self.entries:
+            element['preview'] = {'text': self.label(self.entries[self.current], 120),
+                                  'item': self.current}
         self.send({'type': 'snapshot', 'revision': self.revision, 'elements': [element]})
 
     @staticmethod
@@ -126,7 +128,10 @@ class Clipboard:
                 self.entries[key] = {**data, 'at': old['at'] if old else self.clock(),
                                      'pinned': old['pinned'] if old else False}
                 self.entries.move_to_end(key, last=False)
+                self.current = key
                 self.trim()
+            elif event == 'withheld':
+                self.current = None
             elif event == 'entry':
                 if data['blob'] not in self.entries:
                     self.release([data['blob']])
@@ -171,6 +176,7 @@ class Clipboard:
             if key is not None:
                 if message['result']['ok'] and key in self.entries:
                     self.entries.move_to_end(key, last=False)
+                    self.current = key
                 elif not message['result']['ok']:
                     self.error = message['result']['error'] or 'Entry is no longer available.'
                 changed = True

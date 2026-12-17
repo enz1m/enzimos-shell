@@ -2,7 +2,7 @@
   "format": 1,
   "id": "clipboard",
   "name": "Clipboard history",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Volatile text, image and file history for this managed Wayland desktop, with retention, size limits and pause controls.",
   "permissions": ["shell.bar", "shell.panels", "clipboard.read", "clipboard.write"],
   "elements": [{"id": "history", "section": "end", "before": "builtin.controls"}],

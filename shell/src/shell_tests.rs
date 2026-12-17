@@ -421,7 +421,7 @@ fn privacy_indicators_stay_on_a_bar_without_control_center() {
 }
 
 #[test]
-fn every_capture_source_hides_the_clipboard_preview() {
+fn capture_sources_hide_the_clipboard_preview_but_a_sharing_grant_does_not() {
     let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
     let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
     shell.remote_sharing = None;
@@ -440,6 +440,9 @@ fn every_capture_source_hides_the_clipboard_preview() {
     shell.compositor_capture = true;
     assert!(shell.screen_may_be_seen());
     shell.compositor_capture = false;
+    // Allowing desktop sharing is not a viewer; a connected one captures through the compositor.
     shell.remote_sharing = Some(enzimos_shell::remote_access::SharingGrant::ViewOnly);
+    assert!(!shell.screen_may_be_seen());
+    shell.compositor_capture = true;
     assert!(shell.screen_may_be_seen());
 }

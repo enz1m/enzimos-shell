@@ -21,17 +21,16 @@ fn preview_width(bar: f32) -> f32 {
 }
 
 impl Shell {
-    /// Whether the screen may be captured or seen remotely. Each source is known before the
-    /// first frame where it can be: a portal stream exists before its app connects, and the
-    /// Shell's own recording counts from the request. Other capture clients are known only
-    /// from the compositor, after their first frame.
+    /// Whether the screen may be captured or seen remotely. A portal stream is known before its
+    /// app connects and the Shell's own recording from the request. Other capture clients,
+    /// desktop sharing viewers included, are known only from the compositor after their first
+    /// frame, which already leaves the preview's window out. Permission to share is not a viewer.
     pub(crate) fn screen_may_be_seen(&self) -> bool {
         self.privacy.screen_offered
             || !self.privacy.screen.is_empty()
             || self.compositor_capture
             || self.recording.is_some()
             || self.recording_start.is_some()
-            || self.remote_sharing.is_some()
             || enzimos_shell::desktop_session::remote()
     }
 

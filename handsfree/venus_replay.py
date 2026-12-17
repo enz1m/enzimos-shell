@@ -53,6 +53,10 @@ def main():
     p.add_argument("session")
     p.add_argument("--direct")
     p.add_argument("--fast", action="store_true")
+    p.add_argument("--gain", type=float, default=1.0, help="multiply the recorded audio (clipped)")
+    p.add_argument("--start", type=int, default=0, help="begin at this second of the recording (a fresh session)")
+    p.add_argument("--frames", choices=["as-recorded", "none"], default="as-recorded",
+                   help="none: audio only, to tell what the frames change")
     args = p.parse_args()
     folder = Path(args.session)
     events = [json.loads(line) for line in (folder / "events.jsonl").read_text().splitlines() if line.strip()]
@@ -60,6 +64,10 @@ def main():
     recorded = [(e["query"], e["result"]) for e in events if e["kind"] == "result"]
     with wave.open(str(folder / "mic.wav"), "rb") as w:
         pcm = w.readframes(w.getnframes())
+    if args.gain != 1.0:
+        import array
+        samples = array.array("h", pcm)
+        pcm = array.array("h", (max(-32768, min(32767, int(v * args.gain))) for v in samples)).tobytes()
     seconds = [pcm[i:i + 32000] for i in range(0, len(pcm), 32000)]
     out_path = folder / f"replay-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
     out = open(out_path, "w", buffering=1)
@@ -106,8 +114,10 @@ def main():
 
     threading.Thread(target=receive, daemon=True).start()
     for seq, second in enumerate(seconds, 1):
+        if seq <= args.start:
+            continue
         started = time.monotonic()
-        if seq in frames and frames[seq].exists():
+        if args.frames != "none" and seq in frames and frames[seq].exists():
             send({"type": "frame", "jpeg": base64.b64encode(frames[seq].read_bytes()).decode()})
         send({"type": "audio", "pcm": base64.b64encode(second.ljust(32000, b"\0")).decode()})
         if args.fast:

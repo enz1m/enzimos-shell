@@ -134,9 +134,53 @@ class Link:
         self.sock.close()
 
 
+MAX_STEPS = 15
+DRIVE = """You control this computer with the mouse and keyboard to do the user's task.
+Task: {task}
+Done so far: {history}
+The screenshot shows {where}. Decide the single next action. If the screenshot already shows that the task is complete, the action is done. Prefer the keyboard for text and numbers.
+Write only the action, in one of these forms:
+click <point>x y</point>
+type "text"
+key Enter
+scroll down
+open AppName
+done "what shows it is finished"
+ask "question"
+Apps you can open: {apps}
+Next action:"""
+
+
+def parse_action(line):
+    """One action from the model's reply, or None."""
+    text = (line or "").strip().splitlines()[0].strip() if (line or "").strip() else ""
+    text = re.sub(r"\s{2,}\(.*$|\s+\((?:start|or|x and y)[^)]*\)?.*$", "", text).strip()  # an echoed explanation
+    low = text.lower()
+    point = re.search(r"<(?:point|box)>\s*(\d+(?:\.\d+)?)[ ,]+(\d+(?:\.\d+)?)(?:[ ,]+(\d+(?:\.\d+)?)[ ,]+(\d+(?:\.\d+)?))?",
+                      text)
+    quoted = re.search(r"[\"“](.*?)[\"”]", text)
+    for kind in ("double_click", "click"):
+        if low.startswith(kind.replace("_", " ")) or low.startswith(kind):
+            if not point:
+                return None
+            x, y = float(point.group(1)), float(point.group(2))
+            if point.group(3):
+                x, y = (x + float(point.group(3))) / 2, (y + float(point.group(4))) / 2
+            return {"kind": kind, "point": (min(max(x, 0), 1000), min(max(y, 0), 1000))}
+    for kind in ("type", "key", "scroll", "open", "done", "ask"):
+        if low.startswith(kind):
+            rest = quoted.group(1) if quoted and kind in ("type", "done", "ask") else text[len(kind):].strip(' :"“”')
+            if kind == "scroll":
+                rest = "up" if "up" in low else "down"
+            if kind in ("type", "key", "open") and not rest:
+                return None
+            return {"kind": kind, "text": rest}
+    return None
+
+
 POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay|so|um|uh|right)[,\s]+)*(?:(?:can|could|would|will) you\s+|"
                     r"(?:i (?:want|need|would like) you to)\s+|please\s+|i want to\s+|let'?s\s+)*", re.I)
-COMMIT = re.compile(r"\b(sure|okay|ok|of course|alright|certainly|i can|i'?ll|i will|let me|i'?m (?:opening|going))\b",
+COMMIT = re.compile(r"\b(sure|okay|ok|of course|alright|certainly|i can|i['’]?ll|i will|let me|i['’]?m (?:opening|going))\b",
                     re.I)
 
 MATH = [(r"\btimes\b|\bmultiplied by\b|×|\bx\b", "*"), (r"\bplus\b|\badd\b", "+"), (r"\bminus\b|\bsubtract\b", "-"),
@@ -151,12 +195,16 @@ class Duplex:
         self.rec = Recorder()
         self.running = threading.Event()
         self.running.set()
+        self.abort = threading.Event()  # "stop" while a task runs: abort the task, keep listening
+        self.busy = False
         self.tasks = queue.Queue()
+        self.audio_out = queue.Queue()  # microphone seconds waiting to be sent
         self.confirm = queue.Queue()
         self.heard = []  # (monotonic time, text) of the user's recent words from the local recognizer
         self.reported_until = 0.0
         self.said = ""
         self.turn_delegated = False
+        self.grounds = {}  # id -> queue for answers to side questions
         self.acted_on = set()  # user utterances already carried out
         self.link = None
         self.apps = []
@@ -224,8 +272,13 @@ class Duplex:
     # ---- the user's words (local recognizer: stop, yes/no, reported speech, named apps) -----
     def heard_partial(self, text, final=False):
         if H.is_stop(text):
-            self.rec.write("voice_stop", text=text)
-            self.stop("voice")
+            if self.busy:
+                if not self.abort.is_set():
+                    self.rec.write("voice_abort", text=text)
+                    self.abort.set()
+            else:
+                self.rec.write("voice_stop", text=text)
+                self.stop("voice")
 
     def heard_utterance(self, text, ended):
         self.rec.write("heard", text=text)
@@ -244,46 +297,68 @@ class Duplex:
 
     # ---- streams to the model ---------------------------------------------------------------
     def microphone(self):
+        """Read the microphone without ever waiting on the network: a stalled read makes the sound server drop audio."""
         device = self.config.get("venus_mic_device")
         command = ["parecord", "--raw", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=100"]
         if device:
             command.append(f"--device={device}")
         proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        sent = 0
+        threading.Thread(target=self.sender, daemon=True).start()
         try:
             while self.running.is_set():
                 pcm = proc.stdout.read(CHUNK)
                 if not pcm:
                     break
-                self.rec.audio(pcm)
-                frame = self.latest_frame
-                self.latest_frame = None
+                self.audio_out.put(pcm)
+        finally:
+            proc.terminate()
+            self.audio_out.put(None)
+
+    def sender(self):
+        sent = 0
+        while self.running.is_set():
+            pcm = self.audio_out.get()
+            if pcm is None:
+                break
+            self.rec.audio(pcm)
+            # The model takes one frame with every second of audio, as in its training video; without frames
+            # it stops responding. An unchanged screen repeats the last frame.
+            frame = self.latest_frame
+            try:
                 if frame is not None:
                     self.link.send({"type": "frame", "jpeg": base64.b64encode(frame[0]).decode()})
                     self.rec.write("frame_sent", file=frame[1], seq=sent + 1)
                 self.link.send({"type": "audio", "pcm": base64.b64encode(pcm).decode()})
-                sent += 1
-                self.rec.write("audio_sent", seq=sent, rms=rms(pcm))
-        except OSError as error:
-            self.rec.write("link_error", error=str(error))
-            self.stop("link")
-        finally:
-            proc.terminate()
+            except OSError as error:
+                self.rec.write("link_error", error=str(error))
+                self.stop("link")
+                return
+            sent += 1
+            self.rec.write("audio_sent", seq=sent, rms=rms(pcm), backlog=self.audio_out.qsize())
 
     latest_frame = None
 
     def frames(self):
-        """About one frame per second of the focused output through the lease's capture, at most 720 px."""
+        """The current frame of the focused output, at most 720 px, re-encoded only when the screen has changed
+        (at least every 6 s); the sender repeats it with every second of audio."""
+        last_thumb, last_sent = None, 0.0
         while self.running.is_set():
             started = time.monotonic()
             try:
+                self.screen.layout()
                 image, _ = self.screen.capture(scale=0.5)
-                image = image.convert("RGB")
-                image.thumbnail((720, 720))
-                out = io.BytesIO()
-                image.save(out, format="JPEG", quality=80)
-                jpeg = out.getvalue()
-                self.latest_frame = (jpeg, self.rec.frame(jpeg))
+                # The pill shows the model's own words and a spinner; seen in the frame they read as work still
+                # going on, and the model stops responding. It is painted out, as for the step agent.
+                image = self.screen.mask_own(image.convert("RGB"))
+                thumb = list(image.convert("L").resize((64, 36)).getdata())
+                changed = last_thumb is None or sum(abs(a - b) for a, b in zip(thumb, last_thumb)) / len(thumb) > 2.0
+                if changed or time.monotonic() - last_sent > 6:
+                    image.thumbnail((720, 720))
+                    out = io.BytesIO()
+                    image.save(out, format="JPEG", quality=80)
+                    jpeg = out.getvalue()
+                    self.latest_frame = (jpeg, self.rec.frame(jpeg))
+                    last_thumb, last_sent = thumb, time.monotonic()
             except Exception as error:  # capture can fail while the screen locks or a window moves
                 self.rec.write("capture_error", error=str(error)[:200])
             time.sleep(max(0.2, 1.0 - (time.monotonic() - started)))
@@ -306,11 +381,21 @@ class Duplex:
                     if said:
                         self.rec.write("shown", text=H.short(said, 150))
                     if not msg.get("backend") and not self.turn_delegated:
-                        self.commitment(said)
+                        if not self.commitment(said) and not self.busy:
+                            # After a turn that leads to no task the model can stop listening; a fresh session
+                            # hears the next request (and any words spoken meanwhile).
+                            self.rec.write("reset", reason="turn without a task")
+                            self.link.send({"type": "reset"})
                     self.said = ""
                     self.turn_delegated = False
+                elif kind == "ground_result":
+                    slot = self.grounds.pop(msg.get("id"), None)
+                    if slot is not None:
+                        slot.put(msg)
                 elif kind == "step":
                     self.rec.write("model_step", step_ms=msg.get("ms"), lag_ms=msg.get("lag"))
+                elif kind == "reset":
+                    self.rec.write("model_reset", session=msg.get("session_id"))
                 elif kind == "ready":
                     self.rec.write("model_ready", session=msg.get("session_id"))
                 elif kind == "error":
@@ -324,12 +409,21 @@ class Duplex:
         self.stop("link_closed")
 
     def commitment(self, said):
-        """The model agreed to do something but handed nothing off: carry out what the user asked.
+        """The model agreed to act but did not hand a task off: open a delegate chunk so it writes the task itself.
 
-        The model only delegates what it was trained to (lookups). For an action on this computer it answers
-        "Sure, I can open the calculator" instead; the user's own words then say what to do."""
+        Its full-duplex training only delegates lookups; for an action on this computer it answers "Sure, I'll open
+        it" instead. Given the opening of a delegate chunk, it writes the task in its own words."""
         if not COMMIT.search(said):
-            return
+            return False
+        if self.config.get("venus_keyword_fallback"):
+            self.keyword_commitment(said)
+            return True
+        self.rec.write("force_delegate", said=said)
+        self.link.send({"type": "force_delegate", "text": "<|speak|><delegate>"})
+        return True
+
+    def keyword_commitment(self, said):
+        """Debug fallback (off by default): carry out the user's own words with the keyword executor."""
         now = time.monotonic()
         recent = [(at, text) for at, text in self.heard if now - at < 25 and (at, text) not in self.acted_on]
         if not recent:
@@ -337,8 +431,8 @@ class Duplex:
             return
         at, text = recent[-1]
         self.acted_on.add((at, text))
-        task = {"work_id": f"commit-{int(now * 1000)}", "query": text, "source": "commitment", "said": said}
-        self.rec.write("delegate", work_id=task["work_id"], query=text, source="commitment", said=said)
+        task = {"work_id": f"commit-{int(now * 1000)}", "query": text, "source": "keyword", "said": said}
+        self.rec.write("delegate", work_id=task["work_id"], query=text, source="keyword", said=said)
         self.tasks.put(task)
 
     # ---- carrying out handed-off tasks ------------------------------------------------------
@@ -349,10 +443,16 @@ class Duplex:
             except queue.Empty:
                 continue
             started = time.monotonic()
+            self.abort.clear()
+            self.busy = True
             try:
-                result = self.carry_out(task["query"])
+                if task.get("source") == "keyword":
+                    result = self.carry_out(task["query"])
+                else:
+                    result = self.drive(task["query"])
             except Exception as error:  # report, never crash the session
                 result = f"That did not work: {error}"
+            self.busy = False
             self.rec.write("result", work_id=task["work_id"], query=task["query"], result=result,
                            took_ms=int((time.monotonic() - started) * 1000))
             if self.running.is_set():
@@ -360,6 +460,115 @@ class Duplex:
                     self.link.send({"type": "result", "work_id": task["work_id"], "text": result})
                 except OSError:
                     self.stop("link")
+
+    # ---- the model drives: one grounded action at a time, checked on the next frame -----------------
+    def ask_model(self, image_jpeg, prompt, timeout=90):
+        ident = f"g{time.monotonic_ns()}"
+        slot = queue.Queue(1)
+        self.grounds[ident] = slot
+        self.link.send({"type": "ground", "id": ident, "image": base64.b64encode(image_jpeg).decode(),
+                        "prompt": prompt, "max_new_tokens": 80})
+        try:
+            answer = slot.get(timeout=timeout)
+        except queue.Empty:
+            self.grounds.pop(ident, None)
+            return "", "no answer"
+        return (answer.get("text") or "").strip(), answer.get("error")
+
+    def view(self):
+        """The focused window at full resolution (the whole screen when nothing is focused), and how to map back."""
+        self.screen.layout()
+        window = next((w for w in self.screen.windows if w.get("focused")), None)
+        image, _ = self.screen.capture(scale=1.0)
+        image = self.screen.mask_own(image.convert("RGB"))
+        lw, lh = self.screen.logical_size()
+        sx, sy = image.width / lw, image.height / lh
+        mx, my = self.screen.monitor["x"], self.screen.monitor["y"]
+        if window:
+            (wx, wy), (ww, wh) = window["at"], window["size"]
+            box = (max(0, round((wx - mx) * sx)), max(0, round((wy - my) * sy)),
+                   min(image.width, round((wx - mx + ww) * sx)), min(image.height, round((wy - my + wh) * sy)))
+            crop = image.crop(box)
+        else:
+            box, crop = (0, 0, image.width, image.height), image
+        out = io.BytesIO()
+        crop.save(out, format="JPEG", quality=88)
+        jpeg = out.getvalue()
+        name = self.rec.frame(jpeg)
+
+        def to_logical(px, py):
+            return (mx + (box[0] + px / 1000 * (box[2] - box[0])) / sx,
+                    my + (box[1] + py / 1000 * (box[3] - box[1])) / sy)
+
+        return jpeg, name, window, to_logical
+
+    def drive(self, task):
+        if time.monotonic() < self.reported_until:
+            return "Not done: the user was repeating what someone else said, not asking for this."
+        apps = ", ".join(self.apps[:40])
+        history, last, repeats = [], None, 0
+        for step in range(1, MAX_STEPS + 1):
+            if not self.running.is_set() or self.abort.is_set():
+                return "Stopped by the user."
+            jpeg, frame, window, to_logical = self.view()
+            where = f"the {window.get('title') or window.get('class')} window" if window else "the whole screen"
+            prompt = DRIVE.format(task=task, history="\n".join(history[-8:]) or "(none yet)", where=where, apps=apps)
+            line, error = self.ask_model(jpeg, prompt)
+            action = parse_action(line)
+            self.rec.write("model_action", step=step, task=task, frame=frame, reply=line, action=action, error=error)
+            if action is None:
+                history.append(f"{step}. (unclear reply: {H.short(line, 60)})")
+                if step >= 3 and all("unclear" in h for h in history[-3:]):
+                    return f"I couldn't work out the next step for: {task}"
+                continue
+            kind = action["kind"]
+            if kind == "done":
+                evidence = action.get("text") or ""
+                if not evidence or "what shows it is finished" in evidence.lower():
+                    evidence = task  # the model repeated the form's placeholder
+                return f"Done: {evidence}"
+            if kind == "ask":
+                self.show("confirm", H.short(action.get("text", ""), 150), "Answer by voice")
+                return f"The task needs the user's answer: {action.get('text')}"
+            repeats = repeats + 1 if action == last else 0
+            last = action
+            if repeats >= 2:
+                return f"Stopped: the same step kept repeating ({H.short(line, 60)}) without finishing: {task}"
+            outcome = self.perform(action, to_logical)
+            self.rec.write("action", step=step, action=action, outcome=outcome)
+            history.append(f"{step}. {line} -> {outcome}")
+            if outcome.startswith(("Not done", "Declined")):
+                return outcome
+            time.sleep(1.2)  # let the screen settle before the next frame
+        return f"Stopped after {MAX_STEPS} steps without finishing: {task}"
+
+    def perform(self, action, to_logical):
+        kind = action["kind"]
+        if kind in ("click", "double_click"):
+            lx, ly = to_logical(*action["point"])
+            try:
+                self.screen.tree(next((w for w in self.screen.windows if w.get("focused")), None), limit=200)
+                element = self.screen.element_at(lx, ly)
+            except Exception:
+                element = None
+            label = (element or {}).get("name") or ""
+            if label and (H.RISKY.search(label) or re.fullmatch(r"(close|close window|quit)", label.lower())):
+                verb = (H.RISKY.search(label).group(0) if H.RISKY.search(label) else "close").lower()
+                if not self.ask_first(verb, f"“{label}”"):
+                    return f"Declined by the user: did not click {label}."
+            nx, ny = self.screen.normalized(lx, ly)
+            tool = "computer_double_click" if kind == "double_click" else "computer_click"
+            self.body.call("input", tool=tool, arguments={"x": nx, "y": ny})
+            return f"clicked {label or 'there'}"
+        if kind == "type":
+            return self.type_text(action["text"])
+        if kind == "key":
+            return self.press(action["text"])
+        if kind == "scroll":
+            return self.scroll(action["text"], 3)
+        if kind == "open":
+            return self.open_app(action["text"])
+        return f"unknown action {kind}"
 
     def carry_out(self, query):
         if time.monotonic() < self.reported_until:

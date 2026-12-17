@@ -36,6 +36,15 @@ pub(crate) enum Event {
 fn message(event: Event) -> Message {
     Message::ApplicationSurface(event)
 }
+/// Opens Settings on plugin `id`'s own page; the bundled dock's settings live on the Dock page.
+pub(crate) fn plugin_settings(id: &str) -> Message {
+    if id == applications::DOCK_PLUGIN {
+        Message::SettingsPage("section/dock/enabled")
+    } else {
+        Message::SettingsPlugin(id.to_owned())
+    }
+}
+
 impl Shell {
     pub(crate) fn dock_owner(&self) -> Option<&Claim> {
         self.dock.claim.as_ref().filter(|claim| {
@@ -53,11 +62,7 @@ impl Shell {
     }
     pub(crate) fn dock_plugin_settings(&self) -> Task<Message> {
         self.dock_owner().map_or_else(Task::none, |claim| {
-            Task::done(if claim.owner.id == applications::DOCK_PLUGIN {
-                Message::SettingsPage("section/dock/enabled")
-            } else {
-                Message::SettingsPlugin(claim.owner.id.clone())
-            })
+            Task::done(plugin_settings(&claim.owner.id))
         })
     }
     pub(crate) fn application_surface_request(

@@ -1281,6 +1281,11 @@ impl SettingsApp {
     }
 
     pub(super) fn plugin_details_dialog(&self) -> Option<Element<'_, AppMessage>> {
+        // A launch that opens a plugin's details first scrolls the page beneath to the plugin
+        // list, which cannot be located while the dialog covers the page.
+        if self.reveal_pending || self.navigation.moving() {
+            return None;
+        }
         let data = self.plugins.data.as_ref()?;
         let record = self
             .plugins
@@ -1397,6 +1402,19 @@ mod tests {
             .unwrap();
         app.plugins.data = Some(read(store).unwrap());
         (root, app, package)
+    }
+
+    #[test]
+    fn plugin_details_wait_for_the_launch_reveal() {
+        let (_root, mut app, _) = fixture();
+        app.plugins.select_from_launch(Some("fixture".into()));
+        app.reveal_pending = true;
+        assert!(app.plugin_details_dialog().is_none());
+        app.reveal_pending = false;
+        app.navigation.request_search_section("plugins/installed");
+        assert!(app.plugin_details_dialog().is_none());
+        app.navigation = Default::default();
+        assert!(app.plugin_details_dialog().is_some());
     }
 
     #[test]

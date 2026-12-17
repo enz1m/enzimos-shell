@@ -588,6 +588,9 @@ impl SettingsApp {
         if self.page == Category::Remote {
             return self.remote_read(force);
         }
+        if self.page == Category::HandsFree {
+            return self.local_ai_read();
+        }
         if self.page == Category::Ai {
             let assistant = self.assistant_read();
             let local_ai = self.local_ai_read();
@@ -1635,6 +1638,7 @@ impl SettingsApp {
             Category::Updates => self.updates_page(body),
             Category::Backups => self.safety_page(body),
             Category::Ai => self.ai_page(body),
+            Category::HandsFree => self.handsfree_page(body),
             Category::Agents => self.agents_page(body),
             Category::Input => self.pointer_page(body),
             Category::Keyboard => self.keyboard_page(body),

@@ -88,6 +88,7 @@ pub mod keyring_reset;
 pub mod pinentry;
 #[path = "plugins/applications/launcher_badges.rs"]
 pub mod launcher_badges;
+pub mod handsfree_config;
 pub mod local_ai;
 pub mod location;
 pub mod default_avatar;

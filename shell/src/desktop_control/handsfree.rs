@@ -138,6 +138,33 @@ async fn shortcut(compositor: Compositor) {
     }
 }
 
+/// Opens AI gateway connections for the agent, one per byte it sends, and passes each over `channel`.
+///
+/// The gateway sees the Shell as the peer of these connections, which is what lets it trust their hands-free
+/// tag and apply the hands-free provider choice and consent. Ends when the agent closes its end.
+fn ai_connections(channel: &std::os::unix::net::UnixStream) {
+    use std::io::Read;
+    let mut byte = [0u8; 1];
+    while matches!((&*channel).read(&mut byte), Ok(1)) {
+        let socket = runtime_path("enzimos-ai-gateway").map(|folder| folder.join("service.sock"));
+        let connection = socket.and_then(|path| std::os::unix::net::UnixStream::connect(path).ok());
+        let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+        let mut control = rustix::net::SendAncillaryBuffer::new(&mut space);
+        let fds;
+        let sent = if let Some(connection) = &connection {
+            fds = [std::os::fd::AsFd::as_fd(connection)];
+            control.push(rustix::net::SendAncillaryMessage::ScmRights(&fds));
+            rustix::net::sendmsg(channel, &[std::io::IoSlice::new(b"c")], &mut control, rustix::net::SendFlags::empty())
+        } else {
+            // No gateway: answer without a connection so the agent can say so.
+            rustix::net::sendmsg(channel, &[std::io::IoSlice::new(b"n")], &mut control, rustix::net::SendFlags::empty())
+        };
+        if sent.is_err() {
+            return;
+        }
+    }
+}
+
 fn runtime_path(name: &str) -> Option<PathBuf> {
     std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
@@ -255,6 +282,16 @@ async fn hold_then_off(
 }
 
 fn agent_executable() -> Option<PathBuf> {
+    // The packaged agent, owned by root, comes first; a per-user copy is only for development.
+    let system = PathBuf::from("/usr/lib/enzimos-handsfree/agent");
+    if let Ok(meta) = std::fs::metadata(&system)
+        && meta.is_file()
+        && meta.uid() == 0
+        && meta.mode() & 0o022 == 0
+        && meta.mode() & 0o100 != 0
+    {
+        return Some(system);
+    }
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -284,6 +321,15 @@ async fn run(
                 None => return,
             }
         }
+        if !crate::handsfree_config::load().enabled {
+            hold_then_off(
+                &mut controls,
+                "Hands-free is off",
+                "Turn it on in Settings › Hands-free",
+            )
+            .await;
+            continue;
+        }
         let Some(executable) = agent_executable() else {
             hold_then_off(
                 &mut controls,
@@ -301,12 +347,22 @@ async fn run(
         let Ok(output) = socket.try_clone() else {
             continue;
         };
+        // A second pair carries AI gateway connections, opened by the Shell for the agent (see `ai_connections`).
+        let Ok((ai_ours, ai_theirs)) = std::os::unix::net::UnixStream::pair() else {
+            continue;
+        };
+        if rustix::io::fcntl_setfd(&ai_theirs, rustix::io::FdFlags::empty()).is_err() {
+            continue;
+        }
         let child = tokio::process::Command::new(&executable)
             .stdin(std::process::Stdio::from(socket))
             .stdout(std::process::Stdio::from(output))
             .stderr(std::process::Stdio::inherit())
+            .env("ENZIMOS_HANDSFREE_AI_FD", std::os::fd::AsRawFd::as_raw_fd(&ai_theirs).to_string())
             .kill_on_drop(true)
             .spawn();
+        drop(ai_theirs);
+        std::thread::spawn(move || ai_connections(&ai_ours));
         let (Ok(mut child), Ok(ours)) = (child, UnixStream::from_std({
             let _ = ours.set_nonblocking(true);
             ours

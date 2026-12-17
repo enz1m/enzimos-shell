@@ -43,6 +43,7 @@ MAX_STEPS = 60
 STEPS_PER_ANSWER = 20  # more room after the user answers or corrects
 TASK_SECONDS = 240
 MERGE_GAP = 1.1  # seconds of silence after a take before the utterance is complete
+WROTE = re.compile(r"\b(i (?:wrote|typed|noted down)|(?:wrote|typed) (?:it|this|that|the))\b", re.I)  # claims that need typing
 EARLY_WORDS = 3  # words heard before the agent starts on a request the user is still speaking
 LOOKUP = re.compile(r"\b(find|look(ed)? up|check|search|what|when|which|how (much|many|long)|price|times?|"
                     r"schedule|timetable|opening|read|according to)\b", re.I)
@@ -87,20 +88,50 @@ def now_ms():
 class Log:
     """Private diagnostics for one hands-free session: transcripts, plans, actions and frames."""
 
-    def __init__(self):
+    KEEP_DAYS = 7
+
+    def __init__(self, keep):
+        # Without the Diagnostics switch nothing is written, and older sessions are removed.
+        self.keep = keep
+        self.lock = threading.Lock()
+        self.frames = 0
+        self.prune(self.KEEP_DAYS if keep else 0)
+        if not keep:
+            return
         self.dir = STATE / "sessions" / time.strftime("%Y%m%d-%H%M%S")
         self.dir.mkdir(parents=True, exist_ok=True)
         for p in (STATE, STATE / "sessions", self.dir):
             os.chmod(p, 0o700)
-        self.lock = threading.Lock()
-        self.frames = 0
+
+    @staticmethod
+    def prune(days):
+        sessions = STATE / "sessions"
+        cutoff = time.time() - days * 86400
+        try:
+            entries = list(sessions.iterdir())
+        except OSError:
+            return
+        for entry in entries:
+            try:
+                if entry.is_symlink() or not entry.is_dir() or entry.stat().st_mtime > cutoff:
+                    continue
+                for item in entry.iterdir():
+                    if item.is_file() and not item.is_symlink():
+                        item.unlink()
+                entry.rmdir()
+            except OSError:
+                continue
 
     def write(self, kind, **data):
+        if not self.keep:
+            return
         record = {"t": now_ms(), "kind": kind, **data}
         with self.lock, open(self.dir / "session.jsonl", "a", opener=lambda p, f: os.open(p, f, 0o600)) as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     def frame(self, image):
+        if not self.keep:
+            return None
         with self.lock:
             self.frames += 1
             name = f"frame-{self.frames:04d}.jpg"
@@ -162,24 +193,34 @@ class Body:
             pass
 
 
+class GatewayError(RuntimeError):
+    """The AI gateway refused or could not serve a request; the message is meant for the user."""
+
+
 class Model:
+    """Chat completions through the enzimOS AI gateway.
+
+    The agent never dials the gateway itself: it asks the Shell, which opens each connection and passes it
+    over the descriptor named by ENZIMOS_HANDSFREE_AI_FD. The gateway trusts the hands-free tag only on
+    connections whose peer is the Shell, and sends them to the model source chosen for hands-free."""
+
     def __init__(self):
-        config = json.loads(CONFIG.read_text())
-        base = config["api_base"]
-        match = re.fullmatch(r"http://(\d+\.\d+\.\d+\.\d+):(\d+)/v1/?", base)
-        if not match:
-            raise SystemExit("api_base must be http://ADDRESS:PORT/v1")
-        self.host, self.port = match.group(1), int(match.group(2))
-        a, b = (int(x) for x in self.host.split(".")[:2])
-        if not (a == 127 or (a == 100 and 64 <= b < 128)):
-            raise SystemExit("api_base must be loopback or a private tunnel address")
-        bearer = Path(config["bearer_file"])
-        st = bearer.lstat()
-        if not bearer.is_file() or st.st_uid != os.getuid() or st.st_mode & 0o077:
-            raise SystemExit("bearer_file must be your own 0600 file")
-        self.bearer = bearer.read_text().strip()
-        self.model = config.get("agent_model", "handsfree-vl")
-        self.idle = None
+        fd = os.environ.get("ENZIMOS_HANDSFREE_AI_FD", "")
+        if not fd.isdigit():
+            raise SystemExit("hands-free must be started by the Shell")
+        self.channel = socket.socket(fileno=int(fd))
+        self.channel_lock = threading.Lock()
+        self.model = load_config().get("agent_model", "handsfree-vl")
+
+    def connection(self):
+        with self.channel_lock:
+            self.channel.sendall(b"c")
+            _, fds, _, _ = socket.recv_fds(self.channel, 1, 1)
+        if not fds:
+            raise GatewayError("The AI gateway isn't running")
+        connection = http.client.HTTPConnection("localhost", timeout=90)
+        connection.sock = socket.socket(fileno=fds[0])
+        return connection
 
     def chat(self, messages, schema, max_tokens=400, abandon=None, think=False):
         """One model reply; None if abandon() turns true first (closing the request stops the model)."""
@@ -221,37 +262,29 @@ class Model:
             request["chat_template_kwargs"] = {"enable_thinking": True}
             request["max_tokens"] = max(max_tokens, 3000)
         body = json.dumps(request).encode()
-        headers = {"Authorization": "Bearer " + self.bearer, "Content-Type": "application/json"}
-        # One kept-alive connection saves a round trip per step; it is checked out while in use.
-        connection, self.idle = self.idle, None
-        reused = connection is not None
-        while True:
-            if connection is None:
-                connection = http.client.HTTPConnection(self.host, self.port, timeout=90)
-            if connections is not None:
-                connections.append(connection)
-            try:
-                connection.request("POST", "/v1/chat/completions", body=body, headers=headers)
-                response = connection.getresponse()
-                data = response.read()
-                break
-            except (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError):
-                connection.close()
-                connection = None
-                if not reused or (connections and connections[-1] is None):
-                    raise  # a new connection failed, or the caller abandoned this call
-                reused = False  # the server closed an idle connection: retry once on a new one
-            except BaseException:
-                connection.close()
-                raise
-        if response.will_close:
+        headers = {"Content-Type": "application/json", "X-Enzimos-Caller": "handsfree"}
+        if connections and connections[-1] is None:
+            raise GatewayError("abandoned")
+        connection = self.connection()
+        if connections is not None:
+            connections.append(connection)
+        try:
+            connection.request("POST", "/v1/chat/completions", body=body, headers=headers)
+            response = connection.getresponse()
+            data = response.read()
+        finally:
             connection.close()
-        else:
-            self.idle = connection
         if response.status != 200:
-            raise RuntimeError(f"model answered {response.status}")
+            try:
+                message = json.loads(data).get("error")
+            except ValueError:
+                message = None
+            raise GatewayError(message if isinstance(message, str) else f"The model source answered {response.status}")
         reply = json.loads(data)
-        content = reply["choices"][0]["message"]["content"]
+        choice = reply["choices"][0]
+        content = choice["message"].get("content") or ""
+        if not content.strip():
+            raise ValueError(f"empty reply (finish reason {choice.get('finish_reason')})")
         return json.loads(content), reply.get("usage", {}), reply.get("timings", {})
 
 
@@ -587,6 +620,7 @@ Rules:
 - To report a calendar event's time, open the event (click it) and read its start and end time there; the week grid is not exact. If an event is not in the week shown, look at the next weeks.
 - In a calendar, check the date shown in the event before adding it; if the quick dialog sits on the wrong day, use More details and type the date.
 - In a text document, Ctrl+End moves to the end before you add text there; Ctrl+Home to the start.
+- In a save dialog, the folder shown may be the last one used, not the one the user named: when they name a folder, type the full path as the file name (for example ~/Documents/brunch.txt) before saving.
 - If a step was refused, do not try it again in another form (for example by marking it risky); continue without it or ask the user.
 - If a step changed nothing (see LAST STEP), never repeat it: try a different approach, for example the keyboard instead of a click, or click the field first.
 - Set "risky": true for anything that sends, deletes, pays, buys, submits a form to someone, closes unsaved work or signs out; the user is asked first.
@@ -723,6 +757,34 @@ def dates(text):
     return {d for d in out if 1 <= int(d.split()[0]) <= 31}
 
 
+COMMON_NAMES = {
+    "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
+    "december", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow",
+    "calendar", "browser", "text", "editor", "note", "notes", "files", "calculator", "wikipedia", "the", "this",
+    "your", "you", "according", "both", "opened", "open", "and", "from", "for", "with", "event", "events",
+}
+
+
+def names(text):
+    """Capitalised words inside a line, not at its start or after a full stop: names of events, places, people."""
+    found = set()
+    for line in text.splitlines():
+        for match in re.finditer(r"(?<![.!?]\s)(?<!^)\b([A-Z][a-z]{2,})\b", line.strip()):
+            word = match.group(1)
+            if word.lower() not in COMMON_NAMES:
+                found.add(word)
+    return found
+
+
+PLAIN = str.maketrans({"\u2013": "-", "\u2014": "-", "\u2212": "-", "\u2018": "'", "\u2019": "'",
+                       "\u201c": '"', "\u201d": '"', "\u2026": "...", "\u00a0": " ", "\u202f": " ",
+                       "\u2009": " "})
+
+
+def summary_hedged(answer):
+    return answer.startswith("I'm not sure about this")
+
+
 def load_config():
     try:
         return json.loads(CONFIG.read_text())
@@ -814,7 +876,7 @@ class Listener:
 class Agent:
     def __init__(self):
         self.body = Body()
-        self.log = Log()
+        self.log = Log(load_config().get("diagnostics", False) is True)
         self.model = Model()
         self.screen = Screen(self.body)
         self.utterances = queue.Queue()
@@ -825,6 +887,7 @@ class Agent:
         self.live_speaking = False  # words of the running task's request are streaming in right now
         self.live_open = False  # the running task's request may still grow (until the merge gap passes)
         self.voice = load_config().get("voice", False) is True
+        self.act_while_speaking = load_config().get("act_while_speaking", True) is not False
         volume = load_config().get("voice_volume", 0)
         self.voice_volume = max(-100, min(100, volume)) if isinstance(volume, int) else 0
         self.voice_lock = threading.Lock()
@@ -922,8 +985,8 @@ class Agent:
                         self.log.write("guard", text=text, guard="reported speech")
                         self.abort.set()
                 return
-            self.show("listening", "", "Listening · diagnostics are recorded", partial=text)
-            if len(text.split()) >= (1 if final else EARLY_WORDS) and not is_stop(text) and not REPORTED.search(text):
+            self.show("listening", "", self.listening_detail(), partial=text)
+            if (final or (self.act_while_speaking and len(text.split()) >= EARLY_WORDS)) and text.split() and not is_stop(text) and not REPORTED.search(text):
                 # Start on what is clear so far; later words update the request as it runs.
                 self.live_open, self.live_speaking = True, not final
                 self.log.write("early_start", text=text)
@@ -954,7 +1017,12 @@ class Agent:
                 return
             self.dispatch(text, ended)
 
-    def idle(self, text="Listening", detail="Say what to do · diagnostics are recorded"):
+    def listening_detail(self):
+        return "Listening · diagnostics are kept" if self.log.keep else "Listening"
+
+    def idle(self, text="Listening", detail=None):
+        if detail is None:
+            detail = "Say what to do · diagnostics are kept" if self.log.keep else "Say what to do"
         self.show("listening", text, detail)
 
     def events(self):
@@ -1033,6 +1101,8 @@ class Agent:
         self.zoom, self.zoom_image = None, None
         self.seen, self.page_text, self.read_view = {}, "", ""
         self.verified_once = False
+        self.acted_in = set()  # window classes this task clicked or typed in
+        self.save_path_hint = 0
         try:
             self.screen.layout()
             start = self.screen.focused()
@@ -1049,6 +1119,7 @@ class Agent:
             budget = MAX_STEPS
             circles = 0
             done_checks = 0
+            fact_checks = 0  # separate budget: early "done"s must not use up the fact checks
             index = 0
             while True:
                 index += 1
@@ -1080,7 +1151,8 @@ class Agent:
                         speaking and not self.live_speaking and self.request != heard_before)))
                 except Exception as error:  # network or model failure fails closed
                     self.log.write("model_error", error=str(error))
-                    outcome, summary = "fail", "The model didn't answer"
+                    outcome = "fail"
+                    summary = str(error) if isinstance(error, GatewayError) else "The model didn't answer"
                     break
                 if self.abort.is_set():
                     outcome, summary = "stopped", "Stopped"
@@ -1091,7 +1163,7 @@ class Agent:
                     continue
                 reply, usage, timings = answer
                 think_ms = int((time.monotonic() - t0) * 1000)
-                action = reply.get("action") or {}
+                action = self.fill_window_op(reply.get("action") or {})
                 say = (reply.get("say") or action.get("type", "")).strip()
                 note = " ".join((reply.get("remember") or "").split())[:300]
                 if note and note not in self.notes:
@@ -1175,12 +1247,39 @@ class Agent:
                     finished, missing, answer = checked or self.finish_check(messages)
                     untraced, noted_only = self.trace(answer)
                     self.log.write("answer_trace", untraced=untraced, noted_only=noted_only)
-                    if finished and (untraced or noted_only) and done_checks < 2:
-                        finished = False
-                        missing = ("check these facts with read where they are shown before telling the user: "
+                    fact_problem = False
+                    if finished and (untraced or noted_only) and fact_checks < 2:
+                        finished, fact_problem = False, True
+                        missing = ("check these facts with read where they are shown (read also gets the text of an open PDF) before "
+                                   "telling the user: "
                                    + ", ".join(untraced + noted_only))
-                    if not finished and missing and done_checks < 2:
-                        done_checks += 1
+                    asked = " ".join([self.request] + self.said_so_far).lower()
+                    if ("calculator" in asked and not any("calculator" in c for c in self.acted_in)
+                            and done_checks < 2):
+                        # A result already on the Calculator's display or history is not this task's work.
+                        finished, missing = False, ("enter the calculation into the Calculator yourself; a result "
+                                                    "already shown there is from earlier")
+                    claim = " ".join([say, answer] + [str(v) for v in action.values() if isinstance(v, str)])
+                    typed = any(step.get("action", {}).get("type") == "type" for step in steps)
+                    if WROTE.search(claim) and not typed and fact_checks < 2:
+                        finished, missing, fact_problem = False, "nothing has been typed in this task yet: write it first", True
+                    looked_up = bool(LOOKUP.search(" ".join([self.request] + self.said_so_far)))
+                    if fact_checks >= 2 and ((untraced and looked_up) or (WROTE.search(claim) and not typed)):
+                        # Out of checks: never report an unconfirmed fact, or writing that did not happen, as done.
+                        kind = "fail"
+                        unsure = ", ".join(untraced) if untraced else "the note"
+                        answer = (f"I'm not sure about this, so please check it: I couldn't confirm {unsure} "
+                                  f"in text on the screen. {answer}").strip()
+                        self.log.write("guard", guard="unconfirmed at finish", untraced=untraced, typed=typed)
+                    if not finished and missing and done_checks >= 2 and not fact_problem:
+                        # Out of checks and still not finished: report what is missing, never "done".
+                        kind = "fail"
+                        self.log.write("guard", guard="unfinished at finish", missing=missing)
+                    if not finished and missing and (fact_checks < 2 if fact_problem else done_checks < 2):
+                        if fact_problem:
+                            fact_checks += 1
+                        else:
+                            done_checks += 1
                         steps.append({"say": say, "action": action, "plan": reply.get("plan", ""),
                                       "result": f"not finished: the request still needs: {missing}"})
                         self.log.write("result", index=index, result=steps[-1]["result"])
@@ -1190,7 +1289,7 @@ class Agent:
                     summary = max([say] + [str(v) for k, v in action.items() if k != "type" and isinstance(v, str)],
                                   key=len).strip() or say
                     outcome = kind
-                    if kind == "done" and answer:
+                    if answer and (kind == "done" or summary_hedged(answer)):
                         summary = answer
                     break
                 items = [item.strip(" .;") for item in re.split(r"\s*\d+[.)]\s*", reply.get("plan") or "") if item.strip(" .;")]
@@ -1213,6 +1312,9 @@ class Agent:
                     continue
                 signed = dict(action, keys=normalize_key(action["keys"]) or action["keys"]) \
                     if kind == "key" and action.get("keys") else action
+                # Clicks a few pixels apart hit the same thing: compare them on a coarse grid.
+                signed = {k: (round(v / 8) if k in ("x", "y", "to_x", "to_y") and isinstance(v, (int, float)) else v)
+                          for k, v in signed.items()}
                 signature = json.dumps({k: v for k, v in signed.items() if k != "risky"}, sort_keys=True)
                 done_steps = [previous for previous in steps
                               if not previous.get("result", "").startswith(("refused", "not done"))]
@@ -1236,19 +1338,38 @@ class Agent:
                     if previous.get("signature") != signature or "screen changed" in previous.get("result", ""):
                         break
                     repeats += 1
-                if repeats >= 3:
+                if repeats >= 5:  # leaves room for the escalated hint below to lead somewhere else
                     outcome, summary = "ask", "I'm stuck: that step keeps changing nothing. What should I do?"
                     break
                 same = sum(1 for _ in __import__("itertools").takewhile(
                     lambda previous: previous.get("signature") == signature, reversed(done_steps)))
                 if same >= 1 and kind not in ("key", "scroll", "wait") and not paging or same >= 6:
+                    last_result = done_steps[-1].get("result", "")
+                    dead = (kind in ("click", "double_click") and "no visible change" in last_result
+                            and "field is focused" not in last_result)
+                    refused_already = sum(1 for _ in __import__("itertools").takewhile(
+                        lambda previous: previous.get("signature") == signature
+                        and previous.get("result", "").startswith("refused"), reversed(steps)))
+                    in_browser = "browser" in ((self.screen.focused() or {}).get("class") or "").lower()
+                    if dead and refused_already >= 1:
+                        # The model keeps insisting: point it at a way out instead of the same spot.
+                        hint = ("refused: this spot is blocked and clicking it again will not work. "
+                                + ("It is not a link: aim higher or lower at the blue title line itself (a search "
+                                   "result's link is the blue line above its grey text). If a pop-up is blocking the "
+                                   "page, press Alt+Left to go back and try another result"
+                                   if in_browser else "Try another control, a key (Escape, Enter, Tab), or scrolling"))
+                    else:
+                        hint = ("refused: clicking there changed nothing, so that spot is not a link or button. Click "
+                                "the link text itself (for a search result, its blue title); to send a form, click "
+                                "into its last field and press Enter; or use read to get the page's text") if dead \
+                            else ("refused: you just did exactly this; do the next step instead (after clicking a "
+                                  "field, type into it)")
                     steps.append({"say": say, "action": action, "signature": signature, "plan": reply.get("plan", ""),
-                                  "result": "refused: you just did exactly this; do the next step instead "
-                                            "(after clicking a field, type into it)"})
+                                  "result": hint})
                     self.log.write("result", index=index, result=steps[-1]["result"])
                     insisted = sum(1 for _ in __import__("itertools").takewhile(
                         lambda previous: previous.get("signature") == signature, reversed(steps)))
-                    if insisted >= 4:
+                    if insisted >= 5:
                         outcome, summary = "ask", "I'm stuck repeating one step. What should I do?"
                         break
                     continue
@@ -1336,13 +1457,18 @@ class Agent:
             "for (times, prices, names, numbers), read from the ZOOMED VIEW first if there is one, else the focused "
             "window, the step results (for example what was copied) or YOUR NOTES. EARLIER REQUESTS are other, "
             "finished tasks: never take facts from them. Never describe what you are doing; never invent facts."}]
-        try:
-            reply, _, _ = self.model.chat([{"role": "system", "content": "You check a computer-use agent's work and "
-                                            "report its result to the user. Reply with JSON only."},
-                                           {"role": "user", "content": content}], self.FINISH, max_tokens=300,
-                                          think=load_config().get("verify_thinking", True) is not False)
-        except Exception as error:
-            self.log.write("model_error", error=str(error))
+        messages = [{"role": "system", "content": "You check a computer-use agent's work and report its result to "
+                     "the user. Reply with JSON only."}, {"role": "user", "content": content}]
+        think = load_config().get("verify_thinking", True) is not False
+        reply = None
+        # A failed careful check is retried without thinking rather than taking the agent's word for it.
+        for careful in ([True, False] if think else [False]):
+            try:
+                reply, _, _ = self.model.chat(messages, self.FINISH, max_tokens=300, think=careful)
+                break
+            except Exception as error:
+                self.log.write("model_error", error=str(error), check=True, think=careful)
+        if reply is None:
             return True, "", ""
         self.log.write("finish_check", **{k: reply.get(k) for k in ("finished", "missing", "answer")})
         return bool(reply.get("finished")), (reply.get("missing") or "").strip(), (reply.get("answer") or "").strip()
@@ -1493,17 +1619,23 @@ class Agent:
         """A click on a window's own close control, by its accessible name or its place in the top-right corner."""
         if action.get("type") not in ("click", "double_click") or action.get("x") is None:
             return False
-        if target and target.get("name"):
-            return bool(re.fullmatch(r"(close|close window|quit)", target["name"].strip().lower()))
         try:
             lx, ly = self.logical_point(action)
         except (TypeError, ValueError):
             return False
         window = self.window_at(lx, ly)
-        if not window:
-            return False
-        (wx, wy), (ww, wh) = window["at"], window["size"]
-        return lx > wx + ww - 60 and ly < wy + 56
+        corner = False
+        if window:
+            (wx, wy), (ww, wh) = window["at"], window["size"]
+            corner = lx > wx + ww - 60 and ly < wy + 56
+        if target and target.get("name"):
+            if not re.fullmatch(r"(close|close window|quit)", target["name"].strip().lower()):
+                return False
+            if corner:
+                return True
+            # A dialog's own close button inside the window: it can lose work only if something was typed.
+            return any(step.get("action", {}).get("type") == "type" for step in self.steps_so_far)
+        return corner
 
     def confirmed(self, action, say):
         target = None
@@ -1512,8 +1644,18 @@ class Agent:
                 _, target = self.point(action)
             except BodyError:
                 target = None
+        keys = action.get("keys", "")
+        if action.get("type") == "key" and re.fullmatch(r"(?i)\s*(delete|backspace)\s*", keys or ""):
+            # Delete in a text field removes text; only in a file manager, or with no field focused, does it
+            # remove things.
+            focused = next((e for e in self.screen.elements.values() if "focused" in e["flags"]), None)
+            window = (self.screen.focused() or {}).get("class") or ""
+            editable = focused and ("editable" in focused["flags"] or focused["role"] in
+                                    ("entry", "text", "document text", "combo box", "spin button"))
+            if (editable or self.address_bar) and "files" not in window.lower():
+                keys = ""
         names = " ".join(filter(None, [say, action.get("text") if action.get("type") == "key" else "",
-                                       target["name"] if target else "", action.get("keys", "")]))
+                                       target["name"] if target else "", keys]))
         risky = bool(action.get("risky")) or bool(RISKY.search(names)) or \
             (action.get("type") == "window" and action.get("op") == "close") or self.closes_window(action, target)
         if not risky:
@@ -1577,6 +1719,21 @@ class Agent:
                 if target and re.fullmatch(r"save( as)?…?", (target.get("name") or "").strip().lower()) \
                         and not SAVE_WORDS.search(asked):
                     return "refused: the user did not ask to save"
+                folder = re.search(r"\b(?:in|to|into) (?:my |the )?(documents|downloads|desktop|pictures|music|videos)\b"
+                                   r"(?:(?: folder)?,? ([\w-]+(?: folder)?))?", asked, re.I)
+                typed_path = any("/" in str(step.get("action", {}).get("text", "")) for step in self.steps_so_far)
+                if target and (target.get("name") or "").strip().lower() == "save" and folder and not typed_path \
+                        and self.save_path_hint < 2:
+                    # A save dialog opens in the folder used last, which may not be the one the user named.
+                    self.save_path_hint += 1
+                    sub = (folder.group(2) or "").removesuffix(" folder")
+                    if sub.lower() in ("", "folder", "and", "then", "as", "with", "please"):
+                        sub = ""
+                    path = f"~/{folder.group(1).capitalize()}" + (f"/{sub}" if sub else "")
+                    named_file = re.search(r"\b([\w-]+\.[a-z0-9]{1,5})\b", asked, re.I)
+                    full = f"{path}/{named_file.group(1) if named_file else '<file name>'}"
+                    return (f"refused: the dialog may be in another folder. Click the file name field, press Ctrl+a, "
+                            f"then use type with the text {full} (the whole path), then save")
                 tool = {"click": "computer_click", "double_click": "computer_double_click",
                         "right_click": "computer_right_click"}[kind]
                 self.body.call("input", tool=tool, arguments={"x": nx, "y": ny})
@@ -1587,19 +1744,30 @@ class Agent:
                 if clicked:
                     # A deliberate click picks the window to work in.
                     self.scope.add(clicked["address"])
+                    self.acted_in.add((clicked.get("class") or "").lower())
                     lx, ly = self.logical_point(action)
                     self.address_bar = ("browser" in (clicked.get("class") or "").lower()
                                         and 0 <= ly - clicked["at"][1] < 60)
+                if self.clicked_field and kind == "click":
+                    # A focused field shows only a caret, which can look like nothing happened.
+                    return "ok, the text field is focused; type into it next"
                 return "ok"
             if kind in ("type", "key"):
                 refusal = self.keyboard_scope()
                 if refusal:
                     return refusal
+                self.acted_in.add((self.input_class or "").lower())
             if kind == "type":
-                text = action.get("text") or ""
+                # Typographic characters the keyboard layout cannot type would make the whole input fail.
+                text = (action.get("text") or "").translate(PLAIN)
                 if not text:
                     return "nothing to type"
-                if action.get("x") is not None:
+                if self.address_bar and "browser" in (self.input_class or "").lower():
+                    # The whole address must be replaced: a click (ours or the model's) can leave the caret at the
+                    # end, and the text would be appended. Ctrl+L selects the address again.
+                    self.body.call("input", tool="computer_key", arguments={"key": normalize_key("Ctrl+l")})
+                    time.sleep(0.1)
+                elif action.get("x") is not None:
                     (nx, ny), element = self.point(action)
                     if element and element["role"] == "password text":
                         return "refused: password field"
@@ -1669,8 +1837,10 @@ class Agent:
                 if action.get("submit"):
                     self.body.call("input", tool="computer_key", arguments={"key": "Enter"})
                 elif self.address_bar and not text.endswith("\n"):
+                    # Text in the address bar is always meant to be opened; the model often waits instead of Enter.
                     self.address_bar = False
-                    return "typed into the address bar; press Enter to go there"
+                    self.body.call("input", tool="computer_key", arguments={"key": "Enter"})
+                    return "typed into the address bar and pressed Enter to go there"
                 return "typed"
             if kind == "key":
                 if (normalize_key(action.get("keys") or "") or "").lower() in ("ctrl+l", "f6", "alt+d", "tab"):
@@ -1828,7 +1998,8 @@ class Agent:
         observations, as opposed to text read from windows, the user's words, copied text or the date."""
         found = numbers(text)
         found_dates = dates(text)
-        if not found and not found_dates:
+        found_names = names(text)
+        if not found and not found_dates and not found_names:
             return [], []
         results = [str(s.get("result", "")) for s in self.steps_so_far
                    if not str(s.get("result", "")).startswith(("refused", "not done", "not finished"))]
@@ -1851,6 +2022,11 @@ class Agent:
         else:
             untraced += [d for d in unread_dates if d not in noted_dates]
             noted_only += [d for d in unread_dates if d in noted_dates]
+        # A name the model saw only in a picture (a clipped calendar label, say) is checked once like a number.
+        source_words = set(re.findall(r"[a-z]+", sources.lower()))
+        noted_words = set(re.findall(r"[a-z]+", " ".join(self.notes + [str(s.get("observation", ""))
+                                                                       for s in self.steps_so_far]).lower()))
+        noted_only += sorted(n for n in found_names if n.lower() not in source_words and n.lower() in noted_words)
         return untraced[:6], noted_only[:6]
 
     def typed_landed(self, text):
@@ -1937,9 +2113,64 @@ class Agent:
             raise BodyError("no such window")
         return window
 
+    def fill_window_op(self, action):
+        """A window action without its op: take it from a misplaced field or the request. Runs before the
+        safety checks, so an inferred close still asks first."""
+        if action.get("type") != "window" or action.get("op") in self.WINDOW_OPS:
+            return action
+        if action.get("window") in self.WINDOW_OPS:
+            # The op was put where the window id belongs: it means the focused window.
+            focused = self.screen.focused()
+            return dict(action, op=action["window"], window=self.screen.label(focused) if focused else None)
+        asked = " ".join([self.request] + self.said_so_far).lower().replace("full screen", "fullscreen")
+        named = [op for op, words in (("maximize", ("maximi",)), ("fullscreen", ("fullscreen",)),
+                                      ("close", ("close", "shut")))
+                 if any(word in asked for word in words)]
+        if "half" in asked or "side by side" in asked:
+            side = self.side_for(action, asked)
+            if side:
+                self.log.write("guard", guard="window op from request", op=side)
+                return dict(action, op=side)
+            # One side named means one window to place.
+            named = [op for op, word in (("left_half", "left"), ("right_half", "right")) if word in asked]
+        if len(named) == 1:
+            self.log.write("guard", guard="window op from request", op=named[0])
+            return dict(action, op=named[0])
+        return action
+
+    def side_for(self, action, asked):
+        """The half the request gives this window: the clause naming its app, or for "side by side" the order
+        the apps are named in (first on the left)."""
+        window = self.screen.by_label(action.get("window")) or {}
+        app = (window.get("class") or "").rsplit(".", 1)[-1].lower()
+        words = {"text": ("text", "editor", "note"), "browser": ("browser", "web")}.get(app, (app,) if app else ())
+        if not words:
+            return None
+        clauses = re.split(r"\band\b|,|;", asked)
+        for clause in clauses:
+            if any(word in clause for word in words):
+                if "left" in clause:
+                    return "left_half"
+                if "right" in clause:
+                    return "right_half"
+        if "side by side" in asked:
+            positions = [(asked.find(w), w) for w in words if w in asked]
+            if positions:
+                mine = min(positions)[0]
+                others = [asked.find(w) for w in ("text", "editor", "browser", "clock", "calendar", "calculator",
+                                                  "files", "weather", "music", "photos", "mail")
+                          if w in asked and w not in words]
+                if others:
+                    return "left_half" if mine < min(others) else "right_half"
+        return None
+
+    WINDOW_OPS = ("move", "resize", "maximize", "fullscreen", "float", "close", "left_half", "right_half")
+
     def window_op(self, action):
-        window = self.window(action)
         op = action.get("op")
+        if op not in self.WINDOW_OPS:
+            return "error: say which op, one of " + ", ".join(self.WINDOW_OPS)
+        window = self.window(action)
         address = window["address"]
         lw, lh = self.screen.logical_size()
         mx, my = self.screen.monitor["x"], self.screen.monitor["y"]

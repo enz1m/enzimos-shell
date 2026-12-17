@@ -30,6 +30,7 @@ pub enum Category {
     Developer,
     Ai,
     Agents,
+    HandsFree,
     PrivacySecurity,
     Apps,
     Users,
@@ -37,7 +38,7 @@ pub enum Category {
 }
 impl Category {
     /// Sidebar order; [`Group`] splits it into captioned runs.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Appearance,
         Self::Shell,
         Self::Windows,
@@ -63,6 +64,7 @@ impl Category {
         Self::Apps,
         Self::Ai,
         Self::Agents,
+        Self::HandsFree,
         Self::Updates,
         Self::Backups,
         Self::Users,
@@ -108,6 +110,7 @@ impl Category {
             | Self::Apps
             | Self::Ai
             | Self::Agents
+            | Self::HandsFree
             | Self::About => Group::System,
         }
     }
@@ -143,6 +146,7 @@ impl Category {
             Self::Backups => "shell-history-backups",
             Self::Ai => "ai-page-title",
             Self::Agents => "ai-assistant-page-title",
+            Self::HandsFree => "handsfree-page-title",
             Self::Users => "shell-users",
             Self::PrivacySecurity => "shell-privacy-security",
             Self::Apps => "shell-apps",
@@ -180,6 +184,7 @@ impl Category {
             Self::Backups => tr("shell-snapshots-of-your-home-folder-and-encrypted-backups"),
             Self::Ai => tr("ai-page-summary"),
             Self::Agents => tr("ai-assistant-page-summary"),
+            Self::HandsFree => tr("handsfree-page-summary"),
             Self::Users => tr("shell-profile-pictures-local-accounts-and-administrator-access"),
             Self::PrivacySecurity => tr("shell-disk-unlock"),
             Self::Apps => tr("shell-which-apps-open-your-links-and-files"),
@@ -215,6 +220,7 @@ impl Category {
             Self::Backups => "history",
             Self::Ai => "sparkles",
             Self::Agents => "bot",
+            Self::HandsFree => "mic",
             Self::Users => "users",
             Self::PrivacySecurity => "shield",
             Self::Apps => "layout-grid",
@@ -250,6 +256,7 @@ impl Category {
             Self::Backups => "backups",
             Self::Ai => "ai",
             Self::Agents => "agents",
+            Self::HandsFree => "handsfree",
             Self::Users => "users",
             Self::PrivacySecurity => "privacy-security",
             Self::Apps => "apps",

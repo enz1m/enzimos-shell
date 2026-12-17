@@ -132,7 +132,7 @@ impl SettingsApp {
         self.page = section.category;
         self.navigation.expanded = Some(section.category);
         self.navigation.request(route);
-        let ai = if section.category == Category::Ai {
+        let ai = if matches!(section.category, Category::Ai | Category::HandsFree) {
             self.local_ai_read()
         } else {
             Task::none()
@@ -321,7 +321,7 @@ impl SettingsApp {
             self.restore_view = None;
             self.reveal_pending = false;
         }
-        let ai = if target.page == Category::Ai {
+        let ai = if matches!(target.page, Category::Ai | Category::HandsFree) {
             self.local_ai_read()
         } else {
             Task::none()

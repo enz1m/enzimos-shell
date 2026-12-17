@@ -95,6 +95,7 @@ pub fn category(page: &str) -> Option<Category> {
         "about" => Category::About,
         "ai" => Category::Ai,
         "agents" => Category::Agents,
+        "handsfree" => Category::HandsFree,
         "apps" => Category::Apps,
         "users" => Category::Users,
         "privacy-security" => Category::PrivacySecurity,

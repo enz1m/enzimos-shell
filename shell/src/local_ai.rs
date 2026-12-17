@@ -441,6 +441,11 @@ pub struct Provider {
     pub enabled: bool,
     /// Can be the default: enabled and able to chat.
     pub selectable: bool,
+    /// The provider's models can read images (what hands-free needs).
+    pub vision: bool,
+    /// Where it runs: `device`, `server` or `cloud`.
+    pub location: String,
+    pub label: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -449,6 +454,10 @@ pub struct Gateway {
     pub persistent: bool,
     pub default_provider: String,
     pub providers: Vec<Provider>,
+    /// The model source hands-free uses; empty until the person picks one.
+    pub handsfree_provider: String,
+    /// The separate consent to send screens to a cloud provider for hands-free.
+    pub handsfree_cloud_consent: bool,
 }
 
 fn text(value: &Value, max: usize) -> Option<String> {
@@ -606,6 +615,11 @@ pub fn parse_gateway(preferences: &Value, providers: &Value) -> Option<Gateway> 
         revision,
         persistent,
         default_provider: text(p.get("default_provider")?, 64)?,
+        handsfree_provider: p
+            .get("handsfree_provider")
+            .and_then(|v| text(v, 64))
+            .unwrap_or_default(),
+        handsfree_cloud_consent: p.get("handsfree_cloud_consent") == Some(&json!(true)),
         providers: providers["providers"]
             .as_array()
             .into_iter()
@@ -617,11 +631,22 @@ pub fn parse_gateway(preferences: &Value, providers: &Value) -> Option<Gateway> 
                     || row["capabilities"]
                         .as_array()
                         .is_some_and(|c| c.iter().any(|c| c == "chat"));
+                let vision = row["capabilities"]
+                    .as_array()
+                    .is_some_and(|c| c.iter().any(|c| c == "vision"));
+                let location = match row["location"].as_str() {
+                    Some(place @ ("device" | "server" | "cloud")) => place.to_owned(),
+                    _ if kind == "local" => "device".to_owned(),
+                    _ => "cloud".to_owned(),
+                };
                 Some(Provider {
                     id: text(&row["id"], 64)?,
                     selectable: enabled && (chat || kind == "chatgpt-login"),
+                    label: text(&row["label"], 80),
                     kind,
                     enabled,
+                    vision,
+                    location,
                 })
             })
             .take(32)
@@ -684,13 +709,19 @@ pub enum Change {
     Backend(String),
     DefaultModel(String),
     DefaultProvider(String),
+    /// The model source hands-free uses; empty for none.
+    HandsfreeProvider(String),
+    HandsfreeCloudConsent(bool),
     GpuDevice(Option<String>),
     ProcessingUnit(String),
 }
 
 impl Change {
     pub fn service(&self) -> Service {
-        if matches!(self, Self::DefaultProvider(_)) {
+        if matches!(
+            self,
+            Self::DefaultProvider(_) | Self::HandsfreeProvider(_) | Self::HandsfreeCloudConsent(_)
+        ) {
             Service::Gateway
         } else {
             Service::Inference
@@ -724,6 +755,8 @@ impl Change {
             Self::DefaultProvider(name) if !name.is_empty() && name.len() <= 64 => {
                 json!({"default_provider": name})
             }
+            Self::HandsfreeProvider(name) if name.len() <= 64 => json!({"handsfree_provider": name}),
+            Self::HandsfreeCloudConsent(allowed) => json!({"handsfree_cloud_consent": allowed}),
             Self::ProcessingUnit(unit)
                 if matches!(unit.as_str(), "auto" | "cpu" | "gpu" | "npu") =>
             {

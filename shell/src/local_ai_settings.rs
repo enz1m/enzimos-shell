@@ -17,6 +17,8 @@ use tokio::sync::Notify;
 pub(super) mod control;
 #[path = "ai_page.rs"]
 mod page;
+#[path = "handsfree_page.rs"]
+mod handsfree_page;
 
 #[derive(Default)]
 pub(super) struct State {
@@ -30,6 +32,9 @@ pub(super) struct State {
     control: Option<control::Snapshot>,
     native_drop: Option<enzui_widgets::file_drop::FileDrop>,
     gateway: Option<Result<Gateway, Failure>>,
+    /// The hands-free switches, read with the services.
+    handsfree: Option<enzui_shell::handsfree_config::Preferences>,
+    handsfree_error: Option<String>,
     reading: bool,
     busy: Option<Service>,
     notice: Option<(Service, String)>,
@@ -131,6 +136,8 @@ pub(super) enum Message {
     Enabled(Result<(), String>),
     /// The model tool's answer to a choice or a download.
     ToolDone(Result<String, String>),
+    /// A switch on Settings › Hands-free.
+    HandsFree(enzui_shell::handsfree_config::Switch, bool),
 }
 
 #[derive(Clone, Debug)]
@@ -518,7 +525,17 @@ impl SettingsApp {
         match message {
             Message::Extensions(message) => return state.extensions.update(message, live),
             Message::Translate(message) => return state.translate.update(message),
+            Message::HandsFree(switch, value) => {
+                match enzui_shell::handsfree_config::set(switch, value) {
+                    Ok(preferences) => {
+                        state.handsfree = Some(preferences);
+                        state.handsfree_error = None;
+                    }
+                    Err(error) => state.handsfree_error = Some(error.to_string()),
+                }
+            }
             Message::Read(readings) => {
+                state.handsfree = Some(enzui_shell::handsfree_config::load());
                 let (
                     inference,
                     gateway,

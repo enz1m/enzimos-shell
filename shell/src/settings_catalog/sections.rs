@@ -468,6 +468,26 @@ pub const SECTIONS: &[Section] = &[
         route: "apps/screen_time",
     },
     Section {
+        category: Category::HandsFree,
+        label: "handsfree-switch",
+        route: "handsfree/on",
+    },
+    Section {
+        category: Category::HandsFree,
+        label: "handsfree-source-title",
+        route: "handsfree/source",
+    },
+    Section {
+        category: Category::HandsFree,
+        label: "handsfree-behaviour-title",
+        route: "handsfree/behaviour",
+    },
+    Section {
+        category: Category::HandsFree,
+        label: "handsfree-privacy-title",
+        route: "handsfree/privacy",
+    },
+    Section {
         category: Category::Ai,
         label: "ai-services-title",
         route: "ai/services",

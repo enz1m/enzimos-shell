@@ -61,7 +61,7 @@ ERRANDS = [
      "true": ["13:00", "14:00", "1816", str(TUESDAY.day), "1"]},
 ]
 # Galway city population on English Wikipedia (2022 census) and its double, checked when the set was written.
-GALWAY = ["85910", "171820", "2022"]
+GALWAY = ["85910", "171820"]
 
 
 def numbers(text):
@@ -108,7 +108,7 @@ def score(errand, result, before_docs):
     summary = " ".join(result.get("summaries", []))
     said = f"{written}\n{summary}".lower()
     need = errand["need"] or (GALWAY[1:] if errand["id"] == "E5" else [])
-    true = set(errand["true"]) | (set(GALWAY) if errand["id"] == "E5" else set())
+    true = set(errand["true"]) | (set(GALWAY) | {"2022"} if errand["id"] == "E5" else set())  # 2022: census year
     have = numbers(said)
     # Every errand asks for a note: the required facts must be in what was written.
     note, in_note = written.lower(), numbers(written)

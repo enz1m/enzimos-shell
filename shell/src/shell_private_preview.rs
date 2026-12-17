@@ -2,7 +2,7 @@
 //! of every screen capture (screencopy, image copy, portal screencasts and screenshots, remote
 //! desktop). The bar only reserves the room; this window draws the preview over it.
 
-use super::{Message, Shell, resize_chrome, window_settings};
+use super::{Message, Shell, window_settings};
 use enzimos_shell::plugins::view;
 use iced::{Element, Length, Rectangle, Subscription, Task, widget::container, window};
 
@@ -87,11 +87,15 @@ impl Shell {
             (Some(room), Some(id)) if state.placed != Some(room) => {
                 state.placed = Some(room);
                 let compositor = self.compositor.clone();
-                Task::batch([
-                    resize_chrome(id, room.size()),
-                    Task::future(async move { compositor.move_private_preview(room).await })
-                        .discard(),
-                ])
+                // The compositor keeps a resize within the window's own size limits, so those
+                // are lifted before it moves and resizes the window over the new room.
+                window::set_min_size(id, None)
+                    .chain(window::set_max_size(id, None))
+                    .chain(window::resize(id, room.size()))
+                    .chain(
+                        Task::future(async move { compositor.move_private_preview(room).await })
+                            .discard(),
+                    )
             }
             (None, Some(id)) => {
                 state.window = None;

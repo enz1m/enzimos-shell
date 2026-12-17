@@ -10,6 +10,7 @@ input itself.
 import base64
 import datetime
 import http.client
+import html
 import io
 import json
 import os
@@ -785,6 +786,115 @@ def summary_hedged(answer):
     return answer.startswith("I'm not sure about this")
 
 
+DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+TIME_CELL = re.compile(r"\d{1,2}[:.]\d{2}")
+FULL_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def day_set(label):
+    """Days a timetable column runs on, from its English header ("Mon. - Fri.", "Sat. Only", "Daily")."""
+    low = label.lower()
+    if "daily" in low:
+        return set(DAY_NAMES)
+    found = sorted((m.start(), m.end(), d) for d in DAY_NAMES
+                   for m in re.finditer(r"\b" + d + r"[a-z]*\.?", low))
+    days, i = set(), 0
+    excluded = {d for d in DAY_NAMES if re.search(r"\bnot on " + d, low)}
+    if excluded:
+        return set(DAY_NAMES) - excluded
+    while i < len(found):
+        if i + 1 < len(found) and re.fullmatch(r"\s*([-–]|to|until|through)\s*", low[found[i][1]:found[i + 1][0]]):
+            a, b = DAY_NAMES.index(found[i][2]), DAY_NAMES.index(found[i + 1][2])
+            days.update(DAY_NAMES[a:b + 1] if a <= b else DAY_NAMES[a:] + DAY_NAMES[:b + 1])
+            i += 2
+        else:
+            days.add(found[i][2])
+            i += 1
+    return days
+
+
+def pdf_tables(pdf, pages=20):
+    """Timetable-like tables in a PDF, kept as rows and columns: (text for the model, facts).
+
+    Each fact is {"row", "column", "days", "value"}: a time and the row and column it sits in, so an answer can be
+    checked against the right column (weekday or Saturday) and not just against the number appearing somewhere."""
+    try:
+        out = subprocess.run(["pdftotext", "-bbox", "-l", str(pages), str(pdf), "-"], capture_output=True,
+                             timeout=20).stdout.decode(errors="replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return "", []
+    text_lines, facts = [], []
+    for page in out.split("<page ")[1:]:
+        words = [(html.unescape(w), float(a), float(b), float(c), float(d)) for a, b, c, d, w in re.findall(
+            r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>', page)]
+        lines = []
+        for word in sorted(words, key=lambda w: ((w[2] + w[4]) / 2, w[1])):
+            mid = (word[2] + word[4]) / 2
+            if lines and abs(lines[-1][0] - mid) < 2.5:
+                lines[-1][1].append(word)
+            else:
+                lines.append([mid, [word]])
+        cell = lambda w: TIME_CELL.fullmatch(w[0]) or w[0] in ("..", "…", "-")
+        rows = [(y, sorted(ws, key=lambda w: w[1])) for y, ws in lines if sum(1 for w in ws if cell(w)) >= 3
+                and any(TIME_CELL.fullmatch(w[0]) for w in ws)]
+        if len(rows) < 3:
+            continue
+        centres = sorted((w[1] + w[3]) / 2 for _, ws in rows for w in ws if cell(w))
+        columns = []
+        for x in centres:
+            if columns and x - columns[-1][-1] < 9:
+                columns[-1].append(x)
+            else:
+                columns.append([x])
+        columns = [sum(c) / len(c) for c in columns if len(c) >= 2]
+        if len(columns) < 3:
+            continue
+        left = min(columns) - 12
+        nearest = lambda x: min(range(len(columns)), key=lambda i: abs(columns[i] - x))
+        # Header lines sit directly above the first row and start within the table; a title starts further left.
+        first_y = rows[0][0]
+        heading, last = [], first_y
+        for y, ws in reversed([(y, ws) for y, ws in lines if y < first_y - 3]):
+            if last - y > 14:
+                break
+            last = y
+            if all(w[3] < left for w in ws):
+                continue  # a row label on its own line (a second-language station name)
+            if min(w[1] for w in ws) < left - 4:
+                break  # a title runs from the left margin across the table
+            heading.append(sorted(ws, key=lambda w: w[1]))
+        header = {i: [] for i in range(len(columns))}
+        merged = {}
+        for ws in reversed(heading):
+            for w in ws:
+                i = nearest((w[1] + w[3]) / 2)
+                if abs(columns[i] - (w[1] + w[3]) / 2) < 16:
+                    header[i].append(w[0])
+            # A header written once over several columns ("Monday to Saturday") labels every column beneath it.
+            names = [w[0].lower().strip(".,") for w in ws]
+            for a in range(len(ws) - 2):
+                if names[a] in FULL_DAYS and names[a + 1] in ("to", "-", "–") and names[a + 2] in FULL_DAYS:
+                    phrase = " ".join(w[0] for w in ws[a:a + 3])
+                    for i in range(nearest((ws[a][1] + ws[a][3]) / 2), nearest((ws[a + 2][1] + ws[a + 2][3]) / 2) + 1):
+                        merged[i] = phrase
+        labels = [merged.get(i) or " ".join(header[i]) for i in range(len(columns))]
+        days = [day_set(label) for label in labels]
+        for y, ws in rows:
+            name = " ".join(w[0] for w in ws if w[3] < left)
+            name = re.sub(r"[^\w&'’ .-]", "", name).strip()
+            cells = []
+            for w in ws:
+                if w[3] >= left and TIME_CELL.fullmatch(w[0]):
+                    i = nearest((w[1] + w[3]) / 2)
+                    value = w[0].replace(".", ":")
+                    short = "-".join([d.capitalize() for d in DAY_NAMES if d in days[i]][::max(1, len(days[i]) - 1)]) \
+                        if len(days[i]) > 1 else "".join(d.capitalize() for d in days[i])
+                    cells.append(f"{value} ({short or 'column ' + str(i + 1)})")
+                    facts.append({"row": name, "column": labels[i], "days": sorted(days[i]), "value": value})
+            if cells:
+                text_lines.append(f"{name}: " + ", ".join(cells))
+    return "\n".join(text_lines), facts
+
 def load_config():
     try:
         return json.loads(CONFIG.read_text())
@@ -1103,6 +1213,10 @@ class Agent:
         self.verified_once = False
         self.acted_in = set()  # window classes this task clicked or typed in
         self.save_path_hint = 0
+        self.table_facts = []
+        self.screen_epoch = 0  # advances whenever a step visibly changes the screen
+        self.dead_spots = []  # (epoch, x, y) of clicks that changed nothing
+        self.dead_refusals = 0
         try:
             self.screen.layout()
             start = self.screen.focused()
@@ -1245,10 +1359,21 @@ class Agent:
                         action = dict(action, type="done")
                 if kind == "done":
                     finished, missing, answer = checked or self.finish_check(messages)
+                    if finished and missing and not re.fullmatch(r"(?i)\W*(none|nothing|n/?a|-)?\W*", missing):
+                        # A check that names something still missing is not finished, whatever its flag says.
+                        self.log.write("guard", guard="finished but missing", missing=missing)
+                        finished = False
                     untraced, noted_only = self.trace(answer)
                     self.log.write("answer_trace", untraced=untraced, noted_only=noted_only)
                     fact_problem = False
-                    if finished and (untraced or noted_only) and fact_checks < 2:
+                    table_issues = self.table_problems(answer)
+                    if table_issues:
+                        self.log.write("guard", guard="timetable columns", problems=table_issues)
+                    if finished and table_issues and fact_checks < 2:
+                        finished, fact_problem = False, True
+                        missing = ("check the timetable rows again (TIMETABLE ROWS shows each time with its days): "
+                                   + "; ".join(table_issues))
+                    elif finished and (untraced or noted_only) and fact_checks < 2:
                         finished, fact_problem = False, True
                         missing = ("check these facts with read where they are shown (read also gets the text of an open PDF) before "
                                    "telling the user: "
@@ -1264,10 +1389,12 @@ class Agent:
                     if WROTE.search(claim) and not typed and fact_checks < 2:
                         finished, missing, fact_problem = False, "nothing has been typed in this task yet: write it first", True
                     looked_up = bool(LOOKUP.search(" ".join([self.request] + self.said_so_far)))
-                    if fact_checks >= 2 and ((untraced and looked_up) or (WROTE.search(claim) and not typed)):
+                    if fact_checks >= 2 and ((untraced and looked_up) or table_issues
+                                             or (WROTE.search(claim) and not typed)):
                         # Out of checks: never report an unconfirmed fact, or writing that did not happen, as done.
                         kind = "fail"
-                        unsure = ", ".join(untraced) if untraced else "the note"
+                        unsure = (", ".join(untraced) if untraced else
+                                  "which timetable column that time is in" if table_issues else "the note")
                         answer = (f"I'm not sure about this, so please check it: I couldn't confirm {unsure} "
                                   f"in text on the screen. {answer}").strip()
                         self.log.write("guard", guard="unconfirmed at finish", untraced=untraced, typed=typed)
@@ -1343,6 +1470,31 @@ class Agent:
                     break
                 same = sum(1 for _ in __import__("itertools").takewhile(
                     lambda previous: previous.get("signature") == signature, reversed(done_steps)))
+                near_dead = False
+                if kind in ("click", "double_click") and action.get("x") is not None:
+                    try:
+                        cx, cy = self.logical_point(action)
+                        near_dead = any(epoch == self.screen_epoch and abs(cx - x) <= 60 and abs(cy - y) <= 12
+                                        for epoch, x, y in self.dead_spots)
+                    except (TypeError, ValueError):
+                        near_dead = False
+                if near_dead and not (same >= 1):
+                    # A click near one that changed nothing, on an unchanged screen, will not work either.
+                    self.dead_refusals = getattr(self, "dead_refusals", 0) + 1
+                    in_browser = "browser" in ((self.screen.focused() or {}).get("class") or "").lower()
+                    steps.append({"say": say, "action": action, "signature": signature, "plan": reply.get("plan", ""),
+                                  "result": "refused: a click right next to this one just changed nothing, so this "
+                                            "area is not clickable. Change strategy: "
+                                            + ("aim at the blue link text itself (a search result's link is the blue "
+                                               "title line, above its grey text), or press Tab until the link is "
+                                               "highlighted and then Enter" if in_browser else
+                                               "use the keyboard (Tab, then Enter), a different element, or scroll "
+                                               "the target into view")})
+                    self.log.write("result", index=index, result=steps[-1]["result"])
+                    if self.dead_refusals >= 4:
+                        outcome, summary = "ask", "I'm stuck: the thing I need to click doesn't respond. What should I do?"
+                        break
+                    continue
                 if same >= 1 and kind not in ("key", "scroll", "wait") and not paging or same >= 6:
                     last_result = done_steps[-1].get("result", "")
                     dead = (kind in ("click", "double_click") and "no visible change" in last_result
@@ -1399,6 +1551,14 @@ class Agent:
                 if before is not None and after is not None and kind not in ("wait",) and "looks unchanged" not in result:
                     changed = changed_pixels(before, after) >= 6
                     result += " (screen changed)" if changed else " (no visible change)"
+                    if changed:
+                        self.screen_epoch += 1
+                    elif kind in ("click", "double_click") and action.get("x") is not None \
+                            and "field is focused" not in result:
+                        try:
+                            self.dead_spots.append((self.screen_epoch, *self.logical_point(action)))
+                        except (TypeError, ValueError):
+                            pass
                     if changed and kind not in ("zoom", "read"):
                         self.zoom_image = None  # the enlarged view no longer matches the screen
                         self.read_view = ""
@@ -1748,6 +1908,16 @@ class Agent:
                     lx, ly = self.logical_point(action)
                     self.address_bar = ("browser" in (clicked.get("class") or "").lower()
                                         and 0 <= ly - clicked["at"][1] < 60)
+                if kind == "click" and clicked and not self.clicked_field:
+                    # The element under the point can be missed; what took keyboard focus is authoritative.
+                    try:
+                        self.screen.tree(clicked, limit=120)
+                        now = next((e for e in self.screen.elements.values() if "focused" in e["flags"]), None)
+                    except Exception:
+                        now = None
+                    self.clicked_field = bool(now) and (
+                        "editable" in now["flags"] or now["role"] in ("entry", "text", "combo box", "spin button",
+                                                                      "document text"))
                 if self.clicked_field and kind == "click":
                     # A focused field shows only a caret, which can look like nothing happened.
                     return "ok, the text field is focused; type into it next"
@@ -2027,7 +2197,65 @@ class Agent:
         noted_words = set(re.findall(r"[a-z]+", " ".join(self.notes + [str(s.get("observation", ""))
                                                                        for s in self.steps_so_far]).lower()))
         noted_only += sorted(n for n in found_names if n.lower() not in source_words and n.lower() in noted_words)
+        # A name found nowhere at all (not in any text read, nor in the notes) was invented, for example a title
+        # guessed from a cut-off label.
+        untraced += sorted(n for n in found_names if n.lower() not in source_words and n.lower() not in noted_words)
         return untraced[:6], noted_only[:6]
+
+    def table_problems(self, answer):
+        """Times in an answer checked against the timetable rows read in this task: the column must run on the
+        days asked for, and "first"/"last" must be the earliest/latest such time in that row."""
+        if not self.table_facts:
+            return []
+        asked = " ".join([self.request] + self.said_so_far).lower()
+        values = {f"{int(h):02d}:{m}" for h, m in re.findall(r"\b(\d{1,2})[:.](\d{2})\b", answer)}
+        weekday = bool(re.search(r"\bweek ?days?\b|monday to friday", asked))
+        named = [d[:3] for d in FULL_DAYS if re.search(r"\b" + d + r"s?\b", asked)]
+
+        def fits(days):
+            days = set(days)
+            if not days:
+                return True  # a column whose days could not be read is not held against the answer
+            if named:
+                return any(d in days for d in named)
+            if weekday:
+                return bool(days & {"mon", "tue", "wed", "thu", "fri"})
+            return True
+
+        def show(fact):
+            return f"{fact['value']} ({', '.join(fact['days']) or 'unknown days'})"
+
+        # Only rows the request names (a station, a stop) are compared; other tables may share the same times.
+        asked_words = set(re.findall(r"[a-z]{4,}", asked)) - {"train", "first", "last", "time", "from", "with"}
+        named_rows = [f for f in self.table_facts if asked_words & set(re.findall(r"[a-z]{4,}", f["row"].lower()))]
+        problems = []
+        for value in sorted(values):
+            seen = [f for f in named_rows if f["value"] == value]
+            if not seen:
+                continue
+            if not any(fits(f["days"]) for f in seen):
+                problems.append(f"{value} is only in columns for {', '.join(sorted({d for f in seen for d in f['days']}))}, "
+                                f"not the days asked for")
+                continue
+            rows = {f["row"] for f in seen if fits(f["days"])}
+            # "First"/"last" compares departures from the place the request starts from, not arrivals elsewhere.
+            origin = re.search(r"\bfrom ([a-z ]+?)(?: to | on |,|$)", asked)
+            origin_words = set(re.findall(r"[a-z]{4,}", origin.group(1))) if origin else set()
+            if origin_words:
+                rows = {row for row in rows if origin_words & set(re.findall(r"[a-z]{4,}", row.lower()))}
+            # Only columns whose days are known can show that another time is earlier or later.
+            same_row = [f for f in named_rows if f["row"] in rows and f["days"] and fits(f["days"])
+                        and (not re.search(r"\bmorning\b", asked) or f["value"] < "12:00")]
+            if re.search(r"\b(first|earliest)\b", asked):
+                earlier = sorted((f for f in same_row if f["value"] < value), key=lambda f: f["value"])
+                if earlier:
+                    problems.append(f"{value} is not the first: the same row ({earlier[0]['row']}) has "
+                                    f"{show(earlier[0])}")
+            if re.search(r"\b(last|latest)\b", asked):
+                later = sorted((f for f in same_row if f["value"] > value), key=lambda f: f["value"])
+                if later:
+                    problems.append(f"{value} is not the last: the same row ({later[-1]['row']}) has {show(later[-1])}")
+        return problems
 
     def typed_landed(self, text):
         """Whether typed text shows up in the focused field, read back from its accessibility value."""
@@ -2082,13 +2310,20 @@ class Agent:
             os.chmod(pdf, 0o600)
             text = subprocess.run(["pdftotext", "-layout", "-l", "20", str(pdf), "-"], capture_output=True,
                                   timeout=20).stdout.decode(errors="replace")
+            tables, facts = pdf_tables(pdf)
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             self.log.write("pdf_read", error=str(error)[:200])
             return ""
         finally:
             pdf.unlink(missing_ok=True)
-        self.log.write("pdf_read", chars=len(text))
-        return "\n".join(line.rstrip() for line in text.splitlines() if line.strip())
+        self.log.write("pdf_read", chars=len(text), table_facts=len(facts))
+        self.table_facts.extend(facts)
+        plain = "\n".join(line.rstrip() for line in text.splitlines() if line.strip())
+        if tables:
+            # Rows first, each time with the days of its column: flattened text loses which column a time is in.
+            return ("TIMETABLE ROWS (each time with the days its column runs):\n" + tables
+                    + "\n\nFULL TEXT:\n" + plain)
+        return plain
 
     def keyboard_scope(self):
         """Typing and keys go only to windows in this task's scope."""

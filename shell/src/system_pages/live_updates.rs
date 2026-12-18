@@ -345,8 +345,9 @@ impl SettingsApp {
             }
             LiveMessage::Installed(result, pending) => {
                 state.install = None;
-                // An earlier unconfirmed install stays pending until its own
-                // receipt arrives, also when a later attempt ends without one.
+                // An unconfirmed install stays pending until its own receipt
+                // arrives or a newer unconfirmed install replaces it; an attempt
+                // that ends without one leaves it in place.
                 if pending.is_some() {
                     state.pending = pending;
                 }
@@ -1593,7 +1594,7 @@ mod tests {
         earlier.receipt = receipt("request-a");
         read(&mut app, Some(Ok(earlier.clone())));
         assert!(!applied(&app, &earlier));
-        let mut own = view.clone();
+        let mut own = view;
         own.receipt = receipt("request-b");
         read(&mut app, Some(Ok(own.clone())));
         assert!(applied(&app, &own));
@@ -1629,7 +1630,7 @@ mod tests {
             Box::new((Some(Ok(earlier.clone())), None)),
         ));
         assert!(!applied(&app, &earlier));
-        let mut own = view.clone();
+        let mut own = view;
         own.receipt = receipt("request-b");
         let epoch = app.system.live.epoch;
         let _ = app.live_message(LiveMessage::Read(

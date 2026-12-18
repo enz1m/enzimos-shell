@@ -84,8 +84,6 @@ async fn live_update_survives_backend_replacement() {
     assert!(observer.wait().await.unwrap().success());
 }
 
-/// A backend whose submit reply can be lost after queueing, with a fixed job
-/// state and a worker receipt for another request.
 struct Scripted {
     lose_submit_reply: bool,
     state: &'static str,
@@ -98,7 +96,8 @@ impl Scripted {
     }
 
     fn operation(&self, body: String) -> zbus::fdo::Result<String> {
-        let request: Value = serde_json::from_str(&body).unwrap();
+        let request: Value = serde_json::from_str(&body)
+            .map_err(|error| zbus::fdo::Error::InvalidArgs(error.to_string()))?;
         if request["action"] == "submit" && self.lose_submit_reply {
             return Err(zbus::fdo::Error::NoReply("reply lost".into()));
         }
@@ -112,8 +111,8 @@ impl Scripted {
     }
 }
 
-/// Runs this test binary's `name` as a child observing `service` on a private
-/// system bus; the child checks that the install stays pending.
+// The bus override is confined to a child process, so parallel tests keep
+// the real system bus.
 async fn observe_in_child(name: &str, service: Scripted) {
     let bus = crate::test_bus::Bus::start();
     let _served = bus.serve(NAME, PATH, service).await;
@@ -127,8 +126,6 @@ async fn observe_in_child(name: &str, service: Scripted) {
     assert!(observer.wait().await.unwrap().success());
 }
 
-/// In the child: an install whose result is unknown ends pending as itself,
-/// never as another request's success.
 async fn install_stays_pending() -> bool {
     if std::env::var_os("ENZUI_TEST_PENDING_OBSERVER").is_none() {
         return false;

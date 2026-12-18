@@ -2130,10 +2130,8 @@ esac"#,
     }
 
     fn script(root: &std::path::Path, name: &str, body: &str) {
-        use std::os::unix::fs::PermissionsExt;
         let path = root.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        crate::test_files::write_executable(&path, format!("#!/bin/sh\n{body}\n"), 0o700);
     }
 }
 

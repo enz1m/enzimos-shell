@@ -14,10 +14,8 @@ fn settings(root: &Path) -> SystemSettings {
 }
 
 fn script(root: &Path, name: &str, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
     let path = root.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    crate::test_files::write_executable(&path, format!("#!/bin/sh\n{body}\n"), 0o700);
 }
 
 /// eth0 is connected through a PEAP profile, eth1 is plugged in without

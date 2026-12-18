@@ -3,15 +3,16 @@ use std::time::Duration;
 
 use super::*;
 
-use std::os::unix::fs::PermissionsExt;
-
 #[tokio::test]
 async fn compositor_async_behaviour() {
     {
         let directory = tempfile::tempdir().unwrap();
         let executable = directory.path().join("hyprctl");
-        std::fs::write(&executable, "#!/bin/sh\necho PRIVATE_SENTINEL >&2\nexit 1\n").unwrap();
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        crate::test_files::write_executable(
+            &executable,
+            "#!/bin/sh\necho PRIVATE_SENTINEL >&2\nexit 1\n",
+            0o700,
+        );
         let compositor = Compositor::new(executable, "nested-test".into()).unwrap();
         let error = compositor.request(&["locked"]).await.unwrap_err();
         assert!(!error.contains("PRIVATE_SENTINEL"));
@@ -43,8 +44,7 @@ async fn compositor_async_behaviour() {
     {
         let directory = tempfile::tempdir().unwrap();
         let executable = directory.path().join("hyprctl");
-        std::fs::write(&executable, "#!/bin/sh\nexec sleep 30\n").unwrap();
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        crate::test_files::write_executable(&executable, "#!/bin/sh\nexec sleep 30\n", 0o700);
         let compositor = Compositor::new(executable, "nested-test".into()).unwrap();
         let started = std::time::Instant::now();
         assert_eq!(
@@ -57,10 +57,14 @@ async fn compositor_async_behaviour() {
         let directory = tempfile::tempdir().unwrap();
         let executable = directory.path().join("hyprctl");
         let record = directory.path().join("requests");
-        std::fs::write(&executable, format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\ncase \"$3\" in -j) printf '{{\"id\":3}}';; --batch) printf false;; eval) printf ok;; esac\n", record.display()
-            )).unwrap();
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        crate::test_files::write_executable(
+            &executable,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\ncase \"$3\" in -j) printf '{{\"id\":3}}';; --batch) printf false;; eval) printf ok;; esac\n",
+                record.display()
+            ),
+            0o700,
+        );
         let compositor = Compositor::new(executable.clone(), "nested-test".into()).unwrap();
         assert_eq!(compositor.switch_workspace(3).await.unwrap().workspace, 3);
         compositor.open_terminal().await.unwrap();
@@ -98,7 +102,7 @@ async fn compositor_async_behaviour() {
 async fn initialize_desktop_recovers_before_tracking_moves() {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("control");
-    std::fs::write(
+    crate::test_files::write_executable(
         &script,
         r#"#!/bin/sh
 cd "$(dirname "$0")" || exit 1
@@ -110,9 +114,8 @@ else
     echo ok
 fi
 "#,
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    0o700,
+);
     let compositor = Compositor::new(script, "nested-test".into()).unwrap();
     assert_eq!(compositor.initialize_desktop().await.unwrap(), "first");
     std::fs::write(dir.path().join("moved"), "").unwrap();

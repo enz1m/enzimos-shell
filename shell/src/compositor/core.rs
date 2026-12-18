@@ -529,10 +529,24 @@ impl Compositor {
             loop {
                 tokio::select! {
                     status = child.wait() => {
-                        let recipient = running.as_ref()?;
                         if !status.ok()?.success() { return None; }
-                        let live = self.running_settings_window(&executable, Some(recipient.pid)).await?;
-                        return (live.start == recipient.start).then_some(Some(live));
+                        if let Some(recipient) = &running {
+                            let live = self.running_settings_window(&executable, Some(recipient.pid)).await?;
+                            return (live.start == recipient.start).then_some(Some(live));
+                        }
+                        // A cold D-Bus activation can acknowledge the intent before
+                        // its background process has mapped the first window.
+                        let bus = crate::bus::session().await?;
+                        let (owner, start) = Self::settings_owner(&bus).await?;
+                        loop {
+                            if let Some(live) = self.running_settings_window(&executable, Some(owner)).await {
+                                return (live.start == start).then_some(Some(live));
+                            }
+                            if crate::clipboard::session::start(owner).ok() != Some(start) {
+                                return None;
+                            }
+                            tokio::time::sleep(Duration::from_millis(150)).await;
+                        }
                     }
                     () = tokio::time::sleep(Duration::from_millis(150)) => {}
                 }
@@ -564,6 +578,13 @@ impl Compositor {
             });
         }
         Ok(())
+    }
+
+    async fn settings_owner(bus: &zbus::Connection) -> Option<(u32, u64)> {
+        let proxy = zbus::fdo::DBusProxy::new(bus).await.ok()?;
+        let name = zbus::names::BusName::try_from(crate::settings_agent::APP_ID).ok()?;
+        let pid = proxy.get_connection_unix_process_id(name).await.ok()?;
+        Some((pid, crate::clipboard::session::start(pid).ok()?))
     }
 
     async fn running_settings_window(
@@ -1370,4 +1391,22 @@ fn settings_matches_the_child_before_focus_order() {
     }
     assert_eq!(found.unwrap().pid, pid);
     assert!(Compositor::verified_settings_window(path, Some(pid), &windows).is_none());
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn settings_matches_activated_owner_only_while_registered() {
+    let bus = crate::test_bus::Bus::start();
+    let client = bus.client().await;
+    assert!(Compositor::settings_owner(&client).await.is_none());
+    let owner = bus.client().await;
+    let name = crate::settings_agent::APP_ID;
+    owner.request_name(name).await.unwrap();
+    let pid = std::process::id();
+    assert_eq!(
+        Compositor::settings_owner(&client).await,
+        Some((pid, crate::clipboard::session::start(pid).unwrap()))
+    );
+    owner.release_name(name).await.unwrap();
+    assert!(Compositor::settings_owner(&client).await.is_none());
 }

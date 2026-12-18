@@ -56,7 +56,7 @@ struct Dialog {
 struct App {
     current: Option<Dialog>,
     waiting: VecDeque<AuthRequest>,
-    light: bool,
+    theme: EnzTheme,
 }
 
 impl App {
@@ -65,26 +65,31 @@ impl App {
             Self {
                 current: None,
                 waiting: VecDeque::new(),
-                light: Self::appearance(),
+                theme: EnzTheme::dark(),
             },
             Task::none(),
         )
     }
-    fn appearance() -> bool {
-        enzimos_shell::settings::Store::from_environment()
+    fn appearance() -> EnzTheme {
+        use enzui_core::theme_file::ThemePaths;
+        use enzui_theme::EnzThemeMode;
+
+        let light = enzimos_shell::settings::Store::from_environment()
             .and_then(|s| s.load().ok())
-            .is_some_and(|s| s.light)
-    }
-    fn tokens(&self) -> EnzTheme {
-        if self.light {
-            EnzTheme::light()
+            .is_some_and(|s| s.light);
+        let (mut theme, mode) = if light {
+            (EnzTheme::light(), EnzThemeMode::Light)
         } else {
-            EnzTheme::dark()
-        }
+            (EnzTheme::dark(), EnzThemeMode::Dark)
+        };
+        enzimos_shell::theme_store::Store::read(&ThemePaths::from_env())
+            .document()
+            .apply(&mut theme, mode);
+        theme
     }
     fn open(&mut self, request: AuthRequest) -> Task<Message> {
         i18n::initialize();
-        self.light = Self::appearance();
+        self.theme = Self::appearance();
         let mut dialog = Dialog {
             uid: request.preferred,
             request,
@@ -254,10 +259,10 @@ impl App {
         let Some(dialog) = self.current.as_ref().filter(|d| d.window == window) else {
             return Space::new().into();
         };
-        system_dialog::surface(self.measured(dialog), &self.tokens().palette)
+        system_dialog::surface(self.measured(dialog), &self.theme.palette)
     }
     fn body<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
-        let palette = self.tokens().palette;
+        let palette = &self.theme.palette;
         let person = dialog
             .request
             .identities
@@ -432,7 +437,7 @@ fn main() -> iced::Result {
     enzui_widgets::app_setup::run_with_services(
         iced::daemon(App::new, App::update, App::view)
             .title(|_: &App, _| tr("shell-authentication-required").to_owned())
-            .theme(|app: &App, _| app.tokens().iced_theme())
+            .theme(|app: &App, _| app.theme.iced_theme())
             .subscription(App::subscription),
         enzui_widgets::app_setup::AppServices::default()
             .localizer(enzimos_shell::i18n::localizer().clone()),
@@ -450,7 +455,7 @@ mod tests {
         let mut app = App {
             current: None,
             waiting: VecDeque::new(),
-            light: false,
+            theme: EnzTheme::dark(),
         };
         let _ = app.open(AuthRequest {
             id: 7,

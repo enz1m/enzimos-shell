@@ -104,7 +104,7 @@ function enzui_apply_desktop_preferences(inner,outer,border,rounding,animations,
     hl.env("XCURSOR_SIZE",tostring(device.cursor));hl.env("HYPRCURSOR_SIZE",tostring(device.cursor))
     enzui_window_borders={color=device.border_color,custom=device.border_custom,active=device.border_active,inactive=device.border_inactive}
     local border_active,border_inactive,border_tiled=enzui_window_border_colors()
-    local decoration = {rounding=rounding}
+    local decoration = {rounding=rounding, screen_corners=(device.rounded_screen_corners and 1 or 0) + (device.external_screen_corners and 2 or 0)}
     local filter = device.color_filter or 0
     integer(filter,0,4)
     local root = os.getenv("ENZUI_DESKTOP_ROOT")
@@ -149,6 +149,7 @@ function enzui_apply_desktop_preferences(inner,outer,border,rounding,animations,
     end
     gap("general.gaps_in",inner);gap("general.gaps_out",outer);gap("general.float_gaps",outer)
     assert(hl.get_config("general.border_size")==border and hl.get_config("decoration.rounding")==rounding,"Window decoration settings were not applied")
+    assert(hl.get_config("decoration.screen_corners")==decoration.screen_corners,"Screen corners were not applied")
     assert(hl.get_config("animations.enabled")==animations and hl.get_config("input.follow_mouse")==focus and hl.get_config("input.float_switch_override_focus")==0,"Window behavior settings were not applied")
     assert(math.abs(hl.get_config("input.sensitivity")-sensitivity)<0.001 and hl.get_config("input.natural_scroll")==natural and hl.get_config("input.touchpad.natural_scroll")==natural,"Pointer settings were not applied")
     assert(hl.get_config("input.accel_profile")==accel and hl.get_config("input.left_handed")==device.left_handed and math.abs(hl.get_config("input.scroll_factor")-scroll)<0.001,"Mouse settings were not applied")

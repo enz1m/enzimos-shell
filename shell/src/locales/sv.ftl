@@ -6889,3 +6889,9 @@ shell-metered-updates-note = När detta är av frågar Inställningar innan en u
 shell-metered-updates-search-keywords = datapriser mobildata surfzon hämta datamängd bandbredd
 shell-live-metered-detail = Din anslutning är begränsad
 shell-live-download = Hämta
+
+shell-rounded-screen-corners = Rundade skärmhörn
+shell-screen-corner-description = Runda av skärmens hörn. Helskärmsappar och skärmbilder påverkas inte.
+shell-corners-internal = Inbyggd skärm
+shell-corners-external = Externa skärmar
+shell-welcome-screen-corners = Runda av hörnen på den inbyggda skärmen. Helskärmsappar och skärmbilder påverkas inte.

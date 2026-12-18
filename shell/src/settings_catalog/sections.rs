@@ -239,6 +239,11 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Display,
+        label: "shell-rounded-screen-corners",
+        route: "display/rounded_corners",
+    },
+    Section {
+        category: Category::Display,
         label: "shell-legacy-apps",
         route: "display/x11_sharp",
     },

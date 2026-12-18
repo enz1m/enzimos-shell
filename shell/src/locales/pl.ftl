@@ -6944,3 +6944,9 @@ shell-metered-updates-note = Gdy ta opcja jest wyłączona, Ustawienia pytają p
 shell-metered-updates-search-keywords = taryfowe dane komórkowe hotspot pobieranie limit danych przepustowość
 shell-live-metered-detail = Połączenie ma limit danych
 shell-live-download = Pobierz
+
+shell-rounded-screen-corners = Zaokrąglone rogi ekranu
+shell-screen-corner-description = Zaokrąglij rogi ekranu. Nie wpływa to na aplikacje pełnoekranowe ani zrzuty ekranu.
+shell-corners-internal = Wbudowany ekran
+shell-corners-external = Zewnętrzne ekrany
+shell-welcome-screen-corners = Zaokrąglij rogi wbudowanego ekranu. Nie wpływa to na aplikacje pełnoekranowe ani zrzuty ekranu.

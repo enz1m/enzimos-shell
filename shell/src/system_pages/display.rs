@@ -767,6 +767,21 @@ impl SettingsApp {
         )
         .push({
             use enzimos_shell::desktop_preferences::DisplayChange;
+            let controls = column![
+                self.switch_setting("display/rounded_corners", self.settings.compositor.rounded_screen_corners, |on| {
+                    Parent::Change(enzimos_shell::settings::Change::Display(DisplayChange::RoundedCorners(on)))
+                }),
+                self.switch_setting("display/external_corners", self.settings.compositor.external_screen_corners, |on| {
+                    Parent::Change(enzimos_shell::settings::Change::Display(DisplayChange::ExternalCorners(on)))
+                }),
+            ].spacing(2);
+            self.section_card_for("display/rounded_corners", controls)
+                .title(tr("shell-rounded-screen-corners"))
+                .description(tr("shell-screen-corner-description"))
+                .into_element()
+        })
+        .push({
+            use enzimos_shell::desktop_preferences::DisplayChange;
             let sharp = self.switch_setting_noted(
                 "display/x11_sharp",
                 self.settings.compositor.x11_sharp,

@@ -6,6 +6,29 @@ use super::*;
 fn settings_behaviour() {
     {
         let temp = tempfile::tempdir().unwrap();
+        let store = Store::at(temp.path().join("settings.json")).unwrap();
+        std::fs::write(store.path(), r#"{"compositor":{"x11_sharp":true}}"#).unwrap();
+        let mut settings = store.load().unwrap();
+        assert!(!settings.compositor.rounded_screen_corners);
+        assert!(!settings.compositor.external_screen_corners);
+        let external = Change::Display(crate::desktop_preferences::DisplayChange::ExternalCorners(true));
+        settings.preview(external.clone()).unwrap();
+        store.update(external).unwrap();
+        for enabled in [true, false] {
+            let change = Change::Display(
+                crate::desktop_preferences::DisplayChange::RoundedCorners(enabled),
+            );
+            settings.preview(change.clone()).unwrap();
+            store.update(change).unwrap();
+            let saved = store.load().unwrap();
+            assert_eq!(saved.compositor.rounded_screen_corners, enabled);
+            assert!(saved.compositor.external_screen_corners);
+            assert_eq!(saved.compositor, settings.compositor);
+            assert!(saved.compositor.x11_sharp);
+        }
+    }
+    {
+        let temp = tempfile::tempdir().unwrap();
         let store = Store {
             path: temp.path().join("settings.json"),
         };

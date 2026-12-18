@@ -267,6 +267,12 @@ impl Settings {
             Change::Display(ref change) => {
                 let mut next = self.compositor.clone();
                 match change {
+                    crate::desktop_preferences::DisplayChange::RoundedCorners(on) => {
+                        next.rounded_screen_corners = *on;
+                    }
+                    crate::desktop_preferences::DisplayChange::ExternalCorners(on) => {
+                        next.external_screen_corners = *on;
+                    }
                     crate::desktop_preferences::DisplayChange::X11Sharp(on) => next.x11_sharp = *on,
                     crate::desktop_preferences::DisplayChange::ColorMode {
                         output,

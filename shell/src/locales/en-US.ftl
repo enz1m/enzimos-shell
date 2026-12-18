@@ -6940,3 +6940,9 @@ shell-metered-updates-note = When this is off, Settings asks before it downloads
 shell-metered-updates-search-keywords = metered mobile data hotspot download data limit bandwidth
 shell-live-metered-detail = Your connection is metered
 shell-live-download = Download
+
+shell-rounded-screen-corners = Rounded screen corners
+shell-screen-corner-description = Round the screen’s corners. Fullscreen apps and screenshots aren’t affected.
+shell-corners-internal = Built-in screen
+shell-corners-external = External displays
+shell-welcome-screen-corners = Round the corners of the built-in screen. Fullscreen apps and screenshots aren’t affected.

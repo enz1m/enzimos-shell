@@ -383,3 +383,9 @@ shell-mesh-notice-expiring = { $name } key expires soon
 shell-mesh-notice-expiring-detail = This computer's { $name } key expires on { $date }. Sign in again before then to stay connected.
 shell-mesh-search-terms = tailscale netbird headscale vpn mesh private network tailnet remote anywhere wireguard
 shell-mesh-key-expired = Key expired
+
+shell-rounded-screen-corners = Rounded screen corners
+shell-screen-corner-description = Round the screen’s corners. Fullscreen apps and screenshots aren’t affected.
+shell-corners-internal = Built-in screen
+shell-corners-external = External displays
+shell-welcome-screen-corners = Round the corners of the built-in screen. Fullscreen apps and screenshots aren’t affected.

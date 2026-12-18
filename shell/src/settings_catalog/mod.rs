@@ -263,6 +263,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "display/night_light_temperature" => "thermometer",
         "display/night_light_schedule" => "calendar-clock",
         "display/night_light_times" => "clock",
+        "display/rounded_corners" | "display/external_corners" => "monitor",
         "display/x11_sharp" => "focus",
         "sound/output" => "speaker",
         "sound/input" | "sound/microphone_test" | "sound/microphone_cleanup" => "mic",

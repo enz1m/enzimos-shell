@@ -1320,6 +1320,20 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Display,
+        "display/rounded_corners",
+        "shell-corners-internal",
+        "shell-rounded-screen-corners",
+        "shell-screen-corner-description"
+    ),
+    entry!(
+        Display,
+        "display/external_corners",
+        "shell-corners-external",
+        "shell-rounded-screen-corners",
+        "shell-screen-corner-description"
+    ),
+    entry!(
+        Display,
         "display/x11_sharp",
         "shell-sharp-x11-apps",
         "shell-legacy-apps",

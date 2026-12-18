@@ -6889,3 +6889,8 @@ shell-metered-updates-note = Wenn dies aus ist, fragt die Einstellungen-App, bev
 shell-metered-updates-search-keywords = getaktet mobile daten hotspot herunterladen datenvolumen bandbreite
 shell-live-metered-detail = Ihre Verbindung ist getaktet
 shell-live-download = Herunterladen
+
+shell-rounded-screen-corners = Abgerundete Bildschirmecken
+shell-screen-corner-description = Bildschirmecken abrunden. Vollbild-Apps und Bildschirmfotos bleiben unverändert.
+shell-corners-internal = Integrierter Bildschirm
+shell-corners-external = Externe Bildschirme

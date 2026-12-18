@@ -6889,3 +6889,8 @@ shell-metered-updates-note = Si cette option est désactivée, Paramètres deman
 shell-metered-updates-search-keywords = limitée données mobiles partage de connexion téléchargement forfait bande passante
 shell-live-metered-detail = Votre connexion est limitée
 shell-live-download = Télécharger
+
+shell-rounded-screen-corners = Coins arrondis de l’écran
+shell-screen-corner-description = Arrondir les coins de l’écran. Les applications en plein écran et les captures restent inchangées.
+shell-corners-internal = Écran intégré
+shell-corners-external = Écrans externes

@@ -6889,3 +6889,8 @@ shell-metered-updates-note = Ha ki van kapcsolva, a Beállítások rákérdez, m
 shell-metered-updates-search-keywords = forgalomkorlátos mobilnet hotspot letöltés adatkeret sávszélesség
 shell-live-metered-detail = A kapcsolat forgalomkorlátos
 shell-live-download = Letöltés
+
+shell-rounded-screen-corners = Lekerekített képernyősarkok
+shell-screen-corner-description = A képernyő sarkainak lekerekítése. A teljes képernyős alkalmazásokat és a képernyőképeket nem érinti.
+shell-corners-internal = Beépített kijelző
+shell-corners-external = Külső kijelzők

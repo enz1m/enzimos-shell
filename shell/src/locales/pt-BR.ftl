@@ -6889,3 +6889,8 @@ shell-metered-updates-note = Quando desativado, Configurações pergunta antes d
 shell-metered-updates-search-keywords = limitada dados móveis roteador download franquia de dados largura de banda
 shell-live-metered-detail = Sua conexão é limitada
 shell-live-download = Baixar
+
+shell-rounded-screen-corners = Cantos arredondados da tela
+shell-screen-corner-description = Arredonda os cantos da tela. Não afeta aplicativos em tela cheia nem capturas de tela.
+shell-corners-internal = Tela integrada
+shell-corners-external = Telas externas

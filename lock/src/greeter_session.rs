@@ -9,6 +9,19 @@ pub(super) type GreeterLink = (
     Option<std::os::unix::net::UnixStream>,
 );
 
+fn apply_corners(choice: Option<u32>) {
+    let policy = choice.unwrap_or(1);
+    let command = format!("hl.config({{decoration={{screen_corners={policy}}}}})");
+    let program = std::env::var_os("ENZUI_HYPR_CONTROL_BIN").unwrap_or_else(|| "enzimos-hyprctl".into());
+    if !std::process::Command::new(program)
+        .args(["eval", &command])
+        .status()
+        .is_ok_and(|status| status.success())
+    {
+        eprintln!("Could not apply login screen corners");
+    }
+}
+
 pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
     let users = accounts::users();
     let (last_user, last_session) = accounts::last();
@@ -17,7 +30,8 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
         .unwrap_or(0);
     let preview = std::env::var("ENZUI_SHELL_PLATFORM_PREVIEW").as_deref() == Ok("1");
     let primary_display = if !preview && let Some(account) = users.get(user) {
-        let (language, display) = accounts::preferences(&account.name);
+        let (language, display, corners) = accounts::preferences(&account.name);
+        apply_corners(corners);
         i18n::select(language);
         display
     } else {
@@ -162,7 +176,8 @@ pub(super) fn greeter_action(
             };
             greeter.user = (greeter.user + step) % users;
             if greeter.power {
-                let (language, display) = accounts::preferences(&greeter.users[greeter.user].name);
+                let (language, display, corners) = accounts::preferences(&greeter.users[greeter.user].name);
+                apply_corners(corners);
                 greeter.primary_display = display;
                 if i18n::select(language) {
                     let selected = greeter.sessions.get(greeter.session).map(|s| s.id.clone());

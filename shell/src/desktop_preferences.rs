@@ -372,6 +372,8 @@ pub struct CompositorPreferences {
     /// X11 apps draw at the display's full resolution (sharp, sized by the
     /// app) instead of being scaled up by the compositor.
     pub x11_sharp: bool,
+    pub rounded_screen_corners: bool,
+    pub external_screen_corners: bool,
     /// Colour mode per output name (`wide`, `hdr`); absent is standard sRGB.
     pub color_modes: std::collections::BTreeMap<String, String>,
     /// Chosen chords per changeable action (`crate::shortcut_map`); an
@@ -418,6 +420,8 @@ impl Default for CompositorPreferences {
             keyboard_layouts: String::new(),
             terminal: String::new(),
             x11_sharp: false,
+            rounded_screen_corners: false,
+            external_screen_corners: false,
             color_modes: std::collections::BTreeMap::new(),
             shortcuts: std::collections::BTreeMap::new(),
             custom_shortcuts: std::collections::BTreeMap::new(),
@@ -684,6 +688,8 @@ impl CompositorPreferences {
         let mut next = Self::from_json(value.get("compositor"))?;
         match change {
             DisplayChange::X11Sharp(on) => next.x11_sharp = *on,
+            DisplayChange::RoundedCorners(on) => next.rounded_screen_corners = *on,
+            DisplayChange::ExternalCorners(on) => next.external_screen_corners = *on,
             DisplayChange::ColorMode {
                 output,
                 mode: Some(mode),
@@ -699,6 +705,8 @@ impl CompositorPreferences {
             value["compositor"] = serde_json::json!({});
         }
         value["compositor"]["x11_sharp"] = next.x11_sharp.into();
+        value["compositor"]["rounded_screen_corners"] = next.rounded_screen_corners.into();
+        value["compositor"]["external_screen_corners"] = next.external_screen_corners.into();
         value["compositor"]["color_modes"] = serde_json::to_value(&next.color_modes)
             .map_err(|_| tr("shell-cannot-encode-colour-modes"))?;
         Ok(())
@@ -1380,7 +1388,7 @@ impl crate::compositor::Compositor {
             .map(|devices| keyboard_groups(&devices))
             .unwrap_or_default();
         let command = format!(
-            "{}\nreturn enzui_apply_desktop_preferences({},{},{},{},{},{},{},{},{},{{accel={},left_handed={},scroll={},tap={},dwt={},repeat_delay={},repeat_rate={},gestures={},zoom={},cursor={},sticky_keys={},slow_keys={},bounce_keys={},color_filter={},border_color={},border_custom={},border_active={},border_inactive={},terminal=\"{}\",x11_sharp={},kb_options=\"{}\",kb_layout=\"{}\",kb_variant=\"{}\"}})",
+            "{}\nreturn enzui_apply_desktop_preferences({},{},{},{},{},{},{},{},{},{{accel={},left_handed={},scroll={},tap={},dwt={},repeat_delay={},repeat_rate={},gestures={},zoom={},cursor={},sticky_keys={},slow_keys={},bounce_keys={},color_filter={},border_color={},border_custom={},border_active={},border_inactive={},terminal=\"{}\",x11_sharp={},rounded_screen_corners={},external_screen_corners={},kb_options=\"{}\",kb_layout=\"{}\",kb_variant=\"{}\"}})",
             include_str!("../../config/desktop-preferences.lua"),
             p.gaps_inner,
             p.gaps_outer,
@@ -1411,6 +1419,8 @@ impl crate::compositor::Compositor {
             p.border_inactive_opacity,
             terminal(p),
             p.x11_sharp,
+            p.rounded_screen_corners,
+            p.external_screen_corners,
             keyboard.2,
             keyboard.0,
             keyboard.1,
@@ -1533,6 +1543,8 @@ pub const COLOR_MODES: [&str; 2] = ["wide", "hdr"];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DisplayChange {
     X11Sharp(bool),
+    RoundedCorners(bool),
+    ExternalCorners(bool),
     /// `None` returns the output to standard sRGB.
     ColorMode {
         output: String,

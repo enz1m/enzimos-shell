@@ -6889,3 +6889,8 @@ shell-metered-updates-note = Se è disattivato, Impostazioni chiede prima di sca
 shell-metered-updates-search-keywords = a consumo dati mobili hotspot download limite dati larghezza di banda
 shell-live-metered-detail = La tua connessione è a consumo
 shell-live-download = Scarica
+
+shell-rounded-screen-corners = Angoli dello schermo arrotondati
+shell-screen-corner-description = Arrotonda gli angoli dello schermo. Le app a schermo intero e le schermate restano invariate.
+shell-corners-internal = Schermo integrato
+shell-corners-external = Schermi esterni

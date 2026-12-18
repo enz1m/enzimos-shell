@@ -6888,3 +6888,8 @@ shell-metered-updates-note = Si está desactivado, Configuración pregunta antes
 shell-metered-updates-search-keywords = medida datos móviles punto de acceso descarga límite de datos ancho de banda
 shell-live-metered-detail = Tu conexión es de uso medido
 shell-live-download = Descargar
+
+shell-rounded-screen-corners = Esquinas redondeadas de la pantalla
+shell-screen-corner-description = Redondea las esquinas de la pantalla. No afecta a las aplicaciones a pantalla completa ni a las capturas.
+shell-corners-internal = Pantalla integrada
+shell-corners-external = Pantallas externas

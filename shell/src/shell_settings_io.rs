@@ -95,7 +95,9 @@ impl Shell {
         }
         let mirror_changed = self.desired_settings.display_mirror != settings.display_mirror;
         let primary_changed = self.desired_settings.primary_display != settings.primary_display;
-        let publish_display = if (primary_changed || !self.chrome_styled)
+        let corners_changed = self.desired_settings.compositor.rounded_screen_corners != settings.compositor.rounded_screen_corners
+            || self.desired_settings.compositor.external_screen_corners != settings.compositor.external_screen_corners;
+        let publish_display = if (primary_changed || corners_changed || !self.chrome_styled)
             && enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
             && let Some(store) = self.settings_store.clone()
         {

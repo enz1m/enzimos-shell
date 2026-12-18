@@ -1018,6 +1018,16 @@ impl Welcome {
             .into_element();
         let mut body = column![
             self.scale_setting(),
+            enz_preferences_row(tr("shell-rounded-screen-corners"))
+                .subtitle(tr("shell-screen-corner-description"))
+                .switch(self.settings.compositor.rounded_screen_corners, |on| {
+                    Message::Change(Change::Display(
+                        enzimos_shell::desktop_preferences::DisplayChange::RoundedCorners(on),
+                    ))
+                })
+                .enabled(self.live())
+                .id_prefix("welcome-rounded-corners")
+                .into_element(),
             self.section("welcome-layout", styles),
             dock,
         ]

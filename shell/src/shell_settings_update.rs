@@ -45,7 +45,7 @@ impl Shell {
                 self.preferences_busy = false;
                 match result {
                     Ok(()) => {
-                        self.desktop_applied = Some(wanted);
+                        self.desktop_applied = (!self.outputs_changed).then_some(wanted);
                         self.desktop_retry_at = None;
                         self.setup_errors.preferences = None;
                         return self.shortcuts_refresh();

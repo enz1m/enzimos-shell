@@ -460,6 +460,42 @@ fn overlaps(a: &Change, b: &Change) -> bool {
     ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah
 }
 
+// Only repack invalid arrangements. A continuous desktop can have offsets
+// and several displays can share one edge. A corner alone isn't traversable.
+fn repair_layout(layout: &mut [Change]) -> bool {
+    let mut pending: Vec<_> = layout.iter().filter(|c| c.enabled).collect();
+    let Some(first) = pending.pop() else {
+        return false;
+    };
+    let mut reached = vec![first];
+    let adjacent = |a: &Change, b: &Change| {
+        let (aw, ah) = a.logical_size();
+        let (bw, bh) = b.logical_size();
+        let (ax, ay) = (a.position.0 as f64, a.position.1 as f64);
+        let (bx, by) = (b.position.0 as f64, b.position.1 as f64);
+        let dx = (ax + aw).min(bx + bw) - ax.max(bx);
+        let dy = (ay + ah).min(by + bh) - ay.max(by);
+        (dx == 0. && dy > 0.) || (dy == 0. && dx > 0.)
+    };
+    while let Some(i) = pending
+        .iter()
+        .position(|c| reached.iter().any(|r| adjacent(c, r)))
+    {
+        reached.push(pending.swap_remove(i));
+    }
+    if pending.is_empty()
+        && !reached
+            .iter()
+            .enumerate()
+            .any(|(i, a)| reached[..i].iter().any(|b| overlaps(a, b)))
+    {
+        return false;
+    }
+    let directions = sides(layout);
+    pack(layout, &directions);
+    true
+}
+
 /// Restores connected-output layouts without switching off the last display.
 pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
     let current = layout(displays);
@@ -522,6 +558,7 @@ pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
         }
         placed.push(index);
     }
+    repair_layout(&mut next);
     (next != current).then_some(next)
 }
 
@@ -964,6 +1001,13 @@ pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restor
                 let _ = apply(&layout);
             }
             connected = Some(keys);
+        } else {
+            // A modeset may settle after the hotplug event. Use actual sizes
+            // here, without reapplying saved modes during a Settings preview.
+            let mut active = layout(&displays);
+            if repair_layout(&mut active) {
+                let _ = apply(&active);
+            }
         }
         let changed = watch.as_mut().is_some_and(|(_, queue, state)| {
             let before = state.serial;
@@ -1390,6 +1434,52 @@ mod tests {
         legacy[0].as_object_mut().unwrap().remove("monitors");
         let legacy = saved_from_json(Some(&legacy)).unwrap();
         assert_eq!(restored(&moved, &legacy).unwrap()[0].scale, 1.5);
+    }
+
+    #[test]
+    fn repair_stale_edges_on_restore_and_hotplug() {
+        let mut d = two();
+        d.outputs[0].modes[0].width = 2880;
+        d.outputs[0].modes[0].height = 1800;
+        d.outputs[0].scale = 1.5;
+        d.outputs[1].position = (1920, 0);
+        let mut solo = d.clone();
+        solo.outputs.pop();
+        solo.outputs[0].scale = 1.75;
+        let repaired = restored(&d, &saved(&solo, &layout(&solo))).unwrap();
+        assert_eq!(repaired[1].position, (1646, 0));
+        for (scale, width) in [(1.25, 2304), (1.5, 1920), (1.75, 1646), (2., 1440)] {
+            let mut stale = layout(&d);
+            stale[0].scale = scale;
+            stale[1].position = (2600, 0);
+            let mut fixed = restored(&d, &saved(&d, &stale)).unwrap_or_else(|| layout(&d));
+            assert_eq!(fixed[1].position, (width, 0));
+            fixed[0].rotation = Rotation::Right;
+            assert!(repair_layout(&mut fixed));
+            assert_eq!(fixed[1].position.0, (1800. / scale).round() as i32);
+            assert!(!repair_layout(&mut fixed));
+        }
+    }
+
+    #[test]
+    fn preserve_connected_offsets_and_repair_missing_middle() {
+        let mut l = layout(&two());
+        let mut third = l[1].clone();
+        third.output = "DP-2".into();
+        third.position = (2920, 300);
+        l.push(third);
+        assert!(!repair_layout(&mut l));
+        l[1].mode.width = 1280;
+        assert!(repair_layout(&mut l));
+        assert_eq!(l[2].position, (2280, 0));
+        l[1].enabled = false;
+        assert!(repair_layout(&mut l));
+        assert_eq!(l[2].position, (1000, 0));
+        l[2].position = (1000, 500);
+        assert!(repair_layout(&mut l));
+        l[2].position = (995, 0);
+        assert!(repair_layout(&mut l));
+        assert!(!repair_layout(&mut l));
     }
 
     fn two() -> Displays {

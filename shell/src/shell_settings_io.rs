@@ -320,13 +320,16 @@ impl Shell {
         let compositor = self.compositor.clone();
         let store = self.settings_store.clone();
         self.preferences_busy = true;
+        self.outputs_changed = false;
         Task::perform(
             async move {
                 let result = compositor.apply_desktop_preferences(&input).await;
                 if let Some(store) = store {
                     let islands = compositor.islands_supported().await;
-                    let colors = compositor.color_support().await.unwrap_or_default();
-                    let status = serde_json::json!({"preferences": input, "error": result.as_ref().err(), "outputs": colors});
+                    let profiles = compositor.sync_profiles(&input).await;
+                    let error = result.as_ref().err().or_else(|| profiles.as_ref().err()).cloned();
+                    let colors = profiles.unwrap_or_default();
+                    let status = serde_json::json!({"preferences": input, "error": error, "outputs": colors});
                     let _ = tokio::task::spawn_blocking(move || {
                         let mut status = status;
                         status["motion_version"] = serde_json::json!(1);

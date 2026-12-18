@@ -554,6 +554,11 @@ class PlatformTests(unittest.TestCase):
                 self.assertFalse((runtime / "outputs-changed").exists())
                 mocks["start_ready_target"].assert_called_once()
 
+    def test_policy_must_belong_to_this_shell(self):
+        for response, expected in (("nil", False), ("41", False), ("42\n", True)):
+            with mock.patch.object(platform,"control",return_value=response):
+                self.assertEqual(platform.desktop_policy_ready({}, {}, 42), expected)
+
     def test_a_shell_exiting_while_its_executable_link_is_gone_is_a_startup_exit(self):
         runtime = self.root / "exiting"
         runtime.mkdir()
@@ -1279,8 +1284,9 @@ class PlatformTests(unittest.TestCase):
     def test_alternate_shell_binaries_are_scoped_without_replacing_defaults(self):
         self.check_binary_directory(".build/qa-target/debug")
 
-    def test_missing_required_helpers_abort_before_creating_a_desktop(self):
-        for helper in ("enzimos-desktop-frame", "enzimos-maximize-preview", "enzimos-wallpaper"):
+    def test_only_core_binaries_gate_desktop_creation(self):
+        for helper in ("enzimos-shell", "enzimos-hyprctl", "enzimos-settings", "enzimos-shell-command",
+                       "enzimos-desktop-frame", "enzimos-maximize-preview", "enzimos-wallpaper"):
             with self.subTest(helper=helper), tempfile.TemporaryDirectory() as directory:
                 self.check_binary_directory(None, missing=helper, root=Path(directory))
 
@@ -1369,12 +1375,12 @@ class PlatformTests(unittest.TestCase):
             env = {"HOME": str(root), "XDG_RUNTIME_DIR": str(runtime), "XDG_CONFIG_HOME": str(root / "config"), "WAYLAND_DISPLAY": str(parent), "DO_NOT_FORWARD": "fixture-value", "XDG_SESSION_ID": "graphical-fixture", "XDG_STATE_HOME": "/foreign/state", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/not-the-nested-bus"}
             with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(platform, "ROOT", project), mock.patch.object(platform, "command", side_effect=command), mock.patch.object(platform, "compositor", return_value={"pid": 123}):
                 args = argparse.Namespace(experimental=True, profile="fixture", build_root=str(build), shell_bin_dir=str(binaries) if alternate else None, headless=[360, 640] if headless else None, memory_mib=1536, exit_with_shell=exit_with_shell)
-                if missing:
+                if missing in ("enzimos-shell", "enzimos-hyprctl"):
                     with self.assertRaisesRegex(RuntimeError, "bundle is incomplete.*" + missing):
                         platform.start(args)
                 else:
                     platform.start(args)
-        if missing:
+        if missing in ("enzimos-shell", "enzimos-hyprctl"):
             self.assertEqual(calls, [])
             return
         self.assertEqual(len(calls), 1)

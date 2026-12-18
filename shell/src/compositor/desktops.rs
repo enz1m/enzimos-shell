@@ -218,6 +218,17 @@ impl Compositor {
         self.desktop_snapshot().await
     }
 
+    pub async fn initialize_desktop(&self) -> Result<String, String> {
+        for delay in [1, 3] {
+            match self.prepare_desktop_frame().await {
+                Ok(output) => return Ok(output),
+                Err(error) => eprintln!("enzimos-shell: desktop initialization: {error}"),
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+        }
+        self.prepare_desktop_frame().await
+    }
+
     pub async fn prepare_desktop_frame(&self) -> Result<String, String> {
         let output = self.starting_desktop_output().await?;
         let name = output["name"]
@@ -228,12 +239,13 @@ impl Compositor {
             *primary = Some(super::core::OutputKey::of(&output));
         }
         let policy = format!(
-            "{}\n{}\n{}\n{}\n{}\nenzui_install_workspace_keys()\nenzui_install_output_pinning()",
+            "{}\n{}\n{}\n{}\n{}\nenzui_install_workspace_keys()\nenzui_install_output_pinning()\nenzui_desktop_policy_ready = {}",
             include_str!("../../../config/desktop-policy.lua"),
             include_str!("../../../config/display-frame.lua"),
             include_str!("../../../config/panel-policy.lua"),
             include_str!("../../../config/workspace-policy.lua"),
-            include_str!("../../../config/output-rules.lua")
+            include_str!("../../../config/output-rules.lua"),
+            std::process::id()
         );
         let response = self
             .request_within(&["eval", &policy], super::core::STARTUP_REQUEST_LIMIT)

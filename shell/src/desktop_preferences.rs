@@ -374,7 +374,7 @@ pub struct CompositorPreferences {
     pub x11_sharp: bool,
     pub rounded_screen_corners: bool,
     pub external_screen_corners: bool,
-    /// Colour mode per output name (`wide`, `hdr`); absent is standard sRGB.
+    /// Profile per EDID identity. Connector keys are retained for older settings.
     pub color_modes: std::collections::BTreeMap<String, String>,
     /// Chosen chords per changeable action (`crate::shortcut_map`); an
     /// action not listed keeps its default.
@@ -584,7 +584,7 @@ impl CompositorPreferences {
         if !valid_terminal(&self.terminal) {
             return Err(tr("shell-invalid-terminal").into());
         }
-        if self.color_modes.len() > 8
+        if self.color_modes.len() > 128
             || !self.color_modes.iter().all(|(output, mode)| {
                 valid_output_name(output) && COLOR_MODES.contains(&mode.as_str())
             })
@@ -681,6 +681,15 @@ impl CompositorPreferences {
         Ok(())
     }
 
+    pub fn retire_port_modes(&mut self, change: &DisplayChange) {
+        if let DisplayChange::ColorMode { output, .. } = change
+            && output.len() == 64
+        {
+            self.color_modes
+                .retain(|_, mode| !matches!(mode.as_str(), "wide" | "hdr"));
+        }
+    }
+
     pub fn update_display_json(
         value: &mut serde_json::Value,
         change: &DisplayChange,
@@ -700,6 +709,7 @@ impl CompositorPreferences {
                 next.color_modes.remove(output);
             }
         }
+        next.retire_port_modes(change);
         next.validate()?;
         if value.get("compositor").is_none() {
             value["compositor"] = serde_json::json!({});
@@ -1368,10 +1378,33 @@ impl CompositorPreferences {
 impl crate::compositor::Compositor {
     /// What each output can show, and its colour preset now.
     pub async fn color_support(&self) -> Result<Vec<ColorSupport>, String> {
-        let monitors: serde_json::Value =
-            serde_json::from_str(&self.request(&["-j", "monitors", "all"]).await?)
-                .map_err(|_| tr("shell-invalid-output-list"))?;
-        Ok(color_support(&monitors))
+        let monitors: serde_json::Value = serde_json::from_str(
+            &self
+                .request_within(
+                    &["-j", "monitors", "all"],
+                    std::time::Duration::from_secs(8),
+                )
+                .await?,
+        )
+        .map_err(|_| tr("shell-invalid-output-list"))?;
+        let query = concat!(
+            "repl local p=hl.plugin.enzui_sidebar_scene local rows={} ",
+            "if p and p.colour_state then for name,value in pairs(p.colour_state()) do ",
+            r#"table.insert(rows,name.."="..value) end end return table.concat(rows,",")"#,
+        );
+        let policy = self
+            .request_within(&["--batch", query], std::time::Duration::from_secs(8))
+            .await
+            .unwrap_or_default();
+        tokio::task::spawn_blocking(move || {
+            let mut outputs = color_support(&monitors);
+            for output in &mut outputs {
+                output.read_policy(&policy);
+            }
+            outputs
+        })
+        .await
+        .map_err(|_| tr("shell-invalid-output-list").to_owned())
     }
     pub async fn apply_desktop_preferences(
         &self,
@@ -1445,16 +1478,6 @@ impl crate::compositor::Compositor {
             _ => {
                 return Err(tr("shell-keyboard-shortcuts-were-rejected").into());
             }
-        }
-        let colors = color_lua(p, &self.color_support().await?);
-        if !colors.is_empty()
-            && self
-                .request(&["eval", &format!("{colors}return \"ok\"")])
-                .await?
-                .trim()
-                != "ok"
-        {
-            return Err(tr("shell-colour-modes-were-rejected").into());
         }
         // The pointer the compositor draws (and the cursor-shape pointers of
         // apps) changes size at once; new apps also get it in XCURSOR_SIZE.
@@ -1536,8 +1559,8 @@ fn restored_groups(before: &[KeyboardGroup], after: &[KeyboardGroup]) -> Vec<(St
         .collect()
 }
 
-/// The colour modes Settings offers beyond standard sRGB.
-pub const COLOR_MODES: [&str; 2] = ["wide", "hdr"];
+/// Older files can contain connector-scoped wide and HDR requests.
+pub const COLOR_MODES: [&str; 4] = ["wide", "hdr", "natural", "vibrant"];
 
 /// A display-wide preference the shell gives the compositor.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1545,7 +1568,7 @@ pub enum DisplayChange {
     X11Sharp(bool),
     RoundedCorners(bool),
     ExternalCorners(bool),
-    /// `None` returns the output to standard sRGB.
+    /// `None` restores the display default.
     ColorMode {
         output: String,
         mode: Option<String>,
@@ -1562,73 +1585,127 @@ pub fn valid_output_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-/// What one output can show, from `hyprctl -j monitors`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+mod connector;
+mod edid;
+mod profiles;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ColorSupport {
     pub name: String,
-    /// The compositor's preset now (`srgb`, `wide`, `hdr`, …).
+    pub key: String,
     pub mode: String,
-    /// The display's EDID describes HDR, or BT.2020 primaries.
+    pub gamut: Option<String>,
     pub hdr: bool,
-    pub wide: bool,
+    pub panel_hdr: bool,
+    pub driver_hdr: Option<bool>,
+    pub natural: Option<String>,
+    pub wide_signal: bool,
+    pub deep_color: bool,
+    pub failed: bool,
+    pub wide_override: Option<i32>,
+    pub disabled: bool,
+}
+
+impl ColorSupport {
+    #[must_use]
+    pub fn profile(&self, preferences: &CompositorPreferences) -> &'static str {
+        if self.natural.is_some()
+            && !preferences
+                .color_modes
+                .get(&self.key)
+                .is_some_and(|mode| mode == "vibrant")
+        {
+            "natural"
+        } else {
+            "vibrant"
+        }
+    }
 }
 
 #[must_use]
 pub fn color_support(monitors: &serde_json::Value) -> Vec<ColorSupport> {
-    monitors
+    let mut outputs: Vec<_> = monitors
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|m| {
-            let name = m["name"]
-                .as_str()
-                .filter(|n| valid_output_name(n))?
-                .to_owned();
+            let name = m["name"].as_str().filter(|n| valid_output_name(n))?;
             let details = &m["hardwareDetails"];
-            Some(ColorSupport {
+            let (panel, driver_hdr) = if details["backend"] == "drm" {
+                connector::read(name).unwrap_or_default()
+            } else {
+                Default::default()
+            };
+            let mut output = describe_color(
                 name,
-                mode: m["colorManagementPreset"]
-                    .as_str()
-                    .unwrap_or("srgb")
-                    .chars()
-                    .take(16)
-                    .collect(),
-                hdr: details["hdr"].as_bool().unwrap_or(false),
-                wide: details["bt2020"].as_bool().unwrap_or(false),
-            })
+                m["colorManagementPreset"].as_str().unwrap_or_default(),
+                details["chroma"] == true,
+                panel,
+                driver_hdr,
+            );
+            output.disabled = m["disabled"] == true;
+            Some(output)
         })
-        .take(8)
-        .collect()
+        .collect();
+    if let Some(store) = crate::settings::Store::from_environment() {
+        profiles::disambiguate(
+            &mut outputs,
+            &store.path().with_file_name("duplicate-displays"),
+        );
+    }
+    outputs
 }
 
-/// Lua that gives each output its wanted preset, for outputs whose preset
-/// differs (a change reconfigures the output).
+fn describe_color(
+    name: &str,
+    mode: &str,
+    chroma: bool,
+    panel: edid::Panel,
+    driver_hdr: Option<bool>,
+) -> ColorSupport {
+    let natural = match panel.gamut {
+        Some("sRGB") | None => None,
+        _ if chroma && panel.native.is_some() => Some("edid"),
+        _ => panel.estimate,
+    };
+    // Units without individual serial numbers remain tied to their connector.
+    let key = if panel.serial || panel.key.is_empty() {
+        panel.key
+    } else {
+        use sha2::{Digest, Sha256};
+        format!("{:x}", Sha256::digest(format!("{}:{name}", panel.key)))
+    };
+    ColorSupport {
+        name: name.to_owned(),
+        key,
+        failed: false,
+        wide_override: Some(if mode == "edid" { -1 } else { 0 }),
+        disabled: false,
+        mode: mode.chars().take(16).collect(),
+        gamut: panel.gamut.map(str::to_owned),
+        panel_hdr: panel.hdr,
+        driver_hdr,
+        hdr: panel.hdr && driver_hdr == Some(true),
+        natural: natural.map(str::to_owned),
+        wide_signal: panel.wide_signal,
+        deep_color: panel.deep_color,
+    }
+}
+
+#[cfg(test)]
+mod color_tests;
+
 #[must_use]
 pub fn color_lua(preferences: &CompositorPreferences, support: &[ColorSupport]) -> String {
     let mut lua = String::new();
     for output in support {
-        let wanted = preferences
-            .color_modes
-            .get(&output.name)
-            .map_or("srgb", String::as_str);
-        // Only what the display reports it can show; anything else is sRGB.
-        let wanted = match wanted {
-            "hdr" if output.hdr => "hdr",
-            "wide" if output.wide || output.hdr => "wide",
-            _ => "srgb",
-        };
-        let current = if output.mode == "auto" {
-            "srgb"
-        } else {
-            output.mode.as_str()
-        };
-        if current != wanted {
-            let depth = if wanted == "srgb" { 8 } else { 10 };
-            let _ = writeln!(
-                lua,
-                "hl.monitor({{output = \"{}\", cm = \"{wanted}\", bitdepth = {depth}}})",
-                output.name
-            );
+        if !output.manageable() || !valid_output_name(&output.name) {
+            continue;
+        }
+        let wanted = output.target(preferences);
+        if !output.matches_mode(wanted) {
+            output.rule(&mut lua, wanted);
         }
     }
     lua

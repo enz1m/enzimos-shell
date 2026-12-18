@@ -29,6 +29,7 @@ pub enum Command {
     Search,
     Launcher,
     Controls,
+    Settings,
     DesktopLayout,
     Dock,
     FocusDock,
@@ -60,7 +61,7 @@ pub enum Command {
 }
 
 impl Command {
-    const ALL: [(Self, &'static str); 46] = [
+    const ALL: [(Self, &'static str); 47] = [
         (Self::VolumeUp, "volume-up"),
         (Self::VolumeDown, "volume-down"),
         (Self::VolumeMute, "volume-mute"),
@@ -87,6 +88,7 @@ impl Command {
         (Self::Search, "search"),
         (Self::Launcher, "launcher"),
         (Self::Controls, "controls"),
+        (Self::Settings, "settings"),
         (Self::DesktopLayout, "desktop-layout"),
         (Self::Dock, "dock"),
         (Self::FocusDock, "focus-dock"),

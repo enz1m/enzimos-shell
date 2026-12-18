@@ -34,18 +34,19 @@ impl Shell {
                 )
             }
             Message::SettingsLaunched(serial, result) => {
-                if serial == self.panel_action_serial
-                    && let Err(error) = result
-                {
-                    self.notice = Some(error);
+                // Reopening the panel invalidates a toast, not the helper's health.
+                self.setup_errors.settings = result.err();
+                if serial == self.panel_action_serial && !self.control_visible {
+                    self.notice.clone_from(&self.setup_errors.settings);
                 }
-                Task::none()
+                self.control_body = None;
+                self.reflow_controls()
             }
             Message::DesktopPreferencesApplied(wanted, result) => {
                 self.preferences_busy = false;
                 match result {
                     Ok(()) => {
-                        self.desktop_applied = Some(wanted);
+                        self.desktop_applied = (!self.outputs_changed).then_some(wanted);
                         self.desktop_retry_at = None;
                         self.setup_errors.preferences = None;
                         return self.shortcuts_refresh();
@@ -67,6 +68,7 @@ impl Shell {
                     }
                     Task::none()
                 } else {
+                    let previous = self.setup_errors.sidebar.clone();
                     match result {
                         Ok(input) => {
                             if self.metrics.islands.is_none()
@@ -77,6 +79,7 @@ impl Shell {
                             {
                                 input.reset();
                             }
+                            self.setup_errors.sidebar = None;
                             self.surface_globals = Some(input.globals());
                             self.surface_inputs.insert(id, input);
                             self.sidebar_input_failed = false;
@@ -86,7 +89,12 @@ impl Shell {
                             self.setup_errors.sidebar = Some(error);
                         }
                     }
-                    Task::none()
+                    if previous != self.setup_errors.sidebar {
+                        self.control_body = None;
+                        self.reflow_controls()
+                    } else {
+                        Task::none()
+                    }
                 }
             }
             Message::SurfaceInputReady(id, result) => {
@@ -296,9 +304,18 @@ impl Shell {
             }
             Message::SettingsShortcutReady(result) => {
                 self.settings_shortcut_busy = false;
-                let before = self.setup_errors.shortcut.clone();
+                let before = (
+                    self.setup_errors.shortcut.clone(),
+                    self.setup_errors.settings.clone(),
+                );
                 match result {
-                    Ok(()) => {
+                    Ok(available) => {
+                        if !available {
+                            self.setup_errors.settings = Some(
+                                enzimos_shell::i18n::tr("shell-settings-executable-is-unavailable")
+                                    .into(),
+                            );
+                        }
                         self.setup_errors.shortcut = None;
                         self.settings_shortcut_retry_at = None;
                     }
@@ -309,8 +326,14 @@ impl Shell {
                             Some(Instant::now() + Duration::from_secs(3));
                     }
                 }
-                self.quiet = self.setup_errors.shortcut == before;
-                Task::none()
+                self.quiet = self.setup_errors.shortcut == before.0
+                    && self.setup_errors.settings == before.1;
+                if self.quiet {
+                    Task::none()
+                } else {
+                    self.control_body = None;
+                    self.reflow_controls()
+                }
             }
             _ => Task::none(),
         }

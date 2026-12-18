@@ -44,6 +44,7 @@ pub struct Platform {
     pub enzimos: bool,
     /// `dev.enzim.System1` answered.
     pub system1: bool,
+    pub system1_advertised: bool,
     /// NetworkManager runs on the system bus.
     pub network_manager: bool,
     /// What manages the network instead, while NetworkManager does not.
@@ -217,7 +218,6 @@ fn remember(platform: &Platform) {
 }
 
 /// The platform, detected again when the last detection is older than 30 s.
-/// Once `dev.enzim.System1` has answered it is not asked again.
 pub async fn current() -> Platform {
     let previous = LATEST.lock().ok().and_then(|latest| latest.clone());
     if let Some((at, platform)) = &previous
@@ -225,15 +225,14 @@ pub async fn current() -> Platform {
     {
         return platform.clone();
     }
-    let system1 = previous.is_some_and(|(_, platform)| platform.system1)
-        || tokio::time::timeout(
-            Duration::from_secs(3),
-            crate::system_settings::enzimos::Backend::connect(),
-        )
-        .await
-        .ok()
-        .flatten()
-        .is_some();
+    let system1 = tokio::time::timeout(
+        Duration::from_secs(3),
+        crate::system_settings::enzimos::Backend::connect(),
+    )
+    .await
+    .ok()
+    .flatten()
+    .is_some();
     detect(&SystemControls::from_environment(), system1).await
 }
 
@@ -342,6 +341,7 @@ pub(crate) async fn detect_on(
     Platform {
         enzimos,
         system1,
+        system1_advertised: on_system("dev.enzim.System1"),
         host_updates: std::path::Path::new(crate::system_settings::live_updates::HOST_WORKER)
             .exists(),
         network_manager,

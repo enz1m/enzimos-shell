@@ -573,45 +573,88 @@ impl SettingsApp {
         let Some(support) = self.display_colors.iter().find(|s| s.name == name) else {
             return self.mark_control_anchor("display/color", Space::new());
         };
-        let label = |mode: &str| match mode {
-            "wide" => tr("shell-wide-colour"),
-            "hdr" => "HDR",
-            _ => enzimos_shell::i18n::tr("shell-standard-srgb"),
+        let gamut = match support.gamut.as_deref() {
+            None if support.applied_profile().is_none() => tr("shell-unknown").to_owned(),
+            None => tr("shell-gamut-unknown").to_owned(),
+            Some("sRGB") => tr("shell-gamut-standard").to_owned(),
+            Some("wide") => tr("shell-wide-colour").to_owned(),
+            Some(value) => tr!("shell-gamut-approx", "arg0" => value.to_owned()),
         };
-        let set = |mode: Option<&str>| {
-            Parent::Change(enzimos_shell::settings::Change::Display(
-                DisplayChange::ColorMode {
-                    output: name.to_owned(),
-                    mode: mode.map(str::to_owned),
-                },
-            ))
+        let hdr = match (support.panel_hdr, support.driver_hdr) {
+            (true, Some(true)) => tr("shell-hdr-supported"),
+            (true, Some(false)) => tr("shell-hdr-driver"),
+            (true, None) => tr("shell-hdr-unverified"),
+            (false, _) if support.gamut.is_none() => "",
+            _ => tr("shell-hdr-absent"),
         };
-        let wanted = self
-            .settings
-            .compositor
-            .color_modes
-            .get(name)
-            .map_or("srgb", String::as_str);
-        let mut choices = vec![(label("srgb").to_owned(), set(None))];
-        if support.wide || support.hdr {
-            choices.push((label("wide").to_owned(), set(Some("wide"))));
+        let mut note = if hdr.is_empty() {
+            gamut
+        } else {
+            format!("{gamut} · {hdr}")
+        };
+        if support.natural.is_some()
+            && self
+                .settings
+                .compositor
+                .color_modes
+                .values()
+                .any(|mode| matches!(mode.as_str(), "wide" | "hdr"))
+        {
+            note.push_str(" · ");
+            note.push_str(tr("shell-profile-legacy"));
         }
-        if support.hdr {
-            choices.push((label("hdr").to_owned(), set(Some("hdr"))));
+        if support.failed {
+            note = tr("shell-colour-modes-were-rejected").to_owned();
+        } else if support.natural.is_some() {
+            note.push_str(" · ");
+            note.push_str(tr(if support.natural.as_deref() == Some("edid") {
+                "shell-profile-note"
+            } else {
+                "shell-profile-estimate"
+            }));
         }
-        if choices.len() == 1 {
+        if support.natural.is_none() || support.mode == "icc" || support.mode.is_empty() {
+            if support.mode == "icc" {
+                note.push_str(" · ICC")
+            } else if support.mode.is_empty() && !support.failed {
+                note.push_str(" · ");
+                note.push_str(tr("shell-unknown"));
+            }
             return self.mark_setting(
                 "display/color",
                 crate::settings_app::settings_row(tr("shell-colour"))
                     .icon("palette")
-                    .subtitle(tr(
-                        "shell-standard-srgb-this-display-does-not-report-wide-colour-or-hdr",
-                    ))
+                    .subtitle(note)
                     .subtitle_wrap(true)
                     .into_element(),
             );
         }
-        self.choice_setting("display/color", label(wanted), choices)
+        let profile = support.applied_profile();
+        let choices = [
+            ("natural", tr("shell-profile-natural")),
+            ("vibrant", tr("shell-profile-vibrant")),
+        ];
+        let current = match profile {
+            Some("natural") => choices[0].1,
+            Some("vibrant") => choices[1].1,
+            _ if support.mode == "icc" => "ICC",
+            _ => tr("shell-unknown"),
+        };
+        let actions = choices
+            .into_iter()
+            .map(|(mode, label)| {
+                (
+                    label.to_owned(),
+                    Parent::Change(enzimos_shell::settings::Change::Display(
+                        DisplayChange::ColorMode {
+                            output: support.key.clone(),
+                            mode: Some(mode.to_owned()),
+                        },
+                    )),
+                )
+            })
+            .collect();
+        self.choice_setting_with_note("display/color", current, actions, note)
     }
     fn position_row<'a>(&self, output: &Output, displays: &Displays) -> Element<'a, Parent> {
         let layout = display::layout(displays);

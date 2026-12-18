@@ -140,21 +140,96 @@ pub enum Action {
     Eject(crate::drives::Mounted),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lane {
+    Audio,
+    Brightness,
+    Network,
+    Bluetooth,
+    Drives,
+    Profile,
+    Game,
+    Power,
+    Lock,
+}
+
+impl Action {
+    pub fn lane(&self) -> Lane {
+        match self {
+            Self::AudioDevice(_) | Self::Volume(_) | Self::Mute(_) | Self::MicrophoneMute(_) => {
+                Lane::Audio
+            }
+            Self::Brightness(_) => Lane::Brightness,
+            Self::Wifi(_) => Lane::Network,
+            Self::Bluetooth(_) => Lane::Bluetooth,
+            Self::Mount(_) | Self::Eject(_) => Lane::Drives,
+            Self::PowerMode(_) => Lane::Profile,
+            Self::GameMode(_) => Lane::Game,
+            Self::Lock => Lane::Lock,
+            Self::PowerOff
+            | Self::Restart
+            | Self::PowerOffAnyway
+            | Self::RestartAnyway
+            | Self::Suspend
+            | Self::LogOut => Lane::Power,
+        }
+    }
+}
+
 #[derive(Default)]
-pub struct ActionQueue(VecDeque<Action>);
+pub struct ActionQueue {
+    active: Vec<Action>,
+    pending: VecDeque<Action>,
+}
 impl ActionQueue {
-    pub fn push(&mut self, action: Action) {
-        self.0.retain(|old| match (old, &action) {
+    pub fn busy(&self, lane: Lane) -> bool {
+        self.active.iter().any(|action| action.lane() == lane)
+    }
+
+    pub fn volume_pending(&self) -> bool {
+        self.active
+            .iter()
+            .chain(&self.pending)
+            .any(|action| matches!(action, Action::Volume(_)))
+    }
+
+    /// One in flight per feature. Keep the latest value of each slider or
+    /// toggle. Never replay a destructive operation after another completes.
+    pub fn start(&mut self, action: Action) -> Option<Action> {
+        let lane = action.lane();
+        if !self.busy(lane) {
+            self.active.push(action.clone());
+            return Some(action);
+        }
+        if matches!(lane, Lane::Power | Lane::Lock | Lane::Drives) {
+            return None;
+        }
+        self.pending.retain(|old| match (old, &action) {
             (Action::AudioDevice(a), Action::AudioDevice(b)) => a.kind != b.kind,
             _ => std::mem::discriminant(old) != std::mem::discriminant(&action),
         });
-        if self.0.len() < 8 {
-            self.0.push_back(action);
-        }
+        self.pending.push_back(action);
+        None
     }
-    pub fn pop(&mut self) -> Option<Action> {
-        self.0.pop_front()
+
+    pub fn finish(&mut self, lane: Lane) -> Option<Action> {
+        self.active.retain(|action| action.lane() != lane);
+        let i = self.pending.iter().position(|a| a.lane() == lane)?;
+        self.pending.remove(i)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn independent_controls_do_not_wait_for_a_busy_lane() {
+    let mut q = ActionQueue::default();
+    assert!(q.start(Action::Wifi(true)).is_some());
+    assert!(q.start(Action::Volume(10)).is_some());
+    assert!(q.start(Action::Volume(20)).is_none());
+    assert!(q.start(Action::Volume(30)).is_none());
+    assert!(q.start(Action::Brightness(50)).is_some());
+    assert!(matches!(q.finish(Lane::Audio), Some(Action::Volume(30))));
+    assert!(q.busy(Lane::Network));
 }
 
 // Why a system tool call failed.
@@ -458,7 +533,7 @@ impl SystemControls {
                 return (None, false);
             }
             if self.bus
-                && let Some(powered) = bluetooth_powered().await
+                && let Some(powered) = crate::bus::bounded(bluetooth_powered()).await.flatten()
             {
                 return (Some(powered), false);
             }
@@ -513,7 +588,11 @@ impl SystemControls {
         };
         let (power_mode, drives, game_mode, platform) = tokio::join!(
             crate::power_mode::read(),
-            crate::drives::mounted(),
+            async {
+                crate::bus::bounded(crate::drives::mounted())
+                    .await
+                    .flatten()
+            },
             crate::game_mode::read(),
             platform
         );
@@ -534,7 +613,9 @@ impl SystemControls {
             .ok()
             .flatten();
         let (battery, battery_warning_level) = match if self.bus && self.allow_power {
-            crate::battery_warnings::reading().await
+            crate::bus::bounded(crate::battery_warnings::reading())
+                .await
+                .flatten()
         } else {
             None
         } {
@@ -559,7 +640,9 @@ impl SystemControls {
             battery_warning_level,
             screenshot: self.tool("grim").is_some(),
             dictation: self.tool("enzimos-dictation").is_some(),
-            lock: crate::session_lock::command().is_some() || self.tool("swaylock").is_some(),
+            lock: crate::session_lock::managed()
+                || crate::session_lock::command().is_some()
+                || self.tool("swaylock").is_some(),
             power: self.allow_power && self.tool("systemctl").is_some(),
         }
     }
@@ -779,16 +862,21 @@ impl SystemControls {
                     return Err(tr("shell-bluetooth-did-not-reach-the-requested-state").into());
                 }
             }
-            Action::Lock if crate::session_lock::command().is_some() => {
-                if let Err(error) = crate::session_lock::lock().await {
-                    if self.tool("swaylock").is_none() {
-                        return Err(error);
-                    }
-                    self.run("swaylock", &["--daemonize", "--color", "202124"])
-                        .await?;
-                }
+            Action::Lock
+                if crate::session_lock::managed() || crate::session_lock::command().is_some() =>
+            {
+                // A caller timeout does not cancel the shared acquisition.
+                // Never race another client against a native lock.
+                crate::session_lock::lock().await?;
             }
             Action::Lock => {
+                static FALLBACK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+                let _guard = FALLBACK
+                    .try_lock()
+                    .map_err(|_| tr("shell-the-lock-screen-is-still-starting"))?;
+                if crate::session_lock::locking() {
+                    return Err(tr("shell-the-lock-screen-is-still-starting").into());
+                }
                 self.run("swaylock", &["--daemonize", "--color", "202124"])
                     .await?;
             }

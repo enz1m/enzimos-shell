@@ -284,6 +284,7 @@ impl Settings {
                         next.color_modes.remove(output);
                     }
                 }
+                next.retire_port_modes(change);
                 next.validate()?;
                 self.compositor = next;
             }

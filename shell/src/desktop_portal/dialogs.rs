@@ -139,7 +139,7 @@ impl Dialogs {
                 Err(1)
             }
             answer = async {
-                let mut dialog = prepare.await?;
+                let mut dialog = tokio::time::timeout(std::time::Duration::from_secs(20), prepare).await.map_err(|_| 2u32)??;
                 dialog.id = id;
                 let (reply, answer) = oneshot::channel();
                 shown = match choices {

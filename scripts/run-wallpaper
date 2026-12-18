@@ -309,6 +309,8 @@ def run():
     shown_scene, shown_output = {}, {}
     shown_idle = {}
     serial = [0]
+    failures = 0
+    last_start = 0
 
     def stop(signum, frame):
         nonlocal stopping
@@ -511,7 +513,17 @@ def run():
                     status(wanted, None)
                 unreadable = False
                 if wanted != requested or current is None or current.poll() is not None or output_changed or backdrop_lost:
+                    now = time.monotonic()
+                    if wanted != requested or now - last_start >= 60:
+                        failures = 0
+                    elif current is None or current.poll() is not None or backdrop_lost:
+                        remaining = last_start + 2 ** min(failures + 1, 5) - now
+                        if remaining > 0:
+                            pause(remaining)
+                            continue
+                        failures = min(failures + 1, 5)
                     requested = wanted
+                    last_start = now
                     wanted_live = shown(wanted, config)["kind"] == "live"
                     try:
                         replaced_backdrop = False

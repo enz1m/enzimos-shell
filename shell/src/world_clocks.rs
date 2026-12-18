@@ -33,22 +33,27 @@ pub struct WorldTime {
     pub day: Option<&'static str>,
 }
 
-/// The time in each of `zones` now. Blocking (one short `date` per zone).
+/// The time in each of `zones` now.
 #[must_use]
-pub fn now(zones: &[String], h24: bool) -> Vec<WorldTime> {
+pub async fn now(zones: &[String], h24: bool) -> Vec<WorldTime> {
     let here = chrono::Local::now().date_naive();
     let format = "+%Y-%m-%d %H:%M";
-    zones
-        .iter()
-        .filter(|zone| valid(zone))
-        .filter_map(|zone| {
-            let output = std::process::Command::new("date")
-                .arg(format)
-                .env("TZ", zone)
-                .stdin(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .output()
-                .ok()?;
+    let mut result = Vec::new();
+    for zone in zones.iter().filter(|zone| valid(zone)).take(MAX) {
+        if let Some(clock) = (async {
+            let output = tokio::time::timeout(
+                std::time::Duration::from_millis(500),
+                tokio::process::Command::new("date")
+                    .kill_on_drop(true)
+                    .arg(format)
+                    .env("TZ", zone)
+                    .stdin(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .output(),
+            )
+            .await
+            .ok()?
+            .ok()?;
             let text = String::from_utf8(output.stdout).ok()?;
             let (date, time) = text.trim().split_once(' ')?;
             let date = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
@@ -65,5 +70,10 @@ pub fn now(zones: &[String], h24: bool) -> Vec<WorldTime> {
                 day,
             })
         })
-        .collect()
+        .await
+        {
+            result.push(clock);
+        }
+    }
+    result
 }

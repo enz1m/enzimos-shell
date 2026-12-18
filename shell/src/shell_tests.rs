@@ -446,3 +446,80 @@ fn capture_sources_hide_the_clipboard_preview_but_a_sharing_grant_does_not() {
     shell.compositor_capture = true;
     assert!(shell.screen_may_be_seen());
 }
+
+#[test]
+fn old_reads_cannot_replace_live_controls() {
+    let mut shell = controls_shell();
+    shell.system.network.wifi_enabled = Some(true);
+    shell.network_generation = 2;
+    let mut old = SystemSnapshot::default();
+    old.network.wifi_enabled = Some(false);
+    let _ = shell.update(Message::SystemRefreshed(
+        shell.system_generation,
+        0,
+        1,
+        Some(Action::Wifi(false)),
+        Some(old),
+    ));
+    assert_eq!(shell.system.network.wifi_enabled, Some(true));
+    shell.disk_probe_pending = true;
+    let _ = shell.update(Message::DiskChecked(Instant::now(), true));
+    assert!(!shell.disk_probe_pending && shell.notice.is_none());
+    shell.setup_errors.settings = Some("settings".into());
+    shell.setup_errors.lock = Some("lock".into());
+    assert_eq!(shell.setup_errors.message(), Some("lock"));
+}
+
+#[tokio::test]
+async fn reconcile_mixed_audio_and_delayed_brightness() {
+    use enzimos_shell::commands::Command;
+    use enzimos_shell::system_controls::{Audio, Brightness, Lane};
+    let mut shell = controls_shell();
+    shell.system.audio = Some(Audio {
+        percent: 40,
+        muted: false,
+    });
+    shell.system.brightness = Some(Brightness {
+        device: "panel".into(),
+        percent: 50,
+    });
+    let _ = shell.run_command(Command::VolumeUp);
+    let _ = shell.enqueue_system(Action::MicrophoneMute(true));
+    let _ = shell.update(Message::ActionFinished(Action::Volume(45), Ok(())));
+    assert!(!shell.system_queue.volume_pending());
+    assert!(shell.system_queue.busy(Lane::Audio));
+    let _ = shell.update(Message::ActionFinished(
+        Action::MicrophoneMute(true),
+        Ok(()),
+    ));
+    let _ = shell.run_command(Command::BrightnessUp);
+    let _ = shell.update(Message::ActionFinished(Action::Brightness(55), Ok(())));
+    let old = shell.system_generation;
+    let _ = shell.close_controls();
+    assert_eq!(shell.system_generation, old);
+    let _ = shell.run_command(Command::BrightnessUp);
+    assert_eq!(shell.brightness_draft, Some(60));
+    let _ = shell.update(Message::ActionFinished(Action::Brightness(60), Ok(())));
+    let mut snapshot = shell.system.clone();
+    snapshot.audio.as_mut().unwrap().percent = 45;
+    snapshot.brightness.as_mut().unwrap().percent = 60;
+    let _ = shell.update(Message::SystemRefreshed(
+        old,
+        0,
+        0,
+        None,
+        Some(snapshot.clone()),
+    ));
+    assert_eq!(shell.volume_draft, Some(45));
+    let _ = shell.update(Message::SystemRefreshed(
+        shell.system_generation,
+        shell.audio_generation,
+        shell.network_generation,
+        Some(Action::Brightness(60)),
+        Some(snapshot),
+    ));
+    assert_eq!((shell.volume_draft, shell.brightness_draft), (None, None));
+    assert_eq!(shell.system.audio.unwrap().percent, 45);
+    assert_eq!(shell.system.brightness.unwrap().percent, 60);
+    assert!(shell.reconcile.is_empty());
+}

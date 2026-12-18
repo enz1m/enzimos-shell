@@ -113,13 +113,16 @@ fn cover_recovery_stream() -> impl iced::futures::Stream<Item = String> {
         };
         let mut quiet_checks = 0;
         loop {
-            if request_within(
-                &compositor,
-                &["enzuisleepcover", "recovery"],
-                Duration::from_secs(1),
-            )
-            .await
-            .is_ok_and(|status| status.trim() == "needed")
+            // The active supervisor owns ordinary lock recovery. Waking
+            // an idle-blanked output here would undo the requested blank.
+            if !crate::session_lock::locking()
+                && request_within(
+                    &compositor,
+                    &["enzuisleepcover", "recovery"],
+                    Duration::from_secs(1),
+                )
+                .await
+                .is_ok_and(|status| status.trim() == "needed")
             {
                 set_displays(Some(&compositor), true).await;
                 attach_resume_locker().await;
@@ -204,6 +207,13 @@ async fn present_sleep_cover(compositor: &crate::compositor::Compositor) -> Resu
         return Err(cover_error());
     }
     Ok(Cover::Ready)
+}
+
+pub(crate) async fn confirm_lock_cover(compositor: &crate::compositor::Compositor) -> bool {
+    matches!(
+        cover_within(Some(compositor), Duration::from_secs(1)).await,
+        Ok(Cover::Ready)
+    )
 }
 
 fn cover_error() -> String {

@@ -27,11 +27,7 @@ pub fn locking() -> bool {
 
 /// The lock client next to the shell's own binaries, else on `PATH`.
 pub fn command() -> Option<PathBuf> {
-    let executable = |p: &PathBuf| {
-        use std::os::unix::fs::PermissionsExt;
-        p.metadata()
-            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    };
+    let executable = |p: &PathBuf| crate::native_helper::available(p);
     std::env::var_os("ENZUI_SHELL_BIN_DIR")
         .map(|d| PathBuf::from(d).join("enzimos-lock"))
         .filter(executable)
@@ -44,8 +40,8 @@ pub fn command() -> Option<PathBuf> {
 }
 
 const LOCK_DEADLINE: Duration = Duration::from_secs(15);
-// A lock client that has not reported by then is stopped so a new lock can start.
-const STARTUP_LIMIT: Duration = Duration::from_secs(135);
+// At the deadline retire only a client known not to own the lock.
+const STARTUP_LIMIT: Duration = LOCK_DEADLINE;
 
 // The pending or settled outcome of the latest lock client start, shared by every caller.
 type Outcome = Option<Result<(), String>>;
@@ -79,19 +75,34 @@ pub async fn lock_for_sleep(limit: Duration) -> Result<(), String> {
 pub const SLEEP_LOCK_LIMIT: Duration = LOCK_DEADLINE;
 
 async fn start_lock(limit: Duration, sleeping: bool) -> Result<(), String> {
-    lock_with(
-        command().ok_or_else(|| tr("shell-the-enzui-lock-screen-is-not-installed"))?,
-        limit,
-        sleeping,
-    )
-    .await
+    request_lock(Program::Native, limit, sleeping).await
 }
 
+pub(crate) fn managed() -> bool {
+    std::env::var("ENZUI_MANAGED_LOCK").as_deref() == Ok("1")
+}
+
+enum Program {
+    Native,
+    #[cfg(test)]
+    Fixture(PathBuf),
+}
+
+#[cfg(test)]
 async fn lock_with(program: PathBuf, limit: Duration, sleeping: bool) -> Result<(), String> {
+    request_lock(Program::Fixture(program), limit, sleeping).await
+}
+
+async fn request_lock(program: Program, limit: Duration, sleeping: bool) -> Result<(), String> {
     let mut outcome = {
         let mut attempt = ATTEMPT
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if STARTING.load(Ordering::Acquire)
+            && attempt.as_ref().is_some_and(|rx| rx.borrow().is_some())
+        {
+            return Err(tr("shell-the-lock-screen-is-still-starting").into());
+        }
         if HELD.load(Ordering::Acquire) && locked() {
             return Ok(());
         }
@@ -102,10 +113,9 @@ async fn lock_with(program: PathBuf, limit: Duration, sleeping: bool) -> Result<
         {
             Some(pending) => pending.clone(),
             None => {
-                let (child, lines) = launch(&program, sleeping)?;
                 let (sender, receiver) = watch::channel(None);
                 STARTING.store(true, Ordering::Release);
-                tokio::spawn(acquire(program, child, lines, sender, sleeping));
+                tokio::spawn(acquire(program, sender, sleeping));
                 *attempt = Some(receiver.clone());
                 receiver
             }
@@ -122,8 +132,17 @@ async fn lock_with(program: PathBuf, limit: Duration, sleeping: bool) -> Result<
 
 type Lines = tokio::io::Lines<BufReader<tokio::process::ChildStdout>>;
 
-fn launch(program: &PathBuf, sleeping: bool) -> Result<(tokio::process::Child, Lines), String> {
-    let mut command = tokio::process::Command::new(program);
+fn launch(program: &Program, sleeping: bool) -> Result<(tokio::process::Child, Lines), String> {
+    // Resolve again on each attempt so a repaired installation can take over.
+    let path = match program {
+        Program::Native => {
+            command().ok_or_else(|| tr("shell-the-enzui-lock-screen-is-not-installed"))?
+        }
+        #[cfg(test)]
+        Program::Fixture(path) => path.clone(),
+    };
+    let mut command = tokio::process::Command::new(path);
+    command.env(crate::native_helper::CHILD_ROLE, "lock");
     if CRASHED.load(Ordering::Acquire) {
         command.env("ENZUI_LOCK_SOFTWARE", "1");
     }
@@ -145,19 +164,6 @@ fn launch(program: &PathBuf, sleeping: bool) -> Result<(tokio::process::Child, L
     Ok((child, BufReader::new(stdout).lines()))
 }
 
-async fn spawn(
-    program: &PathBuf,
-) -> Result<(tokio::process::Child, Lines, Option<String>), String> {
-    let (mut child, mut lines) = launch(program, false)?;
-    match tokio::time::timeout(LOCK_DEADLINE, lines.next_line()).await {
-        Ok(Ok(first)) => Ok((child, lines, first)),
-        _ => {
-            let _ = child.kill().await;
-            Err(tr("shell-the-lock-screen-could-not-start").into())
-        }
-    }
-}
-
 fn note_crash(status: std::process::ExitStatus) -> bool {
     use std::os::unix::process::ExitStatusExt;
     let crashed = status.signal().is_some_and(|signal| {
@@ -177,51 +183,131 @@ fn note_crash(status: std::process::ExitStatus) -> bool {
     crashed
 }
 
-// Only the compositor acknowledgement, reported as `locked`, publishes LockedHint.
-async fn acquire(
-    program: PathBuf,
-    mut child: tokio::process::Child,
-    mut lines: Lines,
-    outcome: watch::Sender<Outcome>,
-    sleeping: bool,
-) {
-    let deadline = tokio::time::Instant::now() + STARTUP_LIMIT;
-    let mut retried = false;
-    let first = loop {
-        let first = tokio::time::timeout_at(deadline, lines.next_line()).await;
-        // A client that crashed after taking the lock leaves it without a surface.
-        if !retried
-            && matches!(first, Ok(Ok(None) | Err(_)))
-            && tokio::time::timeout(Duration::from_secs(1), child.wait())
-                .await
-                .is_ok_and(|status| status.is_ok_and(note_crash))
-            && let Ok((next, next_lines)) = launch(&program, sleeping)
-        {
-            retried = true;
-            (child, lines) = (next, next_lines);
-            continue;
+async fn backoff(failures: &mut u32) {
+    let delay = Duration::from_millis(500 << (*failures).min(5));
+    *failures = failures.saturating_add(1);
+    tokio::time::sleep(delay).await;
+}
+
+// The compositor secures input synchronously when armed, before the first
+// private frame is presented. Never reserve a sleep transition for a normal lock.
+async fn arm_cover() {
+    // When control IPC is unavailable, still try the native Wayland client.
+    // Retry the cover on a failed launch or a confirmed open seat.
+    if let Ok(compositor) = crate::compositor::Compositor::from_environment()
+        && crate::power_policy::confirm_lock_cover(&compositor).await
+        && !LOCKED.swap(true, Ordering::AcqRel)
+    {
+        locked_hint(true).await;
+    }
+}
+
+async fn acquire(program: Program, outcome: watch::Sender<Outcome>, sleeping: bool) {
+    let managed = managed();
+    let mut failures = 0u32;
+    // Own recovery before probing the filesystem. Even a missing first
+    // executable must leave a protected seat and a supervisor waiting for repair.
+    let (mut child, mut lines) = loop {
+        if managed {
+            arm_cover().await;
         }
-        break first;
+        match launch(&program, sleeping) {
+            Ok(client) => break client,
+            Err(error) if !managed => {
+                outcome.send_replace(Some(Err(error)));
+                STARTING.store(false, Ordering::Release);
+                return;
+            }
+            Err(_) => backoff(&mut failures).await,
+        }
     };
-    let settle = |result: Result<(), String>| {
-        STARTING.store(false, Ordering::Release);
-        outcome.send_replace(Some(result));
-    };
-    match first {
-        Ok(Ok(Some(line))) if line.trim() == "locked" => {
+    let mut late_ack = false;
+    'attempt: loop {
+        let acknowledged = std::mem::take(&mut late_ack)
+            || matches!(
+                tokio::time::timeout(STARTUP_LIMIT, lines.next_line()).await,
+                Ok(Ok(Some(line))) if line.trim() == "locked"
+            );
+        let mut authenticated = false;
+        if acknowledged {
             LOCKED.store(true, Ordering::Release);
             HELD.store(true, Ordering::Release);
-            settle(Ok(()));
+            STARTING.store(false, Ordering::Release);
+            outcome.send_replace(Some(Ok(())));
             locked_hint(true).await;
-            supervise(program, child, lines).await;
+            let since = std::time::Instant::now();
+            authenticated = reap(child, lines).await;
+            if since.elapsed() >= Duration::from_secs(60) {
+                failures = 0;
+            }
+            STARTING.store(true, Ordering::Release);
+            HELD.store(false, Ordering::Release);
+        } else {
+            // A missing startup line is not evidence that the locker failed
+            // to take ownership. Never replace a live owner on that basis.
+            loop {
+                if let Ok(Some(status)) = child.try_wait() {
+                    note_crash(status);
+                    break;
+                }
+                match protection().await {
+                    Protection::Open | Protection::Vacant => {
+                        let _group = crate::native_helper::StartupGroup::new(child.id());
+                        let _ = child.start_kill();
+                        if tokio::time::timeout(Duration::from_secs(1), child.wait())
+                            .await
+                            .is_ok_and(|s| s.is_ok())
+                        {
+                            break;
+                        }
+                    }
+                    Protection::Occupied => {
+                        // An acquired locker may still complete authentication.
+                        if let Ok(Ok(Some(line))) =
+                            tokio::time::timeout(Duration::from_secs(1), lines.next_line()).await
+                        {
+                            if line.trim() == "locked" {
+                                late_ack = true;
+                                continue 'attempt;
+                            }
+                            authenticated |= matches!(line.trim(), "authenticated" | "unlocked");
+                        }
+                    }
+                    Protection::Unknown => {}
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
         }
-        Ok(Ok(Some(_))) => {
-            settle(Err(tr("shell-the-lock-screen-could-not-start").into()));
-            reap(child, lines).await;
-        }
-        _ => {
-            let _ = child.kill().await;
-            settle(Err(tr("shell-the-lock-screen-could-not-start").into()));
+        // Recheck even after a normal exit. The compositor retains the
+        // opaque lock independently of the client's lifetime.
+        loop {
+            let state = protection().await;
+            if state == Protection::Open {
+                if authenticated {
+                    LOCKED.store(false, Ordering::Release);
+                    locked_hint(false).await;
+                    STARTING.store(false, Ordering::Release);
+                    return;
+                }
+                if managed {
+                    arm_cover().await;
+                } else if !locked() && (failures != 0 || !CRASHED.load(Ordering::Acquire)) {
+                    outcome.send_replace(Some(Err(
+                        tr("shell-the-lock-screen-could-not-start").into()
+                    )));
+                    STARTING.store(false, Ordering::Release);
+                    return;
+                }
+            }
+            if matches!(state, Protection::Occupied | Protection::Unknown) {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                continue;
+            }
+            backoff(&mut failures).await;
+            if let Ok(next) = launch(&program, sleeping) {
+                (child, lines) = next;
+                break;
+            }
         }
     }
 }
@@ -262,59 +348,83 @@ async fn locked_hint(locked: bool) {
 
 async fn reap(mut child: tokio::process::Child, mut lines: Lines) -> bool {
     let mut unlocked = false;
-    while let Ok(Some(line)) = lines.next_line().await {
-        unlocked |= matches!(line.trim(), "authenticated" | "unlocked");
-    }
-    if let Ok(status) = child.wait().await {
-        note_crash(status);
+    // A descendant can outlive the locker and keep its write end open.
+    // Wait for the process and bound the final drain of the protocol pipe.
+    loop {
+        tokio::select! {
+            biased;
+            status = child.wait() => {
+                if let Ok(status) = status {
+                    note_crash(status);
+                }
+                let _ = tokio::time::timeout(Duration::from_millis(250), async {
+                    while let Ok(Some(line)) = lines.next_line().await {
+                        unlocked |= matches!(line.trim(), "authenticated" | "unlocked");
+                    }
+                }).await;
+                break;
+            }
+            line = lines.next_line() => match line {
+                Ok(Some(line)) => unlocked |= matches!(line.trim(), "authenticated" | "unlocked"),
+                _ => {
+                    if let Ok(status) = child.wait().await {
+                        note_crash(status);
+                    }
+                    break;
+                }
+            }
+        }
     }
     crate::power_policy::check_cover_recovery();
     unlocked
 }
 
-async fn unlock_confirmed() -> bool {
-    if std::env::var("ENZUI_MANAGED_LOCK").as_deref() != Ok("1") {
-        return true;
-    }
-
-    let Ok(compositor) = crate::compositor::Compositor::from_environment() else {
-        return false;
-    };
-    tokio::time::timeout(Duration::from_secs(1), compositor.request(&["locked"]))
-        .await
-        .is_ok_and(|response| response.is_ok_and(|status| status.trim() == "false"))
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Protection {
+    Open,
+    Vacant,
+    Occupied,
+    Unknown,
 }
 
-async fn supervise(program: PathBuf, child: tokio::process::Child, lines: Lines) {
-    let mut restarts: Vec<std::time::Instant> = Vec::new();
-    let (mut child, mut lines) = (child, lines);
-    loop {
-        if reap(child, lines).await && unlock_confirmed().await {
-            HELD.store(false, Ordering::Release);
-            LOCKED.store(false, Ordering::Release);
-            locked_hint(false).await;
-            return;
-        }
-        loop {
-            restarts.retain(|at| at.elapsed() < Duration::from_secs(60));
-            if restarts.len() >= 5 {
-                HELD.store(false, Ordering::Release);
-                eprintln!("enzimos-shell: the lock screen keeps failing; the session stays locked");
-                return;
-            }
-            restarts.push(std::time::Instant::now());
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            match spawn(&program).await {
-                Ok((next, next_lines, Some(line))) if line.trim() == "locked" => {
-                    (child, lines) = (next, next_lines);
-                    break;
-                }
-                Ok((next, next_lines, _)) => {
-                    reap(next, next_lines).await;
-                }
-                Err(_) => {}
-            }
-        }
+async fn protection() -> Protection {
+    if !managed() {
+        return Protection::Open;
+    }
+    let Ok(compositor) = crate::compositor::Compositor::from_environment() else {
+        return Protection::Unknown;
+    };
+    managed_protection(&compositor).await
+}
+
+async fn managed_protection(compositor: &crate::compositor::Compositor) -> Protection {
+    async fn query(c: &crate::compositor::Compositor, args: &[&str]) -> Option<String> {
+        c.request_within(args, Duration::from_secs(1))
+            .await
+            .ok()
+            .map(|s| s.trim().to_owned())
+    }
+    match query(compositor, &["locked"]).await.as_deref() {
+        Some("false") => return Protection::Open,
+        Some("true") => {}
+        _ => return Protection::Unknown,
+    }
+    // Only the compositor can distinguish a vacant opaque cover from
+    // a live lock surface. "needed" also excludes sleep preparation.
+    match query(compositor, &["enzuisleepcover", "arm"])
+        .await
+        .as_deref()
+    {
+        Some("ready" | "pending" | "failed") => {}
+        _ => return Protection::Unknown,
+    }
+    match query(compositor, &["enzuisleepcover", "recovery"])
+        .await
+        .as_deref()
+    {
+        Some("needed") => Protection::Vacant,
+        Some("idle") => Protection::Occupied,
+        _ => Protection::Unknown,
     }
 }
 
@@ -338,6 +448,22 @@ mod tests {
         assert!(CRASHED.load(Ordering::Acquire));
         assert!(!locked());
 
+        let bad = directory.path().join("bad");
+        let pidfile = directory.path().join("pid");
+        std::fs::write(
+            &bad,
+            format!(
+                "#!/bin/sh\necho $$ > '{}'\necho invalid\nexec sleep 60\n",
+                pidfile.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o700)).unwrap();
+        for _ in 0..3 {
+            assert!(lock_with(bad.clone(), LOCK_DEADLINE, false).await.is_err());
+            let pid = std::fs::read_to_string(&pidfile).unwrap();
+            assert!(!PathBuf::from(format!("/proc/{}", pid.trim())).exists());
+        }
         let starts = directory.path().join("starts");
         let program = directory.path().join("enzimos-lock");
         std::fs::write(
@@ -360,4 +486,97 @@ mod tests {
         lock_with(program, LOCK_DEADLINE, true).await.unwrap();
         assert_eq!(std::fs::read_to_string(&starts).unwrap(), "1\n");
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn managed_recovery_keeps_one_attempt_until_takeover() {
+    use std::os::unix::fs::PermissionsExt;
+    if let Some(program) = std::env::var_os("ENZUI_RECOVERY_FIXTURE") {
+        let path = PathBuf::from(program);
+        let dir = path.parent().unwrap();
+        if std::env::var_os("ENZUI_START_MISSING").is_some() {
+            let saved = dir.join("saved");
+            std::fs::rename(&path, &saved).unwrap();
+            assert!(
+                lock_with(path.clone(), Duration::from_millis(250), false)
+                    .await
+                    .is_err()
+            );
+            assert!(dir.join("cover").exists() && locked() && locking());
+            std::fs::rename(saved, &path).unwrap();
+        }
+        let (one, two) = tokio::join!(
+            lock_with(path.clone(), LOCK_DEADLINE, false),
+            lock_with(path.clone(), LOCK_DEADLINE, false)
+        );
+        assert!(
+            !dir.join("exposed").exists(),
+            "locker launched on an open seat"
+        );
+        one.unwrap();
+        two.unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("calls")).unwrap(), "xxx");
+        let pid = std::fs::read_to_string(dir.join("stalled")).unwrap();
+        assert!(!PathBuf::from(format!("/proc/{}", pid.trim())).exists());
+        assert!(locked());
+        std::fs::write(dir.join("release"), "").unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while locking() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let script = |name, body| {
+        let path = dir.path().join(name);
+        std::fs::write(
+            &path,
+            format!("#!/bin/sh\ncd \"$(dirname \"$0\")\" || exit 1\n{body}"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    };
+    let control = script(
+        "control",
+        r#"
+case "$3 $4" in
+  'locked ') if [ -e cover ] && [ ! -e unlocked ]; then echo true; else echo false; fi;;
+  'enzuisleepcover arm') touch cover; echo ready;;
+  'enzuisleepcover recovery') if [ -e owner ]; then echo idle; else echo needed; fi;;
+esac"#,
+    );
+    let locker = script(
+        "locker",
+        r#"
+[ -e cover ] || { touch exposed; exit 1; }
+printf x >>calls
+case $(cat calls) in
+ x) exit 1;;
+ xx) echo $$ >stalled; echo invalid; exec sleep 60;;
+ xxx) touch owner; echo locked; while [ ! -e release ]; do sleep .05; done; touch unlocked; echo authenticated;;
+ *) exit 2;;
+esac"#,
+    );
+    let mut test = std::process::Command::new("/proc/self/exe");
+    test.env("ENZUI_RECOVERY_FIXTURE", locker)
+        .env("ENZUI_HYPR_CONTROL_BIN", control)
+        .env("HYPRLAND_INSTANCE_SIGNATURE", "lock-fixture")
+        .env("ENZUI_MANAGED_LOCK", "1")
+        .env_remove("XDG_SESSION_ID")
+        .arg("managed_recovery_keeps_one_attempt_until_takeover");
+    assert!(test.status().unwrap().success());
+    for name in ["calls", "cover", "unlocked", "release", "owner", "stalled"] {
+        std::fs::remove_file(dir.path().join(name)).unwrap();
+    }
+    assert!(
+        test.env("ENZUI_START_MISSING", "1")
+            .status()
+            .unwrap()
+            .success()
+    );
 }

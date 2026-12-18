@@ -617,11 +617,18 @@ def prepare_desktop(config):
     if config["headless"]:
         publish(runtime / "headless-bootstrap.json", prepare_headless(config, identity))
     bind_activation_environment(config, identity)
-    command([str(ROOT / "enzui-hypr"), "app", "wallpaper", "--", str(ROOT / "scripts/run-wallpaper")])
+
+    def optional_app(name, program):
+        try:
+            command([str(ROOT / "enzui-hypr"), "app", name, "--", str(program)], timeout=3)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f"Cannot start {name}: {error}", file=sys.stderr, flush=True)
+
+    optional_app("wallpaper", ROOT / "scripts/run-wallpaper")
     if config.get("installed"):
         # Enrollment may activate the broker on a first login; put the wallpaper up first.
         enroll_components(Path(config["profile"]).parent)
-        command([str(ROOT / "enzui-hypr"), "app", "idle-inhibit", "--", str(binaries / "enzimos-idle-inhibit")])
+        optional_app("idle-inhibit", binaries / "enzimos-idle-inhibit")
     for restore_displays in (True, False):
         shell, ticks = launch_shell(config, identity, restore_displays=restore_displays)
         try:
@@ -672,14 +679,22 @@ def wait_for_desktop_frame(config, identity, binaries, output, shell, ticks):
         time.sleep(.05)
     else:
         raise RuntimeError(incomplete_shell_startup(shell, same_exe, clients))
-    frame_deadline = StartDeadline(10, watched)
+    frame_deadline = StartDeadline(10, watched, limit=10)
     while not frame_deadline.expired():
         if not live(shell, ticks) or not member(shell, config["unit"]):
             raise ShellStartupExit("Shell exited before its desktop frame was ready")
         if frame_strips_ready(config, identity, output):
             return
         time.sleep(.05)
-    raise RuntimeError("Desktop frame is incomplete; session is not ready")
+    # The frame is optional. Its absence is safe only after this Shell
+    # installed workspace bindings and output pinning.
+    if not desktop_policy_ready(config, identity, shell):
+        raise RuntimeError("Desktop policy initialization did not complete")
+    print("Desktop frame unavailable; continuing with the mapped Shell", file=sys.stderr, flush=True)
+
+
+def desktop_policy_ready(config, identity, shell):
+    return control(config, identity, "--batch", "repl return tostring(enzui_desktop_policy_ready)").strip() == str(shell)
 
 
 def exited_within(pid, ticks, seconds, clock=time.monotonic):
@@ -759,7 +774,10 @@ def frame_strips_ready(config, identity, output_name):
     if len(strips) != 4:
         return False
     executable = Path(config["shell_bin_dir"]) / "enzimos-desktop-frame"
-    expected_exe = executable.stat()
+    try:
+        expected_exe = executable.stat()
+    except OSError:
+        return False
     for layer in strips:
         pid = layer.get("pid")
         if not isinstance(pid, int):
@@ -1347,7 +1365,7 @@ def installed(args):
     os.environ["DBUS_SESSION_BUS_ADDRESS"] = address
     user_bus(address, xdg)
     build, binaries = installed_layout()
-    for item in [compositor_binary(build), control_path(build), binaries / "enzimos-shell", binaries / "enzimos-settings", binaries / "enzimos-shell-command", binaries / "enzimos-desktop-frame", binaries / "enzimos-wallpaper", binaries / "enzimos-idle-inhibit", Path("/usr/bin/bwrap"), Path("/usr/bin/dbus-update-activation-environment")]:
+    for item in [compositor_binary(build), control_path(build), binaries / "enzimos-shell", Path("/usr/bin/bwrap"), Path("/usr/bin/dbus-update-activation-environment")]:
         if not item.is_file() or not os.access(item, os.X_OK):
             raise RuntimeError(f"Installed desktop is incomplete ({item})")
     config_home = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
@@ -1608,9 +1626,9 @@ def start(args):
         binaries = Path(getattr(args, "shell_bin_dir", None) or ROOT / "target/debug").resolve()
         if not binaries.is_relative_to(ROOT):
             raise RuntimeError("Shell binaries must belong to this prepared repository")
-    for item in [compositor_binary(build), control_path(build), binaries / "enzimos-shell", binaries / "enzimos-settings", binaries / "enzimos-shell-command", binaries / "enzimos-desktop-frame", binaries / "enzimos-maximize-preview", binaries / "enzimos-wallpaper", Path("/usr/bin/bwrap"), Path("/usr/bin/dbus-run-session"), Path("/usr/bin/dbus-update-activation-environment")]:
+    for item in [compositor_binary(build), control_path(build), binaries / "enzimos-shell", Path("/usr/bin/bwrap"), Path("/usr/bin/dbus-run-session"), Path("/usr/bin/dbus-update-activation-environment")]:
         if not item.is_file() or not os.access(item, os.X_OK):
-            raise RuntimeError(f"Prepared shell bundle is incomplete ({item.name}); compositor, Settings and sandbox tools are required")
+            raise RuntimeError(f"Prepared shell bundle is incomplete ({item.name}); compositor, Shell and sandbox tools are required")
     if not (build / "build-revisions").is_file() or not (build / "shell-plugins/enzui-pointer-events.so").is_file():
         raise RuntimeError("Prepared stack provenance and startup pointer bridge are required")
     if remote:

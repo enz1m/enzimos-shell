@@ -158,6 +158,12 @@ pub async fn check(
 
 /// Shows a desktop notification when a user-requested Shell action fails.
 pub async fn post_shell_notice(text: String) -> Result<(), String> {
+    crate::bus::bounded(deliver(text))
+        .await
+        .ok_or_else(|| tr("shell-no-notification-service").to_owned())?
+}
+
+async fn deliver(text: String) -> Result<(), String> {
     let connection = zbus::Connection::session()
         .await
         .map_err(|_| tr("shell-no-session-bus").to_owned())?;

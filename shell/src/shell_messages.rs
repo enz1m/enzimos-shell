@@ -71,6 +71,7 @@ pub(super) enum Message {
     PrivatePreviewCheckFullscreen,
     PrivatePreviewFullscreen(bool),
     RecordingTick,
+    DiskChecked(std::time::Instant, bool),
     RecordOutput(Result<String, String>),
     StopRecording,
     RecordingSaved(enzimos_shell::recording::Ending),
@@ -160,7 +161,7 @@ pub(super) enum Message {
     ControlsPrepared(u64, Result<ControlGeometry, String>),
     ControlsReflowed(u64, Result<ControlGeometry, String>),
     ControlsAnchor(u64, Option<iced::Rectangle>),
-    SettingsShortcutReady(Result<(), String>),
+    SettingsShortcutReady(Result<bool, String>),
     SettingsLaunched(u64, Result<(), String>),
     DragMaximizeReady(Result<(), String>),
     TitleBarThemeApplied(Result<(), String>),
@@ -172,7 +173,8 @@ pub(super) enum Message {
     Idle(enzimos_shell::idle::Config, enzimos_shell::idle::Notice),
     IdleInhibited(Result<bool, String>),
     PowerPolicy(String),
-    SystemRefreshed(Option<Action>, Result<(), String>, SystemSnapshot),
+    ActionFinished(Action, Result<(), String>),
+    SystemRefreshed(u64, u64, u64, Option<Action>, Option<SystemSnapshot>),
     Volume(f32),
     /// An app's playback level from its slider in the sound details.
     AppVolume(String, f32),
@@ -191,6 +193,7 @@ pub(super) enum Message {
     Mirrored(bool, Result<(), String>),
     ParentalFilter(Option<enzimos_shell::parental::AppFilter>),
     ScreenTimeRecorded(Result<(), String>),
+    LockFinished(Result<(), String>),
     FocusReturned(Result<(), String>),
     OverviewBackdrop(Result<(), String>),
     CrashNotified(Result<(), String>),
@@ -249,6 +252,8 @@ pub(super) enum Request {
 
 #[derive(Default)]
 pub(super) struct SetupErrors {
+    pub(super) settings: Option<String>,
+    pub(super) lock: Option<String>,
     pub(super) bar: Option<String>,
     pub(super) preferences: Option<String>,
     pub(super) shortcut: Option<String>,
@@ -262,9 +267,12 @@ pub(super) struct ControlBodyKey {
 }
 impl SetupErrors {
     pub(super) fn message(&self) -> Option<&str> {
-        self.bar
+        self.lock
             .as_deref()
+            .or(self.bar.as_deref())
             .or(self.preferences.as_deref())
+            .or(self.settings.as_deref())
             .or(self.shortcut.as_deref())
+            .or(self.sidebar.as_deref())
     }
 }

@@ -1,9 +1,8 @@
-function enzui_settings_command(command,output)
-    assert(type(command)=="string" and #command>0 and #command<=8192,"Invalid Settings command")
+function enzui_settings_size(output)
     assert(type(output)=="string" and output~="" and not output:match("^ENZREMOTE%-"),"Explicit desktop output required")
     local monitor
     for _,candidate in ipairs(hl.get_monitors()) do
-        if candidate.name==output and candidate.enabled then monitor=candidate;break end
+        if candidate.name==output and candidate.enabled then monitor=candidate break end
     end
     assert(monitor and not monitor.is_mirror,"Unsupported Settings output")
     assert(type(monitor.scale)=="number" and monitor.scale>0,"Invalid Settings scale")
@@ -20,5 +19,5 @@ function enzui_settings_command(command,output)
     assert(width>=240 and height>=240,"Settings work area is too small")
     local max_width=math.floor(math.min(16384,available_width))
     local max_height=math.floor(math.min(16384,available_height))
-    return string.format("env ENZUI_SETTINGS_WIDTH=%d ENZUI_SETTINGS_HEIGHT=%d ENZUI_SETTINGS_MAX_WIDTH=%d ENZUI_SETTINGS_MAX_HEIGHT=%d ",width,height,max_width,max_height)..command
+    return width,height,max_width,max_height
 end

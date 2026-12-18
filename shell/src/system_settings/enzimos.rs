@@ -163,7 +163,9 @@ pub struct Backend {
 impl Backend {
     /// Connects if this system has the backend; activation starts it.
     pub async fn connect() -> Option<Self> {
-        let connection = zbus::Connection::system().await.ok()?;
+        let connection = crate::bus::bounded(zbus::Connection::system())
+            .await?
+            .ok()?;
         let backend = Self { connection };
         backend.capabilities().await.ok()?;
         Some(backend)
@@ -230,7 +232,9 @@ impl Backend {
         Ok(())
     }
     pub async fn capabilities(&self) -> Result<Value, Refusal> {
-        self.call("GetCapabilities", None).await
+        crate::bus::bounded(self.call("GetCapabilities", None))
+            .await
+            .ok_or(Refusal::Unavailable)?
     }
     /// A read-only status query; returns its `result`.
     /// The queries this backend release answers.
@@ -249,12 +253,12 @@ impl Backend {
             .unwrap_or_default()
     }
     pub async fn query(&self, name: &str) -> Result<Value, Refusal> {
-        let reply = self
-            .call(
-                "Query",
-                Some(json!({"schema": 1, "query": name}).to_string()),
-            )
-            .await?;
+        let reply = crate::bus::bounded(self.call(
+            "Query",
+            Some(json!({"schema": 1, "query": name}).to_string()),
+        ))
+        .await
+        .ok_or(Refusal::Unavailable)??;
         reply.get("result").cloned().ok_or(Refusal::Invalid)
     }
     /// Change disk unlock after administrator authentication.

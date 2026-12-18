@@ -68,7 +68,9 @@ pub fn key(
 /// Installed Flatpak apps' refs (`app/ID/ARCH/BRANCH`) by app ID.
 #[must_use]
 pub fn flatpak_refs() -> std::collections::HashMap<String, String> {
-    let Ok(out) = std::process::Command::new("flatpak")
+    let Ok(out) = std::process::Command::new("/usr/bin/timeout")
+        .args(["--kill-after=1s", "5s"])
+        .arg("flatpak")
         .args(["list", "--app", "--columns=application,ref"])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -76,6 +78,9 @@ pub fn flatpak_refs() -> std::collections::HashMap<String, String> {
     else {
         return std::collections::HashMap::new();
     };
+    if !out.status.success() {
+        return std::collections::HashMap::new();
+    }
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {

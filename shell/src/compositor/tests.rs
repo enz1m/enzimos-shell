@@ -7,6 +7,15 @@ use std::os::unix::fs::PermissionsExt;
 
 #[tokio::test]
 async fn compositor_async_behaviour() {
+    {
+        let directory = tempfile::tempdir().unwrap();
+        let executable = directory.path().join("hyprctl");
+        std::fs::write(&executable, "#!/bin/sh\necho PRIVATE_SENTINEL >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let compositor = Compositor::new(executable, "nested-test".into()).unwrap();
+        let error = compositor.request(&["locked"]).await.unwrap_err();
+        assert!(!error.contains("PRIVATE_SENTINEL"));
+    }
     for (scale, landscape, portrait) in [
         (1.25, 1366.0, 854.0),
         (1.5, 1139.0, 711.0),
@@ -83,4 +92,29 @@ async fn compositor_async_behaviour() {
         compositor.return_focus_to_app().await.unwrap();
         assert!(Compositor::new(executable, "".into()).is_err());
     }
+}
+
+#[tokio::test]
+async fn initialize_desktop_recovers_before_tracking_moves() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("control");
+    std::fs::write(
+        &script,
+        r#"#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+if [ "$3" = "-j" ]; then
+    if [ ! -e queried ]; then touch queried; exit 1; fi
+    if [ -e moved ]; then echo '[{"name":"second"}]'; else echo '[{"name":"first"}]'; fi
+else
+    if [ ! -e tried ]; then touch tried; exit 1; fi
+    echo ok
+fi
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let compositor = Compositor::new(script, "nested-test".into()).unwrap();
+    assert_eq!(compositor.initialize_desktop().await.unwrap(), "first");
+    std::fs::write(dir.path().join("moved"), "").unwrap();
+    assert_eq!(compositor.primary_change().await, OutputChange::Moved);
 }

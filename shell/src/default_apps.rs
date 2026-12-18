@@ -529,12 +529,17 @@ fn query(mime: &str) -> Option<String> {
 }
 
 fn query_now(mime: &str) -> Option<String> {
-    let out = std::process::Command::new("xdg-mime")
+    let out = std::process::Command::new("/usr/bin/timeout")
+        .args(["--kill-after=1s", "5s"])
+        .arg("xdg-mime")
         .args(["query", "default", mime])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .output()
         .ok()?;
+    if !out.status.success() {
+        return None;
+    }
     let id = String::from_utf8(out.stdout).ok()?.trim().to_owned();
     (!id.is_empty() && id != RETIRED_ASSISTANT_DESKTOP_ID).then_some(id)
 }

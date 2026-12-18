@@ -865,10 +865,14 @@ fn unlock_dialog(
     }
     let program = std::env::var_os("ENZUI_SHELL_BIN_DIR")
         .map(|dir| PathBuf::from(dir).join("enzimos-drive-unlock"))
-        .filter(|program| program.is_file())
+        .filter(|program| crate::native_helper::available(program))
         .ok_or_else(|| tr("shell-the-unlock-dialog-is-not-installed"))?;
     let mut child = tokio::process::Command::new(program)
         .args([path, label.as_str()])
+        .env(crate::native_helper::CHILD_ROLE, "drive")
+        .env("ENZUI_DRIVE_READY", "1")
+        .process_group(0)
+        .kill_on_drop(true)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -879,7 +883,13 @@ fn unlock_dialog(
         .ok_or_else(|| tr("shell-the-unlock-dialog-could-not-start"))?;
     let backing = path.to_owned();
     tokio::spawn(async move {
+        let _group = crate::native_helper::StartupGroup::new(child.id());
         let mut lines = tokio::io::BufReader::new(stdout).lines();
+        if !matches!(tokio::time::timeout(std::time::Duration::from_secs(10),lines.next_line()).await,Ok(Ok(Some(line))) if line=="ready")
+        {
+            let _ = done.send((notification, None));
+            return;
+        }
         let unlocked = lines.next_line().await.ok().flatten().and_then(|line| {
             let (cleartext, mount) = line.split_once(' ')?;
             (block_object(cleartext) && openable(Path::new(mount))).then(|| Unlocked {
@@ -889,7 +899,7 @@ fn unlock_dialog(
                 label,
             })
         });
-        let _ = child.wait().await;
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), child.wait()).await;
         let _ = done.send((notification, unlocked));
     });
     Ok(())

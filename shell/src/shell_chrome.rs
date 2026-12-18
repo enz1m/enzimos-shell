@@ -59,8 +59,6 @@ impl Shell {
                 if let Err(error) = result {
                     eprintln!("enzimos-shell: {error}");
                 }
-                // The frame helper ends with its output.
-                self.frame_lost = true;
                 self.check_outputs()
             }
             Message::OutputsChecked(change) => {
@@ -133,10 +131,10 @@ impl Shell {
                     return Task::none();
                 }
                 let compositor = self.compositor.clone();
-                let frame_lost = self.frame_lost;
+
                 Task::perform(
                     async move {
-                        let change = compositor.primary_change(frame_lost).await;
+                        let change = compositor.primary_change().await;
                         (change, compositor.outputs_settled().await)
                     },
                     move |(change, settled)| Message::RescaleChecked(generation, change, settled),
@@ -1262,56 +1260,76 @@ impl Shell {
                     Task::none()
                 }
             }
-            Message::SystemRefreshed(action, result, snapshot) => {
-                let devices = if matches!(action, Some(Action::AudioDevice(_))) {
+            Message::ActionFinished(action, result) => {
+                let next = self.system_queue.finish(action.lane());
+                let follow = next.map_or_else(Task::none, |next| self.enqueue_system(next));
+                if let Err(error) = result {
+                    self.notice = Some(error);
+                }
+                // A later completion can supersede the read, but not its obligations.
+                Task::batch([follow, self.refresh_system(Some(action))])
+            }
+            Message::SystemRefreshed(generation, a, n, action, snapshot) => {
+                if generation != self.system_generation {
+                    return Task::none();
+                }
+                self.system_busy = false;
+                self.system_read = None;
+                let Some(snapshot) = snapshot else {
+                    if action.is_some() {
+                        self.notice = Some(tr("shell-the-service-did-not-answer").into());
+                    }
+                    return Task::none();
+                };
+                use enzimos_shell::system_controls::Lane;
+                let pending = &self.reconcile;
+                let audio = pending.iter().any(|a| a.lane() == Lane::Audio);
+                let wifi = pending.iter().any(|a| matches!(a, Action::Wifi(_)));
+                let bluetooth = pending.iter().any(|a| matches!(a, Action::Bluetooth(_)));
+                let devices = if pending.iter().any(|a| matches!(a, Action::AudioDevice(_))) {
                     Task::done(Message::RefreshAudioDevices)
                 } else {
                     Task::none()
                 };
-                self.system_busy = false;
-                self.system_action_busy = false;
-                if let Some(Action::Volume(value)) = action
-                    && self.volume_draft == Some(value)
-                {
-                    self.volume_draft = None;
-                }
-                if let Some(Action::Brightness(value)) = action
-                    && self.brightness_draft == Some(value)
-                {
-                    self.brightness_draft = None;
-                }
-                let result_ok = result.is_ok();
-                if let Err(error) = result {
-                    self.notice = Some(error);
-                }
                 let before = self.visible_controls();
                 let mut snapshot = snapshot;
-                if self.network_watched && action.is_none() {
+                if n != self.network_generation || (self.network_watched && !wifi) {
                     snapshot.network = self.system.network.clone();
                 }
-                if self.audio_watched && action.is_none() {
+                if a != self.audio_generation || (self.audio_watched && !audio) {
                     snapshot.audio = self.system.audio;
                     snapshot.microphone = self.system.microphone;
                 }
+                if !self.system_queue.volume_pending()
+                    && pending.iter().any(|a| matches!(a, Action::Volume(_)))
+                {
+                    self.volume_draft = None;
+                }
+                if !self.system_queue.busy(Lane::Brightness)
+                    && pending.iter().any(|a| matches!(a, Action::Brightness(_)))
+                {
+                    self.brightness_draft = None;
+                }
+                self.reconcile.retain(|a| self.system_queue.busy(a.lane()));
                 snapshot.network.connectivity = self.system.network.connectivity;
-                let unchanged = action.is_none()
-                    && result_ok
-                    && format!("{:?}", self.system) == format!("{snapshot:?}");
+                let unchanged =
+                    action.is_none() && format!("{:?}", self.system) == format!("{snapshot:?}");
                 let radio_changed = match self.control_details {
                     Some(enzimos_shell::settings::QuickAction::Network) => {
                         self.system.network.wifi_enabled != snapshot.network.wifi_enabled
                             || self.system.network.service_unavailable
                                 != snapshot.network.service_unavailable
-                            || matches!(action, Some(Action::Wifi(_)))
+                            || wifi
                     }
                     Some(enzimos_shell::settings::QuickAction::Bluetooth) => {
                         self.system.bluetooth != snapshot.bluetooth
                             || self.system.bluetooth_service_unavailable
                                 != snapshot.bluetooth_service_unavailable
-                            || matches!(action, Some(Action::Bluetooth(_)))
+                            || bluetooth
                     }
                     _ => false,
                 };
+                let platform_changed = self.system.platform != snapshot.platform;
                 self.system = snapshot;
                 let connections = if radio_changed && self.control_details_open {
                     self.control_connections.clear_forms();
@@ -1354,20 +1372,15 @@ impl Shell {
                     self.control_details_open = false;
                 }
                 let after = self.visible_controls();
-                let reflow = if before.actions != after.actions {
+                let reflow = if platform_changed || before.actions != after.actions {
                     self.control_body = None;
                     self.reflow_controls()
                 } else {
                     Task::none()
                 };
                 self.quiet = unchanged && before.actions == after.actions;
-                let next = if let Some(action) = self.system_queue.pop() {
-                    self.refresh_system(Some(action))
-                } else {
-                    Task::none()
-                };
                 let notifications = self.notification_preferences();
-                Task::batch([reflow, next, devices, connections, warning, notifications])
+                Task::batch([reflow, devices, connections, warning, notifications])
             }
             Message::Screenshot => {
                 let next = Message::CaptureScreenshot;
@@ -1543,7 +1556,12 @@ impl Shell {
             if !std::mem::replace(&mut self.session_forgotten, true)
                 && let Some(path) = enzimos_shell::session_restore::path()
             {
-                let _ = std::fs::remove_file(path);
+                return Task::perform(
+                    async move {
+                        let _ = tokio::fs::remove_file(path).await;
+                    },
+                    |()| Message::RegionInterior,
+                );
             }
             return Task::none();
         }
@@ -1571,14 +1589,15 @@ impl Shell {
     // An installed shell follows primary-output changes by exiting for supervisor restart; apps
     // remain running.
     pub(crate) fn check_outputs(&mut self) -> Task<Message> {
-        if enzimos_shell::desktop_session::mode() != enzimos_shell::desktop_session::Mode::Installed {
+        if enzimos_shell::desktop_session::mode() != enzimos_shell::desktop_session::Mode::Installed
+        {
             return Task::none();
         }
         self.outputs_checked = Some(Instant::now());
         let compositor = self.compositor.clone();
-        let frame_lost = self.frame_lost;
+
         Task::perform(
-            async move { compositor.primary_change(frame_lost).await },
+            async move { compositor.primary_change().await },
             Message::OutputsChecked,
         )
     }

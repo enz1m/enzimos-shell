@@ -366,9 +366,14 @@ async fn run_auth_dialog(
         .stdout
         .take()
         .ok_or_else(|| AgentError::NoSecrets(tr("shell-the-vpn-sign-in-did-not-finish").into()))?;
-    let _ = stdin
-        .write_all(auth_dialog_input(&vpn_data(connection)).as_bytes())
-        .await;
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        stdin.write_all(auth_dialog_input(&vpn_data(connection)).as_bytes()),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .ok_or_else(|| AgentError::NoSecrets(tr("shell-the-vpn-sign-in-did-not-finish").into()))?;
     let read = async {
         let mut reader = tokio::io::BufReader::new(stdout).lines();
         let mut text = String::new();
@@ -388,7 +393,7 @@ async fn run_auth_dialog(
     };
     let output = tokio::time::timeout(DEADLINE, read).await;
     // The program waits for QUIT before it exits.
-    let _ = stdin.write_all(b"QUIT\n\n").await;
+    let _ = tokio::time::timeout(Duration::from_secs(1), stdin.write_all(b"QUIT\n\n")).await;
     drop(stdin);
     let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
     let values = match output {

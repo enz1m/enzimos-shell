@@ -609,22 +609,30 @@ pub fn summary(config: &Value) -> Summary {
 
 /// Whether the service is running now.
 pub async fn running() -> bool {
-    tokio::process::Command::new("systemctl")
-        .args(["--user", "is-active", "--quiet", UNIT])
-        .status()
-        .await
-        .is_ok_and(|status| status.success())
+    crate::bus::bounded(
+        tokio::process::Command::new("systemctl")
+            .args(["--user", "is-active", "--quiet", UNIT])
+            .kill_on_drop(true)
+            .status(),
+    )
+    .await
+    .is_some_and(|result| result.is_ok_and(|status| status.success()))
 }
 
 /// Starts or stops the service for this login only.
 pub async fn set_running(on: bool) -> Result<(), String> {
-    let status = tokio::process::Command::new("systemctl")
-        .args(["--user", if on { "start" } else { "stop" }, UNIT])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .await
-        .map_err(|_| tr("shell-systemctl-is-unavailable"))?;
+    let status = tokio::time::timeout(
+        Duration::from_secs(15),
+        tokio::process::Command::new("systemctl")
+            .kill_on_drop(true)
+            .args(["--user", if on { "start" } else { "stop" }, UNIT])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status(),
+    )
+    .await
+    .map_err(|_| tr("shell-the-assistant-service-did-not-answer"))?
+    .map_err(|_| tr("shell-systemctl-is-unavailable"))?;
     if status.success() {
         Ok(())
     } else {

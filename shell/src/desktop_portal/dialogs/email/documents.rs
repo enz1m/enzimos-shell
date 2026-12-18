@@ -24,7 +24,36 @@ fn files(paths: Vec<PathBuf>) -> Option<(Vec<OwnedFd>, Vec<OsString>)> {
     Some((descriptors, names))
 }
 
-pub(super) async fn export(paths: Vec<PathBuf>, app_id: &str) -> Option<Vec<PathBuf>> {
+pub(super) struct Export {
+    pub(super) paths: Vec<PathBuf>,
+    commit: tokio::sync::oneshot::Sender<()>,
+}
+impl Export {
+    pub(super) fn launched(self) {
+        let _ = self.commit.send(());
+    }
+}
+
+pub(super) async fn export(paths: Vec<PathBuf>, app_id: &str) -> Option<Export> {
+    let app_id = app_id.to_owned();
+    let (ready, answer) = tokio::sync::oneshot::channel();
+    // The launcher can time out while the portal is replying. Keep ownership
+    // of the request until the reply arrives or the transport fails.
+    tokio::spawn(async move {
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(60),
+            export_and_watch(paths, &app_id, ready),
+        )
+        .await;
+    });
+    answer.await.ok()
+}
+
+async fn export_and_watch(
+    paths: Vec<PathBuf>,
+    app_id: &str,
+    ready: tokio::sync::oneshot::Sender<Export>,
+) -> Option<()> {
     if paths.len() > 128 {
         return None;
     }
@@ -32,8 +61,18 @@ pub(super) async fn export(paths: Vec<PathBuf>, app_id: &str) -> Option<Vec<Path
         .await
         .ok()??;
     let connection = zbus::Connection::session().await.ok()?;
+    grant(&connection, descriptors, names, app_id, ready).await
+}
+
+async fn grant(
+    connection: &zbus::Connection,
+    descriptors: Vec<OwnedFd>,
+    names: Vec<OsString>,
+    app_id: &str,
+    ready: tokio::sync::oneshot::Sender<Export>,
+) -> Option<()> {
     let portal = zbus::Proxy::new(
-        &connection,
+        connection,
         DOCUMENTS,
         "/org/freedesktop/portal/documents",
         DOCUMENTS,
@@ -44,15 +83,81 @@ pub(super) async fn export(paths: Vec<PathBuf>, app_id: &str) -> Option<Vec<Path
         .call("AddFull", &(descriptors, 0u32, app_id, vec!["read"]))
         .await
         .ok()?;
-    let mount = bytes_path(options.get("mountpoint")?)?;
-    if ids.len() != names.len() {
-        return None;
+    // Flags are zero, so AddFull creates fresh entries without REUSE_EXISTING.
+    // Never revoke app-wide permissions or delete a reused document.
+    let valid = |id: &String| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    if let Some(mount) = options.get("mountpoint").and_then(bytes_path)
+        && ids.len() == names.len()
+        && ids.iter().all(valid)
+    {
+        let paths = ids
+            .iter()
+            .zip(names)
+            .map(|(id, name)| mount.join(id).join(name))
+            .collect();
+        let (commit, launched) = tokio::sync::oneshot::channel();
+        if ready.send(Export { paths, commit }).is_ok() && launched.await.is_ok() {
+            return Some(());
+        }
     }
-    ids.into_iter()
-        .zip(names)
-        .map(|(id, name)| {
-            (!id.is_empty() && id.bytes().all(|byte| byte.is_ascii_alphanumeric()))
-                .then(|| mount.join(id).join(name))
-        })
-        .collect()
+    for id in ids.iter().filter(|id| valid(id)) {
+        let _: zbus::Result<()> = portal.call("Delete", &(id,)).await;
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct Documents(tokio::sync::mpsc::UnboundedSender<String>);
+    #[zbus::interface(name = "org.freedesktop.portal.Documents")]
+    impl Documents {
+        async fn add_full(
+            &self,
+            _files: Vec<OwnedFd>,
+            flags: u32,
+            _app: String,
+            _permissions: Vec<String>,
+        ) -> (Vec<String>, Options) {
+            assert_eq!(flags, 0);
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            let mut options = Options::new();
+            options.insert(
+                "mountpoint".into(),
+                zbus::zvariant::Value::from(b"/docs\0".to_vec())
+                    .try_into()
+                    .unwrap(),
+            );
+            (vec!["fresh".to_owned()], options)
+        }
+        fn delete(&self, id: String) {
+            self.0.send(id).unwrap();
+        }
+    }
+    #[tokio::test]
+    async fn failed_and_late_mail_exports_are_removed() {
+        let bus = crate::test_bus::Bus::start();
+        let (deleted, mut replies) = tokio::sync::mpsc::unbounded_channel();
+        let _server = bus
+            .serve(
+                DOCUMENTS,
+                "/org/freedesktop/portal/documents",
+                Documents(deleted),
+            )
+            .await;
+        for late in [true, false] {
+            let client = bus.client().await;
+            let (ready, answer) = tokio::sync::oneshot::channel();
+            let request = tokio::spawn(async move {
+                grant(&client, vec![], vec!["file".into()], "test", ready).await
+            });
+            if late {
+                drop(answer);
+            } else {
+                drop(answer.await.unwrap());
+            }
+            request.await.unwrap();
+            assert_eq!(replies.try_recv().unwrap(), "fresh");
+        }
+    }
 }

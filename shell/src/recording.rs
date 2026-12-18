@@ -572,9 +572,8 @@ impl Recording {
     }
     /// Whether the disk it writes to is nearly full.
     #[must_use]
-    pub fn disk_low(&self) -> bool {
-        self.path
-            .parent()
+    pub fn disk_low(path: &Path) -> bool {
+        path.parent()
             .and_then(free_bytes)
             .is_some_and(|free| free < MIN_FREE_BYTES)
     }
@@ -884,5 +883,24 @@ mod tests {
         // Runs until the test kills this process.
         let _ = child.wait();
     }
+}
 
+/// Isolate statvfs on remote or unavailable mounts from the event loop.
+pub async fn probe_disk(probe: impl FnOnce() -> bool + Send + 'static) -> bool {
+    tokio::task::spawn_blocking(probe).await.unwrap_or(false)
+}
+
+#[cfg(test)]
+#[tokio::test(flavor = "current_thread")]
+async fn slow_disk_does_not_block_the_event_loop() {
+    let (release, wait) = std::sync::mpsc::channel();
+    let (entered, started) = tokio::sync::oneshot::channel();
+    let probe = tokio::spawn(probe_disk(move || {
+        entered.send(()).unwrap();
+        wait.recv_timeout(Duration::from_secs(2)).is_ok()
+    }));
+    started.await.unwrap();
+    tokio::task::yield_now().await;
+    release.send(()).unwrap();
+    assert!(probe.await.unwrap());
 }

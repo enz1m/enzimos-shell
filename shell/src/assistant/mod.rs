@@ -91,6 +91,7 @@ pub(crate) enum Message {
     DesktopControlFinished(String, Result<(), String>),
     ScreenshotsChanged(Result<Value, String>, Screenshots),
     Link(String),
+    LinkFailed(Option<String>),
     Copy(String),
     Retry,
     Measured(String, enzui_widgets::row_measure::RowMeasurement),
@@ -1282,19 +1283,38 @@ impl Shell {
                 }
                 Task::none()
             }
+            Message::LinkFailed(session) => {
+                if session != self.assistant.session {
+                    return Task::none();
+                }
+                self.assistant.error = Some(tr("shell-the-app-could-not-open-this-result").into());
+                Task::none()
+            }
             Message::Link(url) => {
+                let session = self.assistant.session.clone();
                 if url.starts_with("https://") || url.starts_with("http://") {
                     Task::perform(
                         async move {
-                            let _ = tokio::process::Command::new("xdg-open")
-                                .arg(url)
-                                .stdin(std::process::Stdio::null())
-                                .stdout(std::process::Stdio::null())
-                                .stderr(std::process::Stdio::null())
-                                .status()
-                                .await;
+                            tokio::time::timeout(
+                                std::time::Duration::from_secs(15),
+                                tokio::process::Command::new("xdg-open")
+                                    .kill_on_drop(true)
+                                    .arg(url)
+                                    .stdin(std::process::Stdio::null())
+                                    .stdout(std::process::Stdio::null())
+                                    .stderr(std::process::Stdio::null())
+                                    .status(),
+                            )
+                            .await
+                            .is_ok_and(|result| result.is_ok_and(|s| s.success()))
                         },
-                        |()| ShellMessage::RegionInterior,
+                        move |ok| {
+                            if ok {
+                                ShellMessage::RegionInterior
+                            } else {
+                                message(Message::LinkFailed(session.clone()))
+                            }
+                        },
                     )
                 } else {
                     Task::none()

@@ -624,7 +624,9 @@ fn copy_png(tool: &Path, bytes: &[u8]) -> Result<(), String> {
 // wl-copy retains clipboard ownership after this function returns.
 pub(crate) fn copy_bytes(tool: &Path, kind: &str, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
-    let mut child = std::process::Command::new(tool)
+    let mut child = std::process::Command::new("/usr/bin/timeout")
+        .args(["--kill-after=1s", "5s"])
+        .arg(tool)
         .args(["--type", kind])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())

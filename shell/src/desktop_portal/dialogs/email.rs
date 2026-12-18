@@ -107,13 +107,18 @@ impl Email {
         _parent_window: &str,
         options: Options,
     ) -> (u32, Options) {
-        let response = compose_mail(options).await;
+        let response =
+            tokio::time::timeout(std::time::Duration::from_secs(15), compose_mail(options))
+                .await
+                .ok()
+                .flatten();
         (if response.is_some() { 0 } else { 2 }, Options::new())
     }
 }
 
 async fn default_mail_handler() -> Option<(PathBuf, Option<String>)> {
     let output = tokio::process::Command::new("gio")
+        .kill_on_drop(true)
         .args(["mime", "x-scheme-handler/mailto"])
         .env("LC_ALL", "C")
         .output()
@@ -130,6 +135,7 @@ async fn default_mail_handler() -> Option<(PathBuf, Option<String>)> {
 async fn compose_mail(options: Options) -> Option<()> {
     let paths = attachment_paths(&options)?;
     let mut uri = mailto(&options, &paths)?;
+    let mut grants = None;
     let mut command = tokio::process::Command::new("gio");
     if paths.is_empty() {
         command.arg("open");
@@ -138,7 +144,8 @@ async fn compose_mail(options: Options) -> Option<()> {
         // Pass the exported paths to the same handler that received the grants.
         if let Some(app_id) = flatpak {
             let exports = documents::export(paths, &app_id).await?;
-            uri = mailto(&options, &exports)?;
+            uri = mailto(&options, &exports.paths)?;
+            grants = Some(exports);
         }
         command.arg("launch").arg(desktop);
     }
@@ -150,7 +157,17 @@ async fn compose_mail(options: Options) -> Option<()> {
     if let Some(token) = text(&options, "activation_token") {
         command.env("XDG_ACTIVATION_TOKEN", token);
     }
-    command.status().await.ok()?.success().then_some(())
+    command
+        .kill_on_drop(true)
+        .status()
+        .await
+        .ok()?
+        .success()
+        .then_some(())?;
+    if let Some(export) = grants {
+        export.launched();
+    }
+    Some(())
 }
 
 #[cfg(test)]

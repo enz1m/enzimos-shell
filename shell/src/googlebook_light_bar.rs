@@ -10,7 +10,7 @@ fn googlebook_at(dmi: &Path) -> bool {
         .to_ascii_lowercase()
         .contains("googlebook")
         || (field("sys_vendor").trim() == "Google"
-            && matches!(field("board_name").trim(), "Lapis" | "Moonstone"))
+            && matches!(field("board_name").trim(), "Lapis" | "Moonstone" | "Ruby"))
 }
 
 /// Detect the hardware identity independently of build or preview mode.
@@ -21,9 +21,14 @@ pub(crate) fn googlebook() -> bool {
 
 /// Whether this Googlebook exposes a supported light bar.
 pub fn available() -> bool {
-    googlebook()
-        && std::fs::read_to_string("/sys/class/chromeos/cros_ec/lightbar/num_segments")
-            .is_ok_and(|value| value.trim() == "4")
+    googlebook() && has_bar(Path::new("/sys/class/chromeos/cros_ec/lightbar"))
+}
+
+fn has_bar(ec: &Path) -> bool {
+    std::fs::read_to_string(ec.join("num_segments")).is_ok_and(|value| value.trim() == "4")
+        && ["userspace_control", "brightness", "led_rgb"]
+            .iter()
+            .all(|name| ec.join(name).is_file())
 }
 
 /// What the light bar shows between optional overlays.

@@ -11,10 +11,8 @@ local function expire()
         deadlines[name] = nil
         return
     end
-    if state["@live:" .. name] ~= generation then
-        hl.timer(expire, { timeout = 1000, type = "oneshot" })
-        return
-    end
+    -- Only this fixed SDR reset is permitted during lock or DPMS-off.
+    -- The private frame commit applies the standard signal on locked wake.
     reset()
     deadlines[name] = nil
 end

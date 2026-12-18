@@ -1666,6 +1666,7 @@ pub struct ColorSupport {
     pub bt2020: bool,
     pub bad_link: bool,
     pub ten_bit: bool,
+    pub direct_scanout: bool,
 }
 
 impl ColorSupport {
@@ -1711,6 +1712,11 @@ pub fn color_support(monitors: &serde_json::Value) -> Vec<ColorSupport> {
             output.bt2020 = driver_hdr.bt2020;
             output.bad_link = driver_hdr.bad_link;
             output.sdr_white = m["sdrMaxLuminance"].as_f64().unwrap_or(80.) as u16;
+            // The compositor reports a hexadecimal surface address, or "0".
+            output.direct_scanout = m["directScanoutTo"]
+                .as_str()
+                .and_then(|id| u64::from_str_radix(id, 16).ok())
+                .is_some_and(|id| id != 0);
             output.ten_bit = m["currentFormat"]
                 .as_str()
                 .is_some_and(|format| format.contains("2101010") || format.contains("1010102"));

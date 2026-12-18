@@ -89,7 +89,7 @@ impl crate::compositor::Compositor {
             && !outputs.iter().any(|o| t.valid(o))
         {
             safety.disconnect(&t.key);
-            changes.push(DisplayChange::FinishHdr(t.clone(), false));
+            changes.push((DisplayChange::FinishHdr(t.clone(), false), None));
         }
         // The plugin synchronously drops overrides on disconnect. Never send
         // recovery commands to another generation, even with an identical EDID.
@@ -135,7 +135,8 @@ impl crate::compositor::Compositor {
             let state = safety.states.entry(o.key.clone()).or_default();
             let step = state.step(o, p, Instant::now());
             if let Some(change) = step.change {
-                changes.push(change);
+                let keep = matches!(change, DisplayChange::FinishHdr(_, true)).then(|| o.clone());
+                changes.push((change, keep));
             }
             pending |= step.pending;
             if !step.pending {
@@ -147,13 +148,20 @@ impl crate::compositor::Compositor {
                 let _ = self.profile_request(&command).await;
             }
         }
-        for change in changes {
+        for (change, keep) in changes {
             let store = store.clone();
-            tokio::task::spawn_blocking(move || {
+            let saved = tokio::task::spawn_blocking(move || {
                 store.update(crate::settings::Change::Display(change))
             })
             .await
             .map_err(|_| tr("shell-settings-writer-stopped"))??;
+            // Do not wait for another unlocked telemetry pass to retire Keep.
+            if let Some(o) = keep
+                && let Some(state) = safety.states.get_mut(&o.key)
+                && let Some(cancel) = state.persisted(&o, &saved.compositor)
+            {
+                let _ = self.profile_request(&cancel).await;
+            }
         }
         safety.pending = pending;
         Ok(())
@@ -212,6 +220,36 @@ if not p or not p.colour_state or p.colour_state()["@live:{}"] ~= "{}" then retu
 {}"#,
             self.name, self.connection, command
         )
+    }
+    // Activation and ordinary profile changes still require @live. Only
+    // cancellation and the fixed SDR fallback may run behind a lock screen.
+    fn stop_trial(&self, reset: bool) -> String {
+        format!(
+            r#"local p=hl.plugin.enzui_sidebar_scene
+if not p or not p.colour_state or p.colour_state()["@connection:{}"] ~= "{}" then return "stale" end
+{}
+{}"#,
+            self.name,
+            self.connection,
+            self.cancel_deadline(),
+            if reset {
+                self.clear_rule()
+            } else {
+                String::new()
+            }
+        )
+    }
+    fn needs_clear(&self, p: &CompositorPreferences) -> bool {
+        // After the forced 8-bit step the current format can belong to
+        // a directly scanned-out SDR client, including a 10-bit game.
+        let client_format = self.direct_scanout && self.matches_mode(self.target(p));
+        self.driver_hdr != Some(true)
+            || !self.signal_clear
+            || (self.ten_bit && !client_format)
+            || self.active_pq
+            || self.bt2020
+            || self.mode == "hdr"
+            || self.bad_link
     }
     fn deadline(&self, delay: Duration) -> String {
         format!(
@@ -332,6 +370,18 @@ impl State {
             ..Default::default()
         };
     }
+    fn persisted(&mut self, o: &ColorSupport, saved: &CompositorPreferences) -> Option<String> {
+        if self.connection != o.connection || !saved.hdr_enabled.contains(&o.key) {
+            return None;
+        }
+        self.confirm.take().map(|_| o.stop_trial(false))
+    }
+    fn expired(&self, now: Instant) -> bool {
+        self.confirm.is_some_and(|deadline| now >= deadline)
+            || self
+                .starting
+                .is_some_and(|start| now.duration_since(start) >= START_LIMIT)
+    }
     fn step(&mut self, o: &ColorSupport, p: &CompositorPreferences, now: Instant) -> Step {
         let trial = p.hdr_trial.as_ref().filter(|t| t.valid(o));
         let wanted = trial.is_some() || p.hdr_enabled.contains(&o.key);
@@ -346,7 +396,31 @@ impl State {
                 ..Default::default()
             };
         }
-        if o.paused || !o.manageable() || o.connection == 0 {
+        if o.paused && o.connection != 0 && !o.key.is_empty() && !o.disabled {
+            if let Some(t) = trial
+                && self.trial == t.id
+                && self.expired(now)
+            {
+                self.failed = true;
+                self.recovering = true;
+                self.confirm = None;
+                self.starting = None;
+                step.change = Some(DisplayChange::FinishHdr(t.clone(), false));
+            }
+            if self.recovering
+                || (!wanted && (self.active || o.forced() || self.starting.is_some()))
+            {
+                self.note = "recovering";
+                if o.needs_clear(p) {
+                    step.command = Some(o.stop_trial(true));
+                }
+            }
+            if trial.is_none() {
+                self.starting = None;
+            }
+            return step;
+        }
+        if !o.manageable() || o.connection == 0 {
             if trial.is_none() {
                 self.starting = None;
             }
@@ -367,10 +441,7 @@ impl State {
         }
         if wanted && !self.recovering && !self.failed {
             let white = o.white(p);
-            let expired = self.confirm.is_some_and(|deadline| now >= deadline)
-                || self
-                    .starting
-                    .is_some_and(|start| now.duration_since(start) >= START_LIMIT);
+            let expired = self.expired(now);
             // Missing properties can never authorize activation or prove a
             // reset. They must not restart either clock or prevent Off.
             if o.driver_hdr.is_none() && !expired {
@@ -427,16 +498,8 @@ impl State {
         if self.recovering {
             self.note = "recovering";
             // Keep HDR support enabled until the renderer has cleared the blob.
-            if o.driver_hdr != Some(true)
-                || !o.signal_clear
-                || o.ten_bit
-                || o.active_pq
-                || o.bt2020
-                || o.mode == "hdr"
-                || o.bad_link
-            {
-                step.command =
-                    Some(o.guarded(format!("{}\n{}", o.cancel_deadline(), o.clear_rule())));
+            if o.needs_clear(p) {
+                step.command = Some(o.stop_trial(true));
                 return step;
             }
             if !o.matches_mode(o.target(p)) {
@@ -643,6 +706,15 @@ mod safety_tests {
                 .unwrap(),
         );
         assert!(p.hdr_trial.is_none() && p.hdr_enabled.contains(&o.key));
+        o.paused = true;
+        let cancel = state.persisted(&o, &p).unwrap();
+        assert!(cancel.contains("@connection:DP-1") && !cancel.contains("hl.monitor"));
+        assert!(state.confirm.is_none());
+        let later = now + Duration::from_secs(30);
+        assert!(state.step(&o, &p, later).command.is_none());
+        o.paused = false;
+        let kept = state.step(&o, &p, later);
+        assert!(kept.change.is_none() && kept.command.is_none() && !kept.pending);
     }
     #[test]
     fn sdr_keeps_automatic_scanout() {
@@ -734,5 +806,102 @@ mod safety_tests {
         let mut next = HdrSafety::default();
         next.observe_profiles(&p, &[fixture().1]);
         assert!(!next.pending);
+    }
+
+    #[test]
+    fn ten_bit_sdr_scanout_does_not_restart_recovery() {
+        let (mut p, mut o, _) = fixture();
+        ready(&mut o);
+        p.set_display(&DisplayChange::HdrOff(o.key.clone()));
+        let mut state = State::default();
+        let now = Instant::now();
+        assert!(
+            state
+                .step(&o, &p, now)
+                .command
+                .unwrap()
+                .contains("bitdepth = 8")
+        );
+        let (_, mut reset, _) = fixture();
+        reset.mode = "srgb".into();
+        reset.wide_override = Some(1);
+        // The forced clearing step must still use an 8-bit buffer.
+        reset.ten_bit = true;
+        assert!(
+            state
+                .clone()
+                .step(&reset, &p, now)
+                .command
+                .unwrap()
+                .contains("bitdepth = 8")
+        );
+        reset.ten_bit = false;
+        assert!(
+            state
+                .step(&reset, &p, now)
+                .command
+                .unwrap()
+                .contains("edid")
+        );
+        let observed = color_support(
+            &serde_json::json!([{"name":"DP-1","currentFormat":"XRGB2101010","directScanoutTo":"7fab12"}]),
+        );
+        let mut game = observed[0].clone();
+        game.key = o.key.clone();
+        game.natural = Some("edid".into());
+        game.mode = "edid".into();
+        game.read_policy("DP-1=edid:-1,@connection:DP-1=7,@live:DP-1=7");
+        game.driver_hdr = Some(true);
+        game.signal_clear = true;
+        assert!(game.ten_bit && game.direct_scanout);
+        let mut uncleared = game.clone();
+        uncleared.signal_clear = false;
+        assert!(
+            state
+                .clone()
+                .step(&uncleared, &p, now)
+                .command
+                .unwrap()
+                .contains("bitdepth = 8")
+        );
+        for _ in 0..3 {
+            let settled = state.step(&game, &p, now);
+            assert!(!settled.pending && settled.command.is_none());
+        }
+        game.active_pq = true;
+        game.signal_clear = false;
+        assert!(
+            state
+                .step(&game, &p, now)
+                .command
+                .unwrap()
+                .contains("bitdepth = 8")
+        );
+    }
+    #[test]
+    fn trial_expiry_can_only_reset_the_original_locked_connection() {
+        for confirm in [false, true] {
+            let (mut p, mut o, _) = fixture();
+            let now = Instant::now();
+            let mut state = State::default();
+            let start = state.step(&o, &p, now);
+            ready(&mut o);
+            let timer = if confirm {
+                state.step(&o, &p, now + Duration::from_secs(2))
+            } else {
+                start
+            };
+            o.paused = true;
+            let expired = state.step(&o, &p, now + Duration::from_secs(24));
+            let reset = expired.command.unwrap();
+            assert!(reset.contains("@connection:DP-1") && reset.contains("bitdepth = 8"));
+            assert!(!reset.contains("bitdepth = 10"));
+            assert!(!timer.command.unwrap().contains(r#"state["@live:"#));
+            p.set_display(&expired.change.unwrap());
+            assert!(!p.wants_hdr(&o.key));
+            o.connection += 1;
+            o.key.clear();
+            assert!(state.step(&o, &p, now).command.is_none());
+        }
     }
 }

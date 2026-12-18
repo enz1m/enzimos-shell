@@ -70,7 +70,7 @@ function enzui_apply_desktop_preferences(inner,outer,border,rounding,animations,
     integer(device.border_color,0,4);integer(device.border_custom,0,0xffffff);integer(device.border_active,0,100);integer(device.border_inactive,0,100)
     for _,key in ipairs({"accel","left_handed","tap","dwt","gestures"}) do assert(type(device[key])=="boolean","Invalid input switch") end
     assert(type(device.kb_options)=="string" and device.kb_options:match("^[a-z0-9:_,]*$"),"Invalid keyboard option")
-    assert(type(device.kb_variant)=="string" and device.kb_variant:match("^[a-z0-9_,-]*$"),"Invalid keyboard variant")
+    assert(type(device.kb_variant)=="string" and device.kb_variant:match("^[a-zA-Z0-9_,-]*$"),"Invalid keyboard variant")
     assert(type(device.x11_sharp)=="boolean","Invalid X11 scaling")
     assert(type(device.terminal)=="string" and device.terminal:match("^[%w%./_+][%w%./_+-]*$"),"Invalid terminal")
     assert(type(device.kb_layout)=="string" and device.kb_layout:match("^[a-z0-9_,]*$"),"Invalid keyboard layout")

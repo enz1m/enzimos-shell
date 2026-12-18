@@ -802,8 +802,10 @@ do
         local function option(name) return text:match('Option%s+"'..name..'"%s+"([^"]*)"') end
         local input={}
         local layout,variant,options=option("XkbLayout"),option("XkbVariant"),option("XkbOptions")
+        local model=option("XkbModel")
+        if model and model:match("^[a-zA-Z0-9_+-]+$") then input.kb_model=model end
         if layout and layout:match("^[a-z0-9_,]+$") then input.kb_layout=layout end
-        if input.kb_layout and variant and variant:match("^[a-z0-9_,-]*$") and variant~="" then input.kb_variant=variant end
+        if input.kb_layout and variant and variant:match("^[a-zA-Z0-9_,-]*$") and variant~="" then input.kb_variant=variant end
         if options and options:match("^[a-z0-9:_,-]*$") and options~="" then input.kb_options=options end
         if next(input) then hl.config({ input=input }) end
     end

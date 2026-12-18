@@ -6708,6 +6708,7 @@ shell-driver-broadcom-sta-wifi = Broadcom Wi-Fi
 shell-driver-broadcom-sta-wifi-detail = Wi-Fi azokhoz a Broadcom chipekhez, amelyeket a nyílt illesztőprogramok nem támogatnak.
 shell-driver-surface-touch = Érintőképernyő és toll Surface-hez
 shell-driver-surface-touch-detail = Érintéses és tollas bevitel a Surface képernyőjén.
+shell-driver-google-fpmcu-fingerprint = Ujjlenyomat-olvasó (Google FPMCU)
 shell-driver-broadcom-cv3-fingerprint = Ujjlenyomat-olvasó (Broadcom ControlVault)
 shell-driver-broadcom-cv3-fingerprint-detail = Feloldás és bejelentkezés az ujjlenyomatával.
 shell-driver-face-unlock = Arcfelismeréses feloldás

@@ -6708,6 +6708,7 @@ shell-driver-broadcom-sta-wifi = Broadcom-WLAN
 shell-driver-broadcom-sta-wifi-detail = WLAN für Broadcom-Chips, die von den offenen Treibern nicht unterstützt werden.
 shell-driver-surface-touch = Touchscreen und Stift für Surface
 shell-driver-surface-touch-detail = Touch- und Stifteingabe auf dem Surface-Bildschirm.
+shell-driver-google-fpmcu-fingerprint = Fingerabdruckleser (Google FPMCU)
 shell-driver-broadcom-cv3-fingerprint = Fingerabdruckleser (Broadcom ControlVault)
 shell-driver-broadcom-cv3-fingerprint-detail = Mit Ihrem Fingerabdruck entsperren und anmelden.
 shell-driver-face-unlock = Gesichtsentsperrung

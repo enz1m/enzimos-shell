@@ -640,7 +640,9 @@ impl SystemControls {
             battery_warning_level,
             screenshot: self.tool("grim").is_some(),
             dictation: self.tool("enzimos-dictation").is_some(),
-            lock: crate::session_lock::command().is_some() || self.tool("swaylock").is_some(),
+            lock: crate::session_lock::managed()
+                || crate::session_lock::command().is_some()
+                || self.tool("swaylock").is_some(),
             power: self.allow_power && self.tool("systemctl").is_some(),
         }
     }
@@ -860,7 +862,9 @@ impl SystemControls {
                     return Err(tr("shell-bluetooth-did-not-reach-the-requested-state").into());
                 }
             }
-            Action::Lock if crate::session_lock::command().is_some() => {
+            Action::Lock
+                if crate::session_lock::managed() || crate::session_lock::command().is_some() =>
+            {
                 // A caller timeout does not cancel the shared acquisition.
                 // Never race another client against a native lock.
                 crate::session_lock::lock().await?;

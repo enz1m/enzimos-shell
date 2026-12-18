@@ -5,7 +5,7 @@ use zbus::zvariant::{ObjectPath, Value};
 const MAX_DEVICES: usize = 32;
 
 /// One device an app asked to open, as the user sees it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct UsbDevice {
     pub id: String,
     pub name: String,

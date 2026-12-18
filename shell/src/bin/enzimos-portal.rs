@@ -1421,7 +1421,7 @@ impl App {
                         }
                         return self.show_access(request, reply);
                     }
-                    Some(Event::Scan(preferred, reply)) => {
+                    Some(Event::Scan(preferred, reply, lifetime)) => {
                         i18n::initialize();
                         if !self.scans.is_empty() {
                             return Task::none();
@@ -1432,6 +1432,7 @@ impl App {
                             ..chrome_settings("dev.enzim.PortalDialog", ShellLayout::TitlebarContent)
                         });
                         let mut dialog = scan::Dialog::new(preferred, reply);
+                        dialog._lifetime = lifetime;
                         let find = dialog.update(window, scan::Action::Search);
                         self.scans.insert(window, dialog);
                         return Task::batch([open.map(Message::Shown), find]);
@@ -2917,7 +2918,7 @@ fn portal() -> impl iced::futures::Stream<Item = Incoming> {
             }
         };
         tokio::select! {
-            result = desktop_portal::run(events) => {
+            result = desktop_portal::renderer::connect(events) => {
                 if let Err(error) = result {
                     eprintln!("enzimos-portal: {error}");
                     std::process::exit(1);
@@ -2929,6 +2930,14 @@ fn portal() -> impl iced::futures::Stream<Item = Incoming> {
 }
 
 fn main() -> iced::Result {
+    if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--dialog")) {
+        if let Err(error) = desktop_portal::renderer::serve() {
+            eprintln!("enzimos-portal: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    enzimos_shell::polkit_agent::exit_with_parent();
     i18n::initialize();
     enzui_widgets::app_setup::run_with_services(
         iced::daemon(App::new, App::update, App::view)

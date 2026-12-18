@@ -6,7 +6,7 @@ use tokio::io::AsyncReadExt;
 use zbus::zvariant::ObjectPath;
 
 /// Where an app asked to place its picture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WallpaperTarget {
     Desktop,
     LockScreen,

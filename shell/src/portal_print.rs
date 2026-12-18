@@ -23,7 +23,7 @@ const TOKEN_TTL: Duration = Duration::from_secs(600);
 const MAX_TOKENS: usize = 256;
 
 /// A print dialog and its starting settings.
-#[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct DialogRequest {
     /// Identifier shared with Request.Close.
     pub id: u64,
@@ -46,7 +46,7 @@ pub struct DialogRequest {
 }
 
 /// Outcome of a Shell print dialog.
-#[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub enum DialogAnswer {
     /// The user chose a printer and confirmed the settings.
     Chosen(Box<Selection>),

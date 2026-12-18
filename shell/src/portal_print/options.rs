@@ -3,7 +3,7 @@ use std::fmt::Write;
 use zbus::zvariant::Value;
 
 /// A CUPS queue and its supported print options.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Printer {
     pub(super) name: String,
     pub(super) label: String,
@@ -45,7 +45,7 @@ impl Printer {
 }
 
 /// A physical paper size with the printer's margins.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Paper {
     pub(super) media: String,
     pub(super) label: String,
@@ -87,7 +87,7 @@ impl Default for Paper {
 macro_rules! print_choices {
     ($(#[$attr:meta])* $name:ident, $default:ident, $($variant:ident => $portal:literal, $ipp:literal);+ $(;)?) => {
         $(#[$attr])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[derive(serde::Serialize,serde::Deserialize,Clone, Copy, Debug, PartialEq, Eq)]
         pub enum $name {
             $(#[doc = $portal] $variant),+
         }
@@ -125,7 +125,7 @@ print_choices! {
 }
 
 /// Which pages to print.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pages {
     /// The entire document.
     #[default]
@@ -176,7 +176,7 @@ fn ranges(input: &str, source_base: u32, output_base: u32) -> Option<String> {
 }
 
 /// A selection constrained to the available printer options.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Selection {
     /// Index into the request's printer list.
     pub printer_index: usize,

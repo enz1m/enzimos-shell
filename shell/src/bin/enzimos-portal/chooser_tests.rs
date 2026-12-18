@@ -182,8 +182,8 @@ fn access(app: &mut App, id: u64) -> oneshot::Receiver<AccessAnswer> {
         title: AccessText::Caller(format!("Request {id}")),
         subtitle: AccessText::Caller(String::new()),
         body: AccessText::Caller(String::new()),
-        grant_label: AccessText::Label("shell-allow"),
-        deny_label: AccessText::Label("shell-deny"),
+        grant_label: AccessText::Label("shell-allow".into()),
+        deny_label: AccessText::Label("shell-deny".into()),
         choices: Vec::new(),
     };
     let event = Event::Access(request, reply);

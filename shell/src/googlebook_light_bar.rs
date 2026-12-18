@@ -37,6 +37,8 @@ pub enum Mode {
     Off,
     /// Show a single steady colour.
     Static,
+    /// Set each segment independently.
+    Custom,
     /// Fill the bar in proportion to the battery charge.
     Battery,
     /// Fill the bar in proportion to the playback level.
@@ -45,10 +47,11 @@ pub enum Mode {
 
 impl Mode {
     /// Choices shown in Settings.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Firmware,
         Self::Off,
         Self::Static,
+        Self::Custom,
         Self::Battery,
         Self::Music,
     ];
@@ -58,6 +61,7 @@ impl Mode {
         crate::i18n::tr(match self {
             Self::Firmware => "shell-light-bar-firmware",
             Self::Off => "shell-light-bar-off",
+            Self::Custom => "shell-light-bar-segments",
             Self::Static => "shell-light-bar-static",
             Self::Battery => "shell-light-bar-battery",
             Self::Music => "shell-light-bar-music",
@@ -73,6 +77,8 @@ pub struct Preferences {
     pub mode: Mode,
     /// Effect colour as RGB bytes.
     pub color: [u8; 3],
+    /// Independent colours, retained when switching effects.
+    pub segments: [[u8; 3]; 4],
     /// Brightness percentage.
     pub brightness: u8,
     /// Sweep the bar when external power is connected.
@@ -86,6 +92,7 @@ impl Default for Preferences {
         Self {
             mode: Mode::Firmware,
             color: [255; 3],
+            segments: [[40, 110, 255], [0, 200, 220], [170, 60, 255], [255, 120, 0]],
             brightness: 100,
             charging: false,
             notifications: false,
@@ -100,6 +107,8 @@ pub enum Change {
     Mode(Mode),
     /// Change the effect colour.
     Color([u8; 3]),
+    /// Edit one segment or apply a colour to all four.
+    Segment(Option<usize>, [u8; 3]),
     /// Change the brightness to a percentage.
     Brightness(u8),
     /// Toggle the charging sweep.
@@ -136,6 +145,12 @@ impl Preferences {
         match change {
             Change::Mode(mode) => self.mode = mode,
             Change::Color(color) => self.color = color,
+            Change::Segment(None, color) => self.segments.fill(color),
+            Change::Segment(Some(index), color) => {
+                if let Some(segment) = self.segments.get_mut(index) {
+                    *segment = color;
+                }
+            }
             Change::Brightness(value) => self.brightness = value.min(100),
             Change::Charging(enabled) => self.charging = enabled,
             Change::Notifications(enabled) => self.notifications = enabled,
@@ -148,7 +163,7 @@ impl Preferences {
         battery: Option<u8>,
         plugged: bool,
         unread: bool,
-        peak: u8,
+        music: (u8, [u8; 3]),
         phase: u8,
     ) -> Option<Frame> {
         if self.mode == Mode::Off {
@@ -171,9 +186,10 @@ impl Preferences {
         } else {
             match self.mode {
                 Mode::Firmware => WHITE.segments,
+                Mode::Custom => self.segments,
                 Mode::Static => [self.color; 4],
                 Mode::Battery => fill(self.color, battery.unwrap_or(0)),
-                Mode::Music => fill(self.color, peak),
+                Mode::Music => fill(music.1, music.0),
                 Mode::Off => unreachable!(),
             }
         };
@@ -260,5 +276,48 @@ pub async fn send(command: Command) -> Result<Outcome, String> {
         Some("paused") => Ok(Outcome::Paused),
         Some("busy") => Ok(Outcome::Busy),
         _ => Err("Invalid light bar response".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queued_edits_only_replace_the_same_target() {
+        use crate::settings::Change::LightBar;
+        let edit = |target| LightBar(Change::Segment(target, [1, 2, 3]));
+        assert!(edit(Some(0)).same_key(&edit(Some(0))));
+        assert!(!edit(Some(0)).same_key(&edit(Some(1))));
+        assert!(!edit(Some(0)).same_key(&edit(None)));
+        assert!(!edit(None).same_key(&LightBar(Change::Brightness(80))));
+        assert!(!edit(None).same_key(&LightBar(Change::Mode(Mode::Custom))));
+    }
+
+    #[test]
+    fn individual_edits_survive_overlays_and_reload() {
+        let mut prefs =
+            Preferences::from_json(Some(&serde_json::json!({"mode":"static","color":[3,4,5]})));
+        assert_eq!(
+            prefs
+                .frame(None, false, false, (0, [0; 3]), 0)
+                .unwrap()
+                .segments,
+            [[3, 4, 5]; 4]
+        );
+        prefs.apply(Change::Mode(Mode::Custom));
+        prefs.apply(Change::Segment(None, [1, 2, 3]));
+        prefs.apply(Change::Segment(Some(3), [7, 8, 9]));
+        prefs.apply(Change::Notifications(true));
+        let saved = serde_json::to_value(prefs).unwrap();
+        let prefs = Preferences::from_json(Some(&saved));
+        let render = |unread| {
+            prefs
+                .frame(None, false, unread, (0, [0; 3]), 0)
+                .unwrap()
+                .segments
+        };
+        assert_eq!(render(true)[3], [255, 112, 0]);
+        assert_eq!(render(false), [[1, 2, 3], [1, 2, 3], [1, 2, 3], [7, 8, 9]]);
     }
 }

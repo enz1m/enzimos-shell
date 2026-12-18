@@ -3,6 +3,9 @@ use enzimos_shell::googlebook_light_bar::{self, Command, Frame, Mode, Outcome};
 use iced::{Subscription, Task};
 use std::time::{Duration, Instant};
 
+#[path = "light_bar_spectrum.rs"]
+mod spectrum;
+
 #[derive(Default)]
 pub(crate) struct State {
     applied: Option<Command>,
@@ -15,7 +18,9 @@ pub(crate) struct State {
     may_own_bar: bool,
     retry_at: Option<Instant>,
     last_error: Option<String>,
-    peak: Option<(Instant, u64, u8)>,
+    peak: Option<(Instant, u64, (u8, [u8; 3]))>,
+    preferences: Option<googlebook_light_bar::Preferences>,
+    panel_asleep: bool,
     phase: u8,
 }
 
@@ -29,12 +34,17 @@ impl Shell {
         }
         let audio = self.light_bar_audio_target();
         let wanted = self.light_bar_frame();
-        let period = if self.light_bar_charging() || audio.is_some() {
+        let period = if self.light_bar_charging() {
             Duration::from_millis(300)
+        } else if audio.is_some() {
+            // Each frame requires a fresh session and policy check on the system bus.
+            Duration::from_millis(500)
         } else {
             Duration::from_secs(1)
         };
-        let updates = if wanted.is_some() || self.light_bar.may_own_bar {
+        let idle = self.light_bar_dark()
+            && (self.light_bar.applied == Some(Command::Dark) || self.light_bar.dark_failed);
+        let updates = if !idle && (wanted.is_some() || self.light_bar.may_own_bar) {
             iced::time::every(period).map(|_| Message::LightBarTick)
         } else {
             Subscription::none()
@@ -63,6 +73,15 @@ impl Shell {
         self.privacy.playback_output
     }
 
+    fn light_bar_dark(&self) -> bool {
+        let prefs = self.desired_settings.light_bar;
+        prefs.mode == Mode::Off
+            || (prefs.mode == Mode::Music
+                && !self.light_bar_charging()
+                && !(prefs.notifications && self.notification.unread() != 0)
+                && (self.light_bar_audio_target().is_none() || self.light_bar.panel_asleep))
+    }
+
     fn light_bar_frame(&self) -> Option<Frame> {
         let battery = self.system.battery.as_ref();
         let peak = self
@@ -72,7 +91,7 @@ impl Shell {
                 at.elapsed() < Duration::from_millis(600)
                     && Some(*target) == self.light_bar_audio_target()
             })
-            .map_or(0, |(_, _, peak)| peak);
+            .map_or((0, [0; 3]), |(_, _, peak)| peak);
         self.desired_settings.light_bar.frame(
             battery.map(|battery| battery.percent),
             battery.is_some_and(|battery| battery.external_power),
@@ -86,19 +105,33 @@ impl Shell {
         if !self.light_bar_supported {
             return Task::none();
         }
-        if self.desired_settings.light_bar.mode == Mode::Off {
+        let prefs = self.desired_settings.light_bar;
+        let changed = self.light_bar.preferences != Some(prefs);
+        self.light_bar.preferences = Some(prefs);
+        if self.light_bar_audio_target().is_none() {
+            self.light_bar.peak = None;
+            self.light_bar.panel_asleep = false;
+        }
+        if self.light_bar_dark() {
             return self.update_light_bar();
         }
         self.light_bar.dark_failed = false;
         self.light_bar.dark_retry = false;
+        if changed {
+            return self.update_light_bar();
+        }
         Task::none()
     }
 
     pub(crate) fn light_bar_message(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::LightBarPeak(target, peak) => {
-                self.light_bar.peak = Some((Instant::now(), target, peak));
-                Task::none()
+                if Some(target) != self.light_bar_audio_target() {
+                    return Task::none();
+                }
+                self.light_bar.panel_asleep = peak.is_none();
+                self.light_bar.peak = peak.map(|data| (Instant::now(), target, data));
+                self.light_bar_sync()
             }
             Message::LightBarRetry => self.light_bar_sync(),
             Message::LightBarTick => self.update_light_bar(),
@@ -148,7 +181,7 @@ impl Shell {
 
     fn update_light_bar(&mut self) -> Task<Message> {
         let charging = self.light_bar_charging();
-        let mode = self.desired_settings.light_bar.mode;
+        let dark = self.light_bar_dark();
         let state = &mut self.light_bar;
         if state.pending || state.retry_at.is_some_and(|at| Instant::now() < at) {
             return Task::none();
@@ -160,7 +193,7 @@ impl Shell {
         {
             state.phase = (state.phase + 1) % 4;
         }
-        let command = if mode == Mode::Off {
+        let command = if dark {
             Command::Dark
         } else {
             self.light_bar_frame()
@@ -209,12 +242,39 @@ impl State {
     }
 }
 
+fn panel_awake() -> bool {
+    if std::fs::read_to_string("/proc/acpi/button/lid/LID0/state")
+        .is_ok_and(|state| state.contains("closed"))
+    {
+        return false;
+    }
+    std::fs::read_dir("/sys/class/drm").is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry.file_name().to_string_lossy().contains("-eDP-")
+                && std::fs::read_to_string(entry.path().join("dpms"))
+                    .is_ok_and(|mode| mode.trim() == "On")
+        })
+    })
+}
+
 fn monitor(serial: u64) -> impl iced::futures::Stream<Item = Message> + use<> {
     use iced::futures::SinkExt;
     use tokio::io::AsyncReadExt;
     let target = serial.to_string();
     iced::stream::channel(2, async move |mut sender| {
         loop {
+            if !panel_awake() {
+                if sender
+                    .send(Message::LightBarPeak(serial, None))
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+                while !panel_awake() {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
             let child = tokio::process::Command::new("pw-record")
                 .kill_on_drop(true)
                 .stdin(std::process::Stdio::null())
@@ -241,21 +301,28 @@ fn monitor(serial: u64) -> impl iced::futures::Stream<Item = Message> + use<> {
                 && let Some(mut output) = child.stdout.take()
             {
                 let mut samples = [0; 6400];
-                while output.read_exact(&mut samples).await.is_ok() {
-                    let peak = samples
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|&pair| i16::from_ne_bytes(pair).unsigned_abs())
-                        .max()
-                        .unwrap_or_default();
-                    let percent = if peak < 256 {
-                        0
-                    } else {
-                        (100.0 * (f32::from(peak) / 32768.0).sqrt()) as u8
-                    };
+                let mut spectrum = spectrum::Spectrum::default();
+                let mut check = tokio::time::interval_at(
+                    tokio::time::Instant::now() + Duration::from_secs(1),
+                    Duration::from_secs(1),
+                );
+                'capture: loop {
+                    let read = output.read_exact(&mut samples);
+                    tokio::pin!(read);
+                    loop {
+                        tokio::select! {
+                            result = &mut read => {
+                                if result.is_err() { break 'capture; }
+                                break;
+                            }
+                            _ = check.tick() => {
+                                if !panel_awake() { break 'capture; }
+                            }
+                        }
+                    }
+                    let peak = spectrum.analyze(&samples);
                     if sender
-                        .send(Message::LightBarPeak(serial, percent))
+                        .send(Message::LightBarPeak(serial, Some(peak)))
                         .await
                         .is_err()
                     {
@@ -263,7 +330,15 @@ fn monitor(serial: u64) -> impl iced::futures::Stream<Item = Message> + use<> {
                     }
                 }
             }
-            if sender.send(Message::LightBarPeak(serial, 0)).await.is_err() {
+
+            if !panel_awake() {
+                continue;
+            }
+            if sender
+                .send(Message::LightBarPeak(serial, Some((0, [0; 3]))))
+                .await
+                .is_err()
+            {
                 return;
             }
             tokio::time::sleep(Duration::from_secs(5)).await;

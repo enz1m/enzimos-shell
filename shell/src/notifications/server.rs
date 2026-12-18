@@ -30,6 +30,7 @@ use zbus::{
 };
 
 const UPDATE_RESTART: &str = "update-restart";
+const REVIEW_REPAIR: &str = "review-runtime-repair";
 const UPDATE_ATTENTION: &str = "update-attention";
 const LATER: &str = "later";
 const RESTART: &str = "restart";
@@ -111,6 +112,7 @@ pub enum Event {
     PostedMesh(Result<(), String>),
     PostedSetupWork(Result<(), String>),
     Launch(crate::search::AppTarget),
+    ReviewRepair,
     Settings(&'static str),
     Confirm(crate::system_controls::Action),
     Action {
@@ -687,12 +689,25 @@ impl Service {
                 }
                 use super::maintenance::Update;
                 let previous = match self.update_status {
-                    Some(Update::Restart) => UPDATE_RESTART,
+                    Some(Update::Restart | Update::RepairRestart) => UPDATE_RESTART,
+                    Some(Update::Damaged(_) | Update::Incomplete(_)) => REVIEW_REPAIR,
                     Some(Update::Attention | Update::Failed) => UPDATE_ATTENTION,
                     None => LOG_OUT,
                 };
                 let draft = status.map(|change| match change {
                     Update::Restart => update_draft(true),
+                    Update::RepairRestart => {
+                        let mut draft = update_draft(true);
+                        draft.summary = tr("shell-runtime-restart").into();
+                        draft
+                    }
+                    Update::Damaged(damage) => {
+                        repair_draft(tr("shell-runtime-damaged"), damage.detail())
+                    }
+                    Update::Incomplete(damage) => repair_draft(
+                        tr("shell-runtime-incomplete"),
+                        damage.map_or_else(|| tr("shell-runtime-retry"), |d| d.detail()),
+                    ),
                     Update::Failed => settings_draft(
                         UPDATE_ATTENTION,
                         tr("shell-live-failed-title").into(),
@@ -1172,6 +1187,9 @@ fn system_action(draft: &Draft, key: &str) -> Option<Event> {
         MANAGER | "default" if draft.permits_action(MANAGER) => {
             Some(Event::Launch(super::memory::manager()))
         }
+        REVIEW_REPAIR | "default" if draft.permits_action(REVIEW_REPAIR) => {
+            Some(Event::ReviewRepair)
+        }
         LOG_OUT => Some(Event::Confirm(Action::LogOut)),
         RESTART | UPDATE_RESTART => Some(Event::Confirm(Action::Restart)),
         "default" if draft.permits_action(LOG_OUT) || draft.permits_action(UPDATE_RESTART) => {
@@ -1196,6 +1214,17 @@ fn button(key: &str, label: &'static str) -> super::payload::Action {
         key: key.into(),
         label: tr(label).into(),
     }
+}
+
+fn repair_draft(title: &str, detail: &str) -> Draft {
+    let mut draft = system_draft();
+    draft.summary = title.into();
+    draft.body = detail.into();
+    draft.actions = vec![
+        button("default", "shell-runtime-review"),
+        button(REVIEW_REPAIR, "shell-runtime-review"),
+    ];
+    draft
 }
 
 fn settings_draft(key: &str, summary: String, body: String) -> Draft {
@@ -1348,6 +1377,16 @@ fn drivers_draft(notice: &crate::hardware_drivers::Notice) -> Draft {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn runtime_repair_routes_without_settings() {
+        let draft = repair_draft("", "");
+        for action in ["default", REVIEW_REPAIR] {
+            assert!(matches!(
+                system_action(&draft, action),
+                Some(Event::ReviewRepair)
+            ));
+        }
+    }
     use super::*;
     use crate::system_settings::SetupWork;
 

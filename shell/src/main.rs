@@ -1350,12 +1350,19 @@ fn seed_first_run(settings: Option<&SettingsStore>, root: &std::path::Path) -> R
     Ok(())
 }
 
+mod runtime_repair;
 fn main() -> iced::Result {
     if std::env::var_os(enzimos_shell::native_helper::CHILD_ROLE).is_some() {
         eprintln!("enzimos-shell: refusing recursive helper launch");
         std::process::exit(2);
     }
     i18n::initialize();
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--repair-system")
+    {
+        return runtime_repair::run();
+    }
     let root = std::env::var_os("ENZUI_DESKTOP_ROOT")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())

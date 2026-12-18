@@ -2,7 +2,7 @@
 use crate::desktop_session::{Mode, mode, remote};
 use crate::system_settings::{
     SystemSettings,
-    live_updates::{Outcome, Overview},
+    live_updates::{Outcome, Overview, RuntimeDamage},
 };
 use iced::futures::SinkExt;
 use std::time::Duration;
@@ -15,6 +15,9 @@ pub enum Change {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Update {
+    Damaged(RuntimeDamage),
+    Incomplete(Option<RuntimeDamage>),
+    RepairRestart,
     Restart,
     Attention,
     Failed,
@@ -24,6 +27,14 @@ pub enum Update {
 pub fn update(view: &Overview) -> Option<Update> {
     if view.running || view.preview || view.switching.is_some() {
         None
+    } else if view.restart_required() {
+        Some(if view.repair_pending {
+            Update::RepairRestart
+        } else {
+            Update::Restart
+        })
+    } else if view.incomplete || view.recovery_required {
+        Some(Update::Incomplete(view.damage))
     } else if matches!(view.last, Some(Outcome::Failed(_))) {
         Some(Update::Failed)
     } else if view.interrupted
@@ -31,8 +42,8 @@ pub fn update(view: &Overview) -> Option<Update> {
         || matches!(view.last, Some(Outcome::Interrupted))
     {
         Some(Update::Attention)
-    } else if view.restart_required() {
-        Some(Update::Restart)
+    } else if let Some(damage) = view.damage {
+        Some(Update::Damaged(damage))
     } else {
         None
     }
@@ -105,6 +116,14 @@ mod tests {
         let mut view = Overview::host(&serde_json::Value::Null);
         view.activation = Some(Activation::Restart(vec![]));
         assert_eq!(update(&view), Some(Update::Restart));
+        view.damage = Some(RuntimeDamage::Desktop);
+        assert_eq!(update(&view), Some(Update::Restart));
+        view.repair_pending = true;
+        assert_eq!(update(&view), Some(Update::RepairRestart));
+        view.activation = None;
+        view.incomplete = true;
+        assert_eq!(update(&view), Some(Update::Incomplete(view.damage)));
+        view.incomplete = false;
         view.interrupted = true;
         assert_eq!(update(&view), Some(Update::Attention));
         view.last = Some(Outcome::Failed(String::new()));

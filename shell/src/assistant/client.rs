@@ -420,9 +420,16 @@ async fn ensure_harness() -> Result<(), String> {
         .await
         .map_err(|_| tr("shell-the-assistant-service-did-not-start").to_owned())??;
     if !agent_harness::running().await {
-        agent_harness::set_running(true).await?;
+        agent_harness::start_on_demand().await?;
     }
-    Ok(())
+    // Type=simple can be active before the harness has bound its own socket.
+    for _ in 0..100 {
+        if connect().await.is_ok() {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    Err(tr("shell-the-assistant-service-is-not-running").to_owned())
 }
 
 pub(super) fn service() -> iced::Subscription<Service> {

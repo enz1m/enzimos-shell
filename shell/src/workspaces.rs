@@ -133,7 +133,7 @@ pub fn window_events(socket: Option<std::path::PathBuf>) -> impl iced::futures::
     event_stream(&(socket, Events::Windows))
 }
 
-/// Emits on compositor config reload and when the event socket connects.
+/// Refresh output preferences on hotplug, config reload and socket connection.
 pub fn config_reloads(socket: Option<std::path::PathBuf>) -> iced::Subscription<()> {
     iced::Subscription::run_with((socket, Events::Config), event_stream)
 }
@@ -169,7 +169,11 @@ fn event_stream(
             |line| line.starts_with(b"activelayout>>") || line == b"configreloaded>>\n"
         }
         Events::Dock => dock_event,
-        Events::Config => |line| line == b"configreloaded>>\n",
+        Events::Config => |line| {
+            line == b"configreloaded>>\n"
+                || line.starts_with(b"monitoradded>>")
+                || line.starts_with(b"monitorremoved>>")
+        },
         Events::DeferredDialogs => |line| {
             line.starts_with(b"fullscreen_dialog_deferred>>")
                 || line.starts_with(b"fullscreen_dialog_released>>")

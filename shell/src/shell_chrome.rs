@@ -734,6 +734,8 @@ impl Shell {
                 self.save_setting(SettingChange::Light(self.light))
             }
             Message::CompositorConfigReloaded => {
+                self.desktop_applied = None;
+                self.outputs_changed = true;
                 self.titlebar_theme = None;
                 self.dock_republish();
                 let trigger = self

@@ -21,6 +21,7 @@
 #include "src/managers/fullscreen/FullscreenController.hpp"
 #include "src/managers/input/InputManager.hpp"
 #include "src/output/Monitor.hpp"
+#include "src/state/MonitorState.hpp"
 #include "src/plugins/PluginAPI.hpp"
 #include "src/pointer/cursor/CursorShapeOverrideController.hpp"
 #include "src/protocols/XDGShell.hpp"

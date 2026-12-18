@@ -222,6 +222,19 @@ impl SettingsApp {
         current: impl Into<String>,
         choices: Vec<(String, Message)>,
     ) -> Element<'a, Message> {
+        let note = match key {
+            "windows/compose_key" => self.compose_altgr_note().unwrap_or_default(),
+            _ => self.row_note(key).unwrap_or("").into(),
+        };
+        self.choice_setting_with_note(key, current, choices, note)
+    }
+    pub(super) fn choice_setting_with_note<'a>(
+        &self,
+        key: &'static str,
+        current: impl Into<String>,
+        choices: Vec<(String, Message)>,
+        note: impl Into<std::borrow::Cow<'static, str>>,
+    ) -> Element<'a, Message> {
         let entry = enzimos_shell::settings_catalog::find(key).expect("Registered choice setting");
         let current = current.into();
         let width = value_menu_width(
@@ -232,10 +245,8 @@ impl SettingsApp {
             key,
             crate::settings_app::settings_row(entry.title())
                 .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
-                .subtitle(match key {
-                    "windows/compose_key" => self.compose_altgr_note().unwrap_or_default(),
-                    _ => self.row_note(key).unwrap_or("").into(),
-                })
+                .subtitle(note.into())
+                .subtitle_wrap(true)
                 .id_prefix(format!("control-{key}"))
                 .accessory_width(width)
                 .value_menu(

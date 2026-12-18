@@ -234,6 +234,7 @@ struct Shell {
         std::sync::mpsc::Sender<Vec<enzimos_shell::system_settings::display::Saved>>,
         Option<Vec<enzimos_shell::system_settings::display::Saved>>,
     ),
+    outputs_changed: bool,
     desktop_applied: Option<enzimos_shell::desktop_preferences::CompositorPreferences>,
     preferences_busy: bool,
     desktop_retry_at: Option<Instant>,
@@ -528,6 +529,7 @@ impl Shell {
                 });
                 (layouts, None)
             },
+            outputs_changed: false,
             desktop_applied: None,
             preferences_busy: false,
             desktop_retry_at: None,

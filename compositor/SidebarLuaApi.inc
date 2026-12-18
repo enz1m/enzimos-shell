@@ -1,3 +1,18 @@
+// The public monitor preset alone is stale while an ICC rule owns the transform.
+// Expose the applied policy without exposing profile paths to clients.
+static int colourState(lua_State *L) {
+    lua_newtable(L);
+    for (const auto &monitor : State::monitorState()->monitors()) {
+        const auto &rule = monitor->m_activeMonitorRule;
+        const auto value = rule.m_iccFile.empty()
+            ? std::format("{}:{}", NCMType::toString(monitor->m_cmType), rule.m_supportsWideColor)
+            : std::string{"icc"};
+        lua_pushlstring(L, value.data(), value.size());
+        lua_setfield(L, -2, monitor->m_name.c_str());
+    }
+    return 1;
+}
+
 static void wakePanelFrame(PHLWINDOW w) {
     if (auto surface = w->backend().surface()) {
         const auto now = Time::steadyNow();

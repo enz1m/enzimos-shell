@@ -141,7 +141,7 @@ fn supported(value: &Value, settings: &Path) -> Option<()> {
 
 /// A saved receipt is insufficient: availability also requires the live selected shell.
 pub fn read_status(settings: &Path) -> Status {
-    let value = private_bytes(&settings.with_file_name("compositor-status.json"), 8192)
+    let value = private_bytes(&settings.with_file_name("compositor-status.json"), 32768)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok());
     let available = value

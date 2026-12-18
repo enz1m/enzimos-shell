@@ -130,9 +130,11 @@ impl SettingsApp {
                 .map(|mode| (mode.label().into(), change(Change::Mode(mode))))
                 .collect(),
         );
-        let frame = preferences
+        let mut frame = preferences
             .frame(Some(60), false, false, (75, [80, 140, 255]), 2)
             .unwrap_or(WHITE);
+        // Looking at the outside of the lid, EC 0 is on the right.
+        frame.segments.reverse();
         let music = preferences.mode == Mode::Music;
         let samples = if music {
             &[[255, 48, 16], [120, 45, 255], [10, 240, 235]][..]
@@ -231,7 +233,9 @@ impl SettingsApp {
     fn segment_strip(&self) -> Element<'_, Message> {
         use enzui_widgets::tokens::ButtonTokens;
         let mut strip = row![].spacing(4).align_y(Alignment::Center);
-        for (index, [r, g, b]) in self.settings.light_bar.segments.into_iter().enumerate() {
+        // Preserve the saved EC indices and segment numbers when mirroring the strip.
+        let segments = self.settings.light_bar.segments;
+        for (index, [r, g, b]) in segments.into_iter().enumerate().rev() {
             let color = Color::from_rgb8(r, g, b);
             let selected = self.light_bar_target == Some(index);
             let linear = color.into_linear();

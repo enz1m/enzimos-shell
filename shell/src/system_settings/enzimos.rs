@@ -16,6 +16,9 @@ pub enum Refusal {
     Code(String),
     /// The job ended without a known outcome: the system may have changed.
     Uncertain,
+    /// An update lost its backend before its result was read. A later receipt
+    /// can settle it only when it matches this request.
+    UncertainUpdate(Box<PendingInstall>),
     /// The job was cancelled before it started.
     Cancelled,
     /// No backend on this system, or it could not be reached.
@@ -28,19 +31,45 @@ pub enum Refusal {
 }
 impl Refusal {
     pub fn is_uncertain(&self) -> bool {
-        matches!(self, Self::Uncertain | Self::StillRunning)
-            || matches!(self, Self::Code(c) if c == "backend-result-unknown-do-not-retry-automatically")
+        matches!(
+            self,
+            Self::Uncertain | Self::UncertainUpdate(_) | Self::StillRunning
+        ) || matches!(self, Self::Code(c) if c == "backend-result-unknown-do-not-retry-automatically")
     }
     pub fn message(&self) -> String {
         match self {
             Self::Code(code) => code_message(code).into(),
-            Self::Uncertain => tr("shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-stat").into(),
+            Self::Uncertain | Self::UncertainUpdate(_) => tr("shell-enzimos-could-not-confirm-whether-the-change-was-made-check-the-current-stat").into(),
             Self::Cancelled => tr("shell-the-change-was-cancelled").into(),
             Self::Unavailable => tr("shell-the-enzimos-system-service-is-not-available").into(),
             Self::StillRunning => tr("shell-the-change-is-still-running-check-again-in-a-while").into(),
             Self::NotPrepared => tr("shell-the-system-could-not-prepare-this-change-nothing-was-changed").into(),
             Self::Invalid => tr("shell-the-enzimos-system-service-sent-an-answer-settings-does-not-understand").into(),
         }
+    }
+}
+
+/// An update request whose result is not known yet: its ID, the reviewed
+/// package set and when it was submitted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingInstall {
+    id: String,
+    review: String,
+    submitted_at: u64,
+}
+
+impl PendingInstall {
+    pub fn new(id: &str, review: &str, submitted_at: u64) -> Self {
+        Self {
+            id: id.into(),
+            review: review.into(),
+            submitted_at,
+        }
+    }
+    /// The result a worker receipt records for this request, when the receipt
+    /// is this request's and the job has ended.
+    pub fn result(&self, receipt: &Value) -> Option<Value> {
+        live_update_result(receipt, &self.id, &self.review, self.submitted_at)
     }
 }
 
@@ -506,12 +535,27 @@ impl Backend {
     ) -> Result<Value, Refusal> {
         // The worker outlives the backend when an update replaces it. Use the
         // worker's durable receipt to finish observing the same reviewed job.
+        // A reachable backend that shows no progress ends the wait sooner than
+        // one that is still restarting.
         let reconnect = Duration::from_secs(120);
-        let mut available_by = deadline.min(Instant::now() + reconnect);
-        while let Some(remaining) = available_by.checked_duration_since(Instant::now()) {
+        let restarting = Duration::from_secs(600);
+        let mut progressed = Instant::now();
+        let mut reachable = true;
+        loop {
+            let now = Instant::now();
+            let patience = if reachable { reconnect } else { restarting };
+            if now >= deadline || now.duration_since(progressed) >= patience {
+                return Err(Refusal::UncertainUpdate(Box::new(PendingInstall {
+                    id: planned.id.clone(),
+                    review: review.to_owned(),
+                    submitted_at,
+                })));
+            }
             // Observe the original request on the new service. Never resubmit it.
             let reconcile = async {
-                let backend = Backend::connect().await?;
+                let Some(backend) = Backend::connect().await else {
+                    return Followed::Unreachable;
+                };
                 let body = operation_body(
                     planned.schema,
                     &planned.operation,
@@ -522,29 +566,43 @@ impl Backend {
                 );
                 if let Ok(state) = backend.call("Operation", Some(body)).await {
                     match state["state"].as_str() {
-                        Some("completed") => return Some(Ok(state["result"].clone())),
-                        Some("cancelled") => return Some(Err(Refusal::Cancelled)),
-                        Some("refused" | "failed") => return Some(Ok(terminal_failure(&state))),
+                        Some("completed") => return Followed::Done(Ok(state["result"].clone())),
+                        Some("cancelled") => return Followed::Done(Err(Refusal::Cancelled)),
+                        Some("refused" | "failed") => {
+                            return Followed::Done(Ok(terminal_failure(&state)));
+                        }
                         _ => {}
                     }
                 }
-                let view = backend.query("live-updates").await.ok()?;
+                let Ok(view) = backend.query("live-updates").await else {
+                    return Followed::Reachable;
+                };
                 let job = &view["job"];
+                if let Some(result) = live_update_result(job, &planned.id, review, submitted_at) {
+                    return Followed::Done(Ok(result));
+                }
                 if matches_live_update(job, &planned.id, review, submitted_at)
                     && matches!(job["phase"].as_str(), Some("queued" | "running"))
                 {
-                    available_by = deadline.min(Instant::now() + reconnect);
+                    return Followed::Progress;
                 }
-                live_update_result(job, &planned.id, review, submitted_at).map(Ok)
+                Followed::Reachable
             };
-            if let Ok(Some(result)) =
-                tokio::time::timeout(remaining.min(Duration::from_secs(10)), reconcile).await
-            {
-                return result;
+            let remaining = deadline.saturating_duration_since(now);
+            let followed = tokio::time::timeout(remaining.min(Duration::from_secs(30)), reconcile)
+                .await
+                .unwrap_or(Followed::Unreachable);
+            match followed {
+                Followed::Done(result) => return result,
+                Followed::Progress => {
+                    progressed = Instant::now();
+                    reachable = true;
+                }
+                Followed::Reachable => reachable = true,
+                Followed::Unreachable => reachable = false,
             }
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
-        Err(Refusal::Uncertain)
     }
 
     /// Takes a home snapshot now (`Job` schema 2, one administrator
@@ -566,6 +624,14 @@ impl Backend {
     }
 }
 
+/// What one look at a restarted backend showed about a followed update.
+enum Followed {
+    Done(Result<Value, Refusal>),
+    Progress,
+    Reachable,
+    Unreachable,
+}
+
 fn terminal_failure(state: &Value) -> Value {
     let message = state["result"]["message"]
         .as_str()
@@ -576,14 +642,13 @@ fn terminal_failure(state: &Value) -> Value {
 }
 
 fn matches_live_update(job: &Value, id: &str, review: &str, submitted_at: u64) -> bool {
+    // Only a receipt that names this request is its result. One without an
+    // ID, from older workers, could belong to another attempt and stays unknown.
     job["review_sha256"].as_str() == Some(review)
-        && match job.get("request_id") {
-            Some(request) => request.as_str() == Some(id),
-            // Older workers did not persist the operation id.
-            None => job["utc_seconds"]
-                .as_u64()
-                .is_some_and(|updated| updated >= submitted_at),
-        }
+        && job["request_id"].as_str() == Some(id)
+        && job["utc_seconds"]
+            .as_u64()
+            .is_none_or(|updated| updated >= submitted_at)
 }
 
 fn live_update_result(job: &Value, id: &str, review: &str, submitted_at: u64) -> Option<Value> {
@@ -604,16 +669,13 @@ fn live_update_receipt_must_match_the_review_and_be_terminal() {
     let review = "a".repeat(64);
     let mut job =
         json!({"review_sha256":review,"phase":"complete","result":"applied","utc_seconds":51});
-    assert_eq!(
-        live_update_result(&job, "current", &review, 50),
-        Some(json!({"status":"applied"})),
-    );
+    assert_eq!(live_update_result(&job, "current", &review, 50), None);
+    job["request_id"] = json!("current");
     assert_eq!(
         live_update_result(&job, "current", &"b".repeat(64), 50),
         None
     );
     assert_eq!(live_update_result(&job, "current", &review, 52), None);
-    job["request_id"] = json!("current");
     job["result"] = json!("applied-restart");
     assert_eq!(live_update_result(&job, "other", &review, 50), None);
     assert_eq!(

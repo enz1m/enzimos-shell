@@ -813,8 +813,69 @@ pub struct SystemSettings {
     /// Uses sample data without touching the host.
     pub demo: bool,
     pub writes_allowed: bool,
-    // Connected once, on first use: activation starts the backend.
-    pub(super) enzimos: std::sync::Arc<tokio::sync::OnceCell<Option<enzimos::Backend>>>,
+    // Connected on first use: activation starts the backend.
+    pub(super) enzimos: std::sync::Arc<BackendCell>,
+}
+
+/// The backend connection. A failed connection is retried after a short pause,
+/// so Settings reaches a backend that an update restarted or that started late.
+#[derive(Default)]
+pub(super) struct BackendCell {
+    state: tokio::sync::Mutex<BackendState>,
+    /// The backend answered at least once. A later outage, such as an update
+    /// restarting it, does not make this system one without the backend.
+    reached: std::sync::atomic::AtomicBool,
+}
+
+#[derive(Default)]
+enum BackendState {
+    #[default]
+    Unknown,
+    Connected(enzimos::Backend),
+    Failed(std::time::Instant),
+    #[cfg(test)]
+    Absent,
+}
+
+impl BackendCell {
+    const RETRY: std::time::Duration = std::time::Duration::from_secs(5);
+
+    #[cfg(test)]
+    pub(super) fn absent() -> Self {
+        Self {
+            state: tokio::sync::Mutex::new(BackendState::Absent),
+            reached: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// Forget a connection that stopped answering, so the next use connects again.
+    pub(super) async fn invalidate(&self) {
+        let mut state = self.state.lock().await;
+        if matches!(*state, BackendState::Connected(_)) {
+            *state = BackendState::Failed(std::time::Instant::now());
+        }
+    }
+
+    async fn get(&self) -> Option<enzimos::Backend> {
+        let mut state = self.state.lock().await;
+        match &*state {
+            BackendState::Connected(backend) => return Some(backend.clone()),
+            BackendState::Failed(at) if at.elapsed() < Self::RETRY => return None,
+            #[cfg(test)]
+            BackendState::Absent => return None,
+            _ => {}
+        }
+        let backend = enzimos::Backend::connect().await;
+        *state = match &backend {
+            Some(backend) => {
+                self.reached
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                BackendState::Connected(backend.clone())
+            }
+            None => BackendState::Failed(std::time::Instant::now()),
+        };
+        backend
+    }
 }
 type SystemdJob = (
     u32,
@@ -1080,14 +1141,16 @@ impl SystemSettings {
         if self.demo {
             return None;
         }
-        self.enzimos
-            .get_or_init(enzimos::Backend::connect)
-            .await
-            .clone()
+        self.enzimos.get().await
     }
     /// Whether the enzimOS pages apply here (always with sample data).
     pub async fn has_enzimos(&self) -> bool {
-        self.demo || self.enzimos().await.is_some()
+        self.demo
+            || self.enzimos().await.is_some()
+            || self
+                .enzimos
+                .reached
+                .load(std::sync::atomic::Ordering::Relaxed)
     }
     /// What this computer offers, with `dev.enzim.System1` asked once
     /// for this backend (everything with sample data).
@@ -2040,12 +2103,29 @@ esac"#,
         );
     }
 
+    #[test]
+    fn a_backend_reached_once_keeps_its_pages_through_an_outage() {
+        let root = tempfile::tempdir().unwrap();
+        let mut settings = fixture(root.path());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        assert!(!runtime.block_on(settings.has_enzimos()));
+        // The backend answered earlier and is now restarting.
+        settings.enzimos = std::sync::Arc::new(BackendCell {
+            state: tokio::sync::Mutex::new(BackendState::Failed(std::time::Instant::now())),
+            reached: std::sync::atomic::AtomicBool::new(true),
+        });
+        assert!(runtime.block_on(settings.has_enzimos()));
+    }
+
     fn fixture(root: &std::path::Path) -> SystemSettings {
         SystemSettings {
             controls: SystemControls::fixture(root),
             demo: false,
             writes_allowed: true,
-            enzimos: std::sync::Arc::new(tokio::sync::OnceCell::new_with(Some(None))),
+            enzimos: std::sync::Arc::new(BackendCell::absent()),
         }
     }
 

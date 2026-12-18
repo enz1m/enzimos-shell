@@ -9,7 +9,7 @@ fn settings(root: &Path) -> SystemSettings {
         controls: SystemControls::fixture(root),
         demo: false,
         writes_allowed: true,
-        enzimos: std::sync::Arc::new(tokio::sync::OnceCell::new_with(Some(None))),
+        enzimos: std::sync::Arc::new(super::BackendCell::absent()),
     }
 }
 

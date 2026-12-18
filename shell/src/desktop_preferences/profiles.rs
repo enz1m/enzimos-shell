@@ -42,7 +42,8 @@ impl ColorSupport {
     }
 
     pub(super) fn manageable(&self) -> bool {
-        !self.disabled
+        !self.key.is_empty()
+            && !self.disabled
             && !self.failed
             && self.wide_override.is_some()
             && matches!(
@@ -101,7 +102,7 @@ impl ColorSupport {
     }
 
     fn same(&self, other: &Self) -> bool {
-        self.name == other.name && self.key == other.key && !other.disabled
+        !self.key.is_empty() && self.name == other.name && self.key == other.key && !other.disabled
     }
 }
 
@@ -194,7 +195,9 @@ async fn sync<
         }
         Ok(unknown)
     };
-    let Ok(mut now) = read().await else { return unavailable() };
+    let Ok(mut now) = read().await else {
+        return unavailable();
+    };
     let mut restore = String::new();
     for old in before.iter().filter(changed) {
         if now.iter().any(|c| old.same(c) && c.manageable()) {
@@ -209,7 +212,9 @@ async fn sync<
         let accepted = write(restore).await;
         for _ in 0..10 {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            let Ok(snapshot) = read().await else { return unavailable() };
+            let Ok(snapshot) = read().await else {
+                return unavailable();
+            };
             now = snapshot;
             if !accepted || transition(&before, &now, p, true).is_some_and(|lua| lua.is_empty()) {
                 break;
@@ -232,6 +237,30 @@ mod tests {
         panel.serial = true;
         describe_color(name, mode, true, panel, Some(true))
     }
+    #[tokio::test]
+    async fn missing_identity_never_authorises_a_profile_write_or_rollback() {
+        let mut missing = screen("DP-1", "edid");
+        missing.key.clear();
+        missing.natural = None;
+        let mut writes = 0;
+        sync(
+            &CompositorPreferences::default(),
+            || ready(Ok(vec![missing.clone()])),
+            |_| {
+                writes += 1;
+                ready(false)
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(writes, 0);
+        assert!(!missing.same(&missing.clone()));
+        let mut old_plugin = screen("DP-1", "srgb");
+        old_plugin.read_policy("");
+        assert!(!old_plugin.manageable());
+        assert_eq!(old_plugin.applied_profile(), None);
+    }
+
     #[test]
     fn duplicated_serial_is_sticky_but_unique_serial_can_move() {
         let dir = tempfile::tempdir().unwrap();

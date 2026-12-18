@@ -471,6 +471,13 @@ fn pinned(layout: &[Change], i: usize) -> bool {
 }
 
 fn repair_layout(layout: &mut [Change]) -> bool {
+    close_gaps(layout, &HashMap::new())
+}
+
+fn close_gaps(layout: &mut [Change], mirrors: &HashMap<String, String>) -> bool {
+    let fixed_output = |layout: &[Change], i: usize| {
+        pinned(layout, i) || mirrors.values().any(|name| name == &layout[i].output)
+    };
     let mut groups: Vec<Vec<usize>> = layout
         .iter()
         .enumerate()
@@ -506,7 +513,7 @@ fn repair_layout(layout: &mut [Change]) -> bool {
                         }
                         let mut delta = (-shift.0, -shift.1);
                         let (fixed, moving) =
-                            if distance > 0 && right.iter().any(|&k| pinned(layout, k)) {
+                            if distance > 0 && right.iter().any(|&k| fixed_output(layout, k)) {
                                 delta = shift;
                                 (j, i)
                             } else {
@@ -514,7 +521,7 @@ fn repair_layout(layout: &mut [Change]) -> bool {
                             };
                         if distance > 0
                             && groups[moving].iter().any(|&k| {
-                                if pinned(layout, k) {
+                                if fixed_output(layout, k) {
                                     return true;
                                 }
                                 let mut candidate = layout[k].clone();
@@ -548,11 +555,78 @@ fn repair_layout(layout: &mut [Change]) -> bool {
     moved
 }
 
+// A mirror keeps its physical mode but contributes no desktop area. Do not
+// import a different arrangement while mirroring. Only move independent heads.
+fn automatic_layout(
+    displays: &Displays,
+    saved: &[Saved],
+    mirrors: &HashMap<String, String>,
+) -> Option<Vec<Change>> {
+    if mirrors.is_empty() {
+        return restored(displays, saved);
+    }
+    let mut next = layout(displays);
+    let mut independent: Vec<_> = next
+        .iter()
+        .filter(|o| !mirrors.contains_key(&o.output))
+        .cloned()
+        .collect();
+    if !close_gaps(&mut independent, mirrors) {
+        return None;
+    }
+    for change in &mut next {
+        if let Some(new) = independent.iter().find(|o| o.output == change.output) {
+            change.position = new.position;
+        }
+    }
+    Some(next)
+}
+
+// Coordinates from unrelated monitor sets have no shared origin. Carry a
+// growing edge forward in spatial order, retaining the perpendicular offset.
+fn extend_edges(current: &[Change], next: &mut [Change]) {
+    for vertical in [false, true] {
+        let rect = |c: &Change| {
+            let (w, h) = c.logical_size();
+            let (x, y) = c.position;
+            if vertical {
+                (y, x, h as i32, w as i32)
+            } else {
+                (x, y, w as i32, h as i32)
+            }
+        };
+        let mut order: Vec<_> = (0..current.len())
+            .filter(|&i| current[i].enabled && next[i].enabled)
+            .collect();
+        order.sort_by_key(|&i| rect(&current[i]).0);
+        for (slot, &i) in order.iter().enumerate() {
+            if pinned(current, i) {
+                continue;
+            }
+            let (x, y, _, h) = rect(&current[i]);
+            for &j in &order[..slot] {
+                let (u, v, w, k) = rect(&current[j]);
+                if u + w <= x && v < y + h && y < v + k {
+                    let (origin, _, size, _) = rect(&next[j]);
+                    let edge = origin + size;
+                    let coord = if vertical {
+                        &mut next[i].position.1
+                    } else {
+                        &mut next[i].position.0
+                    };
+                    *coord = (*coord).max(edge);
+                }
+            }
+        }
+    }
+}
+
 /// Restores connected-output layouts without switching off the last display.
 pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
     let current = layout(displays);
     let monitors = monitor_set(displays);
     let mut next = current.clone();
+    let mut joint = true;
     for (index, change) in next.iter_mut().enumerate() {
         if pinned(&current, index) {
             continue;
@@ -571,8 +645,10 @@ pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
                 Some((entry, *mode))
             });
         let Some((entry, mode)) = entry else {
+            joint = false;
             continue;
         };
+        joint &= entry.monitors == monitors;
         *change = Change {
             output: change.output.clone(),
             enabled: entry.enabled,
@@ -586,6 +662,25 @@ pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
         return None;
     }
 
+    if !joint {
+        for (new, old) in next.iter_mut().zip(&current) {
+            new.position = old.position;
+        }
+        extend_edges(&current, &mut next);
+        // Ambiguous diagonal growth or a pinned neighbour: retain the known
+        // working configuration instead of creating a new permanent overlap.
+        for (i, a) in next.iter().enumerate().filter(|(_, o)| o.enabled) {
+            if next[..i].iter().enumerate().any(|(j, b)| {
+                b.enabled
+                    && overlaps(a, b)
+                    && !(current[i].enabled
+                        && current[j].enabled
+                        && overlaps(&current[i], &current[j]))
+            }) {
+                return None;
+            }
+        }
+    }
     repair_layout(&mut next);
     (next != current).then_some(next)
 }
@@ -935,6 +1030,10 @@ fn preserve_transform(rotation: Rotation, current: Option<Transform>) -> Transfo
 
 /// Applies a whole layout. Outputs it does not name keep their state.
 pub fn apply(layout: &[Change]) -> Result<(), String> {
+    apply_layout(layout, &HashMap::new())
+}
+
+fn apply_layout(layout: &[Change], mirrors: &HashMap<String, String>) -> Result<(), String> {
     if layout.iter().any(|c| !(0.5..=4.0).contains(&c.scale)) {
         return Err(tr("shell-scale-is-outside-its-allowed-range").into());
     }
@@ -954,6 +1053,15 @@ pub fn apply(layout: &[Change]) -> Result<(), String> {
     let qh = queue.handle();
     let configuration = manager.create_configuration(serial, &qh, ());
     for (head, output, modes) in &state.heads {
+        if output.enabled
+            && (mirrors.contains_key(&output.name)
+                || mirrors.values().any(|source| source == &output.name))
+        {
+            // Include the enabled head as required by output management, but
+            // leave every optional property on the clone and source untouched.
+            configuration.enable_head(head, &qh, ());
+            continue;
+        }
         let wanted = layout
             .iter()
             .find(|c| c.output == output.name)
@@ -1011,6 +1119,27 @@ pub fn apply(layout: &[Change]) -> Result<(), String> {
         .unwrap_or_else(|| Err(tr("shell-the-display-did-not-confirm-the-change").into()))
 }
 
+// Output management exposes clone dimensions, but only the compositor
+// identifies the source. Never guess based on coincident positions.
+fn mirror_map(displays: &Displays, rows: &serde_json::Value) -> Option<HashMap<String, String>> {
+    let rows = rows.as_array()?;
+    let mut mirrors = HashMap::new();
+    for output in displays.outputs.iter().filter(|o| o.enabled) {
+        let row = rows.iter().find(|r| r["name"] == output.name)?;
+        let source = row["mirrorOf"].as_str()?;
+        if source == "none" {
+            continue;
+        }
+        let id = source.parse::<i64>().ok()?;
+        let name = rows.iter().find(|r| r["id"].as_i64() == Some(id))?["name"].as_str()?;
+        if !displays.outputs.iter().any(|o| o.enabled && o.name == name) {
+            return None;
+        }
+        mirrors.insert(output.name.clone(), name.to_owned());
+    }
+    Some(mirrors)
+}
+
 /// Restores layouts on connection changes, using the newest received list including at startup.
 pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restore_initial: bool) {
     let Ok(mut saved) = layouts.recv() else {
@@ -1020,6 +1149,11 @@ pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restor
     // Listen for head events as well as manager events. Without a live
     // connection, fall back to reading the layout every two seconds.
     let mut watch = connect().ok();
+    let compositor = crate::compositor::Compositor::from_environment().ok();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .ok();
     loop {
         loop {
             match layouts.try_recv() {
@@ -1033,20 +1167,26 @@ pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restor
             return;
         }
         let keys = monitor_set(&displays);
-        if connected.as_ref() != Some(&keys) {
-            if (restore_initial || connected.is_some())
-                && let Some(layout) = restored(&displays, &saved)
-            {
-                let _ = apply(&layout);
+        let changed_set = connected.as_ref() != Some(&keys);
+        if !changed_set || restore_initial || connected.is_some() {
+            let mirrors = if displays.outputs.iter().filter(|o| o.enabled).count() < 2 {
+                Some(HashMap::new())
+            } else {
+                runtime
+                    .as_ref()
+                    .zip(compositor.as_ref())
+                    .and_then(|(rt, c)| rt.block_on(c.request(&["-j", "monitors", "all"])).ok())
+                    .and_then(|reply| mirror_map(&displays, &serde_json::from_str(&reply).ok()?))
+            };
+            if let Some(mirrors) = mirrors {
+                let history = if changed_set { saved.as_slice() } else { &[] };
+                if let Some(next) = automatic_layout(&displays, history, &mirrors) {
+                    let _ = apply_layout(&next, &mirrors);
+                }
+                connected = Some(keys);
             }
-            connected = Some(keys);
         } else {
-            // A modeset may settle after the hotplug event. Use actual sizes
-            // here, without reapplying saved modes during a Settings preview.
-            let mut active = layout(&displays);
-            if repair_layout(&mut active) {
-                let _ = apply(&active);
-            }
+            connected = Some(keys)
         }
         let changed = watch.as_mut().is_some_and(|(_, queue, state)| {
             wait_for_output_event(|| queue.blocking_dispatch(state).is_ok())
@@ -1477,6 +1617,49 @@ mod tests {
         legacy[0].as_object_mut().unwrap().remove("monitors");
         let legacy = saved_from_json(Some(&legacy)).unwrap();
         assert_eq!(restored(&moved, &legacy).unwrap()[0].scale, 1.5);
+    }
+
+    #[test]
+    fn separate_origins_do_not_create_a_saved_overlap() {
+        let d = two();
+        let mut history = Vec::new();
+        for output in &d.outputs {
+            let mut single = d.clone();
+            single.outputs = vec![output.clone()];
+            single.outputs[0].position = (0, 0);
+            history.extend(saved(&single, &layout(&single)));
+        }
+        assert_eq!(restored(&d, &history), None);
+        history[0].scale = 1.5;
+        let grown = restored(&d, &history[..1]).unwrap();
+        assert_eq!(grown[1].position, (1333, 0));
+        assert!(!overlaps(&grown[0], &grown[1]));
+        let mut intentional = layout(&d);
+        intentional[1].position = (900, 0);
+        assert_eq!(restored(&d, &saved(&d, &intentional)), Some(intentional));
+    }
+
+    #[test]
+    fn a_larger_mirror_has_no_desktop_edge() {
+        for x in [1300, 1800] {
+            let mut d = two();
+            d.outputs[1].position = (x, 0);
+            let mut clone = d.outputs[0].clone();
+            clone.name = "DP-2".into();
+            clone.modes[0].width = 3200;
+            d.outputs.push(clone);
+            let old = layout(&d);
+            let rows = serde_json::json!([
+                {"name":"DP-2","id":9,"mirrorOf":"4"},
+                {"name":"DP-1","id":2,"mirrorOf":"none"},
+                {"name":"eDP-1","id":4,"mirrorOf":"none"}
+            ]);
+            let mirrors = mirror_map(&d, &rows).unwrap();
+            let fixed = automatic_layout(&d, &[], &mirrors).unwrap_or_else(|| old.clone());
+            assert_eq!(fixed[0], old[0]);
+            assert_eq!(fixed[2], old[2]);
+            assert_eq!(fixed[1].position, (1000, 0));
+        }
     }
 
     #[test]

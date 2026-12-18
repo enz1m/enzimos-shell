@@ -1,8 +1,8 @@
 //! Session polkit agent relaying PAM prompts through polkit's helper.
 //! The helper authenticates with polkitd; this client only relays questions and answers.
 
-use enzui_security::secret::SecretText;
 use enzimos_shell::i18n::tr;
+use enzui_security::secret::SecretText;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
@@ -20,14 +20,14 @@ const HELPERS: [&str; 2] = [
 ];
 
 /// Someone who may authenticate the request.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Identity {
     pub uid: u32,
     pub name: String,
     pub display: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AuthRequest {
     pub id: u64,
     pub action: String,
@@ -37,7 +37,7 @@ pub struct AuthRequest {
     pub preferred: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Begin(AuthRequest),
     /// PAM asks a question; `secret` hides the typing.
@@ -74,6 +74,34 @@ pub enum Command {
     Cancel {
         id: u64,
     },
+}
+
+use crate::dialog_process::{Prompt, Reply, Route};
+impl Prompt for Event {
+    type Command = Command;
+    const BINARY: &'static str = "enzimos-polkit-agent";
+    fn route(&self) -> Route {
+        match self {
+            Self::Begin(request) => Route::Start(request.id),
+            Self::Prompt { id, .. } | Self::Notice { id, .. } => Route::Update(*id),
+            Self::Done { id } => Route::End(*id),
+            Self::Unavailable(_) => Route::Unavailable,
+        }
+    }
+    fn command(id: u64, reply: Reply) -> Command {
+        match reply {
+            Reply::Answer(text) => Command::Answer { id, text },
+            Reply::Identity(uid) => Command::Identity { id, uid },
+            _ => Command::Cancel { id },
+        }
+    }
+    fn reply(command: Command) -> Reply {
+        match command {
+            Command::Answer { text, .. } => Reply::Answer(text),
+            Command::Identity { uid, .. } => Reply::Identity(uid),
+            Command::Cancel { .. } => Reply::Cancel,
+        }
+    }
 }
 
 #[derive(Debug, zbus::DBusError)]
@@ -425,7 +453,7 @@ impl Agent {
             };
             if attempts >= 3 {
                 break Err(AgentError::Failed(
-                    tr("shell-authentication-was-cancelled").into(),
+                    crate::i18n::service_label("shell-authentication-was-cancelled").into(),
                 ));
             }
             if attempts > 0 {
@@ -440,7 +468,7 @@ impl Agent {
                         continue;
                     }
                     break Err(AgentError::Cancelled(
-                        tr("shell-authentication-was-cancelled").into(),
+                        crate::i18n::service_label("shell-authentication-was-cancelled").into(),
                     ));
                 }
             }
@@ -450,7 +478,10 @@ impl Agent {
                 Outcome::Failed => {
                     let _ = self.events.send(Event::Notice {
                         id,
-                        text: tr("shell-that-password-is-not-correct-try-again").into(),
+                        text: crate::i18n::service_label(
+                            "shell-that-password-is-not-correct-try-again",
+                        )
+                        .into(),
                         error: true,
                     });
                 }
@@ -460,7 +491,7 @@ impl Agent {
                 Outcome::Switch(_) => {}
                 Outcome::Cancelled => {
                     break Err(AgentError::Cancelled(
-                        tr("shell-authentication-was-cancelled").into(),
+                        crate::i18n::service_label("shell-authentication-was-cancelled").into(),
                     ));
                 }
                 Outcome::Broken(error) => break Err(AgentError::Failed(error)),

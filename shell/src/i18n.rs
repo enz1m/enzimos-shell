@@ -233,9 +233,11 @@ pub(crate) fn catalog() -> Catalog {
             Catalog::from_embedded(
                 [("en-US", ENGLISH), ("en-US", WELCOME_ENGLISH)]
                     .into_iter()
-                    .chain(TRANSLATIONS.into_iter().flat_map(|(tag, shell, welcome)| {
-                        [(tag, shell), (tag, welcome)]
-                    })),
+                    .chain(
+                        TRANSLATIONS
+                            .into_iter()
+                            .flat_map(|(tag, shell, welcome)| [(tag, shell), (tag, welcome)]),
+                    ),
             )
             .expect("valid embedded language tags")
         })
@@ -571,4 +573,39 @@ pub fn number(text: String) -> String {
 
 pub fn argument(value: &impl std::fmt::Display) -> String {
     value.to_string()
+}
+
+// These service replies are single literal labels. Avoid retaining the UI
+// catalog in the registered processes after a cancellation or a retry.
+fn literal_at(index: usize, key: &'static str) -> &'static str {
+    let source = if index == 0 {
+        ENGLISH
+    } else {
+        TRANSLATIONS[index - 1].1
+    };
+    source
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(" = ")?;
+            (name == key && !value.contains('{')).then_some(value)
+        })
+        .unwrap_or_else(|| tr_at(index, key))
+}
+
+pub(crate) fn service_label(key: &'static str) -> &'static str {
+    literal_at(current_label_index(), key)
+}
+
+#[test]
+fn service_labels_match_fluent() {
+    for index in 0..LABEL_LANGUAGES {
+        for key in [
+            "shell-authentication-was-cancelled",
+            "shell-that-password-is-not-correct-try-again",
+            "shell-the-sign-in-was-cancelled",
+            "shell-nobody-answered-in-time",
+        ] {
+            assert_eq!(literal_at(index, key), tr_at(index, key));
+        }
+    }
 }

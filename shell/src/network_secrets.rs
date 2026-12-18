@@ -3,9 +3,9 @@
 //! Answers return over D-Bus without persistence or logging. Cancellation, expiry or
 //! service-owner replacement withdraws pending questions.
 
-use enzui_security::secret::SecretText;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
+use enzui_security::secret::SecretText;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,14 +26,14 @@ const MAX_HINT_BYTES: usize = 1024;
 const MAX_FIELDS: usize = 8;
 
 /// One thing to type.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Field {
     pub key: String,
-    pub label: &'static str,
+    pub label: String,
     pub secret: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
     Service(String),
     User(String),
@@ -50,7 +50,7 @@ impl Notice {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Ask {
     pub id: u64,
     /// The connection's name, as the person saved it.
@@ -63,7 +63,7 @@ pub struct Ask {
     pub fields: Vec<Field>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Wifi,
     Enterprise,
@@ -71,7 +71,7 @@ pub enum Kind {
     Other,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Ask(Ask),
     Done { id: u64 },
@@ -87,6 +87,31 @@ pub enum Command {
     Cancel {
         id: u64,
     },
+}
+
+use crate::dialog_process::{Prompt, Reply, Route};
+impl Prompt for Event {
+    type Command = Command;
+    const BINARY: &'static str = "enzimos-network-secrets";
+    fn route(&self) -> Route {
+        match self {
+            Self::Ask(request) => Route::Start(request.id),
+            Self::Done { id } => Route::End(*id),
+            Self::Unavailable(_) => Route::Unavailable,
+        }
+    }
+    fn command(id: u64, reply: Reply) -> Command {
+        match reply {
+            Reply::Fields(values) => Command::Answer { id, values },
+            _ => Command::Cancel { id },
+        }
+    }
+    fn reply(command: Command) -> Reply {
+        match command {
+            Command::Answer { values, .. } => Reply::Fields(values),
+            Command::Cancel { .. } => Reply::Cancel,
+        }
+    }
 }
 
 #[derive(Debug, zbus::DBusError)]
@@ -157,7 +182,7 @@ fn vpn_data(settings: &Settings) -> HashMap<String, String> {
 fn field(key: &str, label: &'static str, secret: bool) -> Field {
     Field {
         key: key.into(),
-        label,
+        label: label.into(),
         secret,
     }
 }
@@ -417,13 +442,13 @@ async fn run_auth_dialog(
         Ok(output) => auth_dialog_output(output.expose_secret()),
         Err(_) => {
             return Err(AgentError::AgentCanceled(
-                tr("shell-nobody-answered-in-time").into(),
+                crate::i18n::service_label("shell-nobody-answered-in-time").into(),
             ));
         }
     };
     if values.is_empty() {
         return Err(AgentError::UserCanceled(
-            tr("shell-the-sign-in-was-cancelled").into(),
+            crate::i18n::service_label("shell-the-sign-in-was-cancelled").into(),
         ));
     }
     Ok(reply("vpn", &values))
@@ -533,10 +558,10 @@ impl Agent {
                 Ok(reply(&setting_name, &values))
             }
             Ok(Some(Command::Cancel { .. }) | None) => Err(AgentError::UserCanceled(
-                tr("shell-the-sign-in-was-cancelled").into(),
+                crate::i18n::service_label("shell-the-sign-in-was-cancelled").into(),
             )),
             Err(_) => Err(AgentError::AgentCanceled(
-                tr("shell-nobody-answered-in-time").into(),
+                crate::i18n::service_label("shell-nobody-answered-in-time").into(),
             )),
         }
     }
@@ -832,7 +857,10 @@ mod tests {
                 let (kind, message, asked) = fields(&openvpn, "vpn", &[]).unwrap();
                 assert_eq!(kind, Kind::Vpn);
                 assert_eq!(
-                    message.unwrap().text().replace(['\u{2068}', '\u{2069}'], ""),
+                    message
+                        .unwrap()
+                        .text()
+                        .replace(['\u{2068}', '\u{2069}'], ""),
                     "Signing in as ann"
                 );
                 assert_eq!(

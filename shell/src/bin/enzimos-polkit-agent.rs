@@ -429,7 +429,7 @@ fn agent() -> impl iced::futures::Stream<Item = Event> {
                 }
             }
         };
-        let serve = enzimos_shell::polkit_agent::run(events.clone(), receiver);
+        let serve = enzimos_shell::dialog_process::connect(events, receiver);
         tokio::select! {
             result = serve => {
                 if let Err(error) = result {
@@ -437,7 +437,7 @@ fn agent() -> impl iced::futures::Stream<Item = Event> {
                     std::process::exit(1);
                 }
             }
-            () = forward => {}
+            () = forward => std::process::exit(0),
         }
     })
 }

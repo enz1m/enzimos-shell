@@ -245,20 +245,18 @@ async fn acquire(program: Program, outcome: watch::Sender<Outcome>, sleeping: bo
         } else {
             // A missing startup line is not evidence that the locker failed
             // to take ownership. Never replace a live owner on that basis.
-            loop {
+            let status = loop {
                 if let Ok(Some(status)) = child.try_wait() {
-                    note_crash(status);
-                    break;
+                    break status;
                 }
                 match protection().await {
                     Protection::Open | Protection::Vacant => {
                         let _group = crate::native_helper::StartupGroup::new(child.id());
                         let _ = child.start_kill();
-                        if tokio::time::timeout(Duration::from_secs(1), child.wait())
-                            .await
-                            .is_ok_and(|s| s.is_ok())
+                        if let Ok(Ok(status)) =
+                            tokio::time::timeout(Duration::from_secs(1), child.wait()).await
                         {
-                            break;
+                            break status;
                         }
                     }
                     Protection::Occupied => {
@@ -276,7 +274,9 @@ async fn acquire(program: Program, outcome: watch::Sender<Outcome>, sleeping: bo
                     Protection::Unknown => {}
                 }
                 tokio::time::sleep(Duration::from_millis(500)).await;
-            }
+            };
+            // Stdout can close before the kernel makes the crash status available.
+            note_crash(status);
         }
         // Recheck even after a normal exit. The compositor retains the
         // opaque lock independently of the client's lifetime.
@@ -440,11 +440,20 @@ mod tests {
         let crashing = directory.path().join("enzui-lock-crashing");
         std::fs::write(
             &crashing,
-            "#!/bin/sh\n[ \"$ENZUI_LOCK_SOFTWARE\" = 1 ] && echo rejected || kill -SEGV $$\n",
+            r#"#!/bin/sh
+if [ "$ENZUI_LOCK_SOFTWARE" = 1 ]; then
+    : > "$0.retry"
+    echo rejected
+else
+    kill -SEGV $$
+fi
+"#,
         )
         .unwrap();
         std::fs::set_permissions(&crashing, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let retry = crashing.with_extension("retry");
         assert!(lock_with(crashing, LOCK_DEADLINE, false).await.is_err());
+        assert!(retry.exists());
         assert!(CRASHED.load(Ordering::Acquire));
         assert!(!locked());
 

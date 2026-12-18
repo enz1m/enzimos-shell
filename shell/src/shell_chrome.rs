@@ -1260,24 +1260,12 @@ impl Shell {
             }
             Message::ActionFinished(action, result) => {
                 let next = self.system_queue.finish(action.lane());
-                if let Some(next) = next {
-                    let task = self.enqueue_system(next);
-                    if let Err(error) = result {
-                        self.notice = Some(error);
-                    }
-                    return task;
-                }
+                let follow = next.map_or_else(Task::none, |next| self.enqueue_system(next));
                 if let Err(error) = result {
                     self.notice = Some(error);
                 }
-                if matches!(action, Action::Volume(_) | Action::Mute(_)) {
-                    self.volume_draft = None;
-                }
-                if matches!(action, Action::Brightness(_)) {
-                    self.brightness_draft = None;
-                }
-                // A timeout does not imply the remote mutation was rolled back.
-                self.refresh_system(Some(action))
+                // A later completion can supersede the read, but not its obligations.
+                Task::batch([follow, self.refresh_system(Some(action))])
             }
             Message::SystemRefreshed(generation, a, n, action, snapshot) => {
                 if generation != self.system_generation {
@@ -1291,20 +1279,36 @@ impl Shell {
                     }
                     return Task::none();
                 };
-                let devices = if matches!(action, Some(Action::AudioDevice(_))) {
+                use enzimos_shell::system_controls::Lane;
+                let pending = &self.reconcile;
+                let audio = pending.iter().any(|a| a.lane() == Lane::Audio);
+                let wifi = pending.iter().any(|a| matches!(a, Action::Wifi(_)));
+                let bluetooth = pending.iter().any(|a| matches!(a, Action::Bluetooth(_)));
+                let devices = if pending.iter().any(|a| matches!(a, Action::AudioDevice(_))) {
                     Task::done(Message::RefreshAudioDevices)
                 } else {
                     Task::none()
                 };
                 let before = self.visible_controls();
                 let mut snapshot = snapshot;
-                if n != self.network_generation || (self.network_watched && action.is_none()) {
+                if n != self.network_generation || (self.network_watched && !wifi) {
                     snapshot.network = self.system.network.clone();
                 }
-                if a != self.audio_generation || (self.audio_watched && action.is_none()) {
+                if a != self.audio_generation || (self.audio_watched && !audio) {
                     snapshot.audio = self.system.audio;
                     snapshot.microphone = self.system.microphone;
                 }
+                if !self.system_queue.volume_pending()
+                    && pending.iter().any(|a| matches!(a, Action::Volume(_)))
+                {
+                    self.volume_draft = None;
+                }
+                if !self.system_queue.busy(Lane::Brightness)
+                    && pending.iter().any(|a| matches!(a, Action::Brightness(_)))
+                {
+                    self.brightness_draft = None;
+                }
+                self.reconcile.retain(|a| self.system_queue.busy(a.lane()));
                 snapshot.network.connectivity = self.system.network.connectivity;
                 let unchanged =
                     action.is_none() && format!("{:?}", self.system) == format!("{snapshot:?}");
@@ -1313,13 +1317,13 @@ impl Shell {
                         self.system.network.wifi_enabled != snapshot.network.wifi_enabled
                             || self.system.network.service_unavailable
                                 != snapshot.network.service_unavailable
-                            || matches!(action, Some(Action::Wifi(_)))
+                            || wifi
                     }
                     Some(enzimos_shell::settings::QuickAction::Bluetooth) => {
                         self.system.bluetooth != snapshot.bluetooth
                             || self.system.bluetooth_service_unavailable
                                 != snapshot.bluetooth_service_unavailable
-                            || matches!(action, Some(Action::Bluetooth(_)))
+                            || bluetooth
                     }
                     _ => false,
                 };

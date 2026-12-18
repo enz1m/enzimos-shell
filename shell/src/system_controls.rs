@@ -178,12 +178,19 @@ impl Action {
 
 #[derive(Default)]
 pub struct ActionQueue {
-    active: Vec<Lane>,
+    active: Vec<Action>,
     pending: VecDeque<Action>,
 }
 impl ActionQueue {
     pub fn busy(&self, lane: Lane) -> bool {
-        self.active.contains(&lane)
+        self.active.iter().any(|action| action.lane() == lane)
+    }
+
+    pub fn volume_pending(&self) -> bool {
+        self.active
+            .iter()
+            .chain(&self.pending)
+            .any(|action| matches!(action, Action::Volume(_)))
     }
 
     /// One in flight per feature. Keep the latest value of each slider or
@@ -191,7 +198,7 @@ impl ActionQueue {
     pub fn start(&mut self, action: Action) -> Option<Action> {
         let lane = action.lane();
         if !self.busy(lane) {
-            self.active.push(lane);
+            self.active.push(action.clone());
             return Some(action);
         }
         if matches!(lane, Lane::Power | Lane::Lock | Lane::Drives) {
@@ -206,7 +213,7 @@ impl ActionQueue {
     }
 
     pub fn finish(&mut self, lane: Lane) -> Option<Action> {
-        self.active.retain(|v| *v != lane);
+        self.active.retain(|action| action.lane() != lane);
         let i = self.pending.iter().position(|a| a.lane() == lane)?;
         self.pending.remove(i)
     }

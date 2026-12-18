@@ -304,7 +304,10 @@ impl Shell {
             }
             Message::SettingsShortcutReady(result) => {
                 self.settings_shortcut_busy = false;
-                let before = self.setup_errors.shortcut.clone();
+                let before = (
+                    self.setup_errors.shortcut.clone(),
+                    self.setup_errors.settings.clone(),
+                );
                 match result {
                     Ok(available) => {
                         if !available {
@@ -323,8 +326,14 @@ impl Shell {
                             Some(Instant::now() + Duration::from_secs(3));
                     }
                 }
-                self.quiet = self.setup_errors.shortcut == before;
-                Task::none()
+                self.quiet = self.setup_errors.shortcut == before.0
+                    && self.setup_errors.settings == before.1;
+                if self.quiet {
+                    Task::none()
+                } else {
+                    self.control_body = None;
+                    self.reflow_controls()
+                }
             }
             _ => Task::none(),
         }

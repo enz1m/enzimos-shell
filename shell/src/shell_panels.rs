@@ -295,7 +295,9 @@ impl Shell {
     }
 
     pub(crate) fn close_controls(&mut self) -> Task<Message> {
-        self.cancel_system_read();
+        if self.reconcile.is_empty() {
+            self.cancel_system_read();
+        }
         self.control_requested = false;
         self.control_frames = 0;
         if self.control_center.is_none() && !self.control_opening {
@@ -340,7 +342,9 @@ impl Shell {
         if self.control_center.is_none() && !self.control_opening {
             return Task::none();
         }
-        self.cancel_system_read();
+        if self.reconcile.is_empty() {
+            self.cancel_system_read();
+        }
         self.control_requested = false;
         self.control_frames = 0;
         self.control_visible = false;
@@ -371,6 +375,11 @@ impl Shell {
     }
 
     pub(crate) fn refresh_system(&mut self, action: Option<Action>) -> Task<Message> {
+        if let Some(request) = &action {
+            self.reconcile
+                .retain(|a| std::mem::discriminant(a) != std::mem::discriminant(request));
+            self.reconcile.push(request.clone());
+        }
         self.cancel_system_read();
         self.system_busy = true;
         let controls = self.controls.clone();
@@ -379,8 +388,8 @@ impl Shell {
             self.audio_generation,
             self.network_generation,
         );
-        let network = !self.network_watched || action.is_some();
-        let audio = !self.audio_watched || action.is_some();
+        let network = !self.network_watched || !self.reconcile.is_empty();
+        let audio = !self.audio_watched || !self.reconcile.is_empty();
         let (task, handle) = Task::perform(
             async move {
                 tokio::time::timeout(

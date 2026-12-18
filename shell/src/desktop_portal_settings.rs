@@ -31,6 +31,7 @@ pub fn color_scheme(light: bool) -> u32 {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Preferences {
+    language: crate::i18n::Language,
     light: bool,
     text_scale: f64,
     clock_24h: bool,
@@ -92,6 +93,7 @@ impl Preferences {
             .filter(|text| text.len() as u64 <= MAX_THEME_FILE_BYTES)
             .map(Arc::from);
         Self {
+            language: settings.language,
             light: settings.light,
             text_scale: f64::from(settings.effective_metrics().text_scale()),
             clock_24h: settings.session.clock_24h,
@@ -508,7 +510,7 @@ pub(super) async fn follow(
             }
             std::mem::replace(&mut *active, preferences.clone())
         };
-        if previous.light != preferences.light {
+        if previous.light != preferences.light || previous.language != preferences.language {
             let _ = events.send(super::Event::Appearance {
                 light: preferences.light,
             });

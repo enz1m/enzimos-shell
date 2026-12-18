@@ -173,16 +173,17 @@ fn rename_refuses_to_replace_then_renames_to_a_free_name() {
 
 fn access(app: &mut App, id: u64) -> oneshot::Receiver<AccessAnswer> {
     let (reply, answer) = oneshot::channel();
+    use enzimos_shell::desktop_portal::AccessText;
     let request = AccessRequest {
         id,
         app_id: "org.example.App".into(),
         parent: String::new(),
         modal: false,
-        title: format!("Request {id}"),
-        subtitle: String::new(),
-        body: String::new(),
-        grant_label: "Allow".into(),
-        deny_label: "Deny".into(),
+        title: AccessText::Caller(format!("Request {id}")),
+        subtitle: AccessText::Caller(String::new()),
+        body: AccessText::Caller(String::new()),
+        grant_label: AccessText::Label("shell-allow"),
+        deny_label: AccessText::Label("shell-deny"),
         choices: Vec::new(),
     };
     let event = Event::Access(request, reply);
@@ -225,4 +226,30 @@ fn access_prompts_wait_for_the_one_on_screen() {
     let _ = app.update(Message::Grant(window, false));
     assert!(!third.try_recv().unwrap().granted);
     assert!(app.consents.is_empty());
+}
+
+#[test]
+fn access_refreshes_language_before_any_chooser_request() {
+    const CHILD: &str = "ENZIM_ACCESS_LANGUAGE_TEST";
+    let Some(path) = std::env::var_os(CHILD) else {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        assert!(std::process::Command::new(std::env::current_exe().unwrap())
+            .env(CHILD, file.path())
+            .env("ENZUI_SHELL_SETTINGS", file.path())
+            .arg("access_refreshes_language_before_any_chooser_request")
+            .status().unwrap().success());
+        return;
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let (mut app, _, _) = chooser(Kind::Open, false, folder.path());
+    app.dialogs.clear();
+    std::fs::write(&path, r#"{"language":"fr"}"#).unwrap();
+    let _answer = access(&mut app, 21);
+    let (window, _) = shown_access(&app);
+    assert_eq!(app.consents[&window].request.grant_label.text(), "Autoriser");
+    std::fs::write(&path, r#"{"language":"de"}"#).unwrap();
+    let event = Event::Appearance { light: false };
+    let _ = app.update(Message::Portal(Incoming(Arc::new(Mutex::new(Some(event))))));
+    assert_eq!(app.consents[&window].request.grant_label.text(), "Erlauben");
+    assert_eq!(app.window_title(window), "Request 21");
 }

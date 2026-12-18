@@ -69,7 +69,6 @@ test = false
 [[bin]]
 name = "enzimos-network-secrets"
 path = "src/bin/enzimos-network-secrets.rs"
-test = false
 
 [[bin]]
 name = "enzimos-notification-probe"
@@ -119,18 +118,18 @@ path = "src/bin/enzimos-welcome.rs"
 ab_glyph = "=0.2.32"
 enzimos-phone-client = { path = "../vendor/phone-link/crates/host-client" }
 evdev = { version = "=0.13.2", features = ["tokio"] }
-iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "97a7990a8e8897e804b95c6ef0bf6c6e3aaf19d1", features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "tokio", "advanced", "svg", "a11y", "sysinfo", "canvas"], default-features = false }
-iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "97a7990a8e8897e804b95c6ef0bf6c6e3aaf19d1" }
-enzui-security = { git = "https://github.com/enz1m/enzui.git", rev = "7bdf37e966b97b48c42742a6bf1f8ac197569b66" }
-enzui-core = { features = ["accesskit", "activation-native-iced"], git = "https://github.com/enz1m/enzui.git", rev = "7bdf37e966b97b48c42742a6bf1f8ac197569b66" }
-enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "7bdf37e966b97b48c42742a6bf1f8ac197569b66" }
-enzui-clipboard = { git = "https://github.com/enz1m/enzui.git", rev = "7bdf37e966b97b48c42742a6bf1f8ac197569b66" }
-enzui-icons = { git = "https://github.com/enz1m/enzui.git", rev = "7bdf37e966b97b48c42742a6bf1f8ac197569b66" }
-enzui-widgets = { features = ["portal-dbus"], git = "https://github.com/enz1m/enzui.git", rev = "7bdf37e966b97b48c42742a6bf1f8ac197569b66" }
-enzui-agent = { features = ["iced-consumer"], git = "https://github.com/enz1m/enzui.git", rev = "7bdf37e966b97b48c42742a6bf1f8ac197569b66" }
-enzui-activity = { git = "https://github.com/enz1m/enzui.git", rev = "7bdf37e966b97b48c42742a6bf1f8ac197569b66" }
-enzui-agent-app = { git = "https://github.com/enz1m/enzui.git", rev = "7bdf37e966b97b48c42742a6bf1f8ac197569b66" }
-enzui-ai = { git = "https://github.com/enz1m/enzui.git", rev = "7bdf37e966b97b48c42742a6bf1f8ac197569b66" }
+iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2c35c2f0acee4ba6196640b16e3cce02d51b614a", features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "tokio", "advanced", "svg", "a11y", "sysinfo", "canvas"], default-features = false }
+iced_runtime = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2c35c2f0acee4ba6196640b16e3cce02d51b614a" }
+enzui-security = { git = "https://github.com/enz1m/enzui.git", rev = "2a5cc3f2b9fb0d1c8fb2a9d38781543c26d0f72f" }
+enzui-core = { features = ["accesskit", "activation-native-iced"], git = "https://github.com/enz1m/enzui.git", rev = "2a5cc3f2b9fb0d1c8fb2a9d38781543c26d0f72f" }
+enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "2a5cc3f2b9fb0d1c8fb2a9d38781543c26d0f72f" }
+enzui-clipboard = { git = "https://github.com/enz1m/enzui.git", rev = "2a5cc3f2b9fb0d1c8fb2a9d38781543c26d0f72f" }
+enzui-icons = { git = "https://github.com/enz1m/enzui.git", rev = "2a5cc3f2b9fb0d1c8fb2a9d38781543c26d0f72f" }
+enzui-widgets = { features = ["portal-dbus"], git = "https://github.com/enz1m/enzui.git", rev = "2a5cc3f2b9fb0d1c8fb2a9d38781543c26d0f72f" }
+enzui-agent = { features = ["iced-consumer"], git = "https://github.com/enz1m/enzui.git", rev = "2a5cc3f2b9fb0d1c8fb2a9d38781543c26d0f72f" }
+enzui-activity = { git = "https://github.com/enz1m/enzui.git", rev = "2a5cc3f2b9fb0d1c8fb2a9d38781543c26d0f72f" }
+enzui-agent-app = { git = "https://github.com/enz1m/enzui.git", rev = "2a5cc3f2b9fb0d1c8fb2a9d38781543c26d0f72f" }
+enzui-ai = { git = "https://github.com/enz1m/enzui.git", rev = "2a5cc3f2b9fb0d1c8fb2a9d38781543c26d0f72f" }
 sysinfo = { version = "0.33.1", default-features = false, features = ["system"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 ttf-parser = "=0.25.1"
@@ -159,7 +158,7 @@ resvg = { version = "=0.48.1", default-features = false }
 tempfile = "3"
 
 [dev-dependencies]
-enzui-services = { git = "https://github.com/enz1m/enzui.git", rev = "7bdf37e966b97b48c42742a6bf1f8ac197569b66" }
+enzui-services = { git = "https://github.com/enz1m/enzui.git", rev = "2a5cc3f2b9fb0d1c8fb2a9d38781543c26d0f72f" }
 
 [lints]
 workspace = true

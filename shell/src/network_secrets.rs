@@ -29,8 +29,25 @@ const MAX_FIELDS: usize = 8;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
     pub key: String,
-    pub label: String,
+    pub label: &'static str,
     pub secret: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Notice {
+    Service(String),
+    User(String),
+    MissingUser,
+}
+
+impl Notice {
+    pub fn text(&self) -> String {
+        match self {
+            Self::Service(text) => text.clone(),
+            Self::User(user) => tr!("shell-signing-in-as", "arg0" => user.clone()),
+            Self::MissingUser => tr("shell-this-vpn-has-no-sign-in-name-yet-add-it-in-settings-network-vpn-then-connect").into(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,7 +57,7 @@ pub struct Ask {
     pub connection: String,
     pub kind: Kind,
     /// Extra words the VPN service sent with its question, if any.
-    pub message: Option<String>,
+    pub message: Option<Notice>,
     /// The previous answer was refused.
     pub retry: bool,
     pub fields: Vec<Field>,
@@ -137,10 +154,10 @@ fn vpn_data(settings: &Settings) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
-fn field(key: &str, label: &str, secret: bool) -> Field {
+fn field(key: &str, label: &'static str, secret: bool) -> Field {
     Field {
         key: key.into(),
-        label: label.into(),
+        label,
         secret,
     }
 }
@@ -151,26 +168,26 @@ pub fn fields(
     settings: &Settings,
     setting: &str,
     hints: &[String],
-) -> Result<(Kind, Option<String>, Vec<Field>), String> {
+) -> Result<(Kind, Option<Notice>, Vec<Field>), String> {
     let mut message = None;
     let mut named = Vec::new();
     for hint in hints {
         if let Some(text) = hint.strip_prefix("x-vpn-message:") {
-            message = Some(text.chars().take(400).collect());
+            message = Some(Notice::Service(text.chars().take(400).collect()));
         } else if !hint.starts_with("x-") && !hint.is_empty() && hint.len() <= 64 {
             named.push(hint.clone());
         }
     }
     let label = |key: &str| match key {
-        "password" => tr("shell-password"),
-        "psk" => tr("shell-wi-fi-password"),
-        "cert-pass" => tr("shell-certificate-password"),
-        "challenge-response" => tr("shell-one-time-code"),
+        "password" => "shell-password",
+        "psk" => "shell-wi-fi-password",
+        "cert-pass" => "shell-certificate-password",
+        "challenge-response" => "shell-one-time-code",
         "pin" => "PIN",
-        "private-key" => tr("shell-private-key"),
-        "Xauth password" => tr("shell-password"),
-        "IPSec secret" => tr("shell-shared-secret"),
-        _ => tr("shell-secret"),
+        "private-key" => "shell-private-key",
+        "Xauth password" => "shell-password",
+        "IPSec secret" => "shell-shared-secret",
+        _ => "shell-secret",
     };
     match setting {
         "vpn" => {
@@ -208,7 +225,7 @@ pub fn fields(
                 .map(|key| field(key, label(key), true))
                 .collect();
             if let Some(user) = data.get("username").filter(|u| !u.is_empty()) {
-                message.get_or_insert_with(|| tr!("shell-signing-in-as", "arg0" => user.chars().take(64).collect::<String>()));
+                message.get_or_insert_with(|| Notice::User(user.chars().take(64).collect()));
             } else if service.ends_with(".openvpn")
                 && matches!(
                     data.get("connection-type").map(String::as_str),
@@ -217,7 +234,7 @@ pub fn fields(
             {
                 // NetworkManager takes the name from the profile only, so no
                 // password can succeed until it is set.
-                message = Some(tr("shell-this-vpn-has-no-sign-in-name-yet-add-it-in-settings-network-vpn-then-connect").into());
+                message = Some(Notice::MissingUser);
             }
             fields.dedup_by(|a, b| a.key == b.key);
             Ok((Kind::Vpn, message, fields))
@@ -232,7 +249,7 @@ pub fn fields(
             Ok((
                 Kind::Wifi,
                 message,
-                vec![field(key, tr("shell-wi-fi-password"), true)],
+                vec![field(key, "shell-wi-fi-password", true)],
             ))
         }
         "802-1x" => {
@@ -245,18 +262,18 @@ pub fn fields(
             let credential = if tls {
                 field(
                     "private-key-password",
-                    tr("shell-wired-private-key-password"),
+                    "shell-wired-private-key-password",
                     true,
                 )
             } else {
-                field("password", tr("shell-password"), true)
+                field("password", "shell-password", true)
             };
             Ok((Kind::Enterprise, message, vec![credential]))
         }
         "wireguard" => Ok((
             Kind::Vpn,
             message,
-            vec![field("private-key", tr("shell-private-key"), true)],
+            vec![field("private-key", "shell-private-key", true)],
         )),
         _ if !named.is_empty() => Ok((
             Kind::Other,
@@ -815,7 +832,7 @@ mod tests {
                 let (kind, message, asked) = fields(&openvpn, "vpn", &[]).unwrap();
                 assert_eq!(kind, Kind::Vpn);
                 assert_eq!(
-                    message.unwrap().replace(['\u{2068}', '\u{2069}'], ""),
+                    message.unwrap().text().replace(['\u{2068}', '\u{2069}'], ""),
                     "Signing in as ann"
                 );
                 assert_eq!(
@@ -848,7 +865,7 @@ mod tests {
                 )
                 .unwrap();
                 assert!(
-                    message.unwrap().contains("no sign-in name"),
+                    message.unwrap().text().contains("no sign-in name"),
                     "the missing name is the reason, not the password"
                 );
                 let (_, message, asked) = fields(
@@ -860,7 +877,7 @@ mod tests {
                     ],
                 )
                 .unwrap();
-                assert_eq!(message.as_deref(), Some("Enter your token"));
+                assert_eq!(message.unwrap().text(), "Enter your token");
                 assert_eq!(asked.len(), 1);
                 for (method, key) in [("tls", "private-key-password"), ("ttls", "password")] {
                     let profile = settings(&[("802-1x", "eap", Value::from(vec![method]))]);

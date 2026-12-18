@@ -6713,6 +6713,7 @@ shell-driver-broadcom-sta-wifi = Broadcom-wifi
 shell-driver-broadcom-sta-wifi-detail = Wifi för Broadcom-kretsar som de öppna drivrutinerna inte stöder.
 shell-driver-surface-touch = Pekskärm och penna för Surface
 shell-driver-surface-touch-detail = Pek- och penninmatning på Surface-skärmen.
+shell-driver-google-fpmcu-fingerprint = Fingeravtrycksläsare (Google FPMCU)
 shell-driver-broadcom-cv3-fingerprint = Fingeravtrycksläsare (Broadcom ControlVault)
 shell-driver-broadcom-cv3-fingerprint-detail = Lås upp och logga in med ditt fingeravtryck.
 shell-driver-face-unlock = Ansiktsupplåsning

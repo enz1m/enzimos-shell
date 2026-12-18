@@ -138,6 +138,7 @@ impl Driver {
             "intel-ipu7-camera" => "shell-driver-intel-ipu7-camera",
             "broadcom-sta-wifi" => "shell-driver-broadcom-sta-wifi",
             "surface-touch" => "shell-driver-surface-touch",
+            "google-fpmcu-fingerprint" => "shell-driver-google-fpmcu-fingerprint",
             "broadcom-cv3-fingerprint" => "shell-driver-broadcom-cv3-fingerprint",
             "face-unlock" => "shell-driver-face-unlock",
             _ => "shell-additional-drivers",
@@ -151,7 +152,9 @@ impl Driver {
             "intel-ipu7-camera" => "shell-driver-intel-ipu7-camera-detail",
             "broadcom-sta-wifi" => "shell-driver-broadcom-sta-wifi-detail",
             "surface-touch" => "shell-driver-surface-touch-detail",
-            "broadcom-cv3-fingerprint" => "shell-driver-broadcom-cv3-fingerprint-detail",
+            "google-fpmcu-fingerprint" | "broadcom-cv3-fingerprint" => {
+                "shell-driver-broadcom-cv3-fingerprint-detail"
+            }
             "face-unlock" => "shell-driver-face-unlock-detail",
             _ => "shell-additional-drivers-description",
         })
@@ -162,7 +165,7 @@ impl Driver {
             "intel-ipu6-camera" | "intel-ipu7-camera" => "camera",
             "broadcom-sta-wifi" => "wifi",
             "surface-touch" => "pen-tool",
-            "broadcom-cv3-fingerprint" => "fingerprint-pattern",
+            "google-fpmcu-fingerprint" | "broadcom-cv3-fingerprint" => "fingerprint-pattern",
             "face-unlock" => "scan-face",
             _ => "cpu",
         }

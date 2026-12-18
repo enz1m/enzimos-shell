@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Exercise the installed wait transitions with a built shell command."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+launcher = Path(__file__).resolve().with_name("start-shell-platform")
+helper = Path(sys.argv[1]).resolve(strict=True)
+
+
+def until(condition):
+    deadline = time.monotonic() + 6
+    while not condition():
+        if time.monotonic() > deadline:
+            raise TimeoutError("Supervisor did not reach expected state")
+        time.sleep(.02)
+
+
+def waiting(child):
+    return child.poll() is None and Path(f"/proc/{child.pid}/exe").resolve() == helper
+
+
+def exercise(root):
+    wrapper = root / "launcher"
+    wrapper.write_text("""
+import runpy, sys
+from pathlib import Path
+scope = runpy.run_path(str(Path(__file__).with_name("start-shell-platform")))
+functions = scope["main"].__globals__
+functions["__file__"] = __file__
+functions["member"] = lambda pid, unit: True
+functions["SHELL_RESTART_DELAY"] = .01
+if sys.argv[1] == "start":
+    lock = scope["private_file"](Path("session.lock"), create=True)
+    scope["fcntl"].flock(lock, scope["fcntl"].LOCK_EX)
+    config, identity = scope["json"].loads(sys.argv[2])
+    pid, ticks = scope["launch_shell"](config, identity)
+    scope["publish"](Path("ready.json"), {"shell_pid": pid, "shell_start": ticks})
+    scope["supervise_installed"](config, identity, lock)
+elif sys.argv[1] == "login":
+    scope["watch_login"]("1"*16, Path.cwd(), None)
+else:
+    scope["main"]()
+""")
+    (root / "start-shell-platform").symlink_to(launcher)
+    (root / helper.name).symlink_to(helper)
+    shell = root / "enzimos-shell"
+    shell.write_text("#!/bin/sh\nexec sleep 20\n")
+    shell.chmod(0o700)
+    systemctl = root / "systemctl"
+    systemctl.write_text("""#!/bin/sh
+echo "$@" >> calls
+case "$*" in
+    *MainPID*) echo "$MAIN" ;;
+    *ActiveState*) if kill -0 "$MAIN" 2>/dev/null; then echo active; else echo inactive; fi ;;
+esac
+""")
+    systemctl.chmod(0o700)
+    env = dict(os.environ, PATH=f"{root}:/usr/bin", XDG_RUNTIME_DIR=str(root), XDG_STATE_HOME=str(root))
+    with subprocess.Popen(["sleep", "20"]) as compositor:
+        env["MAIN"] = str(compositor.pid)
+        try:
+            runtime = root / "enzui-shell-platform" / ("desktop-" + "1"*16)
+            runtime.mkdir(parents=True)
+            (runtime / "ready.json").touch()
+            with subprocess.Popen([sys.executable, wrapper, "login"], cwd=root, env=env) as login:
+                until(lambda: waiting(login))
+                login.terminate()
+                assert login.wait(timeout=4) == 0
+                assert not runtime.exists()
+                assert "--user stop enzui-platform-desktop-" in (root / "calls").read_text()
+            with subprocess.Popen(["sleep", "10"]) as unit:
+                runtime.mkdir()
+                (runtime / "ready.json").touch()
+                with subprocess.Popen([sys.executable, wrapper, "login"], cwd=root,
+                                      env=dict(env, MAIN=str(unit.pid))) as login:
+                    until(lambda: waiting(login))
+                    unit.terminate()
+                    unit.wait()
+                    assert login.wait(timeout=4) == 0
+                    assert not runtime.exists()
+            config = dict(runtime=str(root), profile=str(root), shell_bin_dir=str(root),
+                          build=str(root), unit="fixture.service", installed=True, output="owned")
+            identity = dict(pid=compositor.pid, start=int(Path(f"/proc/{compositor.pid}/stat").read_text().split()[21]),
+                            display="wayland-owned", instance="fixture")
+            with subprocess.Popen([sys.executable, wrapper, "start", json.dumps([config, identity])],
+                                  cwd=root, env=env) as supervisor:
+                until(lambda: waiting(supervisor))
+                def pid():
+                    return json.loads((root / "ready.json").read_text())["shell_pid"]
+                previous = pid()
+                os.kill(previous, signal.SIGKILL)
+                until(lambda: waiting(supervisor) and pid() != previous)
+                assert json.loads((root / "shell-exit.json").read_text()) == dict(pid=previous, returncode=-9)
+                assert int(Path(f"/proc/{pid()}/stat").read_text().split()[3]) == supervisor.pid
+                with (root / "session.lock").open() as lock:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        pass
+                    else:
+                        raise AssertionError("Session lock was lost")
+                compositor.terminate()
+                assert supervisor.wait(timeout=4) == 0
+                assert json.loads((root / "ended.json").read_text())["reason"] == "compositor-exited"
+                os.kill(pid(), signal.SIGTERM)
+        finally:
+            compositor.kill()
+
+
+with tempfile.TemporaryDirectory() as folder:
+    os.umask(0o077)
+    exercise(Path(folder))

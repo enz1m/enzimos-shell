@@ -974,7 +974,7 @@ def inner(path, digest):
             if not retain:
                 raise
             identity = compositor(config)
-        supervise(config, identity)
+        supervise(config, identity, lock)
 
 
 SHELL_RESTART_DELAY = 1
@@ -989,9 +989,10 @@ def record_shell_exit(runtime, child):
         print("Cannot record shell exit:", error, file=sys.stderr, flush=True)
 
 
-def take_output_restart(runtime, shell_pid):
+def take_output_restart(runtime, shell_pid, status=None):
     child = OWNED_SHELL
-    status = child.poll() if child is not None and child.pid == shell_pid else None
+    if child is not None and child.pid == shell_pid:
+        status = child.poll()
     marker = runtime / "outputs-changed"
     try:
         marker.unlink()
@@ -1007,10 +1008,10 @@ def shell_restart_delay(identity):
     return live(identity["pid"], identity["start"])
 
 
-def supervise(config, identity):
+def supervise(config, identity, lock=None):
     runtime = Path(config["runtime"])
     if config.get("installed"):
-        return supervise_installed(config, identity)
+        return supervise_installed(config, identity, lock)
     shell = json.loads(read_private(runtime / "ready.json")) if (runtime / "ready.json").exists() else None
     restarts = []
     restart_paused = False
@@ -1044,19 +1045,76 @@ def supervise(config, identity):
         wait_for_exit(watched)
 
 
-def supervise_installed(config, identity):
+def resident_wait(binaries, descriptors, unit, *resume):
+    helper = Path(binaries) / "enzimos-shell-command"
+    try:
+        for fd in descriptors:
+            os.set_inheritable(fd, True)
+        os.execv(helper, [str(helper), "session-wait", str(descriptors[0]),
+                          str(descriptors[1]) if len(descriptors) > 1 else "-1", unit,
+                          sys.executable, str(Path(__file__).resolve()), *resume])
+    except OSError as error:
+        print("Using launcher for desktop supervision:", error, file=sys.stderr)
+    finally:
+        for fd in descriptors:
+            os.set_inheritable(fd, False)
+
+
+def wait_installed_pair(config, identity, ready, lock, restarts):
+    processes = [(identity["pid"], identity["start"]), (ready["shell_pid"], ready["shell_start"])]
+    if lock is not None:
+        descriptors = []
+        try:
+            for pid, ticks in processes:
+                descriptors.append(os.pidfd_open(pid))
+                if not live(pid, ticks):
+                    return
+            # The pidfd pinned by the compositor, the direct parent and the flock must all survive.
+            os.set_inheritable(lock.fileno(), True)
+            resident_wait(config["shell_bin_dir"], descriptors, "", "--resume-shell",
+                          str(lock.fileno()), json.dumps([config, identity, restarts, ready["shell_pid"]]))
+        except OSError:
+            pass
+        finally:
+            os.set_inheritable(lock.fileno(), False)
+            for fd in descriptors:
+                os.close(fd)
+    wait_for_exit(processes)
+
+
+ShellExit = collections.namedtuple("ShellExit", "pid returncode")
+
+
+def resume_shell(fd, state):
+    config, identity, restarts, pid = json.loads(state)
+    os.set_inheritable(fd, False)
+    with os.fdopen(fd, "r+b") as lock:
+        if not member(os.getpid(), config["unit"]) or not os.path.samestat(
+                os.fstat(fd), (Path(config["profile"]) / "session.lock").stat()):
+            raise RuntimeError("Lost installed supervisor identity")
+        supervise_installed(config, identity, lock, restarts, pid)
+
+
+def supervise_installed(config, identity, lock=None, restarts=None, inherited_pid=None):
     # Compositor exit ends the login; shell crashes restart with bounded retries while retaining
     # apps.
     runtime = Path(config["runtime"])
-    restarts = []
+    restarts = restarts or []
     while live(identity["pid"], identity["start"]):
         ready = json.loads(read_private(runtime / "ready.json"))
         if live(ready["shell_pid"], ready["shell_start"]):
-            wait_for_exit([(identity["pid"], identity["start"]), (ready["shell_pid"], ready["shell_start"])])
+            wait_installed_pair(config, identity, ready, lock, restarts)
             continue
         child = OWNED_SHELL if OWNED_SHELL is not None and OWNED_SHELL.pid == ready["shell_pid"] else None
         now = time.monotonic()
-        relocated = take_output_restart(runtime, ready["shell_pid"])
+        if inherited_pid == ready["shell_pid"]:
+            # exec preserves the child relationship but discards Python's Popen object.
+            exited, status = os.waitpid(inherited_pid, os.WNOHANG)
+            if not exited:
+                raise RuntimeError("The previous Shell is still running")
+            child = ShellExit(inherited_pid, os.waitstatus_to_exitcode(status))
+            inherited_pid = None
+        relocated = take_output_restart(runtime, ready["shell_pid"], child.returncode if child else None)
         if relocated:
             try:
                 publish(runtime / "output.json", {"output": primary_output(config, identity)})
@@ -1315,7 +1373,7 @@ def installed_waiter(unit):
         except BlockingIOError:
             pass
 
-    return wait, (30 if process is not None else 2)
+    return wait, (30 if process is not None else 2), process
 
 
 def wait_installed_unit(unit, stopping, query=subprocess.run, clock=time.monotonic, sleep=time.sleep, settled=.5):
@@ -1406,23 +1464,44 @@ def installed(args):
                "-p", "StandardOutput=append:" + str(runtime / "startup.log"), "-p", "StandardError=append:" + str(runtime / "startup.log"),
                "--working-directory=" + str(Path.home()), "-p", "KillMode=control-group", "-p", "SendSIGKILL=yes", "-p", "TimeoutStopSec=10s", "-p", "Restart=no",
                "/usr/bin/env", "-i", *(f"{key}={value}" for key, value in clean.items()), sys.executable, str(Path(__file__).resolve()), "--inner", str(path), digest]
+    watch_login(nonce, binaries, clean.get("ENZUI_HYPR_CACHE_HOME"), options)
+
+
+LOGIN_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+
+
+def watch_login(nonce, binaries, cache_home, options=None):
+    if not re.fullmatch("[0-9a-f]{16}", nonce):
+        raise RuntimeError("Invalid login identity")
+    xdg = Path(os.environ["XDG_RUNTIME_DIR"])
+    runtime = xdg / "enzui-shell-platform" / f"desktop-{nonce}"
+    unit = f"enzui-platform-desktop-{nonce}.service"
     stopping = []
     def stop(*_):
         stopping.append(True)
     state = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state"))) / "enzimos"
     try:
-        command(options)
-        for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        if options is not None:
+            command(options)
+        for signum in LOGIN_SIGNALS:
             signal.signal(signum, stop)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, LOGIN_SIGNALS)
         try:
-            wait, settled = installed_waiter(unit)
+            wait, settled, process = installed_waiter(unit)
+            if binaries is not None and process is not None:
+                signal.pthread_sigmask(signal.SIG_BLOCK, LOGIN_SIGNALS)
+                try:
+                    if not stopping:
+                        resident_wait(binaries, [process], unit, "--resume-login", nonce, cache_home or "")
+                finally:
+                    signal.pthread_sigmask(signal.SIG_UNBLOCK, LOGIN_SIGNALS)
             wait_installed_unit(unit, stopping, sleep=wait, settled=settled)
         finally:
             end_desktop(unit, xdg)
         ended = runtime / "ended.json"
         reason = json.loads(read_private(ended)).get("reason") if ended.exists() else None
         started = (runtime / "ready.json").exists()
-        save_desktop_diagnostics(runtime, xdg, clean.get("ENZUI_HYPR_CACHE_HOME"), state, reason, started)
+        save_desktop_diagnostics(runtime, xdg, cache_home, state, reason, started)
         if reason != "compositor-exited" and not started:
             raise RuntimeError("The desktop did not start; see " + str(state / "last-desktop.log"))
     finally:
@@ -1717,6 +1796,12 @@ def start(args):
 
 
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--resume-login":
+        watch_login(sys.argv[2], None, sys.argv[3] or None)
+        return
+    if len(sys.argv) == 4 and sys.argv[1] == "--resume-shell":
+        resume_shell(int(sys.argv[2]), sys.argv[3])
+        return
     if len(sys.argv) == 4 and sys.argv[1] == "--inner":
         inner(sys.argv[2], sys.argv[3])
         return

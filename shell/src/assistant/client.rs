@@ -445,6 +445,7 @@ pub(super) fn service() -> iced::Subscription<Service> {
                             .and_then(|exe| exe.parent().map(|dir| dir.join("enzimos-agent-mock")));
                         match binary.filter(|path| enzimos_shell::native_helper::available(path)) {
                             Some(binary) => match tokio::process::Command::new(binary)
+                                .env(enzimos_shell::native_helper::CHILD_ROLE, "mock")
                                 .env("ENZUI_AGENT_MOCK_PARENT", "stdin")
                                 .stdin(std::process::Stdio::piped())
                                 .stdout(std::process::Stdio::null())

@@ -33,7 +33,7 @@ pub fn available(path: &Path) -> bool {
     else {
         return false;
     };
-    let Ok(own) = std::env::current_exe().and_then(std::fs::metadata) else {
+    let Ok(own) = std::fs::metadata("/proc/self/exe") else {
         return false;
     };
     let mut magic = [0; 4];
@@ -48,6 +48,28 @@ pub fn available(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn validates_after_atomic_upgrade() {
+        if let Some(dir) = std::env::var_os("ENZUI_TEST_IMAGE_REPLACEMENT") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::rename(dir.join("update"), dir.join("running")).unwrap();
+            assert!(available(&dir.join("running")));
+            assert!(!available(&dir.join("alias")));
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("running");
+        std::fs::copy("/proc/self/exe", &image).unwrap();
+        std::fs::hard_link(&image, dir.path().join("alias")).unwrap();
+        std::fs::copy("/usr/bin/true", dir.path().join("update")).unwrap();
+        let status = std::process::Command::new(image)
+            .env("ENZUI_TEST_IMAGE_REPLACEMENT", dir.path())
+            .arg("validates_after_atomic_upgrade")
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
     #[test]
     fn rejects_missing_or_recursive_launchers() {
         let path = std::env::temp_dir().join(format!("launcher-test-{}", std::process::id()));

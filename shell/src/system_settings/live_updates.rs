@@ -214,8 +214,45 @@ pub enum Switching {
     Blocked,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuntimeDamage {
+    Desktop,
+    Services,
+    Both,
+}
+
+impl RuntimeDamage {
+    pub fn detail(self) -> &'static str {
+        tr(match self {
+            Self::Desktop => "shell-runtime-desktop",
+            Self::Services => "shell-runtime-services",
+            Self::Both => "shell-runtime-both",
+        })
+    }
+
+    fn parse(value: &Value) -> Option<Self> {
+        let packages = value.as_array()?;
+        match (
+            packages
+                .iter()
+                .any(|name| name == "enzimos-desktop-runtime"),
+            packages.iter().any(|name| name == "enzimos-native-runtime"),
+        ) {
+            (true, true) => Some(Self::Both),
+            (true, false) => Some(Self::Desktop),
+            (false, true) => Some(Self::Services),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Overview {
+    pub damage: Option<RuntimeDamage>,
+    pub incomplete: bool,
+    pub recovery_required: bool,
+    pub repair_pending: bool,
+    pub runtime_action: Option<&'static str>,
     pub provider: Provider,
     /// Set while the system is still switching from the earlier updater.
     pub switching: Option<Switching>,
@@ -252,7 +289,7 @@ fn packages(value: &Value) -> Vec<Package> {
         .as_array()
         .into_iter()
         .flatten()
-        .take(64)
+        .take(512)
         .filter_map(|row| {
             Some(Package {
                 name: text(&row["name"], 160)?,
@@ -375,10 +412,41 @@ impl Overview {
                 })
             })
             .collect();
+        let runtime = &value["runtime"];
+        let damage = RuntimeDamage::parse(&runtime["damaged"]);
+        let incomplete = value.get("runtime").is_some()
+            && (!runtime["damaged"].is_array()
+                || runtime["unverified"]
+                    .as_array()
+                    .is_some_and(|rows| !rows.is_empty()));
+        let recovery_required = runtime["recovery"] == true;
+        let action = if !incomplete
+            && !recovery_required
+            && damage.is_some()
+            && runtime["damaged"] == value["review"]["runtime_repair"]
+        {
+            match value["review"]["runtime_action"].as_str() {
+                Some("reinstall") => Some("shell-runtime-install"),
+                Some("update") => Some("shell-runtime-update"),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let stale = value["review"]["runtime_repair"].is_array() && action.is_none();
         Some(Self {
+            damage,
+            incomplete,
+            recovery_required,
+            repair_pending: value["repair_pending"] == true,
+            runtime_action: action,
             provider: Provider::Managed,
             switching: None,
-            review: review(&value["review"]),
+            review: if stale {
+                Review::NotChecked
+            } else {
+                review(&value["review"])
+            },
             checked: value["review"]["checked_seconds"].as_i64(),
             running,
             stage: Stage::parse(&value["stage"]),
@@ -435,6 +503,11 @@ impl Overview {
             outcome(job).filter(|_| this_boot)
         };
         Self {
+            damage: None,
+            incomplete: false,
+            recovery_required: false,
+            repair_pending: false,
+            runtime_action: None,
             provider: Provider::Host,
             switching: None,
             review: review(&value["review"]),
@@ -886,6 +959,24 @@ fn login1_path(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runtime_repair_requires_a_matching_review() {
+        let mut view = managed();
+        view["runtime"] = json!({"damaged":["enzimos-native-runtime"]});
+        view["review"]["runtime_action"] = json!("reinstall");
+        let read = |view: &Value| Overview::managed(view).expect("managed update status");
+        assert_eq!(read(&view).damage, Some(RuntimeDamage::Services));
+        assert_eq!(read(&view).runtime_action, None);
+        view["review"]["runtime_repair"] = view["runtime"]["damaged"].clone();
+        assert_eq!(read(&view).runtime_action, Some("shell-runtime-install"));
+        view["review"]["runtime_action"] = json!("update");
+        assert_eq!(read(&view).runtime_action, Some("shell-runtime-update"));
+        view["runtime"]["damaged"] = json!([]);
+        assert_eq!(read(&view).damage, None);
+        assert_eq!(read(&view).review, Review::NotChecked);
+        assert_eq!(read(&view).runtime_action, None);
+    }
 
     fn managed() -> Value {
         json!({"schema":1,"mode":"managed","preview":false,"stage":null,

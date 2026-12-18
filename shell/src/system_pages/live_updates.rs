@@ -183,6 +183,13 @@ impl SettingsApp {
                 | LiveMessage::PruneConfirmed
                 | LiveMessage::SignOut
         );
+        if matches!(
+            message,
+            LiveMessage::Check | LiveMessage::DownloadMetered | LiveMessage::Install(_)
+        ) && matches!(&self.system.live.overview,Some(Ok(Some(view))) if view.recovery_required)
+        {
+            return Task::none();
+        }
         if mutating && (!writes || busy || provider.is_none()) {
             if !writes {
                 self.error = Some(tr("shell-system-changes-are-off-in-this-preview").into());
@@ -498,7 +505,8 @@ impl SettingsApp {
             LiveMessage::Refresh => {
                 if self.page == Category::Updates
                     && !state.busy()
-                    && matches!(state.overview, Some(Err(_) | Ok(None)) | None)
+                    && (matches!(state.overview, Some(Err(_) | Ok(None)) | None)
+                        || matches!(&state.overview,Some(Ok(Some(view))) if view.damage.is_some() || view.incomplete))
                 {
                     return self.live_read(true);
                 }
@@ -634,6 +642,12 @@ impl SettingsApp {
                     error.clone(),
                     None,
                 )
+            } else if overview.recovery_required {
+                (
+                    tr("shell-runtime-incomplete").into(),
+                    tr("shell-runtime-recovery").into(),
+                    None,
+                )
             } else if overview.interrupted
                 && (overview.preview || overview.restored.as_ref().is_some_and(|r| r.awaiting_keep))
             {
@@ -715,7 +729,12 @@ impl SettingsApp {
                     .collect::<Vec<_>>()
                     .join(" ");
                 (
-                    tr("shell-live-restart-title").into(),
+                    tr(if overview.repair_pending {
+                        "shell-runtime-restart"
+                    } else {
+                        "shell-live-restart-title"
+                    })
+                    .into(),
                     format!("{words} {}", tr("shell-live-failed-restart-first")),
                     Some(primary(
                         tr("shell-restart-now"),
@@ -803,6 +822,41 @@ impl SettingsApp {
                         writes,
                     )),
                 )
+            } else if overview.incomplete
+                && !matches!(
+                    overview.review,
+                    Review::Available { .. } | Review::Metered { .. }
+                )
+            {
+                (
+                    tr("shell-runtime-incomplete").into(),
+                    overview.damage.map_or_else(
+                        || tr("shell-runtime-retry").to_owned(),
+                        |d| d.detail().to_owned(),
+                    ),
+                    Some(primary(
+                        tr("shell-try-again"),
+                        wrap(LiveMessage::Check),
+                        writes,
+                    )),
+                )
+            } else if let Some(damage) = overview.damage
+                && !overview.incomplete
+                && !matches!(
+                    overview.review,
+                    Review::Metered { .. } | Review::InsufficientEfiSpace
+                )
+                && (overview.runtime_action.is_none() || available.is_none())
+            {
+                (
+                    tr("shell-runtime-damaged").into(),
+                    damage.detail().into(),
+                    Some(primary(
+                        tr("shell-runtime-check"),
+                        wrap(LiveMessage::Check),
+                        writes,
+                    )),
+                )
             } else if let Some(Ok(Installed::NothingToDo)) = &state.outcome {
                 (
                     tr("shell-live-nothing-title").into(),
@@ -819,6 +873,9 @@ impl SettingsApp {
             } = &overview.review
             {
                 let mut detail = Vec::new();
+                if let Some(damage) = overview.damage.filter(|_| !overview.incomplete) {
+                    detail.push(damage.detail().trim_end_matches('.').to_owned());
+                }
                 if *removals > 0 {
                     detail.push(tr!("shell-live-removals", "count" => *removals));
                 }
@@ -837,7 +894,16 @@ impl SettingsApp {
                     tr!("shell-live-available-title", "count" => *count),
                     detail.join(" · "),
                     Some(primary(
-                        tr("shell-install-updates"),
+                        tr(
+                            if overview.runtime_action == Some("shell-runtime-install")
+                                && *count == 1
+                                && *removals == 0
+                            {
+                                "shell-live-repair"
+                            } else {
+                                overview.runtime_action.unwrap_or("shell-install-updates")
+                            },
+                        ),
                         wrap(LiveMessage::Install(review_sha256.clone())),
                         writes,
                     )),
@@ -921,7 +987,39 @@ impl SettingsApp {
         }
         let status = status.into_element();
         if overview.provider == Provider::Managed {
-            super::enzimos::marked_row(status)
+            let status = super::enzimos::marked_row(status);
+            if overview.incomplete
+                && !overview.recovery_required
+                && !overview.preview
+                && !overview.restart_required()
+                && !overview.running
+                && matches!(
+                    overview.review,
+                    Review::Available { .. } | Review::Metered { .. }
+                )
+            {
+                let mut detail = String::new();
+                if let Some(damage) = overview.damage {
+                    detail.push_str(damage.detail());
+                    detail.push(' ');
+                }
+                detail.push_str(tr("shell-runtime-unverified"));
+                let warning = crate::settings_app::settings_row(tr("shell-runtime-incomplete"))
+                    .icon("circle-alert")
+                    .subtitle(detail)
+                    .subtitle_wrap(true)
+                    .control(
+                        enz_button(tr("shell-try-again"), wrap(LiveMessage::Check))
+                            .kind(ButtonKind::Secondary)
+                            .size(ButtonSize::Sm)
+                            .id("runtime-retry".into())
+                            .enabled(writes)
+                            .into_element(),
+                    )
+                    .into_element();
+                return column![warning, status].spacing(2).into();
+            }
+            status
         } else {
             status
         }
@@ -1191,6 +1289,7 @@ impl SettingsApp {
                         && !state.busy()
                         && !overview.running
                         && !overview.preview
+                        && !overview.recovery_required
                         && !overview.restart_required(),
                 )
                 .into_element(),
@@ -1504,6 +1603,41 @@ mod tests {
             .iter()
             .filter_map(|node| node.semantics.label.clone())
             .collect()
+    }
+
+    #[test]
+    fn incomplete_runtime_keeps_the_ordinary_update_and_retry_visible() {
+        let (app, _directory) = app();
+        for damaged in [json!(["enzimos-desktop-runtime"]), json!([])] {
+            let view = Overview::managed(&json!({"schema":1,"mode":"managed","preview":false,
+                "status":{"interrupted":false},"points":[],
+                "runtime":{"damaged":damaged,"unverified":["enzimos-native-runtime"]},
+                "review":{"status":"available","count":1,"removal_count":0,"review_sha256":"b".repeat(64)}})).unwrap();
+            let mut unsafe_view = view.clone();
+            unsafe_view.recovery_required = true;
+            let unsafe_labels = labels(app.live_status_row(&unsafe_view));
+            assert!(
+                !unsafe_labels
+                    .iter()
+                    .any(|label| label.contains(tr("shell-install-updates")))
+            );
+            let rendered = labels(app.live_status_row(&view));
+            for key in [
+                "shell-install-updates",
+                "shell-runtime-incomplete",
+                "shell-try-again",
+            ] {
+                assert!(
+                    rendered.iter().any(|label| label.contains(tr(key))),
+                    "{key}: {rendered:?}"
+                );
+            }
+            assert!(
+                !rendered
+                    .iter()
+                    .any(|label| label.contains(tr("shell-runtime-check")))
+            );
+        }
     }
 
     #[test]

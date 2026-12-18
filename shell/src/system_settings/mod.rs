@@ -734,10 +734,7 @@ fn agents() -> Agents {
     })
 }
 
-/// XKB layouts this system offers, and the system-wide default layout.
-pub async fn keyboard_layouts(
-    settings: &SystemSettings,
-) -> (Vec<(String, String)>, Option<String>) {
+pub fn keyboard_catalog() -> Vec<(String, String)> {
     let rules = [
         "/usr/share/X11/xkb/rules/base.lst",
         "/usr/share/xkeyboard-config-2/rules/base.lst",
@@ -747,16 +744,65 @@ pub async fn keyboard_layouts(
         .find_map(|path| std::fs::read_to_string(path).ok())
         .map(|t| xkb_layouts(&t))
         .unwrap_or_default();
+    layouts.retain(|(code, _)| code != "custom");
     layouts.sort_by(|a, b| a.1.cmp(&b.1));
-    let system = match settings.controls.run("localectl", &["status"]).await {
-        Ok(text) => text.lines().find_map(|line| {
-            let value = line.trim().strip_prefix("X11 Layout:")?.trim();
-            let first = value.split(',').next()?;
-            valid_layout(first).then(|| first.to_owned())
-        }),
-        Err(_) => None,
-    };
-    (layouts, system)
+    layouts
+}
+
+pub fn keyboard_layouts() -> (Vec<(String, String)>, Vec<String>) {
+    (
+        keyboard_catalog(),
+        crate::desktop_preferences::system_keyboard().entries(),
+    )
+}
+
+pub fn layout_matches(code: &str, name: &str, localized: &str, query: &str) -> bool {
+    static REGIONS: std::sync::LazyLock<std::collections::HashMap<&str, &str>> =
+        std::sync::LazyLock::new(|| {
+            include_str!("keyboard_countries.tsv")
+                .lines()
+                .filter_map(|s| s.split_once('\t'))
+                .collect()
+        });
+    let base = split_layout_entry(code).0;
+    let aliases = REGIONS.get(base).copied().unwrap_or_default();
+    query.split_whitespace().all(|word| {
+        aliases.contains(word)
+            || code.to_lowercase().contains(word)
+            || name.to_lowercase().contains(word)
+            || localized.to_lowercase().contains(word)
+    })
+}
+
+pub fn initial_layouts(entry: &str) -> Vec<String> {
+    use xkbcommon::xkb;
+    let (layout, variant) = split_layout_entry(entry);
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    let latin = xkb::Keymap::new_from_names(
+        &context,
+        "evdev",
+        "",
+        layout,
+        variant.unwrap_or_default(),
+        None,
+        xkb::KEYMAP_COMPILE_NO_FLAGS,
+    )
+    .is_some_and(|map| {
+        (10..=61)
+            .filter(|&key| {
+                let symbols = map.key_get_syms_by_level(xkb::Keycode::new(key), 0, 0);
+                symbols.iter().any(|&sym| {
+                    xkb::keysym_to_utf8(sym).starts_with(|c: char| c.is_ascii_alphabetic())
+                })
+            })
+            .count()
+            >= 20
+    });
+    if latin || entry == "us" {
+        vec![entry.to_owned()]
+    } else {
+        vec!["us".into(), entry.to_owned()]
+    }
 }
 
 pub(crate) fn valid_layout(code: &str) -> bool {
@@ -774,7 +820,7 @@ pub fn valid_layout_entry(entry: &str) -> bool {
             (1..=32).contains(&variant.len())
                 && variant
                     .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
         })
 }
 
@@ -1456,6 +1502,24 @@ mod tests {
 
     #[tokio::test]
     async fn system_settings_behaviour() {
+        {
+            use crate::desktop_preferences::{CompositorPreferences, SystemKeyboard};
+            let system = SystemKeyboard {
+                layout: "us,ru".into(),
+                variant: ",phonetic_YAZHERTY".into(),
+                model: "chromebook".into(),
+                options: vec!["grp:alt_shift_toggle".into()],
+            };
+            let mut account = CompositorPreferences::default();
+            let entries = system.entries();
+            assert_eq!(entries, ["us", "ru(phonetic_YAZHERTY)"]);
+            account.set_layouts(&entries).unwrap();
+            assert_eq!(account.keyboard_with_system(&system), system);
+            assert!(layout_matches("latam", "Spanish", "Español", "mexico"));
+            assert!(!valid_layout_entry("de(../us)"));
+            assert_eq!(initial_layouts("ara"), ["us", "ara"]);
+            assert_eq!(initial_layouts("hu"), ["hu"]);
+        }
         {
             {
                 let ready = Reading::Safety(Backed::Ready(Box::default()));

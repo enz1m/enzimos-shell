@@ -84,11 +84,7 @@ pub(super) async fn read(setting: &str) -> Result<Value> {
                 "keyboard_layout" => {
                     let configured = state.compositor.layouts();
                     if configured.is_empty() {
-                        let (_, system) = crate::system_settings::keyboard_layouts(
-                            &SystemSettings::from_environment(),
-                        )
-                        .await;
-                        json!([system.as_deref().unwrap_or("us")])
+                        json!(crate::desktop_preferences::system_keyboard().entries())
                     } else {
                         json!(configured)
                     }
@@ -150,8 +146,7 @@ pub(super) async fn set(setting: &str, value: &str) -> Result<Value> {
         }
         "notification_previews" => Change::Notification(preferences::Change::Images(toggle()?)),
         "keyboard_layout" => {
-            let settings = SystemSettings::from_environment();
-            let (available, _) = crate::system_settings::keyboard_layouts(&settings).await;
+            let available = crate::system_settings::keyboard_catalog();
             let layouts: Vec<_> = value.split(',').map(str::trim).map(str::to_owned).collect();
             if !layouts
                 .iter()

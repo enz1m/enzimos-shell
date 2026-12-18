@@ -44,7 +44,7 @@ use iced::{Element, Task};
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
-type Layouts = (Vec<(String, String)>, Option<String>);
+type Layouts = (Vec<(String, String)>, Vec<String>);
 
 pub(super) struct State {
     backend: SystemSettings,
@@ -231,7 +231,7 @@ pub(super) enum Message {
     ReadTimedOut(Panel),
     Request(Request),
     Applied(Result<(), String>),
-    Layouts(Vec<(String, String)>, Option<String>),
+    Layouts(Vec<(String, String)>, Vec<String>),
     RefreshPanel,
     ShowAllWifi(bool),
     ShowAllVpns(bool),
@@ -612,9 +612,8 @@ impl SettingsApp {
             && !self.system.layouts_loading
         {
             self.system.layouts_loading = true;
-            let backend = self.system.backend.clone();
             return Task::perform(
-                async move { enzimos_shell::system_settings::keyboard_layouts(&backend).await },
+                async { enzimos_shell::system_settings::keyboard_layouts() },
                 |(layouts, system)| Parent::System(Message::Layouts(layouts, system)),
             );
         }
@@ -1244,9 +1243,8 @@ impl SettingsApp {
                 self.system.sign_in = Some(enzimos_shell::desktop_preferences::system_keyboard());
                 // The computer's default layout may have changed with it.
                 self.system.layouts_loading = true;
-                let backend = self.system.backend.clone();
                 Task::perform(
-                    async move { enzimos_shell::system_settings::keyboard_layouts(&backend).await },
+                    async { enzimos_shell::system_settings::keyboard_layouts() },
                     |(layouts, system)| Parent::System(Message::Layouts(layouts, system)),
                 )
             }

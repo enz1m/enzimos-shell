@@ -89,6 +89,8 @@ pub(crate) enum Message {
     DockSaved(Result<DockSetting, String>),
     ThemeRead(Choices),
     Change(Change),
+    KeyboardSearch(Option<String>),
+    KeyboardSelected(String),
     Saved(Result<Settings, String>),
     Dark(bool),
     Choose(Choices),
@@ -147,6 +149,9 @@ pub(crate) struct Welcome {
     wizard: Wizard,
     store: Store,
     settings: Settings,
+    keyboard_search: Option<String>,
+    keyboards: Vec<(String, String)>,
+    system_layouts: Vec<String>,
     key_labels: shortcut_map::KeyLabels,
     loaded: bool,
     writes: VecDeque<Change>,
@@ -185,11 +190,15 @@ impl Welcome {
             enzui_core::app_data::AppId::new(welcome::APP_ID).expect("a valid app id"),
         );
         let reopened = welcome::record_path().is_some_and(|path| welcome::completed(&path));
+        let (keyboards, system_layouts) = enzimos_shell::system_settings::keyboard_layouts();
         let app = Self {
             themes,
             wizard: Wizard::new(STEPS),
             store: store.clone(),
             settings: Settings::default(),
+            keyboards,
+            system_layouts,
+            keyboard_search: None,
             key_labels: shortcut_map::KeyLabels::default(),
             loaded: false,
             writes: VecDeque::new(),
@@ -537,6 +546,16 @@ impl Welcome {
                 Task::none()
             }
             Message::Change(change) => self.change(change),
+            Message::KeyboardSearch(query) => {
+                self.keyboard_search = query;
+                Task::none()
+            }
+            Message::KeyboardSelected(code) => {
+                self.keyboard_search = None;
+                self.change(Change::KeyboardLayouts(
+                    enzimos_shell::system_settings::initial_layouts(&code),
+                ))
+            }
             Message::Dark(dark) => {
                 self.themes.set_mode_override(Some(if dark {
                     EnzThemeMode::Dark
@@ -1372,6 +1391,75 @@ impl Welcome {
         .into()
     }
 
+    fn keyboard_picker(&self) -> Element<'_, Message> {
+        let localize = enzimos_shell::osk_letters::layout_name_translator();
+        let mut current = self.settings.compositor.layouts();
+        if current.is_empty() {
+            current.extend(self.system_layouts.iter().map(String::as_str));
+        }
+        let mut names = current
+            .iter()
+            .map(|code| {
+                self.keyboards
+                    .iter()
+                    .find(|(id, _)| id == code)
+                    .map_or_else(|| code.to_string(), |(_, label)| localize(label).to_owned())
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if current.len() > 1 {
+            let switch = enzimos_shell::desktop_preferences::LayoutSwitch::from_value(
+                self.settings.compositor.layout_switch.into(),
+            );
+            names.push_str(&format!("  ({})", switch.label()));
+        }
+        let Some(query) = &self.keyboard_search else {
+            return enz_preferences_row(tr("shell-layouts"))
+                .icon("keyboard")
+                .action(names, Message::KeyboardSearch(Some(String::new())))
+                .into_element();
+        };
+        let needle = query.trim().to_lowercase();
+        let choices = self
+            .keyboards
+            .iter()
+            .filter(|(code, label)| {
+                enzimos_shell::system_settings::layout_matches(
+                    code,
+                    label,
+                    localize(label),
+                    &needle,
+                )
+            })
+            .map(|(code, label)| {
+                enz_button(
+                    localize(label).to_owned(),
+                    Message::KeyboardSelected(code.clone()),
+                )
+                .kind(ButtonKind::Plain)
+                .id(format!("welcome-layout-{code}").into())
+                .into_element()
+            });
+        column![
+            row![
+                enzui_widgets::search_field::enz_search_field(query, |q| Message::KeyboardSearch(
+                    Some(q)
+                ))
+                .placeholder(tr("shell-search-by-language-or-country"))
+                .into_element(),
+                enz_button(tr("shell-cancel"), Message::KeyboardSearch(None))
+                    .kind(ButtonKind::Plain)
+                    .into_element()
+            ]
+            .spacing(8),
+            enz_scroll_view(column(choices))
+                .height(Length::Fixed(220.0))
+                .into_element()
+        ]
+        .spacing(8)
+        .into()
+    }
+
     fn shortcuts_page(&self) -> Element<'_, Message> {
         let bindings = shortcut_map::important(&self.settings.compositor);
         let rows = column(bindings.into_iter().map(|binding| {
@@ -1400,6 +1488,7 @@ impl Welcome {
             |chord| tr!("welcome-shortcuts-overlay", "shortcut" => self.key_labels.badge(chord)),
         );
         column![
+            self.keyboard_picker(),
             rows,
             enz_text(note)
                 .tone(TextTone::Muted)

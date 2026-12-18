@@ -1175,6 +1175,12 @@ impl SystemKeyboard {
         loss
     }
 
+    pub fn entries(&self) -> Vec<String> {
+        (0..self.layout.split(',').count())
+            .map(|i| self.layout_entry(i))
+            .collect()
+    }
+
     fn layout_entry(&self, index: usize) -> String {
         let layout = self.layout.split(',').nth(index).unwrap_or_default();
         match self.variant.split(',').nth(index).unwrap_or_default() {
@@ -1266,7 +1272,7 @@ fn parse_system_keyboard(text: &str) -> SystemKeyboard {
         .filter(|v| {
             v.len() <= 256
                 && v.bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_,-".contains(&b))
+                    .all(|b| b.is_ascii_alphanumeric() || b"_,-".contains(&b))
         })
         .unwrap_or_default();
     let model = xkb_option(text, "XkbModel")
@@ -1320,21 +1326,13 @@ fn keyboard(
         )
         .collect();
     if own_layouts {
-        let mut system_variants = system.variant.split(',');
-        let variants: std::collections::HashMap<&str, &str> = system
-            .layout
-            .split(',')
-            .map(|layout| (layout, system_variants.next().unwrap_or("")))
-            .collect();
         let (layouts, chosen): (Vec<&str>, Vec<&str>) = preferences
             .layouts()
             .into_iter()
-            .map(
-                |entry| match crate::system_settings::split_layout_entry(entry) {
-                    (layout, Some(variant)) => (layout, variant),
-                    (layout, None) => (layout, variants.get(layout).copied().unwrap_or("")),
-                },
-            )
+            .map(|entry| {
+                let (layout, variant) = crate::system_settings::split_layout_entry(entry);
+                (layout, variant.unwrap_or_default())
+            })
             .unzip();
         let variant = if chosen.iter().all(|v| v.is_empty()) {
             String::new()

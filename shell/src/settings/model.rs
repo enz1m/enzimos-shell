@@ -266,19 +266,7 @@ impl Settings {
             Change::KeyboardLayouts(ref layouts) => self.compositor.set_layouts(layouts)?,
             Change::Display(ref change) => {
                 let mut next = self.compositor.clone();
-                match change {
-                    crate::desktop_preferences::DisplayChange::X11Sharp(on) => next.x11_sharp = *on,
-                    crate::desktop_preferences::DisplayChange::ColorMode {
-                        output,
-                        mode: Some(mode),
-                    } => {
-                        next.color_modes.insert(output.clone(), mode.clone());
-                    }
-                    crate::desktop_preferences::DisplayChange::ColorMode { output, mode: None } => {
-                        next.color_modes.remove(output);
-                    }
-                }
-                next.retire_port_modes(change);
+                next.set_display(change);
                 next.validate()?;
                 self.compositor = next;
             }

@@ -360,7 +360,7 @@ impl SettingsApp {
         };
         self.mark_setting("display/brightness", row)
     }
-    fn display_rows<'a>(&self, output: &Output, displays: &Displays) -> Element<'a, Parent> {
+    fn display_rows<'a>(&'a self, output: &Output, displays: &Displays) -> Element<'a, Parent> {
         let enabled = displays.outputs.iter().filter(|o| o.enabled).count();
         let mut rows = column![].spacing(2);
         if displays.outputs.len() > 1 {
@@ -565,8 +565,42 @@ impl SettingsApp {
             .push(self.choice_setting("display/scale", scale_label(output.scale), scale_choices))
             .push(self.choice_setting("display/rotation", output.rotation.label(), rotation_choices))
             .push(color)
+            .push(self.hdr_rows(&output.name))
             .push(container(self.caption(tr!("shell-apps-see-a-desktop-on-this-display", "arg0" => enzimos_shell::i18n::number(format!("{lw:.0}")), "arg1" => enzimos_shell::i18n::number(format!("{lh:.0}"))))).padding([4, 12]))
             .into()
+    }
+    fn hdr_rows<'a>(&'a self, name: &str) -> Element<'a, Parent> {
+        use enzimos_shell::{desktop_preferences::DisplayChange, settings::Change};
+        let Some(output) = self.display_colors.iter().find(|o| o.name == name && o.pq) else {
+            return Space::new().into();
+        };
+        let p = &self.settings.compositor;
+        // Keep the switch tied to the connector. The slider can have a
+        // pending value while the previous white point is still active.
+        let enabled = output.hdr_ready(output.sdr_white);
+        let mut rows =
+            column![
+                self.switch_setting("display/hdr", enabled, move |on| Parent::Change(
+                    Change::Display(DisplayChange::Hdr(output.key.clone(), on))
+                ))
+            ]
+            .spacing(2);
+        if enabled {
+            rows = rows.push(self.number_setting(
+                "display/sdr_white",
+                output.white(p).into(),
+                80,
+                output.white_limit().into(),
+                " nits",
+                move |value| {
+                    Parent::Change(Change::Display(DisplayChange::SdrWhite(
+                        output.key.clone(),
+                        value as u16,
+                    )))
+                },
+            ));
+        }
+        rows.into()
     }
     fn color_row<'a>(&self, name: &str) -> Element<'a, Parent> {
         use enzimos_shell::desktop_preferences::DisplayChange;
@@ -605,7 +639,7 @@ impl SettingsApp {
         }
         if support.failed {
             note = tr("shell-colour-modes-were-rejected").to_owned();
-        } else if support.natural.is_some() {
+        } else if support.natural.is_some() && !support.active_pq {
             note.push_str(" · ");
             note.push_str(tr(if support.natural.as_deref() == Some("edid") {
                 "shell-profile-note"
@@ -613,7 +647,11 @@ impl SettingsApp {
                 "shell-profile-estimate"
             }));
         }
-        if support.natural.is_none() || support.mode == "icc" || support.mode.is_empty() {
+        if support.natural.is_none()
+            || support.mode == "icc"
+            || support.mode.is_empty()
+            || (support.pq && self.settings.compositor.hdr_enabled.contains(&support.key))
+        {
             if support.mode == "icc" {
                 note.push_str(" · ICC")
             } else if support.mode.is_empty() && !support.failed {

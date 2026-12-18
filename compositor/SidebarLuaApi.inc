@@ -2,6 +2,11 @@
 // Expose the applied policy without exposing profile paths to clients.
 static int colourState(lua_State *L) {
     lua_newtable(L);
+    // The DRM properties can exist even when this session uses legacy KMS.
+    if (const auto legacy = std::getenv("AQ_NO_ATOMIC"); legacy && std::string_view(legacy) == "1") {
+        lua_pushliteral(L, "legacy");
+        lua_setfield(L, -2, "@kms");
+    }
     for (const auto &monitor : State::monitorState()->monitors()) {
         const auto &rule = monitor->m_activeMonitorRule;
         const auto value = rule.m_iccFile.empty()

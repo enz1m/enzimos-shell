@@ -21,6 +21,11 @@ impl Shell {
     pub(crate) fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             self.tick_subscription(),
+            if self.desired_settings.compositor.hdr_enabled.is_empty() {
+                Subscription::none()
+            } else {
+                iced::time::every(Duration::from_secs(5)).map(|_| Message::CheckHdr)
+            },
             self.overview_frame_subscription(),
             if self.shortcut_overlay.window.is_some() {
                 enzimos_shell::shortcut_map::key_labels_subscription().map(|keys| {

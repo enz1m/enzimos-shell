@@ -237,6 +237,7 @@ struct Shell {
     outputs_changed: bool,
     desktop_applied: Option<enzimos_shell::desktop_preferences::CompositorPreferences>,
     preferences_busy: bool,
+    checking_hdr: bool,
     desktop_retry_at: Option<Instant>,
     settings_read_busy: bool,
     settings_save_busy: bool,
@@ -532,6 +533,7 @@ impl Shell {
             outputs_changed: false,
             desktop_applied: None,
             preferences_busy: false,
+            checking_hdr: false,
             desktop_retry_at: None,
             settings_read_busy: false,
             settings_save_busy: false,
@@ -1170,6 +1172,8 @@ impl Shell {
             | Message::FrameFadeTick
             | Message::RailAlphaTick
             | Message::RailAlphaSurface(..)
+            | Message::CheckHdr
+            | Message::HdrChecked(..)
             | Message::DesktopPreferencesApplied(..)) => self.update_settings(msg),
             msg @ (Message::ControlsFrame(..)
             | Message::ControlsWarmMeasured(..)

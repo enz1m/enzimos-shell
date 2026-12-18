@@ -6,6 +6,7 @@ use std::os::fd::AsRawFd;
 struct Properties {
     count: u32,
     ids: *const u32,
+    values: *const u64,
 }
 #[repr(C)]
 struct Property {
@@ -14,9 +15,26 @@ struct Property {
     name: [u8; 32],
 }
 
+#[repr(C)]
+struct Blob {
+    id: u32,
+    len: u32,
+    data: *const u8,
+}
+
+#[derive(Default)]
+pub(super) struct Driver {
+    pub capable: Option<bool>,
+    pub pq: bool,
+    pub bt2020: bool,
+    pub bad_link: bool,
+}
+
 #[allow(unsafe_code)]
 #[link(name = "drm")]
 unsafe extern "C" {
+    fn drmModeGetPropertyBlob(fd: i32, id: u32) -> *mut Blob;
+    fn drmModeFreePropertyBlob(blob: *mut Blob);
     fn drmSetClientCap(fd: i32, cap: u64, value: u64) -> i32;
     fn drmModeObjectGetProperties(fd: i32, id: u32, kind: u32) -> *mut Properties;
     fn drmModeFreeObjectProperties(properties: *mut Properties);
@@ -25,7 +43,8 @@ unsafe extern "C" {
 }
 
 #[allow(unsafe_code)]
-fn driver_hdr(card: &str, id: u32) -> Option<bool> {
+fn driver_hdr(card: &str, id: u32) -> Option<Driver> {
+    let mut driver = Driver::default();
     let file = File::open(format!("/dev/dri/{card}")).ok()?;
     let fd = file.as_raw_fd();
     let mut metadata = false;
@@ -48,16 +67,34 @@ fn driver_hdr(card: &str, id: u32) -> Option<bool> {
                 continue;
             }
             let name = (*property).name;
-            metadata |= name.starts_with(b"HDR_OUTPUT_METADATA\0");
-            colorspace |= name.starts_with(b"Colorspace\0");
+            let value = *(*props).values.add(index as usize);
+            if name.starts_with(b"HDR_OUTPUT_METADATA\0") {
+                metadata = true;
+                if value != 0 {
+                    let blob = drmModeGetPropertyBlob(fd, value as u32);
+                    if !blob.is_null() {
+                        // The DRM HDR type-1 infoframe starts after the four-byte metadata type.
+                        driver.pq = (*blob).len >= 6
+                            && !(*blob).data.is_null()
+                            && *(*blob).data.add(4) == 2;
+                        drmModeFreePropertyBlob(blob);
+                    }
+                }
+            } else if name.starts_with(b"Colorspace\0") {
+                colorspace = true;
+                driver.bt2020 = matches!(value, 8..=10);
+            } else if name.starts_with(b"link-status\0") {
+                driver.bad_link = value != 0
+            }
             drmModeFreeProperty(property);
         }
         drmModeFreeObjectProperties(props);
     }
-    complete.then_some(metadata && colorspace)
+    driver.capable = complete.then_some(metadata && colorspace);
+    Some(driver)
 }
 
-pub(super) fn read(name: &str) -> Option<(super::edid::Panel, Option<bool>)> {
+pub(super) fn read(name: &str) -> Option<(super::edid::Panel, Driver)> {
     let mut matches = fs::read_dir("/sys/class/drm")
         .ok()?
         .flatten()
@@ -85,5 +122,5 @@ pub(super) fn read(name: &str) -> Option<(super::edid::Panel, Option<bool>)> {
     } else {
         None
     };
-    Some((panel, driver))
+    Some((panel, driver.unwrap_or_default()))
 }

@@ -326,8 +326,18 @@ impl Shell {
                 let result = compositor.apply_desktop_preferences(&input).await;
                 if let Some(store) = store {
                     let islands = compositor.islands_supported().await;
-                    let profiles = compositor.sync_profiles(&input).await;
-                    let error = result.as_ref().err().or_else(|| profiles.as_ref().err()).cloned();
+                    let hdr = compositor.sync_hdr(&input, &store).await;
+                    let profiles = if hdr.is_ok() {
+                        compositor.sync_profiles(&input).await
+                    } else {
+                        compositor.color_support().await
+                    };
+                    let error = result
+                        .as_ref()
+                        .err()
+                        .or_else(|| hdr.as_ref().err())
+                        .or_else(|| profiles.as_ref().err())
+                        .cloned();
                     let colors = profiles.unwrap_or_default();
                     let status = serde_json::json!({"preferences": input, "error": error, "outputs": colors});
                     let _ = tokio::task::spawn_blocking(move || {

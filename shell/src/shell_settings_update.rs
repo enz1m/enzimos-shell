@@ -41,6 +41,33 @@ impl Shell {
                 }
                 Task::none()
             }
+            Message::CheckHdr => {
+                if self.preferences_busy || self.checking_hdr {
+                    return Task::none();
+                }
+                self.checking_hdr = true;
+                let compositor = self.compositor.clone();
+                let prefs = self.desired_settings.compositor.clone();
+                Task::perform(
+                    async move {
+                        compositor.color_support().await.is_ok_and(|outputs| {
+                            outputs.iter().any(|o| {
+                                !o.disabled && prefs.hdr_enabled.contains(&o.key)
+                                    && (o.bad_link || (o.pq && !o.hdr_ready(o.white(&prefs))))
+                            })
+                        })
+                    },
+                    Message::HdrChecked,
+                )
+            }
+            Message::HdrChecked(recheck) => {
+                self.checking_hdr = false;
+                if recheck && !self.preferences_busy {
+                    // Re-read before taking action so a stale check cannot reset a new display.
+                    self.desktop_applied = None;
+                }
+                Task::none()
+            }
             Message::DesktopPreferencesApplied(wanted, result) => {
                 self.preferences_busy = false;
                 match result {

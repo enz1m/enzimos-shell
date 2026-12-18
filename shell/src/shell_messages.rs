@@ -204,6 +204,8 @@ pub(super) enum Message {
     ToggleDictation,
     SettingsLoaded(u64, Result<Settings, String>),
     SettingsSaved(Result<Settings, String>),
+    CheckHdr,
+    HdrChecked(bool),
     DesktopPreferencesApplied(
         enzimos_shell::desktop_preferences::CompositorPreferences,
         Result<(), String>,

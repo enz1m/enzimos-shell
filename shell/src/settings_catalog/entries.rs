@@ -1292,6 +1292,20 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Display,
+        "display/hdr",
+        "shell-hdr-output",
+        "shell-display-settings",
+        "shell-colour-color-hdr-wide-gamut-srgb-bt2020-high-dynamic-range-10-bit"
+    ),
+    entry!(
+        Display,
+        "display/sdr_white",
+        "shell-sdr-white",
+        "shell-display-settings",
+        "shell-colour-color-hdr-wide-gamut-srgb-bt2020-high-dynamic-range-10-bit"
+    ),
+    entry!(
+        Display,
         "display/resolution",
         "shell-resolution",
         "shell-display-settings",

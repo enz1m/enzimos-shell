@@ -37,6 +37,7 @@ enum Message {
     Focused(window::Id),
     Shown(window::Id),
     Armed,
+    Appearance,
 }
 
 const APP_ID: &str = "dev.enzim.Authentication";
@@ -156,6 +157,11 @@ impl App {
                 }
             }
             Message::Armed => {}
+            Message::Appearance => {
+                if self.current.is_some() {
+                    self.theme = Self::appearance();
+                }
+            }
             Message::Agent(Event::Begin(request)) => {
                 if self.current.is_some() {
                     self.waiting.push_back(request);
@@ -375,6 +381,11 @@ impl App {
     }
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
+            if self.current.is_some() {
+                iced::time::every(std::time::Duration::from_millis(500)).map(|_| Message::Appearance)
+            } else {
+                Subscription::none()
+            },
             Subscription::run(agent).map(Message::Agent),
             window::close_requests().map(Message::Closed),
             window::events().filter_map(|(id, event)| {
@@ -479,6 +490,20 @@ mod tests {
             text: text.map(Into::into),
             repeat: false,
         })
+    }
+
+    #[test]
+    fn appearance_refresh_preserves_prompt_and_input() {
+        let mut app = prompting();
+        let dialog = app.current.as_mut().unwrap();
+        dialog.password = SecretText::new("example".into());
+        let window = dialog.window;
+        let _ = app.update(Message::Appearance);
+        let dialog = app.current.as_ref().unwrap();
+        assert_eq!(dialog.window, window);
+        assert_eq!(dialog.request.id, 7);
+        assert!(dialog.password.expose_secret() == "example");
+        assert!(dialog.prompt.is_some());
     }
 
     #[test]

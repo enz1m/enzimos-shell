@@ -6057,6 +6057,7 @@ shell-microphone-cleanup-note = Réduire le bourdonnement et le bruit de fond du
 shell-microphone-cleanup-search = microphone débruitage suppression du bruit grésillement bourdonnement enregistrement denoise noise suppression static hum recording
 shell-privacy-security = Confidentialité et sécurité
 shell-disk-unlock = Déverrouillage du disque
+shell-disk-unlock-lapis = Le déverrouillage automatique protège le disque retiré. Une personne en possession de cet ordinateur peut démarrer un autre système et déverrouiller le disque. Conservez votre phrase secrète pour la récupération.
 shell-disk-unlock-passphrase = Phrase secrète
 shell-disk-unlock-tpm = TPM
 shell-disk-unlock-pin = TPM + code PIN

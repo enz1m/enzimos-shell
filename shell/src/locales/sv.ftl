@@ -6057,6 +6057,7 @@ shell-microphone-cleanup-note = Minska brum och bakgrundsljud på standardmikrof
 shell-microphone-cleanup-search = mikrofon brusreducering brusdämpning störningar brum inspelning microphone denoise noise suppression static hum recording
 shell-privacy-security = Integritet och säkerhet
 shell-disk-unlock = Upplåsning av disk
+shell-disk-unlock-lapis = Automatisk upplåsning skyddar en borttagen disk. Den som har datorn kan starta ett annat system och låsa upp disken. Spara lösenfrasen för återställning.
 shell-disk-unlock-passphrase = Lösenfras
 shell-disk-unlock-tpm = TPM
 shell-disk-unlock-pin = TPM + PIN

@@ -211,6 +211,13 @@ impl SettingsApp {
             .push(enz_text(
                 enzimos_shell::tr!("shell-disk-unlock-current", "arg0" => current.label()),
             ));
+        let lapis = state
+            .status
+            .as_ref()
+            .is_some_and(|s| s["backend"] == "lapis-nv");
+        if lapis {
+            body = body.push(enz_text(tr("shell-disk-unlock-lapis")));
+        }
         if state.fell_back() {
             body = body.push(enz_text(tr("shell-disk-unlock-fallback")));
         }
@@ -222,6 +229,9 @@ impl SettingsApp {
         }
         let mut choices = row![].spacing(8);
         for choice in [Mode::Passphrase, Mode::Tpm, Mode::Pin] {
+            if lapis && choice == Mode::Pin {
+                continue;
+            }
             if choice != Mode::Passphrase || current != Mode::Passphrase {
                 let kind = if state.chosen == Some(choice) {
                     ButtonKind::Accent

@@ -6057,6 +6057,7 @@ shell-microphone-cleanup-note = Brummen und Hintergrundgeräusche beim Standardm
 shell-microphone-cleanup-search = mikrofon entrauschen rauschunterdrückung rauschen brummen aufnahme microphone denoise noise suppression static hum recording
 shell-privacy-security = Datenschutz und Sicherheit
 shell-disk-unlock = Festplattenentsperrung
+shell-disk-unlock-lapis = Die automatische Entsperrung schützt das ausgebaute Laufwerk. Wer diesen Computer besitzt, kann ein anderes System starten und das Laufwerk entsperren. Bewahre die Passphrase zur Wiederherstellung auf.
 shell-disk-unlock-passphrase = Passphrase
 shell-disk-unlock-tpm = TPM
 shell-disk-unlock-pin = TPM + PIN

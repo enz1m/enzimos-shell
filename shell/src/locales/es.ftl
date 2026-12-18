@@ -6057,6 +6057,7 @@ shell-microphone-cleanup-note = Reduce el zumbido y el ruido de fondo del micró
 shell-microphone-cleanup-search = micrófono reducción de ruido zumbido grabación
 shell-privacy-security = Privacidad y seguridad
 shell-disk-unlock = Desbloqueo del disco
+shell-disk-unlock-lapis = El desbloqueo automático protege el disco extraído. Quien tenga el equipo puede iniciar otro sistema y desbloquear el disco. Guarda la frase de contraseña para recuperarlo.
 shell-disk-unlock-passphrase = Frase de contraseña
 shell-disk-unlock-tpm = TPM
 shell-disk-unlock-pin = TPM y PIN

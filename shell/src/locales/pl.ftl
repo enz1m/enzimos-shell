@@ -6095,6 +6095,7 @@ shell-microphone-cleanup-note = Ogranicz buczenie i szumy tła w domyślnym mikr
 shell-microphone-cleanup-search = mikrofon odszumianie tłumienie szumów zakłócenia buczenie nagrywanie microphone denoise noise suppression static hum recording
 shell-privacy-security = Prywatność i bezpieczeństwo
 shell-disk-unlock = Odblokowywanie dysku
+shell-disk-unlock-lapis = Automatyczne odblokowanie chroni wyjęty dysk. Osoba mająca ten komputer może uruchomić inny system i odblokować dysk. Zachowaj hasło dysku na potrzeby odzyskiwania.
 shell-disk-unlock-passphrase = Hasło szyfrowania
 shell-disk-unlock-tpm = TPM
 shell-disk-unlock-pin = TPM + PIN

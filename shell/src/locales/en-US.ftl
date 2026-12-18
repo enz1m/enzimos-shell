@@ -6109,6 +6109,7 @@ shell-microphone-cleanup-search = microphone denoise noise suppression static hu
 
 shell-privacy-security = Privacy & Security
 shell-disk-unlock = Disk unlock
+shell-disk-unlock-lapis = Automatic unlock protects a removed drive. Someone with this computer can boot another system and unlock the drive. Keep your disk passphrase for recovery.
 shell-disk-unlock-passphrase = Passphrase
 shell-disk-unlock-tpm = TPM
 shell-disk-unlock-pin = TPM + PIN

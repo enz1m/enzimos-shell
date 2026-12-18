@@ -69,7 +69,9 @@ pub(super) fn query() -> Task<Message> {
                 if let Some(backend) = Backend::connect().await
                     && let Ok(status) = backend.query("disk-unlock").await
                 {
-                    return status["available"] == true && status["mode"] == "passphrase";
+                    return status["available"] == true
+                        && status["backend"] != "lapis-nv"
+                        && status["mode"] == "passphrase";
                 }
                 if attempt < 4 {
                     tokio::time::sleep(Duration::from_secs(2)).await;

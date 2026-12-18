@@ -6057,6 +6057,7 @@ shell-microphone-cleanup-note = Zúgás és háttérzaj csökkentése az alapér
 shell-microphone-cleanup-search = mikrofon zajszűrés zajcsökkentés sercegés zúgás felvétel microphone denoise noise suppression static hum recording
 shell-privacy-security = Adatvédelem és biztonság
 shell-disk-unlock = Lemezfeloldás
+shell-disk-unlock-lapis = Az automatikus feloldás a kiszerelt meghajtót védi. Aki hozzáfér a számítógéphez, másik rendszert indíthat és feloldhatja a meghajtót. Őrizze meg a lemez jelszavát a helyreállításhoz.
 shell-disk-unlock-passphrase = Jelmondat
 shell-disk-unlock-tpm = TPM
 shell-disk-unlock-pin = TPM + PIN

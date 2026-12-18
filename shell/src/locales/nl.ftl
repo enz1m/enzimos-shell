@@ -6057,6 +6057,7 @@ shell-microphone-cleanup-note = Verminder brom en achtergrondgeluid op de standa
 shell-microphone-cleanup-search = microfoon ruisonderdrukking ruis brom opname microphone denoise noise suppression static hum recording
 shell-privacy-security = Privacy en beveiliging
 shell-disk-unlock = Schijfontgrendeling
+shell-disk-unlock-lapis = Automatisch ontgrendelen beschermt de verwijderde schijf. Iemand met deze computer kan een ander systeem starten en de schijf ontgrendelen. Bewaar de wachtzin voor herstel.
 shell-disk-unlock-passphrase = Wachtwoordzin
 shell-disk-unlock-tpm = TPM
 shell-disk-unlock-pin = TPM + pincode

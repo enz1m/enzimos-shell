@@ -509,6 +509,11 @@ def main():
     copy(ROOT / "config/defaults/enzui-mimeapps.list", path, 0o644)
     track(path, "session")
 
+    # The compositor owns the active keyboard layout across input method groups.
+    path = at(Path("/etc/xdg/fcitx5/conf/wayland.conf"))
+    copy(ROOT / "config/defaults/wayland.conf", path, 0o644)
+    track(path, "session")
+
     path = at(Path("/etc/pinentry/preexec"))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text((ROOT / "config/pinentry/preexec").read_text().replace("/usr/lib/enzimos-desktop/bin/", f"{prefix}/lib/enzimos-desktop/bin/"))

@@ -7,6 +7,19 @@ use std::os::unix::fs::PermissionsExt;
 
 #[tokio::test]
 async fn compositor_async_behaviour() {
+    for (scale, landscape, portrait) in [
+        (1.25, 1366.0, 854.0),
+        (1.5, 1139.0, 711.0),
+        (1.75, 976.0, 610.0),
+        (2.0, 854.0, 534.0),
+    ] {
+        for (width, height, expected) in [(1708, 1067, landscape), (1067, 1708, portrait)] {
+            let output = serde_json::json!({"width":width,"height":height,"scale":scale});
+            assert_eq!(desktops::bar_width(&output).unwrap(), expected);
+        }
+    }
+    let output = serde_json::json!({"width":2880,"height":1800,"scale":1.75});
+    assert_eq!(desktops::bar_width(&output).unwrap(), 1646.0);
     {
         let compositor =
             Compositor::new(PathBuf::from("/usr/bin/true"), "nested-test".into()).unwrap();

@@ -7,7 +7,7 @@ struct BarRegions {
     CRegion original, wanted;
     uint64_t epoch = 0, serial = 0;
     size_t count = 0;
-    bool enabled = false, originalInfinite = true, pending = false;
+    bool enabled = false, originalInfinite = true, pending = false, warned = false;
 };
 static BarRegions barRegions;
 static bool islandsSupported() {
@@ -51,7 +51,15 @@ static void updateBarRegions() {
         return;
     }
     auto& state = barRegions.surface->m_current;
-    barRegions.pending = !state.texture || state.size != barRegions.size || bar->backend().geometry().box.size() != barRegions.size;
+    const auto geometry = bar->backend().geometry().box.size();
+    const bool mismatch = state.size != barRegions.size || geometry != barRegions.size;
+    // Once the shell has supplied this epoch's hit shapes, the surface clips
+    // them to its bounds. A stale size must never disable the entire bar.
+    barRegions.pending = !state.texture || (mismatch && !barRegions.serial);
+    if (mismatch && !barRegions.pending && !barRegions.warned) {
+        LOG(Log::ERR, "Bar input size mismatch: requested {}, surface {}, geometry {}. Using submitted regions.", barRegions.size, state.size, geometry);
+        barRegions.warned = true;
+    }
     const CRegion empty;
     const auto& wanted = barRegions.pending ? empty : barRegions.wanted;
     if (state.inputIsInfinite || !pixman_region32_equal(state.input.pixman(), wanted.pixman())) {
@@ -73,7 +81,8 @@ static int barMode(lua_State* L) {
         return result(L, false);
     const auto epoch = static_cast<uint64_t>(lua_tointeger(L, 2));
     const bool enabled = lua_toboolean(L, 3);
-    const Vector2D size{lua_tonumber(L, 4), lua_tonumber(L, 5)};
+    const Vector2D requested{lua_tonumber(L, 4), lua_tonumber(L, 5)};
+    const Vector2D size{std::round(requested.x), std::round(requested.y)};
     if (!std::isfinite(size.x) || !std::isfinite(size.y) || size.x < 320 || size.x > 16384 ||
         size.y < 1 || size.y > 128 || (enabled && !islandsSupported()) || epoch < barRegions.epoch)
         return result(L, false);
@@ -83,6 +92,9 @@ static int barMode(lua_State* L) {
     barRegions.epoch = epoch;
     barRegions.serial = 0;
     barRegions.size = size;
+    barRegions.warned = false;
+    if (enabled && requested != size)
+        LOG(Log::ERR, "Fractional bar input size {} corrected to {}", requested, size);
     if (!enabled)
         return result(L, true);
     const auto surface = bar->backend().surface();

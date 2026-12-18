@@ -385,7 +385,14 @@ impl Shell {
             return iced::Subscription::none();
         }
         iced::Subscription::batch([
-            client::service().map(|state| message(Message::Service(state))),
+            if self.assistant.panel_opening
+                || self.assistant.panel.is_some()
+                || self.assistant.running.is_some()
+            {
+                client::service().map(|state| message(Message::Service(state)))
+            } else {
+                iced::Subscription::none()
+            },
             self.assistant.attachment_loader.subscription(),
             if self.assistant.shortcuts
                 || (self.assistant.panel.is_some()

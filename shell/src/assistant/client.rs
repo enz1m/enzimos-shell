@@ -46,6 +46,9 @@ pub(super) async fn open(
     screenshots: Screenshots,
     choice: Option<Choice>,
 ) -> Result<(String, Option<String>), String> {
+    if owns_harness() {
+        ensure_harness().await?;
+    }
     let mut fields = if socket() == agent_harness::socket_path() {
         let choice = choice.clone();
         tokio::task::spawn_blocking(move || {
@@ -406,8 +409,22 @@ pub(crate) enum Service {
     Failed(String),
 }
 
-// Starts the harness user service (or, for development, the mock) while the assistant is
-// enabled; an ENZUI_AGENT_SOCKET service is only observed.
+// A first message may arrive before the panel's readiness subscription has run.
+async fn ensure_harness() -> Result<(), String> {
+    static START: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = START.lock().await;
+    if !agent_harness::installed() {
+        return Err(tr("shell-the-assistant-service-is-not-running").to_owned());
+    }
+    tokio::task::spawn_blocking(first_configuration)
+        .await
+        .map_err(|_| tr("shell-the-assistant-service-did-not-start").to_owned())??;
+    if !agent_harness::running().await {
+        agent_harness::set_running(true).await?;
+    }
+    Ok(())
+}
+
 pub(super) fn service() -> iced::Subscription<Service> {
     iced::Subscription::run(|| {
         iced::stream::channel(
@@ -416,24 +433,7 @@ pub(super) fn service() -> iced::Subscription<Service> {
                 loop {
                     let mut child = None;
                     if owns_harness() {
-                        let started = async {
-                            if !agent_harness::installed() {
-                                return Err(
-                                    tr("shell-the-assistant-service-is-not-running").to_owned()
-                                );
-                            }
-                            tokio::task::spawn_blocking(first_configuration)
-                                .await
-                                .map_err(|_| {
-                                    tr("shell-the-assistant-service-did-not-start").to_owned()
-                                })??;
-                            if !agent_harness::running().await {
-                                agent_harness::set_running(true).await?;
-                            }
-                            Ok(())
-                        }
-                        .await;
-                        if let Err(error) = started {
+                        if let Err(error) = ensure_harness().await {
                             let _ = output.send(Service::Failed(error)).await;
                             tokio::time::sleep(std::time::Duration::from_secs(10)).await;
                             continue;

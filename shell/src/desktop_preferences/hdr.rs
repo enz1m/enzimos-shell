@@ -1,6 +1,9 @@
 use super::*;
 use std::time::Duration;
 
+const START_LIMIT: Duration = Duration::from_secs(8);
+const KEEP_LIMIT: Duration = Duration::from_secs(20);
+
 impl ColorSupport {
     pub(super) fn using_hdr(&self, p: &CompositorPreferences) -> bool {
         self.mode == "hdr" || self.active_pq || p.wants_hdr(&self.key)
@@ -210,6 +213,25 @@ if not p or not p.colour_state or p.colour_state()["@live:{}"] ~= "{}" then retu
             self.name, self.connection, command
         )
     }
+    fn deadline(&self, delay: Duration) -> String {
+        format!(
+            r#"local name,generation,timeout = "{}","{}",{}
+local function reset() {} end
+{}
+"#,
+            self.name,
+            self.connection,
+            delay.as_millis(),
+            self.clear_rule(),
+            include_str!("hdr_timeout.lua")
+        )
+    }
+    fn cancel_deadline(&self) -> String {
+        format!(
+            r#"if enzui_hdr_deadlines then enzui_hdr_deadlines["{}"] = nil end"#,
+            self.name
+        )
+    }
     fn clear_rule(&self) -> String {
         format!(
             "hl.monitor({{output = \"{}\", cm = \"srgb\", bitdepth = 8, supports_hdr = 1, supports_wide_color = 1, sdr_max_luminance = 80, min_luminance = -1, max_luminance = -1, max_avg_luminance = -1}})",
@@ -233,6 +255,18 @@ pub struct HdrSafety {
     reserved: std::collections::BTreeSet<String>,
 }
 impl HdrSafety {
+    // Unlock and DPMS-on need not emit a new monitor configuration event.
+    // Keep the existing retry subscription alive for skipped SDR changes.
+    pub fn observe_profiles(&mut self, p: &CompositorPreferences, outputs: &[ColorSupport]) {
+        self.pending |= outputs.iter().any(|o| {
+            o.paused
+                && !o.disabled
+                && !o.key.is_empty()
+                && o.wide_override.is_some()
+                && !o.using_hdr(p)
+                && !o.matches_mode(o.target(p))
+        });
+    }
     // Hold back only the outputs that are between HDR and SDR. Another
     // display can still change its profile even if a link never recovers.
     pub fn profile_targets(&self, p: &CompositorPreferences) -> CompositorPreferences {
@@ -312,8 +346,10 @@ impl State {
                 ..Default::default()
             };
         }
-        if o.paused || !o.manageable() || o.connection == 0 || o.driver_hdr.is_none() {
-            self.starting = None;
+        if o.paused || !o.manageable() || o.connection == 0 {
+            if trial.is_none() {
+                self.starting = None;
+            }
             if self.recovering || (!wanted && (self.active || o.forced())) {
                 self.note = "recovering";
             }
@@ -331,7 +367,18 @@ impl State {
         }
         if wanted && !self.recovering && !self.failed {
             let white = o.white(p);
-            let expired = self.confirm.is_some_and(|deadline| now >= deadline);
+            let expired = self.confirm.is_some_and(|deadline| now >= deadline)
+                || self
+                    .starting
+                    .is_some_and(|start| now.duration_since(start) >= START_LIMIT);
+            // Missing properties can never authorize activation or prove a
+            // reset. They must not restart either clock or prevent Off.
+            if o.driver_hdr.is_none() && !expired {
+                if self.confirm.is_none() && (self.active || o.forced()) {
+                    self.starting.get_or_insert(now);
+                }
+                return step;
+            }
             if o.pq && !expired && o.hdr_ready(white) {
                 self.starting = None;
                 self.note = "";
@@ -339,25 +386,29 @@ impl State {
                 if let Some(t) = trial {
                     if t.keep && self.confirm.is_some() {
                         step.change = Some(DisplayChange::FinishHdr(t.clone(), true));
-                    } else {
-                        self.confirm.get_or_insert(now + Duration::from_secs(20));
+                    } else if self.confirm.is_none() {
+                        self.confirm = Some(now + KEEP_LIMIT);
+                        step.command = Some(o.guarded(o.deadline(KEEP_LIMIT)));
                     }
                 } else {
-                    self.confirm = None;
+                    if self.confirm.take().is_some() {
+                        step.command = Some(o.guarded(o.cancel_deadline()));
+                    }
                     step.pending = false;
                 }
                 return step;
             }
             if o.pq && !expired && !o.bad_link {
-                if let Some(start) = self.starting {
-                    if now.duration_since(start) < Duration::from_secs(8) {
-                        return step;
-                    }
-                } else {
+                if self.starting.is_none() {
                     self.starting = Some(now);
-                    step.command = Some(o.guarded(o.hdr_rule(white)));
-                    return step;
+                    let mut command = String::new();
+                    if trial.is_some() && self.confirm.is_none() {
+                        command = o.deadline(START_LIMIT);
+                    }
+                    command.push_str(&o.hdr_rule(white));
+                    step.command = Some(o.guarded(command));
                 }
+                return step;
             }
             self.failed = true;
             self.recovering = true;
@@ -376,14 +427,16 @@ impl State {
         if self.recovering {
             self.note = "recovering";
             // Keep HDR support enabled until the renderer has cleared the blob.
-            if !o.signal_clear
+            if o.driver_hdr != Some(true)
+                || !o.signal_clear
                 || o.ten_bit
                 || o.active_pq
                 || o.bt2020
                 || o.mode == "hdr"
                 || o.bad_link
             {
-                step.command = Some(o.guarded(o.clear_rule()));
+                step.command =
+                    Some(o.guarded(format!("{}\n{}", o.cancel_deadline(), o.clear_rule())));
                 return step;
             }
             if !o.matches_mode(o.target(p)) {
@@ -592,10 +645,10 @@ mod safety_tests {
         assert!(p.hdr_trial.is_none() && p.hdr_enabled.contains(&o.key));
     }
     #[test]
-    fn fullscreen_clients_stay_composited_in_both_modes() {
+    fn sdr_keeps_automatic_scanout() {
         assert!(
             include_str!("../../../config/hyprland.lua")
-                .contains("direct_scanout = \"disable\", cm_auto_hdr = 0")
+                .contains("direct_scanout = \"auto\", cm_auto_hdr = 0")
         );
     }
     #[test]
@@ -614,5 +667,72 @@ mod safety_tests {
         assert!(asleep[0].paused);
         let resumed = state.step(&fixture().1, &p, now + Duration::from_secs(45));
         assert!(resumed.change.is_none() && resumed.command.unwrap().contains("bitdepth = 10"));
+    }
+
+    #[test]
+    fn missing_drm_cannot_cancel_deadlines_or_off() {
+        for (confirm, off) in [(false, false), (true, false), (true, true), (false, true)] {
+            let (mut p, mut o, _) = fixture();
+            let now = Instant::now();
+            let mut state = State::default();
+            let start = state.step(&o, &p, now).command.unwrap();
+            ready(&mut o);
+            if confirm {
+                let prompt = state.step(&o, &p, now + Duration::from_secs(2));
+                assert!(prompt.command.unwrap().contains("20000"));
+            }
+            o.driver_hdr = None;
+            o.pq = false;
+            o.active_pq = false;
+            o.bt2020 = false;
+            if off {
+                p.set_display(&DisplayChange::HdrOff(o.key.clone()));
+            } else {
+                let wait = state.step(&o, &p, now + Duration::from_secs(4));
+                assert!(wait.pending && wait.command.is_none());
+            }
+            let at = now
+                + Duration::from_secs(if off {
+                    4
+                } else if confirm {
+                    23
+                } else {
+                    9
+                });
+            let expired = state.step(&o, &p, at);
+            assert!(expired.pending && expired.command.unwrap().contains("bitdepth = 8"));
+            assert!(start.contains("hl.timer") && start.contains("8000"));
+            if let Some(change) = expired.change {
+                p.set_display(&change);
+            }
+            assert!(!p.wants_hdr(&o.key));
+            let (_, mut reset, _) = fixture();
+            reset.driver_hdr = None;
+            reset.pq = false;
+            assert!(state.step(&reset, &p, at).pending);
+            assert_eq!(state.note, "recovering");
+            reset.driver_hdr = Some(true);
+            assert!(!state.step(&reset, &p, at).pending);
+            assert!(!state.recovering);
+        }
+    }
+    #[test]
+    fn locked_sdr_hotplug_retries_without_an_hdr_choice() {
+        let p = CompositorPreferences::default();
+        let (_, mut o, _) = fixture();
+        o.mode = "srgb".into();
+        o.pq = false;
+        o.read_policy("DP-1=srgb:0,@connection:DP-1=7");
+        let mut safety = HdrSafety::default();
+        let outputs = std::slice::from_ref(&o);
+        assert!(color_lua(&p, outputs).is_empty());
+        safety.observe_profiles(&p, outputs);
+        assert!(safety.pending);
+        o.paused = false;
+        o.read_policy("DP-1=srgb:0,@connection:DP-1=7,@live:DP-1=7");
+        assert!(color_lua(&p, &[o]).contains("edid"));
+        let mut next = HdrSafety::default();
+        next.observe_profiles(&p, &[fixture().1]);
+        assert!(!next.pending);
     }
 }

@@ -348,7 +348,9 @@ impl Shell {
                     if let Err(e) = hdr {
                         result = Err(e);
                     }
+                    safety.pending |= profiles.is_err();
                     let mut colors = profiles.unwrap_or_default();
+                    safety.observe_profiles(&input,&colors);
                     safety.annotate(&mut colors);
                     let status = serde_json::json!({"preferences": input, "error": error, "outputs": colors});
                     let _ = tokio::task::spawn_blocking(move || {

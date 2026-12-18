@@ -372,9 +372,10 @@ pub struct CompositorPreferences {
     /// X11 apps draw at the display's full resolution (sharp, sized by the
     /// app) instead of being scaled up by the compositor.
     pub x11_sharp: bool,
-    /// HDR is opt-in. The paper white setting is in cd/m² per EDID identity.
+    /// An unconfirmed request is valid only for this Shell session and connection.
     pub hdr_trial: Option<HdrTrial>,
     pub hdr_enabled: std::collections::BTreeSet<String>,
+    /// Paper white in cd/m² per EDID identity.
     pub sdr_white: std::collections::BTreeMap<String, u16>,
     pub color_modes: std::collections::BTreeMap<String, String>,
     /// Chosen chords per changeable action (`crate::shortcut_map`); an

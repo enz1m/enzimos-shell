@@ -79,6 +79,8 @@ pub struct Preferences {
     pub color: [u8; 3],
     /// Independent colours, retained when switching effects.
     pub segments: [[u8; 3]; 4],
+    /// An independent override for the external power sweep.
+    pub sweep: Option<[u8; 3]>,
     /// Brightness percentage.
     pub brightness: u8,
     /// Sweep the bar when external power is connected.
@@ -93,6 +95,7 @@ impl Default for Preferences {
             mode: Mode::Firmware,
             color: [255; 3],
             segments: [[40, 110, 255], [0, 200, 220], [170, 60, 255], [255, 120, 0]],
+            sweep: None,
             brightness: 100,
             charging: false,
             notifications: false,
@@ -111,6 +114,8 @@ pub enum Change {
     Segment(Option<usize>, [u8; 3]),
     /// Change the brightness to a percentage.
     Brightness(u8),
+    /// Set the external power colour.
+    Sweep([u8; 3]),
     /// Toggle the charging sweep.
     Charging(bool),
     /// Toggle the unread indicator.
@@ -144,6 +149,7 @@ impl Preferences {
     pub(crate) fn apply(&mut self, change: Change) {
         match change {
             Change::Mode(mode) => self.mode = mode,
+            Change::Sweep(color) => self.sweep = Some(color),
             Change::Color(color) => self.color = color,
             Change::Segment(None, color) => self.segments.fill(color),
             Change::Segment(Some(index), color) => {
@@ -180,8 +186,9 @@ impl Preferences {
         let mut segments = if charging {
             let mut segments = [[0; 3]; 4];
             let phase = usize::from(phase % 4);
-            segments[phase] = self.color;
-            segments[(phase + 3) % 4] = self.color.map(|channel| channel / 4);
+            let sweep = self.sweep.unwrap_or(self.color);
+            segments[phase] = sweep;
+            segments[(phase + 3) % 4] = sweep.map(|channel| channel / 4);
             segments
         } else {
             match self.mode {
@@ -219,6 +226,8 @@ pub enum Command {
     Restore,
     /// Keep the LEDs dark for this session without renewing a lease.
     Dark,
+    /// Update the session-bound music stream.
+    Music(Frame),
     /// Apply a frame and renew its lease.
     Frame(Frame),
 }
@@ -241,6 +250,7 @@ pub enum Outcome {
 /// Returns an error when the system backend refuses the update or cannot be reached.
 pub async fn send(command: Command) -> Result<Outcome, String> {
     let request = match command {
+        Command::Music(frame) => serde_json::json!({"music":frame}),
         Command::Frame(frame) => serde_json::json!({"frame":frame}),
         Command::Dark => serde_json::json!("dark"),
         Command::Restore => serde_json::json!("restore"),

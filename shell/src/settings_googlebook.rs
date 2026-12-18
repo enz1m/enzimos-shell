@@ -30,6 +30,81 @@ fn change(value: Change) -> Message {
     Message::Change(settings::Change::LightBar(value))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Target {
+    Segment(Option<usize>),
+    Base,
+    Sweep,
+}
+
+impl Target {
+    fn slot(self) -> usize {
+        match self {
+            Self::Segment(Some(index)) => index,
+            Self::Segment(None) => 4,
+            Self::Base => 5,
+            Self::Sweep => 6,
+        }
+    }
+
+    pub(super) fn rgb(self, prefs: googlebook_light_bar::Preferences) -> [u8; 3] {
+        match self {
+            Self::Segment(index) => prefs.segments[index.unwrap_or(0)],
+            Self::Base => prefs.color,
+            Self::Sweep => prefs.sweep.unwrap_or(prefs.color),
+        }
+    }
+
+    pub(super) fn change(self, rgb: [u8; 3]) -> Change {
+        match self {
+            Self::Segment(index) => Change::Segment(index, rgb),
+            Self::Base => Change::Color(rgb),
+            Self::Sweep => Change::Sweep(rgb),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Editor {
+    pub(super) open: Option<Target>,
+    colors: [Option<Hsva>; 7],
+}
+
+impl Editor {
+    pub(super) fn toggle(&mut self, target: Target) {
+        self.open = (self.open != Some(target)).then_some(target);
+    }
+
+    pub(super) fn reset(&mut self, target: Target) {
+        self.open = None;
+        self.colors[target.slot()] = None;
+    }
+
+    pub(super) fn pick(&mut self, target: Target, color: Hsva) -> [u8; 3] {
+        self.colors[target.slot()] = Some(color);
+        rgb(color)
+    }
+
+    fn color(&self, target: Target, current: [u8; 3]) -> Hsva {
+        let [r, g, b] = current;
+        self.colors[target.slot()]
+            .filter(|value| rgb(*value) == current)
+            .unwrap_or_else(|| Hsva::from_color(Color::from_rgb8(r, g, b)))
+    }
+}
+
+fn rgb(color: Hsva) -> [u8; 3] {
+    let [r, g, b, _] = color.to_color().into_rgba8();
+    [r, g, b]
+}
+
+fn inset() -> iced::Padding {
+    let tokens = super::settings_row_tokens();
+    iced::Padding::ZERO
+        .left(tokens.padding_x + tokens.icon_slot + tokens.gap)
+        .right(12.0)
+}
+
 impl SettingsApp {
     pub(super) fn googlebook_page(&self) -> Element<'_, Message> {
         if !self.category_available(super::Page::Googlebook) {
@@ -56,15 +131,15 @@ impl SettingsApp {
                 .collect(),
         );
         let frame = preferences
-            .frame(
-                Some(60),
-                preferences.charging,
-                preferences.notifications,
-                (75, [80, 140, 255]),
-                2,
-            )
+            .frame(Some(60), false, false, (75, [80, 140, 255]), 2)
             .unwrap_or(WHITE);
-        let preview = row(frame.segments.into_iter().map(|segment| {
+        let music = preferences.mode == Mode::Music;
+        let samples = if music {
+            &[[255, 48, 16], [120, 45, 255], [10, 240, 235]][..]
+        } else {
+            &frame.segments[..]
+        };
+        let preview = row(samples.iter().copied().map(|segment| {
             let [r, g, b] = segment
                 .map(|channel| f32::from(channel) * f32::from(frame.brightness) / (255.0 * 255.0));
             container(space().height(9).width(Length::Fill))
@@ -87,26 +162,36 @@ impl SettingsApp {
                         .color(Color::from_rgba8(0xff, 0xff, 0xff, 0.12)),
                 )
         });
-        let preview = super::settings_row(tr("shell-light-bar-preview"))
-            .icon("eye")
-            .control(preview)
-            .into_element();
         let mut content = column![mode].spacing(10);
         if preferences.mode == Mode::Custom {
-            content = content.push(self.segment_strip());
+            content = content.push(container(self.segment_strip()).padding(inset()));
         } else {
-            content = content.push(preview);
-        }
-        if preferences.mode == Mode::Music {
-            content = content.push(enz_text(tr("shell-light-bar-music-note")).into_element());
+            let example = super::settings_row(tr("shell-light-bar-preview")).icon("eye");
+            if music {
+                content = content
+                    .push(
+                        example
+                            .subtitle(tr("shell-light-bar-music-note"))
+                            .subtitle_wrap(true)
+                            .into_element(),
+                    )
+                    .push(container(preview).padding(inset()));
+            } else {
+                content = content.push(example.control(preview).into_element());
+            }
         }
         if preferences.mode != Mode::Off {
             if matches!(
                 preferences.mode,
                 Mode::Custom | Mode::Static | Mode::Battery
-            ) || preferences.charging && preferences.mode != Mode::Custom
-            {
-                content = content.push(self.mark_setting("googlebook/color", self.color_rows()));
+            ) {
+                let target = if preferences.mode == Mode::Custom {
+                    Target::Segment(self.light_bar_target)
+                } else {
+                    Target::Base
+                };
+                content =
+                    content.push(self.mark_setting("googlebook/color", self.color_rows(target)));
             }
             if preferences.mode != Mode::Firmware
                 || preferences.charging
@@ -121,19 +206,21 @@ impl SettingsApp {
                     |percent| change(Change::Brightness(percent as u8)),
                 ));
             }
-            content = content
-                .push(self.switch_setting_noted(
-                    "googlebook/charging",
-                    preferences.charging,
-                    tr("shell-light-bar-charging-note"),
-                    |enabled| change(Change::Charging(enabled)),
-                ))
-                .push(self.switch_setting_noted(
-                    "googlebook/notifications",
-                    preferences.notifications,
-                    tr("shell-light-bar-unread-note"),
-                    |enabled| change(Change::Notifications(enabled)),
-                ));
+            content = content.push(self.switch_setting_noted(
+                "googlebook/charging",
+                preferences.charging,
+                tr("shell-light-bar-charging-note"),
+                |enabled| change(Change::Charging(enabled)),
+            ));
+            if preferences.charging {
+                content = content.push(self.color_rows(Target::Sweep));
+            }
+            content = content.push(self.switch_setting_noted(
+                "googlebook/notifications",
+                preferences.notifications,
+                tr("shell-light-bar-unread-note"),
+                |enabled| change(Change::Notifications(enabled)),
+            ));
         }
         self.section_card_for(route, content)
             .title(title)
@@ -189,96 +276,125 @@ impl SettingsApp {
         }
         strip
             .push(
-                enz_button(tr("shell-all"), Message::LightBarTarget(None))
-                    .kind(if self.light_bar_target.is_none() {
-                        ButtonKind::Accent
+                enz_button(
+                    if self.light_bar_target.is_none() {
+                        format!("✓  {}", tr("shell-all"))
                     } else {
-                        ButtonKind::Secondary
-                    })
-                    .id("googlebook-segment-all".into())
-                    .selected(self.light_bar_target.is_none())
-                    .height(40)
-                    .enabled(self.controls_live())
-                    .into_element(),
+                        tr("shell-all").to_owned()
+                    },
+                    Message::LightBarTarget(None),
+                )
+                .kind(if self.light_bar_target.is_none() {
+                    ButtonKind::Accent
+                } else {
+                    ButtonKind::Secondary
+                })
+                .id("googlebook-segment-all".into())
+                .selected(self.light_bar_target.is_none())
+                .height(40)
+                .enabled(self.controls_live())
+                .into_element(),
             )
             .into()
     }
 
-    pub(super) fn light_bar_color_change(&self, color: [u8; 3]) -> Change {
-        if self.settings.light_bar.mode == Mode::Custom {
-            Change::Segment(self.light_bar_target, color)
-        } else {
-            Change::Color(color)
-        }
-    }
-
-    fn color_rows(&self) -> Element<'_, Message> {
+    fn color_rows(&self, target: Target) -> Element<'_, Message> {
         let prefs = self.settings.light_bar;
-        let segments = prefs.mode == Mode::Custom;
-        let mixed = segments
-            && self.light_bar_target.is_none()
+        let mixed = target == Target::Segment(None)
             && prefs.segments.iter().any(|c| *c != prefs.segments[0]);
-        let current = if segments {
-            prefs.segments[self.light_bar_target.unwrap_or(0)]
+        let current = target.rgb(prefs);
+        let custom = self.light_bar_editor.open == Some(target);
+        let label = if target == Target::Sweep {
+            tr("shell-light-bar-sweep")
         } else {
-            prefs.color
+            tr("shell-color")
         };
-        let preset = PRESETS.iter().any(|(_, color)| *color == current);
-        let custom = self.light_bar_custom || (!mixed && !preset);
+        let prefix = if target == Target::Sweep {
+            "googlebook-light-bar-sweep"
+        } else {
+            "googlebook-light-bar"
+        };
         let live = self.controls_live();
         let mut swatches = row![].spacing(10).align_y(Alignment::Center);
         for (name, [r, g, b]) in PRESETS {
             swatches = swatches.push(
                 enz_color_swatch(
                     Color::from_rgb8(r, g, b),
-                    Message::LightBarPreset([r, g, b]),
+                    Message::LightBarPreset(target, [r, g, b]),
                 )
                 .size(30.0)
                 .radius(15.0)
                 .selected(!mixed && !custom && current == [r, g, b])
                 .aria_label(tr(name))
-                .id_prefix(format!("googlebook-light-bar-{name}"))
+                .id_prefix(format!("{prefix}-{name}"))
                 .enabled(live)
                 .into_element(),
             );
         }
         let swatches = swatches.push(
-            enz_button(
-                tr("shell-custom-2"),
-                Message::LightBarCustom(!custom || (!mixed && !preset)),
-            )
-            .kind(ButtonKind::Secondary)
-            .id("googlebook-light-bar-custom".into())
-            .enabled(live)
-            .into_element(),
-        );
-        let tokens = super::settings_row_tokens();
-        let mut rows = column![
-            super::settings_row(tr("shell-color"))
-                .icon("palette")
+            enz_button(tr("shell-custom-2"), Message::LightBarCustom(target))
+                .kind(ButtonKind::Secondary)
+                .id(format!("{prefix}-custom").into())
+                .selected(custom)
+                .enabled(live)
                 .into_element(),
-            container(swatches.wrap().vertical_spacing(10)).padding(
-                iced::Padding::ZERO
-                    .left(tokens.padding_x + tokens.icon_slot + tokens.gap)
-                    .right(12.0)
-                    .bottom(4.0),
-            ),
+        );
+        let mut rows = column![
+            super::settings_row(label).icon("palette").into_element(),
+            container(swatches.wrap().vertical_spacing(10)).padding(inset().bottom(4.0)),
         ]
         .spacing(6);
         if custom {
-            let [r, g, b] = current;
-            rows = rows.push(
-                enz_color_picker(Hsva::from_color(Color::from_rgb8(r, g, b)), |color| {
-                    let [r, g, b, _] = color.to_color().into_rgba8();
-                    change(self.light_bar_color_change([r, g, b]))
+            let picker_label = if mixed {
+                tr("shell-light-bar-start")
+            } else {
+                label
+            };
+            let picker =
+                enz_color_picker(self.light_bar_editor.color(target, current), move |color| {
+                    Message::LightBarPick(target, color)
                 })
-                .label(tr("shell-color"))
-                .id_prefix("googlebook-light-bar-color")
+                .label(picker_label)
+                .id_prefix(format!("{prefix}-color-{}", target.slot()))
                 .plane_height(112.0)
                 .enabled(live)
-                .into_element(),
-            );
+                .into_element();
+            rows = rows.push(container(picker).padding(inset()));
         }
         rows.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hue_survives_achromatic_edits_and_target_switches() {
+        let mut editor = Editor::default();
+        let a = Target::Segment(Some(0));
+        let b = Target::Segment(None);
+        editor.toggle(a);
+        let white = editor.pick(a, Hsva::new(240., 0., 1.));
+        editor.toggle(a);
+        assert!(editor.open.is_none());
+        let black = editor.pick(b, Hsva::new(120., 1., 0.));
+        editor.toggle(a);
+        assert_eq!(
+            rgb(Hsva {
+                saturation: 1.,
+                ..editor.color(a, white)
+            }),
+            [0, 0, 255]
+        );
+        assert_eq!(
+            rgb(Hsva {
+                value: 1.,
+                ..editor.color(b, black)
+            }),
+            [0, 255, 0]
+        );
+        editor.reset(a);
+        assert_eq!(editor.color(a, white).hue, 0.);
     }
 }

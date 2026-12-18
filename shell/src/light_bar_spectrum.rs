@@ -28,7 +28,7 @@ impl Spectrum {
         }
         energy[2] *= 5.0;
         let total = energy.iter().sum::<f32>();
-        let blend = if self.weights == [0.0; 3] { 1.0 } else { 0.45 };
+        let blend = if self.weights == [0.0; 3] { 1.0 } else { 0.12 };
         for (weight, value) in self.weights.iter_mut().zip(energy) {
             *weight += blend * (value / total - *weight);
         }
@@ -64,7 +64,7 @@ mod tests {
         assert!(level > 60 && low[0] > 200);
         let high = tone(3000.0);
         let (_, transition) = meter.analyze(&high);
-        for _ in 0..10 {
+        for _ in 0..40 {
             meter.analyze(&high);
         }
         let (_, bright) = meter.analyze(&high);

@@ -289,7 +289,9 @@ shell-recovery-environment-not-updated-no-space = The recovery environment could
 
 shell-light-bar-segments = Segment colours
 shell-light-bar-segment = Segment
-shell-light-bar-music-note = Bass, mids and treble shift the colour as the volume fills the bar.
+shell-light-bar-music-note = Bass turns the lid red, mids violet and treble cyan. Volume fills the bar.
+shell-light-bar-start = Starting colour
+shell-light-bar-sweep = Sweep colour
 shell-light-bar-static = Static colour
 
 ai-component-intel-cpu = Intel processor acceleration

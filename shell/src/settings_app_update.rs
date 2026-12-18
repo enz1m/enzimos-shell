@@ -893,18 +893,24 @@ impl SettingsApp {
             Message::LockFontOpen(open) => self.lock_font_open(open),
             Message::LightBarTarget(target) => {
                 self.light_bar_target = target;
-                self.light_bar_custom = false;
+                self.light_bar_editor.open = None;
                 Task::none()
             }
-            Message::LightBarCustom(open) => {
-                self.light_bar_custom = open;
+            Message::LightBarCustom(target) => {
+                self.light_bar_editor.toggle(target);
                 Task::none()
             }
-            Message::LightBarPreset(color) => {
-                self.light_bar_custom = false;
-                Task::done(Message::Change(enzimos_shell::settings::Change::LightBar(
-                    self.light_bar_color_change(color),
-                )))
+            Message::LightBarPreset(target, rgb) => {
+                self.light_bar_editor.reset(target);
+                self.update(Message::Change(Change::LightBar(target.change(rgb))))
+            }
+            Message::LightBarPick(target, color) => {
+                let rgb = self.light_bar_editor.pick(target, color);
+                if target.rgb(self.settings.light_bar) == rgb {
+                    Task::none()
+                } else {
+                    self.update(Message::Change(Change::LightBar(target.change(rgb))))
+                }
             }
             Message::LockFontMove(movement) => self.lock_font_move(movement),
             Message::LockFontSelect(family) => {

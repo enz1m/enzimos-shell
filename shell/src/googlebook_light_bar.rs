@@ -1,34 +1,76 @@
 //! Googlebook light bar preferences and four-segment effects.
 
 use serde::{Deserialize, Serialize};
+use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
 
-fn googlebook_at(dmi: &Path) -> bool {
-    let field = |name| std::fs::read_to_string(dmi.join(name)).unwrap_or_default();
-    field("product_name")
-        .to_ascii_lowercase()
-        .contains("googlebook")
-        || (field("sys_vendor").trim() == "Google"
-            && matches!(field("board_name").trim(), "Lapis" | "Moonstone" | "Ruby"))
+fn verified_board(sys: &Path) -> Option<String> {
+    let dmi = sys.join("class/dmi/id");
+    let field = |name| {
+        fs::read_to_string(dmi.join(name))
+            .ok()
+            .map(|s| s.trim().to_owned())
+    };
+    let board = field("board_name")?;
+    let prefix = format!("Google_{board}.");
+    let firmware = |value: &str| {
+        value.trim().strip_prefix(&prefix).is_some_and(|version| {
+            version
+                .split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        })
+    };
+    if sys.join("firmware/efi").try_exists().ok()?
+        || !sys.join("bus/acpi/devices/GOOG0005:00").is_dir()
+        || !matches!(board.as_str(), "Lapis" | "Moonstone" | "Ruby")
+        || field("sys_vendor")? != "Google"
+        || field("product_name")? != board
+        || !firmware(&field("bios_version")?)
+    {
+        return None;
+    }
+    for entry in fs::read_dir(sys.join("bus/platform/devices")).ok()? {
+        let device = entry.ok()?;
+        let name = device.file_name();
+        let name = name.to_str()?;
+        if !name.starts_with("GOOG0016:") && !name.starts_with("GGL0001:") {
+            continue;
+        }
+        for id in ["fwid", "frid", "hwid"] {
+            let value = match fs::read_to_string(device.path().join(id)) {
+                Ok(value) => value,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            if id == "hwid" {
+                if value.trim().split(' ').next()? != board.to_ascii_uppercase() {
+                    return None;
+                }
+            } else if !firmware(&value) {
+                return None;
+            }
+        }
+    }
+    Some(board)
+}
+
+fn has_bar(ec: &Path) -> bool {
+    fs::read_to_string(ec.join("num_segments")).is_ok_and(|value| value.trim() == "4")
+        && ["userspace_control", "brightness", "led_rgb"]
+            .iter()
+            .all(|name| ec.join(name).is_file())
 }
 
 /// Detect the hardware identity independently of build or preview mode.
 pub(crate) fn googlebook() -> bool {
     static DETECTED: OnceLock<bool> = OnceLock::new();
-    *DETECTED.get_or_init(|| googlebook_at(Path::new("/sys/class/dmi/id")))
+    *DETECTED.get_or_init(|| verified_board(Path::new("/sys")).is_some())
 }
 
 /// Whether this Googlebook exposes a supported light bar.
 pub fn available() -> bool {
     googlebook() && has_bar(Path::new("/sys/class/chromeos/cros_ec/lightbar"))
-}
-
-fn has_bar(ec: &Path) -> bool {
-    std::fs::read_to_string(ec.join("num_segments")).is_ok_and(|value| value.trim() == "4")
-        && ["userspace_control", "brightness", "led_rgb"]
-            .iter()
-            .all(|name| ec.join(name).is_file())
 }
 
 /// What the light bar shows between optional overlays.
@@ -297,6 +339,37 @@ pub async fn send(command: Command) -> Result<Outcome, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn light_bar_requires_one_consistent_board() {
+        let temp = tempfile::tempdir().unwrap();
+        let sys = temp.path();
+        let dmi = sys.join("class/dmi/id");
+        let gsc = sys.join("bus/acpi/devices/GOOG0005:00");
+        let acpi = sys.join("bus/platform/devices/GOOG0016:00");
+        for path in [&dmi, &gsc, &acpi] {
+            fs::create_dir_all(path).unwrap();
+        }
+        fs::write(dmi.join("sys_vendor"), "Google").unwrap();
+        for model in ["Lapis", "Moonstone", "Ruby"] {
+            fs::write(dmi.join("product_name"), model).unwrap();
+            fs::write(dmi.join("board_name"), model).unwrap();
+            fs::write(dmi.join("bios_version"), format!("Google_{model}.1")).unwrap();
+            fs::write(acpi.join("hwid"), model.to_ascii_uppercase()).unwrap();
+            assert_eq!(verified_board(sys).as_deref(), Some(model));
+        }
+        fs::write(acpi.join("fwid"), "Google_Lapis.1").unwrap();
+        assert_eq!(verified_board(sys), None);
+        fs::write(acpi.join("fwid"), "Google_Ruby.1").unwrap();
+        fs::write(dmi.join("product_name"), "Vendor Googlebook").unwrap();
+        assert_eq!(verified_board(sys), None);
+        fs::write(dmi.join("product_name"), "Ruby").unwrap();
+        fs::write(dmi.join("bios_version"), "Google_Moonstone.1").unwrap();
+        assert_eq!(verified_board(sys), None);
+        fs::write(dmi.join("bios_version"), "Google_Ruby.1").unwrap();
+        fs::remove_dir(gsc).unwrap();
+        assert_eq!(verified_board(sys), None);
+    }
 
     #[test]
     fn queued_edits_only_replace_the_same_target() {

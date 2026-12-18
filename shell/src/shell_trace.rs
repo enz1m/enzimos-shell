@@ -164,6 +164,8 @@ impl Message {
             Self::ToggleDictation => "ToggleDictation",
             Self::SettingsLoaded(..) => "SettingsLoaded",
             Self::SettingsSaved(..) => "SettingsSaved",
+            Self::CheckHdr => "CheckHdr",
+            Self::HdrChecked(..) => "HdrChecked",
             Self::DesktopPreferencesApplied(..) => "DesktopPreferencesApplied",
             Self::BarApplied(..) => "BarApplied",
             Self::SecondaryBarsReady(..) => "SecondaryBarsReady",

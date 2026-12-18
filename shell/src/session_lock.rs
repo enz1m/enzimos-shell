@@ -434,11 +434,10 @@ mod tests {
 
     #[tokio::test]
     async fn lock_succeeds_only_after_one_client_confirms() {
-        use std::os::unix::fs::PermissionsExt;
         let directory = tempfile::tempdir().unwrap();
         // A client that crashes while starting is replaced by one drawing in software.
         let crashing = directory.path().join("enzui-lock-crashing");
-        std::fs::write(
+        crate::test_files::write_executable(
             &crashing,
             r#"#!/bin/sh
 if [ "$ENZUI_LOCK_SOFTWARE" = 1 ]; then
@@ -448,9 +447,8 @@ else
     kill -SEGV $$
 fi
 "#,
-        )
-        .unwrap();
-        std::fs::set_permissions(&crashing, std::fs::Permissions::from_mode(0o700)).unwrap();
+        0o700,
+);
         let retry = crashing.with_extension("retry");
         assert!(lock_with(crashing, LOCK_DEADLINE, false).await.is_err());
         assert!(retry.exists());
@@ -459,15 +457,14 @@ fi
 
         let bad = directory.path().join("bad");
         let pidfile = directory.path().join("pid");
-        std::fs::write(
+        crate::test_files::write_executable(
             &bad,
             format!(
                 "#!/bin/sh\necho $$ > '{}'\necho invalid\nexec sleep 60\n",
                 pidfile.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o700)).unwrap();
+            0o700,
+        );
         for _ in 0..3 {
             assert!(lock_with(bad.clone(), LOCK_DEADLINE, false).await.is_err());
             let pid = std::fs::read_to_string(&pidfile).unwrap();
@@ -475,15 +472,14 @@ fi
         }
         let starts = directory.path().join("starts");
         let program = directory.path().join("enzimos-lock");
-        std::fs::write(
+        crate::test_files::write_executable(
             &program,
             format!(
                 "#!/bin/sh\necho \"$ENZUI_LOCK_FOR_SLEEP\" >> '{}'\nsleep 0.5\necho locked\nexec sleep 5\n",
                 starts.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+            0o700,
+        );
         let expired = lock_with(program.clone(), Duration::from_millis(50), true).await;
         assert!(expired.is_err() && !locked());
         let first = tokio::spawn(lock_with(program.clone(), LOCK_DEADLINE, false));
@@ -500,7 +496,6 @@ fi
 #[cfg(test)]
 #[tokio::test]
 async fn managed_recovery_keeps_one_attempt_until_takeover() {
-    use std::os::unix::fs::PermissionsExt;
     if let Some(program) = std::env::var_os("ENZUI_RECOVERY_FIXTURE") {
         let path = PathBuf::from(program);
         let dir = path.parent().unwrap();
@@ -542,12 +537,11 @@ async fn managed_recovery_keeps_one_attempt_until_takeover() {
     let dir = tempfile::tempdir().unwrap();
     let script = |name, body| {
         let path = dir.path().join(name);
-        std::fs::write(
+        crate::test_files::write_executable(
             &path,
             format!("#!/bin/sh\ncd \"$(dirname \"$0\")\" || exit 1\n{body}"),
-        )
-        .unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            0o700,
+        );
         path
     };
     let control = script(

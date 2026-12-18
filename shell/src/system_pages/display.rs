@@ -360,7 +360,7 @@ impl SettingsApp {
         };
         self.mark_setting("display/brightness", row)
     }
-    fn display_rows<'a>(&self, output: &Output, displays: &Displays) -> Element<'a, Parent> {
+    fn display_rows<'a>(&'a self, output: &Output, displays: &Displays) -> Element<'a, Parent> {
         let enabled = displays.outputs.iter().filter(|o| o.enabled).count();
         let mut rows = column![].spacing(2);
         if displays.outputs.len() > 1 {
@@ -565,8 +565,48 @@ impl SettingsApp {
             .push(self.choice_setting("display/scale", scale_label(output.scale), scale_choices))
             .push(self.choice_setting("display/rotation", output.rotation.label(), rotation_choices))
             .push(color)
+            .push(self.hdr_rows(&output.name))
             .push(container(self.caption(tr!("shell-apps-see-a-desktop-on-this-display", "arg0" => enzimos_shell::i18n::number(format!("{lw:.0}")), "arg1" => enzimos_shell::i18n::number(format!("{lh:.0}"))))).padding([4, 12]))
             .into()
+    }
+    fn hdr_rows<'a>(&'a self, name: &str) -> Element<'a, Parent> {
+        use enzimos_shell::{desktop_preferences::DisplayChange, settings::Change};
+        let Some(output) = self.display_colors.iter().find(|o| o.name == name && o.pq) else {
+            return Space::new().into();
+        };
+        let p = &self.settings.compositor;
+        // Keep the switch tied to the connector. The slider can have a
+        // pending value while the previous white point is still active.
+        let enabled = output.hdr_ready(output.sdr_white) || p.wants_hdr(&output.key);
+        let mut rows =
+            column![
+                self.switch_setting("display/hdr", enabled, move |on| Parent::Change(
+                    Change::Display(if on {
+                        DisplayChange::TryHdr(enzimos_shell::desktop_preferences::HdrTrial::new(
+                            output,
+                        ))
+                    } else {
+                        DisplayChange::HdrOff(output.key.clone())
+                    })
+                ))
+            ]
+            .spacing(2);
+        if output.hdr_ready(output.sdr_white) {
+            rows = rows.push(self.number_setting(
+                "display/sdr_white",
+                output.white(p).into(),
+                80,
+                output.white_limit().into(),
+                " nits",
+                move |value| {
+                    Parent::Change(Change::Display(DisplayChange::SdrWhite(
+                        output.key.clone(),
+                        value as u16,
+                    )))
+                },
+            ));
+        }
+        rows.into()
     }
     fn color_row<'a>(&self, name: &str) -> Element<'a, Parent> {
         use enzimos_shell::desktop_preferences::DisplayChange;
@@ -581,7 +621,8 @@ impl SettingsApp {
             Some(value) => tr!("shell-gamut-approx", "arg0" => value.to_owned()),
         };
         let hdr = match (support.panel_hdr, support.driver_hdr) {
-            (true, Some(true)) => tr("shell-hdr-supported"),
+            (true, Some(true)) if support.pq => tr("shell-hdr-supported"),
+            (true, Some(true)) => tr("shell-hdr-driver"),
             (true, Some(false)) => tr("shell-hdr-driver"),
             (true, None) => tr("shell-hdr-unverified"),
             (false, _) if support.gamut.is_none() => "",
@@ -605,7 +646,7 @@ impl SettingsApp {
         }
         if support.failed {
             note = tr("shell-colour-modes-were-rejected").to_owned();
-        } else if support.natural.is_some() {
+        } else if support.natural.is_some() && !support.active_pq {
             note.push_str(" · ");
             note.push_str(tr(if support.natural.as_deref() == Some("edid") {
                 "shell-profile-note"
@@ -613,7 +654,14 @@ impl SettingsApp {
                 "shell-profile-estimate"
             }));
         }
-        if support.natural.is_none() || support.mode == "icc" || support.mode.is_empty() {
+        if let Some(message) = support.hdr_message() {
+            note = tr(message).to_owned();
+        }
+        if support.natural.is_none()
+            || support.mode == "icc"
+            || support.mode.is_empty()
+            || (support.pq && self.settings.compositor.wants_hdr(&support.key))
+        {
             if support.mode == "icc" {
                 note.push_str(" · ICC")
             } else if support.mode.is_empty() && !support.failed {
@@ -695,6 +743,22 @@ impl SettingsApp {
     pub(crate) fn display_confirm_notice(
         &self,
     ) -> Option<enzui_widgets::notice_stack::EnzNotice<Parent>> {
+        use enzimos_shell::{desktop_preferences::DisplayChange, settings::Change as Preference};
+        if let Some(t) = &self.settings.compositor.hdr_trial
+            && let Some(o) = self.display_colors.iter().find(|o| {
+                o.key == t.key
+                    && o.trial_id == t.id
+                    && o.confirm_seconds > 0
+                    && o.hdr_ready(o.sdr_white)
+            })
+        {
+            return Some(enzui_widgets::notice_stack::EnzNotice::new(
+                "hdr-confirm",format!("{} · HDR · {}",o.name,tr("shell-keep-these-display-settings")),
+                enzui_widgets::toast::ToastTone::Warning)
+                .description(enzimos_shell::tr!("shell-reverting-in-s-if-you-do-nothing","arg0"=>enzimos_shell::i18n::argument(&o.confirm_seconds)))
+                .action(tr("shell-keep-changes"),Parent::Change(Preference::Display(DisplayChange::KeepHdr(t.clone()))))
+                .secondary_action(tr("shell-revert"),Parent::Change(Preference::Display(DisplayChange::HdrOff(t.key.clone())))));
+        }
         let deadline = self.system.display_confirm.as_ref()?.deadline;
         let left = deadline.saturating_duration_since(Instant::now()).as_secs();
         Some(

@@ -43,6 +43,7 @@ static void init(HANDLE handle) {
         if (w->mapped())
             watch(w);
     monitorRemovedListener = Event::bus()->m_events.monitor.removed.listen([](PHLMONITOR monitor) {
+        forgetColourRule(monitor->m_name);
         if (monitor != output)
             return;
         clear();

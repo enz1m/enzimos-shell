@@ -696,12 +696,10 @@ mod tests {
     #[test]
     fn recording_behaviour() {
         {
-            use std::os::unix::fs::PermissionsExt;
             let tools = tempfile::tempdir().unwrap();
             let tool = tools.path().join("pactl");
             let script = |body: &str| {
-                std::fs::write(&tool, format!("#!/bin/sh\n{body}\n")).unwrap();
-                std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+                crate::test_files::write_executable(&tool, format!("#!/bin/sh\n{body}\n"), 0o700);
             };
             script("echo alsa_output.speaker");
             assert_eq!(
@@ -752,9 +750,7 @@ mod tests {
     }
 
     fn executable(path: &Path, body: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        crate::test_files::write_executable(path, format!("#!/bin/sh\n{body}\n"), 0o700);
     }
 
     // A process that has exited, so its identity is no longer alive.

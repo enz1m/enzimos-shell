@@ -568,6 +568,21 @@ impl State {
 }
 
 impl Inhibit {
+    pub(super) fn active(&self) -> bool {
+        !self
+            .0
+            .requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty()
+            || !self
+                .0
+                .monitors
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_empty()
+    }
+
     pub(super) async fn watch(&self, connection: &Connection) -> zbus::Result<()> {
         let bus = fdo::DBusProxy::new(connection).await?;
         let mut owners = bus

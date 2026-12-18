@@ -23,6 +23,22 @@ pub(super) fn disambiguate(outputs: &mut [ColorSupport], directory: &std::path::
 
 impl ColorSupport {
     pub(super) fn read_policy(&mut self, states: &str) {
+        if states.trim().split(',').any(|entry| entry == "@kms=legacy") {
+            self.pq = false;
+            self.hdr = false;
+            self.driver_hdr = Some(false);
+        }
+        let tag = |prefix: &str| {
+            states.trim().split(',').find_map(|s| {
+                let (name, value) = s.strip_prefix(prefix)?.split_once('=')?;
+                (name == self.name)
+                    .then(|| value.parse::<u64>().ok())
+                    .flatten()
+            })
+        };
+        self.connection = tag("@connection:").unwrap_or_default();
+        self.paused |= self.connection != 0 && tag("@live:") != Some(self.connection);
+        self.pq &= self.connection != 0;
         let value = states
             .trim()
             .split(',')
@@ -37,6 +53,7 @@ impl ColorSupport {
                     .flatten()
             });
         if self.wide_override.is_none() {
+            self.pq = false;
             self.mode = if value == Some("icc") { "icc" } else { "" }.into();
         }
     }
@@ -44,11 +61,12 @@ impl ColorSupport {
     pub(super) fn manageable(&self) -> bool {
         !self.key.is_empty()
             && !self.disabled
+            && !self.paused
             && !self.failed
             && self.wide_override.is_some()
             && matches!(
                 self.mode.as_str(),
-                "srgb" | "edid" | "adobe" | "dp3" | "wide" | "dcip3"
+                "srgb" | "edid" | "adobe" | "dp3" | "wide" | "dcip3" | "hdr"
             )
     }
 
@@ -95,14 +113,18 @@ impl ColorSupport {
 
             let _ = writeln!(
                 lua,
-                "hl.monitor({{output = \"{}\", cm = \"{mode}\", supports_wide_color = {wide}}})",
+                "hl.monitor({{output = \"{}\", cm = \"{mode}\", supports_hdr = 0, supports_wide_color = {wide}}})",
                 self.name
             );
         }
     }
 
-    fn same(&self, other: &Self) -> bool {
-        !self.key.is_empty() && self.name == other.name && self.key == other.key && !other.disabled
+    pub(super) fn same(&self, other: &Self) -> bool {
+        !self.key.is_empty()
+            && self.name == other.name
+            && self.connection == other.connection
+            && self.key == other.key
+            && !other.disabled
     }
 }
 
@@ -115,7 +137,7 @@ pub(super) fn transition(
     let mut lua = String::new();
     for old in before
         .iter()
-        .filter(|o| o.manageable() && !o.matches_mode(o.target(p)))
+        .filter(|o| o.manageable() && !o.using_hdr(p) && !o.matches_mode(o.target(p)))
     {
         let Some(current) = now.iter().find(|c| old.same(c)) else {
             if rollback {
@@ -172,7 +194,8 @@ async fn sync<
     if lua.is_empty() {
         return Ok(before);
     }
-    let changed = |o: &&ColorSupport| o.manageable() && !o.matches_mode(o.target(p));
+    let changed =
+        |o: &&ColorSupport| o.manageable() && !o.using_hdr(p) && !o.matches_mode(o.target(p));
     if write(lua).await {
         for _ in 0..10 {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;

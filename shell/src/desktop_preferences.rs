@@ -374,6 +374,11 @@ pub struct CompositorPreferences {
     pub x11_sharp: bool,
     pub rounded_screen_corners: bool,
     pub external_screen_corners: bool,
+    /// An unconfirmed request is valid only for this Shell session and connection.
+    pub hdr_trial: Option<HdrTrial>,
+    pub hdr_enabled: std::collections::BTreeSet<String>,
+    /// Paper white in cd/m² per EDID identity.
+    pub sdr_white: std::collections::BTreeMap<String, u16>,
     /// Profile per EDID identity. Connector keys are retained for older settings.
     pub color_modes: std::collections::BTreeMap<String, String>,
     /// Chosen chords per changeable action (`crate::shortcut_map`); an
@@ -422,6 +427,9 @@ impl Default for CompositorPreferences {
             x11_sharp: false,
             rounded_screen_corners: false,
             external_screen_corners: false,
+            hdr_trial: None,
+            hdr_enabled: Default::default(),
+            sdr_white: Default::default(),
             color_modes: std::collections::BTreeMap::new(),
             shortcuts: std::collections::BTreeMap::new(),
             custom_shortcuts: std::collections::BTreeMap::new(),
@@ -584,7 +592,19 @@ impl CompositorPreferences {
         if !valid_terminal(&self.terminal) {
             return Err(tr("shell-invalid-terminal").into());
         }
-        if self.color_modes.len() > 128
+        if self.hdr_enabled.len() > 128
+            || self.sdr_white.len() > 128
+            || !self
+                .hdr_enabled
+                .iter()
+                .chain(self.sdr_white.keys())
+                .chain(self.hdr_trial.iter().map(|t| &t.key))
+                .all(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+            || self
+                .sdr_white
+                .values()
+                .any(|white| !(80..=400).contains(white))
+            || self.color_modes.len() > 128
             || !self.color_modes.iter().all(|(output, mode)| {
                 valid_output_name(output) && COLOR_MODES.contains(&mode.as_str())
             })
@@ -690,26 +710,52 @@ impl CompositorPreferences {
         }
     }
 
+    pub fn set_display(&mut self, change: &DisplayChange) {
+        self.retire_port_modes(change);
+        match change {
+            DisplayChange::TryHdr(t) => self.hdr_trial = Some(t.clone()),
+            DisplayChange::KeepHdr(t) => {
+                if self.hdr_trial.as_ref() == Some(t) {
+                    self.hdr_trial.as_mut().unwrap().keep = true;
+                }
+            }
+            DisplayChange::FinishHdr(t, keep) => {
+                if self.hdr_trial.as_ref() == Some(t) {
+                    self.hdr_trial = None;
+                    if *keep && t.keep {
+                        self.hdr_enabled.insert(t.key.clone());
+                    }
+                }
+            }
+            DisplayChange::HdrOff(key) => {
+                if self.hdr_trial.as_ref().is_some_and(|t| &t.key == key) {
+                    self.hdr_trial = None;
+                }
+                self.hdr_enabled.remove(key);
+            }
+            DisplayChange::SdrWhite(key, value) => {
+                self.sdr_white.insert(key.clone(), *value);
+            }
+            DisplayChange::RoundedCorners(on) => self.rounded_screen_corners = *on,
+            DisplayChange::ExternalCorners(on) => self.external_screen_corners = *on,
+            DisplayChange::X11Sharp(on) => self.x11_sharp = *on,
+            DisplayChange::ColorMode {
+                output,
+                mode: Some(mode),
+            } => {
+                self.color_modes.insert(output.clone(), mode.clone());
+            }
+            DisplayChange::ColorMode { output, mode: None } => {
+                self.color_modes.remove(output);
+            }
+        }
+    }
     pub fn update_display_json(
         value: &mut serde_json::Value,
         change: &DisplayChange,
     ) -> Result<(), String> {
         let mut next = Self::from_json(value.get("compositor"))?;
-        match change {
-            DisplayChange::X11Sharp(on) => next.x11_sharp = *on,
-            DisplayChange::RoundedCorners(on) => next.rounded_screen_corners = *on,
-            DisplayChange::ExternalCorners(on) => next.external_screen_corners = *on,
-            DisplayChange::ColorMode {
-                output,
-                mode: Some(mode),
-            } => {
-                next.color_modes.insert(output.clone(), mode.clone());
-            }
-            DisplayChange::ColorMode { output, mode: None } => {
-                next.color_modes.remove(output);
-            }
-        }
-        next.retire_port_modes(change);
+        next.set_display(change);
         next.validate()?;
         if value.get("compositor").is_none() {
             value["compositor"] = serde_json::json!({});
@@ -717,6 +763,9 @@ impl CompositorPreferences {
         value["compositor"]["x11_sharp"] = next.x11_sharp.into();
         value["compositor"]["rounded_screen_corners"] = next.rounded_screen_corners.into();
         value["compositor"]["external_screen_corners"] = next.external_screen_corners.into();
+        value["compositor"]["hdr_trial"] = serde_json::json!(next.hdr_trial);
+        value["compositor"]["hdr_enabled"] = serde_json::json!(next.hdr_enabled);
+        value["compositor"]["sdr_white"] = serde_json::json!(next.sdr_white);
         value["compositor"]["color_modes"] = serde_json::to_value(&next.color_modes)
             .map_err(|_| tr("shell-cannot-encode-colour-modes"))?;
         Ok(())
@@ -1394,8 +1443,10 @@ impl crate::compositor::Compositor {
         );
         let policy = self
             .request_within(&["--batch", query], std::time::Duration::from_secs(8))
-            .await
-            .unwrap_or_default();
+            .await?;
+        if policy.trim().is_empty() {
+            return Err(tr("shell-invalid-output-list").into());
+        }
         tokio::task::spawn_blocking(move || {
             let mut outputs = color_support(&monitors);
             for output in &mut outputs {
@@ -1565,6 +1616,11 @@ pub const COLOR_MODES: [&str; 4] = ["wide", "hdr", "natural", "vibrant"];
 /// A display-wide preference the shell gives the compositor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DisplayChange {
+    TryHdr(HdrTrial),
+    KeepHdr(HdrTrial),
+    FinishHdr(HdrTrial, bool),
+    HdrOff(String),
+    SdrWhite(String, u16),
     X11Sharp(bool),
     RoundedCorners(bool),
     ExternalCorners(bool),
@@ -1587,6 +1643,8 @@ pub fn valid_output_name(name: &str) -> bool {
 
 mod connector;
 mod edid;
+mod hdr;
+pub use hdr::{HdrSafety, HdrTrial};
 mod profiles;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1605,6 +1663,23 @@ pub struct ColorSupport {
     pub failed: bool,
     pub wide_override: Option<i32>,
     pub disabled: bool,
+    pub pq: bool,
+    pub peak: u16,
+    pub average: u16,
+    pub minimum: u16,
+    pub sdr_white: u16,
+    pub active_pq: bool,
+    pub signal_clear: bool,
+    pub connection: u64,
+    pub paused: bool,
+    pub session: u64,
+    pub hdr_note: String,
+    pub confirm_seconds: u64,
+    pub trial_id: u64,
+    pub bt2020: bool,
+    pub bad_link: bool,
+    pub ten_bit: bool,
+    pub direct_scanout: bool,
 }
 
 impl ColorSupport {
@@ -1642,8 +1717,22 @@ pub fn color_support(monitors: &serde_json::Value) -> Vec<ColorSupport> {
                 m["colorManagementPreset"].as_str().unwrap_or_default(),
                 details["chroma"] == true,
                 panel,
-                driver_hdr,
+                driver_hdr.capable,
             );
+            output.active_pq = driver_hdr.pq;
+            output.signal_clear = driver_hdr.clear;
+            output.paused = m["dpmsStatus"] == false;
+            output.bt2020 = driver_hdr.bt2020;
+            output.bad_link = driver_hdr.bad_link;
+            output.sdr_white = m["sdrMaxLuminance"].as_f64().unwrap_or(80.) as u16;
+            // The compositor reports a hexadecimal surface address, or "0".
+            output.direct_scanout = m["directScanoutTo"]
+                .as_str()
+                .and_then(|id| u64::from_str_radix(id, 16).ok())
+                .is_some_and(|id| id != 0);
+            output.ten_bit = m["currentFormat"]
+                .as_str()
+                .is_some_and(|format| format.contains("2101010") || format.contains("1010102"));
             output.disabled = m["disabled"] == true;
             Some(output)
         })
@@ -1690,6 +1779,11 @@ fn describe_color(
         natural: natural.map(str::to_owned),
         wide_signal: panel.wide_signal,
         deep_color: panel.deep_color,
+        pq: panel.pq && driver_hdr == Some(true),
+        peak: panel.peak,
+        average: panel.average,
+        minimum: panel.minimum,
+        ..Default::default()
     }
 }
 
@@ -1700,7 +1794,7 @@ mod color_tests;
 pub fn color_lua(preferences: &CompositorPreferences, support: &[ColorSupport]) -> String {
     let mut lua = String::new();
     for output in support {
-        if !output.manageable() || !valid_output_name(&output.name) {
+        if !output.manageable() || output.using_hdr(preferences) || !valid_output_name(&output.name) {
             continue;
         }
         let wanted = output.target(preferences);

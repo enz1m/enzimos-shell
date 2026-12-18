@@ -243,6 +243,8 @@ struct Shell {
     outputs_changed: bool,
     desktop_applied: Option<enzimos_shell::desktop_preferences::CompositorPreferences>,
     preferences_busy: bool,
+    hdr_safety: enzimos_shell::desktop_preferences::HdrSafety,
+    checking_hdr: bool,
     desktop_retry_at: Option<Instant>,
     settings_read_busy: bool,
     settings_save_busy: bool,
@@ -549,6 +551,8 @@ impl Shell {
             outputs_changed: false,
             desktop_applied: None,
             preferences_busy: false,
+            hdr_safety: Default::default(),
+            checking_hdr: false,
             desktop_retry_at: None,
             settings_read_busy: false,
             settings_save_busy: false,
@@ -1215,6 +1219,8 @@ impl Shell {
             | Message::FrameFadeTick
             | Message::RailAlphaTick
             | Message::RailAlphaSurface(..)
+            | Message::CheckHdr
+            | Message::HdrChecked(..)
             | Message::DesktopPreferencesApplied(..)) => self.update_settings(msg),
             msg @ (Message::ControlsFrame(..)
             | Message::ControlsWarmMeasured(..)
@@ -1352,12 +1358,19 @@ fn seed_first_run(settings: Option<&SettingsStore>, root: &std::path::Path) -> R
     Ok(())
 }
 
+mod runtime_repair;
 fn main() -> iced::Result {
     if std::env::var_os(enzimos_shell::native_helper::CHILD_ROLE).is_some() {
         eprintln!("enzimos-shell: refusing recursive helper launch");
         std::process::exit(2);
     }
     i18n::initialize();
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--repair-system")
+    {
+        return runtime_repair::run();
+    }
     let root = std::env::var_os("ENZUI_DESKTOP_ROOT")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -1396,7 +1409,7 @@ fn main() -> iced::Result {
         && let Some(agent) = std::env::var_os("ENZUI_SHELL_BIN_DIR")
             .map(PathBuf::from)
             .or_else(|| std::env::current_exe().ok()?.parent().map(PathBuf::from))
-            .map(|dir| dir.join("enzimos-polkit-agent"))
+            .map(|dir| dir.join("enzimos-polkit-agent-service"))
             .filter(|path| path.is_file())
     {
         enzimos_shell::polkit_agent::supervise(agent);
@@ -1406,7 +1419,7 @@ fn main() -> iced::Result {
         && let Some(secrets) = std::env::var_os("ENZUI_SHELL_BIN_DIR")
             .map(PathBuf::from)
             .or_else(|| std::env::current_exe().ok()?.parent().map(PathBuf::from))
-            .map(|dir| dir.join("enzimos-network-secrets"))
+            .map(|dir| dir.join("enzimos-network-secrets-service"))
             .filter(|path| path.is_file())
     {
         enzimos_shell::polkit_agent::supervise(secrets);
@@ -1428,7 +1441,10 @@ fn main() -> iced::Result {
             .map(|dir| dir.join("enzimos-agent-consent"))
             .filter(|path| path.is_file())
     {
-        enzimos_shell::polkit_agent::supervise(consent);
+        enzimos_shell::polkit_agent::supervise_when(
+            consent,
+            Some(enzimos_shell::agent_center::wait_for_consent),
+        );
     }
     enzimos_shell::desktop_control::start(compositor.clone(), root.clone());
     // A shell that died while recording left its encoder and sound mix behind.

@@ -23,7 +23,7 @@ const TOKEN_TTL: Duration = Duration::from_secs(600);
 const MAX_TOKENS: usize = 256;
 
 /// A print dialog and its starting settings.
-#[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct DialogRequest {
     /// Identifier shared with Request.Close.
     pub id: u64,
@@ -46,7 +46,7 @@ pub struct DialogRequest {
 }
 
 /// Outcome of a Shell print dialog.
-#[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub enum DialogAnswer {
     /// The user chose a printer and confirmed the settings.
     Chosen(Box<Selection>),
@@ -136,6 +136,16 @@ pub(super) struct Print {
 }
 
 impl Print {
+    pub(super) fn prepared(&self) -> bool {
+        let now = Instant::now();
+        self.tokens
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .0
+            .values()
+            .any(|token| token.expires > now)
+    }
+
     pub(super) fn new(chooser: Arc<Chooser>) -> Self {
         Self {
             chooser,

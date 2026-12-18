@@ -2,9 +2,13 @@
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::shortcuts::{Receiver, open_assistant, open_notifications, open_search};
 
+#[path = "shell_command/session_wait.rs"]
+mod session_wait;
+
 fn main() {
     let mut raw = std::env::args_os().skip(1);
     match raw.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+        Some("session-wait") => session_wait::run(raw),
         Some("proxy-environment") if raw.len() == 0 => {
             proxy_environment(None);
             return;

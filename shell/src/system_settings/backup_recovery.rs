@@ -411,14 +411,15 @@ async fn print_document(document: &OwnedFd) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::io::{Read, Seek, SeekFrom, Write};
-    use std::os::unix::fs::PermissionsExt;
 
     #[tokio::test]
     async fn backup_recovery_async_behaviour() {
         {
             let dir = tempfile::tempdir().unwrap();
             let helper = dir.path().join("native-fixture");
-            std::fs::write(&helper, r#"#!/usr/bin/python3
+            crate::test_files::write_executable(
+                &helper,
+                r#"#!/usr/bin/python3
 import os,sys,json,fcntl
 assert sys.argv[1]=='backup-recovery'
 action=sys.argv[2];args=dict(zip(sys.argv[3::2],sys.argv[4::2]))
@@ -433,8 +434,7 @@ if action=='print':
  os.write(out,b'%PDF-PUBLIC-FIXTURE')
  fcntl.fcntl(out,fcntl.F_ADD_SEALS,fcntl.F_SEAL_SEAL|fcntl.F_SEAL_SHRINK|fcntl.F_SEAL_GROW|fcntl.F_SEAL_WRITE)
 print(json.dumps({'status':'recovery-print-document-ready' if action=='print' else 'recovery-file-saved','confirmation_recorded':False}))
-"#).unwrap();
-            std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+"#, 0o700);
             for delivery in [Delivery::Save, Delivery::Print] {
                 let fd = rustix::fs::memfd_create(
                     "public-recovery-fixture",
@@ -506,15 +506,14 @@ print(json.dumps({'status':'recovery-print-document-ready' if action=='print' el
             let dir = tempfile::tempdir().unwrap();
             let helper = dir.path().join("stalled-fixture");
             let pid_file = dir.path().join("pid");
-            std::fs::write(
+            crate::test_files::write_executable(
                 &helper,
                 format!(
                     "#!/bin/sh\necho $$ > '{}'\nexec sleep 30\n",
                     pid_file.display()
                 ),
-            )
-            .unwrap();
-            std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+                0o700,
+            );
             let input: OwnedFd = rustix::fs::memfd_create(
                 "public-recovery-fixture",
                 rustix::fs::MemfdFlags::CLOEXEC,

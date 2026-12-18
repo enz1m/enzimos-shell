@@ -57,6 +57,8 @@ pub mod desktop_glass;
 pub mod desktop_portal;
 pub mod desktop_preferences;
 pub mod desktop_session;
+mod dialog_launcher;
+pub mod dialog_process;
 pub mod dev_monitor;
 pub mod developer_tools;
 pub mod disks;
@@ -152,6 +154,8 @@ pub mod system_dialog;
 pub mod system_settings;
 #[cfg(test)]
 mod test_bus;
+#[cfg(test)]
+mod test_files;
 pub mod theme_palette;
 pub mod theme_presets;
 pub mod theme_store;

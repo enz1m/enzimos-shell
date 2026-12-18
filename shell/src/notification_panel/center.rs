@@ -986,6 +986,24 @@ impl Shell {
                         ),
                     ])
                 }
+                Update::Operation(server::Event::ReviewRepair) => Task::batch([
+                    self.close_notifications(),
+                    self.close_controls_for_panel(),
+                    Task::perform(
+                        async {
+                            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                            tokio::process::Command::new(exe)
+                                .arg("--repair-system")
+                                .spawn()
+                                .map_err(|e| e.to_string())?
+                                .wait()
+                                .await
+                                .map_err(|e| e.to_string())?;
+                            Ok(())
+                        },
+                        ShellMessage::NoticePosted,
+                    ),
+                ]),
                 Update::Operation(server::Event::Settings(route)) => {
                     let compositor = self.compositor.clone();
                     let root = self.root.clone();

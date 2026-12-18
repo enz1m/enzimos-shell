@@ -29,6 +29,7 @@ pub(super) enum Action {
     Opened(bool),
 }
 pub(super) struct Dialog {
+    pub(super) _lifetime: Option<tokio::sync::oneshot::Sender<()>>,
     pub gate: ArmGate,
     reply: Option<Reply>,
     preferred: String,
@@ -51,6 +52,7 @@ pub(super) struct Dialog {
 impl Dialog {
     pub(super) fn new(preferred: String, reply: Option<Reply>) -> Self {
         Self {
+            _lifetime: None,
             gate: ArmGate::default(),
             reply,
             preferred,

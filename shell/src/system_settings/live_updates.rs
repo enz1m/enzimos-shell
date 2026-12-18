@@ -10,6 +10,8 @@ use std::time::Duration;
 pub const HOST_STATUS: &str = "/var/lib/enzimos-host-updates/status.json";
 /// The fixed root-owned worker that marks a plain Pacman provider as installed.
 pub const HOST_WORKER: &str = "/usr/lib/enzimos-host-updates/host-update";
+/// Present wherever `dev.enzim.System1` can be started on demand.
+const SYSTEM1_ACTIVATION: &str = "/usr/share/dbus-1/system-services/dev.enzim.System1.service";
 const HOST_CHECK: &str = "enzimos-host-update-check.service";
 
 const CHECK: u32 = 36;
@@ -212,8 +214,45 @@ pub enum Switching {
     Blocked,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuntimeDamage {
+    Desktop,
+    Services,
+    Both,
+}
+
+impl RuntimeDamage {
+    pub fn detail(self) -> &'static str {
+        tr(match self {
+            Self::Desktop => "shell-runtime-desktop",
+            Self::Services => "shell-runtime-services",
+            Self::Both => "shell-runtime-both",
+        })
+    }
+
+    fn parse(value: &Value) -> Option<Self> {
+        let packages = value.as_array()?;
+        match (
+            packages
+                .iter()
+                .any(|name| name == "enzimos-desktop-runtime"),
+            packages.iter().any(|name| name == "enzimos-native-runtime"),
+        ) {
+            (true, true) => Some(Self::Both),
+            (true, false) => Some(Self::Desktop),
+            (false, true) => Some(Self::Services),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Overview {
+    pub damage: Option<RuntimeDamage>,
+    pub incomplete: bool,
+    pub recovery_required: bool,
+    pub repair_pending: bool,
+    pub runtime_action: Option<&'static str>,
     pub provider: Provider,
     /// The installed boot manager has slots and lacks EFI restore points.
     pub depthcharge: bool,
@@ -236,6 +275,8 @@ pub struct Overview {
     pub boot_free: Option<u64>,
     pub preview: bool,
     pub restored: Option<Restored>,
+    /// The worker's latest job receipt, as the provider reported it.
+    pub receipt: Value,
 }
 
 fn text(value: &Value, max: usize) -> Option<String> {
@@ -250,7 +291,7 @@ fn packages(value: &Value) -> Vec<Package> {
         .as_array()
         .into_iter()
         .flatten()
-        .take(64)
+        .take(512)
         .filter_map(|row| {
             Some(Package {
                 name: text(&row["name"], 160)?,
@@ -296,10 +337,12 @@ fn review(value: &Value) -> Review {
 
 fn outcome(job: &Value) -> Option<Outcome> {
     match job["phase"].as_str()? {
-        "complete" => Some(match job["result"].as_str() {
-            Some("nothing-to-do") => Outcome::NothingToDo,
-            _ => Outcome::Applied,
-        }),
+        "complete" => match job["result"].as_str()? {
+            "nothing-to-do" => Some(Outcome::NothingToDo),
+            "applied" | "applied-restart" | "applied-sign-out" => Some(Outcome::Applied),
+            // A result this Settings does not know is not reported as success.
+            _ => None,
+        },
         "failed" | "refused" => Some(Outcome::Failed(
             job["result"]
                 .as_str()
@@ -371,11 +414,42 @@ impl Overview {
                 })
             })
             .collect();
+        let runtime = &value["runtime"];
+        let damage = RuntimeDamage::parse(&runtime["damaged"]);
+        let incomplete = value.get("runtime").is_some()
+            && (!runtime["damaged"].is_array()
+                || runtime["unverified"]
+                    .as_array()
+                    .is_some_and(|rows| !rows.is_empty()));
+        let recovery_required = runtime["recovery"] == true;
+        let action = if !incomplete
+            && !recovery_required
+            && damage.is_some()
+            && runtime["damaged"] == value["review"]["runtime_repair"]
+        {
+            match value["review"]["runtime_action"].as_str() {
+                Some("reinstall") => Some("shell-runtime-install"),
+                Some("update") => Some("shell-runtime-update"),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let stale = value["review"]["runtime_repair"].is_array() && action.is_none();
         Some(Self {
+            damage,
+            incomplete,
+            recovery_required,
+            repair_pending: value["repair_pending"] == true,
+            runtime_action: action,
             provider: Provider::Managed,
             depthcharge: value["boot_management"] == "depthcharge-android-v4",
             switching: None,
-            review: review(&value["review"]),
+            review: if stale {
+                Review::NotChecked
+            } else {
+                review(&value["review"])
+            },
             checked: value["review"]["checked_seconds"].as_i64(),
             running,
             stage: Stage::parse(&value["stage"]),
@@ -393,12 +467,22 @@ impl Overview {
             removable_points: value["removable_points"].as_u64().unwrap_or(0),
             boot_free: value["boot_free_bytes"].as_u64(),
             preview: value["preview"] == true,
+            receipt: value["job"].clone(),
             restored: value["restored"].is_object().then(|| Restored {
                 id: text(&value["restored"]["id"], 96).unwrap_or_default(),
                 source: text(&value["restored"]["source"], 96).unwrap_or_default(),
                 awaiting_keep: value["restored"]["awaiting_keep"] == true,
             }),
         })
+    }
+
+    /// How a pending install ended, when the reported receipt is that
+    /// request's and its result is one this Settings understands.
+    pub fn receipt_result(
+        &self,
+        pending: &enzimos::PendingInstall,
+    ) -> Option<Result<Installed, String>> {
+        installed(&pending.result(&self.receipt)?)
     }
 
     /// Whether a restart is needed to activate the pending changes.
@@ -422,6 +506,11 @@ impl Overview {
             outcome(job).filter(|_| this_boot)
         };
         Self {
+            damage: None,
+            incomplete: false,
+            recovery_required: false,
+            repair_pending: false,
+            runtime_action: None,
             provider: Provider::Host,
             depthcharge: false,
             switching: None,
@@ -440,6 +529,7 @@ impl Overview {
             boot_free: None,
             preview: false,
             restored: None,
+            receipt: Value::Null,
         }
     }
 }
@@ -546,6 +636,20 @@ fn failure_key(raw: &str) -> Option<&'static str> {
     })
 }
 
+/// The install outcome an update result names; `None` for a result this
+/// Settings does not know.
+fn installed(result: &Value) -> Option<Result<Installed, String>> {
+    Some(match result["status"].as_str()? {
+        "nothing-to-do" => Ok(Installed::NothingToDo),
+        "applied-restart" => Ok(Installed::AppliedRestart),
+        "applied" | "applied-sign-out" => Ok(Installed::Applied),
+        "review-changed" => Ok(Installed::ReviewChanged),
+        "interrupted" => Err(tr("shell-live-interrupted-title").into()),
+        "failed" => Err(failure_message(result["message"].as_str().unwrap_or_default()).into()),
+        _ => return None,
+    })
+}
+
 /// How an install request ended, as the page shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Installed {
@@ -562,7 +666,11 @@ impl SystemSettings {
             return None;
         }
         if let Some(backend) = self.enzimos().await {
-            let capabilities = backend.capabilities().await.ok()?;
+            let Ok(capabilities) = backend.capabilities().await else {
+                // A dead bus connection is replaced on the next read.
+                self.enzimos.invalidate().await;
+                return Some(Err(enzimos::Refusal::Unavailable.message()));
+            };
             if capabilities["live_updates"]["provider"] != "managed" {
                 return None;
             }
@@ -572,6 +680,10 @@ impl SystemSettings {
                 }
                 Err(refusal) => Err(refusal.message()),
             });
+        }
+        if std::path::Path::new(SYSTEM1_ACTIVATION).exists() {
+            // This system has the backend, but it cannot be reached right now.
+            return Some(Err(enzimos::Refusal::Unavailable.message()));
         }
         if !std::path::Path::new(HOST_WORKER).exists() {
             return None;
@@ -598,6 +710,20 @@ impl SystemSettings {
         operation: &str,
         selection: Option<Value>,
         on_phase: impl FnMut(UpdateJobPhase),
+    ) -> Result<Value, String> {
+        self.live_run_observed(schema, operation, selection, on_phase, &mut None)
+            .await
+    }
+
+    /// Like `live_run`; an update whose result is unknown leaves its request
+    /// in `pending`, so only that request's receipt can settle it later.
+    async fn live_run_observed(
+        &self,
+        schema: u32,
+        operation: &str,
+        selection: Option<Value>,
+        on_phase: impl FnMut(UpdateJobPhase),
+        pending: &mut Option<enzimos::PendingInstall>,
     ) -> Result<Value, String> {
         self.live_allowed()?;
         // Updates wait while the independent recovery environment is prepared.
@@ -633,7 +759,12 @@ impl SystemSettings {
         backend
             .finish_observed(&planned, Duration::from_secs(4 * 3600), on_phase)
             .await
-            .map_err(|refusal| refusal.message())
+            .map_err(|refusal| {
+                if let enzimos::Refusal::UncertainUpdate(request) = &refusal {
+                    *pending = Some((**request).clone());
+                }
+                refusal.message()
+            })
     }
 
     /// Resolve the full update and check that the EFI System Partition can hold it.
@@ -672,6 +803,7 @@ impl SystemSettings {
         provider: Provider,
         review_sha256: &str,
         mut on_phase: impl FnMut(UpdateJobPhase),
+        pending: &mut Option<enzimos::PendingInstall>,
     ) -> Result<Installed, String> {
         self.live_allowed()?;
         if review_sha256.len() != 64 || !review_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -681,7 +813,13 @@ impl SystemSettings {
             Provider::Managed => {
                 let selection = json!({"review_sha256": review_sha256});
                 match self
-                    .live_run(APPLY, "live-update-apply", Some(selection), on_phase)
+                    .live_run_observed(
+                        APPLY,
+                        "live-update-apply",
+                        Some(selection),
+                        on_phase,
+                        pending,
+                    )
                     .await
                 {
                     Ok(value) => value,
@@ -722,14 +860,9 @@ impl SystemSettings {
                 }, "message": job["result"]})
             }
         };
-        match result["status"].as_str() {
-            Some("nothing-to-do") => Ok(Installed::NothingToDo),
-            Some("applied-restart") => Ok(Installed::AppliedRestart),
-            Some("applied" | "applied-sign-out") => Ok(Installed::Applied),
-            Some("review-changed") => Ok(Installed::ReviewChanged),
-            Some("interrupted") => Err(tr("shell-live-interrupted-title").into()),
-            _ => Err(failure_message(result["message"].as_str().unwrap_or_default()).into()),
-        }
+        installed(&result).unwrap_or_else(|| {
+            Err(failure_message(result["message"].as_str().unwrap_or_default()).into())
+        })
     }
 
     /// Select a dated restore point for the next start only.
@@ -831,6 +964,24 @@ fn login1_path(id: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn runtime_repair_requires_a_matching_review() {
+        let mut view = managed();
+        view["runtime"] = json!({"damaged":["enzimos-native-runtime"]});
+        view["review"]["runtime_action"] = json!("reinstall");
+        let read = |view: &Value| Overview::managed(view).expect("managed update status");
+        assert_eq!(read(&view).damage, Some(RuntimeDamage::Services));
+        assert_eq!(read(&view).runtime_action, None);
+        view["review"]["runtime_repair"] = view["runtime"]["damaged"].clone();
+        assert_eq!(read(&view).runtime_action, Some("shell-runtime-install"));
+        view["review"]["runtime_action"] = json!("update");
+        assert_eq!(read(&view).runtime_action, Some("shell-runtime-update"));
+        view["runtime"]["damaged"] = json!([]);
+        assert_eq!(read(&view).damage, None);
+        assert_eq!(read(&view).review, Review::NotChecked);
+        assert_eq!(read(&view).runtime_action, None);
+    }
+
     fn managed() -> Value {
         json!({"schema":1,"mode":"managed","preview":false,"stage":null,
             "status":{"interrupted":false},"keep":3,"removable_points":2,"boot_free_bytes":400_000_000u64,
@@ -901,6 +1052,52 @@ mod tests {
         assert!(view.depthcharge);
         assert_eq!(view.provider, Provider::Managed);
         assert!(matches!(view.activation, Some(Activation::Restart(_))));
+    }
+
+    #[test]
+    fn only_the_pending_requests_receipt_settles_it() {
+        let review = "a".repeat(64);
+        let view = |job: Value| {
+            let mut value = managed();
+            value["job"] = job;
+            Overview::managed(&value).unwrap()
+        };
+        let receipt = |id: &str, review: &str, result: &str| {
+            json!({"request_id":id,"review_sha256":review,"phase":"complete",
+                "result":result,"utc_seconds":200})
+        };
+        let pending = enzimos::PendingInstall::new("request-b", &review, 100);
+        assert_eq!(
+            view(receipt("request-a", &review, "applied")).receipt_result(&pending),
+            None
+        );
+        assert_eq!(
+            view(receipt("request-b", &"b".repeat(64), "applied")).receipt_result(&pending),
+            None
+        );
+        let mut running = receipt("request-b", &review, "applied");
+        running["phase"] = json!("running");
+        assert_eq!(view(running).receipt_result(&pending), None);
+        assert_eq!(
+            view(receipt("request-b", &review, "applied-later-kind")).receipt_result(&pending),
+            None
+        );
+        let mut unnamed = receipt("request-b", &review, "applied");
+        unnamed.as_object_mut().unwrap().remove("request_id");
+        assert_eq!(view(unnamed).receipt_result(&pending), None);
+        let mut unknown = receipt("request-a", &review, "applied-later-kind");
+        unknown["boot_id"] = json!(boot_id());
+        assert_eq!(view(unknown).last, None);
+        assert_eq!(
+            view(receipt("request-b", &review, "applied-restart")).receipt_result(&pending),
+            Some(Ok(Installed::AppliedRestart))
+        );
+        let mut failed = receipt("request-b", &review, "boom");
+        failed["phase"] = json!("failed");
+        assert!(matches!(
+            view(failed).receipt_result(&pending),
+            Some(Err(_))
+        ));
     }
 
     #[test]

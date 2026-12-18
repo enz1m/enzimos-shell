@@ -35,10 +35,19 @@ pub fn config_path() -> Option<PathBuf> {
 
 #[must_use]
 pub fn socket_path() -> Option<PathBuf> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+    Some(runtime_dir()?.join("enzimos-agent-harness/service.sock"))
+}
+
+fn runtime_dir() -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
-        .filter(|path| path.is_absolute())?;
-    Some(runtime.join("enzimos-agent-harness/service.sock"))
+        .filter(|path| path.is_absolute())
+}
+
+fn stop_marker() -> Result<PathBuf, String> {
+    runtime_dir()
+        .map(|dir| dir.join("enzimos-agent-harness.stopped"))
+        .ok_or_else(|| tr("shell-no-runtime-folder").to_owned())
 }
 
 /// Whether the harness is installed on this system.
@@ -621,6 +630,25 @@ pub async fn running() -> bool {
 
 /// Starts or stops the service for this login only.
 pub async fn set_running(on: bool) -> Result<(), String> {
+    let marker = stop_marker()?;
+    let stopped = marker.exists();
+    crate::local_ai::set_marker(&marker, !on).map_err(|error| error.to_string())?;
+    let result = change_running(on).await;
+    if result.is_err() {
+        let _ = crate::local_ai::set_marker(&marker, stopped);
+    }
+    result
+}
+
+/// A Settings stop lasts for this login, even while the panel is polling.
+pub async fn start_on_demand() -> Result<(), String> {
+    if stop_marker()?.exists() {
+        return Err(tr("shell-the-assistant-service-is-not-running").to_owned());
+    }
+    change_running(true).await
+}
+
+async fn change_running(on: bool) -> Result<(), String> {
     let status = tokio::time::timeout(
         Duration::from_secs(15),
         tokio::process::Command::new("systemctl")
@@ -913,6 +941,29 @@ pub fn models(gateway: &str, provider: &str) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn manual_stop_blocks_panel_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("/usr/bin/true", dir.path().join("systemctl")).unwrap();
+        if std::env::var_os("ENZIM_STOP_TEST").is_none() {
+            assert!(
+                std::process::Command::new(std::env::current_exe().unwrap())
+                    .env("ENZIM_STOP_TEST", "1")
+                    .env("PATH", dir.path())
+                    .env("XDG_RUNTIME_DIR", dir.path())
+                    .arg("manual_stop_blocks_panel_restarts")
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            return;
+        }
+        set_running(false).await.unwrap();
+        assert!(start_on_demand().await.is_err());
+        set_running(true).await.unwrap();
+        start_on_demand().await.unwrap();
+    }
 
     #[test]
     fn agent_harness_behaviour() {

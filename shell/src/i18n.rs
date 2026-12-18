@@ -1,6 +1,4 @@
-use enzui_core::localization::{
-    self, Arguments, Catalog, CatalogBuilder, DateStyle, Locale, Localizer,
-};
+use enzui_core::localization::{self, Arguments, Catalog, DateStyle, Locale, Localizer};
 use std::{collections::BTreeMap, sync::OnceLock};
 
 const ENGLISH: &str = include_str!("locales/en-US.ftl");
@@ -232,24 +230,27 @@ pub(crate) fn catalog() -> Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
     CATALOG
         .get_or_init(|| {
-            let mut builder = CatalogBuilder::new();
-            builder
-                .add_resource("en-US", ENGLISH)
-                .expect("valid embedded English messages");
-            builder
-                .add_resource("en-US", WELCOME_ENGLISH)
-                .expect("valid embedded English Welcome messages");
-            for (tag, shell, welcome) in TRANSLATIONS {
-                builder
-                    .add_resource(tag, shell)
-                    .expect("valid embedded translated messages");
-                builder
-                    .add_resource(tag, welcome)
-                    .expect("valid embedded translated Welcome messages");
-            }
-            builder.build()
+            Catalog::from_embedded(
+                [("en-US", ENGLISH), ("en-US", WELCOME_ENGLISH)]
+                    .into_iter()
+                    .chain(
+                        TRANSLATIONS
+                            .into_iter()
+                            .flat_map(|(tag, shell, welcome)| [(tag, shell), (tag, welcome)]),
+                    ),
+            )
+            .expect("valid embedded language tags")
         })
         .clone()
+}
+
+#[test]
+fn embedded_languages_resolve_without_resource_errors() {
+    for tag in LABEL_LOCALES {
+        let localizer = Localizer::new(catalog(), vec![tag.parse().unwrap()], Locale::default());
+        let message = localizer.resolve("shell-authentication-required", None);
+        assert!(message.errors.is_empty(), "{tag}: {:?}", message.errors);
+    }
 }
 
 pub fn localizer() -> &'static Localizer {
@@ -367,6 +368,16 @@ pub fn translated_labels(key: &str) -> impl Iterator<Item = (&'static str, &'sta
             let label = texts(index).get(key)?.as_str();
             (label != source).then_some((locale, label))
         })
+}
+
+/// For helpers whose only localized output is an error diagnostic.
+pub fn diagnostic(key: &'static str) -> &'static str {
+    let language = crate::settings::Store::from_environment()
+        .and_then(|store| store.load().ok())
+        .map_or(Language::Automatic, |settings| settings.language);
+    // Shared helper code can run inside the Shell too. Leave its localizer alone.
+    let locale = Localizer::new(catalog(), language.preferred(), Locale::default()).locale();
+    tr_at(label_index(&locale.to_string()), key)
 }
 
 pub fn tr(key: &'static str) -> &'static str {
@@ -562,4 +573,38 @@ pub fn number(text: String) -> String {
 
 pub fn argument(value: &impl std::fmt::Display) -> String {
     value.to_string()
+}
+
+// These service replies are single literal labels. Avoid retaining the UI
+// catalog in the registered processes after a cancellation or a retry.
+fn literal_at(index: usize, key: &'static str) -> &'static str {
+    let source = if index == 0 {
+        ENGLISH
+    } else {
+        TRANSLATIONS[index - 1].1
+    };
+    source
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(" = ")?;
+            (name == key && !value.contains('{')).then_some(value)
+        })
+        .unwrap_or_else(|| tr_at(index, key))
+}
+
+pub(crate) fn service_label(key: &'static str) -> &'static str {
+    literal_at(current_label_index(), key)
+}
+
+#[test]
+fn service_labels_match_fluent() {
+    for index in 0..LABEL_LANGUAGES {
+        for key in [
+            "shell-authentication-was-cancelled",
+            "shell-the-sign-in-was-cancelled",
+            "shell-nobody-answered-in-time",
+        ] {
+            assert_eq!(literal_at(index, key), tr_at(index, key));
+        }
+    }
 }

@@ -1,8 +1,8 @@
 //! Session polkit agent relaying PAM prompts through polkit's helper.
 //! The helper authenticates with polkitd; this client only relays questions and answers.
 
-use enzui_security::secret::SecretText;
 use enzimos_shell::i18n::tr;
+use enzui_security::secret::SecretText;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
@@ -20,14 +20,14 @@ const HELPERS: [&str; 2] = [
 ];
 
 /// Someone who may authenticate the request.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Identity {
     pub uid: u32,
     pub name: String,
     pub display: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AuthRequest {
     pub id: u64,
     pub action: String,
@@ -37,9 +37,12 @@ pub struct AuthRequest {
     pub preferred: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Begin(AuthRequest),
+    Retry {
+        id: u64,
+    },
     /// PAM asks a question; `secret` hides the typing.
     Prompt {
         id: u64,
@@ -74,6 +77,36 @@ pub enum Command {
     Cancel {
         id: u64,
     },
+}
+
+use crate::dialog_process::{Prompt, Reply, Route};
+impl Prompt for Event {
+    type Command = Command;
+    const BINARY: &'static str = "enzimos-polkit-agent";
+    fn route(&self) -> Route {
+        match self {
+            Self::Begin(request) => Route::Start(request.id),
+            Self::Retry { id } | Self::Prompt { id, .. } | Self::Notice { id, .. } => {
+                Route::Update(*id)
+            }
+            Self::Done { id } => Route::End(*id),
+            Self::Unavailable(_) => Route::Unavailable,
+        }
+    }
+    fn command(id: u64, reply: Reply) -> Command {
+        match reply {
+            Reply::Answer(text) => Command::Answer { id, text },
+            Reply::Identity(uid) => Command::Identity { id, uid },
+            _ => Command::Cancel { id },
+        }
+    }
+    fn reply(command: Command) -> Reply {
+        match command {
+            Command::Answer { text, .. } => Reply::Answer(text),
+            Command::Identity { uid, .. } => Reply::Identity(uid),
+            Command::Cancel { .. } => Reply::Cancel,
+        }
+    }
 }
 
 #[derive(Debug, zbus::DBusError)]
@@ -418,17 +451,18 @@ impl Agent {
             identities: people.clone(),
             preferred: uid,
         }));
-        let mut attempts = 0;
+        let mut failures = 0;
+        let mut delay = false;
         let result = loop {
             let Some(user) = people.iter().find(|p| p.uid == uid).map(|p| p.name.clone()) else {
                 break Err(AgentError::Failed(tr("shell-unknown-identity").into()));
             };
-            if attempts >= 3 {
+            if failures >= 3 {
                 break Err(AgentError::Failed(
-                    tr("shell-authentication-was-cancelled").into(),
+                    crate::i18n::service_label("shell-authentication-was-cancelled").into(),
                 ));
             }
-            if attempts > 0 {
+            if std::mem::take(&mut delay) {
                 if let Err(outcome) = machine(
                     tokio::time::sleep(std::time::Duration::from_millis(750)),
                     &mut commands,
@@ -440,19 +474,16 @@ impl Agent {
                         continue;
                     }
                     break Err(AgentError::Cancelled(
-                        tr("shell-authentication-was-cancelled").into(),
+                        crate::i18n::service_label("shell-authentication-was-cancelled").into(),
                     ));
                 }
             }
-            attempts += 1;
             match converse(&user, &cookie, id, &self.events, &mut commands).await {
                 Outcome::Success => break Ok(()),
                 Outcome::Failed => {
-                    let _ = self.events.send(Event::Notice {
-                        id,
-                        text: tr("shell-that-password-is-not-correct-try-again").into(),
-                        error: true,
-                    });
+                    failures += 1;
+                    delay = true;
+                    let _ = self.events.send(Event::Retry { id });
                 }
                 Outcome::Switch(next) if people.iter().any(|p| p.uid == next) => {
                     uid = next;
@@ -460,7 +491,7 @@ impl Agent {
                 Outcome::Switch(_) => {}
                 Outcome::Cancelled => {
                     break Err(AgentError::Cancelled(
-                        tr("shell-authentication-was-cancelled").into(),
+                        crate::i18n::service_label("shell-authentication-was-cancelled").into(),
                     ));
                 }
                 Outcome::Broken(error) => break Err(AgentError::Failed(error)),
@@ -609,8 +640,17 @@ async fn serve(
         .await
         .map_err(|_| tr("shell-polkit-is-not-available"))?;
     register(system, session).await?;
+    const SERVICE: &str = "enzimos-polkit-agent-service";
+    let update = crate::dialog_process::after_update(SERVICE, system, || {
+        pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty()
+    });
+    tokio::pin!(update);
     loop {
         tokio::select! {
+            ()=&mut update=>return Ok(()),
             command = commands.recv() => {
                 let Some(command) = command else { break };
                 let id = match &command {
@@ -678,34 +718,54 @@ pub fn exit_with_parent() {
 }
 
 pub fn supervise(binary: std::path::PathBuf) {
+    supervise_when(binary, None);
+}
+
+pub fn supervise_when(binary: std::path::PathBuf, demand: Option<fn()>) {
     std::thread::spawn(move || {
         let mut failures = 0u32;
         loop {
-            let started = std::time::Instant::now();
-            if !crate::native_helper::available(&binary) {
-                eprintln!("enzimos-shell: {} is unavailable", binary.display());
-                return;
+            if let Some(wait) = demand {
+                wait();
             }
+            let started = std::time::Instant::now();
             use std::os::unix::process::CommandExt;
-            let status = std::process::Command::new(&binary)
-                .env(crate::native_helper::CHILD_ROLE, "session")
-                .process_group(0)
-                .stdin(std::process::Stdio::null())
-                .spawn()
-                .and_then(|mut child| {
-                    let _group = crate::native_helper::StartupGroup::new(Some(child.id()));
-                    child.wait()
-                });
-            if status.is_err() {
-                return;
+            let status = if crate::native_helper::available(&binary) {
+                std::process::Command::new(&binary)
+                    .env(crate::native_helper::CHILD_ROLE, "session")
+                    .process_group(0)
+                    .stdin(std::process::Stdio::null())
+                    .spawn()
+                    .and_then(|mut child| {
+                        let _group = crate::native_helper::StartupGroup::new(Some(child.id()));
+                        child.wait()
+                    })
+            } else {
+                Err(std::io::Error::other("native helper is unavailable"))
+            };
+            match status {
+                Ok(status) if demand.is_some() && status.success() => {
+                    failures = 0;
+                    continue;
+                }
+                Ok(status) => eprintln!("enzimos-shell: {} exited with {status}", binary.display()),
+                Err(error) => {
+                    eprintln!("enzimos-shell: {}: {error}", binary.display());
+                    if demand.is_none() {
+                        return;
+                    }
+                }
             }
             failures = if started.elapsed() > std::time::Duration::from_secs(60) {
-                0
+                1
             } else {
-                failures + 1
+                (failures + 1).min(5)
             };
-            if failures >= 5 {
-                eprintln!("enzimos-shell: {} keeps exiting; giving up", binary.display());
+            if demand.is_none() && failures >= 5 {
+                eprintln!(
+                    "enzimos-shell: {} keeps exiting; giving up",
+                    binary.display()
+                );
                 return;
             }
             std::thread::sleep(std::time::Duration::from_secs(2 * u64::from(failures)));
@@ -716,6 +776,32 @@ pub fn supervise(binary: std::path::PathBuf) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn demand_rechecks_after_unavailable_executable() {
+        const CHILD: &str = "ENZIM_SUPERVISOR_TEST";
+        if let Some(path) = std::env::var_os(CHILD) {
+            fn pending() {
+                static RETRY: std::sync::atomic::AtomicBool =
+                    std::sync::atomic::AtomicBool::new(false);
+                if RETRY.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    std::process::exit(0);
+                }
+            }
+            supervise_when(path.into(), Some(pending));
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            panic!("lost demand supervisor after a failed availability check");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        assert!(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .env(CHILD, dir.path().join("unavailable"))
+                .arg("demand_rechecks_after_unavailable_executable")
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
 
     #[tokio::test]
     async fn protocol_loss_and_late_success_deny() {

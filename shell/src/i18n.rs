@@ -369,6 +369,13 @@ pub fn translated_labels(key: &str) -> impl Iterator<Item = (&'static str, &'sta
         })
 }
 
+/// For helpers whose only localized output is an error diagnostic.
+pub fn diagnostic(key: &'static str) -> &'static str {
+    static INITIALIZED: std::sync::Once = std::sync::Once::new();
+    INITIALIZED.call_once(initialize);
+    tr(key)
+}
+
 pub fn tr(key: &'static str) -> &'static str {
     tr_at(current_label_index(), key)
 }

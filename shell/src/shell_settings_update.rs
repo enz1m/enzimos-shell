@@ -34,12 +34,13 @@ impl Shell {
                 )
             }
             Message::SettingsLaunched(serial, result) => {
-                if serial == self.panel_action_serial
-                    && let Err(error) = result
-                {
-                    self.notice = Some(error);
+                // Reopening the panel invalidates a toast, not the helper's health.
+                self.setup_errors.settings = result.err();
+                if serial == self.panel_action_serial {
+                    self.notice.clone_from(&self.setup_errors.settings);
                 }
-                Task::none()
+                self.control_body = None;
+                self.reflow_controls()
             }
             Message::DesktopPreferencesApplied(wanted, result) => {
                 self.preferences_busy = false;

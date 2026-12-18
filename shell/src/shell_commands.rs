@@ -136,6 +136,15 @@ impl Shell {
             }
             Command::Search => self.update(Message::ShowLauncher),
             Command::Controls => self.update(Message::ToggleControls),
+            Command::Settings => {
+                let compositor = self.compositor.clone();
+                let root = self.root.clone();
+                let serial = self.panel_action_serial;
+                Task::perform(
+                    async move { compositor.launch_settings(&root).await },
+                    move |result| Message::SettingsLaunched(serial, result),
+                )
+            }
             Command::DesktopLayout => self.update(Message::Tiling(
                 !self
                     .snapshot

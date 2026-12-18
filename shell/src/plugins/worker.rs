@@ -154,7 +154,9 @@ impl Worker {
         config: &Value,
         grants: &BTreeSet<Permission>,
     ) -> Result<Self, Fault> {
-        let helper = helper().ok_or(Fault::Unavailable)?;
+        let helper = helper()
+            .filter(|path| crate::native_helper::available(path))
+            .ok_or(Fault::Unavailable)?;
         let manifest = package.manifest();
         if !grants.is_subset(&manifest.permissions) || manifest.validate_config(config).is_err() {
             return Err(Fault::Protocol);

@@ -93,6 +93,10 @@ const PATH: &str = "/org/freedesktop/NetworkManager";
 /// NetworkManager's devices and Wi-Fi radio over D-Bus, without starting
 /// `nmcli`; `None` when NetworkManager does not answer.
 pub async fn devices(system: &zbus::Connection) -> Option<Devices> {
+    crate::bus::bounded(read_devices(system)).await?
+}
+
+async fn read_devices(system: &zbus::Connection) -> Option<Devices> {
     let proxy = |path: zbus::zvariant::OwnedObjectPath, interface: &'static str| {
         zbus::proxy::Builder::<zbus::Proxy<'_>>::new(system)
             .destination(SERVICE)
@@ -192,7 +196,7 @@ pub fn subscription() -> iced::Subscription<Connectivity> {
             async move |mut output: iced::futures::channel::mpsc::Sender<Connectivity>| {
                 loop {
                     let watched = async {
-                        let system = zbus::Connection::system().await.ok()?;
+                        let system = crate::bus::system().await?;
                         let dbus = zbus::fdo::DBusProxy::new(&system).await.ok()?;
                         let mut owners = dbus
                             .receive_name_owner_changed_with_args(&[(0, SERVICE)])
@@ -211,7 +215,7 @@ pub fn subscription() -> iced::Subscription<Connectivity> {
                             .await
                             .ok()?;
                         let mut changed = properties.receive_properties_changed().await.ok()?;
-                        let mut last = read(&proxy).await;
+                        let mut last = crate::bus::bounded(read(&proxy)).await?;
                         let _ = output.send(last.clone()).await;
                         loop {
                             tokio::select! {
@@ -221,7 +225,7 @@ pub fn subscription() -> iced::Subscription<Connectivity> {
                             }
                             // A connection change sends several updates at once.
                             tokio::time::sleep(Duration::from_millis(300)).await;
-                            let now = read(&proxy).await;
+                            let now = crate::bus::bounded(read(&proxy)).await?;
                             if now != last {
                                 last = now.clone();
                                 let _ = output.send(now).await;

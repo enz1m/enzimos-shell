@@ -99,11 +99,7 @@ impl Shell {
         }
         let h24 = self.desired_settings.session.clock_24h;
         Task::perform(
-            async move {
-                tokio::task::spawn_blocking(move || enzimos_shell::world_clocks::now(&zones, h24))
-                    .await
-                    .unwrap_or_default()
-            },
+            async move { enzimos_shell::world_clocks::now(&zones, h24).await },
             |clocks| Message::Clock(ClockMessage::Clocks(clocks)),
         )
     }

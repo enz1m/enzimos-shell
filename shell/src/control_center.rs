@@ -1235,6 +1235,19 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
     if let Some(notice) = shell.setup_errors.message() {
         body = body.push(enz_text(notice).size_px(font).into_element());
     }
+    if shell.system.platform.as_ref().is_some_and(|platform| {
+        !platform.system1
+            && (platform.enzimos
+                || platform.system1_advertised
+                || enzimos_shell::desktop_session::mode()
+                    == enzimos_shell::desktop_session::Mode::Installed)
+    }) {
+        body = body.push(
+            enz_text(tr("shell-the-enzimos-system-service-is-not-available"))
+                .size_px(font)
+                .into_element(),
+        );
+    }
     if let Some(action) = &shell.confirm {
         let (title, detail) = match action {
             Action::Wifi(false) => (

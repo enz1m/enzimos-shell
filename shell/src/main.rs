@@ -47,6 +47,7 @@ mod shell_switcher;
 mod shell_tests;
 mod shell_trace;
 mod shell_view;
+mod shell_watchdog;
 mod shell_window_settings;
 mod shell_windows;
 mod shell_writing;
@@ -317,7 +318,6 @@ struct Shell {
     desktop_dirty: bool,
     desktop_steps: i32,
     desktop_wheel: enzimos_shell::workspaces::WheelNavigation,
-    frame_lost: bool,
     outputs_checked: Option<Instant>,
     overview: Option<window::Id>,
     overview_opening: bool,
@@ -360,6 +360,13 @@ impl Shell {
                 let executable = std::env::current_exe()
                     .map_err(|_| tr("shell-cannot-locate-desktop-frame"))?
                     .with_file_name("enzimos-desktop-frame");
+                for delay in [1, 3] {
+                    match desktop_frame::run(&executable, &output, appearance.clone()).await {
+                        Ok(()) => return Ok(()),
+                        Err(error) => eprintln!("enzimos-shell: {error}"),
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+                }
                 desktop_frame::run(&executable, &output, appearance).await
             },
             Message::FrameStopped,
@@ -593,7 +600,6 @@ impl Shell {
             desktop_dirty: false,
             desktop_steps: 0,
             desktop_wheel: Default::default(),
-            frame_lost: false,
             outputs_checked: None,
             overview: None,
             overview_opening: false,
@@ -626,6 +632,7 @@ impl Shell {
     }
 
     fn update_and_report(&mut self, message: Message) -> Task<Message> {
+        let _watch = shell_watchdog::enter(message.trace_kind());
         let task = self.update(message);
         match self.notice.take() {
             Some(text) if !text.trim().is_empty() => Task::batch([
@@ -954,6 +961,11 @@ impl Shell {
             }
             Message::Crashes(None) | Message::CrashNotified(Ok(())) => Task::none(),
             Message::SessionApps(Ok(())) => Task::none(),
+            Message::LockFinished(result) => {
+                self.setup_errors.lock = result.err();
+                self.notice.clone_from(&self.setup_errors.lock);
+                Task::none()
+            }
             Message::FocusReturned(result) => {
                 if let Err(error) = result {
                     eprintln!("enzimos-shell: focus: {error}");

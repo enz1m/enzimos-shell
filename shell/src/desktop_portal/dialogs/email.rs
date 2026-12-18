@@ -107,13 +107,18 @@ impl Email {
         _parent_window: &str,
         options: Options,
     ) -> (u32, Options) {
-        let response = compose_mail(options).await;
+        let response =
+            tokio::time::timeout(std::time::Duration::from_secs(15), compose_mail(options))
+                .await
+                .ok()
+                .flatten();
         (if response.is_some() { 0 } else { 2 }, Options::new())
     }
 }
 
 async fn default_mail_handler() -> Option<(PathBuf, Option<String>)> {
     let output = tokio::process::Command::new("gio")
+        .kill_on_drop(true)
         .args(["mime", "x-scheme-handler/mailto"])
         .env("LC_ALL", "C")
         .output()
@@ -150,7 +155,13 @@ async fn compose_mail(options: Options) -> Option<()> {
     if let Some(token) = text(&options, "activation_token") {
         command.env("XDG_ACTIVATION_TOKEN", token);
     }
-    command.status().await.ok()?.success().then_some(())
+    command
+        .kill_on_drop(true)
+        .status()
+        .await
+        .ok()?
+        .success()
+        .then_some(())
 }
 
 #[cfg(test)]

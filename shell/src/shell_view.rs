@@ -19,6 +19,7 @@ use std::time::Duration;
 
 impl Shell {
     pub(crate) fn subscription(&self) -> Subscription<Message> {
+        let _watch = crate::shell_watchdog::enter("subscription");
         Subscription::batch([
             self.tick_subscription(),
             self.overview_frame_subscription(),
@@ -441,6 +442,7 @@ impl Shell {
     }
 
     pub(crate) fn view(&self, id: window::Id) -> Element<'_, Message> {
+        let _watch = crate::shell_watchdog::enter("view");
         i18n::localizer().view(|| self.localized_view(id))
     }
     fn localized_view(&self, id: window::Id) -> Element<'_, Message> {

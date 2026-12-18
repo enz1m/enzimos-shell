@@ -40,6 +40,7 @@ fn read_unbuffered(input: impl AsFd, bytes: &mut [u8]) -> std::io::Result<usize>
 
 struct Strip {
     layer: LayerSurface,
+    empty_input: Region,
     piece: Piece,
     width: u32,
     height: u32,
@@ -135,6 +136,7 @@ impl Frame {
                 .map(|manager| manager.get_surface(layer.wl_surface(), qh, ()));
             self.strips.push(Strip {
                 alpha,
+                empty_input: region,
                 layer,
                 piece,
                 width: 0,
@@ -177,6 +179,8 @@ impl Frame {
                 .copy_from_slice(&pixels);
             let surface = strip.layer.wl_surface();
             strip.scale.apply(surface, logical);
+            // Decorations stay click-through across buffer scale and viewport changes.
+            surface.set_input_region(Some(strip.empty_input.wl_region()));
             surface.damage_buffer(0, 0, w, h);
             surface.frame(qh, surface.clone());
             buffer.attach_to(surface)?;
@@ -484,6 +488,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     let start = std::time::Instant::now();
+    let mut ready = false;
     while !frame.exit {
         let timeout = if frame.output.is_none() {
             Some(std::time::Duration::from_secs(1))
@@ -503,6 +508,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             return Err(tr("shell-requested-desktop-output-is-unavailable").into());
         }
         frame.paint(&qh)?;
+        if !ready
+            && frame.strips.len() == 4
+            && frame
+                .strips
+                .iter()
+                .all(|s| s.width > 0 && s.height > 0 && !s.dirty)
+        {
+            println!("ready");
+            ready = true;
+        }
     }
     Ok(())
 }

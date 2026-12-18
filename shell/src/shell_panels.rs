@@ -371,7 +371,9 @@ impl Shell {
         Task::perform(
             async move {
                 let result = if let Some(action) = &action {
-                    controls.apply(action).await
+                    tokio::time::timeout(std::time::Duration::from_secs(30), controls.apply(action))
+                        .await
+                        .unwrap_or_else(|_| Err(tr("shell-the-service-did-not-answer").into()))
                 } else {
                     Ok(())
                 };
@@ -384,6 +386,13 @@ impl Shell {
 
     pub(crate) fn enqueue_system(&mut self, action: Action) -> Task<Message> {
         self.notice = None;
+        if action == Action::Lock {
+            let controls = self.controls.clone();
+            return Task::perform(
+                async move { controls.apply(&Action::Lock).await },
+                Message::LockFinished,
+            );
+        }
         if self.system_busy {
             self.system_queue.push(action);
             Task::none()

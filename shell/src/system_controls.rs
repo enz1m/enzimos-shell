@@ -458,7 +458,7 @@ impl SystemControls {
                 return (None, false);
             }
             if self.bus
-                && let Some(powered) = bluetooth_powered().await
+                && let Some(powered) = crate::bus::bounded(bluetooth_powered()).await.flatten()
             {
                 return (Some(powered), false);
             }
@@ -513,7 +513,11 @@ impl SystemControls {
         };
         let (power_mode, drives, game_mode, platform) = tokio::join!(
             crate::power_mode::read(),
-            crate::drives::mounted(),
+            async {
+                crate::bus::bounded(crate::drives::mounted())
+                    .await
+                    .flatten()
+            },
             crate::game_mode::read(),
             platform
         );
@@ -534,7 +538,9 @@ impl SystemControls {
             .ok()
             .flatten();
         let (battery, battery_warning_level) = match if self.bus && self.allow_power {
-            crate::battery_warnings::reading().await
+            crate::bus::bounded(crate::battery_warnings::reading())
+                .await
+                .flatten()
         } else {
             None
         } {

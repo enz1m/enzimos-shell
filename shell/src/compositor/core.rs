@@ -477,39 +477,89 @@ impl Compositor {
         if page.is_some_and(|page| !crate::settings_catalog::valid_route(page)) {
             return Err(tr("shell-unknown-settings-page").into());
         }
+        static START: tokio::sync::Mutex<Option<tokio::time::Instant>> =
+            tokio::sync::Mutex::const_new(None);
+        let rejected = || tr("shell-settings-launch-was-rejected").to_owned();
+        let mut retry = START.try_lock().map_err(|_| rejected())?;
+        if retry.is_some_and(|at| tokio::time::Instant::now() < at) {
+            return Err(rejected());
+        }
+        *retry = Some(tokio::time::Instant::now() + Duration::from_secs(3));
         let executable = crate::catalog::executable(root, "enzimos-settings");
-        if !root.is_absolute() || !executable.is_file() {
+        if !root.is_absolute() || !crate::native_helper::available(&executable) {
             return Err(tr("shell-settings-executable-is-unavailable").into());
         }
         let store = crate::settings::Store::from_environment()
             .ok_or_else(|| tr("shell-settings-store-is-unavailable"))?;
-        let command = settings_command(
-            &self.executable,
-            root,
-            store.path(),
-            &executable,
-            page,
-            plugin,
-        );
         let running = self.running_settings_window(&executable).await;
         let output = self.desktop_output().await?;
         let name = output["name"]
             .as_str()
+            .filter(|name| crate::desktop_frame::valid_output(name))
             .ok_or_else(|| tr("shell-missing-settings-output"))?;
         let lua = format!(
-            "{}\nreturn hl.dispatch(hl.dsp.exec_cmd(enzui_settings_command({}, {})))",
-            concat!(
-                "\n",
-                include_str!("../../../config/output-size.lua"),
-                "\n",
-                include_str!("../../../config/settings-launch.lua")
-            ),
-            serde_json::to_string(&command)
-                .map_err(|_| tr("shell-cannot-encode-settings-command"))?,
-            serde_json::to_string(name).map_err(|_| tr("shell-cannot-encode-settings-output"))?
+            "repl {}\n{}\nreturn string.format('%d %d %d %d',enzui_settings_size({}))",
+            include_str!("../../../config/output-size.lua"),
+            include_str!("../../../config/settings-launch.lua"),
+            serde_json::to_string(name)
+                .map_err(|_| rejected())?
+                .replace(';', "\\059")
         );
-        if self.request(&["eval", &lua]).await?.trim() != "ok" {
-            return Err(tr("shell-settings-launch-was-rejected").into());
+        let sizes = self.request(&["--batch", &lua]).await?;
+        let sizes = sizes
+            .split_whitespace()
+            .map(str::parse::<u16>)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| rejected())?;
+        let [width, height, max_width, max_height] = sizes.as_slice() else {
+            return Err(rejected());
+        };
+        let mut command = Command::new(&executable);
+        if let Some(page) = page {
+            command.env("ENZUI_SETTINGS_PAGE", page);
+        } else {
+            command.env_remove("ENZUI_SETTINGS_PAGE");
+        }
+        let mut child = command
+            .env("ENZUI_SETTINGS_WIDTH", width.to_string())
+            .env("ENZUI_SETTINGS_HEIGHT", height.to_string())
+            .env("ENZUI_SETTINGS_MAX_WIDTH", max_width.to_string())
+            .env("ENZUI_SETTINGS_MAX_HEIGHT", max_height.to_string())
+            .env("ENZUI_SETTINGS_PLUGIN", plugin.unwrap_or(""))
+            .env("ENZUI_HYPR_CONTROL_BIN", &self.executable)
+            .env("ENZUI_DESKTOP_ROOT", root)
+            .env("ENZUI_SHELL_SETTINGS", store.path())
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|_| rejected())?;
+        // A successful forwarder exits without mapping its own window.
+        let started = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                tokio::select! {
+                    status = child.wait() => return status.is_ok_and(|s| s.success()),
+                    () = tokio::time::sleep(Duration::from_millis(150)) => {}
+                }
+                if self
+                    .running_settings_window(&executable)
+                    .await
+                    .is_some_and(|w| Some(w.pid) == child.id())
+                {
+                    return true;
+                }
+            }
+        })
+        .await
+        .unwrap_or(false);
+        if !started {
+            *retry = Some(tokio::time::Instant::now() + Duration::from_secs(3));
+            return Err(rejected());
+        }
+        *retry = None;
+        if child.id().is_some() {
+            tokio::spawn(async move {
+                let _ = child.wait().await;
+            });
         }
         if let Some(window) = running {
             self.dock_window_action(window, "focus").await?;
@@ -760,39 +810,15 @@ impl Compositor {
     }
     pub async fn install_settings_shortcut(&self, root: &std::path::Path) -> Result<(), String> {
         let executable = crate::catalog::executable(root, "enzimos-settings");
-        if !root.is_absolute() || !executable.is_file() {
-            return Err(tr("shell-settings-recovery-executable-is-unavailable").into());
-        }
-        let store = crate::settings::Store::from_environment()
-            .ok_or_else(|| tr("shell-settings-recovery-store-is-unavailable"))?;
-        let quote =
-            |p: &std::path::Path| format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"));
-        let command = format!(
-            "env ENZUI_SETTINGS_PAGE=appearance ENZUI_HYPR_CONTROL_BIN={} ENZUI_DESKTOP_ROOT={} ENZUI_SHELL_SETTINGS={} {}",
-            quote(&self.executable),
-            quote(root),
-            quote(store.path()),
-            quote(&executable)
-        );
-        let output = self.desktop_output().await?;
-        let name = output["name"]
-            .as_str()
-            .ok_or_else(|| tr("shell-missing-settings-output"))?;
         let lua = format!(
-            "{}\nif enzui_settings_binding then enzui_settings_binding:remove() end; enzui_settings_binding=hl.bind(\"SUPER + code:59\",function() for _,w in ipairs(hl.get_windows()) do if w.pid=={} and (w.class==\"dev.enzim.PluginPanel\" or w.class==\"dev.enzim.ControlCenter\" or w.class==\"dev.enzim.WorkspaceOverview\" or w.class==\"dev.enzim.Launcher\" or w.class==\"dev.enzim.QuickSearch\" or w.class==\"dev.enzim.NotificationCenter\") then hl.dispatch(hl.dsp.window.close({{window=w}})) end end; return hl.dispatch(hl.dsp.exec_cmd(enzui_settings_command({}, {}))) end)",
-            concat!(
-                "\n",
-                include_str!("../../../config/output-size.lua"),
-                "\n",
-                include_str!("../../../config/settings-launch.lua")
-            ),
-            std::process::id(),
-            serde_json::to_string(&command)
-                .map_err(|_| tr("shell-cannot-encode-settings-shortcut"))?,
-            serde_json::to_string(name).map_err(|_| tr("shell-cannot-encode-settings-output"))?
+            "if enzui_settings_binding then enzui_settings_binding:remove() end; enzui_settings_binding=hl.bind(\"SUPER + code:59\",function() for _,w in ipairs(hl.get_windows()) do if w.pid=={} and (w.class==\"dev.enzim.PluginPanel\" or w.class==\"dev.enzim.ControlCenter\" or w.class==\"dev.enzim.WorkspaceOverview\" or w.class==\"dev.enzim.Launcher\" or w.class==\"dev.enzim.QuickSearch\" or w.class==\"dev.enzim.NotificationCenter\") then hl.dispatch(hl.dsp.window.close({{window=w}})) end end; return hl.dispatch(hl.dsp.event(\"enzui-command:settings\")) end)",
+            std::process::id()
         );
         if self.request(&["eval", &lua]).await?.trim() != "ok" {
             return Err(tr("shell-settings-recovery-shortcut-was-rejected").into());
+        }
+        if !crate::native_helper::available(&executable) {
+            return Err(tr("shell-settings-executable-is-unavailable").into());
         }
         Ok(())
     }
@@ -850,7 +876,7 @@ impl Compositor {
     /// How the primary output differs from the one the shell's frame was made
     /// for: another output, size or rotation needs a new shell; a scale or
     /// origin change on the same output needs only the bar placed again.
-    pub async fn primary_change(&self, frame_lost: bool) -> OutputChange {
+    pub async fn primary_change(&self) -> OutputChange {
         let Ok(output) = self.desktop_output().await else {
             return OutputChange::Same;
         };
@@ -859,9 +885,7 @@ impl Compositor {
             .lock()
             .ok()
             .and_then(|recorded| recorded.clone())
-            .map_or(OutputChange::Same, |recorded| {
-                recorded.change_to(&current, frame_lost)
-            })
+            .map_or(OutputChange::Same, |recorded| recorded.change_to(&current))
     }
 
     /// Fits and centres this process's Welcome window in its output's work
@@ -1091,13 +1115,13 @@ impl OutputKey {
         }
     }
 
-    pub(crate) fn change_to(&self, current: &Self, frame_lost: bool) -> OutputChange {
+    pub(crate) fn change_to(&self, current: &Self) -> OutputChange {
         let reflowed = Self {
             scale: current.scale.clone(),
             position: current.position,
             ..self.clone()
         };
-        if frame_lost || reflowed != *current {
+        if reflowed != *current {
             OutputChange::Moved
         } else if self != current {
             OutputChange::Reflow
@@ -1112,7 +1136,7 @@ pub(crate) fn record_reflow(output: &serde_json::Value) {
     let current = OutputKey::of(output);
     if let Ok(mut recorded) = PRIMARY.lock()
         && let Some(primary) = recorded.as_mut()
-        && primary.change_to(&current, false) == OutputChange::Reflow
+        && primary.change_to(&current) == OutputChange::Reflow
     {
         *primary = current;
     }
@@ -1293,28 +1317,6 @@ fn center_dialog_lua(dialog: &str, app: &str, pid: u32) -> String {
          local y = math.floor(app.at.y + (app.size.y - dialog.size.y) / 2) \
          hl.dispatch(hl.dsp.window.move({{window = dialog, x = x, y = y}})) \
          return 'moved'"
-    )
-}
-
-/// The command that starts Settings. Without a page, Settings reopens where
-/// it was last closed.
-fn settings_command(
-    control: &std::path::Path,
-    root: &std::path::Path,
-    store: &std::path::Path,
-    executable: &std::path::Path,
-    page: Option<&str>,
-    plugin: Option<&str>,
-) -> String {
-    let quote = |p: &std::path::Path| format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"));
-    let page = page.map_or_else(String::new, |page| format!("ENZUI_SETTINGS_PAGE={page} "));
-    format!(
-        "env ENZUI_SETTINGS_PLUGIN={} {page}ENZUI_HYPR_CONTROL_BIN={} ENZUI_DESKTOP_ROOT={} ENZUI_SHELL_SETTINGS={} {}",
-        quote(std::path::Path::new(plugin.unwrap_or(""))),
-        quote(control),
-        quote(root),
-        quote(store),
-        quote(executable)
     )
 }
 

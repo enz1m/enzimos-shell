@@ -191,6 +191,7 @@ pub(super) enum Message {
     Mirrored(bool, Result<(), String>),
     ParentalFilter(Option<enzimos_shell::parental::AppFilter>),
     ScreenTimeRecorded(Result<(), String>),
+    LockFinished(Result<(), String>),
     FocusReturned(Result<(), String>),
     OverviewBackdrop(Result<(), String>),
     CrashNotified(Result<(), String>),
@@ -249,6 +250,9 @@ pub(super) enum Request {
 
 #[derive(Default)]
 pub(super) struct SetupErrors {
+    pub(super) frame: Option<String>,
+    pub(super) settings: Option<String>,
+    pub(super) lock: Option<String>,
     pub(super) bar: Option<String>,
     pub(super) preferences: Option<String>,
     pub(super) shortcut: Option<String>,
@@ -265,6 +269,10 @@ impl SetupErrors {
         self.bar
             .as_deref()
             .or(self.preferences.as_deref())
+            .or(self.lock.as_deref())
+            .or(self.settings.as_deref())
             .or(self.shortcut.as_deref())
+            .or(self.frame.as_deref())
+            .or(self.sidebar.as_deref())
     }
 }

@@ -637,6 +637,10 @@ pub fn supervise(binary: std::path::PathBuf) {
         let mut failures = 0u32;
         loop {
             let started = std::time::Instant::now();
+            if !crate::native_helper::available(&binary) {
+                eprintln!("enzimos-shell: {} is unavailable", binary.display());
+                return;
+            }
             let status = std::process::Command::new(&binary)
                 .stdin(std::process::Stdio::null())
                 .status();

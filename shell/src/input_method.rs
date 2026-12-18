@@ -290,14 +290,19 @@ async fn run(command: &[OsString]) -> Result<(), String> {
     let (program, args) = command
         .split_first()
         .ok_or_else(|| tr("shell-the-input-method-could-not-be-changed").to_owned())?;
-    let status = tokio::process::Command::new(program)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .await
-        .map_err(|_| tr("shell-the-input-method-could-not-be-changed").to_owned())?;
+    let status = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        tokio::process::Command::new(program)
+            .kill_on_drop(true)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status(),
+    )
+    .await
+    .map_err(|_| tr("shell-the-input-method-could-not-be-changed"))?
+    .map_err(|_| tr("shell-the-input-method-could-not-be-changed").to_owned())?;
     status
         .success()
         .then_some(())

@@ -149,6 +149,7 @@ impl Message {
             Self::Mirrored(..) => "Mirrored",
             Self::ParentalFilter(..) => "ParentalFilter",
             Self::ScreenTimeRecorded(..) => "ScreenTimeRecorded",
+            Self::LockFinished(..) => "LockFinished",
             Self::FocusReturned(..) => "FocusReturned",
             Self::OverviewBackdrop(..) => "OverviewBackdrop",
             Self::CrashNotified(..) => "CrashNotified",

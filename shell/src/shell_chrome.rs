@@ -58,9 +58,8 @@ impl Shell {
             Message::FrameStopped(result) => {
                 if let Err(error) = result {
                     eprintln!("enzimos-shell: {error}");
+                    self.setup_errors.frame = Some(error);
                 }
-                // The frame helper ends with its output.
-                self.frame_lost = true;
                 self.check_outputs()
             }
             Message::OutputsChecked(change) => {
@@ -133,10 +132,10 @@ impl Shell {
                     return Task::none();
                 }
                 let compositor = self.compositor.clone();
-                let frame_lost = self.frame_lost;
+
                 Task::perform(
                     async move {
-                        let change = compositor.primary_change(frame_lost).await;
+                        let change = compositor.primary_change().await;
                         (change, compositor.outputs_settled().await)
                     },
                     move |(change, settled)| Message::RescaleChecked(generation, change, settled),
@@ -1310,6 +1309,7 @@ impl Shell {
                     }
                     _ => false,
                 };
+                let platform_changed = self.system.platform != snapshot.platform;
                 self.system = snapshot;
                 let connections = if radio_changed && self.control_details_open {
                     self.control_connections.clear_forms();
@@ -1352,7 +1352,7 @@ impl Shell {
                     self.control_details_open = false;
                 }
                 let after = self.visible_controls();
-                let reflow = if before.actions != after.actions {
+                let reflow = if platform_changed || before.actions != after.actions {
                     self.control_body = None;
                     self.reflow_controls()
                 } else {
@@ -1569,14 +1569,15 @@ impl Shell {
     // An installed shell follows primary-output changes by exiting for supervisor restart; apps
     // remain running.
     pub(crate) fn check_outputs(&mut self) -> Task<Message> {
-        if enzimos_shell::desktop_session::mode() != enzimos_shell::desktop_session::Mode::Installed {
+        if enzimos_shell::desktop_session::mode() != enzimos_shell::desktop_session::Mode::Installed
+        {
             return Task::none();
         }
         self.outputs_checked = Some(Instant::now());
         let compositor = self.compositor.clone();
-        let frame_lost = self.frame_lost;
+
         Task::perform(
-            async move { compositor.primary_change(frame_lost).await },
+            async move { compositor.primary_change().await },
             Message::OutputsChecked,
         )
     }

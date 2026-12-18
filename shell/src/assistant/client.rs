@@ -155,9 +155,13 @@ fn first_configuration() -> Result<(), String> {
 
 async fn connect() -> Result<tokio::net::UnixStream, String> {
     let path = socket().ok_or_else(|| tr("shell-no-runtime-folder"))?;
-    let stream = tokio::net::UnixStream::connect(&path)
-        .await
-        .map_err(|_| tr("shell-the-assistant-service-is-not-running").to_owned())?;
+    let stream = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        tokio::net::UnixStream::connect(&path),
+    )
+    .await
+    .map_err(|_| tr("shell-the-assistant-service-did-not-answer"))?
+    .map_err(|_| tr("shell-the-assistant-service-is-not-running").to_owned())?;
     let peer = stream
         .peer_cred()
         .map_err(|_| tr("shell-the-assistant-service-could-not-be-identified"))?;
@@ -232,10 +236,13 @@ async fn line(reader: &mut (impl tokio::io::AsyncBufRead + Unpin)) -> Result<Val
 
 pub(super) async fn request(method: &'static str, fields: Value) -> Result<Value, String> {
     let mut stream = connect().await?;
-    stream
-        .write_all(&frame(method, fields))
-        .await
-        .map_err(|_| tr("shell-the-assistant-service-did-not-accept-the-request"))?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        stream.write_all(&frame(method, fields)),
+    )
+    .await
+    .map_err(|_| tr("shell-the-assistant-service-did-not-answer"))?
+    .map_err(|_| tr("shell-the-assistant-service-did-not-accept-the-request"))?;
     let mut reader = tokio::io::BufReader::new(stream);
     let reply = tokio::time::timeout(std::time::Duration::from_secs(15), line(&mut reader))
         .await
@@ -433,7 +440,7 @@ pub(super) fn service() -> iced::Subscription<Service> {
                         let binary = std::env::current_exe()
                             .ok()
                             .and_then(|exe| exe.parent().map(|dir| dir.join("enzimos-agent-mock")));
-                        match binary.filter(|path| path.is_file()) {
+                        match binary.filter(|path| enzimos_shell::native_helper::available(path)) {
                             Some(binary) => match tokio::process::Command::new(binary)
                                 .env("ENZUI_AGENT_MOCK_PARENT", "stdin")
                                 .stdin(std::process::Stdio::piped())
@@ -460,13 +467,16 @@ pub(super) fn service() -> iced::Subscription<Service> {
                         }
                     }
                     let mut ready = false;
-                    for _ in 0..100 {
-                        if connect().await.is_ok() {
-                            ready = true;
-                            break;
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                        for _ in 0..100 {
+                            if connect().await.is_ok() {
+                                ready = true;
+                                break;
+                            }
+                            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
                         }
-                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                    }
+                    })
+                    .await;
                     if ready {
                         let label = tokio::task::spawn_blocking(model_label)
                             .await
@@ -478,6 +488,10 @@ pub(super) fn service() -> iced::Subscription<Service> {
                                 tr("shell-the-assistant-service-is-not-running").into(),
                             ))
                             .await;
+                    }
+                    if !ready {
+                        // kill_on_drop also closes the mock's startup pipe.
+                        child = None;
                     }
                     match child.as_mut() {
                         Some(child) => {

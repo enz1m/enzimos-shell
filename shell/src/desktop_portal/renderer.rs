@@ -16,6 +16,11 @@ use std::{
 };
 use zbus::zvariant::OwnedFd as Descriptor;
 
+static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(super) fn busy() -> bool {
+    BUSY.load(std::sync::atomic::Ordering::Acquire)
+}
+
 const IDLE: Duration = Duration::from_secs(30);
 const ENDPOINT: &str = "/dev/enzim/PortalRenderer";
 const INTERFACE: &str = "dev.enzim.PortalRenderer";
@@ -111,14 +116,42 @@ struct Renderer {
 }
 
 impl Renderer {
+    fn obsolete(&self) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let Some(pid) = self.child.id() else {
+            return true;
+        };
+        let Ok(current) =
+            crate::dialog_process::installed("enzimos-portal").and_then(std::fs::metadata)
+        else {
+            return false;
+        };
+        std::fs::metadata(format!("/proc/{pid}/exe"))
+            .is_ok_and(|running| (running.dev(), running.ino()) != (current.dev(), current.ino()))
+    }
+
+    async fn drain(mut self) {
+        while !self.pending.is_empty() {
+            tokio::select! {
+                _=self.child.wait()=>return,
+                reply=self.replies.recv()=>{
+                    let Some((id,data,fds))=reply else {break};
+                    if let Some(tx)=self.pending.remove(&id){tx.resolve(&data,fds);}
+                }
+            }
+        }
+        let _ = self.child.kill().await;
+    }
+
     async fn start() -> Result<Self, Box<dyn std::error::Error>> {
         let (parent, child) = UnixStream::pair()?;
         parent.set_nonblocking(true)?;
-        let child = tokio::process::Command::new("/proc/self/exe")
-            .arg("--dialog")
-            .stdin(Stdio::from(OwnedFd::from(child)))
-            .kill_on_drop(true)
-            .spawn()?;
+        let child =
+            tokio::process::Command::new(crate::dialog_process::installed("enzimos-portal")?)
+                .arg("--dialog")
+                .stdin(Stdio::from(OwnedFd::from(child)))
+                .kill_on_drop(true)
+                .spawn()?;
         let (queue, rx) = mpsc::unbounded_channel();
         let (tx, replies) = mpsc::unbounded_channel();
         let builder =
@@ -173,11 +206,18 @@ async fn render(mut incoming: mpsc::UnboundedReceiver<Event>) {
     let mut withdrawn = Withdrawn::default();
     let mut serial = 0u64;
     let mut renderer: Option<Renderer> = None;
+    let mut draining = tokio::task::JoinSet::new();
+    let mut old_queues = Vec::<mpsc::WeakUnboundedSender<Packet>>::new();
     let mut idle = tokio::time::Instant::now();
     loop {
+        BUSY.store(
+            renderer.is_some() || !draining.is_empty(),
+            std::sync::atomic::Ordering::Release,
+        );
         let event = if let Some(active) = renderer.as_mut() {
             tokio::select! {
                 biased;
+                _=draining.join_next(),if !draining.is_empty()=>continue,
                 _=active.child.wait()=>{renderer=None;continue}
                 reply=active.replies.recv()=>{
                     let Some((id,data,fds))=reply else {renderer=None;continue};
@@ -194,17 +234,37 @@ async fn render(mut incoming: mpsc::UnboundedReceiver<Event>) {
                 }
             }
         } else {
-            incoming.recv().await
+            tokio::select! {
+                _=draining.join_next(),if !draining.is_empty()=>continue,
+                event=incoming.recv()=>event,
+            }
         };
         let Some(event) = event else { return };
         let (display, pending) = split(event);
-        if withdrawn.discard(&display) || (renderer.is_none() && pending.is_none()) {
+        if withdrawn.discard(&display) {
             continue;
         }
         let Ok(data) = serde_json::to_vec(&display) else {
             continue;
         };
+        if pending.is_none() {
+            // Close, theme and choice updates must also reach existing windows.
+            old_queues.retain(|queue| {
+                queue
+                    .upgrade()
+                    .is_some_and(|tx| tx.send((0, data.clone())).is_ok())
+            });
+            if renderer.is_none() {
+                continue;
+            }
+        } else if renderer.as_ref().is_some_and(Renderer::obsolete)
+            && let Some(old) = renderer.take()
+        {
+            old_queues.push(old.queue.downgrade());
+            draining.spawn(old.drain());
+        }
         if renderer.is_none() {
+            BUSY.store(true, std::sync::atomic::Ordering::Release);
             match Renderer::start().await {
                 Ok(child) => renderer = Some(child),
                 Err(error) => {
@@ -275,8 +335,12 @@ fn receive(display: Display, id: u64, answers: mpsc::UnboundedSender<Answer>) ->
     }
 }
 
+pub fn prepare() -> std::io::Result<()> {
+    crate::dialog_process::prepare_channel("enzimos-portal")
+}
+
 pub async fn connect(events: mpsc::UnboundedSender<Event>) -> zbus::Result<()> {
-    let socket = crate::dialog_process::parent_socket("enzimos-portal")?;
+    let socket = crate::dialog_process::take_socket()?;
     let connection = zbus::connection::Builder::unix_stream(socket)
         .p2p()
         .build()

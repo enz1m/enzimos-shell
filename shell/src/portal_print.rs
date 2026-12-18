@@ -136,6 +136,16 @@ pub(super) struct Print {
 }
 
 impl Print {
+    pub(super) fn prepared(&self) -> bool {
+        let now = Instant::now();
+        self.tokens
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .0
+            .values()
+            .any(|token| token.expires > now)
+    }
+
     pub(super) fn new(chooser: Arc<Chooser>) -> Self {
         Self {
             chooser,

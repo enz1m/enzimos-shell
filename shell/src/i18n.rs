@@ -601,7 +601,6 @@ fn service_labels_match_fluent() {
     for index in 0..LABEL_LANGUAGES {
         for key in [
             "shell-authentication-was-cancelled",
-            "shell-that-password-is-not-correct-try-again",
             "shell-the-sign-in-was-cancelled",
             "shell-nobody-answered-in-time",
         ] {

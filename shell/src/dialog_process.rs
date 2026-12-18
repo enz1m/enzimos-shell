@@ -1,11 +1,9 @@
 //! One private full-duplex channel per prompt. Only display data uses JSON.
 //! The parent assigns the request ID, so a response cannot target another call.
+use crate::dialog_launcher::Launcher;
 use enzui_security::secret::{SecretText, wipe_bytes};
 use serde::{Serialize, de::DeserializeOwned};
-use std::{
-    collections::HashMap, io, os::fd::OwnedFd, os::unix::net::UnixStream, process::Stdio,
-    sync::Arc, time::Duration,
-};
+use std::{collections::HashMap, io, os::unix::net::UnixStream, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     sync::{Semaphore, mpsc, oneshot},
@@ -115,19 +113,19 @@ impl Reply {
 async fn show<P: Prompt>(
     id: u64,
     mut updates: mpsc::UnboundedReceiver<P>,
-    done: oneshot::Receiver<()>,
+    mut done: oneshot::Receiver<()>,
+    launcher: &Launcher,
     deadline: tokio::time::Instant,
     commands: &mpsc::UnboundedSender<P::Command>,
 ) -> io::Result<()> {
-    let (parent, child) = UnixStream::pair()?;
+    let (_lifetime, parent) = tokio::select! {
+        biased;
+        _=&mut done=>return Ok(()),
+        _=tokio::time::sleep_until(deadline)=>return Err(io::ErrorKind::TimedOut.into()),
+        result=launcher.open()=>result?,
+    };
     parent.set_nonblocking(true)?;
     let (mut r, mut w) = tokio::net::UnixStream::from_std(parent)?.into_split();
-    let path = std::env::current_exe()?.with_file_name(P::BINARY);
-    let mut dialog = tokio::process::Command::new(path)
-        .stdin(Stdio::from(OwnedFd::from(child)))
-        .stdout(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()?;
     let write = async {
         while let Some(event) = updates.recv().await {
             write_bytes(&mut w, &serde_json::to_vec(&event)?).await?;
@@ -142,20 +140,17 @@ async fn show<P: Prompt>(
                 .map_err(|_| invalid())?;
         }
     };
-    let result = tokio::select! {
+    tokio::select! {
         biased;
         _=done=>Ok(()),
         _=tokio::time::sleep_until(deadline)=>Err(io::ErrorKind::TimedOut.into()),
         result=write=>result,
         result=read=>result,
-        _=dialog.wait()=>return Err(io::ErrorKind::BrokenPipe.into()),
-    };
-    // Reap the previous window before allowing another to take focus.
-    let _ = dialog.kill().await;
-    result
+    }
 }
 
 async fn supervise<P: Prompt>(
+    launcher: Arc<Launcher>,
     mut events: mpsc::UnboundedReceiver<P>,
     commands: mpsc::UnboundedSender<P::Command>,
 ) {
@@ -170,6 +165,7 @@ async fn supervise<P: Prompt>(
                 pending.insert(id, (tx, stop));
                 let commands = commands.clone();
                 let gate = gate.clone();
+                let launcher = launcher.clone();
                 tokio::spawn(async move {
                     // The deadline includes time queued behind another prompt.
                     // NetworkManager also withdraws requests at 110 seconds.
@@ -180,7 +176,7 @@ async fn supervise<P: Prompt>(
                         _=tokio::time::sleep_until(deadline)=>Err(io::Error::from(io::ErrorKind::TimedOut)),
                         permit=gate.acquire()=>{
                             let _permit=permit.expect("prompt gate stays open");
-                            show(id,rx,done,deadline,&commands).await
+                            show(id,rx,done,&launcher,deadline,&commands).await
                         }
                     };
                     if let Err(error) = result {
@@ -207,26 +203,38 @@ async fn supervise<P: Prompt>(
 pub fn register<P: Prompt, F: Future<Output = Result<(), String>>>(
     run: impl FnOnce(mpsc::UnboundedSender<P>, mpsc::UnboundedReceiver<P::Command>) -> F,
 ) -> Result<(), String> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--launcher")) {
+        return crate::dialog_launcher::run(P::BINARY).map_err(|e| e.to_string());
+    }
     crate::polkit_agent::exit_with_parent();
+    let launcher = Arc::new(Launcher::start(P::BINARY).map_err(|e| e.to_string())?);
+    protect().map_err(|e| e.to_string())?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    runtime.block_on(async {
+    let result = runtime.block_on(async {
         let (events, incoming) = mpsc::unbounded_channel();
         let (commands, receiver) = mpsc::unbounded_channel();
         tokio::select! {
             result=run(events,receiver)=>result,
-            ()=supervise(incoming,commands)=>Err("dialog service stopped".into()),
+            _=launcher.disconnected()=>Err("dialog launcher stopped".into()),
+            ()=supervise(launcher.clone(),incoming,commands)=>Err("dialog service stopped".into()),
         }
-    })
+    });
+    drop(runtime);
+    let service = format!("{}-service", P::BINARY);
+    if result.is_ok() && stale(&service) {
+        return restart(&service);
+    }
+    result
 }
 
 pub async fn connect<P: Prompt>(
     events: mpsc::UnboundedSender<P>,
     mut commands: mpsc::UnboundedReceiver<P::Command>,
 ) -> io::Result<()> {
-    let socket = parent_socket(&format!("{}-service", P::BINARY))?;
+    let socket = take_socket()?;
     let (mut r, mut w) = socket.into_split();
     let read = async {
         loop {
@@ -243,28 +251,195 @@ pub async fn connect<P: Prompt>(
     tokio::select! { result=read=>result, result=write=>result }
 }
 
-pub(crate) fn parent_socket(binary: &str) -> io::Result<tokio::net::UnixStream> {
+pub(crate) fn installed(binary: &str) -> io::Result<std::path::PathBuf> {
+    Ok(std::env::current_exe()?.with_file_name(binary))
+}
+
+pub(crate) fn stale(binary: &str) -> bool {
     use std::os::unix::fs::MetadataExt;
-    let socket = UnixStream::from(rustix::io::dup(std::io::stdin())?);
+    let Ok(running) = std::fs::metadata("/proc/self/exe") else {
+        return false;
+    };
+    installed(binary)
+        .and_then(std::fs::metadata)
+        .is_ok_and(|new| (running.dev(), running.ino()) != (new.dev(), new.ino()))
+}
+
+pub(crate) async fn replacement(binary: &str) {
+    use enzui_core::file_tree_watch::{EventSink, RawEvent, WatchToken, native_directory_watch};
+    struct Changes(tokio::sync::Notify);
+    impl EventSink for Changes {
+        fn push(&self, _: RawEvent) {
+            self.0.notify_one();
+        }
+    }
+    let changes = Arc::new(Changes(tokio::sync::Notify::new()));
+    let watcher = native_directory_watch();
+    let watch = watcher.as_ref().and_then(|watcher| {
+        watcher
+            .watch(
+                installed(binary).ok()?.parent()?,
+                WatchToken::standalone(),
+                changes.clone(),
+            )
+            .ok()
+    });
+    while !stale(binary) {
+        if watch.is_some() {
+            changes.0.notified().await
+        } else {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        }
+    }
+}
+
+pub(crate) fn restart(binary: &str) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    let path = installed(binary).map_err(|e| e.to_string())?;
+    Err(std::process::Command::new(path).exec().to_string())
+}
+
+pub(crate) async fn after_update(binary: &str, bus: &zbus::Connection, idle: impl Fn() -> bool) {
+    replacement(binary).await;
+    loop {
+        let quiet = tokio::time::timeout(Duration::from_secs(3), bus.monitor_activity())
+            .await
+            .is_err();
+        if quiet && idle() && stale(binary) {
+            return;
+        }
+    }
+}
+
+fn protect() -> io::Result<()> {
+    rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)?;
+    Ok(())
+}
+
+static CHANNEL: std::sync::Mutex<Option<UnixStream>> = std::sync::Mutex::new(None);
+
+pub fn prepare<P: Prompt>() -> io::Result<()> {
+    protect()?;
+    use std::os::fd::{AsRawFd, IntoRawFd};
+    let socket = parent_socket(&format!("{}-service", P::BINARY))?;
+    socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let display = crate::dialog_launcher::receive(&socket)?;
+    if display.as_raw_fd() != 3
+        || std::env::var_os("WAYLAND_SOCKET").as_deref() != Some(std::ffi::OsStr::new("3"))
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    socket.set_read_timeout(None)?;
+    socket.set_nonblocking(true)?;
+    *CHANNEL.lock().expect("single threaded startup") = Some(socket);
+    // Connection::connect_to_env takes ownership of WAYLAND_SOCKET.
+    let _ = display.into_raw_fd();
+    Ok(())
+}
+
+pub(crate) fn prepare_channel(binary: &str) -> io::Result<()> {
+    let socket = parent_socket(binary)?;
+    socket.set_nonblocking(true)?;
+    *CHANNEL.lock().expect("single threaded startup") = Some(socket);
+    Ok(())
+}
+
+pub(crate) fn take_socket() -> io::Result<tokio::net::UnixStream> {
+    let socket = CHANNEL
+        .lock()
+        .expect("dialog channel")
+        .take()
+        .ok_or(io::ErrorKind::NotConnected)?;
+    tokio::net::UnixStream::from_std(socket)
+}
+
+fn detach_input() -> io::Result<UnixStream> {
+    let socket = UnixStream::from(rustix::io::fcntl_dupfd_cloexec(std::io::stdin(), 4)?);
+    rustix::stdio::dup2_stdin(std::fs::File::open("/dev/null")?)?;
+    Ok(socket)
+}
+
+pub(crate) fn parent_socket(binary: &str) -> io::Result<UnixStream> {
+    use std::os::unix::fs::MetadataExt;
+    let socket = detach_input()?;
     let peer = rustix::net::sockopt::socket_peercred(&socket)?;
     let pid = std::os::unix::process::parent_id();
-    let expected = std::env::current_exe()?.with_file_name(binary);
-    let service = std::fs::metadata(expected)?;
-    let parent = std::fs::metadata(format!("/proc/{pid}/exe"))?;
+    let expected = installed(binary)?;
+    let service = std::fs::metadata(&expected)?;
+    let path = format!("/proc/{pid}/exe");
+    let parent = std::fs::metadata(&path)?;
+    // An unlinked generation may still own a registration or open session.
+    // Only the exact installed path in the same trusted directory qualifies.
+    let mut deleted = expected.into_os_string();
+    deleted.push(" (deleted)");
+    let replaced = parent.nlink() == 0
+        && parent.uid() == service.uid()
+        && parent.mode() & 0o022 == 0
+        && std::fs::read_link(path)?.as_os_str() == deleted;
     if peer.pid.as_raw_pid() as u32 != pid
         || peer.uid != rustix::process::getuid()
-        || (parent.dev(), parent.ino()) != (service.dev(), service.ino())
+        || ((parent.dev(), parent.ino()) != (service.dev(), service.ino()) && !replaced)
     {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    socket.set_nonblocking(true)?;
-    tokio::net::UnixStream::from_std(socket)
+    Ok(socket)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{network_secrets as network, polkit_agent as auth};
+
+    #[test]
+    fn private_channel_is_not_inherited_by_launched_programs() {
+        use std::os::fd::OwnedFd;
+        use std::process::{Command, Stdio};
+        if std::env::var_os("ENZUI_CHANNEL_CHILD").is_some() {
+            protect().unwrap();
+            assert_eq!(
+                rustix::process::dumpable_behavior().unwrap(),
+                rustix::process::DumpableBehavior::NotDumpable
+            );
+            let channel = detach_input().unwrap();
+            assert!(
+                rustix::io::fcntl_getfd(&channel)
+                    .unwrap()
+                    .contains(rustix::io::FdFlags::CLOEXEC)
+            );
+            assert_eq!(
+                std::fs::read_link("/proc/self/fd/0").unwrap(),
+                std::path::Path::new("/dev/null")
+            );
+            assert!(
+                Command::new("python3")
+                    .args([
+                        "-c",
+                        r#"
+import os
+for fd in os.listdir('/proc/self/fd'):
+    if int(fd) < 3: continue
+    try: os.fstat(int(fd))
+    except OSError: continue
+    raise AssertionError(fd)
+"#
+                    ])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            return;
+        }
+        let (_parent, child) = UnixStream::pair().unwrap();
+        assert!(
+            Command::new(std::env::current_exe().unwrap())
+                .env("ENZUI_CHANNEL_CHILD", "1")
+                .stdin(Stdio::from(OwnedFd::from(child)))
+                .arg("private_channel_is_not_inherited_by_launched_programs")
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
 
     #[tokio::test]
     async fn replies_are_bound_to_the_parent_request() {

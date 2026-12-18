@@ -349,6 +349,9 @@ fn agent() -> impl iced::futures::Stream<Item = Event> {
         tokio::select! {
             result = serve => {
                 if let Err(error) = result {
+                    if error.kind() == std::io::ErrorKind::UnexpectedEof {
+                        std::process::exit(0);
+                    }
                     eprintln!("enzimos-network-secrets: {error}");
                     std::process::exit(1);
                 }
@@ -359,6 +362,10 @@ fn agent() -> impl iced::futures::Stream<Item = Event> {
 }
 
 fn main() -> iced::Result {
+    if let Err(error) = enzimos_shell::dialog_process::prepare::<Event>() {
+        eprintln!("Credential dialog unavailable: {error}");
+        std::process::exit(1);
+    }
     i18n::initialize();
     enzimos_shell::polkit_agent::exit_with_parent();
     enzui_widgets::app_setup::run_with_services(

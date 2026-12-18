@@ -1165,7 +1165,52 @@ pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<(), String> {
             None
         }
     };
-    settings_portal::follow(&connection, events).await
+    let update = async {
+        const SERVICE: &str = "enzimos-portal";
+        crate::dialog_process::replacement(SERVICE).await;
+        loop {
+            if tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                connection.monitor_activity(),
+            )
+            .await
+            .is_ok()
+            {
+                continue;
+            }
+            // A frontend keeps settings and background signal subscriptions
+            // across requests. Its disappearance is the handover boundary.
+            let Ok(bus) = zbus::fdo::DBusProxy::new(&connection).await else {
+                continue;
+            };
+            if !matches!(
+                bus.name_has_owner(
+                    zbus::names::BusName::try_from("org.freedesktop.portal.Desktop").unwrap()
+                )
+                .await,
+                Ok(false)
+            ) {
+                continue;
+            }
+            let server = connection.object_server();
+            let Ok(inhibit) = server.interface::<_, portal_inhibit::Inhibit>(PATH).await else {
+                continue;
+            };
+            let Ok(print) = server.interface::<_, print_portal::Print>(PATH).await else {
+                continue;
+            };
+            if inhibit.get().await.active() || print.get().await.prepared() || renderer::busy() {
+                continue;
+            }
+            if crate::dialog_process::stale(SERVICE) {
+                return crate::dialog_process::restart(SERVICE);
+            }
+        }
+    };
+    tokio::select! {
+        result=settings_portal::follow(&connection,events)=>result,
+        result=update=>result,
+    }
 }
 
 #[cfg(test)]

@@ -1,11 +1,11 @@
 //! The enzUI polkit authentication agent: registers for this login session
 //! and shows a password dialog whenever an action needs an administrator.
 
-use enzui_security::secret::SecretText;
 use enzimos_shell::arm_delay::ArmGate;
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::polkit_agent::{AuthRequest, Command, Event};
 use enzimos_shell::system_dialog::{self, Note, Refit};
+use enzui_security::secret::SecretText;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
@@ -175,6 +175,14 @@ impl App {
                     dialog.checking = false;
                     return iced::widget::operation::focus(PASSWORD).chain(self.refit());
                 }
+            }
+            Message::Agent(Event::Retry { id }) => {
+                i18n::initialize();
+                return self.update(Message::Agent(Event::Notice {
+                    id,
+                    text: tr("shell-that-password-is-not-correct-try-again").into(),
+                    error: true,
+                }));
             }
             Message::Agent(Event::Notice { id, text, error }) => {
                 if let Some(dialog) = self.current.as_mut().filter(|d| d.request.id == id) {
@@ -382,7 +390,8 @@ impl App {
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             if self.current.is_some() {
-                iced::time::every(std::time::Duration::from_millis(500)).map(|_| Message::Appearance)
+                iced::time::every(std::time::Duration::from_millis(500))
+                    .map(|_| Message::Appearance)
             } else {
                 Subscription::none()
             },
@@ -433,6 +442,9 @@ fn agent() -> impl iced::futures::Stream<Item = Event> {
         tokio::select! {
             result = serve => {
                 if let Err(error) = result {
+                    if error.kind() == std::io::ErrorKind::UnexpectedEof {
+                        std::process::exit(0);
+                    }
                     eprintln!("enzimos-polkit-agent: {error}");
                     std::process::exit(1);
                 }
@@ -443,6 +455,10 @@ fn agent() -> impl iced::futures::Stream<Item = Event> {
 }
 
 fn main() -> iced::Result {
+    if let Err(error) = enzimos_shell::dialog_process::prepare::<Event>() {
+        eprintln!("Credential dialog unavailable: {error}");
+        std::process::exit(1);
+    }
     i18n::initialize();
     enzimos_shell::polkit_agent::exit_with_parent();
     enzui_widgets::app_setup::run_with_services(
@@ -490,6 +506,33 @@ mod tests {
             text: text.map(Into::into),
             repeat: false,
         })
+    }
+
+    #[test]
+    fn retry_uses_current_language() {
+        let Some(path) = std::env::var_os("ENZUI_RETRY_SETTINGS") else {
+            let file = tempfile::NamedTempFile::new().unwrap();
+            assert!(
+                std::process::Command::new(std::env::current_exe().unwrap())
+                    .env("ENZUI_RETRY_SETTINGS", file.path())
+                    .env("ENZUI_SHELL_SETTINGS", file.path())
+                    .arg("retry_uses_current_language")
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            return;
+        };
+        let mut app = prompting();
+        for lang in ["fr", "de"] {
+            std::fs::write(&path, format!(r#"{{"language":"{lang}"}}"#)).unwrap();
+            let _ = app.update(Message::Agent(Event::Retry { id: 7 }));
+            assert_eq!(
+                app.current.as_ref().unwrap().notice.as_ref().unwrap().0,
+                tr("shell-that-password-is-not-correct-try-again")
+            );
+            assert!(i18n::current().locale().to_string().starts_with(lang));
+        }
     }
 
     #[test]

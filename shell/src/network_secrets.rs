@@ -377,12 +377,13 @@ fn auth_dialog_output(output: &str) -> Vec<(String, SecretText)> {
 }
 
 /// Run the plugin's sign-in program and return the secrets it produced.
-async fn run_auth_dialog(
+async fn vpn_request(
     dialog: &std::path::Path,
     connection: &Settings,
     retry: bool,
+    commands: &mut mpsc::UnboundedReceiver<Command>,
+    deadline: tokio::time::Instant,
 ) -> Result<Settings, AgentError> {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
     let uuid = text(connection, "connection", "uuid").unwrap_or_default();
     let name = text(connection, "connection", "id").unwrap_or_default();
     let service = text(connection, "vpn", "service-type").unwrap_or_default();
@@ -400,6 +401,23 @@ async fn run_auth_dialog(
         .map_err(|_| {
             AgentError::NoSecrets(tr("shell-the-vpn-sign-in-program-is-not-installed").into())
         })?;
+    let failure = tokio::select! {
+        biased;
+        _=commands.recv()=>"shell-the-sign-in-was-cancelled",
+        _=tokio::time::sleep_until(deadline)=>"shell-nobody-answered-in-time",
+        result=exchange_vpn(&mut child,connection)=>return result,
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(1), child.kill()).await;
+    Err(AgentError::AgentCanceled(
+        crate::i18n::service_label(failure).into(),
+    ))
+}
+
+async fn exchange_vpn(
+    child: &mut tokio::process::Child,
+    connection: &Settings,
+) -> Result<Settings, AgentError> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
     let mut stdin = child
         .stdin
         .take()
@@ -433,19 +451,11 @@ async fn run_auth_dialog(
         }
         SecretText::new(text)
     };
-    let output = tokio::time::timeout(DEADLINE, read).await;
-    // The program waits for QUIT before it exits.
-    let _ = tokio::time::timeout(Duration::from_secs(1), stdin.write_all(b"QUIT\n\n")).await;
+    let output = read.await;
+    let _ = stdin.write_all(b"QUIT\n\n").await;
     drop(stdin);
-    let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
-    let values = match output {
-        Ok(output) => auth_dialog_output(output.expose_secret()),
-        Err(_) => {
-            return Err(AgentError::AgentCanceled(
-                crate::i18n::service_label("shell-nobody-answered-in-time").into(),
-            ));
-        }
-    };
+    let _ = child.wait().await;
+    let values = auth_dialog_output(output.expose_secret());
     if values.is_empty() {
         return Err(AgentError::UserCanceled(
             crate::i18n::service_label("shell-the-sign-in-was-cancelled").into(),
@@ -496,24 +506,7 @@ impl Agent {
                 tr("shell-the-enzui-agent-keeps-no-secrets").into(),
             ));
         }
-        if setting_name == "vpn"
-            && let Some(dialog) =
-                auth_dialog(&text(&connection, "vpn", "service-type").unwrap_or_default())
-        {
-            return run_auth_dialog(&dialog, &connection, flags & REQUEST_NEW != 0).await;
-        }
-        let (kind, message, fields) =
-            fields(&connection, &setting_name, &hints).map_err(AgentError::NoSecrets)?;
-        if fields.len() > MAX_FIELDS {
-            return Err(AgentError::NoSecrets(
-                tr("shell-the-request-asks-for-more-than-this-agent-shows").into(),
-            ));
-        }
-        let name = text(&connection, "connection", "id")
-            .unwrap_or_else(|| "network".into())
-            .chars()
-            .take(80)
-            .collect();
+        let deadline = tokio::time::Instant::now() + DEADLINE;
         let id = {
             let mut next = lock(&self.next);
             *next += 1;
@@ -529,41 +522,72 @@ impl Agent {
             }
             pending.insert(id, (connection_path.to_string(), setting_name.clone(), tx));
         }
-        let _ = self.events.send(Event::Ask(Ask {
-            id,
-            connection: name,
-            kind,
-            message,
-            retry: flags & REQUEST_NEW != 0,
-            fields: fields.clone(),
-        }));
-        let answer = tokio::time::timeout(DEADLINE, commands.recv()).await;
-        lock(&self.pending).remove(&id);
-        let _ = self.events.send(Event::Done { id });
-        match answer {
-            Ok(Some(Command::Answer { values, .. })) => {
-                let values: Vec<(String, SecretText)> = values
-                    .into_iter()
-                    .filter(|(key, value)| {
-                        fields.iter().any(|f| &f.key == key)
-                            && !value.is_empty()
-                            && value.expose_secret().len() <= 4096
-                    })
-                    .collect();
-                if values.is_empty() {
-                    return Err(AgentError::UserCanceled(
-                        tr("shell-nothing-was-entered").into(),
-                    ));
-                }
-                Ok(reply(&setting_name, &values))
-            }
-            Ok(Some(Command::Cancel { .. }) | None) => Err(AgentError::UserCanceled(
-                crate::i18n::service_label("shell-the-sign-in-was-cancelled").into(),
-            )),
-            Err(_) => Err(AgentError::AgentCanceled(
-                crate::i18n::service_label("shell-nobody-answered-in-time").into(),
-            )),
+        if setting_name == "vpn"
+            && let Some(dialog) =
+                auth_dialog(&text(&connection, "vpn", "service-type").unwrap_or_default())
+        {
+            let answer = vpn_request(
+                &dialog,
+                &connection,
+                flags & REQUEST_NEW != 0,
+                &mut commands,
+                deadline,
+            )
+            .await;
+            lock(&self.pending).remove(&id);
+            return answer;
         }
+        let result = async {
+            let (kind, message, fields) =
+                fields(&connection, &setting_name, &hints).map_err(AgentError::NoSecrets)?;
+            if fields.len() > MAX_FIELDS {
+                return Err(AgentError::NoSecrets(
+                    tr("shell-the-request-asks-for-more-than-this-agent-shows").into(),
+                ));
+            }
+            let name = text(&connection, "connection", "id")
+                .unwrap_or_else(|| "network".into())
+                .chars()
+                .take(80)
+                .collect();
+            let _ = self.events.send(Event::Ask(Ask {
+                id,
+                connection: name,
+                kind,
+                message,
+                retry: flags & REQUEST_NEW != 0,
+                fields: fields.clone(),
+            }));
+            let answer = tokio::time::timeout_at(deadline, commands.recv()).await;
+            let _ = self.events.send(Event::Done { id });
+            match answer {
+                Ok(Some(Command::Answer { values, .. })) => {
+                    let values: Vec<(String, SecretText)> = values
+                        .into_iter()
+                        .filter(|(key, value)| {
+                            fields.iter().any(|f| &f.key == key)
+                                && !value.is_empty()
+                                && value.expose_secret().len() <= 4096
+                        })
+                        .collect();
+                    if values.is_empty() {
+                        return Err(AgentError::UserCanceled(
+                            tr("shell-nothing-was-entered").into(),
+                        ));
+                    }
+                    Ok(reply(&setting_name, &values))
+                }
+                Ok(Some(Command::Cancel { .. }) | None) => Err(AgentError::UserCanceled(
+                    crate::i18n::service_label("shell-the-sign-in-was-cancelled").into(),
+                )),
+                Err(_) => Err(AgentError::AgentCanceled(
+                    crate::i18n::service_label("shell-nobody-answered-in-time").into(),
+                )),
+            }
+        }
+        .await;
+        lock(&self.pending).remove(&id);
+        result
     }
     #[allow(
         clippy::unused_async,
@@ -676,8 +700,13 @@ pub async fn run(
     );
     register(&system).await?;
     use iced::futures::StreamExt;
+    const SERVICE: &str = "enzimos-network-secrets-service";
+    let update =
+        crate::dialog_process::after_update(SERVICE, &system, || lock(&pending).is_empty());
+    tokio::pin!(update);
     loop {
         tokio::select! {
+            ()=&mut update=>return Ok(()),
             command = commands.recv() => {
                 let Some(command) = command else { return Ok(()) };
                 let id = match &command {
@@ -709,6 +738,43 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn vpn_withdrawal_and_deadline_reap_the_helper() {
+        use std::os::unix::fs::PermissionsExt;
+        for cancel in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let script = dir.path().join("prompt");
+            let pid = dir.path().join("pid");
+            std::fs::write(
+                &script,
+                format!("#!/bin/sh\necho $$ > '{}'\nexec sleep 60\n", pid.display()),
+            )
+            .unwrap();
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let deadline = tokio::time::Instant::now()
+                + Duration::from_millis(if cancel { 5000 } else { 500 });
+            let connection = Settings::new();
+            let request = vpn_request(&script, &connection, false, &mut rx, deadline);
+            let stop = async {
+                while !pid.exists() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                if cancel {
+                    tx.send(Command::Cancel { id: 1 }).unwrap();
+                }
+            };
+            let (answer, _) = tokio::time::timeout(Duration::from_secs(2), async {
+                tokio::join!(request, stop)
+            })
+            .await
+            .unwrap();
+            assert!(matches!(answer, Err(AgentError::AgentCanceled(_))));
+            let pid = std::fs::read_to_string(pid).unwrap();
+            assert!(!std::path::Path::new(&format!("/proc/{}", pid.trim())).exists());
+        }
+    }
 
     fn settings(entries: &[(&str, &str, Value<'_>)]) -> Settings {
         let mut out: Settings = HashMap::new();

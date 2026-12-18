@@ -40,6 +40,9 @@ pub struct AuthRequest {
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Begin(AuthRequest),
+    Retry {
+        id: u64,
+    },
     /// PAM asks a question; `secret` hides the typing.
     Prompt {
         id: u64,
@@ -83,7 +86,9 @@ impl Prompt for Event {
     fn route(&self) -> Route {
         match self {
             Self::Begin(request) => Route::Start(request.id),
-            Self::Prompt { id, .. } | Self::Notice { id, .. } => Route::Update(*id),
+            Self::Retry { id } | Self::Prompt { id, .. } | Self::Notice { id, .. } => {
+                Route::Update(*id)
+            }
             Self::Done { id } => Route::End(*id),
             Self::Unavailable(_) => Route::Unavailable,
         }
@@ -446,17 +451,18 @@ impl Agent {
             identities: people.clone(),
             preferred: uid,
         }));
-        let mut attempts = 0;
+        let mut failures = 0;
+        let mut delay = false;
         let result = loop {
             let Some(user) = people.iter().find(|p| p.uid == uid).map(|p| p.name.clone()) else {
                 break Err(AgentError::Failed(tr("shell-unknown-identity").into()));
             };
-            if attempts >= 3 {
+            if failures >= 3 {
                 break Err(AgentError::Failed(
                     crate::i18n::service_label("shell-authentication-was-cancelled").into(),
                 ));
             }
-            if attempts > 0 {
+            if std::mem::take(&mut delay) {
                 if let Err(outcome) = machine(
                     tokio::time::sleep(std::time::Duration::from_millis(750)),
                     &mut commands,
@@ -472,18 +478,12 @@ impl Agent {
                     ));
                 }
             }
-            attempts += 1;
             match converse(&user, &cookie, id, &self.events, &mut commands).await {
                 Outcome::Success => break Ok(()),
                 Outcome::Failed => {
-                    let _ = self.events.send(Event::Notice {
-                        id,
-                        text: crate::i18n::service_label(
-                            "shell-that-password-is-not-correct-try-again",
-                        )
-                        .into(),
-                        error: true,
-                    });
+                    failures += 1;
+                    delay = true;
+                    let _ = self.events.send(Event::Retry { id });
                 }
                 Outcome::Switch(next) if people.iter().any(|p| p.uid == next) => {
                     uid = next;
@@ -640,8 +640,17 @@ async fn serve(
         .await
         .map_err(|_| tr("shell-polkit-is-not-available"))?;
     register(system, session).await?;
+    const SERVICE: &str = "enzimos-polkit-agent-service";
+    let update = crate::dialog_process::after_update(SERVICE, system, || {
+        pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty()
+    });
+    tokio::pin!(update);
     loop {
         tokio::select! {
+            ()=&mut update=>return Ok(()),
             command = commands.recv() => {
                 let Some(command) = command else { break };
                 let id = match &command {

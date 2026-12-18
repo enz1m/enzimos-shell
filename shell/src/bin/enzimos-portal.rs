@@ -2937,6 +2937,10 @@ fn main() -> iced::Result {
         }
         return Ok(());
     }
+    if let Err(error)=desktop_portal::renderer::prepare() {
+        eprintln!("Portal renderer unavailable: {error}");
+        std::process::exit(1);
+    }
     enzimos_shell::polkit_agent::exit_with_parent();
     i18n::initialize();
     enzui_widgets::app_setup::run_with_services(

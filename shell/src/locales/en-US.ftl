@@ -6945,3 +6945,4 @@ shell-rounded-screen-corners = Rounded screen corners
 shell-screen-corner-description = Round the screen’s corners. Fullscreen apps and screenshots aren’t affected.
 shell-corners-internal = Built-in screen
 shell-corners-external = External displays
+shell-welcome-screen-corners = Round the corners of the built-in screen. Fullscreen apps and screenshots aren’t affected.

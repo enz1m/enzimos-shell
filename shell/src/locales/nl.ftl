@@ -6894,3 +6894,4 @@ shell-rounded-screen-corners = Afgeronde schermhoeken
 shell-screen-corner-description = Rond de schermhoeken af. Apps op volledig scherm en schermafbeeldingen blijven ongewijzigd.
 shell-corners-internal = Ingebouwd scherm
 shell-corners-external = Externe schermen
+shell-welcome-screen-corners = Rond de hoeken van het ingebouwde scherm af. Apps op volledig scherm en schermafbeeldingen blijven ongewijzigd.

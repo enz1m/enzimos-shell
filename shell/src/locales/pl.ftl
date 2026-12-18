@@ -6949,3 +6949,4 @@ shell-rounded-screen-corners = Zaokrąglone rogi ekranu
 shell-screen-corner-description = Zaokrąglij rogi ekranu. Nie wpływa to na aplikacje pełnoekranowe ani zrzuty ekranu.
 shell-corners-internal = Wbudowany ekran
 shell-corners-external = Zewnętrzne ekrany
+shell-welcome-screen-corners = Zaokrąglij rogi wbudowanego ekranu. Nie wpływa to na aplikacje pełnoekranowe ani zrzuty ekranu.

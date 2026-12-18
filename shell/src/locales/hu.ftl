@@ -6894,3 +6894,4 @@ shell-rounded-screen-corners = Lekerekített képernyősarkok
 shell-screen-corner-description = A képernyő sarkainak lekerekítése. A teljes képernyős alkalmazásokat és a képernyőképeket nem érinti.
 shell-corners-internal = Beépített kijelző
 shell-corners-external = Külső kijelzők
+shell-welcome-screen-corners = A beépített kijelző sarkainak lekerekítése. A teljes képernyős alkalmazásokat és a képernyőképeket nem érinti.

@@ -6894,3 +6894,4 @@ shell-rounded-screen-corners = Abgerundete Bildschirmecken
 shell-screen-corner-description = Bildschirmecken abrunden. Vollbild-Apps und Bildschirmfotos bleiben unverändert.
 shell-corners-internal = Integrierter Bildschirm
 shell-corners-external = Externe Bildschirme
+shell-welcome-screen-corners = Die Ecken des integrierten Bildschirms abrunden. Vollbild-Apps und Bildschirmfotos bleiben unverändert.

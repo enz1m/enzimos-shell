@@ -6894,3 +6894,4 @@ shell-rounded-screen-corners = Rundade skärmhörn
 shell-screen-corner-description = Runda av skärmens hörn. Helskärmsappar och skärmbilder påverkas inte.
 shell-corners-internal = Inbyggd skärm
 shell-corners-external = Externa skärmar
+shell-welcome-screen-corners = Runda av hörnen på den inbyggda skärmen. Helskärmsappar och skärmbilder påverkas inte.

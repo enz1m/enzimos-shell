@@ -1019,7 +1019,7 @@ impl Welcome {
         let mut body = column![
             self.scale_setting(),
             enz_preferences_row(tr("shell-rounded-screen-corners"))
-                .subtitle(tr("shell-screen-corner-description"))
+                .subtitle(tr("shell-welcome-screen-corners"))
                 .switch(self.settings.compositor.rounded_screen_corners, |on| {
                     Message::Change(Change::Display(
                         enzimos_shell::desktop_preferences::DisplayChange::RoundedCorners(on),

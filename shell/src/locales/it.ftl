@@ -6894,3 +6894,4 @@ shell-rounded-screen-corners = Angoli dello schermo arrotondati
 shell-screen-corner-description = Arrotonda gli angoli dello schermo. Le app a schermo intero e le schermate restano invariate.
 shell-corners-internal = Schermo integrato
 shell-corners-external = Schermi esterni
+shell-welcome-screen-corners = Arrotonda gli angoli dello schermo integrato. Le app a schermo intero e le schermate restano invariate.

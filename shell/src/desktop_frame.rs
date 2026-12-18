@@ -660,11 +660,14 @@ pub async fn run(
     let initial = *appearance.borrow_and_update();
     let mut child = Command::new(executable)
         .args([output, initial.command().trim()])
+        .process_group(0)
+        .env(crate::native_helper::CHILD_ROLE, "frame")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| tr("shell-could-not-start-desktop-frame"))?;
+    let _group = crate::native_helper::StartupGroup::new(child.id());
     use tokio::io::AsyncReadExt;
     let mut output = child
         .stdout

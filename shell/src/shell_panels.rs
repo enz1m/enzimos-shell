@@ -295,6 +295,7 @@ impl Shell {
     }
 
     pub(crate) fn close_controls(&mut self) -> Task<Message> {
+        self.cancel_system_read();
         self.control_requested = false;
         self.control_frames = 0;
         if self.control_center.is_none() && !self.control_opening {
@@ -339,6 +340,7 @@ impl Shell {
         if self.control_center.is_none() && !self.control_opening {
             return Task::none();
         }
+        self.cancel_system_read();
         self.control_requested = false;
         self.control_frames = 0;
         self.control_visible = false;
@@ -360,45 +362,62 @@ impl Shell {
             .map_or_else(Task::none, |id| self.finish_panel_close(id))
     }
 
+    pub(crate) fn cancel_system_read(&mut self) {
+        self.system_generation = self.system_generation.wrapping_add(1);
+        if let Some(read) = self.system_read.take() {
+            read.abort();
+        }
+        self.system_busy = false;
+    }
+
     pub(crate) fn refresh_system(&mut self, action: Option<Action>) -> Task<Message> {
+        self.cancel_system_read();
         self.system_busy = true;
-        self.system_action_busy = action.is_some();
         let controls = self.controls.clone();
-        // NetworkManager's signals keep the network current; an action reads
-        // it at once, for the control that changed it.
+        let (generation, a, n) = (
+            self.system_generation,
+            self.audio_generation,
+            self.network_generation,
+        );
         let network = !self.network_watched || action.is_some();
         let audio = !self.audio_watched || action.is_some();
-        Task::perform(
+        let (task, handle) = Task::perform(
             async move {
-                let result = if let Some(action) = &action {
-                    tokio::time::timeout(std::time::Duration::from_secs(30), controls.apply(action))
-                        .await
-                        .unwrap_or_else(|_| Err(tr("shell-the-service-did-not-answer").into()))
-                } else {
-                    Ok(())
-                };
-                let snapshot = controls.snapshot_with(network, audio).await;
-                (action, result, snapshot)
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(8),
+                    controls.snapshot_with(network, audio),
+                )
+                .await
+                .ok()
             },
-            |(action, result, snapshot)| Message::SystemRefreshed(action, result, snapshot),
+            move |snapshot| Message::SystemRefreshed(generation, a, n, action.clone(), snapshot),
         )
+        .abortable();
+        self.system_read = Some(handle);
+        task
     }
 
     pub(crate) fn enqueue_system(&mut self, action: Action) -> Task<Message> {
         self.notice = None;
+        let Some(action) = self.system_queue.start(action) else {
+            return Task::none();
+        };
+        let controls = self.controls.clone();
         if action == Action::Lock {
-            let controls = self.controls.clone();
             return Task::perform(
                 async move { controls.apply(&Action::Lock).await },
                 Message::LockFinished,
             );
         }
-        if self.system_busy {
-            self.system_queue.push(action);
-            Task::none()
-        } else {
-            self.refresh_system(Some(action))
-        }
+        let request = action.clone();
+        Task::perform(
+            async move {
+                tokio::time::timeout(std::time::Duration::from_secs(30), controls.apply(&request))
+                    .await
+                    .unwrap_or_else(|_| Err(tr("shell-the-service-did-not-answer").into()))
+            },
+            move |result| Message::ActionFinished(action.clone(), result),
+        )
     }
 
     pub(crate) fn enqueue(&mut self, request: Request) -> Task<Message> {

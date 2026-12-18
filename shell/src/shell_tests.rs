@@ -446,3 +446,26 @@ fn capture_sources_hide_the_clipboard_preview_but_a_sharing_grant_does_not() {
     shell.compositor_capture = true;
     assert!(shell.screen_may_be_seen());
 }
+
+#[test]
+fn old_reads_cannot_replace_live_controls() {
+    let mut shell = controls_shell();
+    shell.system.network.wifi_enabled = Some(true);
+    shell.network_generation = 2;
+    let mut old = SystemSnapshot::default();
+    old.network.wifi_enabled = Some(false);
+    let _ = shell.update(Message::SystemRefreshed(
+        shell.system_generation,
+        0,
+        1,
+        Some(Action::Wifi(false)),
+        Some(old),
+    ));
+    assert_eq!(shell.system.network.wifi_enabled, Some(true));
+    shell.disk_probe_pending = true;
+    let _ = shell.update(Message::DiskChecked(Instant::now(), true));
+    assert!(!shell.disk_probe_pending && shell.notice.is_none());
+    shell.setup_errors.settings = Some("settings".into());
+    shell.setup_errors.lock = Some("lock".into());
+    assert_eq!(shell.setup_errors.message(), Some("lock"));
+}

@@ -1,3 +1,4 @@
+use enzimos_shell::system_controls::Lane;
 use super::{Action, Message, Shell};
 pub(crate) mod connections;
 use enzui_core::{
@@ -281,15 +282,16 @@ pub(super) fn info(shell: &Shell, action: QuickAction) -> Info {
     if action == QuickAction::Dictation && shell.system.dictation && shell.dictation.downloaded {
         info.detail = tr("shell-dictation-ready").into();
     }
-    if matches!(
-        action,
-        QuickAction::Network
-            | QuickAction::Bluetooth
-            | QuickAction::Lock
-            | QuickAction::Power
-            | QuickAction::GameMode
-    ) {
-        info.enabled &= !shell.system_action_busy;
+    let lane = match action {
+        QuickAction::Network => Some(Lane::Network),
+        QuickAction::Bluetooth => Some(Lane::Bluetooth),
+        QuickAction::Lock => Some(Lane::Lock),
+        QuickAction::Power => Some(Lane::Power),
+        QuickAction::GameMode => Some(Lane::Game),
+        _ => None,
+    };
+    if lane.is_some_and(|lane| shell.system_queue.busy(lane)) {
+        info.enabled = false;
     }
     if (action == QuickAction::Bluetooth && !shell.system.bluetooth_service_unavailable)
         || (action == QuickAction::Network && shell.system.network.wifi_present)
@@ -705,7 +707,15 @@ fn quick_details(shell: &Shell, action: QuickAction) -> Option<Element<'_, Messa
         .padding([4, 8])
         .into()
     };
-    let writes = shell.system.system_writes && !shell.system_action_busy && !shell.control_placing;
+    let writes = shell.system.system_writes
+        && !shell
+            .system_queue
+            .busy(if action == QuickAction::PowerMode {
+                Lane::Profile
+            } else {
+                Lane::Drives
+            })
+        && !shell.control_placing;
     let settings = |page: &'static str| {
         enz_button(tr("shell-settings"), Message::SettingsPage(page))
             .kind(ButtonKind::Quiet)
@@ -1110,7 +1120,7 @@ fn audio_devices(shell: &Shell) -> Element<'_, Message> {
                         icon,
                         device.label.clone(),
                         devices.selected(device),
-                        !shell.system_action_busy,
+                        !shell.system_queue.busy(Lane::Audio),
                         Message::SystemAction(Action::AudioDevice(device.clone())),
                     ));
                 }
@@ -1130,7 +1140,8 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
     let font = f32::from(shell.metrics.text);
     let radius = f32::from(shell.metrics.radius);
     let (left_inset, right_inset) = shell.control_attachment.insets(radius);
-    let lock_ready = shell.system.available(QuickAction::Lock) && !shell.system_action_busy;
+    let lock_ready =
+        shell.system.available(QuickAction::Lock) && !shell.system_queue.busy(Lane::Lock);
     let header_actions = !shell.accessibility_menu;
     let header_glyph = f32::from(shell.metrics.icon);
     let header_control = header_glyph + 14.0;
@@ -1232,22 +1243,6 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
     } else {
         body = body.push(header);
     }
-    if let Some(notice) = shell.setup_errors.message() {
-        body = body.push(enz_text(notice).size_px(font).into_element());
-    }
-    if shell.system.platform.as_ref().is_some_and(|platform| {
-        !platform.system1
-            && (platform.enzimos
-                || platform.system1_advertised
-                || enzimos_shell::desktop_session::mode()
-                    == enzimos_shell::desktop_session::Mode::Installed)
-    }) {
-        body = body.push(
-            enz_text(tr("shell-the-enzimos-system-service-is-not-available"))
-                .size_px(font)
-                .into_element(),
-        );
-    }
     if let Some(action) = &shell.confirm {
         let (title, detail) = match action {
             Action::Wifi(false) => (
@@ -1329,7 +1324,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
         body = body.push(
             row![
                 enz_button(label, Message::SystemAction(go))
-                    .enabled(!shell.system_action_busy)
+                    .enabled(!shell.system_queue.busy(Lane::Power))
                     .into_element(),
                 enz_button(tr("shell-cancel"), Message::CancelConfirm)
                     .kind(ButtonKind::Quiet)
@@ -1338,7 +1333,7 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
             .spacing(10),
         );
     } else if shell.power_menu {
-        let enabled = shell.system.power && !shell.system_action_busy;
+        let enabled = shell.system.power && !shell.system_queue.busy(Lane::Power);
         let theme = shell.window_tokens(shell.control_center);
         let tile = |icon: &'static str,
                     label: &'static str,
@@ -1470,6 +1465,27 @@ pub(crate) fn view(shell: &Shell) -> Element<'_, Message> {
     }
     if let Some(actions) = actions_row {
         body = body.push(actions);
+    }
+    if let Some(notice) = shell.setup_errors.message() {
+        body = body.push(enz_text(notice).size_px(font).wrap(true).into_element());
+    }
+    if shell.system.platform.as_ref().is_some_and(|platform| {
+        !platform.system1
+            && (platform.enzimos
+                || platform.system1_advertised
+                || enzimos_shell::desktop_session::mode()
+                    == enzimos_shell::desktop_session::Mode::Installed)
+    }) {
+        body = body.push(
+            enz_text(if shell.system.drives.is_none() {
+                tr("shell-drives-unavailable-now")
+            } else {
+                tr("shell-the-enzimos-system-service-is-not-available")
+            })
+            .size_px(font)
+            .wrap(true)
+            .into_element(),
+        );
     }
     let content = iced::widget::mouse_area(
         container(

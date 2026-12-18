@@ -4,6 +4,9 @@ use std::time::{Duration, Instant};
 const LIMIT: Duration = Duration::from_millis(500);
 type Activity = (&'static str, Instant);
 static STATE: Mutex<Option<Activity>> = Mutex::new(None);
+// Set only while idle. During animation the pending timer observes the
+// current handler without requesting a wake on every event.
+static IDLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static WAKE: Condvar = Condvar::new();
 
 pub(super) struct Guard;
@@ -16,7 +19,8 @@ pub(super) fn enter(operation: &'static str) -> Guard {
             .spawn(watch);
     });
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    if state.replace((operation, Instant::now())).is_none() {
+    *state = Some((operation, Instant::now()));
+    if IDLE.swap(false, std::sync::atomic::Ordering::Relaxed) {
         WAKE.notify_one();
     }
     Guard
@@ -32,14 +36,18 @@ fn watch() {
     let mut reported = None;
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     loop {
-        let Some((operation, start)) = *state else {
+        let Some((operation, start)) = state.filter(|(_, start)| reported != Some(*start)) else {
+            IDLE.store(true, std::sync::atomic::Ordering::Relaxed);
             state = WAKE.wait(state).unwrap_or_else(|e| e.into_inner());
+            // A short callback may already have returned. No newer one can
+            // reach its deadline during the next interval.
+            if state.is_none() {
+                drop(state);
+                std::thread::sleep(LIMIT);
+                state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+            }
             continue;
         };
-        if reported == Some(start) {
-            state = WAKE.wait(state).unwrap_or_else(|e| e.into_inner());
-            continue;
-        }
         if let Some(left) = LIMIT.checked_sub(start.elapsed()) {
             state = WAKE
                 .wait_timeout(state, left)
@@ -54,8 +62,12 @@ fn watch() {
                 .ok()
                 .and_then(|line| line.split_whitespace().next().map(str::to_owned))
                 .unwrap_or_default();
+        if *STATE.lock().unwrap_or_else(|e| e.into_inner()) != Some((operation, start)) {
+            state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+            continue;
+        }
         let message = format!(
-            "PRIORITY=4\nSYSLOG_IDENTIFIER=enzimos-shell\nMESSAGE=UI stalled in {operation} for {} ms (syscall {syscall})\n",
+            "PRIORITY=4\nSYSLOG_IDENTIFIER=enzimos-shell\nMESSAGE=UI handler {operation} elapsed {} ms (sampled syscall {syscall})\n",
             start.elapsed().as_millis()
         );
         if let Ok(socket) = std::os::unix::net::UnixDatagram::unbound() {

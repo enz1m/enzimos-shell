@@ -174,6 +174,7 @@ impl Worker {
             .arg(slot.path())
             .arg("--pipe-source-v2")
             .env_clear()
+            .env(crate::native_helper::CHILD_ROLE, "plugin")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

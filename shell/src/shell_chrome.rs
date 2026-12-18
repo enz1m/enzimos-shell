@@ -58,7 +58,6 @@ impl Shell {
             Message::FrameStopped(result) => {
                 if let Err(error) = result {
                     eprintln!("enzimos-shell: {error}");
-                    self.setup_errors.frame = Some(error);
                 }
                 self.check_outputs()
             }
@@ -1259,41 +1258,56 @@ impl Shell {
                     Task::none()
                 }
             }
-            Message::SystemRefreshed(action, result, snapshot) => {
+            Message::ActionFinished(action, result) => {
+                let next = self.system_queue.finish(action.lane());
+                if let Some(next) = next {
+                    let task = self.enqueue_system(next);
+                    if let Err(error) = result {
+                        self.notice = Some(error);
+                    }
+                    return task;
+                }
+                if let Err(error) = result {
+                    self.notice = Some(error);
+                }
+                if matches!(action, Action::Volume(_) | Action::Mute(_)) {
+                    self.volume_draft = None;
+                }
+                if matches!(action, Action::Brightness(_)) {
+                    self.brightness_draft = None;
+                }
+                // A timeout does not imply the remote mutation was rolled back.
+                self.refresh_system(Some(action))
+            }
+            Message::SystemRefreshed(generation, a, n, action, snapshot) => {
+                if generation != self.system_generation {
+                    return Task::none();
+                }
+                self.system_busy = false;
+                self.system_read = None;
+                let Some(snapshot) = snapshot else {
+                    if action.is_some() {
+                        self.notice = Some(tr("shell-the-service-did-not-answer").into());
+                    }
+                    return Task::none();
+                };
                 let devices = if matches!(action, Some(Action::AudioDevice(_))) {
                     Task::done(Message::RefreshAudioDevices)
                 } else {
                     Task::none()
                 };
-                self.system_busy = false;
-                self.system_action_busy = false;
-                if let Some(Action::Volume(value)) = action
-                    && self.volume_draft == Some(value)
-                {
-                    self.volume_draft = None;
-                }
-                if let Some(Action::Brightness(value)) = action
-                    && self.brightness_draft == Some(value)
-                {
-                    self.brightness_draft = None;
-                }
-                let result_ok = result.is_ok();
-                if let Err(error) = result {
-                    self.notice = Some(error);
-                }
                 let before = self.visible_controls();
                 let mut snapshot = snapshot;
-                if self.network_watched && action.is_none() {
+                if n != self.network_generation || (self.network_watched && action.is_none()) {
                     snapshot.network = self.system.network.clone();
                 }
-                if self.audio_watched && action.is_none() {
+                if a != self.audio_generation || (self.audio_watched && action.is_none()) {
                     snapshot.audio = self.system.audio;
                     snapshot.microphone = self.system.microphone;
                 }
                 snapshot.network.connectivity = self.system.network.connectivity;
-                let unchanged = action.is_none()
-                    && result_ok
-                    && format!("{:?}", self.system) == format!("{snapshot:?}");
+                let unchanged =
+                    action.is_none() && format!("{:?}", self.system) == format!("{snapshot:?}");
                 let radio_changed = match self.control_details {
                     Some(enzimos_shell::settings::QuickAction::Network) => {
                         self.system.network.wifi_enabled != snapshot.network.wifi_enabled
@@ -1359,13 +1373,8 @@ impl Shell {
                     Task::none()
                 };
                 self.quiet = unchanged && before.actions == after.actions;
-                let next = if let Some(action) = self.system_queue.pop() {
-                    self.refresh_system(Some(action))
-                } else {
-                    Task::none()
-                };
                 let notifications = self.notification_preferences();
-                Task::batch([reflow, next, devices, connections, warning, notifications])
+                Task::batch([reflow, devices, connections, warning, notifications])
             }
             Message::Screenshot => {
                 let next = Message::CaptureScreenshot;
@@ -1541,7 +1550,12 @@ impl Shell {
             if !std::mem::replace(&mut self.session_forgotten, true)
                 && let Some(path) = enzimos_shell::session_restore::path()
             {
-                let _ = std::fs::remove_file(path);
+                return Task::perform(
+                    async move {
+                        let _ = tokio::fs::remove_file(path).await;
+                    },
+                    |()| Message::RegionInterior,
+                );
             }
             return Task::none();
         }

@@ -119,6 +119,7 @@ struct Shell {
     remote_sharing: Option<enzimos_shell::remote_access::SharingGrant>,
     /// The window that draws copied content over the bar, out of screen captures.
     private_preview: shell_private_preview::State,
+    disk_probe_pending: bool,
     recording: Option<enzimos_shell::recording::Recording>,
     recording_start: Option<bool>,
     night_light: Option<enzimos_shell::night_light::NightLight>,
@@ -158,7 +159,10 @@ struct Shell {
     audio_request: u64,
     control_connections: control_center::connections::State,
     system_busy: bool,
-    system_action_busy: bool,
+    system_read: Option<iced::task::Handle>,
+    system_generation: u64,
+    audio_generation: u64,
+    network_generation: u64,
     system_queue: ActionQueue,
     control_center: Option<window::Id>,
     shortcut_overlay: shortcut_overlay::State,
@@ -356,7 +360,7 @@ impl Shell {
         let frame_compositor = compositor.clone();
         let frame = Task::perform(
             async move {
-                let output = frame_compositor.prepare_desktop_frame().await?;
+                let output = frame_compositor.initialize_desktop().await?;
                 let executable = std::env::current_exe()
                     .map_err(|_| tr("shell-cannot-locate-desktop-frame"))?
                     .with_file_name("enzimos-desktop-frame");
@@ -411,6 +415,7 @@ impl Shell {
             compositor_capture: false,
             remote_sharing: Self::read_sharing_grant(),
             private_preview: Default::default(),
+            disk_probe_pending: false,
             recording: None,
             recording_start: None,
             night_light: None,
@@ -455,7 +460,10 @@ impl Shell {
             audio_request: 0,
             control_connections: Default::default(),
             system_busy: false,
-            system_action_busy: false,
+            system_read: None,
+            system_generation: 0,
+            audio_generation: 0,
+            network_generation: 0,
             system_queue: ActionQueue::default(),
             control_center: None,
             shortcut_overlay: Default::default(),
@@ -821,6 +829,7 @@ impl Shell {
                 Task::none()
             }
             Message::Connectivity(connectivity) => {
+                self.network_generation = self.network_generation.wrapping_add(1);
                 let refresh = if let Some(devices) = connectivity.devices {
                     let network: enzimos_shell::system_controls::Network = devices.into();
                     let changed = network.wifi_enabled != self.system.network.wifi_enabled
@@ -962,9 +971,12 @@ impl Shell {
             Message::Crashes(None) | Message::CrashNotified(Ok(())) => Task::none(),
             Message::SessionApps(Ok(())) => Task::none(),
             Message::LockFinished(result) => {
+                self.system_queue
+                    .finish(enzimos_shell::system_controls::Lane::Lock);
                 self.setup_errors.lock = result.err();
                 self.notice.clone_from(&self.setup_errors.lock);
-                Task::none()
+                self.control_body = None;
+                self.reflow_controls()
             }
             Message::FocusReturned(result) => {
                 if let Err(error) = result {
@@ -1028,8 +1040,24 @@ impl Shell {
                 Task::none()
             }
             Message::RecordingTick => self.recording_tick(),
+            Message::DiskChecked(started, low) => {
+                self.disk_probe_pending = false;
+                if low
+                    && self
+                        .recording
+                        .as_ref()
+                        .is_some_and(|r| r.started == started)
+                {
+                    self.notice =
+                        Some(tr("shell-recording-stopped-the-disk-is-nearly-full").into());
+                    return self.stop_recording();
+                }
+                Task::none()
+            }
             Message::RecordOutput(output) => match output {
-                Ok(output) => self.start_recording(enzimos_shell::recording::Target::Output(output)),
+                Ok(output) => {
+                    self.start_recording(enzimos_shell::recording::Target::Output(output))
+                }
                 Err(error) => {
                     self.notice = Some(error);
                     Task::none()
@@ -1055,6 +1083,7 @@ impl Shell {
                     || usage.output.is_some()
                     || usage.input.is_some();
                 if watched || self.audio_watched {
+                    self.audio_generation = self.audio_generation.wrapping_add(1);
                     self.system.audio = usage.output;
                     self.system.microphone = usage.input;
                     self.audio_watched = watched;
@@ -1246,6 +1275,7 @@ impl Shell {
             | Message::Confirm(..)
             | Message::CancelConfirm
             | Message::ShowPower
+            | Message::ActionFinished(..)
             | Message::SystemRefreshed(..)
             | Message::Screenshot
             | Message::CaptureScreenshot
@@ -1317,6 +1347,10 @@ fn seed_first_run(settings: Option<&SettingsStore>, root: &std::path::Path) -> R
 }
 
 fn main() -> iced::Result {
+    if std::env::var_os(enzimos_shell::native_helper::CHILD_ROLE).is_some() {
+        eprintln!("enzimos-shell: refusing recursive helper launch");
+        std::process::exit(2);
+    }
     i18n::initialize();
     let root = std::env::var_os("ENZUI_DESKTOP_ROOT")
         .map(PathBuf::from)

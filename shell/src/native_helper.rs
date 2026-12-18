@@ -1,6 +1,27 @@
 use std::io::Read;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+
+pub const CHILD_ROLE: &str = "ENZUI_SHELL_CHILD_ROLE";
+
+/// Only for children launched in their own process group. Keep armed through
+/// startup so cancellation also stops descendants holding inherited pipes.
+pub struct StartupGroup(Option<rustix::process::Pid>);
+impl StartupGroup {
+    pub fn new(id: Option<u32>) -> Self {
+        Self(id.and_then(|pid| rustix::process::Pid::from_raw(pid as i32)))
+    }
+    pub fn detach(&mut self) {
+        self.0 = None;
+    }
+}
+impl Drop for StartupGroup {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+        }
+    }
+}
 
 // Bundled helpers are native executables. A launcher installed over its
 // target can recursively exec itself without ever returning a spawn error.
@@ -12,10 +33,15 @@ pub fn available(path: &Path) -> bool {
     else {
         return false;
     };
+    let Ok(own) = std::env::current_exe().and_then(std::fs::metadata) else {
+        return false;
+    };
     let mut magic = [0; 4];
-    file.metadata()
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        && file.read_exact(&mut magic).is_ok()
+    file.metadata().is_ok_and(|m| {
+        (m.dev(), m.ino()) != (own.dev(), own.ino())
+            && m.is_file()
+            && m.permissions().mode() & 0o111 != 0
+    }) && file.read_exact(&mut magic).is_ok()
         && &magic == b"\x7fELF"
 }
 
@@ -32,7 +58,12 @@ mod tests {
         file.set_permissions(std::fs::Permissions::from_mode(0o700))
             .unwrap();
         assert!(!available(&path));
-        std::fs::remove_file(path).unwrap();
-        assert!(available(&std::env::current_exe().unwrap()));
+        std::fs::remove_file(&path).unwrap();
+        let own = std::env::current_exe().unwrap();
+        assert!(!available(&own));
+        std::os::unix::fs::symlink(own, &path).unwrap();
+        assert!(!available(&path));
+        std::fs::remove_file(&path).unwrap();
+        assert!(available(Path::new("/usr/bin/true")));
     }
 }

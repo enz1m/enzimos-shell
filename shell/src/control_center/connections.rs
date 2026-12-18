@@ -138,7 +138,6 @@ pub(super) fn radio_toggle_allowed(shell: &Shell) -> bool {
 fn permitted(shell: &Shell) -> bool {
     shell.system.system_writes
         && !shell.control_placing
-        && !shell.system_action_busy
         && shell.confirm.is_none()
         && !shell.power_menu
         && !shell.accessibility_menu

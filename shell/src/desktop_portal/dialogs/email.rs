@@ -135,6 +135,7 @@ async fn default_mail_handler() -> Option<(PathBuf, Option<String>)> {
 async fn compose_mail(options: Options) -> Option<()> {
     let paths = attachment_paths(&options)?;
     let mut uri = mailto(&options, &paths)?;
+    let mut grants = None;
     let mut command = tokio::process::Command::new("gio");
     if paths.is_empty() {
         command.arg("open");
@@ -143,7 +144,8 @@ async fn compose_mail(options: Options) -> Option<()> {
         // Pass the exported paths to the same handler that received the grants.
         if let Some(app_id) = flatpak {
             let exports = documents::export(paths, &app_id).await?;
-            uri = mailto(&options, &exports)?;
+            uri = mailto(&options, &exports.paths)?;
+            grants = Some(exports);
         }
         command.arg("launch").arg(desktop);
     }
@@ -161,7 +163,11 @@ async fn compose_mail(options: Options) -> Option<()> {
         .await
         .ok()?
         .success()
-        .then_some(())
+        .then_some(())?;
+    if let Some(export) = grants {
+        export.launched();
+    }
+    Some(())
 }
 
 #[cfg(test)]

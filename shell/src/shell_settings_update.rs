@@ -36,7 +36,7 @@ impl Shell {
             Message::SettingsLaunched(serial, result) => {
                 // Reopening the panel invalidates a toast, not the helper's health.
                 self.setup_errors.settings = result.err();
-                if serial == self.panel_action_serial {
+                if serial == self.panel_action_serial && !self.control_visible {
                     self.notice.clone_from(&self.setup_errors.settings);
                 }
                 self.control_body = None;
@@ -68,6 +68,7 @@ impl Shell {
                     }
                     Task::none()
                 } else {
+                    let previous = self.setup_errors.sidebar.clone();
                     match result {
                         Ok(input) => {
                             if self.metrics.islands.is_none()
@@ -78,6 +79,7 @@ impl Shell {
                             {
                                 input.reset();
                             }
+                            self.setup_errors.sidebar = None;
                             self.surface_globals = Some(input.globals());
                             self.surface_inputs.insert(id, input);
                             self.sidebar_input_failed = false;
@@ -87,7 +89,12 @@ impl Shell {
                             self.setup_errors.sidebar = Some(error);
                         }
                     }
-                    Task::none()
+                    if previous != self.setup_errors.sidebar {
+                        self.control_body = None;
+                        self.reflow_controls()
+                    } else {
+                        Task::none()
+                    }
                 }
             }
             Message::SurfaceInputReady(id, result) => {
@@ -299,7 +306,13 @@ impl Shell {
                 self.settings_shortcut_busy = false;
                 let before = self.setup_errors.shortcut.clone();
                 match result {
-                    Ok(()) => {
+                    Ok(available) => {
+                        if !available {
+                            self.setup_errors.settings = Some(
+                                enzimos_shell::i18n::tr("shell-settings-executable-is-unavailable")
+                                    .into(),
+                            );
+                        }
                         self.setup_errors.shortcut = None;
                         self.settings_shortcut_retry_at = None;
                     }

@@ -141,7 +141,7 @@ impl Shell {
                 let root = self.root.clone();
                 let serial = self.panel_action_serial;
                 Task::perform(
-                    async move { compositor.launch_settings(&root).await },
+                    async move { compositor.launch_settings_page(&root, "appearance").await },
                     move |result| Message::SettingsLaunched(serial, result),
                 )
             }
@@ -288,11 +288,18 @@ impl Shell {
             self.notice = Some(tr("shell-recording-stopped-unexpectedly").into());
             return self.stop_recording();
         }
-        if recording.disk_low() {
-            self.notice = Some(tr("shell-recording-stopped-the-disk-is-nearly-full").into());
-            return self.stop_recording();
+        if self.disk_probe_pending {
+            return Task::none();
         }
-        Task::none()
+        self.disk_probe_pending = true;
+        let path = recording.path.clone();
+        let started = recording.started;
+        Task::perform(
+            enzimos_shell::recording::probe_disk(move || {
+                enzimos_shell::recording::Recording::disk_low(&path)
+            }),
+            move |low| Message::DiskChecked(started, low),
+        )
     }
 
     fn zoom_command(&mut self, command: Command) -> Task<Message> {

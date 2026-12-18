@@ -31,6 +31,7 @@ struct App {
     label: String,
     passphrase: SecretText,
     error: Option<String>,
+    announced: bool,
     checking: bool,
     light: bool,
     window: window::Id,
@@ -47,6 +48,7 @@ impl App {
             label,
             passphrase: SecretText::new(String::new()),
             error: None,
+            announced: false,
             checking: false,
             light,
             window: window::Id::unique(),
@@ -73,7 +75,14 @@ impl App {
     }
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Opened => return iced::widget::operation::focus("drive-passphrase"),
+            Message::Opened => {
+                if !std::mem::replace(&mut self.announced, true)
+                    && std::env::var_os("ENZUI_DRIVE_READY").is_some()
+                {
+                    println!("ready");
+                }
+                return iced::widget::operation::focus("drive-passphrase");
+            }
             Message::Passphrase(text) => {
                 self.passphrase = SecretText::new(text.expose_secret().chars().take(512).collect());
             }

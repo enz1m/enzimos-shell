@@ -307,10 +307,13 @@ pub(super) fn turn(
                     let _ = output.send(TurnEvent::Resumed(approval, screenshots)).await;
                 }
                 let mut stream = connect().await?;
-                stream
-                    .write_all(&frame(method, payload))
-                    .await
-                    .map_err(|_| tr("shell-the-assistant-did-not-accept-the-message"))?;
+                tokio::time::timeout(
+                    Duration::from_secs(5),
+                    stream.write_all(&frame(method, payload)),
+                )
+                .await
+                .map_err(|_| tr("shell-the-assistant-service-did-not-answer"))?
+                .map_err(|_| tr("shell-the-assistant-did-not-accept-the-message"))?;
                 let mut reader = tokio::io::BufReader::new(stream);
                 let mut frame = tokio::time::timeout(Duration::from_secs(30), line(&mut reader))
                     .await

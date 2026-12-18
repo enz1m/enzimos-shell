@@ -686,7 +686,15 @@ def wait_for_desktop_frame(config, identity, binaries, output, shell, ticks):
         if frame_strips_ready(config, identity, output):
             return
         time.sleep(.05)
+    # The frame is optional. Its absence is safe only after this Shell
+    # installed workspace bindings and output pinning.
+    if not desktop_policy_ready(config, identity, shell):
+        raise RuntimeError("Desktop policy initialization did not complete")
     print("Desktop frame unavailable; continuing with the mapped Shell", file=sys.stderr, flush=True)
+
+
+def desktop_policy_ready(config, identity, shell):
+    return control(config, identity, "--batch", "repl return tostring(enzui_desktop_policy_ready)").strip() == str(shell)
 
 
 def exited_within(pid, ticks, seconds, clock=time.monotonic):

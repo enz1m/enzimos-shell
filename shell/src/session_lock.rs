@@ -27,11 +27,7 @@ pub fn locking() -> bool {
 
 /// The lock client next to the shell's own binaries, else on `PATH`.
 pub fn command() -> Option<PathBuf> {
-    let executable = |p: &PathBuf| {
-        use std::os::unix::fs::PermissionsExt;
-        p.metadata()
-            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    };
+    let executable = |p: &PathBuf| crate::native_helper::available(p);
     std::env::var_os("ENZUI_SHELL_BIN_DIR")
         .map(|d| PathBuf::from(d).join("enzimos-lock"))
         .filter(executable)
@@ -45,7 +41,7 @@ pub fn command() -> Option<PathBuf> {
 
 const LOCK_DEADLINE: Duration = Duration::from_secs(15);
 // A lock client that has not reported by then is stopped so a new lock can start.
-const STARTUP_LIMIT: Duration = Duration::from_secs(135);
+const STARTUP_LIMIT: Duration = LOCK_DEADLINE;
 
 // The pending or settled outcome of the latest lock client start, shared by every caller.
 type Outcome = Option<Result<(), String>>;
@@ -92,6 +88,11 @@ async fn lock_with(program: PathBuf, limit: Duration, sleeping: bool) -> Result<
         let mut attempt = ATTEMPT
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if STARTING.load(Ordering::Acquire)
+            && attempt.as_ref().is_some_and(|rx| rx.borrow().is_some())
+        {
+            return Err(tr("shell-the-lock-screen-is-still-starting").into());
+        }
         if HELD.load(Ordering::Acquire) && locked() {
             return Ok(());
         }
@@ -124,6 +125,7 @@ type Lines = tokio::io::Lines<BufReader<tokio::process::ChildStdout>>;
 
 fn launch(program: &PathBuf, sleeping: bool) -> Result<(tokio::process::Child, Lines), String> {
     let mut command = tokio::process::Command::new(program);
+    command.env(crate::native_helper::CHILD_ROLE, "lock");
     if CRASHED.load(Ordering::Acquire) {
         command.env("ENZUI_LOCK_SOFTWARE", "1");
     }
@@ -148,13 +150,10 @@ fn launch(program: &PathBuf, sleeping: bool) -> Result<(tokio::process::Child, L
 async fn spawn(
     program: &PathBuf,
 ) -> Result<(tokio::process::Child, Lines, Option<String>), String> {
-    let (mut child, mut lines) = launch(program, false)?;
+    let (child, mut lines) = launch(program, false)?;
     match tokio::time::timeout(LOCK_DEADLINE, lines.next_line()).await {
         Ok(Ok(first)) => Ok((child, lines, first)),
-        _ => {
-            let _ = child.kill().await;
-            Err(tr("shell-the-lock-screen-could-not-start").into())
-        }
+        _ => Ok((child, lines, None)),
     }
 }
 
@@ -215,13 +214,23 @@ async fn acquire(
             locked_hint(true).await;
             supervise(program, child, lines).await;
         }
-        Ok(Ok(Some(_))) => {
-            settle(Err(tr("shell-the-lock-screen-could-not-start").into()));
-            reap(child, lines).await;
-        }
         _ => {
-            let _ = child.kill().await;
-            settle(Err(tr("shell-the-lock-screen-could-not-start").into()));
+            if retire_unconfirmed(&mut child).await {
+                settle(Err(tr("shell-the-lock-screen-could-not-start").into()));
+            } else {
+                // A lock may have been acquired before the protocol broke.
+                // Keep the attempt exclusive until the client is gone.
+                outcome.send_replace(Some(Err(
+                    tr("shell-the-lock-screen-is-still-starting").into()
+                )));
+                while !retire_unconfirmed(&mut child).await {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+                STARTING.store(false, Ordering::Release);
+                if !unlock_confirmed().await {
+                    supervise(program, child, lines).await;
+                }
+            }
         }
     }
 }
@@ -272,6 +281,21 @@ async fn reap(mut child: tokio::process::Child, mut lines: Lines) -> bool {
     unlocked
 }
 
+async fn retire_unconfirmed(child: &mut tokio::process::Child) -> bool {
+    if child.try_wait().ok().flatten().is_some() {
+        return true;
+    }
+    if !unlock_confirmed().await {
+        return false;
+    }
+    // Only retire a startup client while the compositor says it has no lock.
+    let _group = crate::native_helper::StartupGroup::new(child.id());
+    let _ = child.start_kill();
+    tokio::time::timeout(Duration::from_secs(1), child.wait())
+        .await
+        .is_ok_and(|s| s.is_ok())
+}
+
 async fn unlock_confirmed() -> bool {
     if std::env::var("ENZUI_MANAGED_LOCK").as_deref() != Ok("1") {
         return true;
@@ -309,8 +333,10 @@ async fn supervise(program: PathBuf, child: tokio::process::Child, lines: Lines)
                     (child, lines) = (next, next_lines);
                     break;
                 }
-                Ok((next, next_lines, _)) => {
-                    reap(next, next_lines).await;
+                Ok((mut next, _, _)) => {
+                    while !retire_unconfirmed(&mut next).await {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                    }
                 }
                 Err(_) => {}
             }
@@ -338,6 +364,22 @@ mod tests {
         assert!(CRASHED.load(Ordering::Acquire));
         assert!(!locked());
 
+        let bad = directory.path().join("bad");
+        let pidfile = directory.path().join("pid");
+        std::fs::write(
+            &bad,
+            format!(
+                "#!/bin/sh\necho $$ > '{}'\necho invalid\nexec sleep 60\n",
+                pidfile.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o700)).unwrap();
+        for _ in 0..3 {
+            assert!(lock_with(bad.clone(), LOCK_DEADLINE, false).await.is_err());
+            let pid = std::fs::read_to_string(&pidfile).unwrap();
+            assert!(!PathBuf::from(format!("/proc/{}", pid.trim())).exists());
+        }
         let starts = directory.path().join("starts");
         let program = directory.path().join("enzimos-lock");
         std::fs::write(

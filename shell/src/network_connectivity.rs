@@ -197,24 +197,29 @@ pub fn subscription() -> iced::Subscription<Connectivity> {
                 loop {
                     let watched = async {
                         let system = crate::bus::system().await?;
-                        let dbus = zbus::fdo::DBusProxy::new(&system).await.ok()?;
-                        let mut owners = dbus
-                            .receive_name_owner_changed_with_args(&[(0, SERVICE)])
-                            .await
-                            .ok()?;
-                        let proxy = zbus::Proxy::new(&system, SERVICE, PATH, SERVICE)
-                            .await
-                            .ok()?;
-                        let mut changes = proxy.receive_all_signals().await.ok()?;
-                        let properties = zbus::fdo::PropertiesProxy::builder(&system)
-                            .destination(SERVICE)
-                            .ok()?
-                            .path(PATH)
-                            .ok()?
-                            .build()
-                            .await
-                            .ok()?;
-                        let mut changed = properties.receive_properties_changed().await.ok()?;
+                        let (mut owners, proxy, mut changes, mut changed) =
+                            crate::bus::bounded(async {
+                                let dbus = zbus::fdo::DBusProxy::new(&system).await.ok()?;
+                                let owners = dbus
+                                    .receive_name_owner_changed_with_args(&[(0, SERVICE)])
+                                    .await
+                                    .ok()?;
+                                let proxy = zbus::Proxy::new(&system, SERVICE, PATH, SERVICE)
+                                    .await
+                                    .ok()?;
+                                let changes = proxy.receive_all_signals().await.ok()?;
+                                let properties = zbus::fdo::PropertiesProxy::builder(&system)
+                                    .destination(SERVICE)
+                                    .ok()?
+                                    .path(PATH)
+                                    .ok()?
+                                    .build()
+                                    .await
+                                    .ok()?;
+                                let changed = properties.receive_properties_changed().await.ok()?;
+                                Some((owners, proxy, changes, changed))
+                            })
+                            .await??;
                         let mut last = crate::bus::bounded(read(&proxy)).await?;
                         let _ = output.send(last.clone()).await;
                         loop {

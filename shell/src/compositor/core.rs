@@ -124,23 +124,8 @@ impl Compositor {
             .map_err(|_| tr("shell-compositor-did-not-respond").to_owned())?
             .map_err(|error| tr!("shell-compositor-control-4", "arg0" => format!("{:}", error)))?;
         if !output.status.success() {
-            // hyprctl prints the compositor's reason (a failed Lua assertion,
-            // an unknown dispatcher) on stdout; keep its first line.
-            let reason: String = String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .chain(String::from_utf8_lossy(&output.stderr).lines())
-                .map(str::trim)
-                .find(|line| !line.is_empty())
-                .unwrap_or_default()
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(200)
-                .collect();
-            return Err(if reason.is_empty() {
-                tr("shell-compositor-rejected-the-request").into()
-            } else {
-                tr!("shell-compositor-rejected-the-request-2", "arg0" => reason)
-            });
+            // The caller can display this error in notification history.
+            return Err(tr("shell-compositor-rejected-the-request").into());
         }
         String::from_utf8(output.stdout).map_err(|_| tr("shell-invalid-compositor-response").into())
     }
@@ -491,8 +476,8 @@ impl Compositor {
         }
         let store = crate::settings::Store::from_environment()
             .ok_or_else(|| tr("shell-settings-store-is-unavailable"))?;
-        let running = self.running_settings_window(&executable).await;
-        let output = self.desktop_output().await?;
+        let running = self.running_settings_window(&executable, None).await;
+        let output = self.desktop_output().await.map_err(|_| rejected())?;
         let name = output["name"]
             .as_str()
             .filter(|name| crate::desktop_frame::valid_output(name))
@@ -505,7 +490,10 @@ impl Compositor {
                 .map_err(|_| rejected())?
                 .replace(';', "\\059")
         );
-        let sizes = self.request(&["--batch", &lua]).await?;
+        let sizes = self
+            .request(&["--batch", &lua])
+            .await
+            .map_err(|_| rejected())?;
         let sizes = sizes
             .split_whitespace()
             .map(str::parse::<u16>)
@@ -521,6 +509,8 @@ impl Compositor {
             command.env_remove("ENZUI_SETTINGS_PAGE");
         }
         let mut child = command
+            .process_group(0)
+            .env(crate::native_helper::CHILD_ROLE, "settings")
             .env("ENZUI_SETTINGS_WIDTH", width.to_string())
             .env("ENZUI_SETTINGS_HEIGHT", height.to_string())
             .env("ENZUI_SETTINGS_MAX_WIDTH", max_width.to_string())
@@ -533,36 +523,45 @@ impl Compositor {
             .kill_on_drop(true)
             .spawn()
             .map_err(|_| rejected())?;
-        // A successful forwarder exits without mapping its own window.
+        let mut group = crate::native_helper::StartupGroup::new(child.id());
+        let pid = child.id().ok_or_else(rejected)?;
         let started = tokio::time::timeout(Duration::from_secs(15), async {
             loop {
                 tokio::select! {
-                    status = child.wait() => return status.is_ok_and(|s| s.success()),
+                    status = child.wait() => {
+                        let recipient = running.as_ref()?;
+                        if !status.ok()?.success() { return None; }
+                        let live = self.running_settings_window(&executable, Some(recipient.pid)).await?;
+                        return (live.start == recipient.start).then_some(Some(live));
+                    }
                     () = tokio::time::sleep(Duration::from_millis(150)) => {}
                 }
-                if self
-                    .running_settings_window(&executable)
-                    .await
-                    .is_some_and(|w| Some(w.pid) == child.id())
-                {
-                    return true;
+                if self.running_settings_window(&executable,Some(pid)).await.is_some() {
+                    return Some(None);
                 }
             }
-        })
-        .await
-        .unwrap_or(false);
-        if !started {
-            *retry = Some(tokio::time::Instant::now() + Duration::from_secs(3));
-            return Err(rejected());
-        }
+        }).await;
+        let recipient = match started {
+            Ok(Some(window)) => window,
+            failure => {
+                *retry = Some(tokio::time::Instant::now() + Duration::from_secs(3));
+                return Err(if failure.is_err() {
+                    tr("shell-settings-open-timeout").to_owned()
+                } else {
+                    rejected()
+                });
+            }
+        };
         *retry = None;
-        if child.id().is_some() {
+        if let Some(window) = recipient {
+            self.dock_window_action(window, "focus")
+                .await
+                .map_err(|_| rejected())?;
+        } else {
+            group.detach();
             tokio::spawn(async move {
                 let _ = child.wait().await;
             });
-        }
-        if let Some(window) = running {
-            self.dock_window_action(window, "focus").await?;
         }
         Ok(())
     }
@@ -570,11 +569,19 @@ impl Compositor {
     async fn running_settings_window(
         &self,
         executable: &std::path::Path,
+        expected_pid: Option<u32>,
+    ) -> Option<crate::search::WindowTarget> {
+        let windows = self.windows().await.ok()?;
+        Self::verified_settings_window(executable, expected_pid, &windows)
+    }
+
+    fn verified_settings_window(
+        executable: &std::path::Path,
+        expected_pid: Option<u32>,
+        windows: &[serde_json::Value],
     ) -> Option<crate::search::WindowTarget> {
         use std::os::unix::fs::MetadataExt as _;
-
         let executable = std::fs::metadata(executable).ok()?;
-        let windows = self.windows().await.ok()?;
         windows
             .iter()
             .filter(|window| {
@@ -584,9 +591,16 @@ impl Compositor {
             })
             .filter_map(|window| {
                 let target = crate::search::compositor::target(window)?;
+                if expected_pid.is_some_and(|pid| pid != target.pid) {
+                    return None;
+                }
                 let running = std::fs::metadata(format!("/proc/{}/exe", target.pid)).ok()?;
-                (running.dev() == executable.dev() && running.ino() == executable.ino())
-                    .then_some((window["focusHistoryID"].as_i64().unwrap_or(i64::MAX), target))
+                (running.dev() == executable.dev() && running.ino() == executable.ino()).then_some(
+                    (
+                        window["focusHistoryID"].as_i64().unwrap_or(i64::MAX),
+                        target,
+                    ),
+                )
             })
             .min_by_key(|(history, _)| *history)
             .map(|(_, target)| target)
@@ -808,7 +822,7 @@ impl Compositor {
         }
         Ok(())
     }
-    pub async fn install_settings_shortcut(&self, root: &std::path::Path) -> Result<(), String> {
+    pub async fn install_settings_shortcut(&self, root: &std::path::Path) -> Result<bool, String> {
         let executable = crate::catalog::executable(root, "enzimos-settings");
         let lua = format!(
             "if enzui_settings_binding then enzui_settings_binding:remove() end; enzui_settings_binding=hl.bind(\"SUPER + code:59\",function() for _,w in ipairs(hl.get_windows()) do if w.pid=={} and (w.class==\"dev.enzim.PluginPanel\" or w.class==\"dev.enzim.ControlCenter\" or w.class==\"dev.enzim.WorkspaceOverview\" or w.class==\"dev.enzim.Launcher\" or w.class==\"dev.enzim.QuickSearch\" or w.class==\"dev.enzim.NotificationCenter\") then hl.dispatch(hl.dsp.window.close({{window=w}})) end end; return hl.dispatch(hl.dsp.event(\"enzui-command:settings\")) end)",
@@ -817,10 +831,7 @@ impl Compositor {
         if self.request(&["eval", &lua]).await?.trim() != "ok" {
             return Err(tr("shell-settings-recovery-shortcut-was-rejected").into());
         }
-        if !crate::native_helper::available(&executable) {
-            return Err(tr("shell-settings-executable-is-unavailable").into());
-        }
-        Ok(())
+        Ok(crate::native_helper::available(&executable))
     }
 
     pub async fn desktop_output(&self) -> Result<serde_json::Value, String> {
@@ -884,8 +895,11 @@ impl Compositor {
         PRIMARY
             .lock()
             .ok()
-            .and_then(|recorded| recorded.clone())
-            .map_or(OutputChange::Same, |recorded| recorded.change_to(&current))
+            .map_or(OutputChange::Same, |mut recorded| {
+                recorded
+                    .get_or_insert_with(|| current.clone())
+                    .change_to(&current)
+            })
     }
 
     /// Fits and centres this process's Welcome window in its output's work
@@ -1135,10 +1149,11 @@ impl OutputKey {
 pub(crate) fn record_reflow(output: &serde_json::Value) {
     let current = OutputKey::of(output);
     if let Ok(mut recorded) = PRIMARY.lock()
-        && let Some(primary) = recorded.as_mut()
-        && primary.change_to(&current) == OutputChange::Reflow
+        && recorded
+            .as_ref()
+            .is_none_or(|primary| primary.change_to(&current) == OutputChange::Reflow)
     {
-        *primary = current;
+        *recorded = Some(current);
     }
 }
 
@@ -1218,21 +1233,8 @@ async fn request_socket(socket: &std::path::Path, arguments: &[&str]) -> Result<
         .await
         .map_err(|error| tr!("shell-compositor-control-4", "arg0" => format!("{:}", error)))?;
     let reply = String::from_utf8(reply).map_err(|_| tr("shell-invalid-compositor-response"))?;
-    if let Some(reason) = reply.strip_prefix("error:") {
-        let reason: String = reason
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or_default()
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(200)
-            .collect();
-        return Err(if reason.is_empty() {
-            tr("shell-compositor-rejected-the-request").into()
-        } else {
-            tr!("shell-compositor-rejected-the-request-error", "arg0" => reason)
-        });
+    if reply.starts_with("error:") {
+        return Err(tr("shell-compositor-rejected-the-request").into());
     }
     Ok(reply)
 }
@@ -1336,4 +1338,36 @@ fn sidebar_chrome_accent(accent: [u8; 3]) -> String {
         "local scene=hl.plugin and hl.plugin.enzui_sidebar_scene if scene and type(scene.chrome_accent)==\"function\" then scene.chrome_accent({}, {}, {}) end",
         accent[0], accent[1], accent[2]
     )
+}
+
+#[cfg(test)]
+#[test]
+fn settings_matches_the_child_before_focus_order() {
+    let mut clients: Vec<_> = (0..2)
+        .map(|_| {
+            std::process::Command::new("/usr/bin/sleep")
+                .arg("8")
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let windows: Vec<_> = clients
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            serde_json::json!({
+                "address":"0x12","stableId":"fa","pid":c.id(),"class":"dev.enzim.Settings",
+                "monitor":0,"mapped":true,"focusHistoryID":i
+            })
+        })
+        .collect();
+    let pid = clients[1].id();
+    let path = std::path::Path::new("/usr/bin/sleep");
+    let found = Compositor::verified_settings_window(path, Some(pid), &windows);
+    for child in &mut clients {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    assert_eq!(found.unwrap().pid, pid);
+    assert!(Compositor::verified_settings_window(path, Some(pid), &windows).is_none());
 }

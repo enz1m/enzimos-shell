@@ -18,6 +18,7 @@ pub(crate) struct ClockPanel {
     controller: MonthController,
     selected: Date,
     events: Option<Result<Vec<Event>, Failure>>,
+    generation: u64,
     clocks: Vec<WorldTime>,
     // One MCP Center session for the shell's lifetime (see calendar_events).
     client: Arc<tokio::sync::Mutex<Option<Client>>>,
@@ -28,7 +29,7 @@ pub(crate) struct ClockPanel {
 pub(crate) enum ClockMessage {
     Calendar(CalendarEvent),
     Events(Date, Result<Vec<Event>, Failure>),
-    Clocks(Vec<WorldTime>),
+    Clocks(u64, Vec<WorldTime>),
     OpenCalendar,
 }
 
@@ -51,6 +52,7 @@ impl Default for ClockPanel {
             ),
             selected: today,
             events: None,
+            generation: 0,
             clocks: Vec::new(),
             client: Arc::default(),
             fetching: false,
@@ -92,15 +94,17 @@ impl Shell {
         ])
     }
 
-    fn clock_times(&self) -> Task<Message> {
+    fn clock_times(&mut self) -> Task<Message> {
+        self.clock_panel.generation = self.clock_panel.generation.wrapping_add(1);
+        let generation = self.clock_panel.generation;
         let zones = self.desired_settings.world_clocks.clone();
         if zones.is_empty() {
-            return Task::done(Message::Clock(ClockMessage::Clocks(Vec::new())));
+            return Task::done(Message::Clock(ClockMessage::Clocks(generation, Vec::new())));
         }
         let h24 = self.desired_settings.session.clock_24h;
         Task::perform(
             async move { enzimos_shell::world_clocks::now(&zones, h24).await },
-            |clocks| Message::Clock(ClockMessage::Clocks(clocks)),
+            move |clocks| Message::Clock(ClockMessage::Clocks(generation, clocks)),
         )
     }
 
@@ -169,7 +173,10 @@ impl Shell {
                     self.clock_fetch()
                 }
             }
-            ClockMessage::Clocks(clocks) => {
+            ClockMessage::Clocks(generation, clocks) => {
+                if generation != self.clock_panel.generation {
+                    return Task::none();
+                }
                 let before = self.clock_panel_height();
                 self.clock_panel.clocks = clocks;
                 self.refit_calendar_panel(before)
@@ -181,17 +188,7 @@ impl Shell {
     /// Opens the installed app whose desktop entry is `id`, as Search does.
     fn open_desktop_app(&mut self, id: &str) -> Task<Message> {
         use enzimos_shell::search::{AppTarget, Target, catalogue};
-        let Some(path) = catalogue::installed_entry(id) else {
-            self.notice = Some(tr("shell-application-is-no-longer-installed").into());
-            return Task::none();
-        };
-        let identity = match catalogue::FileIdentity::capture(&path) {
-            Ok(identity) => identity,
-            Err(error) => {
-                self.notice = Some(error);
-                return Task::none();
-            }
-        };
+        let id = id.to_owned();
         if self.launching {
             return Task::none();
         }
@@ -201,9 +198,18 @@ impl Shell {
         let serial = self.panel_action_serial;
         let owner = self.launcher;
         self.launch_inflight = Some((serial, owner));
-        let target = Target::App(AppTarget::Desktop { path, identity });
         Task::perform(
-            async move { compositor.execute_search_target(&root, target).await },
+            async move {
+                let target = tokio::task::spawn_blocking(move || {
+                    let path = catalogue::installed_entry(&id)
+                        .ok_or_else(|| tr("shell-application-is-no-longer-installed").to_owned())?;
+                    let identity = catalogue::FileIdentity::capture(&path)?;
+                    Ok::<_, String>(Target::App(AppTarget::Desktop { path, identity }))
+                })
+                .await
+                .map_err(|_| tr("shell-application-is-no-longer-installed"))??;
+                compositor.execute_search_target(&root, target).await
+            },
             move |result| Message::Launched(serial, owner, result),
         )
     }

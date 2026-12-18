@@ -554,6 +554,11 @@ class PlatformTests(unittest.TestCase):
                 self.assertFalse((runtime / "outputs-changed").exists())
                 mocks["start_ready_target"].assert_called_once()
 
+    def test_policy_must_belong_to_this_shell(self):
+        for response, expected in (("nil", False), ("41", False), ("42\n", True)):
+            with mock.patch.object(platform,"control",return_value=response):
+                self.assertEqual(platform.desktop_policy_ready({}, {}, 42), expected)
+
     def test_a_shell_exiting_while_its_executable_link_is_gone_is_a_startup_exit(self):
         runtime = self.root / "exiting"
         runtime.mkdir()

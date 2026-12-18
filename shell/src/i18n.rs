@@ -371,9 +371,12 @@ pub fn translated_labels(key: &str) -> impl Iterator<Item = (&'static str, &'sta
 
 /// For helpers whose only localized output is an error diagnostic.
 pub fn diagnostic(key: &'static str) -> &'static str {
-    static INITIALIZED: std::sync::Once = std::sync::Once::new();
-    INITIALIZED.call_once(initialize);
-    tr(key)
+    let language = crate::settings::Store::from_environment()
+        .and_then(|store| store.load().ok())
+        .map_or(Language::Automatic, |settings| settings.language);
+    // Shared helper code can run inside the Shell too. Leave its localizer alone.
+    let locale = Localizer::new(catalog(), language.preferred(), Locale::default()).locale();
+    tr_at(label_index(&locale.to_string()), key)
 }
 
 pub fn tr(key: &'static str) -> &'static str {

@@ -46,7 +46,7 @@ welcome-could-not-read-settings = The desktop settings could not be read.
 welcome-could-not-save = The change could not be saved.
 welcome-no-home = There is no home folder to record that setup is done.
 welcome-save-failed = The change was not saved: { $reason }
-welcome-downloads-failed = The downloads could not finish: { $reason }
+welcome-downloads-failed = Couldn’t start the model downloads. Try again later in Settings → AI.
 welcome-record-failed = Welcome could not record that setup is done, so it opens again next time: { $reason }
 welcome-close-anyway = Close anyway
 

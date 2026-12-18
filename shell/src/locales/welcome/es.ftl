@@ -46,7 +46,7 @@ welcome-could-not-read-settings = No se pudieron leer los ajustes del escritorio
 welcome-could-not-save = No se pudo guardar el cambio.
 welcome-no-home = No hay carpeta personal donde registrar que la configuración terminó.
 welcome-save-failed = El cambio no se guardó: { $reason }
-welcome-downloads-failed = Las descargas no pudieron terminar: { $reason }
+welcome-downloads-failed = No se pudo iniciar la descarga de modelos. Inténtalo más tarde en los ajustes de IA.
 welcome-record-failed = Bienvenida no pudo registrar que la configuración terminó, así que volverá a abrirse la próxima vez: { $reason }
 welcome-close-anyway = Cerrar de todos modos
 

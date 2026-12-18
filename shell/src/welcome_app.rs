@@ -709,7 +709,8 @@ impl Welcome {
                         self.error = Some(tr!("welcome-tpm-failed", "reason" => reason));
                     }
                     Failure::Queue(reason) => {
-                        self.error = Some(tr!("welcome-downloads-failed", "reason" => reason));
+                        eprintln!("enzimos-welcome: could not queue model downloads: {reason}");
+                        self.error = Some(tr("welcome-downloads-failed").to_owned());
                     }
                     Failure::Record(reason) => {
                         self.record_failed = true;

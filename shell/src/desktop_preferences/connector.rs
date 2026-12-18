@@ -26,6 +26,7 @@ struct Blob {
 pub(super) struct Driver {
     pub capable: Option<bool>,
     pub pq: bool,
+    pub clear: bool,
     pub bt2020: bool,
     pub bad_link: bool,
 }
@@ -49,13 +50,19 @@ fn driver_hdr(card: &str, id: u32) -> Option<Driver> {
     let fd = file.as_raw_fd();
     let mut metadata = false;
     let mut colorspace = false;
+    let mut default_space = false;
     let mut complete = true;
     // SAFETY: libdrm owns the ID array until FreeObjectProperties. Each non-null
     // property is read before freeing it, while the card descriptor stays open.
     unsafe {
         const ATOMIC: u64 = 3;
         const CONNECTOR: u32 = 0xc0c0c0c0;
-        drmSetClientCap(fd, ATOMIC, 1);
+        if drmSetClientCap(fd, ATOMIC, 1) != 0 {
+            return Some(Driver {
+                capable: Some(false),
+                ..Default::default()
+            });
+        }
         let props = drmModeObjectGetProperties(fd, id, CONNECTOR);
         if props.is_null() {
             return None;
@@ -70,6 +77,7 @@ fn driver_hdr(card: &str, id: u32) -> Option<Driver> {
             let value = *(*props).values.add(index as usize);
             if name.starts_with(b"HDR_OUTPUT_METADATA\0") {
                 metadata = true;
+                driver.clear = value == 0;
                 if value != 0 {
                     let blob = drmModeGetPropertyBlob(fd, value as u32);
                     if !blob.is_null() {
@@ -82,6 +90,7 @@ fn driver_hdr(card: &str, id: u32) -> Option<Driver> {
                 }
             } else if name.starts_with(b"Colorspace\0") {
                 colorspace = true;
+                default_space = value == 0;
                 driver.bt2020 = matches!(value, 8..=10);
             } else if name.starts_with(b"link-status\0") {
                 driver.bad_link = value != 0
@@ -90,6 +99,7 @@ fn driver_hdr(card: &str, id: u32) -> Option<Driver> {
         }
         drmModeFreeObjectProperties(props);
     }
+    driver.clear &= complete && default_space;
     driver.capable = complete.then_some(metadata && colorspace);
     Some(driver)
 }

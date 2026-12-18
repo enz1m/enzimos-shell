@@ -45,6 +45,9 @@ impl Shell {
                 if self.preferences_busy || self.checking_hdr {
                     return Task::none();
                 }
+                if self.hdr_safety.pending || self.desired_settings.compositor.hdr_trial.is_some() {
+                    return Task::none();
+                }
                 self.checking_hdr = true;
                 let compositor = self.compositor.clone();
                 let prefs = self.desired_settings.compositor.clone();
@@ -52,7 +55,8 @@ impl Shell {
                     async move {
                         compositor.color_support().await.is_ok_and(|outputs| {
                             outputs.iter().any(|o| {
-                                !o.disabled && prefs.hdr_enabled.contains(&o.key)
+                                !o.disabled
+                                    && prefs.hdr_enabled.contains(&o.key)
                                     && (o.bad_link || (o.pq && !o.hdr_ready(o.white(&prefs))))
                             })
                         })
@@ -64,16 +68,20 @@ impl Shell {
                 self.checking_hdr = false;
                 if recheck && !self.preferences_busy {
                     // Re-read before taking action so a stale check cannot reset a new display.
-                    self.desktop_applied = None;
+                    self.hdr_safety.pending = true;
                 }
                 Task::none()
             }
-            Message::DesktopPreferencesApplied(wanted, result) => {
+            Message::DesktopPreferencesApplied(safety, wanted, result) => {
+                self.hdr_safety = safety;
                 self.preferences_busy = false;
                 match result {
                     Ok(()) => {
                         self.desktop_applied = (!self.outputs_changed).then_some(wanted);
-                        self.desktop_retry_at = None;
+                        self.desktop_retry_at = self
+                            .hdr_safety
+                            .pending
+                            .then(|| Instant::now() + Duration::from_millis(750));
                         self.setup_errors.preferences = None;
                         return self.shortcuts_refresh();
                     }

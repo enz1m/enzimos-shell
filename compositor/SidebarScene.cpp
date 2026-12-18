@@ -18,6 +18,8 @@
 #include "src/layout/algorithm/Algorithm.hpp"
 #include "src/layout/algorithm/TiledAlgorithm.hpp"
 #include "src/managers/SeatManager.hpp"
+#include "src/managers/SessionLockManager.hpp"
+#include "src/config/shared/monitor/MonitorRuleManager.hpp"
 #include "src/managers/fullscreen/FullscreenController.hpp"
 #include "src/managers/input/InputManager.hpp"
 #include "src/output/Monitor.hpp"

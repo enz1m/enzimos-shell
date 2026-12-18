@@ -21,7 +21,9 @@ impl Shell {
     pub(crate) fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             self.tick_subscription(),
-            if self.desired_settings.compositor.hdr_enabled.is_empty() {
+            if self.hdr_safety.pending || self.desired_settings.compositor.hdr_trial.is_some() {
+                iced::time::every(Duration::from_secs(1)).map(|_| Message::CheckHdr)
+            } else if self.desired_settings.compositor.hdr_enabled.is_empty() {
                 Subscription::none()
             } else {
                 iced::time::every(Duration::from_secs(5)).map(|_| Message::CheckHdr)

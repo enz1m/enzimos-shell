@@ -373,6 +373,7 @@ pub struct CompositorPreferences {
     /// app) instead of being scaled up by the compositor.
     pub x11_sharp: bool,
     /// HDR is opt-in. The paper white setting is in cd/m² per EDID identity.
+    pub hdr_trial: Option<HdrTrial>,
     pub hdr_enabled: std::collections::BTreeSet<String>,
     pub sdr_white: std::collections::BTreeMap<String, u16>,
     pub color_modes: std::collections::BTreeMap<String, String>,
@@ -420,6 +421,7 @@ impl Default for CompositorPreferences {
             keyboard_layouts: String::new(),
             terminal: String::new(),
             x11_sharp: false,
+            hdr_trial: None,
             hdr_enabled: Default::default(),
             sdr_white: Default::default(),
             color_modes: std::collections::BTreeMap::new(),
@@ -590,6 +592,7 @@ impl CompositorPreferences {
                 .hdr_enabled
                 .iter()
                 .chain(self.sdr_white.keys())
+                .chain(self.hdr_trial.iter().map(|t| &t.key))
                 .all(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()))
             || self
                 .sdr_white
@@ -704,10 +707,24 @@ impl CompositorPreferences {
     pub fn set_display(&mut self, change: &DisplayChange) {
         self.retire_port_modes(change);
         match change {
-            DisplayChange::Hdr(key, true) => {
-                self.hdr_enabled.insert(key.clone());
+            DisplayChange::TryHdr(t) => self.hdr_trial = Some(t.clone()),
+            DisplayChange::KeepHdr(t) => {
+                if self.hdr_trial.as_ref() == Some(t) {
+                    self.hdr_trial.as_mut().unwrap().keep = true;
+                }
             }
-            DisplayChange::Hdr(key, false) => {
+            DisplayChange::FinishHdr(t, keep) => {
+                if self.hdr_trial.as_ref() == Some(t) {
+                    self.hdr_trial = None;
+                    if *keep && t.keep {
+                        self.hdr_enabled.insert(t.key.clone());
+                    }
+                }
+            }
+            DisplayChange::HdrOff(key) => {
+                if self.hdr_trial.as_ref().is_some_and(|t| &t.key == key) {
+                    self.hdr_trial = None;
+                }
                 self.hdr_enabled.remove(key);
             }
             DisplayChange::SdrWhite(key, value) => {
@@ -736,6 +753,7 @@ impl CompositorPreferences {
             value["compositor"] = serde_json::json!({});
         }
         value["compositor"]["x11_sharp"] = next.x11_sharp.into();
+        value["compositor"]["hdr_trial"] = serde_json::json!(next.hdr_trial);
         value["compositor"]["hdr_enabled"] = serde_json::json!(next.hdr_enabled);
         value["compositor"]["sdr_white"] = serde_json::json!(next.sdr_white);
         value["compositor"]["color_modes"] = serde_json::to_value(&next.color_modes)
@@ -1415,8 +1433,10 @@ impl crate::compositor::Compositor {
         );
         let policy = self
             .request_within(&["--batch", query], std::time::Duration::from_secs(8))
-            .await
-            .unwrap_or_default();
+            .await?;
+        if policy.trim().is_empty() {
+            return Err(tr("shell-invalid-output-list").into());
+        }
         tokio::task::spawn_blocking(move || {
             let mut outputs = color_support(&monitors);
             for output in &mut outputs {
@@ -1584,7 +1604,10 @@ pub const COLOR_MODES: [&str; 4] = ["wide", "hdr", "natural", "vibrant"];
 /// A display-wide preference the shell gives the compositor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DisplayChange {
-    Hdr(String, bool),
+    TryHdr(HdrTrial),
+    KeepHdr(HdrTrial),
+    FinishHdr(HdrTrial, bool),
+    HdrOff(String),
     SdrWhite(String, u16),
     X11Sharp(bool),
     /// `None` restores the display default.
@@ -1607,6 +1630,7 @@ pub fn valid_output_name(name: &str) -> bool {
 mod connector;
 mod edid;
 mod hdr;
+pub use hdr::{HdrSafety, HdrTrial};
 mod profiles;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1631,6 +1655,13 @@ pub struct ColorSupport {
     pub minimum: u16,
     pub sdr_white: u16,
     pub active_pq: bool,
+    pub signal_clear: bool,
+    pub connection: u64,
+    pub paused: bool,
+    pub session: u64,
+    pub hdr_note: String,
+    pub confirm_seconds: u64,
+    pub trial_id: u64,
     pub bt2020: bool,
     pub bad_link: bool,
     pub ten_bit: bool,
@@ -1674,6 +1705,8 @@ pub fn color_support(monitors: &serde_json::Value) -> Vec<ColorSupport> {
                 driver_hdr.capable,
             );
             output.active_pq = driver_hdr.pq;
+            output.signal_clear = driver_hdr.clear;
+            output.paused = m["dpmsStatus"] == false;
             output.bt2020 = driver_hdr.bt2020;
             output.bad_link = driver_hdr.bad_link;
             output.sdr_white = m["sdrMaxLuminance"].as_f64().unwrap_or(80.) as u16;

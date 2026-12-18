@@ -3,7 +3,7 @@ use std::time::Duration;
 
 impl ColorSupport {
     pub(super) fn using_hdr(&self, p: &CompositorPreferences) -> bool {
-        self.pq && self.mode == "hdr" && p.hdr_enabled.contains(&self.key)
+        self.mode == "hdr" || self.active_pq || p.wants_hdr(&self.key)
     }
 
     pub fn white(&self, preferences: &CompositorPreferences) -> u16 {
@@ -71,94 +71,335 @@ impl crate::compositor::Compositor {
         Ok(())
     }
 
-    async fn wait_for_profile(
-        &self,
-        output: &ColorSupport,
-        white: Option<u16>,
-    ) -> Result<(), String> {
-        for _ in 0..12 {
-            tokio::time::sleep(Duration::from_millis(150)).await;
-            let outputs = self.color_support().await?;
-            let Some(current) = outputs.iter().find(|c| output.same(c)) else {
-                break;
-            };
-            if white.map_or_else(
-                || {
-                    current.driver_hdr.is_some()
-                        && !current.ten_bit
-                        && !current.active_pq
-                        && !current.bt2020
-                        && current.mode == "srgb"
-                },
-                |w| current.hdr_ready(w),
-            ) {
-                return Ok(());
-            }
-        }
-        Err(tr("shell-colour-modes-were-rejected").into())
-    }
-
-    async fn restore_sdr(
-        &self,
-        output: &ColorSupport,
-        p: &CompositorPreferences,
-    ) -> Result<(), String> {
-        // A hotplug during activation must not reset a replacement monitor.
-        if !self
-            .color_support()
-            .await?
-            .iter()
-            .any(|current| output.same(current) && current.manageable())
-        {
-            return Ok(());
-        }
-        // The renderer only clears HDR metadata while the monitor still allows HDR.
-        self.profile_request(&format!("hl.monitor({{output = \"{}\", cm = \"srgb\", bitdepth = 8, supports_hdr = 1, supports_wide_color = 1, sdr_max_luminance = 80, min_luminance = -1, max_luminance = -1, max_avg_luminance = -1}})",output.name)).await?;
-        self.wait_for_profile(output, None).await?;
-        let mut rule = String::new();
-        output.rule(&mut rule, output.target(p));
-        self.profile_request(&rule).await
-    }
-
     pub async fn sync_hdr(
         &self,
         p: &CompositorPreferences,
         store: &crate::settings::Store,
+        safety: &mut HdrSafety,
     ) -> Result<(), String> {
-        for output in self.color_support().await? {
-            if !output.manageable() {
+        safety.pending = true;
+        let outputs = self.color_support().await?;
+        safety.reserved.clear();
+        let mut pending = false;
+        let mut changes = vec![];
+        if let Some(t) = &p.hdr_trial
+            && !outputs.iter().any(|o| t.valid(o))
+        {
+            safety.disconnect(&t.key);
+            changes.push(DisplayChange::FinishHdr(t.clone(), false));
+        }
+        // The plugin synchronously drops overrides on disconnect. Never send
+        // recovery commands to another generation, even with an identical EDID.
+        for (key, state) in &mut safety.states {
+            if state.connection == 0 {
                 continue;
             }
-            if output.pq && p.hdr_enabled.contains(&output.key) {
-                let white = output.white(p);
-                if output.hdr_ready(white) {
-                    continue;
+            if let Some(o) = outputs.iter().find(|o| o.connection == state.connection) {
+                // An unreadable identity does not authorize a write, nor does
+                // it prove that an outstanding reset can be forgotten.
+                if o.key.is_empty() || o.disabled {
+                    pending = true;
+                } else if o.key != *key {
+                    state.disconnect();
                 }
-                if !output.bad_link
-                    && self.profile_request(&output.hdr_rule(white)).await.is_ok()
-                    && self.wait_for_profile(&output, Some(white)).await.is_ok()
-                {
-                    continue;
-                }
-                let reset = self.restore_sdr(&output, p).await;
-                {
-                    let store = store.clone();
-                    let change =
-                        crate::settings::Change::Display(DisplayChange::Hdr(output.key, false));
-                    tokio::task::spawn_blocking(move || store.update(change))
-                        .await
-                        .map_err(|_| tr("shell-settings-writer-stopped"))??;
-                }
-                reset?;
-                return Err(tr("shell-hdr-failed").into());
-            } else if output.mode == "hdr" || output.active_pq {
-                self.restore_sdr(&output, p).await?;
+            } else if outputs.iter().any(|o| o.key == *key && o.connection == 0) {
+                pending = true;
+            } else {
+                state.disconnect();
             }
         }
+        for snapshot in outputs {
+            if snapshot.key.is_empty() || snapshot.disabled || snapshot.connection == 0 {
+                pending |= snapshot.forced() || p.wants_hdr(&snapshot.key);
+                continue;
+            }
+            if !p.wants_hdr(&snapshot.key)
+                && !snapshot.forced()
+                && !safety.states.contains_key(&snapshot.key)
+            {
+                continue;
+            }
+            safety.reserved.insert(snapshot.key.clone());
+            let Ok(now) = self.color_support().await else {
+                pending = true;
+                continue;
+            };
+            let Some(o) = now.iter().find(|o| snapshot.same(o)) else {
+                // Keep recovery armed across an incomplete second read.
+                pending = true;
+                continue;
+            };
+            let state = safety.states.entry(o.key.clone()).or_default();
+            let step = state.step(o, p, Instant::now());
+            if let Some(change) = step.change {
+                changes.push(change);
+            }
+            pending |= step.pending;
+            if !step.pending {
+                safety.reserved.remove(&snapshot.key);
+            }
+            if let Some(command) = step.command {
+                // A failed IPC reply is ambiguous. Only the next fresh read
+                // can complete a transition, never an "ok" from the writer.
+                let _ = self.profile_request(&command).await;
+            }
+        }
+        for change in changes {
+            let store = store.clone();
+            tokio::task::spawn_blocking(move || {
+                store.update(crate::settings::Change::Display(change))
+            })
+            .await
+            .map_err(|_| tr("shell-settings-writer-stopped"))??;
+        }
+        safety.pending = pending;
         Ok(())
     }
 }
 
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+fn nonce() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64
+}
+static SESSION: std::sync::LazyLock<u64> = std::sync::LazyLock::new(nonce);
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HdrTrial {
+    pub key: String,
+    session: u64,
+    connection: u64,
+    pub id: u64,
+    pub(super) keep: bool,
+}
+impl HdrTrial {
+    pub fn new(o: &ColorSupport) -> Self {
+        Self {
+            key: o.key.clone(),
+            session: o.session,
+            connection: o.connection,
+            id: nonce(),
+            keep: false,
+        }
+    }
+    fn valid(&self, o: &ColorSupport) -> bool {
+        self.session == *SESSION
+            && self.connection != 0
+            && self.connection == o.connection
+            && self.key == o.key
+    }
+}
+impl CompositorPreferences {
+    pub fn wants_hdr(&self, key: &str) -> bool {
+        self.hdr_enabled.contains(key) || self.hdr_trial.as_ref().is_some_and(|t| t.key == key)
+    }
+}
+impl ColorSupport {
+    fn forced(&self) -> bool {
+        self.mode == "hdr" || self.active_pq || self.wide_override == Some(1)
+    }
+    fn guarded(&self, command: String) -> String {
+        format!(
+            r#"local p=hl.plugin.enzui_sidebar_scene
+if not p or not p.colour_state or p.colour_state()["@live:{}"] ~= "{}" then return "stale" end
+{}"#,
+            self.name, self.connection, command
+        )
+    }
+    fn clear_rule(&self) -> String {
+        format!(
+            "hl.monitor({{output = \"{}\", cm = \"srgb\", bitdepth = 8, supports_hdr = 1, supports_wide_color = 1, sdr_max_luminance = 80, min_luminance = -1, max_luminance = -1, max_avg_luminance = -1}})",
+            self.name
+        )
+    }
+    pub fn hdr_message(&self) -> Option<&'static str> {
+        match self.hdr_note.as_str() {
+            "recovering" => Some("shell-hdr-recovering"),
+            "restored" => Some("shell-hdr-failed"),
+            "disconnected" => Some("shell-hdr-disconnected"),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Default, Clone, Debug)]
+pub struct HdrSafety {
+    pub pending: bool,
+    states: BTreeMap<String, State>,
+    reserved: std::collections::BTreeSet<String>,
+}
+impl HdrSafety {
+    // Hold back only the outputs that are between HDR and SDR. Another
+    // display can still change its profile even if a link never recovers.
+    pub fn profile_targets(&self, p: &CompositorPreferences) -> CompositorPreferences {
+        let mut targets = p.clone();
+        targets.hdr_enabled.extend(self.reserved.iter().cloned());
+        targets
+    }
+    fn disconnect(&mut self, key: &str) {
+        self.states.insert(
+            key.into(),
+            State {
+                note: "disconnected",
+                ..Default::default()
+            },
+        );
+    }
+    pub fn annotate(&self, outputs: &mut Vec<ColorSupport>) {
+        for o in outputs.iter_mut() {
+            o.session = *SESSION;
+            if let Some(state) = self.states.get(&o.key) {
+                o.hdr_note = state.note.into();
+                if let Some(deadline) = state.confirm {
+                    o.confirm_seconds =
+                        deadline.saturating_duration_since(Instant::now()).as_secs();
+                    o.trial_id = state.trial;
+                }
+            }
+        }
+        if self
+            .states
+            .iter()
+            .any(|(key, s)| s.note == "disconnected" && !outputs.iter().any(|o| &o.key == key))
+        {
+            outputs.push(ColorSupport {
+                hdr_note: "disconnected".into(),
+                ..Default::default()
+            });
+        }
+    }
+}
+#[derive(Default, Clone, Debug)]
+struct State {
+    connection: u64,
+    trial: u64,
+    starting: Option<Instant>,
+    confirm: Option<Instant>,
+    active: bool,
+    recovering: bool,
+    failed: bool,
+    note: &'static str,
+}
+#[derive(Default)]
+struct Step {
+    command: Option<String>,
+    change: Option<DisplayChange>,
+    pending: bool,
+}
+impl State {
+    fn disconnect(&mut self) {
+        let notify = self.recovering || self.starting.is_some() || self.confirm.is_some();
+        *self = Self {
+            note: if notify { "disconnected" } else { "" },
+            ..Default::default()
+        };
+    }
+    fn step(&mut self, o: &ColorSupport, p: &CompositorPreferences, now: Instant) -> Step {
+        let trial = p.hdr_trial.as_ref().filter(|t| t.valid(o));
+        let wanted = trial.is_some() || p.hdr_enabled.contains(&o.key);
+        let mut step = Step {
+            pending: true,
+            ..Default::default()
+        };
+        if self.connection != o.connection {
+            *self = Self {
+                connection: o.connection,
+                note: self.note,
+                ..Default::default()
+            };
+        }
+        if o.paused || !o.manageable() || o.connection == 0 || o.driver_hdr.is_none() {
+            self.starting = None;
+            if self.recovering || (!wanted && (self.active || o.forced())) {
+                self.note = "recovering";
+            }
+            return step;
+        }
+        if let Some(t) = trial
+            && self.trial != t.id
+            && !self.recovering
+        {
+            *self = Self {
+                connection: o.connection,
+                trial: t.id,
+                ..Default::default()
+            };
+        }
+        if wanted && !self.recovering && !self.failed {
+            let white = o.white(p);
+            let expired = self.confirm.is_some_and(|deadline| now >= deadline);
+            if o.pq && !expired && o.hdr_ready(white) {
+                self.starting = None;
+                self.note = "";
+                self.active = true;
+                if let Some(t) = trial {
+                    if t.keep && self.confirm.is_some() {
+                        step.change = Some(DisplayChange::FinishHdr(t.clone(), true));
+                    } else {
+                        self.confirm.get_or_insert(now + Duration::from_secs(20));
+                    }
+                } else {
+                    self.confirm = None;
+                    step.pending = false;
+                }
+                return step;
+            }
+            if o.pq && !expired && !o.bad_link {
+                if let Some(start) = self.starting {
+                    if now.duration_since(start) < Duration::from_secs(8) {
+                        return step;
+                    }
+                } else {
+                    self.starting = Some(now);
+                    step.command = Some(o.guarded(o.hdr_rule(white)));
+                    return step;
+                }
+            }
+            self.failed = true;
+            self.recovering = true;
+        }
+        if self.failed && wanted {
+            step.change = Some(if let Some(t) = trial {
+                DisplayChange::FinishHdr(t.clone(), false)
+            } else {
+                DisplayChange::HdrOff(o.key.clone())
+            });
+        }
+        self.recovering |=
+            self.active || o.forced() || self.starting.is_some() || self.confirm.is_some();
+        self.starting = None;
+        self.confirm = None;
+        if self.recovering {
+            self.note = "recovering";
+            // Keep HDR support enabled until the renderer has cleared the blob.
+            if !o.signal_clear
+                || o.ten_bit
+                || o.active_pq
+                || o.bt2020
+                || o.mode == "hdr"
+                || o.bad_link
+            {
+                step.command = Some(o.guarded(o.clear_rule()));
+                return step;
+            }
+            if !o.matches_mode(o.target(p)) {
+                let mut rule = String::new();
+                o.rule(&mut rule, o.target(p));
+                step.command = Some(o.guarded(rule));
+                return step;
+            }
+            self.active = false;
+            self.recovering = false;
+            self.note = if self.failed { "restored" } else { "" };
+        }
+        step.pending = step.change.is_some();
+        step
+    }
+}
 #[test]
 fn pq_requires_verified_signalling_and_restores_sdr_preferences() {
     let mut p = CompositorPreferences::default();
@@ -187,8 +428,8 @@ fn pq_requires_verified_signalling_and_restores_sdr_preferences() {
     assert!(unknown.pq && unknown.gamut.is_none() && !unknown.key.is_empty());
     assert_eq!((o.peak, o.average), (1060, 500));
     assert!(!describe_color("DP-1", "hdr", true, edid::parse(bytes), Some(false)).pq);
-    assert!(!o.using_hdr(&p));
-    p.set_display(&DisplayChange::Hdr(o.key.clone(), true));
+    assert!(o.using_hdr(&p)); // Only HDR recovery may change an active PQ output.
+    p.hdr_enabled.insert(o.key.clone());
     assert!(color_lua(&p, std::slice::from_ref(&o)).is_empty());
     assert!(!o.hdr_ready(203));
     o.wide_override = Some(1);
@@ -201,6 +442,177 @@ fn pq_requires_verified_signalling_and_restores_sdr_preferences() {
     assert!(!o.hdr_ready(203));
     p.set_display(&DisplayChange::SdrWhite(o.key.clone(), 150));
     assert_eq!(o.white(&p), 150);
-    p.set_display(&DisplayChange::Hdr(o.key.clone(), false));
+    p.set_display(&DisplayChange::HdrOff(o.key.clone()));
+    o.mode = "srgb".into();
+    o.active_pq = false;
     assert!(color_lua(&p, &[o]).contains("edid"));
+}
+
+#[cfg(test)]
+mod safety_tests {
+    use super::*;
+    fn fixture() -> (CompositorPreferences, ColorSupport, HdrTrial) {
+        let mut o = describe_color(
+            "DP-1",
+            "edid",
+            true,
+            edid::parse(include_bytes!("fixtures/embedded-cta.edid")),
+            Some(true),
+        );
+        o.signal_clear = true;
+        o.session = *SESSION;
+        o.read_policy("DP-1=edid:-1,@connection:DP-1=7,@live:DP-1=7");
+        let mut p = CompositorPreferences::default();
+        let t = HdrTrial::new(&o);
+        p.set_display(&DisplayChange::TryHdr(t.clone()));
+        (p, o, t)
+    }
+    fn ready(o: &mut ColorSupport) {
+        o.mode = "hdr".into();
+        o.wide_override = Some(1);
+        o.active_pq = true;
+        o.ten_bit = true;
+        o.bt2020 = true;
+        o.sdr_white = 203;
+        o.signal_clear = false;
+    }
+    #[test]
+    fn replacement_cannot_inherit_or_receive_stale_rules() {
+        let (p, o, t) = fixture();
+        let cmd = State::default()
+            .step(&o, &p, Instant::now())
+            .command
+            .unwrap();
+        assert!(cmd.contains(r#"["@live:DP-1"] ~= "7""#));
+        let mut replacement = o.clone();
+        replacement.connection += 1;
+        assert!(!o.same(&replacement) && !t.valid(&replacement));
+        replacement.key.clear();
+        assert!(
+            State::default()
+                .step(&replacement, &p, Instant::now())
+                .command
+                .is_none()
+        );
+        let lifecycle = include_str!("../../../compositor/SidebarLifecycle.inc");
+        let listener = lifecycle.split_once("monitorRemovedListener =").unwrap().1;
+        assert!(
+            listener
+                .split_once("if (monitor != output)")
+                .unwrap()
+                .0
+                .contains("forgetColourRule(monitor->m_name)")
+        );
+    }
+    #[test]
+    fn off_retries_until_link_blob_and_profile_are_verified() {
+        let (mut p, mut o, _) = fixture();
+        ready(&mut o);
+        p.set_display(&DisplayChange::HdrOff(o.key.clone()));
+        let mut state = State::default();
+        let now = Instant::now();
+        for _ in 0..2 {
+            let retry = state.step(&o, &p, now);
+            assert!(retry.pending && retry.command.unwrap().contains("bitdepth = 8"));
+        }
+        let (_, mut reset, _) = fixture();
+        reset.signal_clear = false; // unreadable, not cleared
+        assert!(state.step(&reset, &p, now).pending);
+        reset.signal_clear = true;
+        reset.bad_link = true;
+        assert!(state.step(&reset, &p, now).pending);
+        reset.bad_link = false;
+        reset.mode = "srgb".into();
+        reset.wide_override = Some(1);
+        assert!(
+            state
+                .step(&reset, &p, now)
+                .command
+                .unwrap()
+                .contains("edid")
+        );
+        assert!(!state.step(&fixture().1, &p, now).pending);
+    }
+    #[test]
+    fn failed_activation_survives_reload_and_distinguishes_disconnect() {
+        let (mut p, mut o, _) = fixture();
+        let mut safety = HdrSafety::default();
+        let state = safety.states.entry(o.key.clone()).or_default();
+        let now = Instant::now();
+        assert!(state.step(&o, &p, now).command.is_some());
+        o.signal_clear = false;
+        let failure = state.step(&o, &p, now + Duration::from_secs(9));
+        p.set_display(&failure.change.unwrap());
+        assert!(!p.wants_hdr(&o.key));
+        let mut display = vec![o.clone()];
+        safety.annotate(&mut display);
+        assert_eq!(display[0].hdr_message(), Some("shell-hdr-recovering"));
+        o.signal_clear = true;
+        for _ in 0..2 {
+            safety.states.get_mut(&o.key).unwrap().step(&o, &p, now);
+            safety.annotate(&mut display);
+            let reloaded: Vec<ColorSupport> =
+                serde_json::from_value(serde_json::json!(display)).unwrap();
+            assert_eq!(reloaded[0].hdr_message(), Some("shell-hdr-failed"));
+        }
+        safety.disconnect(&o.key);
+        display.clear();
+        safety.annotate(&mut display);
+        assert_eq!(display[0].hdr_message(), Some("shell-hdr-disconnected"));
+    }
+    #[test]
+    fn interrupted_trial_expires_and_only_verified_keep_persists() {
+        let (mut p, mut o, t) = fixture();
+        let mut restart: CompositorPreferences =
+            serde_json::from_value(serde_json::json!(p)).unwrap();
+        assert!(restart.hdr_enabled.is_empty());
+        restart.hdr_trial.as_mut().unwrap().session ^= 1;
+        assert!(
+            State::default()
+                .step(&o, &restart, Instant::now())
+                .command
+                .is_none()
+        );
+        let mut state = State::default();
+        let now = Instant::now();
+        assert!(state.step(&o, &p, now).command.is_some());
+        ready(&mut o);
+        assert!(state.step(&o, &p, now + Duration::from_secs(3)).pending);
+        let mut timeout = state.clone();
+        let revert = timeout.step(&o, &p, now + Duration::from_secs(24));
+        assert!(revert.command.unwrap().contains("bitdepth = 8"));
+        p.set_display(&DisplayChange::KeepHdr(t));
+        assert!(p.hdr_enabled.is_empty());
+        p.set_display(
+            &state
+                .step(&o, &p, now + Duration::from_secs(4))
+                .change
+                .unwrap(),
+        );
+        assert!(p.hdr_trial.is_none() && p.hdr_enabled.contains(&o.key));
+    }
+    #[test]
+    fn fullscreen_clients_stay_composited_in_both_modes() {
+        assert!(
+            include_str!("../../../config/hyprland.lua")
+                .contains("direct_scanout = \"disable\", cm_auto_hdr = 0")
+        );
+    }
+    #[test]
+    fn lock_and_power_off_defer_failure_and_resume_fresh() {
+        let (mut p, mut o, _) = fixture();
+        p.hdr_trial = None;
+        p.hdr_enabled.insert(o.key.clone());
+        let mut state = State::default();
+        let now = Instant::now();
+        state.step(&o, &p, now);
+        o.read_policy("DP-1=edid:-1,@connection:DP-1=7");
+        o.bad_link = true;
+        let locked = state.step(&o, &p, now + Duration::from_secs(30));
+        assert!(locked.pending && locked.command.is_none() && locked.change.is_none());
+        let asleep = color_support(&serde_json::json!([{"name":"DP-1","dpmsStatus":false}]));
+        assert!(asleep[0].paused);
+        let resumed = state.step(&fixture().1, &p, now + Duration::from_secs(45));
+        assert!(resumed.change.is_none() && resumed.command.unwrap().contains("bitdepth = 10"));
+    }
 }

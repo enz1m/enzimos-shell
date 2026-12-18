@@ -293,6 +293,17 @@ impl SettingsApp {
         if let Some(notice) = self.users_notice() {
             notices.push(notice);
         }
+        if self
+            .display_colors
+            .iter()
+            .any(|o| o.name.is_empty() && o.hdr_note == "disconnected")
+        {
+            notices.push(enzui_widgets::notice_stack::EnzNotice::new(
+                "hdr-disconnected",
+                tr("shell-hdr-disconnected"),
+                enzui_widgets::toast::ToastTone::Warning,
+            ));
+        }
         if let Some(confirm) = self.display_confirm_notice() {
             notices.push(confirm);
         }

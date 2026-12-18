@@ -28,6 +28,17 @@ impl ColorSupport {
             self.hdr = false;
             self.driver_hdr = Some(false);
         }
+        let tag = |prefix: &str| {
+            states.trim().split(',').find_map(|s| {
+                let (name, value) = s.strip_prefix(prefix)?.split_once('=')?;
+                (name == self.name)
+                    .then(|| value.parse::<u64>().ok())
+                    .flatten()
+            })
+        };
+        self.connection = tag("@connection:").unwrap_or_default();
+        self.paused |= self.connection != 0 && tag("@live:") != Some(self.connection);
+        self.pq &= self.connection != 0;
         let value = states
             .trim()
             .split(',')
@@ -50,6 +61,7 @@ impl ColorSupport {
     pub(super) fn manageable(&self) -> bool {
         !self.key.is_empty()
             && !self.disabled
+            && !self.paused
             && !self.failed
             && self.wide_override.is_some()
             && matches!(
@@ -108,7 +120,11 @@ impl ColorSupport {
     }
 
     pub(super) fn same(&self, other: &Self) -> bool {
-        !self.key.is_empty() && self.name == other.name && self.key == other.key && !other.disabled
+        !self.key.is_empty()
+            && self.name == other.name
+            && self.connection == other.connection
+            && self.key == other.key
+            && !other.disabled
     }
 }
 

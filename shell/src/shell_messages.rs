@@ -207,6 +207,7 @@ pub(super) enum Message {
     CheckHdr,
     HdrChecked(bool),
     DesktopPreferencesApplied(
+        enzimos_shell::desktop_preferences::HdrSafety,
         enzimos_shell::desktop_preferences::CompositorPreferences,
         Result<(), String>,
     ),

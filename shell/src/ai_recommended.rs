@@ -29,6 +29,7 @@ pub struct Item {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
     pub items: Vec<Item>,
+    pub retry_welcome: bool,
 }
 
 /// With this many missing features or fewer, Settings leaves the per-service
@@ -163,7 +164,7 @@ pub fn plan(catalog: &[ModelOffer], registered: &str, services: &str, voice_typi
             service,
         });
     }
-    Plan { items }
+    Plan { items, retry_welcome: false }
 }
 
 fn tool(args: &[&str]) -> Option<String> {
@@ -199,7 +200,12 @@ pub fn read_with(catalog: &[ModelOffer]) -> Plan {
     let services = tool(&["catalog-v2", "recommended"]).unwrap_or_default();
     let voice_typing =
         local_ai::streaming_speech_installed() && local_ai::streaming_speech_enabled();
-    plan(catalog, &registered, &services, voice_typing)
+    let mut result = plan(catalog, &registered, &services, voice_typing);
+    result.retry_welcome = crate::welcome::record_path()
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .is_some_and(|record| record["ai"] == "downloads-pending");
+    result
 }
 
 /// `1.8 GB` or `640 MB`, in the catalog's decimal units.

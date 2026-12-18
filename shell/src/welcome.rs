@@ -88,6 +88,17 @@ pub fn completed(path: &Path) -> bool {
 pub enum Ai {
     Skipped,
     Configured,
+    DownloadsPending,
+}
+
+/// Closing the wizard never revokes consent already saved before queueing.
+pub fn local_choice(selected: Option<bool>, closing: bool, failed: bool) -> (Option<bool>, Ai) {
+    match (selected, closing, failed) {
+        (Some(true), true, true) => (None, Ai::DownloadsPending),
+        (_, true, _) | (None, _, _) => (None, Ai::Skipped),
+        (Some(true), false, _) => (Some(true), Ai::Configured),
+        (Some(false), false, _) => (Some(false), Ai::Skipped),
+    }
 }
 
 /// The completion record's contents.
@@ -105,6 +116,7 @@ impl Completion {
             "ai": match self.ai {
                 Ai::Skipped => "skipped",
                 Ai::Configured => "configured",
+                Ai::DownloadsPending => "downloads-pending",
             },
             "queued": self.queued,
         })
@@ -261,6 +273,17 @@ fn queue(mut command: std::process::Command) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_after_a_queue_failure_keeps_the_saved_opt_in() {
+        let (choice, ai) = local_choice(Some(true), true, true);
+        assert_eq!(choice, None);
+        let saved = Completion { ai, queued: vec![] }.to_json();
+        assert_eq!(saved["ai"], "downloads-pending");
+        assert_eq!(local_choice(None, false, false).0, None);
+        assert_eq!(local_choice(Some(false), false, true).0, Some(false));
+        assert_eq!(local_choice(Some(true), false, true).0, Some(true));
+    }
 
     #[test]
     fn recording_is_atomic_private_and_repeatable() {

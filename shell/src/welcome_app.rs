@@ -166,7 +166,8 @@ pub(crate) struct Welcome {
     added: Vec<String>,
     plan: Option<Option<Plan>>,
     plan_loading: bool,
-    reopened: bool,
+    ai_choice: Option<bool>,
+    queue_failed: bool,
     finishing: bool,
     finish_after_write: Option<bool>,
     error: Option<String>,
@@ -208,7 +209,8 @@ impl Welcome {
             added: Vec::new(),
             plan: None,
             plan_loading: false,
-            reopened,
+            ai_choice: None,
+            queue_failed: false,
             finishing: false,
             finish_after_write: None,
             error: None,
@@ -384,13 +386,12 @@ impl Welcome {
         } else {
             self.disk_unlock.as_mut().and_then(disk_unlock::Setup::take)
         };
-        let local_enabled = !skip && self.ai;
-        let save_local_choice = !skip || !self.reopened;
+        let (choice, local) = welcome::local_choice(self.ai_choice, skip, self.queue_failed);
         let session = welcome::Session::from_environment();
         let ai = if !skip && (self.ai || !self.added.is_empty()) {
             Ai::Configured
         } else {
-            Ai::Skipped
+            local
         };
         Task::perform(
             blocking(
@@ -398,7 +399,10 @@ impl Welcome {
                     if let Some(previous) = revert {
                         let _ = display::apply(&previous);
                     }
-                    if save_local_choice && session.installed && !session.remote {
+                    if let Some(local_enabled) = choice
+                        && session.installed
+                        && !session.remote
+                    {
                         local_ai::set_enabled(local_enabled).map_err(Failure::Ai)?;
                     }
                     // Settings fetches them in its own unit and shows their
@@ -643,6 +647,7 @@ impl Welcome {
             }
             Message::AiEnabled(enabled) => {
                 self.ai = enabled;
+                self.ai_choice = Some(enabled);
                 if enabled && !self.plan_loading && !matches!(self.plan, Some(Some(_))) {
                     self.plan_loading = true;
                     return read_plan();
@@ -709,6 +714,7 @@ impl Welcome {
                         self.error = Some(tr!("welcome-tpm-failed", "reason" => reason));
                     }
                     Failure::Queue(reason) => {
+                        self.queue_failed = true;
                         eprintln!("enzimos-welcome: could not queue model downloads: {reason}");
                         self.error = Some(tr("welcome-downloads-failed").to_owned());
                     }

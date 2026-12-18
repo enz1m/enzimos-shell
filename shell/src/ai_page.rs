@@ -814,7 +814,8 @@ impl SettingsApp {
         }
         let stopped =
             batch.filter(|reading| matches!(reading.phase, Phase::Failed(_) | Phase::Cancelled));
-        if !plan.worth_offering() && (stopped.is_none() || plan.items.is_empty()) {
+        let retry = stopped.is_some() || (plan.retry_welcome && batch.is_none());
+        if plan.items.is_empty() || (!plan.worth_offering() && !retry) {
             return None;
         }
         let detail = tr!("ai-recommended-detail",
@@ -833,7 +834,7 @@ impl SettingsApp {
                 .subtitle_wrap(true)
                 .control(
                     enz_button(
-                        tr(if stopped.is_some() {
+                        tr(if retry {
                             "shell-retry"
                         } else {
                             "ai-recommended-download"

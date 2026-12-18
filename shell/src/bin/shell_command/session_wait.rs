@@ -12,6 +12,8 @@ fn watch(fd: i32) -> libc::pollfd {
 
 fn login_signal() -> i32 {
     // The launcher blocks these across both execs until its cleanup handler is installed.
+    // SAFETY: Linux sigset_t accepts zeroed storage and signalfd copies the initialized mask.
+    #[allow(unsafe_code, reason = "signalfd needs a native signal mask")]
     unsafe {
         let mut set = std::mem::zeroed();
         libc::sigemptyset(&mut set);
@@ -32,7 +34,9 @@ fn wait(first: i32, second: i32, unit: &str) {
     }
     let timeout = if unit.is_empty() { -1 } else { 30000 };
     loop {
-        let result = unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) };
+        // SAFETY: poll borrows this array only for the duration of the call.
+        #[allow(unsafe_code, reason = "poll accepts the inherited raw descriptors")]
+        let result = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) };
         if result < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
             continue;
         }
@@ -75,6 +79,8 @@ pub(super) fn run(mut args: impl Iterator<Item = std::ffi::OsString>) -> ! {
         std::process::exit(2)
     }
     wait(first, second, &unit);
+    // SAFETY: The launcher transfers ownership of these descriptors across exec.
+    #[allow(unsafe_code, reason = "close the inherited descriptors before resuming the launcher")]
     unsafe {
         libc::close(first);
         if unit.is_empty() {

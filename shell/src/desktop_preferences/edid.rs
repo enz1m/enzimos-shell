@@ -7,6 +7,10 @@ pub(super) struct Panel {
     pub estimate: Option<&'static str>,
     pub gamut: Option<&'static str>,
     pub hdr: bool,
+    pub pq: bool,
+    pub peak: u16,
+    pub average: u16,
+    pub minimum: u16,
     pub wide_signal: bool,
     pub deep_color: bool,
     pub native: Option<&'static str>,
@@ -89,7 +93,29 @@ fn cta(mut data: &[u8], panel: &mut Panel) {
         };
         match (tag >> 5, block) {
             (7, [5, a, b, ..]) => panel.wide_signal |= a & 0xe0 != 0 || b & 0x80 != 0,
-            (7, [6, eotf, _, ..]) => panel.hdr |= eotf & 0x0c != 0,
+            (7, [6, eotf, _, rest @ ..]) => {
+                panel.hdr |= eotf & 0x0c != 0;
+                panel.pq |= eotf & 4 != 0;
+                let luminance =
+                    |code: u8| (50.0 * 2f64.powf(f64::from(code) / 32.0)).round() as u16;
+                if let Some(&peak @ 1..) = rest.first() {
+                    let max = luminance(peak);
+                    if panel.peak == 0 {
+                        panel.peak = max
+                    }
+                    if panel.average == 0
+                        && let Some(&avg @ 1..) = rest.get(1)
+                    {
+                        panel.average = luminance(avg)
+                    }
+                    if let Some(&min) = rest.get(2)
+                        && panel.minimum == 0
+                    {
+                        panel.minimum = (f64::from(max) * 100.0 * (f64::from(min) / 255.).powi(2))
+                            .round() as u16;
+                    }
+                }
+            }
             // HDMI and HDMI Forum VSDB deep colour flags describe link precision, not HDR.
             (3, [0x03, 0x0c, 0x00, _, _, caps, ..]) => panel.deep_color |= caps & 0x70 != 0,
             (3, [0xd8, 0x5d, 0xc4, _, _, _, caps, ..]) => panel.deep_color |= caps & 7 != 0,
@@ -120,12 +146,27 @@ fn display_id(block: &[u8], panel: &mut Panel) -> Option<Primaries> {
                 native = packed(&value[1..], rev & 0x80 != 0)
             }
             0x21 if block[1] >> 4 == 2 && rev & 7 <= 1 && value.len() == 29 => {
-                native = packed(&value[9..], value[8] & 0x40 != 0)
+                native = packed(&value[9..], value[8] & 0x40 != 0);
+                // DisplayID luminances are binary16, with negative zero for unavailable data.
+                let nits = |i: usize| {
+                    let bits = u16::from_le_bytes([value[i], value[i + 1]]);
+                    let exponent = i32::from(bits >> 10);
+                    if exponent >= 31 {
+                        return 0.;
+                    }
+                    let mantissa = f64::from(bits & 1023) / 1024.;
+                    (mantissa + f64::from(exponent != 0)) * 2f64.powi(exponent.max(1) - 15)
+                };
+                panel.average = nits(21).round() as u16;
+                panel.peak = nits(23).round() as u16;
+                panel.minimum = (nits(25) * 10000.).round() as u16;
             }
             0x26 if block[1] >> 4 == 2 && rev & 7 == 0 && value.len() >= 9 => {
+                panel.pq |= value[6] & 0x40 != 0;
                 panel.hdr |= value[6] & 0x40 != 0;
                 panel.wide_signal |= value[6] & 0x78 != 0;
                 for flags in value[9..].iter().take(usize::from(value[8].min(7))) {
+                    panel.pq |= flags & 15 == 8;
                     panel.hdr |= matches!(flags & 15, 8 | 9);
                     panel.wide_signal |= matches!(flags >> 4, 4..=6);
                 }
@@ -170,7 +211,9 @@ pub(super) fn parse(data: &[u8]) -> Panel {
             _ => {}
         }
     }
-    if let Some(p) = native.or_else(|| valid(&base).then_some(base)) {
+    let primaries = native.or_else(|| valid(&base).then_some(base));
+    // PQ is independent of whether the native SDR triangle is usable.
+    if primaries.is_some() || panel.pq {
         panel.serial = !matches!(
             &data[12..16],
             [0, 0, 0, 0] | [255, 255, 255, 255] | [1, 0, 0, 0] | [1, 1, 1, 1]
@@ -184,6 +227,8 @@ pub(super) fn parse(data: &[u8]) -> Panel {
                     .any(|b| b.is_ascii_alphanumeric() && *b != b'0')
         });
         panel.key = format!("{:x}", Sha256::digest(data));
+    }
+    if let Some(p) = primaries {
         let (name, estimate) = gamut(&p);
         panel.gamut = Some(name);
         panel.estimate = estimate;

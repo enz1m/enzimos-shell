@@ -22,6 +22,13 @@ impl Shell {
         let _watch = crate::shell_watchdog::enter("subscription");
         Subscription::batch([
             self.tick_subscription(),
+            if self.hdr_safety.pending || self.desired_settings.compositor.hdr_trial.is_some() {
+                iced::time::every(Duration::from_secs(1)).map(|_| Message::CheckHdr)
+            } else if self.desired_settings.compositor.hdr_enabled.is_empty() {
+                Subscription::none()
+            } else {
+                iced::time::every(Duration::from_secs(5)).map(|_| Message::CheckHdr)
+            },
             self.overview_frame_subscription(),
             if self.shortcut_overlay.window.is_some() {
                 enzimos_shell::shortcut_map::key_labels_subscription().map(|keys| {

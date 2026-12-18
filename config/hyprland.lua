@@ -42,7 +42,7 @@ hl.config({
     animations = { enabled = true },
     binds = { drag_center_window = false },
     input = { follow_mouse = 2, float_switch_override_focus = 0 },
-    render = { direct_scanout = "auto" },
+    render = { direct_scanout = "auto", cm_auto_hdr = 0 },
     misc = {
         protect_fullscreen_focus = true,
         vrr = "fullscreen_game",

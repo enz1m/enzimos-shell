@@ -310,7 +310,8 @@ impl Shell {
     pub(crate) fn sync_desktop_preferences(&mut self) -> Task<Message> {
         if !self.settings_read
             || self.preferences_busy
-            || self.desktop_applied.as_ref() == Some(&self.desired_settings.compositor)
+            || (!self.hdr_safety.pending
+                && self.desktop_applied.as_ref() == Some(&self.desired_settings.compositor))
             || self
                 .desktop_retry_at
                 .is_some_and(|time| Instant::now() < time)
@@ -318,6 +319,8 @@ impl Shell {
             return Task::none();
         }
         let wanted = self.desired_settings.compositor.clone();
+        let apply_desktop = self.desktop_applied.as_ref() != Some(&wanted);
+        let mut safety = self.hdr_safety.clone();
         let input = wanted.clone();
         let compositor = self.compositor.clone();
         let store = self.settings_store.clone();
@@ -325,12 +328,32 @@ impl Shell {
         self.outputs_changed = false;
         Task::perform(
             async move {
-                let result = compositor.apply_desktop_preferences(&input).await;
+                let mut result = if apply_desktop {
+                    compositor.apply_desktop_preferences(&input).await
+                } else {
+                    Ok(())
+                };
                 if let Some(store) = store {
                     let islands = compositor.islands_supported().await;
-                    let profiles = compositor.sync_profiles(&input).await;
-                    let error = result.as_ref().err().or_else(|| profiles.as_ref().err()).cloned();
-                    let colors = profiles.unwrap_or_default();
+                    let hdr = compositor.sync_hdr(&input, &store, &mut safety).await;
+                    let profiles = if hdr.is_ok() {
+                        compositor.sync_profiles(&safety.profile_targets(&input)).await
+                    } else {
+                        compositor.color_support().await
+                    };
+                    let error = result
+                        .as_ref()
+                        .err()
+                        .or_else(|| hdr.as_ref().err())
+                        .or_else(|| profiles.as_ref().err())
+                        .cloned();
+                    if let Err(e) = hdr {
+                        result = Err(e);
+                    }
+                    safety.pending |= profiles.is_err();
+                    let mut colors = profiles.unwrap_or_default();
+                    safety.observe_profiles(&input,&colors);
+                    safety.annotate(&mut colors);
                     let status = serde_json::json!({"preferences": input, "error": error, "outputs": colors});
                     let _ = tokio::task::spawn_blocking(move || {
                         let mut status = status;
@@ -352,9 +375,9 @@ impl Shell {
                     })
                     .await;
                 }
-                result
+                (safety, result)
             },
-            move |result| Message::DesktopPreferencesApplied(wanted, result),
+            move |(safety, result)| Message::DesktopPreferencesApplied(safety, wanted, result),
         )
     }
     pub(crate) fn apply_bar(&mut self) -> Task<Message> {

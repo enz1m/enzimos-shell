@@ -1,4 +1,5 @@
 use super::{Message as Parent, SettingsApp};
+use enzimos_shell::desktop_preferences::DisplayChange;
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
 use enzimos_shell::{
@@ -44,6 +45,12 @@ impl Spec {
     }
     pub(super) fn current(&self, settings: &Settings) -> Option<i32> {
         Some(match self.template {
+            Change::Display(DisplayChange::SdrWhite(ref key, _)) => settings
+                .compositor
+                .sdr_white
+                .get(key)
+                .copied()
+                .map_or(self.value, i32::from),
             Change::Dock(DockChange::IconSize(_)) => settings.dock.icon_size.into(),
             Change::Dock(DockChange::Spacing(_)) => settings.dock.spacing.into(),
             Change::Dock(DockChange::Radius(_)) => settings.dock.radius.into(),
@@ -106,6 +113,9 @@ impl Spec {
             );
         }
         Ok(match self.template {
+            Change::Display(DisplayChange::SdrWhite(ref key, _)) => {
+                Change::Display(DisplayChange::SdrWhite(key.clone(), value as u16))
+            }
             Change::Dock(DockChange::IconSize(_)) => {
                 Change::Dock(DockChange::IconSize(value as u16))
             }

@@ -689,34 +689,43 @@ pub fn supervise_when(binary: std::path::PathBuf, demand: Option<fn()>) {
                 wait();
             }
             let started = std::time::Instant::now();
-            if !crate::native_helper::available(&binary) {
-                eprintln!("enzimos-shell: {} is unavailable", binary.display());
-                return;
-            }
             use std::os::unix::process::CommandExt;
-            let status = std::process::Command::new(&binary)
-                .env(crate::native_helper::CHILD_ROLE, "session")
-                .process_group(0)
-                .stdin(std::process::Stdio::null())
-                .spawn()
-                .and_then(|mut child| {
-                    let _group = crate::native_helper::StartupGroup::new(Some(child.id()));
-                    child.wait()
-                });
-            if status.is_err() {
-                return;
-            }
-            if demand.is_some() && status.is_ok_and(|s| s.success()) {
-                failures = 0;
-                continue;
+            let status = if crate::native_helper::available(&binary) {
+                std::process::Command::new(&binary)
+                    .env(crate::native_helper::CHILD_ROLE, "session")
+                    .process_group(0)
+                    .stdin(std::process::Stdio::null())
+                    .spawn()
+                    .and_then(|mut child| {
+                        let _group = crate::native_helper::StartupGroup::new(Some(child.id()));
+                        child.wait()
+                    })
+            } else {
+                Err(std::io::Error::other("native helper is unavailable"))
+            };
+            match status {
+                Ok(status) if demand.is_some() && status.success() => {
+                    failures = 0;
+                    continue;
+                }
+                Ok(status) => eprintln!("enzimos-shell: {} exited with {status}", binary.display()),
+                Err(error) => {
+                    eprintln!("enzimos-shell: {}: {error}", binary.display());
+                    if demand.is_none() {
+                        return;
+                    }
+                }
             }
             failures = if started.elapsed() > std::time::Duration::from_secs(60) {
-                0
+                1
             } else {
-                failures + 1
+                (failures + 1).min(5)
             };
-            if failures >= 5 {
-                eprintln!("enzimos-shell: {} keeps exiting; giving up", binary.display());
+            if demand.is_none() && failures >= 5 {
+                eprintln!(
+                    "enzimos-shell: {} keeps exiting; giving up",
+                    binary.display()
+                );
                 return;
             }
             std::thread::sleep(std::time::Duration::from_secs(2 * u64::from(failures)));
@@ -727,6 +736,32 @@ pub fn supervise_when(binary: std::path::PathBuf, demand: Option<fn()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn demand_rechecks_after_unavailable_executable() {
+        const CHILD: &str = "ENZIM_SUPERVISOR_TEST";
+        if let Some(path) = std::env::var_os(CHILD) {
+            fn pending() {
+                static RETRY: std::sync::atomic::AtomicBool =
+                    std::sync::atomic::AtomicBool::new(false);
+                if RETRY.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    std::process::exit(0);
+                }
+            }
+            supervise_when(path.into(), Some(pending));
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            panic!("lost demand supervisor after a failed availability check");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        assert!(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .env(CHILD, dir.path().join("unavailable"))
+                .arg("demand_rechecks_after_unavailable_executable")
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
 
     #[tokio::test]
     async fn protocol_loss_and_late_success_deny() {

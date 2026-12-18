@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Exercise installed waits with a built shell command, optionally under a private Wayland display."""
+import contextlib
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+launcher = Path(__file__).resolve().with_name("start-shell-platform")
+helper = Path(sys.argv[1]).resolve(strict=True)
+nested = sys.argv[2:] == ["--nested"]
+
+
+def until(condition):
+    deadline = time.monotonic() + 6
+    while not condition():
+        if time.monotonic() > deadline:
+            raise TimeoutError("Supervisor did not reach expected state")
+        time.sleep(.01)
+
+
+def waiting(child):
+    return child.poll() is None and Path(f"/proc/{child.pid}/exe").resolve() == helper
+
+
+def executable(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(0o700)
+
+
+def prepare(root):
+    wrapper = root / "launcher"
+    wrapper.write_text("""
+import runpy, sys
+from pathlib import Path
+scope = runpy.run_path(str(Path(__file__).with_name("start-shell-platform")))
+functions = scope["main"].__globals__
+functions["__file__"] = __file__
+functions["member"] = lambda pid, unit: True
+if sys.argv[1] == "start":
+    lock = scope["private_file"](Path("session.lock"), create=True)
+    scope["fcntl"].flock(lock, scope["fcntl"].LOCK_EX)
+    config, identity = scope["json"].loads(sys.argv[2])
+    pid, ticks = scope["launch_shell"](config, identity)
+    scope["publish"](Path(config["runtime"]) / "ready.json", {"shell_pid": pid, "shell_start": ticks})
+    scope["supervise_installed"](config, identity, lock)
+elif sys.argv[1] == "login":
+    scope["watch_login"]("1"*16, Path.cwd(), None)
+else:
+    scope["main"]()
+""")
+    (root / "start-shell-platform").symlink_to(launcher)
+    (root / helper.name).symlink_to(helper)
+    executable(root / "enzimos-shell", """#!/bin/sh
+echo "$$ ${ENZUI_KEEP_ACTIVE_DISPLAY_LAYOUT:-0}" >> launches
+echo "started $$"
+if [ "$CASE" = budget ] && [ ! -e relocated ]; then
+    touch relocated
+    exec python3 -c 'import signal,sys,pathlib
+signal.signal(signal.SIGUSR1, lambda *_: sys.exit(0))
+pathlib.Path("movable").touch()
+signal.pause()'
+fi
+if [ "$NESTED" = yes ]; then exec weston-simple-shm; fi
+exec python3 -c 'import os, select
+fd = os.pidfd_open(int(os.environ["COMPOSITOR"]))
+select.select([fd], [], [], 25)'
+""")
+    executable(root / "hyprland-current-build/hyprctl/enzimos-hyprctl", """#!/bin/sh
+case "$*" in
+    *monitors) echo '[{"name":"owned","scale":1,"width":800,"height":600}]' ;;
+    *'hl.dsp.exit()') echo exit >> calls; kill -TERM "$COMPOSITOR" ;;
+    *) exit 1 ;;
+esac
+""")
+    executable(root / "systemctl", """#!/bin/sh
+echo "$@" >> calls
+case "$*" in
+    *MainPID*) echo "$MAIN" ;;
+    *ActiveState*) if kill -0 "$MAIN" 2>/dev/null; then echo active; else echo inactive; fi ;;
+    *'stop enzui-platform-desktop-'*)
+        kill -TERM "$COMPOSITOR" 2>/dev/null || :
+        timeout 5 tail --pid="$MAIN" -s .02 -f /dev/null ;;
+esac
+""")
+    return wrapper
+
+
+@contextlib.contextmanager
+def process(args, root, env):
+    child = subprocess.Popen(args, cwd=root, env=env)
+    try:
+        yield child
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+
+
+def exercise(root, case):
+    wrapper = prepare(root)
+    runtime = root / "enzui-shell-platform" / ("desktop-" + "1"*16)
+    runtime.mkdir(parents=True)
+    (runtime / "startup.log").write_text("started")
+    env = dict(os.environ, PATH=f"{root}:/usr/bin", XDG_RUNTIME_DIR=str(root), XDG_STATE_HOME=str(root),
+               CASE=case, NESTED="yes" if nested else "no")
+    compositor_args = ["sleep", "30"]
+    display = "wayland-owned"
+    if nested:
+        parent = Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ["WAYLAND_DISPLAY"]
+        env.update(WAYLAND_DISPLAY=str(parent), WLR_BACKENDS="wayland", WLR_RENDERER="pixman")
+        (root / "config").write_text("output * mode 800x600\n")
+        compositor_args = ["sway", "--unsupported-gpu", "-c", str(root / "config")]
+    with contextlib.ExitStack() as stack:
+        def start(args):
+            return stack.enter_context(process(args, root, env))
+
+        compositor = start(compositor_args)
+        if nested:
+            until(lambda: any(p.is_socket() for p in root.glob("wayland-*")))
+            display = next(p.name for p in root.glob("wayland-*") if p.is_socket())
+        env["COMPOSITOR"] = str(compositor.pid)
+        config = dict(runtime=str(runtime), profile=str(root), shell_bin_dir=str(root), settings=str(root / "settings"),
+                      build=str(root), unit="fixture.service", installed=True, output="owned")
+        identity = dict(pid=compositor.pid, start=int(Path(f"/proc/{compositor.pid}/stat").read_text().split()[21]),
+                        display=display, instance="fixture")
+        supervisor = start([sys.executable, wrapper, "start", json.dumps([config, identity])])
+        env["MAIN"] = str(supervisor.pid)
+        until(lambda: waiting(supervisor))
+        login = start([sys.executable, wrapper, "login"])
+        until(lambda: waiting(login))
+
+        def pid():
+            return json.loads((runtime / "ready.json").read_text())["shell_pid"]
+
+        def replaced(previous):
+            until(lambda: pid() != previous)
+            until(lambda: waiting(supervisor))
+            assert not Path(f"/proc/{previous}").exists()
+            assert int(Path(f"/proc/{pid()}/stat").read_text().split()[3]) == supervisor.pid
+            with (root / "session.lock").open() as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return
+                raise AssertionError("Session lock was lost")
+
+        def crash():
+            old = pid()
+            os.kill(old, signal.SIGKILL)
+            until(lambda: (runtime / "shell-exit.json").exists() and
+                  json.loads((runtime / "shell-exit.json").read_text()) == dict(pid=old, returncode=-9))
+            return old
+
+        if case == "budget":
+            until((root / "movable").exists)
+            (runtime / "outputs-changed").touch()
+            initial = pid()
+            os.kill(initial, signal.SIGUSR1)
+            replaced(initial)
+            assert not (runtime / "shell-exit.json").exists()
+            assert json.loads((runtime / "output.json").read_text())["output"] == "owned"
+            for _ in range(3):
+                started = time.monotonic()
+                replaced(crash())
+                assert time.monotonic() - started >= 1
+            last = crash()
+        elif case == "logout":
+            crash()
+            login.send_signal(signal.SIGHUP)
+        else:
+            replaced(crash())
+            replacement = pid()
+            until(lambda: str(replacement) in (root / "launches").read_text().split())
+            login.terminate()
+
+        assert supervisor.wait(timeout=5) == 0
+        assert login.wait(timeout=5) == 0
+        compositor.wait(timeout=3)
+        launches = [line.split() for line in (root / "launches").read_text().splitlines()]
+        assert [layout for _, layout in launches] == {
+            "budget": ["0", "1", "0", "0", "0"], "logout": ["0"], "replacement": ["0", "0"]
+        }[case]
+        until(lambda: all(not Path(f"/proc/{child}").exists() for child, _ in launches))
+        assert not runtime.exists()
+        calls = (root / "calls").read_text()
+        assert "--user stop enzui-platform-desktop-" in calls
+        assert "--user stop enzimos-session-ready.target enzimos-session.target" in calls
+        assert "--user unset-environment ENZUI_DESKTOP_SESSION" in calls
+        with (root / "session.lock").open() as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        state = root / "enzimos"
+        assert (state / "last-desktop.log").read_text() == "started"
+        notice = state / "session-ended.json"
+        if case == "budget":
+            assert "exit" in calls.splitlines()
+            assert json.loads(notice.read_text())["failure"] == "shell-keeps-exiting"
+            bundle, = (state / "desktop-failures").iterdir()
+            assert json.loads((bundle / "shell-exit.json").read_text()) == dict(pid=last, returncode=-9)
+            assert (bundle / "shell.log").read_text().count("started ") == 5
+        else:
+            assert not notice.exists()
+        print(case, "passed", flush=True)
+
+
+os.umask(0o077)
+for scenario in ("budget", "logout", "replacement"):
+    with tempfile.TemporaryDirectory() as folder:
+        exercise(Path(folder), scenario)

@@ -6,7 +6,7 @@
 //! boot, home or swap, directly or through encryption) is shown but never
 //! offered for a change here.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::collections::HashMap;
 use std::time::Duration;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
@@ -63,6 +63,8 @@ pub struct Disk {
     /// UDisks block object path of the whole disk.
     pub path: String,
     pub name: String,
+    /// UDisks drive and media insertion identity, independent of the block name.
+    identity: (String, u64, u64),
     pub size: u64,
     /// `gpt`, `dos`, or empty when there is no partition table.
     pub table: String,
@@ -181,7 +183,19 @@ pub fn disks(objects: &Objects) -> Vec<Disk> {
     for (path, o) in ordered {
         let points = mounts(o);
         let swap_active = has(o, "Swapspace") && flag(o, "Swapspace", "Active");
-        if swap_active || points.iter().any(|p| SYSTEM_MOUNTS.contains(&p.as_str())) {
+        if swap_active
+            || points.iter().any(|p| {
+                SYSTEM_MOUNTS.contains(&p.as_str())
+                    || p.starts_with("/boot/")
+                    || p.starts_with("/var/")
+                    || p.starts_with("/usr/")
+                    || p.starts_with("/home/")
+            })
+            || matches!(
+                text(o, "Block", "IdType").as_str(),
+                "LVM2_member" | "linux_raid_member"
+            )
+        {
             system_blocks.insert(path.to_string());
             if let Some(backing) = object(o, "Block", "CryptoBackingDevice") {
                 system_blocks.insert(backing);
@@ -220,6 +234,12 @@ pub fn disks(objects: &Objects) -> Vec<Disk> {
         )
         .trim()
         .to_owned();
+        let serial = text(drive, "Drive", "Serial");
+        let model = if serial.is_empty() {
+            model
+        } else {
+            format!("{model} · {serial}")
+        };
         let mut partitions: Vec<Partition> = sorted
             .iter()
             .filter(|(_, p)| {
@@ -271,6 +291,11 @@ pub fn disks(objects: &Objects) -> Vec<Disk> {
         };
         let system = system_blocks.contains(path.as_str()) || partitions.iter().any(|p| p.system);
         out.push(Disk {
+            identity: (
+                drive_path,
+                number(drive, "Drive", "TimeDetected"),
+                number(drive, "Drive", "TimeMediaDetected"),
+            ),
             path: path.to_string(),
             name: if model.is_empty() {
                 text(o, "Block", "PreferredDevice")
@@ -302,6 +327,10 @@ pub fn disks(objects: &Objects) -> Vec<Disk> {
 /// # Errors
 /// A sentence when UDisks2 does not answer.
 pub async fn read() -> Result<Vec<Disk>, String> {
+    Ok(disks(&objects().await?))
+}
+
+async fn objects() -> Result<Objects, String> {
     let system = zbus::Connection::system()
         .await
         .map_err(|_| tr("shell-no-system-bus").to_owned())?;
@@ -328,7 +357,7 @@ pub async fn read() -> Result<Vec<Disk>, String> {
             )
         })
         .collect();
-    Ok(disks(&objects))
+    Ok(objects)
 }
 
 /// A volume label valid for file system `fs` (empty means none).
@@ -431,32 +460,14 @@ fn explain(name: &str, message: &str) -> String {
 
 /// Close everything open on block `path` and the blocks inside it
 /// (partitions, unlocked encrypted volumes): unmount, then lock.
-async fn release(path: &str) -> Result<(), String> {
-    let system = zbus::Connection::system()
-        .await
-        .map_err(|_| tr("shell-no-system-bus").to_owned())?;
-    let proxy = zbus::fdo::ObjectManagerProxy::builder(&system)
-        .destination(UDISKS)
-        .and_then(|b| b.path("/org/freedesktop/UDisks2"))
-        .map_err(|_| tr("shell-disks-service-unavailable").to_owned())?
-        .build()
-        .await
-        .map_err(|_| tr("shell-disks-service-unavailable").to_owned())?;
-    let objects: Objects = tokio::time::timeout(READ, proxy.get_managed_objects())
-        .await
-        .map_err(|_| tr("shell-disks-service-did-not-answer").to_owned())?
-        .map_err(|_| tr("shell-disks-service-unavailable").to_owned())?
-        .into_iter()
-        .map(|(p, ifaces)| {
-            (
-                p,
-                ifaces
-                    .into_iter()
-                    .map(|(n, props)| (n.to_string(), props))
-                    .collect(),
-            )
-        })
-        .collect();
+async fn release(expected: &Disk, path: &str) -> Result<(), String> {
+    let objects = objects().await?;
+    if !disks(&objects)
+        .iter()
+        .any(|disk| disk == expected && disk.writable(path))
+    {
+        return Err(tr("shell-disks-changed").to_owned());
+    }
     let mut targets: Vec<String> = vec![path.to_owned()];
     targets.extend(
         objects
@@ -495,15 +506,73 @@ async fn release(path: &str) -> Result<(), String> {
             .await?;
         }
     }
-    Ok(())
+    expected.verify(path).await
+}
+
+impl Disk {
+    fn writable(&self, path: &str) -> bool {
+        !self.system
+            && !self.read_only
+            && (self.path == path || self.partitions.iter().any(|p| p.path == path && !p.system))
+    }
+
+    fn same_medium(&self, current: &Self, path: &str) -> bool {
+        self.writable(path)
+            && current.writable(path)
+            && self.path == current.path
+            && self.identity == current.identity
+            && self.name == current.name
+            && self.size == current.size
+            && self.table == current.table
+            && self
+                .partitions
+                .iter()
+                .map(|p| (&p.path, p.offset, p.size))
+                .eq(current
+                    .partitions
+                    .iter()
+                    .map(|p| (&p.path, p.offset, p.size)))
+    }
+
+    async fn verify(&self, path: &str) -> Result<(), String> {
+        if read()
+            .await?
+            .iter()
+            .any(|disk| self.same_medium(disk, path))
+        {
+            Ok(())
+        } else {
+            Err(tr("shell-disks-changed").to_owned())
+        }
+    }
+}
+
+/// Check a released volume, repairing only if the check reports errors and
+/// the user has explicitly approved repair.
+///
+/// # Errors
+/// Returns the UDisks failure or a report of errors that remain.
+pub async fn check(expected: &Disk, path: &str, repair: bool) -> Result<String, String> {
+    release(expected, path).await?;
+    if call::<_, bool>(path, "Filesystem", "Check", &(options(),)).await? {
+        return Ok(tr("shell-disks-healthy").into());
+    }
+    if !repair {
+        return Err(tr("shell-disks-needs-repair").into());
+    }
+    expected.verify(path).await?;
+    if !call::<_, bool>(path, "Filesystem", "Repair", &(options(),)).await? {
+        return Err(tr("shell-disks-repair-failed").into());
+    }
+    Ok(tr("shell-disks-repaired").into())
 }
 
 /// Quick-format partition (or partition-less disk) `path` as `fs`.
 ///
 /// # Errors
 /// A sentence when UDisks or polkit refused.
-pub async fn format(path: &str, fs: &str, label: &str) -> Result<(), String> {
-    release(path).await?;
+pub async fn format(expected: &Disk, path: &str, fs: &str, label: &str) -> Result<(), String> {
+    release(expected, path).await?;
     call::<_, ()>(path, "Block", "Format", &(fs, format_options(fs, label))).await
 }
 
@@ -511,8 +580,8 @@ pub async fn format(path: &str, fs: &str, label: &str) -> Result<(), String> {
 ///
 /// # Errors
 /// A sentence when UDisks or polkit refused.
-pub async fn delete(path: &str) -> Result<(), String> {
-    release(path).await?;
+pub async fn delete(expected: &Disk, path: &str) -> Result<(), String> {
+    release(expected, path).await?;
     call::<_, ()>(path, "Partition", "Delete", &(options(),)).await
 }
 
@@ -522,6 +591,7 @@ pub async fn delete(path: &str) -> Result<(), String> {
 /// # Errors
 /// A sentence when UDisks or polkit refused.
 pub async fn create(
+    expected: &Disk,
     disk: &str,
     table: &str,
     offset: u64,
@@ -529,6 +599,7 @@ pub async fn create(
     fs: &str,
     label: &str,
 ) -> Result<(), String> {
+    expected.verify(disk).await?;
     let kind = if table == "dos" {
         FILESYSTEMS
             .iter()
@@ -560,8 +631,8 @@ pub async fn create(
 ///
 /// # Errors
 /// A sentence when UDisks or polkit refused.
-pub async fn erase(disk: &str, table: &str) -> Result<(), String> {
-    release(disk).await?;
+pub async fn erase(expected: &Disk, disk: &str, table: &str) -> Result<(), String> {
+    release(expected, disk).await?;
     call::<_, ()>(disk, "Block", "Format", &(table, options())).await
 }
 
@@ -580,7 +651,7 @@ pub fn size_text(bytes: u64) -> String {
     } else {
         format!("{value:.1}")
     };
-    format!("{} {}", enzui_shell::i18n::number(number), UNITS[unit])
+    format!("{} {}", enzimos_shell::i18n::number(number), UNITS[unit])
 }
 
 /// Sample data for the Settings preview.
@@ -607,6 +678,7 @@ pub fn demo() -> Vec<Disk> {
     };
     vec![
         Disk {
+            identity: Default::default(),
             path: "/demo/nvme0n1".into(),
             name: "Samsung SSD 990 PRO 2TB".into(),
             size: 2000 * gb,
@@ -633,6 +705,7 @@ pub fn demo() -> Vec<Disk> {
             free: Vec::new(),
         },
         Disk {
+            identity: Default::default(),
             path: "/demo/sda".into(),
             name: "WD Elements 1TB".into(),
             size: 1000 * gb,
@@ -659,6 +732,7 @@ pub fn demo() -> Vec<Disk> {
             }],
         },
         Disk {
+            identity: Default::default(),
             path: "/demo/sdb".into(),
             name: "SanDisk Ultra".into(),
             size: 32 * gb,
@@ -682,4 +756,23 @@ pub fn demo() -> Vec<Disk> {
             free: Vec::new(),
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn recheck_rejects_reuse_and_new_system_mounts() {
+        let disk = demo().remove(1);
+        let path = &disk.partitions[0].path;
+        let mut current = disk.clone();
+        current.partitions[0].mounts.clear();
+        assert!(disk.same_medium(&current, path));
+        current.identity.2 += 1;
+        assert!(!disk.same_medium(&current, path));
+        current = disk.clone();
+        current.system = true;
+        assert!(!disk.same_medium(&current, path));
+        assert!(!disk.same_medium(&current, &disk.path));
+    }
 }

@@ -1,7 +1,7 @@
 //! Static Flatpak sandbox edits through the shared OS permissions worker.
 //! Computed policy stays authoritative; only advertised user-override edits are writable.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
 
@@ -893,7 +893,8 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             let directory = tempfile::tempdir().unwrap();
             let worker = directory.path().join("worker");
-            std::fs::write(&worker,"#!/usr/bin/python\nimport sys,time\nsys.stdin.read()\nsys.stdout.write('x'*1100000);sys.stdout.flush();time.sleep(20)\n").unwrap();
+            // POSIX shell fixtures: build and CI hosts need not provide a `python` interpreter.
+            std::fs::write(&worker,"#!/bin/sh\ncat >/dev/null\nhead -c 1100000 /dev/zero | tr '\\0' x\nexec sleep 20\n").unwrap();
             std::fs::set_permissions(&worker, std::fs::Permissions::from_mode(0o700)).unwrap();
             let result =
                 tokio::time::timeout(Duration::from_secs(3), call_worker(worker, json!({}))).await;
@@ -904,7 +905,7 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let worker = directory.path().join("worker");
             let pid = directory.path().join("child.pid");
-            std::fs::write(&worker,format!("#!/usr/bin/python\nimport subprocess,sys,time\nsys.stdin.read()\np=subprocess.Popen(['/usr/bin/sleep','20']);open({:?},'w').write(str(p.pid));time.sleep(20)\n",pid.to_str().unwrap())).unwrap();
+            std::fs::write(&worker,format!("#!/bin/sh\ncat >/dev/null\nsleep 20 &\nprintf %s $! > '{}'\nsleep 20\n",pid.to_str().unwrap())).unwrap();
             std::fs::set_permissions(&worker, std::fs::Permissions::from_mode(0o700)).unwrap();
             let task = tokio::spawn(call_worker(worker, json!({})));
             // The worker creates the file before its contents reach disk.

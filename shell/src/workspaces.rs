@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -286,30 +286,31 @@ fn relevant_event(line: &[u8]) -> bool {
 
 // Shell surfaces do not trigger desktop refreshes during their own opening or focus changes.
 const SHELL_CLASSES: &[&[u8]] = &[
-    b"dev.enzui.AssistantPanel",
-    b"dev.enzui.AssistantTrigger",
-    b"dev.enzui.Capture",
-    b"dev.enzui.ControlCenter",
-    b"dev.enzui.Dictation",
-    b"dev.enzui.DictationPermission",
-    b"dev.enzui.Dock",
-    b"dev.enzui.Desktop",
-    b"dev.enzui.WritingTools",
-    b"dev.enzui.EmojiPicker",
-    b"dev.enzui.Keyboard",
-    b"dev.enzui.Launcher",
-    b"dev.enzui.NotificationCenter",
-    b"dev.enzui.NotificationToasts",
-    b"dev.enzui.Osd",
-    b"dev.enzui.PluginPanel",
-    b"dev.enzui.QuickSearch",
-    b"dev.enzui.Sidebar",
-    b"dev.enzui.SidebarBacking",
-    b"dev.enzui.SidebarPane",
-    b"dev.enzui.Switcher",
-    b"dev.enzui.WindowSpread",
-    b"dev.enzui.Shortcuts",
-    b"dev.enzui.WorkspaceOverview",
+    b"dev.enzim.AssistantPanel",
+    b"dev.enzim.AssistantTrigger",
+    b"dev.enzim.Capture",
+    b"dev.enzim.ClipboardPreview",
+    b"dev.enzim.ControlCenter",
+    b"dev.enzim.Dictation",
+    b"dev.enzim.DictationPermission",
+    b"dev.enzim.Dock",
+    b"dev.enzim.Desktop",
+    b"dev.enzim.WritingTools",
+    b"dev.enzim.EmojiPicker",
+    b"dev.enzim.Keyboard",
+    b"dev.enzim.Launcher",
+    b"dev.enzim.NotificationCenter",
+    b"dev.enzim.NotificationToasts",
+    b"dev.enzim.Osd",
+    b"dev.enzim.PluginPanel",
+    b"dev.enzim.QuickSearch",
+    b"dev.enzim.Sidebar",
+    b"dev.enzim.SidebarBacking",
+    b"dev.enzim.SidebarPane",
+    b"dev.enzim.Switcher",
+    b"dev.enzim.WindowSpread",
+    b"dev.enzim.Shortcuts",
+    b"dev.enzim.WorkspaceOverview",
 ];
 
 /// Whether a window class belongs to one of the Shell's own surfaces.

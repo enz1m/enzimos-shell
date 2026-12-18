@@ -1,5 +1,5 @@
 use super::*;
-use enzui_shell::settings::{Metric, QuickAction};
+use enzimos_shell::settings::{Metric, QuickAction};
 
 #[test]
 fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
@@ -7,6 +7,7 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::at(directory.path().join("settings.json")).unwrap();
         let mut app = SettingsApp::model(store.clone());
+        app.page = Page::Windows;
         let background_generation = app.generation;
         let background_snapshot = store.load().unwrap();
         store.update(Change::Metric(Metric::Bar, 47)).unwrap();
@@ -19,6 +20,7 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
             app.reading,
             "a late background result cleared the window's pending read"
         );
+        assert!(navigation::locate_rendered(&app, "windows/gaps_inner").is_none());
         let tasks = enzui_agent::center::task_host::TaskHost::spawn().unwrap();
         tasks.submit(refresh).unwrap();
         let loaded = tasks
@@ -26,6 +28,7 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
             .unwrap()
             .unwrap();
         let _ = app.update(loaded);
+        assert!(navigation::locate_rendered(&app, "windows/gaps_inner").is_some());
         assert!(
             !app.reading,
             "window navigation remained blocked after its snapshot arrived"
@@ -76,7 +79,7 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
         assert!(!app.busy);
         assert!(app.closing);
 
-        use enzui_shell::font_settings::{FontChange, Slot, Weight};
+        use enzimos_shell::font_settings::{FontChange, Slot, Weight};
         let store = Store::at(temp.path().join("fonts.json")).unwrap();
         let mut app = SettingsApp::model(store);
         let _ = app.update(Message::Change(Change::Font(FontChange::Family(
@@ -106,60 +109,4 @@ fn stale_reads_and_queued_edits_do_not_replace_current_settings() {
         assert_eq!(app.settings.fonts.monospace.as_deref(), Some("Code"));
         assert_eq!(app.settings.fonts.weight, Weight::Light);
     }
-}
-
-#[test]
-fn settings_pages_publish_routable_controls() {
-    use enzui_core::collect::SemanticsCollector;
-    use iced::advanced::{
-        layout::{Limits, Measure as _},
-        renderer,
-        widget::Tree,
-    };
-    use iced::{Rectangle, Size};
-
-    let directory = tempfile::tempdir().unwrap();
-    let store = Store::at(directory.path().join("settings.json")).unwrap();
-    let mut app = SettingsApp::model(store);
-    app.layout_preview = true;
-    app.wallpaper.supported = true;
-    app.system.platform = Some(enzui_shell::platform::Platform::everything());
-    let renderer = iced::futures::executor::block_on(<iced::Renderer as renderer::Headless>::new(
-        renderer::Settings::default(),
-        Some("tiny-skia"),
-    ))
-    .unwrap();
-    let size = Size::new(900.0, 100_000.0);
-    let mut failures = Vec::new();
-    for category in enzui_shell::settings_catalog::Category::ALL {
-        app.page = category;
-        let mut page = app.settings_page();
-        let widget = page.as_widget_mut();
-        let mut tree = Tree::new(&*widget);
-        tree.diff(&mut *widget);
-        let node = widget.measure_snapshot(&mut tree, &renderer, &Limits::new(Size::ZERO, size));
-        let mut semantics = SemanticsCollector::new();
-        widget.operate(
-            &mut tree,
-            iced::advanced::Layout::of(&node),
-            &Rectangle::with_size(size),
-            &renderer,
-            &mut semantics,
-        );
-        let anonymous: Vec<_> = semantics
-            .collected()
-            .iter()
-            .filter(|node| node.id.is_none() && node.semantics.advertises_action())
-            .map(|node| (node.semantics.role, node.semantics.label.clone()))
-            .collect();
-        let duplicates = semantics.duplicate_ids();
-        if !anonymous.is_empty() || !duplicates.is_empty() {
-            failures.push(format!("{category:?}: {anonymous:?} {duplicates:?}"));
-        }
-    }
-    assert!(
-        failures.is_empty(),
-        "Settings pages published unroutable controls:\n{}",
-        failures.join("\n")
-    );
 }

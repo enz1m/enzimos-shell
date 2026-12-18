@@ -1,7 +1,7 @@
 use super::*;
-use enzui_shell::firmware::{Installed, Overview};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::firmware::{Installed, Overview};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::widget::column;
 
@@ -40,7 +40,7 @@ fn checked_text(checked: Option<u64>) -> String {
         return tr("shell-firmware-never-checked").to_owned();
     };
     let date = when.with_timezone(&chrono::Local).date_naive();
-    tr!("shell-firmware-last-checked", "arg0" => enzui_shell::i18n::date(date, false))
+    tr!("shell-firmware-last-checked", "arg0" => enzimos_shell::i18n::date(date, false))
 }
 
 impl SettingsApp {
@@ -48,7 +48,7 @@ impl SettingsApp {
         let state = &mut self.system.firmware;
         if self.system.backend.demo {
             if state.overview.is_none() {
-                state.overview = Some(Ok(enzui_shell::firmware::demo()));
+                state.overview = Some(Ok(enzimos_shell::firmware::demo()));
             }
             return Task::none();
         }
@@ -64,7 +64,7 @@ impl SettingsApp {
         };
         state.epoch = epoch;
         state.loading = true;
-        Task::perform(enzui_shell::firmware::read(), move |result| {
+        Task::perform(enzimos_shell::firmware::read(), move |result| {
             wrap(FirmwareMessage::Read(epoch, result))
         })
     }
@@ -94,7 +94,7 @@ impl SettingsApp {
                 if demo {
                     return Task::done(wrap(FirmwareMessage::Checked(Ok(()))));
                 }
-                Task::perform(enzui_shell::firmware::check(), |result| {
+                Task::perform(enzimos_shell::firmware::check(), |result| {
                     wrap(FirmwareMessage::Checked(result))
                 })
             }
@@ -117,7 +117,7 @@ impl SettingsApp {
                 }
                 let target = id.clone();
                 Task::perform(
-                    async move { enzui_shell::firmware::install(&target).await },
+                    async move { enzimos_shell::firmware::install(&target).await },
                     move |result| wrap(FirmwareMessage::Installed(id, result)),
                 )
             }

@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 #[derive(Clone, Debug, PartialEq)]
 
 pub struct Answer {

@@ -10,9 +10,9 @@ use super::{
     },
 };
 use crate::{Message as ShellMessage, Shell, notification_panel};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
+use enzimos_shell::{
     search::{self, Category, DesktopAction, Item, Target, Ticket, preferences::Change},
     settings::Change as SettingChange,
 };
@@ -126,7 +126,7 @@ impl Shell {
                     if self.search.overview {
                         Task::done(message(Message::Anchor(epoch, None)))
                     } else {
-                        enzui_shell::widget_bounds::bounds(self.panel, "applications")
+                        enzimos_shell::widget_bounds::bounds(self.panel, "applications")
                             .map(move |rect| message(Message::Anchor(epoch, rect)))
                     },
                 ])
@@ -663,7 +663,7 @@ impl Shell {
                         },
                         DesktopAction::Dnd(value) => {
                             self.search_preference_action(SettingChange::Notification(
-                                enzui_shell::notifications::preferences::Change::Dnd(value),
+                                enzimos_shell::notifications::preferences::Change::Dnd(value),
                             ))
                         }
                         DesktopAction::NotificationCenter => {
@@ -671,7 +671,7 @@ impl Shell {
                             Task::batch([
                                 close,
                                 self.notification_message(notification_panel::Message::Shortcut(
-                                    enzui_shell::shortcuts::Event::OpenNotifications,
+                                    enzimos_shell::shortcuts::Event::OpenNotifications,
                                 )),
                             ])
                         }

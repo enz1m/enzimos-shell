@@ -1,5 +1,5 @@
 use crate::settings::QuickAction;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::{Point, Rectangle};
 use serde_json::{Value, json};
 

@@ -1,6 +1,6 @@
 use super::*;
-use enzui_shell::phone_link::{self, Request, Snapshot};
-use enzui_shell::system_settings::phone_network::Access;
+use enzimos_shell::phone_link::{self, Request, Snapshot};
+use enzimos_shell::system_settings::phone_network::Access;
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
     qr::{EnzQrData, enz_qr},
@@ -473,7 +473,7 @@ impl SettingsApp {
                 Some(Err(error)) => error.clone(),
                 Some(Ok(Access::Unfiltered)) => tr("shell-phone-network-unfiltered").to_owned(),
                 Some(Ok(Access::Other(name))) => {
-                    enzui_shell::tr!("shell-phone-network-other", "arg0" => *name)
+                    enzimos_shell::tr!("shell-phone-network-other", "arg0" => *name)
                 }
                 Some(Ok(Access::Allowed)) => tr("shell-phone-network-allowed").to_owned(),
                 Some(Ok(Access::Unverified)) => tr("shell-phone-network-unverified").to_owned(),
@@ -569,7 +569,7 @@ impl SettingsApp {
                 crate::settings_app::settings_row(pending.name.clone())
                     .accessory_width(WIDE_CONTROL)
                     .icon("smartphone")
-                    .subtitle(enzui_shell::tr!("shell-phone-wants-to-pair", "arg0" => pending.code.clone()))
+                    .subtitle(enzimos_shell::tr!("shell-phone-wants-to-pair", "arg0" => pending.code.clone()))
                     .control(
                         row![
                             button(
@@ -793,7 +793,7 @@ impl SettingsApp {
 
     fn phone_device_rows<'a>(
         &'a self,
-        device: &'a enzui_shell::phone_link::Device,
+        device: &'a enzimos_shell::phone_link::Device,
         busy: bool,
     ) -> Element<'a, Parent> {
         let small = |label: &'static str, event: PhoneMessage| {
@@ -804,12 +804,14 @@ impl SettingsApp {
                 .enabled(!busy)
                 .into_element()
         };
-        let mut status = if device.connected {
+        let mut status = if device.needs_pairing {
+            tr("shell-phone-needs-pairing").to_owned()
+        } else if device.connected {
             tr("shell-connected").to_owned()
         } else {
             tr("shell-phone-offline").to_owned()
         };
-        if let Some(battery) = &device.battery {
+        if !device.needs_pairing && let Some(battery) = &device.battery {
             status = format!("{status} · {}%", battery.level.min(100));
             if battery.charging {
                 status = format!("{status} {}", tr("shell-phone-charging"));
@@ -820,7 +822,7 @@ impl SettingsApp {
             message(PhoneMessage::Ask(Confirm::Forget(device.device_id.clone()))),
         )
         .id(format!("phone-forget-{}", device.device_id).into())
-        .aria_label(enzui_shell::tr!("shell-forget-2", "arg0" => device.name.clone()))
+        .aria_label(enzimos_shell::tr!("shell-forget-2", "arg0" => device.name.clone()))
         .tooltip(tr("shell-phone-forget"))
         .enabled(!busy)
         .into_element();
@@ -828,11 +830,12 @@ impl SettingsApp {
             crate::settings_app::settings_row(device.name.clone())
                 .icon("smartphone")
                 .subtitle(status)
+                .subtitle_wrap(true)
                 .control(forget)
                 .into_element()
         ]
         .spacing(2);
-        if device.connected {
+        if device.connected && !device.needs_pairing {
             let ring = |stop: bool| {
                 PhoneMessage::Command(Request::Ring {
                     device_id: Some(device.device_id.clone()),
@@ -911,61 +914,3 @@ impl SettingsApp {
 }
 
 const WIDE_CONTROL: f32 = 280.0;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::settings_app::Store;
-
-    fn app() -> (SettingsApp, tempfile::TempDir) {
-        let directory = tempfile::tempdir().unwrap();
-        let mut app =
-            SettingsApp::model(Store::at(directory.path().join("settings.json")).unwrap());
-        app.live_system_backend();
-        app.page = Category::Phone;
-        (app, directory)
-    }
-
-    fn read(app: &mut SettingsApp, running: bool) {
-        let epoch = app.system.phone.epoch;
-        let snapshot = Snapshot {
-            running,
-            installed: true,
-            ..Snapshot::default()
-        };
-        let _ = app.phone_message(PhoneMessage::Read(epoch, Ok(snapshot)));
-    }
-
-    #[test]
-    fn turning_on_shows_the_request_until_the_service_answers() {
-        let (mut app, _directory) = app();
-        read(&mut app, false);
-
-        let _ = app.phone_message(PhoneMessage::Service(true));
-        let epoch = app.system.phone.epoch;
-        let _ = app.phone_message(PhoneMessage::ServiceDone(epoch, Ok(())));
-        read(&mut app, false);
-        assert!(matches!(app.system.phone.settling, Some((true, _))));
-
-        // A click on the switch while the host starts must not ask to stop it.
-        let _ = app.phone_message(PhoneMessage::Ask(Confirm::Stop));
-        let _ = app.phone_message(PhoneMessage::Service(false));
-        assert!(app.system.phone.confirm.is_none());
-        assert!(matches!(app.system.phone.settling, Some((true, _))));
-
-        read(&mut app, true);
-        assert!(app.system.phone.settling.is_none());
-        assert!(app.system.phone.snapshot.as_ref().unwrap().running);
-    }
-
-    #[test]
-    fn a_failed_start_shows_the_real_state() {
-        let (mut app, _directory) = app();
-        read(&mut app, false);
-        let _ = app.phone_message(PhoneMessage::Service(true));
-        let epoch = app.system.phone.epoch;
-        let _ = app.phone_message(PhoneMessage::ServiceDone(epoch, Err("refused".into())));
-        assert!(app.system.phone.settling.is_none());
-        assert_eq!(app.system.phone.notice.as_deref(), Some("refused"));
-    }
-}

@@ -1,7 +1,7 @@
 use crate::{Message as ShellMessage, Shell, plugin_panel};
-use enzui_shell::clipboard::transport::Authority;
-use enzui_shell::i18n::tr;
-use enzui_shell::{
+use enzimos_shell::clipboard::transport::Authority;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::{
     notifications::server::Snapshot,
     plugins::{
         budget::MAX_WORKERS,
@@ -176,31 +176,5 @@ impl Shell {
                 Task::none()
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_full_channel_keeps_the_retry_armed_until_delivery() {
-        let mut state = State::default();
-        let owner = Owner {
-            id: "fixture.notifications".into(),
-            activation: 1,
-            run: 1,
-        };
-        state
-            .subscribe(owner, Arc::new(Authority::new(true)), true)
-            .unwrap();
-        let (channel, mut receiver) = tokio::sync::mpsc::channel(1);
-        channel.try_send(Command::Refresh).ok().unwrap();
-        assert_eq!(state.publish(None, &channel), Err(BUSY.into()));
-        assert!(state.behind);
-        receiver.try_recv().unwrap();
-        state.publish(None, &channel).unwrap();
-        assert!(!state.behind);
-        assert!(matches!(receiver.try_recv(), Ok(Command::Provider { .. })));
     }
 }

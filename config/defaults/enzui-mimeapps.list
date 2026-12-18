@@ -1,0 +1,18 @@
+# Video opens films once it is installed, and Photos otherwise. A default
+# chosen in Settings or Files takes precedence over this list.
+[Default Applications]
+video/3gpp=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+video/3gpp2=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+video/matroska=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+video/mp2t=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+video/mp4=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+video/mpeg=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+video/ogg=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+video/quicktime=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+video/vnd.avi=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+video/webm=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+video/x-flv=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+video/x-m4v=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+video/x-matroska=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+video/x-ms-wmv=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;
+video/x-msvideo=dev.enzim.Video.desktop;dev.enzim.Photos.desktop;

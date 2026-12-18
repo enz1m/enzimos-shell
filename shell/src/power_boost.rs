@@ -1,4 +1,4 @@
-//! Asks `dev.enzui.PowerBoost1` to raise CPU performance while desktop motion starts.
+//! Asks `dev.enzim.PowerBoost1` to raise CPU performance while desktop motion starts.
 //!
 //! Requests are asynchronous and rate-limited. Refusals delay subsequent requests.
 
@@ -6,8 +6,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-const NAME: &str = "dev.enzui.PowerBoost1";
-const PATH: &str = "/dev/enzui/PowerBoost1";
+const NAME: &str = "dev.enzim.PowerBoost1";
+const PATH: &str = "/dev/enzim/PowerBoost1";
 // The helper holds a boost for 1.5 s, so continuous motion keeps it raised.
 const RESEND: Duration = Duration::from_millis(500);
 const DECLINED_PAUSE: Duration = Duration::from_secs(30);

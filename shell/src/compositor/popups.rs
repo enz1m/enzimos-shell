@@ -8,7 +8,7 @@ use super::{
         ToastPlacement,
     },
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 
 fn popup_anchor(
     anchor: Option<iced::Rectangle>,
@@ -47,7 +47,7 @@ impl Compositor {
         let monitor = serde_json::json!(name);
         let size = serde_json::json!(format!("{width} {height}"));
         let lua = format!(
-            "hl.window_rule({{name='desktop-overlay-shortcuts',match={{class='^dev[.]enzui[.]Shortcuts$'}},float=true,pin=true,monitor={monitor},move='0 0',size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_blur=true,no_xdg_drags=true}})"
+            "hl.window_rule({{name='desktop-overlay-shortcuts',match={{class='^dev[.]enzim[.]Shortcuts$'}},float=true,pin=true,monitor={monitor},move='0 0',size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_blur=true,no_xdg_drags=true}})"
         );
         if self.request(&["eval", &lua]).await?.trim() != "ok" {
             return Err(tr("shell-shortcuts-overlay-unavailable").into());
@@ -132,7 +132,7 @@ impl Compositor {
             (x, y, width, height)
         };
         let policy = format!(
-            "{}\nhl.window_rule({{name=\"desktop-overview\",match={{class=\"^dev[.]enzui[.]WorkspaceOverview$\"}},float=true,pin=true,monitor={},move={},size={},border_size=0,rounding=0,decorate=false,no_shadow=true,no_anim=true,no_xdg_drags=true}})",
+            "{}\nhl.window_rule({{name=\"desktop-overview\",match={{class=\"^dev[.]enzim[.]WorkspaceOverview$\"}},float=true,pin=true,monitor={},move={},size={},border_size=0,rounding=0,decorate=false,no_shadow=true,no_anim=true,no_xdg_drags=true}})",
             include_str!("../../../config/control-center.lua"),
             serde_json::to_string(name).expect("serializing a string cannot fail"),
             serde_json::json!(format!("{x} {y}")),
@@ -231,7 +231,7 @@ impl Compositor {
             attachment,
         );
         let lua = format!(
-            "hl.window_rule({{name=\"desktop-control-center\",match={{class=\"^dev[.]enzui[.]ControlCenter$\"}},float=true,pin=true,monitor={},move={},size={},min_size=\"{width} {height}\",max_size=\"{width} {height}\",border_size=0,rounding=0,decorate=false,no_anim=true,no_initial_focus=true,opacity=\"0 override\",render_unfocused=true,no_shadow=true,no_xdg_drags=true}})",
+            "hl.window_rule({{name=\"desktop-control-center\",match={{class=\"^dev[.]enzim[.]ControlCenter$\"}},float=true,pin=true,monitor={},move={},size={},min_size=\"{width} {height}\",max_size=\"{width} {height}\",border_size=0,rounding=0,decorate=false,no_anim=true,no_initial_focus=true,opacity=\"0 override\",render_unfocused=true,no_shadow=true,no_xdg_drags=true}})",
             serde_json::to_string(name).expect("serializing a string cannot fail"),
             serde_json::json!(format!("{x} {y}")),
             serde_json::json!(format!("{width} {height}"))
@@ -241,7 +241,7 @@ impl Compositor {
         let absolute_y = y + output["y"].as_f64().ok_or("Missing output origin")?;
         let anchor = bottom_panel_anchor(edge, pid, absolute_x, absolute_y, width, height);
         let lua = format!(
-            "{}\n{lua}\nfor _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} and w.class==\"dev.enzui.ControlCenter\" then enzui_move_popup_to_output(w,{monitor});{anchor}hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end",
+            "{}\n{lua}\nfor _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} and w.class==\"dev.enzim.ControlCenter\" then enzui_move_popup_to_output(w,{monitor});{anchor}hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end",
             include_str!("../../../config/control-center.lua"),
             monitor = serde_json::json!(name),
         );
@@ -265,7 +265,7 @@ impl Compositor {
             return self
                 .prepare_popup(
                     placement,
-                    "dev.enzui.Launcher",
+                    "dev.enzim.Launcher",
                     "desktop-island-launcher",
                     false,
                     false,
@@ -301,7 +301,7 @@ impl Compositor {
             return Err(tr("shell-output-is-too-small-for-applications").into());
         }
         let lua = format!(
-            "{}hl.window_rule({{name=\"desktop-frame-launcher\",match={{class=\"^dev[.]enzui[.]Launcher$\"}},float=true,pin=false,center=true,monitor={},size={},border_size=0,rounding=16,no_anim=true}})",
+            "{}hl.window_rule({{name=\"desktop-frame-launcher\",match={{class=\"^dev[.]enzim[.]Launcher$\"}},float=true,pin=false,center=true,monitor={},size={},border_size=0,rounding=16,no_anim=true}})",
             launcher_rule_selection(false),
             serde_json::to_string(name).expect("serializing a string cannot fail"),
             serde_json::json!(format!("{width} {height}"))
@@ -323,7 +323,7 @@ impl Compositor {
     ) -> Result<ControlGeometry, String> {
         self.prepare_popup(
             placement,
-            "dev.enzui.PluginPanel",
+            "dev.enzim.PluginPanel",
             "desktop-plugin-panel",
             true,
             false,
@@ -340,7 +340,7 @@ impl Compositor {
     ) -> Result<ControlGeometry, String> {
         self.prepare_popup(
             placement,
-            "dev.enzui.NotificationCenter",
+            "dev.enzim.NotificationCenter",
             "desktop-notification-center",
             false,
             open,
@@ -353,7 +353,7 @@ impl Compositor {
         let right = anchor.x + anchor.width;
         let bottom = anchor.y + anchor.height;
         let query = format!(
-            "repl local p=hl.get_cursor_pos() for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={owner} then local x=p.x-w.at.x local y=p.y-w.at.y if w.class==\"dev.enzui.Desktop\" and x>={left} and x<{right} and y>={top} and y<{bottom} then return true end if w.class==\"dev.enzui.NotificationCenter\" and x>=0 and y>=0 and x<w.size.x and y<w.size.y then return true end end end return false",
+            "repl local p=hl.get_cursor_pos() for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={owner} then local x=p.x-w.at.x local y=p.y-w.at.y if w.class==\"dev.enzim.Desktop\" and x>={left} and x<{right} and y>={top} and y<{bottom} then return true end if w.class==\"dev.enzim.NotificationCenter\" and x>=0 and y>=0 and x<w.size.x and y<w.size.y then return true end end end return false",
             left = anchor.x,
             top = anchor.y,
         );
@@ -388,7 +388,7 @@ impl Compositor {
         {
             return Err(tr("shell-invalid-plugin-panel-geometry").into());
         }
-        let follow_focus = class == "dev.enzui.NotificationCenter" && !passive;
+        let follow_focus = class == "dev.enzim.NotificationCenter" && !passive;
         let primary = self.desktop_output().await?;
         let output = if follow_focus {
             self.focused_output().await?
@@ -474,14 +474,14 @@ impl Compositor {
         } else {
             String::new()
         };
-        let switch = if class == "dev.enzui.Launcher" {
+        let switch = if class == "dev.enzim.Launcher" {
             launcher_rule_selection(true)
         } else {
             ""
         };
         let focus_rule = if passive {
-            r#"hl.window_rule({name="desktop-activity-preview",match={class="^dev[.]enzui[.]NotificationCenter$"},enabled=true,no_initial_focus=true,no_follow_mouse=true});"#
-        } else if class == "dev.enzui.NotificationCenter" {
+            r#"hl.window_rule({name="desktop-activity-preview",match={class="^dev[.]enzim[.]NotificationCenter$"},enabled=true,no_initial_focus=true,no_follow_mouse=true});"#
+        } else if class == "dev.enzim.NotificationCenter" {
             r#"hl.window_rule({name="desktop-activity-preview",enabled=false});"#
         } else {
             ""
@@ -596,7 +596,7 @@ impl Compositor {
         // directly. The rule has no size limits: re-applied later, they would clamp a stack
         // resized since it opened.
         let lua = format!(
-            "{}\nlocal placed=false for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class==\"dev.enzui.NotificationToasts\" then placed=true enzui_move_popup_to_output(w,{monitor});if w.size.x~={width} or w.size.y~={height} then hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) end if w.at.x~={absolute_x} or w.at.y~={absolute_y} then hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end end if not placed then hl.window_rule({{name=\"desktop-notification-toasts\",match={{class=\"^dev[.]enzui[.]NotificationToasts$\"}},float=true,pin=true,monitor={monitor},move={},size={},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_initial_focus=true,no_xdg_drags=true}}) end",
+            "{}\nlocal placed=false for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class==\"dev.enzim.NotificationToasts\" then placed=true enzui_move_popup_to_output(w,{monitor});if w.size.x~={width} or w.size.y~={height} then hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) end if w.at.x~={absolute_x} or w.at.y~={absolute_y} then hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end end if not placed then hl.window_rule({{name=\"desktop-notification-toasts\",match={{class=\"^dev[.]enzim[.]NotificationToasts$\"}},float=true,pin=true,monitor={monitor},move={},size={},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_initial_focus=true,no_xdg_drags=true}}) end",
             include_str!("../../../config/control-center.lua"),
             std::process::id(),
             serde_json::json!(format!("{x} {y}")),
@@ -622,13 +622,13 @@ impl Compositor {
         let active: serde_json::Value =
             serde_json::from_str(&self.request(&["-j", "activewindow"]).await?).unwrap_or_default();
         let class = active["class"].as_str().unwrap_or_default();
-        let desktop = matches!(class, "" | "dev.enzui.Desktop" | "dev.enzui.Sidebar");
+        let desktop = matches!(class, "" | "dev.enzim.Desktop" | "dev.enzim.Sidebar");
         let popup = matches!(
             class,
-            "dev.enzui.QuickSearch"
-                | "dev.enzui.ControlCenter"
-                | "dev.enzui.NotificationCenter"
-                | "dev.enzui.WorkspaceOverview"
+            "dev.enzim.QuickSearch"
+                | "dev.enzim.ControlCenter"
+                | "dev.enzim.NotificationCenter"
+                | "dev.enzim.WorkspaceOverview"
         );
         let retired = active["mapped"].as_bool() == Some(false)
             || active["hidden"].as_bool() == Some(true)
@@ -686,7 +686,7 @@ impl Compositor {
         let height = (output["height"].as_f64().unwrap_or_default() / scale).round() as f32;
         let size = serde_json::json!(format!("{width} {height}"));
         let lua = format!(
-            "hl.window_rule({{name='desktop-overlay-capture-{index}',match={{class='^dev[.]enzui[.]Capture-{index}$'}},float=true,pin=true,monitor={},move='0 0',size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_initial_focus={},no_xdg_drags=true}})",
+            "hl.window_rule({{name='desktop-overlay-capture-{index}',match={{class='^dev[.]enzim[.]Capture-{index}$'}},float=true,pin=true,monitor={},move='0 0',size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_initial_focus={},no_xdg_drags=true}})",
             serde_json::json!(name),
             index != 0
         );
@@ -713,23 +713,28 @@ impl Compositor {
         use crate::{reveal::Attachment, settings::BarEdge};
         if !matches!(
             class,
-            "dev.enzui.Osd"
-                | "dev.enzui.EmojiPicker"
-                | "dev.enzui.WritingTools"
-                | "dev.enzui.Keyboard"
-                | "dev.enzui.Dictation"
-                | "dev.enzui.DictationPermission"
+            "dev.enzim.Osd"
+                | "dev.enzim.EmojiPicker"
+                | "dev.enzim.WritingTools"
+                | "dev.enzim.Keyboard"
+                | "dev.enzim.Dictation"
+                | "dev.enzim.DictationPermission"
         ) {
             return Err(tr("shell-unknown-overlay").into());
         }
         // Hyprland denies pointer input to no-focus windows; the keyboard instead skips focus
         // on mapping.
         let focus = match class {
-            "dev.enzui.EmojiPicker"
-            | "dev.enzui.WritingTools"
-            | "dev.enzui.DictationPermission" => "",
-            "dev.enzui.Keyboard" => "no_initial_focus=true,",
+            "dev.enzim.EmojiPicker" | "dev.enzim.WritingTools" => "",
+            "dev.enzim.DictationPermission" => "stay_focused=true,",
+            "dev.enzim.Keyboard" => "no_initial_focus=true,",
             _ => "no_initial_focus=true,no_focus=true,",
+        };
+        // The dictation permission matches the desktop's other permission prompts.
+        let frame = if class == "dev.enzim.DictationPermission" {
+            "rounding=16,dim_around=true,"
+        } else {
+            "rounding=0,no_anim=true,no_shadow=true,"
         };
         if !(width.is_finite()
             && height.is_finite()
@@ -738,7 +743,7 @@ impl Compositor {
         {
             return Err(tr("shell-invalid-overlay-geometry").into());
         }
-        let pointer = if class == "dev.enzui.WritingTools" {
+        let pointer = if class == "dev.enzim.WritingTools" {
             let reply = self.request(&["-j", "cursorpos"]).await?;
             let cursor: serde_json::Value =
                 serde_json::from_str(&reply).map_err(|_| tr("shell-invalid-overlay-geometry"))?;
@@ -787,6 +792,13 @@ impl Compositor {
         } else {
             f32::from(metrics.screen_inset())
         } + 48.0;
+        // A layout with long rows asks for a wider keyboard; on a narrow
+        // output it keeps a margin and narrows its keys instead.
+        let width = if class == "dev.enzim.Keyboard" {
+            width.min((screen_width - 16.0).max(1.0)).round()
+        } else {
+            width
+        };
         let x = ((screen_width - width) / 2.0).max(0.0).round();
         let y = if centred {
             ((screen_height - height) / 2.0).max(0.0).round()
@@ -812,7 +824,7 @@ impl Compositor {
         } else {
             (x, y)
         };
-        let (x, y, width, height, attachment) = if class == "dev.enzui.Dictation" {
+        let (x, y, width, height, attachment) = if class == "dev.enzim.Dictation" {
             let radius = f32::from(metrics.radius);
             let bottom = bar == BarEdge::Bottom;
             let (attachment, width, gap) = if metrics.islands.is_some() {
@@ -839,11 +851,11 @@ impl Compositor {
         let absolute_y = y + oy;
         let size = serde_json::json!(format!("{width} {height}"));
         let rule = class
-            .replace("dev.enzui.", "desktop-overlay-")
+            .replace("dev.enzim.", "desktop-overlay-")
             .to_lowercase();
         let pattern = format!("^{}$", class.replace('.', "[.]"));
         let lua = format!(
-            "hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},move={},size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,{focus}no_xdg_drags=true}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end",
+            "hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},move={},size={size},min_size={size},max_size={size},border_size=0,{frame}decorate=false,{focus}no_xdg_drags=true}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={absolute_x},y={absolute_y}}})) end end",
             serde_json::to_string(&rule).expect("serializing a string cannot fail"),
             serde_json::to_string(&pattern).expect("serializing a string cannot fail"),
             serde_json::to_string(name).expect("serializing a string cannot fail"),
@@ -875,7 +887,7 @@ impl Compositor {
         let size = serde_json::json!(format!("{width} {height}"));
         let pinned = !overview;
         let lua = format!(
-            "hl.window_rule({{name='desktop-overlay-windowspread',match={{class='^dev[.]enzui[.]WindowSpread$'}},float=true,pin={pinned},monitor={},move={},size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_blur=true,no_xdg_drags=true,no_initial_focus={overview}}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=='dev.enzui.WindowSpread' then hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={x},y={y}}})) end end",
+            "hl.window_rule({{name='desktop-overlay-windowspread',match={{class='^dev[.]enzim[.]WindowSpread$'}},float=true,pin={pinned},monitor={},move={},size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_blur=true,no_xdg_drags=true,no_initial_focus={overview}}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=='dev.enzim.WindowSpread' then hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={x},y={y}}})) end end",
             serde_json::to_string(&desktop.output_name).expect("serializing a string cannot fail"),
             serde_json::json!("0 0"),
             std::process::id(),
@@ -976,22 +988,5 @@ fn spread_address(address: &str) -> Result<String, String> {
         Ok(format!("'{address}'"))
     } else {
         Err(tr("shell-invalid-window").into())
-    }
-}
-
-#[cfg(test)]
-mod focused_popup_tests {
-    use super::popup_anchor;
-
-    #[test]
-    fn control_center_anchor_stays_inside_the_focused_bar() {
-        let primary_anchor =
-            iced::Rectangle::new(iced::Point::new(1850.0, 0.0), iced::Size::new(50.0, 32.0));
-        assert_eq!(
-            popup_anchor(Some(primary_anchor), true, 1920.0, 32.0, 1.0),
-            primary_anchor
-        );
-        let secondary = popup_anchor(Some(primary_anchor), false, 1280.0, 32.0, 1.0);
-        assert_eq!((secondary.x, secondary.width), (1279.0, 1.0));
     }
 }

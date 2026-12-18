@@ -2,7 +2,7 @@
 
 use super::{SystemSettings, enzimos};
 use enzui_core::native_child::{NativeCommand, Stdio};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::futures::StreamExt;
 use std::{
     collections::HashMap,
@@ -239,7 +239,7 @@ async fn protected_helper(
         if document.is_none()
             && metadata.as_ref().is_some_and(|value| {
                 value["reason"]
-                    == enzui_shell::i18n::tr("shell-a-file-with-that-name-already-exists")
+                    == enzimos_shell::i18n::tr("shell-a-file-with-that-name-already-exists")
             })
         {
             return Err(tr("shell-a-file-with-that-name-already-exists-choose-a-new-filename-the-original-will").into());
@@ -292,7 +292,7 @@ async fn request(
                 member,
                 &(
                     "",
-                    enzui_shell::i18n::tr("shell-enzimos-recovery-password"),
+                    enzimos_shell::i18n::tr("shell-enzimos-recovery-password"),
                     Fd::from(document),
                     options,
                 ),
@@ -307,7 +307,7 @@ async fn request(
                 member,
                 &(
                     "",
-                    enzui_shell::i18n::tr(
+                    enzimos_shell::i18n::tr(
                         "shell-choose-a-drive-separate-from-your-computer-and-backup-drive",
                     ),
                     options,

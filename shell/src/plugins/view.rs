@@ -1,11 +1,12 @@
 use super::protocol::{Element as BarElement, Node, NodeKind, Panel, Tone};
 use crate::settings::Metrics;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     clickable::enz_clickable,
     divider::enz_divider,
+    file_icon::{FileIconQuery, enz_file_icon},
     icon::enz_icon,
     image::{EnzImageFit, enz_image_handle},
     keyed_row::{keyed_column, keyed_row},
@@ -42,24 +43,110 @@ pub struct ChromeActions<Message> {
     pub inspect: Message,
     pub scroll: Message,
 }
-type ImageResolver<'a> = Rc<dyn Fn(&str) -> Option<Handle> + 'a>;
+/// How the host draws a resource a plugin refers to.
+#[derive(Clone)]
+pub enum Visual {
+    Image(Handle),
+    File(FileIconQuery),
+    Glyph(&'static str),
+}
+impl Visual {
+    fn image(self) -> Option<Handle> {
+        match self {
+            Self::Image(handle) => Some(handle),
+            _ => None,
+        }
+    }
+    /// The visual in a square `size` slot; pictures are cropped to it with
+    /// rounded corners and glyphs take the subtle ink over `backdrop`.
+    fn element<'a, Message: 'a>(
+        self,
+        size: f32,
+        alt: String,
+        backdrop: iced::Color,
+    ) -> Element<'a, Message> {
+        match self {
+            Self::Image(handle) => enz_image_handle(handle)
+                .fit(EnzImageFit::Cover)
+                .radius((size / 5.0).round())
+                .alt_text(alt)
+                .width(Length::Fixed(size))
+                .height(Length::Fixed(size))
+                .into_element(),
+            Self::File(query) => enz_file_icon(query).size(size).into_element(),
+            // Line glyphs fill their box, so they sit smaller to match the weight of artwork.
+            Self::Glyph(name) => container(
+                enz_icon(name)
+                    .size((size * 0.75).round())
+                    .tint_theme_subtle_on(backdrop)
+                    .into_element(),
+            )
+            .center(Length::Fixed(size))
+            .into(),
+        }
+    }
+}
+type VisualResolver<'a> = Rc<dyn Fn(&str) -> Option<Visual> + 'a>;
 #[derive(Clone)]
 struct Context<'a, Message> {
     prefix: String,
     theme: EnzTheme,
     metrics: Metrics,
     action: Rc<dyn Fn(Interaction) -> Message + 'a>,
-    image: ImageResolver<'a>,
+    image: VisualResolver<'a>,
     /// In a footer a labelled switch keeps its label beside it instead of
     /// spreading across the panel.
     inline: bool,
 }
+/// The copied-content preview a bar element shows: a picture or file icon and a one-line excerpt,
+/// at most `budget` wide. Without `ink` it takes the same room and draws nothing, so a separate
+/// surface that captures leave out can draw it in exactly that place.
+pub fn bar_preview<'a, Message: 'a>(
+    text: &'a str,
+    visual: Option<Visual>,
+    budget: f32,
+    metrics: Metrics,
+    ink: bool,
+) -> Element<'a, Message> {
+    let mut content = row![].spacing(7).align_y(iced::Alignment::Center);
+    let mut width = budget;
+    if let Some(visual) = visual {
+        // The picture or file icon sits a step larger than the glyph so it reads at bar size.
+        let size = f32::from(metrics.icon) + 4.0;
+        content = content.push(if ink {
+            visual.element(size, text.to_owned(), iced::Color::TRANSPARENT)
+        } else {
+            iced::widget::space()
+                .width(Length::Fixed(size))
+                .height(Length::Fixed(size))
+                .into()
+        });
+        width -= size + 7.0;
+    }
+    // Too short an excerpt says nothing; the picture or icon then stands alone.
+    if width >= 40.0 {
+        let mut excerpt = enz_text(text)
+            .size_px(f32::from(metrics.text))
+            .wrapping(Wrapping::None)
+            .ellipsis(Ellipsis::End)
+            .width(Length::Shrink.max(width));
+        if !ink {
+            excerpt = excerpt.color(iced::Color::TRANSPARENT);
+        }
+        content = content.push(excerpt.into_element());
+    }
+    content.into()
+}
+
+/// A plugin's bar element. `preview` replaces the label with copied content: its text for
+/// assistive technology and the element [`bar_preview`] built.
 pub fn bar<'a, Message: Clone + 'a>(
     view: &'a BarElement,
     label: &'a str,
     plugin_name: &str,
     widget_id: String,
     metrics: Metrics,
+    preview: Option<(&'a str, Element<'a, Message>)>,
     open: Message,
 ) -> Element<'a, Message> {
     let mut content = row![
@@ -69,20 +156,31 @@ pub fn bar<'a, Message: Clone + 'a>(
     ]
     .spacing(7)
     .align_y(iced::Alignment::Center);
-    if !label.is_empty() {
-        content = content.push(
-            enz_text(label)
-                .size_px(f32::from(metrics.text))
-                .wrapping(Wrapping::None)
-                .ellipsis(Ellipsis::End)
-                .width(Length::Shrink.max(180.0))
-                .into_element(),
-        );
+    let copied = preview.as_ref().map(|(text, _)| *text);
+    match preview {
+        Some((_, element)) => content = content.push(element),
+        None if !label.is_empty() => {
+            content = content.push(
+                enz_text(label)
+                    .size_px(f32::from(metrics.text))
+                    .wrapping(Wrapping::None)
+                    .ellipsis(Ellipsis::End)
+                    .width(Length::Shrink.max(180.0))
+                    .into_element(),
+            );
+        }
+        None => {}
     }
+    let description = match copied {
+        Some(text) => format!(
+            "{} {}",
+            view.tooltip,
+            tr!("shell-clipboard-copied", "arg0" => text.to_owned())
+        ),
+        None => view.tooltip.clone(),
+    };
     crate::bar_item::trigger(enz_clickable(content, open), metrics)
-        .aria_label(
-            tr!("shell-plugin-2", "arg0" => plugin_name.to_owned(), "arg1" => view.tooltip.clone()),
-        )
+        .aria_label(tr!("shell-plugin-2", "arg0" => plugin_name.to_owned(), "arg1" => description))
         .id(widget_id.into())
         .into_element()
 }
@@ -92,7 +190,7 @@ pub fn panel<'a, Message: Clone + 'a>(
     prefix: String,
     appearance: Appearance,
     action: impl Fn(Interaction) -> Message + 'a,
-    image: impl Fn(&str) -> Option<Handle> + 'a,
+    image: impl Fn(&str) -> Option<Visual> + 'a,
     chrome: ChromeActions<Message>,
 ) -> Element<'a, Message> {
     let ChromeActions {
@@ -161,8 +259,8 @@ pub fn panel<'a, Message: Clone + 'a>(
         };
         let footer = row![
             enz_toolbar_icon("settings", inspect)
-                .aria_label(enzui_shell::tr!("shell-a11y-plugin-open-plugin-settings", "arg0" => enzui_shell::i18n::argument(&(plugin_name))))
-                .tooltip(enzui_shell::tr!("shell-a11y-plugin-settings", "arg0" => enzui_shell::i18n::argument(&(plugin_name))))
+                .aria_label(enzimos_shell::tr!("shell-a11y-plugin-open-plugin-settings", "arg0" => enzimos_shell::i18n::argument(&(plugin_name))))
+                .tooltip(enzimos_shell::tr!("shell-a11y-plugin-settings", "arg0" => enzimos_shell::i18n::argument(&(plugin_name))))
                 .into_element(),
             iced::widget::space().width(Length::Fill),
             keyed_row(children(
@@ -413,7 +511,11 @@ fn node<'a, Message: Clone + 'a>(
                 .into_element();
             }
             let mut content = row![].spacing(10).align_y(iced::Alignment::Center);
-            if let Some(handle) = thumbnail.as_deref().and_then(|id| (context.image)(id)) {
+            if let Some(handle) = thumbnail
+                .as_deref()
+                .and_then(|id| (context.image)(id))
+                .and_then(Visual::image)
+            {
                 content = content.push(
                     enz_image_handle(handle)
                         .fit(EnzImageFit::Contain)
@@ -511,19 +613,12 @@ fn node<'a, Message: Clone + 'a>(
                     value,
                 })
             };
-            let mut content = row![].spacing(6).align_y(iced::Alignment::Center);
+            let mut content = row![].spacing(8).align_y(iced::Alignment::Center);
             if *pinned {
                 content = content.push(enz_icon("pin").size(12.0).into_element());
             }
-            if let Some(handle) = thumbnail.as_deref().and_then(|id| (context.image)(id)) {
-                content = content.push(
-                    enz_image_handle(handle)
-                        .alt_text(label.clone())
-                        .fit(EnzImageFit::Contain)
-                        .width(Length::Fixed(24.0))
-                        .height(Length::Fixed(24.0))
-                        .into_element(),
-                );
+            if let Some(visual) = thumbnail.as_deref().and_then(|id| (context.image)(id)) {
+                content = content.push(visual.element(24.0, label.clone(), p.surface));
             }
             content = content.push(
                 enz_text(label)
@@ -536,18 +631,18 @@ fn node<'a, Message: Clone + 'a>(
             let tools = row![
                 enz_toolbar_icon("trash-2", command(delete, None))
                     .id(format!("{widget_id}/delete").into())
-                    .aria_label(enzui_shell::tr!("shell-a11y-delete", "arg0" => enzui_shell::i18n::argument(&(label))))
+                    .aria_label(enzimos_shell::tr!("shell-a11y-delete", "arg0" => enzimos_shell::i18n::argument(&(label))))
                     .into_element(),
                 enz_toolbar_icon(
                     if *pinned { "pin-off" } else { "pin" },
                     command(pin, Some(!pinned))
                 )
                 .id(format!("{widget_id}/pin").into())
-                .aria_label(format!("{} {label}", if *pinned { enzui_shell::i18n::tr("shell-a11y-unpin") } else { enzui_shell::i18n::tr("shell-a11y-pin") }))
+                .aria_label(format!("{} {label}", if *pinned { enzimos_shell::i18n::tr("shell-a11y-unpin") } else { enzimos_shell::i18n::tr("shell-a11y-pin") }))
                 .into_element(),
                 enz_toolbar_icon("copy", command(copy, None))
                     .id(format!("{widget_id}/copy").into())
-                    .aria_label(enzui_shell::tr!("shell-a11y-copy", "arg0" => enzui_shell::i18n::argument(&(label))))
+                    .aria_label(enzimos_shell::tr!("shell-a11y-copy", "arg0" => enzimos_shell::i18n::argument(&(label))))
                     .into_element()
             ]
             .spacing(2);
@@ -627,7 +722,7 @@ fn node<'a, Message: Clone + 'a>(
             width,
             height,
         } => {
-            if let Some(handle) = (context.image)(blob) {
+            if let Some(handle) = (context.image)(blob).and_then(Visual::image) {
                 enz_image_handle(handle)
                     .fit(EnzImageFit::Contain)
                     .alt_text(alt.clone())

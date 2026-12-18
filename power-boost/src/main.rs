@@ -1,11 +1,11 @@
-//! `enzui-power-boost`: the D-Bus-activated `dev.enzui.PowerBoost1` helper.
+//! `enzimos-power-boost`: the D-Bus-activated `dev.enzim.PowerBoost1` helper.
 
-use enzui_power_boost::{cpu, service};
+use enzimos_power_boost::{cpu, service};
 use std::process::ExitCode;
 use std::time::Duration;
 
 // systemd keeps this RuntimeDirectory across helper restarts (RuntimeDirectoryPreserve=yes).
-const MARKER: &str = "/run/enzui-power-boost/boost";
+const MARKER: &str = "/run/enzimos-power-boost/boost";
 const IDLE: Duration = Duration::from_secs(60);
 
 fn main() -> ExitCode {
@@ -15,7 +15,7 @@ fn main() -> ExitCode {
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("enzui-power-boost: {error}");
+            eprintln!("enzimos-power-boost: {error}");
             return ExitCode::FAILURE;
         }
     };
@@ -31,7 +31,7 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("enzui-power-boost: {error}");
+            eprintln!("enzimos-power-boost: {error}");
             ExitCode::FAILURE
         }
     }

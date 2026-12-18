@@ -1,5 +1,5 @@
 use super::*;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 
 impl SystemSettings {
     pub(super) async fn sound(&self) -> Sound {
@@ -107,12 +107,55 @@ impl SystemSettings {
                 hotspot::Status::default()
             }
         };
-        let (overview, trust, connectivity, proxy, hotspot) = tokio::join!(
+        // Read without asking firewalld: its D-Bus reads can need an
+        // administrator on locked-down systems, and a page must never prompt.
+        let firewall_read = async {
+            match run.tool("firewall-cmd") {
+                None => None,
+                Some(_) => {
+                    let running = run
+                        .run("systemctl", &["is-active", "firewalld.service"])
+                        .await
+                        .is_ok_and(|t| t.trim() == "active");
+                    let config = std::fs::read_to_string("/etc/firewalld/firewalld.conf")
+                        .unwrap_or_default();
+                    let default_zone = config
+                        .lines()
+                        .find_map(|l| l.trim().strip_prefix("DefaultZone="))
+                        .map(|z| z.trim().chars().take(64).collect())
+                        .filter(|z: &String| !z.is_empty())
+                        .unwrap_or_else(|| "public".to_owned());
+                    Some(Firewall {
+                        running,
+                        default_zone,
+                    })
+                }
+            }
+        };
+        let vpn_lock_read = async {
+            if !std::path::Path::new("/usr/lib/systemd/system")
+                .join(VPN_LOCK)
+                .is_file()
+            {
+                return None;
+            }
+            let state = run
+                .run(
+                    "systemctl",
+                    &["show", "-p", "ActiveState", "--value", VPN_LOCK],
+                )
+                .await
+                .ok()?;
+            Some(state.trim() == "active")
+        };
+        let (overview, trust, connectivity, proxy, hotspot, firewall, vpn_lock) = tokio::join!(
             self.network_overview(),
             trust,
             self.connectivity(),
             crate::network_proxy::read(run),
             hotspot_read,
+            firewall_read,
+            vpn_lock_read,
         );
         let Some(nm_bus::Overview {
             networking,
@@ -121,12 +164,24 @@ impl SystemSettings {
             connections: mut saved,
         }) = overview
         else {
-            return Network { proxy, hotspot, ..Network::default() };
+            return Network {
+                proxy,
+                hotspot,
+                firewall,
+                vpn_lock,
+                ..Network::default()
+            };
         };
         let detailed: Vec<_> = interfaces
             .iter()
             .enumerate()
-            .filter(|(_, i)| i.state == LinkState::Connected && i.kind != InterfaceKind::Vpn)
+            .filter(|(_, i)| {
+                i.state == LinkState::Connected && i.kind != InterfaceKind::Vpn
+                    // A wired link waiting on 802.1X keeps its profile's sign-in.
+                    || i.state == LinkState::Connecting
+                        && i.kind == InterfaceKind::Ethernet
+                        && !i.connection_uuid.is_empty()
+            })
             .take(4)
             .map(|(index, interface)| (index, interface.clone()))
             .collect();
@@ -134,12 +189,23 @@ impl SystemSettings {
             let args = [
                 "-t",
                 "-f",
-                "GENERAL.HWADDR,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS",
+                "GENERAL.CON-UUID,GENERAL.HWADDR,GENERAL.METERED,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS",
                 "device",
                 "show",
                 &interface.device,
             ];
-            let profile = async {
+            let details = run.run("nmcli", &args).await.ok();
+            if interface.connection_uuid.is_empty()
+                && let Some(uuid) = details.as_deref().and_then(|details| {
+                    details.lines()
+                        .find_map(|line| line.strip_prefix("GENERAL.CON-UUID:"))
+                        .filter(|uuid| !uuid.is_empty() && *uuid != "--")
+                })
+            {
+                interface.connection_uuid = uuid.to_owned();
+            }
+            interface.details = details.map(|text| parse::details(&text));
+            interface.profile = async {
                 if interface.connection.is_empty() { return None; }
                 // By UUID when known: another profile may share the name.
                 let (by, key) = if interface.connection_uuid.is_empty() {
@@ -147,14 +213,15 @@ impl SystemSettings {
                 } else {
                     ("uuid", interface.connection_uuid.as_str())
                 };
-                run.run("nmcli", &[
-                    "-t", "-f", "connection.zone,ipv4.dns,ipv6.dns,ipv4.method,ipv4.addresses,ipv4.gateway",
-                    "connection", "show", by, key,
-                ]).await.ok().map(|text| parse::profile(&text))
-            };
-            let (details, profile) = tokio::join!(run.run("nmcli", &args), profile);
-            interface.details = details.ok().map(|text| parse::details(&text));
-            interface.profile = profile;
+                // nmcli leaves out the fields of a section the profile lacks.
+                let fields = if interface.kind == InterfaceKind::Wifi {
+                    "connection.zone,connection.metered,ipv4.dns,ipv6.dns,ipv4.method,ipv4.addresses,ipv4.gateway,ipv6.method,ipv6.addresses,ipv6.gateway,802-11-wireless.ssid"
+                } else {
+                    "connection.zone,connection.metered,ipv4.dns,ipv6.dns,ipv4.method,ipv4.addresses,ipv4.gateway,ipv6.method,ipv6.addresses,ipv6.gateway,802-1x.eap,802-1x.identity,802-1x.anonymous-identity,802-1x.phase2-auth,802-1x.ca-cert,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.client-cert,802-1x.private-key"
+                };
+                run.run("nmcli", &["-t", "-f", fields, "connection", "show", by, key])
+                    .await.ok().map(|text| parse::profile(&text))
+            }.await;
             (index, interface)
         })).buffer_unordered(4).collect::<Vec<_>>().await;
         for (index, interface) in detailed {
@@ -164,7 +231,9 @@ impl SystemSettings {
         for interface in &mut interfaces {
             if let (Some(profile), Some(row)) = (
                 interface.profile.as_mut(),
-                trust.iter().find(|row| row.name == interface.connection),
+                trust
+                    .iter()
+                    .find(|row| row.connection == interface.connection_uuid),
             ) {
                 profile.trusted = row.trusted;
             }
@@ -172,7 +241,7 @@ impl SystemSettings {
         let vpns: Vec<_> = saved
             .iter()
             .enumerate()
-            .filter(|(_, c)| c.kind == ConnectionKind::Vpn)
+            .filter(|(_, c)| c.kind == ConnectionKind::Vpn && c.vpn.is_none())
             .take(16)
             .map(|(index, vpn)| (index, vpn.uuid.clone()))
             .collect();
@@ -181,7 +250,7 @@ impl SystemSettings {
             let mut args = vec![
                 "-t",
                 "-f",
-                "connection.uuid,connection.type,vpn.service-type,ipv4.never-default,connection.metered,vpn.data,wireguard.peers,wireguard.peer-routes",
+                "connection.uuid,connection.type,vpn.service-type,ipv4.never-default,connection.metered,vpn.data",
                 "connection",
                 "show",
             ];
@@ -222,33 +291,11 @@ impl SystemSettings {
         } else {
             Vec::new()
         };
-        // Read without asking firewalld: its D-Bus reads can need an
-        // administrator on locked-down systems, and a page must never prompt.
-        let firewall = match run.tool("firewall-cmd") {
-            None => None,
-            Some(_) => {
-                let running = run
-                    .run("systemctl", &["is-active", "firewalld.service"])
-                    .await
-                    .is_ok_and(|t| t.trim() == "active");
-                let config =
-                    std::fs::read_to_string("/etc/firewalld/firewalld.conf").unwrap_or_default();
-                let default_zone = config
-                    .lines()
-                    .find_map(|l| l.trim().strip_prefix("DefaultZone="))
-                    .map(|z| z.trim().chars().take(64).collect())
-                    .filter(|z: &String| !z.is_empty())
-                    .unwrap_or_else(|| "public".to_owned());
-                Some(Firewall {
-                    running,
-                    default_zone,
-                })
-            }
-        };
         Network {
             proxy,
             hotspot,
             networking: Some(networking),
+            vpn_lock,
             firewall,
             wifi_radio,
             interfaces,
@@ -336,15 +383,15 @@ impl SystemSettings {
 
     /// Read the links and access points used by the Control Center.
     pub async fn control_network(&self, rescan: bool) -> Result<Network, String> {
-        let nm_bus::Overview {
+        let Some(nm_bus::Overview {
             networking,
             wifi_radio,
             interfaces,
             connections,
-        } = self
-            .network_overview()
-            .await
-            .ok_or_else(|| tr("shell-network-settings-are-unavailable").to_owned())?;
+        }) = self.network_overview().await
+        else {
+            return Ok(Network::default());
+        };
         let access_points = if wifi_radio == Some(true)
             && interfaces
                 .iter()
@@ -408,62 +455,146 @@ impl SystemSettings {
         }
     }
     pub(super) async fn bluetooth(&self) -> Bluetooth {
-        let present =
-            std::fs::read_dir("/sys/class/bluetooth").is_ok_and(|mut e| e.next().is_some());
+        const NEARBY_LIMIT: usize = 12;
+
+        let present = std::fs::read_dir(self.controls.sysfs().join("class/bluetooth"))
+            .is_ok_and(|mut e| e.next().is_some());
         if !present {
             return Bluetooth::default();
         }
+        let mut bluetooth = self.bluetooth_devices(NEARBY_LIMIT).await;
+        self.bluetooth_extras(&mut bluetooth).await;
+        bluetooth
+    }
+    /// Battery levels UPower has for devices BlueZ gives none for (classic
+    /// HID keyboards and mice report through the kernel), and the audio
+    /// profiles of connected headsets and speakers.
+    async fn bluetooth_extras(&self, bluetooth: &mut Bluetooth) {
         let run = &self.controls;
+        if !bluetooth.devices.iter().any(|d| d.connected) {
+            return;
+        }
+        let needs_battery = bluetooth.devices.iter().any(|d| d.connected && d.battery.is_none());
+        let audio = bluetooth.devices.iter().any(|d| {
+            d.connected
+                && matches!(d.kind, DeviceKind::Headphones | DeviceKind::Speaker | DeviceKind::Other)
+        });
+        let (batteries, dump) = tokio::join!(
+            async {
+                match (needs_battery && run.uses_bus()).then(crate::bus::system) {
+                    Some(system) => match system.await {
+                        Some(system) => upower_bluetooth_batteries(&system).await,
+                        None => Default::default(),
+                    },
+                    None => Default::default(),
+                }
+            },
+            async {
+                if audio && run.tool("wpctl").is_some() {
+                    run.run("pw-dump", &[]).await.ok()
+                } else {
+                    None
+                }
+            },
+        );
+        let profiles = dump
+            .as_deref()
+            .map(crate::bluetooth_audio::parse_dump)
+            .unwrap_or_default();
+        for device in bluetooth.devices.iter_mut().filter(|d| d.connected) {
+            if device.battery.is_none() {
+                device.battery = batteries.get(&device.address.to_ascii_uppercase()).copied();
+            }
+            device.audio = profiles
+                .iter()
+                .find(|p| p.address.eq_ignore_ascii_case(&device.address))
+                .map(|p| p.profiles.clone());
+        }
+    }
+    async fn bluetooth_devices(&self, nearby_limit: usize) -> Bluetooth {
+        use iced::futures::{StreamExt, stream};
+        let run = &self.controls;
+        if run.uses_bus()
+            && let Some(system) = crate::bus::system().await
+            && let Some(bluetooth) = bluez_bus(&system, nearby_limit).await
+        {
+            return bluetooth;
+        }
         let Some(adapter) = run
             .run("bluetoothctl", &["--timeout", "1", "show"])
             .await
             .ok()
             .and_then(|t| parse::adapter(&t))
         else {
-            return Bluetooth::default();
+            return Bluetooth {
+                service_unavailable: true,
+                ..Bluetooth::default()
+            };
         };
-        let (paired, connected) = tokio::join!(
+        let (paired, connected, all) = tokio::join!(
             run.run("bluetoothctl", &["devices", "Paired"]),
             run.run("bluetoothctl", &["devices", "Connected"]),
+            run.run("bluetoothctl", &["devices"]),
         );
-        let connected = parse::device_lines(connected.as_deref().unwrap_or_default());
-        let mut devices = Vec::new();
-        for (address, name) in parse::device_lines(paired.as_deref().unwrap_or_default())
-            .into_iter()
-            .take(16)
-        {
-            let kind = run
-                .run("bluetoothctl", &["info", &address])
-                .await
-                .map_or(DeviceKind::Other, |t| parse::device_icon(&t));
-            devices.push(BluetoothDevice {
-                connected: connected.iter().any(|(a, _)| *a == address),
-                address,
-                name,
-                kind,
-                paired: true,
-            });
-        }
-        devices.sort_by_key(|d| !d.connected);
-        let all = run.run("bluetoothctl", &["devices"]).await;
-        let nearby = parse::device_lines(all.as_deref().unwrap_or_default())
-            .into_iter()
-            .filter(|(address, name)| {
-                !devices.iter().any(|d| d.address == *address)
-                    && !name.is_empty()
-                    && name.replace('-', ":") != *address
-            })
-            .take(12)
-            .map(|(address, name)| BluetoothDevice {
-                address,
-                name,
-                kind: DeviceKind::Other,
-                paired: false,
-                connected: false,
-            })
+        let connected: std::collections::HashSet<String> =
+            parse::device_lines(connected.as_deref().unwrap_or_default())
+                .into_iter()
+                .map(|(address, _)| address)
+                .collect();
+        let paired_list = parse::device_lines(paired.as_deref().unwrap_or_default());
+        let paired_addresses: std::collections::HashSet<String> = paired_list
+            .iter()
+            .map(|(address, _)| address.clone())
             .collect();
+        let mut devices: Vec<BluetoothDevice> = stream::iter(paired_list.into_iter().map(
+            |(address, name)| {
+                let is_connected = connected.contains(&address);
+                async move {
+                    let info = run.run("bluetoothctl", &["info", &address]).await;
+                    let kind = info
+                        .as_deref()
+                        .map_or(DeviceKind::Other, parse::device_icon);
+                    BluetoothDevice {
+                        connected: is_connected,
+                        address,
+                        name,
+                        kind,
+                        paired: true,
+                        battery: info.as_deref().ok().and_then(parse::device_battery),
+                        audio: None,
+                    }
+                }
+            },
+        ))
+        .buffer_unordered(8)
+        .collect()
+        .await;
+        devices.sort_by_cached_key(|d| {
+            (!d.connected, parse::natural_key(&d.name), d.address.clone())
+        });
+        let mut nearby: Vec<BluetoothDevice> =
+            parse::device_lines(all.as_deref().unwrap_or_default())
+                .into_iter()
+                .filter(|(address, name)| {
+                    !paired_addresses.contains(address)
+                        && !name.is_empty()
+                        && name.replace('-', ":") != *address
+                })
+                .map(|(address, name)| BluetoothDevice {
+                    address,
+                    name,
+                    kind: DeviceKind::Other,
+                    paired: false,
+                    connected: false,
+                    battery: None,
+                    audio: None,
+                })
+                .collect();
+        nearby.sort_by_cached_key(|d| (parse::natural_key(&d.name), d.address.clone()));
+        nearby.truncate(nearby_limit);
         Bluetooth {
             adapter: Some(adapter),
+            service_unavailable: false,
             devices,
             nearby,
         }
@@ -970,6 +1101,181 @@ impl SystemSettings {
         }
         Backed::Ready(safety)
     }
+}
+
+async fn bluez_bus(system: &zbus::Connection, nearby_limit: usize) -> Option<Bluetooth> {
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+
+    let objects = zbus::fdo::ObjectManagerProxy::builder(system)
+        .destination("org.bluez")
+        .ok()?
+        .path("/")
+        .ok()?
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await
+        .ok()?;
+    let managed = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        objects.get_managed_objects(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    fn find_iface<'a>(
+        interfaces: &'a std::collections::HashMap<
+            zbus::names::OwnedInterfaceName,
+            std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
+        >,
+        target: &str,
+    ) -> Option<&'a std::collections::HashMap<String, zbus::zvariant::OwnedValue>> {
+        interfaces
+            .iter()
+            .find(|(name, _)| name.as_str() == target)
+            .map(|(_, props)| props)
+    }
+    let string_prop = |props: &std::collections::HashMap<String, OwnedValue>, key: &str| {
+        props
+            .get(key)
+            .and_then(|value| String::try_from(value.clone()).ok())
+    };
+    let bool_prop = |props: &std::collections::HashMap<String, OwnedValue>, key: &str| {
+        props.get(key).and_then(|value| bool::try_from(value).ok())
+    };
+    let (adapter_path, adapter_props) = crate::system_controls::first_adapter(&managed)?;
+    let name = string_prop(adapter_props, "Alias")
+        .filter(|value| !value.is_empty())
+        .or_else(|| string_prop(adapter_props, "Name"))
+        .unwrap_or_default()
+        .chars()
+        .take(64)
+        .collect();
+    let adapter = Adapter {
+        name,
+        powered: bool_prop(adapter_props, "Powered").unwrap_or(false),
+        discoverable: bool_prop(adapter_props, "Discoverable").unwrap_or(false),
+    };
+    let mut devices = Vec::new();
+    let mut nearby = Vec::new();
+    let mut paired_addresses = std::collections::HashSet::new();
+    let mut entries: Vec<_> = managed.iter().collect();
+    entries.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+    for (_, interfaces) in entries {
+        let Some(props) = find_iface(interfaces, "org.bluez.Device1") else {
+            continue;
+        };
+        if let Some(device_adapter) = props
+            .get("Adapter")
+            .and_then(|value| OwnedObjectPath::try_from(value.clone()).ok())
+            && device_adapter.as_str() != adapter_path
+        {
+            continue;
+        }
+        let Some(address) =
+            string_prop(props, "Address").filter(|address| parse::valid_bluetooth_address(address))
+        else {
+            continue;
+        };
+        let name: String = string_prop(props, "Alias")
+            .filter(|value| !value.is_empty())
+            .or_else(|| string_prop(props, "Name"))
+            .unwrap_or_default()
+            .trim()
+            .chars()
+            .take(64)
+            .collect();
+        let paired = bool_prop(props, "Paired").unwrap_or(false);
+        let connected = bool_prop(props, "Connected").unwrap_or(false);
+        let kind = string_prop(props, "Icon")
+            .map_or(DeviceKind::Other, |icon| parse::device_icon_name(&icon));
+        let battery = find_iface(interfaces, "org.bluez.Battery1")
+            .and_then(|battery| battery.get("Percentage"))
+            .and_then(|value| u8::try_from(value).ok())
+            .filter(|percent| *percent <= 100);
+        if paired {
+            if paired_addresses.insert(address.clone()) {
+                devices.push(BluetoothDevice {
+                    address,
+                    name,
+                    kind,
+                    paired: true,
+                    connected,
+                    battery,
+                    audio: None,
+                });
+            }
+        } else if !name.is_empty() && name.replace('-', ":") != address {
+            nearby.push(BluetoothDevice {
+                address,
+                name,
+                kind,
+                paired: false,
+                connected: false,
+                battery: None,
+                audio: None,
+            });
+        }
+    }
+    devices.sort_by_cached_key(|d| (!d.connected, parse::natural_key(&d.name), d.address.clone()));
+    nearby.retain(|d| !paired_addresses.contains(&d.address));
+    nearby.sort_by_cached_key(|d| (parse::natural_key(&d.name), d.address.clone()));
+    nearby.truncate(nearby_limit);
+    Some(Bluetooth {
+        adapter: Some(adapter),
+        service_unavailable: false,
+        devices,
+        nearby,
+    })
+}
+
+/// UPower's Bluetooth batteries by upper-case device address.
+async fn upower_bluetooth_batteries(
+    system: &zbus::Connection,
+) -> std::collections::HashMap<String, u8> {
+    use zbus::zvariant::OwnedObjectPath;
+    const SERVICE: &str = "org.freedesktop.UPower";
+    let read = async {
+        let upower = zbus::Proxy::new(system, SERVICE, "/org/freedesktop/UPower", SERVICE)
+            .await
+            .ok()?;
+        let paths: Vec<OwnedObjectPath> = upower.call("EnumerateDevices", &()).await.ok()?;
+        let mut batteries = std::collections::HashMap::new();
+        for path in paths.into_iter().take(64) {
+            let Ok(device) = zbus::proxy::Builder::<zbus::Proxy<'_>>::new(system)
+                .destination(SERVICE)
+                .and_then(|b| b.path(path))
+                .and_then(|b| b.interface("org.freedesktop.UPower.Device"))
+                .map(|b| b.cache_properties(zbus::proxy::CacheProperties::No))
+            else {
+                continue;
+            };
+            let Ok(device) = device.build().await else {
+                continue;
+            };
+            // The laptop's own battery and mains are power supplies.
+            if device.get_property::<bool>("PowerSupply").await.unwrap_or(true) {
+                continue;
+            }
+            let (serial, native) = (
+                device.get_property::<String>("Serial").await.unwrap_or_default(),
+                device.get_property::<String>("NativePath").await.unwrap_or_default(),
+            );
+            let Some(address) = parse::upower_bluetooth_address(&serial, &native) else {
+                continue;
+            };
+            if let Ok(percent) = device.get_property::<f64>("Percentage").await
+                && (0.0..=100.0).contains(&percent)
+            {
+                batteries.insert(address, percent.round() as u8);
+            }
+        }
+        Some(batteries)
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(1), read)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
 }
 
 fn updates_refusal_message(

@@ -1,6 +1,6 @@
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 
 #[derive(Default)]
 pub(super) struct DevToolsLaunch {
@@ -77,7 +77,7 @@ impl SettingsApp {
                 .map_err(|e| e.to_string())?
                 .parent()
                 .ok_or_else(|| tr("shell-settings-executable-has-no-parent").to_owned())?
-                .join("enzui-dev-tools");
+                .join("enzimos-dev-tools");
             let mut child = command(&executable, token)
                 .spawn()
                 .map_err(|e| e.to_string())?;

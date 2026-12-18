@@ -2,7 +2,7 @@ local function search_surface(owner,allow_absent)
     assert(type(owner)=="number" and owner%1==0 and owner>1,"Invalid search owner")
     local found
     for _,w in ipairs(hl.get_windows()) do
-        if w.mapped and w.pid==owner and w.class=="dev.enzui.QuickSearch" then
+        if w.mapped and w.pid==owner and w.class=="dev.enzim.QuickSearch" then
             assert(not found,"Ambiguous search surface")
             found=w
         end
@@ -188,7 +188,7 @@ function enzui_search_follow(owner,epoch)
 end
 function enzui_search_refocus_spread()
     local active, search = hl.get_active_window(), enzui_search_presented
-    if active and active.class == "dev.enzui.WindowSpread" and local_window(search)
+    if active and active.class == "dev.enzim.WindowSpread" and local_window(search)
         and search.pinned and active.pid == search.pid and active.monitor == search.monitor then
         preserve_pointer(function() dispatch(hl.dsp.focus({window=search})) end)
     end
@@ -211,7 +211,7 @@ function enzui_search_park(owner,epoch)
         end
         for _,candidate in ipairs(hl.get_windows()) do
             if local_window(candidate) and candidate.workspace and type(candidate.workspace.id)=="number" then
-                if not target and candidate.pid==owner and candidate.class=="dev.enzui.Desktop" then target=candidate end
+                if not target and candidate.pid==owner and candidate.class=="dev.enzim.Desktop" then target=candidate end
             end
         end
     end

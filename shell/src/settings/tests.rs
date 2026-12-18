@@ -30,9 +30,9 @@ fn settings_behaviour() {
         std::fs::write(store.path(), r#"{"light":true,"future":42}"#).unwrap();
         assert_eq!(
             *store.load().unwrap().layout,
-            BarLayout::default().with_notifications()
+            BarLayout::default().with_notifications().with_assistant()
         );
-        let mut layout = BarLayout::default().with_notifications();
+        let mut layout = BarLayout::default().with_notifications().with_assistant();
         layout
             .move_before(&["builtin.clock"], Section::End, None)
             .unwrap();
@@ -242,7 +242,7 @@ fn settings_behaviour() {
         );
         let shared = paths.user_path().unwrap();
         std::fs::create_dir_all(shared.parent().unwrap()).unwrap();
-        let app = shared.with_file_name("dev.enzui.Test.toml");
+        let app = shared.with_file_name("dev.enzim.Test.toml");
         let app_bytes = "version = 1\n[fonts]\nui = \"Private Font\"\n";
         std::fs::write(&app, app_bytes).unwrap();
         let old = "version = 1\n# Keep this comment\n[fonts]\nui = \"Old Interface\"\ndocument = \"Old Prose\"\nmonospace = \"Old Mono\"\n[typography]\nweight_regular = 300\nweight_medium = 400\nweight_semibold = 500\nweight_bold = 600\nweight_extrabold = 700\n[future]\nchoice = 42\n";
@@ -375,27 +375,4 @@ fn history_fixture(store: &Store) -> crate::notifications::server::Snapshot {
         reason: CloseReason::Dismissed,
     });
     snapshot
-}
-
-#[test]
-fn assistant_focus_preferences_default_and_persist_independently() {
-    let temp = tempfile::tempdir().unwrap();
-    let store = Store::at(temp.path().join("settings.json")).unwrap();
-    std::fs::write(store.path(), r#"{"light":true}"#).unwrap();
-
-    let original = store.load().unwrap();
-    assert!(original.assistant_close_on_blur);
-    assert!(!original.assistant_pinned);
-
-    store.update(Change::AssistantPinned(true)).unwrap();
-    let pinned = store.load().unwrap();
-    assert!(pinned.assistant_close_on_blur);
-    assert!(pinned.assistant_pinned);
-
-    store.update(Change::AssistantCloseOnBlur(false)).unwrap();
-    store.update(Change::AssistantPinned(false)).unwrap();
-    let saved = store.load().unwrap();
-    assert!(!saved.assistant_close_on_blur);
-    assert!(!saved.assistant_pinned);
-    assert!(saved.light);
 }

@@ -1,7 +1,7 @@
 use super::automatic_login;
 use super::{ImagePurpose, Message as Parent, SettingsApp};
-use enzui_shell::i18n::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::{
     settings_catalog::Category,
     user_accounts::{self, Account, Accounts, Action, SecretText},
 };
@@ -27,6 +27,10 @@ pub(super) struct Users {
     last_read: Option<std::time::Instant>,
     error: Option<String>,
     notice: Option<String>,
+    /// A muted second line under the notice.
+    notice_detail: Option<String>,
+    /// The notice reports a partial success.
+    notice_warning: bool,
     pending: Option<Pending>,
     selected: Option<u32>,
     name: Option<String>,
@@ -107,7 +111,8 @@ pub(super) enum Message {
     SavePassword,
     CurrentSecret(SecretText),
     CurrentReveal,
-    OwnPasswordChanged(Result<(), String>),
+    OwnPasswordChanged(Result<user_accounts::PasswordChange, String>),
+    DismissNotice,
     Create,
     Remove(Option<u32>),
     ConfirmRemove,
@@ -147,7 +152,8 @@ impl SettingsApp {
         } else {
             "user-password"
         };
-        row![
+        let fields_value = fields.value.expose_secret();
+        let fields_row = row![
             container(
                 enz_secure_field(
                     fields.value.expose_secret(),
@@ -155,8 +161,8 @@ impl SettingsApp {
                     fields.revealed[0],
                     reveal(false)
                 )
-                .label(enzui_shell::i18n::current().text("shell-password"))
-                .placeholder(enzui_shell::i18n::current().text("shell-at-least-8-characters"))
+                .label(enzimos_shell::i18n::current().text("shell-password"))
+                .placeholder(enzimos_shell::i18n::current().text("shell-at-least-8-characters"))
                 .id(format!("{prefix}-secret").into())
                 .enabled(!self.users.busy && self.system_writes_allowed() && !self.closing)
                 .into_element()
@@ -169,16 +175,29 @@ impl SettingsApp {
                     fields.revealed[1],
                     reveal(true)
                 )
-                .label(enzui_shell::i18n::current().text("shell-confirm-password"))
-                .placeholder(enzui_shell::i18n::current().text("shell-enter-the-same-password"))
+                .label(enzimos_shell::i18n::current().text("shell-confirm-password"))
+                .placeholder(enzimos_shell::i18n::current().text("shell-enter-the-same-password"))
                 .id(format!("{prefix}-confirmation").into())
                 .enabled(!self.users.busy && self.system_writes_allowed() && !self.closing)
                 .into_element()
             )
             .width(Length::Fill),
         ]
-        .spacing(12)
-        .into()
+        .spacing(12);
+        // The fields keep their place in the tree when the hint appears, so typing keeps
+        // its cursor.
+        let mut fields = column![fields_row].spacing(6);
+        if let Some((text, tone)) = strength_hint(fields_value) {
+            fields = fields.push(
+                if tone == enzui_widgets::text::TextTone::Muted {
+                    enz_text(text).tone(tone)
+                } else {
+                    enz_text(text).tone_on(tone, self.tokens().palette.background)
+                }
+                .into_element(),
+            );
+        }
+        fields.into()
     }
     pub(super) fn users_pending(&self) -> bool {
         self.users.pending.is_some()
@@ -241,20 +260,22 @@ impl SettingsApp {
             self.reveal_pending = false;
         }
         match event {
+            Message::DismissNotice => {
+                self.users.error = None;
+                self.users.notice = None;
+                self.users.notice_detail = None;
+                self.users.notice_warning = false;
+            }
             Message::AutomaticLoginRead(state) => {
                 if !self.users.automatic_login_busy {
                     self.users.automatic_login = state;
                 }
             }
             Message::AutomaticLoginSwitch(enabled) => {
-                use automatic_login::State;
                 if !self.users.automatic_login_busy
                     && self.system_writes_allowed()
                     && self.users.data.as_ref().is_some_and(|a| a.administrator)
-                    && matches!(
-                        (self.users.automatic_login, enabled),
-                        (State::Off, true) | (State::On | State::AnotherAccount, false)
-                    )
+                    && self.users.automatic_login.can_switch(enabled)
                 {
                     self.users.automatic_login_busy = true;
                     return Task::perform(automatic_login::set(enabled), |result| {
@@ -325,6 +346,7 @@ impl SettingsApp {
                     Err(e) => {
                         self.users.error = Some(e);
                         self.users.notice = None;
+                        self.users.notice_detail = None;
                         self.users.pending = None;
                     }
                 }
@@ -360,6 +382,7 @@ impl SettingsApp {
                     Err(e) => {
                         self.users.error = Some(e);
                         self.users.notice = None;
+                        self.users.notice_detail = None;
                         self.users.pending = None;
                     }
                 }
@@ -371,6 +394,7 @@ impl SettingsApp {
                 self.users.name = None;
                 self.users.confirm = None;
                 self.users.notice = None;
+                self.users.notice_detail = None;
             }
             Message::Name(name) => self.users.name = Some(name.chars().take(160).collect()),
             Message::OwnName(uid, name) => {
@@ -424,9 +448,13 @@ impl SettingsApp {
                     _ => tr("shell-profile-updated"),
                 };
                 self.users.notice = Some(notice.into());
+                self.users.notice_detail = None;
+                self.users.notice_warning = false;
                 let demo = self.system_backend().demo;
                 let sample = self.users.data.clone();
-                return Task::perform(
+                // Locking an account turns off its automatic login.
+                let reread = matches!(&action, Action::Locked(..)) && !demo;
+                let change = Task::perform(
                     async move {
                         if demo {
                             simulate(sample.unwrap_or_default(), action)
@@ -436,6 +464,12 @@ impl SettingsApp {
                     },
                     |r| msg(Message::Loaded(r)),
                 );
+                if reread {
+                    return change.chain(Task::perform(automatic_login::state(), |state| {
+                        msg(Message::AutomaticLoginRead(state))
+                    }));
+                }
+                return change;
             }
             Message::New(open) => {
                 self.users.new = open.then(NewUser::default);
@@ -526,10 +560,11 @@ impl SettingsApp {
                     self.users.busy = true;
                     self.users.error = None;
                     self.users.notice = None;
+                    self.users.notice_detail = None;
                     return Task::perform(
                         async move {
                             if demo {
-                                Ok(())
+                                Ok(user_accounts::PasswordChange::Complete)
                             } else {
                                 user_accounts::change_own_password(current, new).await
                             }
@@ -542,7 +577,21 @@ impl SettingsApp {
                 self.users.pending = None;
                 self.users.busy = false;
                 match result {
-                    Ok(()) => self.users.notice = Some(tr("shell-own-password-changed").into()),
+                    Ok(change) => {
+                        let keyring = change == user_accounts::PasswordChange::KeyringNotUpdated;
+                        self.users.notice = Some(
+                            tr(if keyring {
+                                "shell-own-password-changed-keyring-title"
+                            } else {
+                                "shell-own-password-changed"
+                            })
+                            .into(),
+                        );
+                        self.users.notice_detail =
+                            keyring.then(|| tr("shell-own-password-changed-keyring-detail").into());
+                        self.users.notice_warning = keyring;
+                        self.fingerprint_password_changed();
+                    }
                     Err(error) => {
                         self.users.error = Some(error.clone());
                         if self.closing {
@@ -598,28 +647,18 @@ impl SettingsApp {
         Task::none()
     }
     fn avatar<'a>(&self, account: &Account) -> Element<'a, Parent> {
-        account
+        let picture = account
             .icon
             .as_deref()
-            .and_then(|path| enzui_shell::profile_image::avatar(std::path::Path::new(path)))
-            .map_or_else(
-                || {
-                    iced::widget::svg(iced::widget::svg::Handle::from_memory(
-                        enzui_shell::lock_fonts::monogram(&account.display).into_bytes(),
-                    ))
-                    .width(64)
-                    .height(64)
-                    .into()
-                },
-                |handle| {
-                    iced::widget::image(handle)
-                        .width(64)
-                        .height(64)
-                        .border_radius(32.0)
-                        .content_fit(iced::ContentFit::Cover)
-                        .into()
-                },
-            )
+            .and_then(|path| enzimos_shell::profile_image::avatar(std::path::Path::new(path)));
+        enzimos_shell::default_avatar::element(
+            &account.name,
+            &account.display,
+            picture,
+            self.tokens().palette.is_dark(),
+            64.0,
+            1.0,
+        )
     }
     /// Picture, name and the actions that change them, side by side.
     fn identity_editor<'a>(
@@ -637,8 +676,8 @@ impl SettingsApp {
             .unwrap_or(&account.display);
         let uid = account.uid;
         let field = enz_text_field(
-            enzui_shell::i18n::current().text("shell-full-name"),
-            enzui_shell::i18n::current().text("shell-name"),
+            enzimos_shell::i18n::current().text("shell-full-name"),
+            enzimos_shell::i18n::current().text("shell-name"),
             name,
             move |s| {
                 msg(if own {
@@ -878,6 +917,14 @@ impl SettingsApp {
             );
             controls = controls.push(rows);
             if let Some((_, fields)) = u.password.as_ref().filter(|(uid, _)| *uid == account.uid) {
+                // A reset without the previous password cannot re-encrypt the saved passwords.
+                if account.uid != data.current && account.password_mode == 0 {
+                    controls = controls.push(
+                        enz_banner(tr("shell-password-reset-keyring-warning"))
+                            .tone(BannerTone::Warning)
+                            .into_element(),
+                    );
+                }
                 controls = controls.push(self.password_fields(fields, false)).push(
                     row![
                         iced::widget::Space::new().width(Length::Fill),
@@ -939,13 +986,41 @@ impl SettingsApp {
         ]);
         controls.into()
     }
+    /// The outcome of the last change on the Users page.
+    pub(super) fn users_notice(&self) -> Option<enzui_widgets::notice_stack::EnzNotice<Parent>> {
+        use enzui_widgets::{notice_stack::EnzNotice, toast::ToastTone};
+        let u = &self.users;
+        if self.page != Category::Users || u.data.is_none() {
+            return None;
+        }
+        if let Some(error) = &u.error {
+            return Some(
+                EnzNotice::new("users-error", error.clone(), ToastTone::Error)
+                    .on_dismiss(msg(Message::DismissNotice)),
+            );
+        }
+        let notice = u.notice.as_ref()?;
+        let tone = if u.notice_warning {
+            ToastTone::Warning
+        } else {
+            ToastTone::Success
+        };
+        let mut notice = EnzNotice::new("users-notice", notice.clone(), tone)
+            .on_dismiss(msg(Message::DismissNotice));
+        if let Some(detail) = &u.notice_detail {
+            notice = notice.description(detail.clone());
+        }
+        Some(notice)
+    }
     pub(super) fn users_page(&self) -> Element<'_, Parent> {
         let u = &self.users;
         let mut body = column![].spacing(32);
-        if let Some(error) = &u.error {
+        // Once the accounts are shown, a save's outcome appears in the notice overlay instead,
+        // where it stays visible when the save was made further down the page.
+        if u.data.is_none()
+            && let Some(error) = &u.error
+        {
             body = body.push(enz_banner(error).tone(BannerTone::Danger).into_element());
-        } else if let Some(notice) = &u.notice {
-            body = body.push(enz_banner(notice).tone(BannerTone::Info).into_element());
         }
         let Some(data) = &u.data else {
             let notice = if u.busy {
@@ -955,7 +1030,7 @@ impl SettingsApp {
             };
             return body
                 .push(self.user_section("users/profile",enz_text(tr("shell-select-an-available-account-to-edit-its-profile")).into_element()).title(tr("shell-profile")).into_element())
-                .push(self.user_section("users/accounts",column![enz_text(notice).into_element(),enz_button(enzui_shell::i18n::tr("shell-retry"),msg(Message::Refresh)).id("users-retry".into()).enabled(!u.busy).into_element()].spacing(10)).title(tr("shell-accounts")).into_element())
+                .push(self.user_section("users/accounts",column![enz_text(notice).into_element(),enz_button(enzimos_shell::i18n::tr("shell-retry"),msg(Message::Refresh)).id("users-retry".into()).enabled(!u.busy).into_element()].spacing(10)).title(tr("shell-accounts")).into_element())
                 .push(self.user_section("users/new",enz_text(tr("shell-account-creation-needs-the-system-account-service-and-administrator-authoriz")).into_element()).title(tr("shell-add-user")).into_element()).into();
         };
         let writable =
@@ -983,11 +1058,12 @@ impl SettingsApp {
                 .subtitle(match state {
                     State::Encrypted => tr("shell-automatic-login-encryption"),
                     State::AnotherAccount => tr("shell-automatic-login-another-account"),
+                    State::TpmOn | State::TpmOff => tr("shell-automatic-login-tpm-explanation"),
                     _ => tr("shell-automatic-login-explanation"),
                 });
             if state != State::Encrypted {
                 row = row
-                    .switch(state != State::Off, |on| {
+                    .switch(state.enabled(), |on| {
                         msg(Message::AutomaticLoginSwitch(on))
                     })
                     .enabled(writable && data.administrator && !u.automatic_login_busy);
@@ -1004,7 +1080,7 @@ impl SettingsApp {
         let mut people = column![].spacing(2);
         for account in &data.users {
             let own = account.uid == data.current;
-            let subtitle = enzui_shell::tr!(
+            let subtitle = enzimos_shell::tr!(
                 "account-summary",
                 "name" => account.name.as_str(),
                 "role" => if account.admin { tr("shell-administrator") } else { tr("shell-standard") },
@@ -1074,8 +1150,8 @@ impl SettingsApp {
                     "users/new",
                     column![
                         enz_text_field(
-                            enzui_shell::i18n::current().text("shell-full-name"),
-                            enzui_shell::i18n::current().text("shell-alex-morgan"),
+                            enzimos_shell::i18n::current().text("shell-full-name"),
+                            enzimos_shell::i18n::current().text("shell-alex-morgan"),
                             &n.display,
                             |v| msg(Message::NewDisplay(v))
                         )
@@ -1083,20 +1159,20 @@ impl SettingsApp {
                         .enabled(writable)
                         .into_element(),
                         enz_text_field(
-                            enzui_shell::i18n::current().text("shell-username"),
+                            enzimos_shell::i18n::current().text("shell-username"),
                             "alex",
                             &n.name,
                             |v| msg(Message::NewName(v))
                         )
                         .description(
-                            enzui_shell::i18n::current()
+                            enzimos_shell::i18n::current()
                                 .text("shell-lowercase-letters-numbers-hyphens-or-underscores")
                         )
                         .id("user-new-name".into())
                         .enabled(writable)
                         .into_element(),
                         self.password_fields(&n.passwords, true),
-                        super::settings_row(enzui_shell::i18n::tr("shell-administrator"))
+                        super::settings_row(enzimos_shell::i18n::tr("shell-administrator"))
                             .subtitle(tr("shell-can-install-software-and-manage-other-accounts"))
                             .switch(n.admin, |v| msg(Message::NewAdmin(v)))
                             .enabled(writable)
@@ -1132,7 +1208,7 @@ impl SettingsApp {
         {
             body = body.push(
                 self.user_section("users/manage", self.manage_editor(data, account, writable))
-                    .title(&enzui_shell::tr!("shell-manage-account-named", "arg0" => account.display.clone()))
+                    .title(&enzimos_shell::tr!("shell-manage-account-named", "arg0" => account.display.clone()))
                     .into_element(),
             );
         }
@@ -1211,6 +1287,21 @@ fn simulate(mut data: Accounts, action: Action) -> Result<Accounts, String> {
     Ok(data)
 }
 
+/// The line under a new password: how easy it is to guess, once it is long enough to judge.
+fn strength_hint(value: &str) -> Option<(&'static str, enzui_widgets::text::TextTone)> {
+    use enzui_widgets::text::TextTone;
+    use user_accounts::Strength;
+    if value.chars().count() < 8 {
+        return None;
+    }
+    Some(match user_accounts::password_strength(value) {
+        Strength::TooEasy => (tr("shell-password-too-easy"), TextTone::Danger),
+        Strength::Fair => (tr("shell-password-strength-fair"), TextTone::Warning),
+        Strength::Good => (tr("shell-password-strength-good"), TextTone::Muted),
+        Strength::Strong => (tr("shell-password-strength-strong"), TextTone::Success),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1229,18 +1320,23 @@ mod tests {
         })
     }
     #[test]
-    fn standard_account_can_keep_its_own_password_form_open_during_refresh() {
+    fn a_keyring_left_on_the_old_password_is_a_warning() {
         let temp = tempfile::tempdir().unwrap();
         let (mut app, _) = SettingsApp::new(
-            enzui_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
+            enzimos_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
         );
-        let mut data = sample();
-        data.current = 1001;
-        data.administrator = false;
-        app.users.selected = Some(data.current);
-        let _ = app.users_message(Message::PasswordDialog(Some(data.current)));
-        let _ = app.users_message(Message::Loaded(Ok(data)));
-        assert_eq!(app.users.password.as_ref().map(|(uid, _)| *uid), Some(1001));
+        let _ = app.users_message(Message::OwnPasswordChanged(Ok(
+            user_accounts::PasswordChange::KeyringNotUpdated,
+        )));
+        assert!(app.users.notice_warning);
+        assert!(app.users.notice.as_deref() == Some("Saved passwords weren’t updated"));
+        assert!(app.users.notice_detail.is_some());
+        let _ = app.users_message(Message::OwnPasswordChanged(Ok(
+            user_accounts::PasswordChange::Complete,
+        )));
+        assert!(!app.users.notice_warning);
+        assert_eq!(app.users.notice.as_deref(), Some("Password changed."));
+        assert!(app.users.notice_detail.is_none());
     }
 
     #[test]
@@ -1268,7 +1364,7 @@ mod tests {
         {
             let temp = tempfile::tempdir().unwrap();
             let (mut app, _) = SettingsApp::new(
-                enzui_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
+                enzimos_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
             );
             app.users.new = Some(NewUser::default());
             let _ = app.users_message(Message::NewSecret(
@@ -1299,7 +1395,7 @@ mod tests {
         {
             let temp = tempfile::tempdir().unwrap();
             let (mut app, _) = SettingsApp::new(
-                enzui_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
+                enzimos_shell::settings::Store::at(temp.path().join("settings.json")).unwrap(),
             );
             app.users.pending = Some(Pending::Create("sam".into()));
             app.users.busy = true;

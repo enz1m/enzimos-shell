@@ -1,5 +1,5 @@
 use crate::clipboard::session;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::futures::{SinkExt, Stream};
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use std::{fs, os::unix::fs::MetadataExt};
@@ -95,7 +95,7 @@ pub fn open_assistant() -> Result<(), String> {
         .as_str()
         .map(std::path::Path::new)
         .filter(|directory| directory.is_absolute())
-        .and_then(|directory| fs::metadata(directory.join("enzui-shell")).ok())
+        .and_then(|directory| fs::metadata(directory.join("enzimos-shell")).ok())
         .ok_or_else(|| tr("shell-shell-receiver-is-unavailable"))?;
     let receiver = Receiver::capture(pid)?;
     if (receiver.start, receiver.device, receiver.inode)

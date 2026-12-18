@@ -1,10 +1,10 @@
 use super::*;
-use enzui_shell::i18n::{self, tr};
-use enzui_shell::system_settings::{
+use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::system_settings::{
     About, Backed, Clock, Power, critical_confirmation, critical_label, critical_risk,
     memory_detail, memory_label, profile_label,
 };
-use enzui_shell::tr;
+use enzimos_shell::tr;
 use enzui_widgets::{
     icon::enz_icon,
     pressable::{PressableStyle, enz_pressable},
@@ -24,7 +24,7 @@ fn profile_details(profile: &str) -> (&'static str, &'static str) {
 }
 
 fn memory_status(
-    policy: &enzui_shell::system_settings::MemoryPolicy,
+    policy: &enzimos_shell::system_settings::MemoryPolicy,
     busy: bool,
 ) -> (&'static str, String, String) {
     let running = policy.active_state == "active";
@@ -50,7 +50,7 @@ fn memory_status(
     } else if running && policy.running_mode.as_deref() == Some(policy.mode.as_str()) {
         let using = policy
             .memory_bytes
-            .map(|b| tr!("shell-uses-mb-of-memory", "arg0" => enzui_shell::i18n::number(format!("{:.1}", b as f64 / 1_000_000.0))))
+            .map(|b| tr!("shell-uses-mb-of-memory", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / 1_000_000.0))))
             .unwrap_or_default();
         ("shield-check", tr("shell-guard-running").into(), using)
     } else if running && policy.running_mode.is_none() {
@@ -110,7 +110,7 @@ impl SettingsApp {
                 ..
             }) => {
                 let icon =
-                    enzui_shell::system_controls::battery_icon(battery.percent, battery.charging);
+                    enzimos_shell::system_controls::battery_icon(battery.percent, battery.charging);
                 let tone = match (battery.charging, battery.percent) {
                     (true, _) => ProgressTone::Success,
                     (false, 0..=15) => ProgressTone::Danger,
@@ -222,8 +222,8 @@ impl SettingsApp {
             Some(Reading::Power(p)) => Some(p),
             _ => None,
         };
-        use enzui_shell::session_preferences::{self as session, SessionChange};
-        use enzui_shell::settings::Change;
+        use enzimos_shell::session_preferences::{self as session, SessionChange};
+        use enzimos_shell::settings::Change;
         let prefs = &self.settings.session;
         let change = |c: SessionChange| Parent::Change(Change::Session(c));
         let has_battery = power.as_ref().is_some_and(|p| p.battery.is_some());
@@ -284,7 +284,7 @@ impl SettingsApp {
             sleep = sleep
                 .push(self.mark_control_anchor("power/suspend_ac", iced::widget::Space::new()));
         }
-        use enzui_shell::platform::Feature;
+        use enzimos_shell::platform::Feature;
         let mut body = body.push(self.battery_card(power.as_ref()));
         if self.offers(Feature::PowerModes) {
             body = body.push(self.power_mode_card(power.as_ref()));
@@ -312,7 +312,7 @@ impl SettingsApp {
         .push(self.tmp_storage_card(power.as_ref()))
     }
     fn game_mode_card<'a>(&'a self, power: Option<&Power>) -> Element<'a, Parent> {
-        use enzui_shell::game_mode::preferences::OptionKey;
+        use enzimos_shell::game_mode::preferences::OptionKey;
         let route = "power/game_mode";
         let Some(power) = power else {
             return self
@@ -328,7 +328,7 @@ impl SettingsApp {
         };
         let status = match &power.game_mode {
             Some(mode) if mode.active() => {
-                enzui_shell::i18n::count("shell-game-mode-on-for-games", mode.clients)
+                enzimos_shell::i18n::count("shell-game-mode-on-for-games", mode.clients)
             }
             Some(_) => tr("shell-game-mode-is-off").into(),
             None => tr("shell-game-mode-is-unavailable").into(),
@@ -391,8 +391,8 @@ impl SettingsApp {
             ))
             .id_prefix("game-mode-notifications")
             .switch(self.settings.notifications.silence_game_mode, |on| {
-                Parent::Change(enzui_shell::settings::Change::Notification(
-                    enzui_shell::notifications::preferences::Change::SilenceGameMode(on),
+                Parent::Change(enzimos_shell::settings::Change::Notification(
+                    enzimos_shell::notifications::preferences::Change::SilenceGameMode(on),
                 ))
             })
             .enabled(self.controls_live())
@@ -503,7 +503,7 @@ impl SettingsApp {
         let desktop_kept = policy.protected_names.as_ref().is_some_and(|names| {
             names
                 .iter()
-                .any(|name| matches!(name.as_str(), "enz-hyprland" | "Hyprland" | "enzui-shell"))
+                .any(|name| matches!(name.as_str(), "enzimos-hyprlan" | "Hyprland" | "enzimos-shell"))
         });
         rows = rows.push(match &policy.protected_names {
             Some(_) if desktop_kept => self.info_row(
@@ -690,7 +690,7 @@ impl SettingsApp {
                         .map(|language| {
                             (
                                 language.label().into(),
-                                Parent::Change(enzui_shell::settings::Change::Language(language)),
+                                Parent::Change(enzimos_shell::settings::Change::Language(language)),
                             )
                         })
                         .collect(),
@@ -714,7 +714,7 @@ impl SettingsApp {
                         formats.label(),
                         i18n::Formats::ALL.into_iter().map(|region| (
                             region.label().into(),
-                            Parent::Change(enzui_shell::settings::Change::Formats(region))
+                            Parent::Change(enzimos_shell::settings::Change::Formats(region))
                         )).collect(),
                     ),
                     self.caption_row(example),
@@ -758,7 +758,7 @@ impl SettingsApp {
                     _ => tr("shell-set-manually"),
                 };
                 let zone_row = crate::settings_app::settings_row(tr("shell-time-zone"))
-                    .subtitle(format!("{} · {now}", zone.replace('/', " · ")))
+                    .subtitle(zone.replace('/', " · "))
                     .icon("globe")
                     .control(
                         enzui_widgets::button::enz_button(
@@ -790,6 +790,7 @@ impl SettingsApp {
                             .enabled(self.system_writes() && *can_ntp)
                             .into_element(),
                     ),
+                    self.manual_clock(*ntp == Some(true), now),
                 ]
             }
         }
@@ -798,8 +799,8 @@ impl SettingsApp {
             "datetime/clock_24h",
             self.settings.session.clock_24h,
             |on| {
-                Parent::Change(enzui_shell::settings::Change::Session(
-                    enzui_shell::session_preferences::SessionChange::Clock24h(on),
+                Parent::Change(enzimos_shell::settings::Change::Session(
+                    enzimos_shell::session_preferences::SessionChange::Clock24h(on),
                 ))
             },
         ));
@@ -830,12 +831,12 @@ impl SettingsApp {
     }
     fn world_clock_rows<'a>(&'a self, zones: &[String]) -> Element<'a, Parent> {
         use super::forms::Form;
-        use enzui_shell::settings::Change;
+        use enzimos_shell::settings::Change;
         let mut rows = column![].spacing(2);
         for zone in &self.settings.world_clocks {
             let (region, _) = zone.rsplit_once('/').unwrap_or(("", zone));
             rows = rows.push(
-                crate::settings_app::settings_row(enzui_shell::world_clocks::city(zone))
+                crate::settings_app::settings_row(enzimos_shell::world_clocks::city(zone))
                     .subtitle(region.replace('_', " ").replace('/', " · "))
                     .icon("clock")
                     .action(
@@ -847,7 +848,11 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        let full = self.settings.world_clocks.len() >= enzui_shell::world_clocks::MAX;
+        if let Some(query) = &self.system.forms.clock_query {
+            let picker = self.zone_picker(zones, query, true);
+            return rows.push(self.mark_setting("datetime/world_clocks", picker)).into();
+        }
+        let full = self.settings.world_clocks.len() >= enzimos_shell::world_clocks::MAX;
         let add = crate::settings_app::settings_row(if self.settings.world_clocks.is_empty() {
             tr("shell-no-world-clocks")
         } else {
@@ -867,9 +872,6 @@ impl SettingsApp {
         )
         .into_element();
         rows = rows.push(self.mark_setting("datetime/world_clocks", add));
-        if let Some(query) = &self.system.forms.clock_query {
-            rows = rows.push(self.zone_picker(zones, query, true));
-        }
         rows.into()
     }
     fn zone_picker<'a>(
@@ -892,16 +894,28 @@ impl SettingsApp {
             .filter(|z| needle.is_empty() || z.to_lowercase().contains(&needle))
             .take(8)
             .collect();
+        let can_add = self.controls_live()
+            && self.settings.world_clocks.len() < enzimos_shell::world_clocks::MAX;
+        let field = if clock {
+            let unique = match matches.as_slice() {
+                [zone] if !self.settings.world_clocks.contains(zone) => Some((*zone).clone()),
+                _ => None,
+            };
+            enzui_widgets::enz_text_field("", tr("shell-search-by-city-or-region"), query, move |q| set_query(Some(q)))
+                .id("datetime-clock-search".into())
+                .submit_action_enabled(can_add && unique.is_some())
+                .submit_action(tr("shell-add-2"), Parent::System(Message::ChooseWorldClock(unique.unwrap_or_default())))
+                .submit_action_id("datetime-clock-add".into())
+                .into_element()
+        } else {
+            enzui_widgets::search_field::enz_search_field(query, move |q| set_query(Some(q)))
+                .placeholder(tr("shell-search-by-city-or-region"))
+                .id("datetime-zone-search")
+                .into_element()
+        };
         let mut picker = column![
             iced::widget::row![
-                enzui_widgets::search_field::enz_search_field(query, move |q| set_query(Some(q)))
-                    .placeholder(tr("shell-search-by-city-or-region"))
-                    .id(if clock {
-                        "datetime-clock-search"
-                    } else {
-                        "datetime-zone-search"
-                    })
-                    .into_element(),
+                field,
                 enzui_widgets::button::enz_button(tr("shell-cancel"), set_query(None))
                     .id("datetime-search-cancel".into())
                     .kind(enzui_widgets::button::ButtonKind::Plain)
@@ -933,7 +947,7 @@ impl SettingsApp {
                     )
                     .id(format!("datetime-{}-{zone}", if clock { "pick" } else { "zone" }).into())
                     .enabled(if clock {
-                        self.controls_live()
+                        can_add && !self.settings.world_clocks.contains(zone)
                     } else {
                         self.system_writes()
                     })
@@ -955,9 +969,9 @@ impl SettingsApp {
         let badge: Element<'a, Parent> = if about
             .os
             .as_deref()
-            .is_some_and(enzui_shell::brand::is_enzimos)
+            .is_some_and(enzimos_shell::brand::is_enzimos)
         {
-            enzui_shell::brand::mark(56.0).into_element()
+            enzimos_shell::brand::mark(56.0).into_element()
         } else {
             container(enz_icon("monitor").size(30.0).into_element())
                 .padding(14)
@@ -1012,13 +1026,13 @@ impl SettingsApp {
                 container(
                     column![
                         enzui_widgets::text_field::enz_text_field(
-                            enzui_shell::i18n::current().text("shell-device-name"),
+                            enzimos_shell::i18n::current().text("shell-device-name"),
                             "my-laptop",
                             name,
                             |t| Parent::System(Message::Form(Form::Hostname(Some(t))))
                         )
                         .description(
-                            enzui_shell::i18n::current().text("shell-letters-numbers-and-hyphens")
+                            enzimos_shell::i18n::current().text("shell-letters-numbers-and-hyphens")
                         )
                         .on_submit(Parent::System(Message::Form(Form::HostnameSave)))
                         .id("about-hostname".into())
@@ -1033,7 +1047,7 @@ impl SettingsApp {
                             .kind(enzui_widgets::button::ButtonKind::Plain)
                             .into_element(),
                             enzui_widgets::button::enz_button(
-                                enzui_shell::i18n::tr("shell-save"),
+                                enzimos_shell::i18n::tr("shell-save"),
                                 Parent::System(Message::Form(Form::HostnameSave))
                             )
                             .id("about-hostname-save".into())
@@ -1057,14 +1071,14 @@ impl SettingsApp {
                     about.os.clone().unwrap_or_else(unknown)
                 )
             ),
-            self.property_row(enzui_shell::i18n::tr("shell-kernel"), about.kernel.clone().unwrap_or_else(unknown)),
+            self.property_row(enzimos_shell::i18n::tr("shell-kernel"), about.kernel.clone().unwrap_or_else(unknown)),
             self.property_row(
-                enzui_shell::i18n::tr("shell-desktop"),
+                enzimos_shell::i18n::tr("shell-desktop"),
                 about
                     .compositor
                     .as_ref()
-                    .filter(|_| !about.os.as_deref().is_some_and(enzui_shell::brand::is_enzimos))
-                    .map_or_else(|| "enzimOS".to_owned(), |c| enzui_shell::tr!("shell-enzimos-on", "arg0" => enzui_shell::i18n::argument(c)))
+                    .filter(|_| !about.os.as_deref().is_some_and(enzimos_shell::brand::is_enzimos))
+                    .map_or_else(|| "enzimOS".to_owned(), |c| enzimos_shell::tr!("shell-enzimos-on", "arg0" => enzimos_shell::i18n::argument(c)))
             ),
         ]
         .spacing(2);
@@ -1120,7 +1134,7 @@ impl SettingsApp {
         };
         let memory = about.memory_kib.map_or_else(
             unknown,
-            |kib| tr!("shell-gib-2", "arg0" => enzui_shell::i18n::number(format!("{:.1}", kib as f64 / 1024.0 / 1024.0))),
+            |kib| tr!("shell-gib-2", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", kib as f64 / 1024.0 / 1024.0))),
         );
         let graphics = if about.gpus.is_empty() {
             unknown()
@@ -1134,11 +1148,11 @@ impl SettingsApp {
         let hardware = column![
             self.mark_setting(
                 "about/hardware",
-                self.property_row(enzui_shell::i18n::tr("shell-processor"), processor)
+                self.property_row(enzimos_shell::i18n::tr("shell-processor"), processor)
             ),
-            self.property_row(enzui_shell::i18n::tr("shell-memory"), memory),
-            self.property_row(enzui_shell::i18n::tr("shell-graphics"), graphics),
-            self.property_row(enzui_shell::i18n::tr("shell-disk"), disk),
+            self.property_row(enzimos_shell::i18n::tr("shell-memory"), memory),
+            self.property_row(enzimos_shell::i18n::tr("shell-graphics"), graphics),
+            self.property_row(enzimos_shell::i18n::tr("shell-disk"), disk),
         ]
         .spacing(2);
         let busy = self.system.reading_storage;
@@ -1211,5 +1225,123 @@ impl SettingsApp {
                     .description(tr("shell-apps-that-quit-unexpectedly-in-the-last-day-reports-stay-on-this-computer-no"))
                     .into_element(),
             )
+    }
+}
+
+impl SettingsApp {
+    // timedated refuses a manual time while network time is on, so the row
+    // only shows the time then.
+    fn manual_clock<'a>(&'a self, automatic: bool, now: String) -> Element<'a, Parent> {
+        use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
+        let writes = self.system_writes() && !automatic;
+        let edit = self.system.forms.clock.as_ref().filter(|_| writes);
+        let mut row = crate::settings_app::settings_row(tr("shell-date-and-time"))
+            .subtitle(now)
+            .icon("calendar");
+        // With network time on, the switch above is the way to change it.
+        if edit.is_none() && !automatic {
+            row = row.control(
+                enz_button(
+                    tr("shell-change"),
+                    Self::clock_form(super::forms::Form::Clock(true)),
+                )
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Sm)
+                .id(super::forms::CLOCK_CHANGE.into())
+                .enabled(writes)
+                .into_element(),
+            );
+        }
+        let Some(edit) = edit else {
+            return self.mark_setting("datetime/manual", row.into_element());
+        };
+        let saving = self.busy_with(|r| matches!(r, Request::SetTime(_)));
+        let mut time = enzui_widgets::time_field::enz_time_field(&edit.draft, edit.time, |event| {
+            Self::clock_form(super::forms::Form::ClockTime(event))
+        })
+        .format(self.clock_format())
+        .label(tr("shell-time"))
+        .id("datetime-manual-time");
+        if edit.error {
+            time = time.error(self.time_example_hint());
+        }
+        let editor = iced::widget::row![
+            iced::widget::container(
+                enzui_widgets::date_picker::enz_date_picker(
+                    Some(edit.date),
+                    &edit.picker,
+                    |event| { Self::clock_form(super::forms::Form::ClockDate(event)) }
+                )
+                // The row above spells the date in the regional format; the field matches it.
+                .value_text(
+                    chrono::NaiveDate::from_ymd_opt(
+                        edit.date.year(),
+                        edit.date.month(),
+                        edit.date.day()
+                    )
+                    .map(|date| i18n::date(date, false))
+                    .unwrap_or_default()
+                )
+                .label(tr("shell-date"))
+                .width(Length::Fill)
+            )
+            .width(200),
+            iced::widget::container(time.into_element()).width(130),
+            iced::widget::Space::new().width(Length::Fill),
+            // The buttons sit beside the field boxes, below a blank line the
+            // height of the field labels, so a refused time's hint under the
+            // time field moves nothing else.
+            iced::widget::column![
+                iced::widget::text(" ")
+                    .size(enzui_theme::text_scale::ui_px(12.0))
+                    .font(enzui_theme::text_defaults::font(
+                        enzui_theme::FontRole::Ui,
+                        enzui_theme::WeightRung::Medium,
+                    )),
+                iced::widget::container(
+                    iced::widget::row![
+                        enz_button(
+                            tr("shell-cancel"),
+                            Self::clock_form(super::forms::Form::Clock(false))
+                        )
+                        .kind(ButtonKind::Plain)
+                        .id("datetime-manual-cancel".into())
+                        .into_element(),
+                        enz_button(
+                            tr("shell-apply"),
+                            Self::clock_form(super::forms::Form::ClockSave)
+                        )
+                        .kind(ButtonKind::Accent)
+                        .id("datetime-manual-apply".into())
+                        .enabled(!saving && !edit.error)
+                        .into_element(),
+                    ]
+                    .spacing(10)
+                    .align_y(iced::Alignment::Center)
+                )
+                .height(enzui_widgets::tokens::FieldSizeTokens::MD.height)
+                .align_y(iced::Alignment::Center),
+            ]
+            .spacing(4),
+        ]
+        .spacing(10)
+        .align_y(iced::Alignment::Start);
+        // The fields line up with the row's title, past its icon.
+        self.mark_setting(
+            "datetime/manual",
+            iced::widget::column![
+                row.into_element(),
+                iced::widget::container(editor).padding(iced::Padding {
+                    top: 2.0,
+                    right: 12.0,
+                    bottom: 10.0,
+                    left: 44.0,
+                }),
+            ],
+        )
+    }
+
+    fn clock_form(form: super::forms::Form) -> Parent {
+        Parent::System(Message::Form(form))
     }
 }

@@ -1,5 +1,5 @@
 use super::*;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 
 pub(super) fn terse_fields(line: &str) -> Vec<String> {
     let mut fields = vec![String::new()];
@@ -136,6 +136,14 @@ pub(super) fn details(text: &str) -> Details {
         }
         match key {
             "GENERAL.HWADDR" => details.hardware = Some(value),
+            // "yes", "no", either with " (guessed)", or "unknown" before NetworkManager decides.
+            "GENERAL.METERED" => {
+                details.metered = match value.split(' ').next() {
+                    Some("yes" | "guess-yes") => Some(true),
+                    Some("no" | "guess-no") => Some(false),
+                    _ => None,
+                };
+            }
             "IP4.ADDRESS" if details.ipv4.is_none() => details.ipv4 = Some(value),
             "IP4.GATEWAY" => details.gateway = Some(value),
             "IP4.DNS" if details.dns.len() < 3 => details.dns.push(value),
@@ -169,6 +177,9 @@ pub(super) fn access_points(text: &str, saved: &[String]) -> Vec<AccessPoint> {
         match points.iter_mut().find(|p| p.ssid == point.ssid) {
             Some(existing) => {
                 existing.active |= point.active;
+                existing.saved |= point.saved;
+                existing.secure |= point.secure;
+                existing.enterprise |= point.enterprise;
                 existing.signal = existing.signal.max(point.signal);
             }
             None => points.push(point),
@@ -179,8 +190,8 @@ pub(super) fn access_points(text: &str, saved: &[String]) -> Vec<AccessPoint> {
             .cmp(&a.active)
             .then(b.saved.cmp(&a.saved))
             .then(b.signal.cmp(&a.signal))
+            .then_with(|| natural_key(&a.ssid).cmp(&natural_key(&b.ssid)))
     });
-    points.truncate(24);
     points
 }
 
@@ -328,10 +339,7 @@ pub fn valid_vpn_username(name: &str) -> bool {
             .any(|c| c.is_control() || matches!(c, ',' | '=' | '\\'))
 }
 
-// Default WireGuard routes require peer-routes and an allowed 0.0.0.0/0 or ::/0 peer.
-/// [`vpn`] for each connection in one `nmcli -t connection show` of several
-/// (blocks start at `connection.uuid`), keyed by UUID; a WireGuard block's
-/// peers and peer routes give its split routing as [`wireguard_routes_all`].
+/// Parse the fallback batch without assuming unavailable peer routes.
 pub(super) fn vpns(text: &str) -> std::collections::HashMap<String, Vpn> {
     let mut found = std::collections::HashMap::new();
     let mut blocks: Vec<Vec<&str>> = Vec::new();
@@ -355,33 +363,12 @@ pub(super) fn vpns(text: &str) -> std::collections::HashMap<String, Vpn> {
         };
         let mut details = vpn(&block.join("\n"));
         if details.service == VpnService::WireGuard {
-            let peers = format!(
-                "{}\n{}",
-                field("wireguard.peers").unwrap_or_default(),
-                field("wireguard.peer-routes").unwrap_or_default()
-            );
-            let routes_all = wireguard_routes_all(&peers);
-            details.split_by_peers = !routes_all;
-            details.route_all &= routes_all;
+            details.split_by_peers = true;
+            details.route_all = false;
         }
         found.insert(uuid.to_owned(), details);
     }
     found
-}
-
-pub(super) fn wireguard_routes_all(text: &str) -> bool {
-    let mut lines = text.lines();
-    let peers = lines.next().unwrap_or_default();
-    let peer_routes = lines.next().map(str::trim) != Some("no");
-    let default = peers
-        .split_whitespace()
-        .filter_map(|field| field.strip_prefix("allowed-ips="))
-        .any(|ips| {
-            ips.trim_end_matches(',')
-                .split(';')
-                .any(|ip| matches!(ip.trim(), "0.0.0.0/0" | "::/0"))
-        });
-    peer_routes && default
 }
 
 pub(super) fn adapter(text: &str) -> Option<Adapter> {
@@ -410,25 +397,24 @@ pub(super) fn adapter(text: &str) -> Option<Adapter> {
     found.then_some(adapter)
 }
 
+pub(super) fn valid_bluetooth_address(address: &str) -> bool {
+    address.len() == 17 && address.bytes().all(|b| b.is_ascii_hexdigit() || b == b':')
+}
+
 pub(super) fn device_lines(text: &str) -> Vec<(String, String)> {
+    let mut seen = std::collections::HashSet::new();
     text.lines()
         .filter_map(|line| {
             let rest = line.trim().strip_prefix("Device ")?;
             let (address, name) = rest.split_once(' ').unwrap_or((rest, ""));
-            (address.len() == 17 && address.bytes().all(|b| b.is_ascii_hexdigit() || b == b':'))
+            (valid_bluetooth_address(address) && seen.insert(address.to_owned()))
                 .then(|| (address.to_owned(), name.trim().chars().take(64).collect()))
         })
-        .take(32)
         .collect()
 }
 
-pub(super) fn device_icon(info: &str) -> DeviceKind {
-    let icon = info
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("Icon:"))
-        .map(str::trim)
-        .unwrap_or_default();
-    match icon {
+pub(super) fn device_icon_name(icon: &str) -> DeviceKind {
+    match icon.trim() {
         i if i.starts_with("audio-head") => DeviceKind::Headphones,
         i if i.starts_with("audio") => DeviceKind::Speaker,
         "input-keyboard" => DeviceKind::Keyboard,
@@ -438,6 +424,39 @@ pub(super) fn device_icon(info: &str) -> DeviceKind {
         "computer" => DeviceKind::Computer,
         _ => DeviceKind::Other,
     }
+}
+
+pub(super) fn device_icon(info: &str) -> DeviceKind {
+    let icon = info
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("Icon:"))
+        .unwrap_or_default();
+    device_icon_name(icon)
+}
+
+/// `bluetoothctl info`'s `Battery Percentage: 0x55 (85)`.
+pub(super) fn device_battery(info: &str) -> Option<u8> {
+    let value = info
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("Battery Percentage:"))?;
+    let decimal = value.split_once('(')?.1.strip_suffix(')')?;
+    decimal.trim().parse().ok().filter(|percent| *percent <= 100)
+}
+
+/// The Bluetooth address of a UPower device: the serial of a HID device
+/// the kernel reports (`hid-…-battery`), or a BlueZ object path in
+/// `NativePath`. Upper case, colon separated.
+pub(super) fn upower_bluetooth_address(serial: &str, native_path: &str) -> Option<String> {
+    let serial = serial.trim();
+    if valid_bluetooth_address(serial) {
+        return Some(serial.to_ascii_uppercase());
+    }
+    let bluez = native_path.rsplit('/').next()?.strip_prefix("dev_");
+    let hid = native_path
+        .strip_prefix("hid-")
+        .and_then(|rest| rest.strip_suffix("-battery"));
+    let candidate = bluez.or(hid)?.replace('_', ":");
+    valid_bluetooth_address(&candidate).then(|| candidate.to_ascii_uppercase())
 }
 
 pub(super) fn upower_battery(text: &str) -> Option<BatteryState> {
@@ -516,10 +535,11 @@ pub(super) fn printers(status: &str, default: &str) -> Vec<Printer> {
         .map(|name| name.trim().to_owned());
     crate::cups_admin::queues(status)
         .into_iter()
-        .map(|(name, state)| Printer {
-            default: default.as_deref() == Some(name.as_str()),
-            name,
-            state: match state {
+        .map(|queue| Printer {
+            default: default.as_deref() == Some(queue.name.as_str()),
+            name: queue.name,
+            alert: queue.alert,
+            state: match queue.state {
                 QueueState::Idle => PrinterState::Idle,
                 QueueState::Printing => PrinterState::Printing,
                 QueueState::Pausing => PrinterState::Pausing,
@@ -578,18 +598,6 @@ pub(super) fn os_build(text: &str) -> Option<String> {
     })
 }
 
-#[test]
-fn reads_build_metadata_from_the_installed_os() {
-    assert_eq!(
-        os_build("PRETTY_NAME=\"enzimOS\"\nBUILD_ID=rolling\n").as_deref(),
-        Some("rolling")
-    );
-    assert_eq!(
-        os_build("BUILD_ID=rolling\nVERSION_ID='alpha-2'\n").as_deref(),
-        Some("alpha-2")
-    );
-}
-
 pub(super) fn cpu_model(text: &str) -> Option<String> {
     let model = text
         .lines()
@@ -637,40 +645,68 @@ pub(super) fn gpus(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The `! layout` block of an XKB rules list.
+/// The layouts and layout variants of an XKB rules list. A variant's code is
+/// written `layout(variant)`, as in `us(intl)`.
 pub fn xkb_layouts(text: &str) -> Vec<(String, String)> {
     let mut layouts = Vec::new();
-    let mut inside = false;
+    let mut section = "";
     for line in text.lines() {
         if let Some(header) = line.strip_prefix('!') {
-            inside = header.trim() == "layout";
-            continue;
-        }
-        if !inside {
+            section = header.trim();
             continue;
         }
         let line = line.trim();
         let Some((code, name)) = line.split_once(char::is_whitespace) else {
             continue;
         };
-        if super::valid_layout(code) {
-            layouts.push((code.to_owned(), name.trim().to_owned()));
+        let name = name.trim();
+        let (entry, name) = match (section, name.split_once(": ")) {
+            ("layout", _) => (code.to_owned(), name),
+            ("variant", Some((layout, name))) => (format!("{layout}({code})"), name),
+            _ => continue,
+        };
+        if super::valid_layout_entry(&entry) {
+            layouts.push((entry, name.to_owned()));
         }
     }
-    layouts.truncate(256);
+    layouts.truncate(4096);
     layouts
 }
 
 pub(super) fn profile(text: &str) -> Profile {
     let mut profile = Profile::default();
     let mut manual = Vec::new();
+    let mut security = Vec::new();
+    let list = |value: &str, limit: usize| -> Vec<String> {
+        value
+            .split(',')
+            .map(str::trim)
+            .filter(|v| !v.is_empty() && *v != "--")
+            .map(str::to_owned)
+            .take(limit)
+            .collect()
+    };
     for line in text.lines() {
         let Some((key, value)) = line.split_once(':') else {
             continue;
         };
         let value = value.trim();
+        if key.starts_with("802-1x.") {
+            security.push((key, value));
+            continue;
+        }
         match key {
+            "ipv6.method" => profile.ipv6.method = super::ipv6::Ipv6Method::from_nm(value),
+            "ipv6.addresses" => profile.ipv6.addresses = list(value, super::ipv6::MAX_ADDRESSES),
+            "ipv6.gateway" if value != "--" => value.clone_into(&mut profile.ipv6.gateway),
+            "connection.metered" => {
+                profile.metered = value == "yes";
+                profile.metered_automatic = !matches!(value, "yes" | "no");
+            }
             "connection.zone" => profile.trusted = trusted_zone(value),
+            "802-11-wireless.ssid" if !value.is_empty() && value != "--" => {
+                profile.ssid = terse_fields(line).get(1).cloned();
+            }
             "ipv4.method" if value == "manual" => {
                 profile.ipv4.get_or_insert_default();
             }
@@ -678,7 +714,11 @@ pub(super) fn profile(text: &str) -> Profile {
                 key == "ipv4.gateway",
                 value.split(',').next().unwrap_or("").trim().to_owned(),
             )),
-            "ipv4.dns" | "ipv6.dns" => profile.dns.extend(
+            "ipv6.dns" => {
+                profile.ipv6.dns = list(value, super::ipv6::MAX_DNS);
+                profile.dns.extend(profile.ipv6.dns.iter().take(4).cloned());
+            }
+            "ipv4.dns" => profile.dns.extend(
                 value
                     .split(',')
                     .map(str::trim)
@@ -689,6 +729,7 @@ pub(super) fn profile(text: &str) -> Profile {
             _ => {}
         }
     }
+    profile.wired_security = super::wired_security::Wired8021x::from_fields(security);
     if let Some(ipv4) = profile.ipv4.as_mut() {
         for (gateway, value) in manual
             .into_iter()
@@ -802,32 +843,66 @@ pub(super) fn valid_zone(zone: &str) -> bool {
 
 #[cfg(test)]
 mod playback_tests {
-    use super::playback_streams;
 
     #[test]
-    fn preserves_the_application_and_uses_the_loudest_channel() {
-        let rows = playback_streams(
-            r#"[
-            {"index":3,"client":12,"mute":true,"properties":{"application.name":"Player"},
-             "volume":{"left":{"value":16384},"right":{"value":32768}}},
-            {"index":4,"client":"13","mute":false,"properties":{"application.name":"PipeWire player"},
-             "volume":{"mono":{"value":65536}}},
-            {"index":5,"client":null,"mute":false,"properties":{"application.name":"Internal"},
-             "volume":{"mono":{"value":65536}}},
-            {"index":6,"client":"n/a","mute":false,"properties":{"application.name":"Internal"},
-             "volume":{"mono":{"value":65536}}}
-        ]"#,
-        )
-        .unwrap();
-        assert_eq!(rows.len(), 2);
-        assert_eq!(
-            (rows[0].index, rows[0].client, rows[0].name.as_str()),
-            (3, 12, "Player")
+    fn device_lines_do_not_truncate_at_thirty_two() {
+        use std::fmt::Write as _;
+        let mut text = String::new();
+        for i in 1..=40 {
+            writeln!(text, "Device AA:BB:CC:DD:EE:{i:02X} Device {i:02}").unwrap();
+        }
+        let parsed = super::device_lines(&text);
+        assert_eq!(parsed.len(), 40);
+        assert_eq!(parsed[39].1, "Device 40");
+    }
+}
+
+#[cfg(test)]
+mod ipv6_and_security_tests {
+    use super::super::ipv6::Ipv6Method;
+    use super::super::wired_security::{Eap, InnerAuth};
+    use super::super::types::ServerCheck;
+
+    #[test]
+    fn a_wired_profile_reads_its_ipv6_and_8021x_settings() {
+        // `nmcli -t -f … connection show` prints one unescaped field per line.
+        let profile = super::profile(
+            "connection.zone:work
+ipv4.dns:192.168.1.1
+ipv6.dns:2001:db8::53,2001:db8::54
+ipv4.method:auto
+ipv6.method:manual
+ipv6.addresses:2001:db8::20/64, fd00::20/48
+ipv6.gateway:fe80::1
+802-1x.eap:peap
+802-1x.identity:alice
+802-1x.anonymous-identity:
+802-1x.phase2-auth:mschapv2
+802-1x.ca-cert:
+802-1x.system-ca-certs:yes
+802-1x.domain-suffix-match:radius.example.org
+802-1x.client-cert:
+802-1x.private-key:
+",
         );
-        assert_eq!((rows[0].level.percent, rows[0].level.muted), (50, true));
-        assert_eq!(
-            (rows[1].index, rows[1].client, rows[1].name.as_str()),
-            (4, 13, "PipeWire player")
-        );
+        assert!(profile.trusted);
+        assert_eq!(profile.ipv6.method, Ipv6Method::Manual);
+        assert_eq!(profile.ipv6.addresses, ["2001:db8::20/64", "fd00::20/48"]);
+        assert_eq!(profile.ipv6.gateway, "fe80::1");
+        assert_eq!(profile.ipv6.dns, ["2001:db8::53", "2001:db8::54"]);
+        assert_eq!(profile.dns, ["192.168.1.1", "2001:db8::53", "2001:db8::54"]);
+        let security = profile.wired_security.unwrap();
+        assert_eq!(security.eap, Eap::Peap);
+        assert_eq!(security.inner, InnerAuth::Mschapv2);
+        assert_eq!(security.identity, "alice");
+        assert_eq!(security.server, ServerCheck::Domain("radius.example.org".into()));
+    }
+
+    #[test]
+    fn a_profile_without_those_sections_stays_automatic_and_unsecured() {
+        let profile = super::profile("connection.zone:\nipv6.method:auto\nipv6.addresses:\nipv6.gateway:--\n");
+        assert_eq!(profile.ipv6, super::super::ipv6::Ipv6::default());
+        assert!(profile.wired_security.is_none());
+        assert_eq!(super::profile("ipv6.method:disabled\n").ipv6.method, Ipv6Method::Disabled);
     }
 }

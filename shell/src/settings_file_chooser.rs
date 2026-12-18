@@ -1,5 +1,5 @@
-use super::{Message as Parent, SettingsApp};
-use enzui_shell::i18n::tr;
+use super::{ImagePurpose, Message as Parent, SettingsApp};
+use enzimos_shell::i18n::tr;
 use enzui_widgets::file_chooser::{
     self, CancelReason, ChooserOptions, DbusBackend, FallbackBackend, FileFilter, FileRequest,
     FileResult, PendingRequest, PortalBackend, PortalOperation, PortalOutcome, PortalParent,
@@ -23,15 +23,22 @@ enum Purpose {
     ModelFolder,
     Phone,
     SearchFolder(bool),
+    Image(ImagePurpose),
+    Certificate(super::system_pages::CertificateFor),
 }
 impl Purpose {
-    fn page(self) -> super::Page {
-        match self {
-            Self::Vpn => super::Page::Network,
+    fn allowed_on(self, page: super::Page) -> bool {
+        page == match self {
+            Self::Vpn | Self::Certificate(_) => super::Page::Network,
             Self::SshKey => super::Page::Remote,
             Self::Model | Self::ModelFolder => super::Page::Ai,
             Self::Phone => super::Page::Phone,
             Self::SearchFolder(_) => super::Page::Search,
+            Self::Image(ImagePurpose::Avatar(_)) => super::Page::Users,
+            Self::Image(ImagePurpose::Desktop) => super::Page::Appearance,
+            Self::Image(ImagePurpose::Lock) => {
+                return matches!(page, super::Page::Appearance | super::Page::DateTime);
+            }
         }
     }
 }
@@ -43,11 +50,17 @@ pub(super) enum Message {
     OpenModelFolder,
     OpenPhoneFiles,
     OpenSearchFolder(bool),
+    OpenImage(ImagePurpose),
+    OpenCertificate(super::system_pages::CertificateFor),
     Wake,
     Selected(u64, PortalOutcome<FileResult>),
     Fallback(u64, file_chooser::fallback::FallbackEvent),
 }
 impl State {
+    pub(super) fn pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
     fn cancel(&mut self, reason: CancelReason) {
         self.generation = self.generation.saturating_add(1);
         if let Some(mut pending) = self.pending.take() {
@@ -85,6 +98,14 @@ impl Drop for State {
     }
 }
 impl SettingsApp {
+    pub(super) fn start_image_picker(&mut self, purpose: ImagePurpose) -> Task<Parent> {
+        if self.wallpaper.busy || (!self.wallpaper.supported && purpose == ImagePurpose::Desktop) {
+            return Task::none();
+        }
+        self.menu = None;
+        self.file_chooser_message(Message::OpenImage(purpose))
+    }
+
     pub(super) fn file_chooser_leave(&mut self) {
         self.file_chooser.cancel(CancelReason::Application);
     }
@@ -108,18 +129,22 @@ impl SettingsApp {
             | Message::OpenModel
             | Message::OpenModelFolder
             | Message::OpenPhoneFiles
-            | Message::OpenSearchFolder(_) => {
+            | Message::OpenSearchFolder(_)
+            | Message::OpenImage(_)
+            | Message::OpenCertificate(_) => {
                 let purpose = match message {
                     Message::OpenSshKey => Purpose::SshKey,
                     Message::OpenModel => Purpose::Model,
                     Message::OpenModelFolder => Purpose::ModelFolder,
                     Message::OpenPhoneFiles => Purpose::Phone,
                     Message::OpenSearchFolder(excluded) => Purpose::SearchFolder(excluded),
+                    Message::OpenImage(image) => Purpose::Image(image),
+                    Message::OpenCertificate(target) => Purpose::Certificate(target),
                     _ => Purpose::Vpn,
                 };
                 if self.closing
-                    || self.page != purpose.page()
-                    || (matches!(purpose, Purpose::Vpn | Purpose::SshKey)
+                    || !purpose.allowed_on(self.page)
+                    || (matches!(purpose, Purpose::Vpn | Purpose::SshKey | Purpose::Certificate(_))
                         && !self.system_writes_allowed())
                     || self.file_chooser.pending.is_some()
                 {
@@ -148,6 +173,41 @@ impl SettingsApp {
                         Some(home) => options.current_folder(home),
                         None => options,
                     }
+                } else if let Purpose::Image(image) = purpose {
+                    let title = match image {
+                        ImagePurpose::Desktop => tr("shell-choose-wallpaper-image"),
+                        ImagePurpose::Lock => tr("shell-choose-login-background"),
+                        ImagePurpose::Avatar(_) => tr("shell-choose-profile-picture"),
+                    };
+                    ChooserOptions::new()
+                        .title(title)
+                        .filter(FileFilter::extensions(
+                            tr("shell-images"),
+                            ["png", "jpg", "jpeg", "webp"],
+                        ))
+                } else if let Purpose::Certificate(target) = purpose {
+                    use super::system_pages::CertificateFor;
+                    use enzimos_shell::system_settings::WiredField;
+                    let (title, extensions): (_, &[&str]) = match target {
+                        CertificateFor::JoinFile(WiredField::PrivateKey)
+                        | CertificateFor::Wired(WiredField::PrivateKey) => (
+                            tr("shell-wired-choose-private-key"),
+                            &["pem", "key", "p12", "pfx", "der"],
+                        ),
+                        CertificateFor::JoinFile(WiredField::ClientCert)
+                        | CertificateFor::Wired(WiredField::ClientCert) => (
+                            tr("shell-wired-choose-client-certificate"),
+                            &["pem", "crt", "cer", "der", "p12", "pfx"],
+                        ),
+                        _ => (
+                            tr("shell-choose-certificate-authority"),
+                            &["pem", "crt", "cer", "der"],
+                        ),
+                    };
+                    ChooserOptions::new().title(title).filter(FileFilter::extensions(
+                        tr("shell-certificates"),
+                        extensions.iter().copied(),
+                    ))
                 } else if purpose == Purpose::Phone {
                     ChooserOptions::new().title(tr("shell-phone-send-files"))
                 } else if purpose == Purpose::SshKey {
@@ -205,7 +265,7 @@ impl SettingsApp {
             Message::Selected(generation, outcome) => {
                 if generation != self.file_chooser.generation
                     || self.closing
-                    || self.page != self.file_chooser.purpose.page()
+                    || !self.file_chooser.purpose.allowed_on(self.page)
                 {
                     return Task::none();
                 }
@@ -237,6 +297,34 @@ impl SettingsApp {
                                         super::quick_search_settings::Message::Add(
                                             excluded,
                                             path.to_owned(),
+                                        ),
+                                    );
+                                }
+                                Purpose::Image(image) => {
+                                    let Some(path) = path.to_str() else {
+                                        self.error =
+                                            Some(tr("shell-file-chooser-local-file").into());
+                                        return Task::none();
+                                    };
+                                    if self.wallpaper.busy {
+                                        return Task::none();
+                                    }
+                                    self.image_purpose = image;
+                                    path.clone_into(&mut self.wallpaper.path);
+                                    self.wallpaper.expected_digest = None;
+                                    self.wallpaper.import_choice = None;
+                                    return self.wallpaper_import();
+                                }
+                                Purpose::Certificate(target) => {
+                                    let Some(path) = path.to_str() else {
+                                        self.error =
+                                            Some(tr("shell-file-chooser-local-file").into());
+                                        return Task::none();
+                                    };
+                                    return self.system_message(
+                                        super::system_pages::Message::CertificateSelected(
+                                            target,
+                                            path.into(),
                                         ),
                                     );
                                 }

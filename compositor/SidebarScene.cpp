@@ -181,7 +181,7 @@ static bool owned() {
 }
 static bool ownerAlive() {
     return bar && bar->mapped() && bar->backend().pid() == ownerPid && bar->m_monitor == output &&
-           bar->backend().metadata().appID == "dev.enzui.Desktop";
+           bar->backend().metadata().appID == "dev.enzim.Desktop";
 }
 static bool fullscreenOnOutput() {
     if (!output || !ownerAlive()) return false;
@@ -299,7 +299,7 @@ static PHLWINDOW railSource() {
     PHLWINDOW found;
     for (const auto &w : Desktop::windowState()->windows()) {
         if (w->mapped() && w->backend().pid() == ownerPid && w->m_monitor == output &&
-            w->backend().metadata().appID == "dev.enzui.Sidebar") {
+            w->backend().metadata().appID == "dev.enzim.Sidebar") {
             if (found)
                 return nullptr;
             found = w;
@@ -420,18 +420,18 @@ static bool panelOwned(PHLWINDOW w) {
     if (!monitor || !monitor->enabled() || monitor->isMirror())
         return false;
     const auto &name = w->backend().metadata().appID;
-    return (name == "dev.enzui.Desktop" && monitor == output) || name == "dev.enzui.ControlCenter" ||
-           name == "dev.enzui.PluginPanel" || name == "dev.enzui.NotificationCenter" ||
-           (name == "dev.enzui.QuickSearch" && w->m_workspace &&
+    return (name == "dev.enzim.Desktop" && monitor == output) || name == "dev.enzim.ControlCenter" ||
+           name == "dev.enzim.PluginPanel" || name == "dev.enzim.NotificationCenter" ||
+           (name == "dev.enzim.QuickSearch" && w->m_workspace &&
             w->m_workspace->type() == Workspace::eWorkspaceType::NORMAL);
 }
 static bool joinedPanel(PHLWINDOW w) {
     if (!ownerAlive() || !w || !w->mapped() || w->backend().pid() != ownerPid || w->m_monitor != output || remote(w))
         return false;
     const auto &name = w->backend().metadata().appID;
-    return name == "dev.enzui.ControlCenter" || name == "dev.enzui.PluginPanel" || name == "dev.enzui.NotificationCenter" ||
-           name == "dev.enzui.WorkspaceOverview" || name == "dev.enzui.AssistantPanel" ||
-           name == "dev.enzui.AssistantTrigger" || name == "dev.enzui.QuickSearch";
+    return name == "dev.enzim.ControlCenter" || name == "dev.enzim.PluginPanel" || name == "dev.enzim.NotificationCenter" ||
+           name == "dev.enzim.WorkspaceOverview" || name == "dev.enzim.AssistantPanel" ||
+           name == "dev.enzim.AssistantTrigger" || name == "dev.enzim.QuickSearch";
 }
 static bool pendingPanelPoint(const Vector2D &point) {
     return std::ranges::any_of(panelAnchors, [&](const auto &anchor) {
@@ -741,7 +741,7 @@ static bool backingReadyFor(const CBox &box) {
     PHLWINDOW found;
     for (auto &w : Desktop::windowState()->windows()) {
         if (w->mapped() && w->backend().pid() == ownerPid && w->m_monitor == output &&
-            w->backend().metadata().appID == "dev.enzui.SidebarBacking") {
+            w->backend().metadata().appID == "dev.enzim.SidebarBacking") {
             if (found)
                 return false;
             found = w;
@@ -825,7 +825,7 @@ static void alignResizeBacking(PHLWINDOW window = nullptr) {
     }
     auto align = [&](PHLWINDOW w) {
         if (w && w->mapped() && w->backend().pid() == ownerPid && w->m_monitor == output &&
-            w->backend().metadata().appID == "dev.enzui.SidebarBacking" &&
+            w->backend().metadata().appID == "dev.enzim.SidebarBacking" &&
             w->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT).pos() != target) {
             w->move(target);
             w->positionAnimation()->warp();

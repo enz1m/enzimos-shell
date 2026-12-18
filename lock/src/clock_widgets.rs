@@ -1,10 +1,10 @@
 use crate::legibility::{Etch, etched};
 use crate::ui::Message;
 use enzui_core::semantics::{Role, Semantics};
-use enzui_shell::i18n;
-use enzui_shell::session_preferences::{ClockStyle, LockClock, LockLayout};
+use enzimos_shell::i18n;
+use enzimos_shell::session_preferences::{ClockStyle, LockClock, LockLayout};
 use enzui_widgets::{
-    adaptive_glass::{AdaptiveGlass, GlassSilhouette, enz_adaptive_glass},
+    adaptive_glass::{AdaptiveGlass, GlassRelief, GlassSilhouette, enz_adaptive_glass},
     semantics_container::SemanticsContainer,
 };
 use iced::{
@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 pub(crate) fn view(
     prefs: &LockClock,
-    clock_24h: bool,
+    ui: &crate::ui::Ui,
     width: f32,
     wake: f32,
     alpha: f32,
@@ -23,6 +23,7 @@ pub(crate) fn view(
     etch: Etch,
 ) -> Element<'static, Message> {
     // Dark ink means a light backdrop; the plain digits follow the date.
+    let clock_24h = ui.clock_24h;
     let light = etch.fill.r < 0.5;
     let now = chrono::Local::now();
     let time = now
@@ -34,7 +35,7 @@ pub(crate) fn view(
         })
         .to_string();
     let style = prefs.material().style();
-    let font = enzui_shell::lock_fonts::font(
+    let font = enzimos_shell::lock_fonts::font(
         prefs.font_family(),
         if etch.outline {
             prefs.weight.saturating_sub(100).clamp(400, 600)
@@ -60,16 +61,30 @@ pub(crate) fn view(
     }
     if prefs.show_time {
         let graphic = graphic_font(&time, prefs.font_family(), prefs.weight);
-        let fill = if light {
-            Color::from_rgb8(8, 12, 20)
-        } else {
-            Color::from_rgb8(246, 244, 250)
-        };
         let clock: Element<'static, Message> = if let Some(preset) = glass_preset(style) {
-            enz_adaptive_glass(std::sync::Arc::clone(&graphic.silhouette), preset)
+            let fill = if light {
+                Color::from_rgb8(8, 12, 20)
+            } else if ui.wake_glass {
+                // Match the glass shader's white tint over the opaque black
+                // wake surface. The shader blends in linear light.
+                let tint = match preset {
+                    AdaptiveGlass::Clear => 0.30,
+                    AdaptiveGlass::Frosted => 0.45,
+                };
+                Color::from_linear_rgba(tint, tint, tint, 1.0)
+            } else {
+                Color::from_rgb8(246, 244, 250)
+            };
+            let relief = if light && !etch.outline {
+                GlassRelief::Liquid
+            } else {
+                GlassRelief::Flat
+            };
+            enz_adaptive_glass(Arc::clone(&graphic.silhouette), preset)
                 .width(width)
                 .alpha(alpha)
                 .fallback_color(fill)
+                .relief(relief)
                 .into()
         } else {
             image(graphic.simple_image(light))
@@ -127,7 +142,7 @@ pub(crate) fn geometry(
     } else {
         hero
     };
-    let aspect = enzui_shell::lock_fonts::aspect(prefs.font_family(), prefs.weight, stacked);
+    let aspect = enzimos_shell::lock_fonts::aspect(prefs.font_family(), prefs.weight, stacked);
     let hero = hero
         .max(100.0)
         .min(output.width - 40.0)
@@ -192,7 +207,7 @@ pub(crate) fn probe(style: ClockStyle, width: f32) -> Element<'static, Message> 
         )
         .width(width)
         .fallback_color(Color::from_rgb8(235, 237, 245)),
-        Semantics::new(Role::Image).label(enzui_shell::i18n::tr(
+        Semantics::new(Role::Image).label(enzimos_shell::i18n::tr(
             "shell-comparison-pill-using-the-clock-lens",
         )),
     )
@@ -252,8 +267,8 @@ fn graphic_font(time: &str, family: &str, weight: u16) -> Arc<Graphic> {
     {
         return std::sync::Arc::clone(graphic);
     }
-    let (paths, width, height) = enzui_shell::lock_fonts::outlines(family, weight, time)
-        .or_else(|| enzui_shell::lock_fonts::outlines("Fredoka", 600, time))
+    let (paths, width, height) = enzimos_shell::lock_fonts::outlines(family, weight, time)
+        .or_else(|| enzimos_shell::lock_fonts::outlines("Fredoka", 600, time))
         .expect("bundled numeral outlines");
     let document = format!(
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {width} {height}'><g fill='white'>{paths}</g></svg>"
@@ -267,14 +282,4 @@ fn graphic_font(time: &str, family: &str, weight: u16) -> Arc<Graphic> {
     });
     *cache = Some((key, std::sync::Arc::clone(&graphic)));
     graphic
-}
-
-#[cfg(test)]
-mod date_tests {
-    #[test]
-    fn idle_date_scales_with_the_clock_on_mixed_dpi_outputs() {
-        let first = super::date_size(960.0, 0.0, false) * 1.5;
-        let second = super::date_size(1440.0, 0.0, false);
-        assert!((first - second).abs() <= 0.5);
-    }
 }

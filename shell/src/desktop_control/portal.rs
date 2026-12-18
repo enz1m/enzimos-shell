@@ -93,7 +93,12 @@ impl Portal {
         F: FnOnce(Options<'static>) -> Fut,
         Fut: std::future::Future<Output = zbus::Result<OwnedObjectPath>>,
     {
-        let timeout = if stage == "Start" { 60 } else { 2 };
+        // The backend may be activated by this session's first request.
+        let timeout = match stage {
+            "Start" => 60,
+            "CreateSession" => 10,
+            _ => 2,
+        };
         tokio::time::timeout(Duration::from_secs(timeout), async {
             let token = format!(
                 "r{}",

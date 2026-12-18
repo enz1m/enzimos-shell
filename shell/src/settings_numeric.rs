@@ -1,9 +1,10 @@
 use super::{Message as Parent, SettingsApp};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
+use enzimos_shell::{
     chrome_style::Change as ChromeChange,
     dock::Change as DockChange,
+    googlebook_light_bar::Change as LightBarChange,
     notifications::preferences::Change as NotificationChange,
     search::preferences::Change as SearchChange,
     settings::{Change, Settings},
@@ -41,8 +42,8 @@ impl Spec {
         // Keep units beside the digits and reserve a common width to align slider tracks.
         (30.0 + digits as f32 * 7.5 + self.unit.trim().chars().count() as f32 * 6.5).max(66.0)
     }
-    pub(super) fn current(&self, settings: &Settings) -> i32 {
-        match self.template {
+    pub(super) fn current(&self, settings: &Settings) -> Option<i32> {
+        Some(match self.template {
             Change::Dock(DockChange::IconSize(_)) => settings.dock.icon_size.into(),
             Change::Dock(DockChange::Spacing(_)) => settings.dock.spacing.into(),
             Change::Dock(DockChange::Radius(_)) => settings.dock.radius.into(),
@@ -71,10 +72,10 @@ impl Spec {
             Change::Notification(NotificationChange::HistoryMiB(_)) => {
                 settings.notifications.policy.history_mib as i32
             }
-            Change::NightLight(enzui_shell::night_light::Change::Temperature(_)) => {
+            Change::NightLight(enzimos_shell::night_light::Change::Temperature(_)) => {
                 settings.night_light.temperature.into()
             }
-            Change::Capture(enzui_shell::capture::Change::JpegQuality(_)) => {
+            Change::Capture(enzimos_shell::capture::Change::JpegQuality(_)) => {
                 settings.capture.jpeg_quality.into()
             }
             Change::Chrome(ChromeChange::Opacity(_)) => settings.chrome.opacity.into(),
@@ -91,11 +92,12 @@ impl Spec {
                 .chrome
                 .glass_highlight
                 .map_or(self.value, i32::from),
-            Change::Capture(enzui_shell::capture::Change::PngCompression(_)) => {
+            Change::Capture(enzimos_shell::capture::Change::PngCompression(_)) => {
                 settings.capture.png_compression.into()
             }
-            _ => unreachable!("Registered numeric setting"),
-        }
+            Change::LightBar(LightBarChange::Brightness(_)) => settings.light_bar.brightness.into(),
+            _ => return None,
+        })
     }
     pub(super) fn change(&self, value: i32) -> Result<Change, String> {
         if !(self.min..=self.max).contains(&value) {
@@ -138,8 +140,8 @@ impl Spec {
             Change::Notification(NotificationChange::HistoryMiB(_)) => {
                 Change::Notification(NotificationChange::HistoryMiB(value as u32))
             }
-            Change::NightLight(enzui_shell::night_light::Change::Temperature(_)) => {
-                Change::NightLight(enzui_shell::night_light::Change::Temperature(value as u16))
+            Change::NightLight(enzimos_shell::night_light::Change::Temperature(_)) => {
+                Change::NightLight(enzimos_shell::night_light::Change::Temperature(value as u16))
             }
             Change::Chrome(ChromeChange::Opacity(_)) => {
                 Change::Chrome(ChromeChange::Opacity(value as u8))
@@ -156,13 +158,16 @@ impl Spec {
             Change::Chrome(ChromeChange::GlassHighlight(_)) => {
                 Change::Chrome(ChromeChange::GlassHighlight(Some(value as u8)))
             }
-            Change::Capture(enzui_shell::capture::Change::JpegQuality(_)) => {
-                Change::Capture(enzui_shell::capture::Change::JpegQuality(value as u8))
+            Change::Capture(enzimos_shell::capture::Change::JpegQuality(_)) => {
+                Change::Capture(enzimos_shell::capture::Change::JpegQuality(value as u8))
             }
-            Change::Capture(enzui_shell::capture::Change::PngCompression(_)) => {
-                Change::Capture(enzui_shell::capture::Change::PngCompression(value as u8))
+            Change::Capture(enzimos_shell::capture::Change::PngCompression(_)) => {
+                Change::Capture(enzimos_shell::capture::Change::PngCompression(value as u8))
             }
-            _ => unreachable!("Registered numeric setting"),
+            Change::LightBar(LightBarChange::Brightness(_)) => {
+                Change::LightBar(LightBarChange::Brightness(value as u8))
+            }
+            _ => return Err(tr("shell-the-setting-could-not-be-changed").into()),
         })
     }
     pub(super) fn has_slider(&self) -> bool {
@@ -258,7 +263,7 @@ impl State {
             && self
                 .press_settings
                 .as_ref()
-                .is_none_or(|settings| spec.current(settings) == spec.value)
+                .is_none_or(|settings| spec.current(settings) == Some(spec.value))
     }
     fn held(&self) -> bool {
         self.mouse || !self.touches.is_empty()
@@ -272,7 +277,9 @@ impl State {
     // Whether `spec` still describes the setting: unchanged since it was
     // drawn, or changed only by the drag that holds it.
     fn current(&self, spec: &Spec, settings: &Settings) -> bool {
-        let now = spec.current(settings);
+        let Some(now) = spec.current(settings) else {
+            return false;
+        };
         now == spec.value
             || self
                 .live
@@ -286,14 +293,15 @@ impl State {
         let pending = self.pending.take()?;
         let current = self.current(&pending.spec, settings);
         self.live = None;
-        (current && pending.spec.current(settings) != pending.value)
+        (current && pending.spec.current(settings) != Some(pending.value))
             .then(|| pending.spec.change(pending.value).ok())
             .flatten()
     }
     // The value a held drag has reached, applied while the pointer is still down.
     fn live_change(&mut self, settings: &Settings) -> Option<Change> {
         let pending = self.pending.as_ref().filter(|_| self.held())?;
-        if !self.current(&pending.spec, settings) || pending.spec.current(settings) == pending.value
+        if !self.current(&pending.spec, settings)
+            || pending.spec.current(settings) == Some(pending.value)
         {
             return None;
         }
@@ -342,8 +350,10 @@ impl SettingsApp {
     ) -> iced::Element<'a, Parent> {
         // A held drag applies its value as it moves; the control keeps the
         // identity it was pressed with, so the drag is not reset under it.
-        if let Some(pressed) = &self.numeric.press_settings {
-            spec.value = spec.current(pressed);
+        if let Some(pressed) = &self.numeric.press_settings
+            && let Some(value) = spec.current(pressed)
+        {
+            spec.value = value;
         }
         use enzui_widgets::{
             button::{ButtonKind, ButtonSize, enz_button},
@@ -382,17 +392,17 @@ impl SettingsApp {
                 )
                 .kind(ButtonKind::Quiet)
                 .size(ButtonSize::Sm)
-                .aria_label(enzui_shell::tr!("shell-a11y-cancel-edit", "arg0" => enzui_shell::i18n::argument(&(title))))
+                .aria_label(enzimos_shell::tr!("shell-a11y-cancel-edit", "arg0" => enzimos_shell::i18n::argument(&(title))))
                 .id(format!("numeric-cancel-{session}").into())
                 .enabled(self.controls_live())
                 .into_element(),
                 enz_button(
-                    enzui_shell::i18n::tr("shell-apply"),
+                    enzimos_shell::i18n::tr("shell-apply"),
                     Parent::Numeric(Message::Apply(session, editor.revision, spec.value))
                 )
                 .size(ButtonSize::Sm)
                 .icon("check")
-                .aria_label(enzui_shell::tr!("shell-a11y-apply", "arg0" => enzui_shell::i18n::argument(&(title))))
+                .aria_label(enzimos_shell::tr!("shell-a11y-apply", "arg0" => enzimos_shell::i18n::argument(&(title))))
                 .id(format!("numeric-apply-{session}-{}-{}", editor.revision, spec.value).into())
                 .enabled(self.controls_live())
                 .into_element(),
@@ -483,7 +493,7 @@ impl SettingsApp {
         };
         let line = crate::settings_app::settings_row(title)
             .label_min_width(self.text_px(140.0))
-            .icon(enzui_shell::settings_catalog::icon(&spec.key).unwrap_or(""))
+            .icon(enzimos_shell::settings_catalog::icon(&spec.key).unwrap_or(""))
             .control(trailing)
             .into_element();
         let mut extra = column![].spacing(6);
@@ -582,7 +592,7 @@ impl SettingsApp {
             }
             Message::Edit(spec)
                 if spec.epoch == self.numeric.epoch
-                    && spec.current(&self.settings) == spec.value =>
+                    && spec.current(&self.settings) == Some(spec.value) =>
             {
                 self.numeric.pending = None;
                 self.numeric.reveal_pending = None;
@@ -598,7 +608,7 @@ impl SettingsApp {
             }
             Message::StartText(spec, value)
                 if spec.epoch == self.numeric.epoch
-                    && spec.current(&self.settings) == spec.value
+                    && spec.current(&self.settings) == Some(spec.value)
                     && self
                         .numeric
                         .editor
@@ -675,7 +685,7 @@ impl SettingsApp {
                     && editor.session == session
                     && editor.revision == revision
                 {
-                    let change = if editor.spec.current(&self.settings) != expected {
+                    let change = if editor.spec.current(&self.settings) != Some(expected) {
                         Err(
                             tr("shell-this-value-changed-elsewhere-review-it-and-apply-again")
                                 .into(),
@@ -751,7 +761,7 @@ impl SettingsApp {
                                 .as_ref()
                                 .filter(|(key, value)| {
                                     *key == pending.spec.key
-                                        && pending.spec.current(&self.settings) == *value
+                                        && pending.spec.current(&self.settings) == Some(*value)
                                 })
                                 .and_then(|_| pending.spec.change(pending.spec.value).ok())
                         });
@@ -774,5 +784,33 @@ impl SettingsApp {
             _ => {}
         }
         Task::none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn brightness_spec() -> Spec {
+        Spec {
+            key: "googlebook/brightness".into(),
+            epoch: 0,
+            value: 30,
+            min: 1,
+            max: 100,
+            unit: "%".into(),
+            template: Change::LightBar(LightBarChange::Brightness(30)),
+        }
+    }
+
+    #[test]
+    fn unsupported_numeric_change_is_rejected() {
+        let spec = Spec {
+            template: Change::LightBar(LightBarChange::Charging(true)),
+            ..brightness_spec()
+        };
+
+        assert_eq!(spec.current(&Settings::default()), None);
+        assert!(spec.change(42).is_err());
     }
 }

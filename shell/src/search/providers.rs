@@ -1,13 +1,13 @@
 //! Bounded enzUI and GNOME D-Bus search providers; declarations follow
 //! docs/search-providers.md.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use zbus::zvariant::{OwnedValue, Value};
 
-pub const ENZUI_INTERFACE: &str = "dev.enzui.SearchProvider1";
+pub const ENZUI_INTERFACE: &str = "dev.enzim.SearchProvider1";
 pub const GNOME_INTERFACE: &str = "org.gnome.Shell.SearchProvider2";
 /// The most results Search shows from one provider.
 pub const SHOWN: usize = 5;
@@ -31,7 +31,7 @@ pub enum Protocol {
 /// One declared provider.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Declaration {
-    /// The app's desktop entry ID, e.g. `io.github.enzui.Mail.desktop`.
+    /// The app's desktop entry ID, e.g. `dev.enzim.Mail.desktop`.
     pub desktop_id: String,
     pub bus_name: String,
     pub object_path: String,
@@ -606,29 +606,22 @@ pub fn app_name(desktop_id: &str, data_dirs: &[PathBuf]) -> Option<String> {
         return None;
     }
     let text = std::fs::read_to_string(&path).ok()?;
-    let mut inside = false;
-    let mut name = None;
-    let (mut only, mut not) = (None, None);
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            inside = line == "[Desktop Entry]";
-            continue;
-        }
-        match line.split_once('=').filter(|_| inside) {
-            Some(("Hidden" | "NoDisplay", value)) if value.trim() == "true" => return None,
-            Some(("Name", value)) if name.is_none() => name = Some(clip(value, 80)),
-            Some(("OnlyShowIn", value)) => only = Some(value.trim().to_owned()),
-            Some(("NotShowIn", value)) => not = Some(value.trim().to_owned()),
-            _ => {}
-        }
+    let fields = crate::search::catalogue::desktop_fields(&text, "[Desktop Entry]");
+    if fields.get("Hidden") == Some(&"true") || fields.get("NoDisplay") == Some(&"true") {
+        return None;
     }
     // Another desktop's own tools (GNOME's Settings) are not offered here,
     // as Search's app list leaves them out.
-    let current = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "enzUI".into());
-    if !crate::search::catalogue::shown_in(only.as_deref(), not.as_deref(), &current) {
+    let current = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "enzimOS:enzUI".into());
+    if !crate::search::catalogue::shown_in(
+        fields.get("OnlyShowIn").copied(),
+        fields.get("NotShowIn").copied(),
+        &current,
+    ) {
         return None;
     }
-    name.filter(|n| !n.is_empty())
+    let name = clip(crate::i18n::desktop_text(&fields, "Name")?, 80);
+    (!name.is_empty()).then_some(name)
 }
 
 /// The declaration file a path names, for the probe tool.

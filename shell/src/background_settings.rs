@@ -1,6 +1,6 @@
 use super::{Message as Parent, Page, SettingsApp};
-use enzui_shell::background_apps::{Action, App, Capabilities, Client, Review, Snapshot, StopMode};
-use enzui_shell::i18n::tr;
+use enzimos_shell::background_apps::{Action, App, Capabilities, Client, Review, Snapshot, StopMode};
+use enzimos_shell::i18n::tr;
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
     modal_host::{ModalFocusLifecycle, ModalHostEvent, ModalPresentation, ModalPresentationKey},
@@ -482,7 +482,7 @@ impl SettingsApp {
                 if snapshot
                     .policy_operation
                     .as_ref()
-                    .is_some_and(enzui_shell::background_apps::PolicyOperation::pending)
+                    .is_some_and(enzimos_shell::background_apps::PolicyOperation::pending)
                 {
                     return Task::none();
                 }

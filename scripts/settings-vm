@@ -14,7 +14,7 @@ apps, so Settings can be driven and screenshotted over SSH.
   settings-vm sync       rewrite the guest's setup files and rerun them
   settings-vm push FILE… copy files into /home/enz/bin
   settings-vm session    start the headless sway session Settings runs in
-  settings-vm greeter    install greetd with enzui-greeter (from target/release)
+  settings-vm greeter    install greetd with enzimos-greeter (from target/release)
                          on the guest's VT1; sway stands in for the greeter
                          compositor because the guest has no GL
   settings-vm stop       power off and verify the unit's cgroup is empty
@@ -258,31 +258,31 @@ def sync():
 
 GREETER_SWAY = """output * bg #000000 solid_color
 default_border none
-exec sh -c '/usr/local/bin/enzui-greeter 2>/tmp/enzui-greeter.log; swaymsg exit'
+exec sh -c '/usr/local/bin/enzimos-greeter 2>/tmp/enzimos-greeter.log; swaymsg exit'
 """
 
 GREETER_SESSION = """#!/bin/sh
-# Test stand-in for config/greetd/enzui-greeter-session: sway, software-rendered.
-export ENZUI_DESKTOP_ROOT=/usr/share/enzui WLR_RENDERER=pixman XDG_SESSION_TYPE=wayland
-exec sway -c /etc/enzui/greeter-sway.conf
+# Test stand-in for config/greetd/enzimos-greeter-session: sway, software-rendered.
+export ENZUI_DESKTOP_ROOT=/usr/share/enzimos-desktop WLR_RENDERER=pixman XDG_SESSION_TYPE=wayland
+exec sway -c /etc/enzimos/greeter-sway.conf
 """
 
 TEST_SESSION = """[Desktop Entry]
 Name=Sway (software)
-Exec=env WLR_RENDERER=pixman sway -c /etc/enzui/session-sway.conf
+Exec=env WLR_RENDERER=pixman sway -c /etc/enzimos/session-sway.conf
 DesktopNames=sway
 """
 
 
 def greeter():
-    push([str(ROOT / "target/release/enzui-greeter"), str(ROOT / "assets/wallpaper.png")])
+    push([str(ROOT / "target/release/enzimos-greeter"), str(ROOT / "assets/wallpaper.png")])
     files = {
-        "/etc/enzui/greeter-sway.conf": GREETER_SWAY,
+        "/etc/enzimos/greeter-sway.conf": GREETER_SWAY,
         "/usr/local/bin/enzui-vm-greeter-session": GREETER_SESSION,
         "/usr/share/wayland-sessions/sway-software.desktop": TEST_SESSION,
-        "/etc/enzui/session-sway.conf": "output * bg #3a6ea5 solid_color\nexec foot\n",
+        "/etc/enzimos/session-sway.conf": "output * bg #3a6ea5 solid_color\nexec foot\n",
         "/etc/greetd/config.toml": (ROOT / "config/greetd/config.toml").read_text().replace(
-            "/usr/lib/enzui/enzui-greeter-session", "/usr/local/bin/enzui-vm-greeter-session"),
+            "/usr/lib/enzimos-desktop/enzimos-greeter-session", "/usr/local/bin/enzui-vm-greeter-session"),
     }
     ssh("sudo pacman -S --noconfirm --needed greetd >/dev/null")
     for path, content in files.items():
@@ -290,9 +290,9 @@ def greeter():
         subprocess.run(["ssh", "-i", str(KEY), "-p", str(PORT), "-o", "StrictHostKeyChecking=no",
                         "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", f"{USER}@127.0.0.1",
                         f"sudo install -D -m {mode} /dev/stdin {path}"], input=content, text=True, check=True)
-    ssh("sudo install -m755 /home/enz/bin/enzui-greeter /usr/local/bin/enzui-greeter && "
-        "sudo install -D -m644 /home/enz/bin/wallpaper.png /usr/share/enzui/assets/wallpaper.png && "
-        "sudo install -d -o greeter -g greeter -m700 /var/cache/enzui-greeter && "
+    ssh("sudo install -m755 /home/enz/bin/enzimos-greeter /usr/local/bin/enzimos-greeter && "
+        "sudo install -D -m644 /home/enz/bin/wallpaper.png /usr/share/enzimos-desktop/assets/wallpaper.png && "
+        "sudo install -d -o greeter -g greeter -m700 /var/cache/enzimos-greeter && "
         "sudo systemctl enable greetd && sudo systemctl restart greetd")
 
 

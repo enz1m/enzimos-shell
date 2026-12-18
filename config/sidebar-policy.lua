@@ -17,10 +17,10 @@ end
 local remote
 local function scene() return s.native and hl.plugin.enzui_sidebar_scene or nil end
 local shell_classes={
-    ["dev.enzui.Desktop"]=true,["dev.enzui.ControlCenter"]=true,["dev.enzui.WorkspaceOverview"]=true,
-    ["dev.enzui.Sidebar"]=true,["dev.enzui.SidebarPane"]=true,["dev.enzui.SidebarBacking"]=true,["dev.enzui.Launcher"]=true,["dev.enzui.QuickSearch"]=true,
-    ["dev.enzui.RemotePlaceholder"]=true,["dev.enzui.PluginPanel"]=true,["dev.enzui.AssistantPanel"]=true,["dev.enzui.AssistantTrigger"]=true,
-    ["dev.enzui.NotificationCenter"]=true,["dev.enzui.NotificationToasts"]=true,
+    ["dev.enzim.Desktop"]=true,["dev.enzim.ControlCenter"]=true,["dev.enzim.WorkspaceOverview"]=true,
+    ["dev.enzim.Sidebar"]=true,["dev.enzim.SidebarPane"]=true,["dev.enzim.SidebarBacking"]=true,["dev.enzim.Launcher"]=true,["dev.enzim.QuickSearch"]=true,
+    ["dev.enzim.RemotePlaceholder"]=true,["dev.enzim.PluginPanel"]=true,["dev.enzim.AssistantPanel"]=true,["dev.enzim.AssistantTrigger"]=true,
+    ["dev.enzim.NotificationCenter"]=true,["dev.enzim.NotificationToasts"]=true,
 }
 local function emit() hl.dispatch(hl.dsp.event("enzui-sidebar")) end
 local function floating() return s.metrics and s.metrics.islands~=nil end
@@ -136,7 +136,7 @@ local function hide_backing_in_fullscreen(hidden)
     if backing_hidden==hidden then return end
     hl.window_rule({
         name="sidebar-fullscreen-backing",
-        match={class="^dev[.]enzui[.]Sidebar(Backing|Pane)$"},
+        match={class="^dev[.]enzim[.]Sidebar(Backing|Pane)$"},
         enabled=hidden,opacity="0 override 0 override",no_focus=true,
     })
     backing_hidden=hidden
@@ -241,7 +241,7 @@ local function sync_rail_input()
     end
     local rail
     for _,w in ipairs(hl.get_windows()) do
-        if w.mapped and w.pid==s.owner and w.class=="dev.enzui.Sidebar" and w.monitor and w.monitor.name==s.output then
+        if w.mapped and w.pid==s.owner and w.class=="dev.enzim.Sidebar" and w.monitor and w.monitor.name==s.output then
             assert(not rail,"Ambiguous sidebar rail")
             rail=w
         end
@@ -252,7 +252,7 @@ local function sync_rail_input()
     for _,tag in ipairs(rail.tags or {}) do if tag==marker then tagged=true;break end end
     if not tagged then checked(hl.dsp.window.tag({window=rail,tag="+"..marker})) end
     if s.rail_input~=visible or s.rail_input_owner~=s.owner then
-        hl.window_rule({name="sidebar-rail-input",match={class="^dev[.]enzui[.]Sidebar$",tag=marker},no_focus=not visible})
+        hl.window_rule({name="sidebar-rail-input",match={class="^dev[.]enzim[.]Sidebar$",tag=marker},no_focus=not visible})
         s.rail_input=visible;s.rail_input_owner=s.owner
     end
 end
@@ -261,15 +261,15 @@ local function place_chrome(g)
     for _,w in ipairs(hl.get_windows())do
         if w.mapped and w.pid==s.owner and w.monitor and w.monitor.name==s.output then
             local x,y
-            if w.class=="dev.enzui.Sidebar" then x,y=g.surface_x,g.canvas_y or g.rail_y
-            elseif w.class=="dev.enzui.SidebarPane" or w.class=="dev.enzui.SidebarBacking" then
+            if w.class=="dev.enzim.Sidebar" then x,y=g.surface_x,g.canvas_y or g.rail_y
+            elseif w.class=="dev.enzim.SidebarPane" or w.class=="dev.enzim.SidebarBacking" then
                 x,y=g.pane_x,g.pane_y
                 -- Size the backing explicitly because the compositor ignores floating resize
                 -- requests.
                 if w.size.x~=g.pane_w or w.size.y~=g.pane_h then checked(hl.dsp.window.resize({window=w,x=g.pane_w,y=g.pane_h})) end
             end
             if x and (w.at.x~=x or w.at.y~=y) then checked(hl.dsp.window.move({window=w,x=x,y=y})) end
-            if s.reveal and w.class=="dev.enzui.Sidebar" then checked(hl.dsp.window.alter_zorder({window=w,mode="top"})) end
+            if s.reveal and w.class=="dev.enzim.Sidebar" then checked(hl.dsp.window.alter_zorder({window=w,mode="top"})) end
         end
     end
 end
@@ -471,7 +471,7 @@ function enzui_sidebar_toggle(id,anchor)
             assert(scene().prepare(e.window.address,s.owner,g.app_x,g.app_y,g.app_w,g.app_h,s.side=="right",g.pane_inset,g.icon_x,g.icon_y),"Native preparation rejected")
         end
         for _,chrome in ipairs(hl.get_windows()) do
-            if chrome.mapped and (chrome.class=="dev.enzui.SidebarPane" or chrome.class=="dev.enzui.SidebarBacking") and chrome.pid==s.owner
+            if chrome.mapped and (chrome.class=="dev.enzim.SidebarPane" or chrome.class=="dev.enzim.SidebarBacking") and chrome.pid==s.owner
                 and chrome.monitor and chrome.monitor.name==s.output then
                 checked(hl.dsp.window.move({window=chrome,x=g.pane_x,y=g.pane_y}))
                 if scene() then checked(hl.dsp.window.alter_zorder({window=chrome,mode="bottom"})) end
@@ -535,7 +535,7 @@ local function pocket_hint(show,hover)
     if show then
         if s.anchor==nil then s.anchor=g.app_y+g.app_h/2 end
         for _,w in ipairs(hl.get_windows()) do
-            if w.mapped and w.pid==s.owner and w.class=="dev.enzui.SidebarBacking" and w.monitor and w.monitor.name==s.output then
+            if w.mapped and w.pid==s.owner and w.class=="dev.enzim.SidebarBacking" and w.monitor and w.monitor.name==s.output then
                 checked(hl.dsp.window.alter_zorder({window=w,mode="bottom"}))
             end
         end
@@ -799,7 +799,7 @@ tick_once=function()
     local chrome=geometry();if chrome then pcall(place_chrome,chrome) end
     if s.keyboard_reveal=="waiting" and scene() and scene().rail_state(s.owner).input then
         for _,w in ipairs(hl.get_windows())do
-            if w.mapped and w.pid==s.owner and w.class=="dev.enzui.Sidebar" and w.monitor and w.monitor.name==s.output then
+            if w.mapped and w.pid==s.owner and w.class=="dev.enzim.Sidebar" and w.monitor and w.monitor.name==s.output then
                 focus_preserving_pointer(w);break
             end
         end
@@ -975,7 +975,7 @@ function enzui_sidebar_configure(output,side,bar,owner,metrics,motion,behavior,p
     end
     hl.window_rule({name="sidebar-app-chrome",match={tag="enzui-sidebar-app"},border_size=0,no_shadow=true,no_anim=true,no_xdg_drags=true,decorate=false})
     -- The backing only paints behind the pane; pointer bindings such as Super+drag reach the app beneath.
-    hl.window_rule({name="sidebar-backing-input",match={class="^dev[.]enzui[.]SidebarBacking$"},no_focus=true})
+    hl.window_rule({name="sidebar-backing-input",match={class="^dev[.]enzim[.]SidebarBacking$"},no_focus=true})
     for _,e in ipairs(s.entries)do
         if owned(e) and not e.restoring then
             local tagged=false

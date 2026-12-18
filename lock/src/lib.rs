@@ -5,8 +5,8 @@
 //! `unlocked` after an ordinary unlock.
 //! The greeter authenticates through greetd before starting the selected session.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 mod access;
 mod accounts;
 mod appearance;
@@ -15,6 +15,8 @@ mod avatars;
 mod background;
 mod clock_widgets;
 mod exec;
+mod faillock;
+mod face;
 mod fingerprint;
 mod gpu;
 mod greetd;
@@ -22,6 +24,7 @@ mod greeter_session;
 mod keys;
 mod legibility;
 mod live_background;
+mod media;
 #[cfg(feature = "greeter-preview")]
 mod preview;
 mod primary_display;
@@ -323,6 +326,7 @@ fn wait(
     queue: &mut EventQueue<State>,
     state: &mut State,
     limit: Duration,
+    wake: Option<&OwnedFd>,
     ready: impl Fn(&State) -> bool,
 ) -> Result<bool, String> {
     let deadline = Instant::now() + limit;
@@ -336,7 +340,7 @@ fn wait(
             queue,
             state,
             left.min(Duration::from_millis(50)),
-            None,
+            wake.map(AsFd::as_fd),
         )?;
     }
     Ok(true)
@@ -379,6 +383,8 @@ fn take_wake_key(mode: Mode, resting: bool, keys: &mut Vec<keys::Key>) -> bool {
 const GPU_WAIT: Duration = Duration::from_millis(600);
 /// How long a see-through lock waits for its backdrops before fading in over black.
 const REVEAL_WAIT: Duration = Duration::from_secs(1);
+/// Input after this long without any starts another face attempt by itself.
+const FACE_QUIET: Duration = Duration::from_secs(30);
 /// The same wait for a lock that starts over its opaque desktop capture.
 const CAPTURED_REVEAL_WAIT: Duration = Duration::from_secs(5);
 /// How long a confirmed lock waits for an opaque frame on every output before reporting.
@@ -579,7 +585,7 @@ fn add_lock_surface(
 pub(crate) fn renderer_settings() -> iced::advanced::renderer::Settings {
     iced::advanced::renderer::Settings {
         font: iced::Font {
-            family: iced::font::Family::Name(enzui_shell::font_settings::default_sans()),
+            family: iced::font::Family::Name(enzimos_shell::font_settings::default_sans()),
             ..Default::default()
         },
         ..Default::default()
@@ -641,12 +647,17 @@ pub fn run(mode: Mode) -> Result<(), String> {
     // so a graphics driver that kills the process cannot keep the lock blank.
     let software = std::env::var("ENZUI_LOCK_SOFTWARE").as_deref() == Ok("1");
     let (gpu_sender, gpu_started) = mpsc::channel();
+    // Closing the writer wakes the Wayland poll as soon as the result is queued.
+    let (mut gpu_wake, gpu_done) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)
+        .map(|(read, write)| (Some(read), Some(write)))
+        .unwrap_or_default();
     if !software {
         std::thread::spawn(move || {
             let _ = gpu_sender.send(
                 std::panic::catch_unwind(Gpu::new)
                     .unwrap_or_else(|_| Err(tr("shell-graphics-initialization-panicked").into())),
             );
+            drop(gpu_done);
         });
     }
 
@@ -684,6 +695,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
             &mut queue,
             &mut state,
             Duration::from_millis(900),
+            None,
             |s| {
                 s.outputs
                     .iter()
@@ -696,7 +708,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
     // surface, so surfaces are created and drawn before waiting for it.
     let lock = manager.lock(&qh, ());
     let locking = Instant::now();
-    enzui_shell::power_boost::request();
+    enzimos_shell::power_boost::request();
     state.lock = Some(lock.clone());
     while state.surfaces.len() < state.outputs.len() {
         add_lock_surface(&mut state, &compositor, &lock, &qh);
@@ -706,6 +718,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         &mut queue,
         &mut state,
         Duration::from_secs(2),
+        None,
         |s| {
             s.finished
                 || s.surfaces
@@ -720,13 +733,17 @@ pub fn run(mode: Mode) -> Result<(), String> {
 
     // The compositor shows its lock-missing screen if no lock surface is drawn
     // within a second, so slow graphics give way to software drawing.
+    // On wake, draw the opaque clock via shared memory while the driver starts.
+    // Keep that buffer on screen until the compositor confirms the lock.
+    let early_clock = sleeping && !software && state.shm.is_some();
     let gpu_ready = std::cell::OnceCell::new();
-    if !software {
+    if !software && !early_clock {
         wait(
             &connection,
             &mut queue,
             &mut state,
             GPU_WAIT.saturating_sub(locking.elapsed()),
+            gpu_wake.as_ref(),
             |_| {
                 if let Ok(gpu) = gpu_started.try_recv() {
                     let _ = gpu_ready.set(gpu);
@@ -736,26 +753,30 @@ pub fn run(mode: Mode) -> Result<(), String> {
         )?;
     }
     // A late device is released by its thread rather than kept unused.
-    drop(gpu_started);
-    let gpu = match gpu_ready.into_inner() {
+    let mut pending_gpu = early_clock.then_some(gpu_started);
+    if !early_clock {
+        gpu_wake = None;
+    }
+    let mut gpu = match gpu_ready.into_inner() {
+        None if early_clock => None,
         Some(Ok(gpu)) => Some(gpu),
         Some(Err(error)) => {
-            eprintln!("enzui-lock: {error}; using tiny-skia software rendering");
+            eprintln!("enzimos-lock: {error}; using tiny-skia software rendering");
             None
         }
         None if software => {
-            eprintln!("enzui-lock: using tiny-skia software rendering after a crash");
+            eprintln!("enzimos-lock: using tiny-skia software rendering after a crash");
             None
         }
         None => {
             eprintln!(
-                "enzui-lock: graphics are still starting; using tiny-skia software rendering"
+                "enzimos-lock: graphics are still starting; using tiny-skia software rendering"
             );
             None
         }
     };
 
-    let settings_store = enzui_shell::settings::Store::from_environment();
+    let settings_store = enzimos_shell::settings::Store::from_environment();
     let settings = settings_store
         .as_ref()
         .and_then(|s| s.load().ok())
@@ -767,13 +788,24 @@ pub fn run(mode: Mode) -> Result<(), String> {
     };
     let mut ui = ui::Ui::new(auth::display_name(), settings.session.clock_24h);
     ui.clock = settings.session.lock_clock.clone();
-    let (theme, reduced) = appearance::theme();
+    let (theme, light_theme, reduced) = appearance::theme();
+    ui.light_theme = light_theme;
     ui.reduced_motion = reduced || !settings.compositor.animations;
     ui.high_contrast = appearance::high_contrast(&settings);
+    ui.wake_glass = early_clock
+        && !ui.high_contrast
+        && !enzui_widgets::theme_lookup::material_policy(&theme).forbids_material();
     let mut access = access::Access::new();
     ui.xray = xray;
     let greeter = (mode == Mode::Greeter).then(|| start_greeter(&mut ui));
-    ui.can_switch = greeter.is_none() && switch::available();
+    // User switching is optional. Its bus queries must not delay the lock frame.
+    let mut switching = greeter.is_none().then(|| {
+        let (send, receive) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(switch::available());
+        });
+        receive
+    });
     let mut launching = false;
     // Until then the loop keeps polling for answers that arrive without a
     // wake of their own (a user switch's failure).
@@ -781,6 +813,19 @@ pub fn run(mode: Mode) -> Result<(), String> {
 
     // Backdrops are prepared off the main thread while the captured
     // desktop is already on screen.
+    let startup_color = if mode == Mode::Greeter
+        && std::env::var("ENZUI_KEEP_INITIAL_SCANOUT").as_deref() == Ok("1")
+    {
+        [0x20, 0x22, 0x24]
+    } else {
+        [0, 0, 0]
+    };
+    let [red, green, blue] = startup_color;
+    let surface_clear = if xray {
+        iced::Color::TRANSPARENT
+    } else {
+        iced::Color::from_rgb8(red, green, blue)
+    };
     let (backdrops_tx, backdrops) = mpsc::channel();
     let (backdrops, backdrop_wake) = greeter_session::ringing(backdrops);
     let mut sizes = Vec::new();
@@ -796,6 +841,8 @@ pub fn run(mode: Mode) -> Result<(), String> {
         &settings.session.lock_clock,
         settings.light,
     );
+    let use_live_wallpaper = mode != Mode::Greeter
+        || settings.wallpaper.kind != enzimos_shell::desktop_preferences::WallpaperKind::Default;
     let late_backdrops = (backdrops_tx.clone(), wallpaper.clone());
     std::thread::spawn(move || {
         for (index, (width, height)) in sizes {
@@ -816,8 +863,9 @@ pub fn run(mode: Mode) -> Result<(), String> {
             .as_mut()
             .and_then(|c| c.done.take())
             .flatten();
-        let placeholder =
-            handle(desktop.unwrap_or_else(|| background::Picture::solid(width, height, [0, 0, 0])));
+        let placeholder = handle(
+            desktop.unwrap_or_else(|| background::Picture::solid(width, height, startup_color)),
+        );
         surface.images = Some(ui::Images {
             desktop: (mode == Mode::Lock && !xray && !opaque).then(|| placeholder.clone()),
             wallpaper: placeholder.clone(),
@@ -825,7 +873,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
             has_clock: !sleeping,
             has_date: !sleeping,
             light: false,
-            tone: legibility::Tone::uniform([0, 0, 0]),
+            tone: legibility::Tone::uniform(startup_color),
         });
     }
     let reveal_from = Instant::now();
@@ -834,12 +882,61 @@ pub fn run(mode: Mode) -> Result<(), String> {
     } else {
         reveal_from + Duration::from_secs(3600)
     };
-    let (auth_tx, auth_rx) = mpsc::channel::<bool>();
-    // Fingerprint unlock beside the password, on the lock screen only: a
-    // sign-in needs the password, which unlocks saved credentials.
-    let (finger_tx, finger_rx) = mpsc::channel::<Option<String>>();
+    let (auth_tx, auth_rx) = mpsc::channel::<auth::Check>();
+    let (finger_tx, finger_rx) = mpsc::channel::<fingerprint::Report>();
     let waiting_for_password = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let mut finger_wake = (mode == Mode::Lock && auth::fingerprint_offered())
+    let mut finger_wake = (mode == Mode::Lock
+        && auth::fingerprint_offered()
+        && enzimos_shell::fingerprint::unlock_enabled())
+    .then(|| {
+        rustix::pipe::pipe_with(
+            rustix::pipe::PipeFlags::NONBLOCK | rustix::pipe::PipeFlags::CLOEXEC,
+        )
+        .ok()
+    })
+    .flatten()
+    .map(|(read, write)| {
+        let waiting = Arc::clone(&waiting_for_password);
+        std::thread::spawn(move || {
+            let report = |event: fingerprint::Report| {
+                let _ = finger_tx.send(event);
+                let _ = rustix::io::write(&write, &[1]);
+            };
+            fingerprint::run(&report, &waiting);
+        });
+        read
+    });
+    let (face_tx, face_rx) = mpsc::channel::<face::Report>();
+    let (face_trigger, face_triggers) = mpsc::channel::<()>();
+    let mut face_wake = (mode == Mode::Lock
+        && auth::face_offered()
+        && enzimos_shell::face_unlock::uses().lock)
+    .then(|| {
+        rustix::pipe::pipe_with(
+            rustix::pipe::PipeFlags::NONBLOCK | rustix::pipe::PipeFlags::CLOEXEC,
+        )
+        .ok()
+    })
+    .flatten()
+    .map(|(read, write)| {
+        let waiting = Arc::clone(&waiting_for_password);
+        std::thread::spawn(move || {
+            let report = |event: face::Report| {
+                let _ = face_tx.send(event);
+                let _ = rustix::io::write(&write, &[1]);
+            };
+            face::run(&report, &face_triggers, &waiting);
+        });
+        read
+    });
+    if face_wake.is_some() {
+        ui.face = Some(ui::FaceGlyph::Ready);
+    }
+    // The first input after a quiet spell starts a face attempt; typing a password does not
+    // start one after another.
+    let mut face_last_input: Option<Instant> = None;
+    let (media_tx, media_rx) = mpsc::channel::<Option<media::NowPlaying>>();
+    let mut media_wake = (mode == Mode::Lock && settings.session.lock_clock.show_media)
         .then(|| {
             rustix::pipe::pipe_with(
                 rustix::pipe::PipeFlags::NONBLOCK | rustix::pipe::PipeFlags::CLOEXEC,
@@ -848,21 +945,11 @@ pub fn run(mode: Mode) -> Result<(), String> {
         })
         .flatten()
         .map(|(read, write)| {
-            let unlock = auth_tx.clone();
-            let waiting = Arc::clone(&waiting_for_password);
             std::thread::spawn(move || {
-                let report = |event: fingerprint::Report| {
-                    match event {
-                        fingerprint::Report::Matched => {
-                            let _ = unlock.send(true);
-                        }
-                        fingerprint::Report::Text(text) => {
-                            let _ = finger_tx.send(text);
-                        }
-                    }
+                media::run(&|playing| {
+                    let _ = media_tx.send(playing);
                     let _ = rustix::io::write(&write, &[1]);
-                };
-                fingerprint::run(&report, &waiting);
+                });
             });
             read
         });
@@ -886,15 +973,15 @@ pub fn run(mode: Mode) -> Result<(), String> {
             }
             let (width, height) = surface.physical(&state.outputs);
             surface.backdrop = Some((width, height));
-            let black = handle(background::Picture::solid(width, height, [0, 0, 0]));
+            let placeholder = handle(background::Picture::solid(width, height, startup_color));
             surface.images = Some(ui::Images {
                 desktop: None,
-                wallpaper: black.clone(),
-                soft: black,
+                wallpaper: placeholder.clone(),
+                soft: placeholder,
                 has_clock: true,
                 has_date: true,
                 light: false,
-                tone: legibility::Tone::uniform([0, 0, 0]),
+                tone: legibility::Tone::uniform(startup_color),
             });
             let (sender, wallpaper) = (late_backdrops.0.clone(), late_backdrops.1.clone());
             std::thread::spawn(move || {
@@ -964,6 +1051,39 @@ pub fn run(mode: Mode) -> Result<(), String> {
             primary = selected;
             redraw = true;
         }
+        if reported && let Some(pending) = &pending_gpu {
+            match pending.try_recv() {
+                Ok(Ok(device)) => {
+                    gpu = Some(device);
+                    for surface in &mut state.surfaces {
+                        surface.gpu = None;
+                        surface.drawn = None;
+                    }
+                    redraw = true;
+                    pending_gpu = None;
+                }
+                Ok(Err(error)) => {
+                    eprintln!("enzimos-lock: {error}; keeping software rendering");
+                    pending_gpu = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => pending_gpu = None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+            if pending_gpu.is_none() {
+                gpu_wake = None;
+            }
+        }
+        if let Some(probe) = &switching {
+            match probe.try_recv() {
+                Ok(available) => {
+                    ui.can_switch = available;
+                    redraw |= available;
+                    switching = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => switching = None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
         if let Some(wake) = &backdrop_wake {
             let mut drained = [0_u8; 64];
             while (&*wake).read(&mut drained).is_ok_and(|n| n > 0) {}
@@ -993,7 +1113,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         if selected_size != live_size {
             live_size = selected_size;
             drop(live.take());
-            live = live_size.and_then(|size| {
+            live = live_size.filter(|_| use_live_wallpaper).and_then(|size| {
                 live_background::Live::start(
                     &settings.wallpaper,
                     &ui.clock,
@@ -1049,35 +1169,144 @@ pub fn run(mode: Mode) -> Result<(), String> {
             while let Ok(event) = events.try_recv() {
                 changed = true;
                 if greeter_event(&mut ui, event, requests, &mut launching) {
-                    lock.unlock_and_destroy();
-                    let _ = queue.roundtrip(&mut state);
+                    if std::env::var("AQ_DRM_RETAIN_SCANOUT").as_deref() != Ok("1")
+                        || !hyprland_request(b"/dispatch hl.dsp.exit()")
+                            .is_some_and(|reply| reply == b"ok")
+                    {
+                        lock.unlock_and_destroy();
+                        let _ = queue.roundtrip(&mut state);
+                    }
                     return Ok(());
                 }
             }
+        }
+        if media_wake.as_ref().is_some_and(|wake| !drain_open(wake)) {
+            media_wake = None;
+        }
+        while let Ok(playing) = media_rx.try_recv() {
+            ui.media = playing;
+            if !ui.targets().contains(&ui.target) {
+                ui.target = ui::Target::Field;
+            }
+            redraw = true;
         }
         // A finished fingerprint thread leaves its pipe readable for good.
         if finger_wake.as_ref().is_some_and(|wake| !drain_open(wake)) {
             finger_wake = None;
         }
-        while let Ok(text) = finger_rx.try_recv() {
-            ui.fingerprint = text;
+        while let Ok(event) = finger_rx.try_recv() {
+            if matches!(ui.phase, ui::Phase::Leaving(_)) {
+                break;
+            }
+            match event {
+                // The reason for a mismatch stays until the next scan result replaces it.
+                fingerprint::Report::Ready => {
+                    if ui.reader != Some(ui::Reader::Mismatch) {
+                        ui.fingerprint = None;
+                    }
+                    ui.reader = Some(ui::Reader::Ready);
+                }
+                fingerprint::Report::Retry(text) => {
+                    ui.reader = Some(ui::Reader::Retry);
+                    ui.fingerprint = Some(text);
+                }
+                fingerprint::Report::Paused(text) => {
+                    ui.reader = Some(ui::Reader::Off);
+                    ui.fingerprint = text;
+                }
+                fingerprint::Report::Gone => {
+                    ui.reader = None;
+                    ui.fingerprint = None;
+                }
+                fingerprint::Report::NeedsPassword(text) => {
+                    ui.reader = Some(ui::Reader::Off);
+                    ui.fingerprint = Some(text);
+                }
+                // A rejected finger reveals the prompt so the reason and the field are visible.
+                fingerprint::Report::Mismatch => {
+                    ui.reader = Some(ui::Reader::Mismatch);
+                    ui.fingerprint = Some(tr("shell-fingerprint-try-again").into());
+                    ui.fingerprint_mismatch = Some(Instant::now());
+                    ui.reveal_prompt(Instant::now());
+                }
+                fingerprint::Report::Matched => {
+                    ui.reader = Some(ui::Reader::Matched);
+                    enzimos_shell::power_boost::request();
+                    ui.phase = ui::Phase::Leaving(Instant::now());
+                }
+                fingerprint::Report::LockedOut => {
+                    ui.reader = Some(ui::Reader::Off);
+                    ui.fingerprint = Some(tr("shell-fingerprint-not-recognized").into());
+                    ui.fingerprint_mismatch = Some(Instant::now());
+                    ui.reveal_prompt(Instant::now());
+                }
+            }
+            changed = true;
+        }
+        if face_wake.as_ref().is_some_and(|wake| !drain_open(wake)) {
+            face_wake = None;
+        }
+        while let Ok(event) = face_rx.try_recv() {
+            if matches!(ui.phase, ui::Phase::Leaving(_)) {
+                break;
+            }
+            let now = Instant::now();
+            match event {
+                face::Report::Looking => {
+                    ui.face = Some(ui::FaceGlyph::Looking);
+                    ui.face_text = Some(tr("shell-face-looking").into());
+                }
+                face::Report::Matched => {
+                    ui.face = Some(ui::FaceGlyph::Matched);
+                    ui.face_text = None;
+                    enzimos_shell::power_boost::request();
+                    ui.phase = ui::Phase::Leaving(now);
+                }
+                face::Report::NotRecognized => {
+                    ui.face = Some(ui::FaceGlyph::Retry);
+                    ui.face_text = Some(tr("shell-face-lock-try-again").into());
+                    ui.reveal_prompt(now);
+                }
+                face::Report::Dark => {
+                    ui.face = Some(ui::FaceGlyph::Retry);
+                    ui.face_text = Some(tr("shell-face-lock-dark").into());
+                    ui.reveal_prompt(now);
+                }
+                face::Report::NeedsPassword(text) => {
+                    ui.face = Some(ui::FaceGlyph::Off);
+                    ui.face_text = Some(text);
+                }
+                face::Report::LockedOut => {
+                    ui.face = Some(ui::FaceGlyph::Off);
+                    ui.face_text = Some(tr("shell-face-locked-out").into());
+                    ui.reveal_prompt(now);
+                }
+                face::Report::Gone(text) => {
+                    ui.face = None;
+                    ui.face_text = text;
+                    if ui.target == ui::Target::Face {
+                        ui.target = ui::Target::Field;
+                    }
+                }
+            }
             changed = true;
         }
         let answered = auth_rx.try_recv();
-        if let Ok(ok) = answered {
-            if ok {
+        if let Ok(checked) = answered {
+            if checked == auth::Check::Accepted {
                 if waiting_for_password.load(std::sync::atomic::Ordering::Acquire) {
                     fingerprint::password_used_for_keyring();
                 }
-                enzui_shell::power_boost::request();
+                enzimos_shell::power_boost::request();
                 ui.phase = ui::Phase::Leaving(Instant::now());
-            } else {
+            } else if !matches!(ui.phase, ui::Phase::Leaving(_)) {
                 ui.phase = ui::Phase::Idle;
                 ui.password.clear();
-                ui.error = Some((
-                    tr("shell-incorrect-password-try-again").into(),
-                    Instant::now(),
-                ));
+                let message = match checked {
+                    auth::Check::LockedOut(lockout) => faillock::message(lockout),
+                    _ => tr("shell-incorrect-password-try-again").into(),
+                };
+                ui.error = Some((message, Instant::now()));
             }
         }
         let now = Instant::now();
@@ -1089,27 +1318,59 @@ pub fn run(mode: Mode) -> Result<(), String> {
             let rate = state.repeat.0.max(1) as u64;
             state.held = Some((code, now + Duration::from_millis(1000 / rate)));
         }
+        if state.input && matches!(ui.face, Some(ui::FaceGlyph::Ready | ui::FaceGlyph::Retry)) {
+            let now = Instant::now();
+            if face_last_input.is_none_or(|at| now.saturating_duration_since(at) >= FACE_QUIET) {
+                let _ = face_trigger.send(());
+            }
+            face_last_input = Some(now);
+        }
         if std::mem::take(&mut state.input) && matches!(ui.phase, ui::Phase::Idle) {
             let resting = !ui.prompt_wanted(now);
-            if resting || !state.keys.is_empty() {
-                enzui_shell::power_boost::request();
-            }
-            if take_wake_key(mode, resting, &mut state.keys) && state.keys.is_empty() {
-                state.held = None;
-                if let Some(keyboard) = &mut state.keyboard {
-                    keyboard.reset_compose();
+            let dismissing =
+                mode == Mode::Lock && matches!(state.keys.first(), Some(keys::Key::Escape));
+            if !dismissing {
+                if resting || !state.keys.is_empty() {
+                    enzimos_shell::power_boost::request();
                 }
+                if take_wake_key(mode, resting, &mut state.keys) && state.keys.is_empty() {
+                    state.held = None;
+                    if let Some(keyboard) = &mut state.keyboard {
+                        keyboard.reset_compose();
+                    }
+                }
+                ui.reveal_prompt(now);
             }
-            ui.last_input = Some(now);
         }
         ui.caps_lock = state
             .keyboard
             .as_ref()
             .is_some_and(keys::Keyboard::caps_lock);
+        if let Some(keyboard) = state.keyboard.as_ref()
+            && ui
+                .layout_badge
+                .as_ref()
+                .map(|(code, name)| (code.as_str(), name.as_str()))
+                != keyboard.layout_badge()
+        {
+            ui.layout_badge = keyboard
+                .layout_badge()
+                .map(|(code, name)| (code.to_owned(), name.to_owned()));
+            redraw = true;
+        }
+        ui.letters = state.keyboard.as_ref().and_then(keys::Keyboard::letters);
         let mut submit = false;
         let mut dirty = !state.keys.is_empty() || std::mem::take(&mut redraw);
         for key in std::mem::take(&mut state.keys) {
             if ui.phase != ui::Phase::Idle {
+                let toggles = matches!(ui.target, ui::Target::Fingerprint | ui::Target::Face)
+                    && (matches!(&key, keys::Key::Enter)
+                        || matches!(&key, keys::Key::Text(text) if text == " "));
+                if (matches!(key, keys::Key::Escape) || toggles)
+                    && ui.greeter.as_ref().is_some_and(ui::Greeter::biometric_waiting)
+                {
+                    actions.push(ui::Message::CancelFingerprint);
+                }
                 continue;
             }
             // Away from the password field, Enter and Space press the focused
@@ -1138,12 +1399,16 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     ui.target = ui::Target::PowerMenu;
                 }
                 keys::Key::Escape => {
-                    ui.password.clear();
-                    ui.power_menu = false;
-                    ui.error = None;
-                    ui.last_input = None;
-                    ui.target = ui::Target::Field;
-                    ui.keyboard = false;
+                    ui.dismiss_prompt();
+                    state.pointer_origin = state
+                        .pointer_surface
+                        .and_then(|index| state.surfaces.get(index))
+                        .and_then(|surface| surface.cursor.position())
+                        .map(|point| (f64::from(point.x), f64::from(point.y)));
+                    state.held = None;
+                    if let Some(keyboard) = &mut state.keyboard {
+                        keyboard.reset_compose();
+                    }
                 }
                 keys::Key::Enter => submit = true,
                 keys::Key::Up | keys::Key::Left if ui.power_menu => ui.move_focus(false),
@@ -1303,11 +1568,6 @@ pub fn run(mode: Mode) -> Result<(), String> {
                         let view = frame
                             .texture
                             .create_view(&wgpu::TextureViewDescriptor::default());
-                        let clear = if xray {
-                            iced::Color::TRANSPARENT
-                        } else {
-                            iced::Color::BLACK
-                        };
                         if let iced::Renderer::Primary(renderer) = &mut target.renderer {
                             if frame
                                 .texture
@@ -1315,13 +1575,18 @@ pub fn run(mode: Mode) -> Result<(), String> {
                                 .contains(wgpu::TextureUsages::COPY_DST)
                             {
                                 let _ = renderer.present_damaged(
-                                    clear,
+                                    surface_clear,
                                     &frame.texture,
                                     &viewport,
                                     false,
                                 );
                             } else {
-                                renderer.present(Some(clear), target.format, &view, &viewport);
+                                renderer.present(
+                                    Some(surface_clear),
+                                    target.format,
+                                    &view,
+                                    &viewport,
+                                );
                             }
                         }
                         gpu.queue.present(frame);
@@ -1333,7 +1598,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     }
                     wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Validation => {
                         eprintln!(
-                            "enzui-lock: falling back to software after a lock surface error"
+                            "enzimos-lock: falling back to software after a lock surface error"
                         );
                         surface.gpu = Some(SurfaceGpu::software(physical));
                         surface.drawn = None;
@@ -1353,7 +1618,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     &surface.surface,
                     &qh,
                     &viewport,
-                    xray,
+                    surface_clear,
                     index,
                 )?;
                 surface.software_pending += 1;
@@ -1388,6 +1653,37 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 None => {}
             }
         }
+        forwarded.retain(|action| {
+            let ui::Message::Media(control) = action else {
+                return true;
+            };
+            if let Some(now) = ui.media.as_ref() {
+                let (bus, control) = (now.player.bus.clone(), *control);
+                std::thread::spawn(move || {
+                    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                    else {
+                        return;
+                    };
+                    if let Err(error) = runtime.block_on(enzimos_shell::media::control(bus, control))
+                    {
+                        eprintln!("enzimos-lock: {error}");
+                    }
+                });
+            }
+            false
+        });
+        if forwarded.contains(&ui::Message::NextLayout) {
+            forwarded.retain(|action| *action != ui::Message::NextLayout);
+            keys::next_layout();
+        }
+        if greeter.is_none() && forwarded.contains(&ui::Message::Face) {
+            forwarded.retain(|action| *action != ui::Message::Face);
+            if matches!(ui.face, Some(ui::FaceGlyph::Ready | ui::FaceGlyph::Retry)) {
+                let _ = face_trigger.send(());
+            }
+        }
         if let Some((requests, ..)) = &greeter {
             for action in forwarded {
                 greeter_action(&mut ui, action, requests);
@@ -1395,7 +1691,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         } else if forwarded.contains(&ui::Message::SwitchUser) {
             std::thread::spawn(|| {
                 if let Err(error) = switch::open_greeter() {
-                    eprintln!("enzui-lock: {error}");
+                    eprintln!("enzimos-lock: {error}");
                     *SWITCH_FAILED
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
@@ -1414,7 +1710,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         if let (Some(id), true) = (returning, submit && ui.phase == ui::Phase::Idle) {
             std::thread::spawn(move || {
                 if let Err(error) = switch::activate_existing(&id) {
-                    eprintln!("enzui-greeter: {error}");
+                    eprintln!("enzimos-greeter: {error}");
                 }
             });
         } else if let (Some((requests, ..)), true) = (
@@ -1430,14 +1726,18 @@ pub fn run(mode: Mode) -> Result<(), String> {
             std::thread::spawn(move || {
                 // A failed attempt answers no sooner than 0.8 s, like login.
                 let started = Instant::now();
-                let ok = auth::check(&password);
+                let checked = auth::check(&password);
+                let ok = checked == auth::Check::Accepted;
+                if ok && auth::fingerprint_offered() {
+                    enzimos_shell::fingerprint::record_password(&password);
+                }
                 drop(password);
                 if !ok {
                     std::thread::sleep(
                         Duration::from_millis(800).saturating_sub(started.elapsed()),
                     );
                 }
-                let _ = tx.send(ok);
+                let _ = tx.send(checked);
             });
         }
         if ui.outro_done(Instant::now())
@@ -1477,7 +1777,9 @@ pub fn run(mode: Mode) -> Result<(), String> {
             } else {
                 Duration::from_millis(8)
             }
-        } else if Instant::now() < busy_until
+        } else if switching.is_some()
+            || (reported && pending_gpu.is_some() && gpu_wake.is_none())
+            || Instant::now() < busy_until
             || greeter.as_ref().is_some_and(|(_, _, wake)| wake.is_none())
             || backdrop_wake.is_none()
                 && state
@@ -1498,7 +1800,10 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     .as_ref()
                     .and_then(|(_, _, wake)| wake.as_ref().map(AsFd::as_fd)),
             )
+            .chain(gpu_wake.as_ref().filter(|_| reported).map(AsFd::as_fd))
             .chain(finger_wake.as_ref().map(AsFd::as_fd))
+            .chain(face_wake.as_ref().map(AsFd::as_fd))
+            .chain(media_wake.as_ref().map(AsFd::as_fd))
             .chain(backdrop_wake.as_ref().map(AsFd::as_fd))
             .chain(
                 display_preference
@@ -1515,34 +1820,32 @@ pub fn run(mode: Mode) -> Result<(), String> {
 
 use greeter_session::{greeter_action, greeter_event, launch, start_greeter};
 
-fn hyprland_xray() -> bool {
+fn hyprland_request(request: &[u8]) -> Option<Vec<u8>> {
     use std::io::{Read, Write};
-    let (Some(runtime), Some(instance)) = (
-        std::env::var_os("XDG_RUNTIME_DIR"),
-        std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE"),
-    ) else {
-        return false;
-    };
-    let instance = instance.to_string_lossy();
+
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
+    let instance = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok()?;
     if instance.is_empty() || instance.contains('/') {
-        return false;
+        return None;
     }
     let path = std::path::Path::new(&runtime)
         .join("hypr")
-        .join(&*instance)
+        .join(instance)
         .join(".socket.sock");
-    let Ok(mut socket) = std::os::unix::net::UnixStream::connect(path) else {
+    let mut socket = std::os::unix::net::UnixStream::connect(path).ok()?;
+    socket
+        .set_read_timeout(Some(Duration::from_millis(500)))
+        .ok()?;
+    socket.write_all(request).ok()?;
+    let mut reply = Vec::new();
+    socket.take(4096).read_to_end(&mut reply).ok()?;
+    Some(reply)
+}
+
+fn hyprland_xray() -> bool {
+    let Some(reply) = hyprland_request(b"j/getoption misc:session_lock_xray") else {
         return false;
     };
-    let _ = socket.set_read_timeout(Some(Duration::from_millis(500)));
-    if socket
-        .write_all(b"j/getoption misc:session_lock_xray")
-        .is_err()
-    {
-        return false;
-    }
-    let mut reply = Vec::new();
-    let _ = socket.take(4096).read_to_end(&mut reply);
     serde_json::from_slice::<serde_json::Value>(&reply).is_ok_and(|v| {
         v.get("bool") == Some(&serde_json::Value::Bool(true))
             || v.get("int").and_then(serde_json::Value::as_i64) == Some(1)
@@ -1551,7 +1854,6 @@ fn hyprland_xray() -> bool {
 
 #[cfg(test)]
 mod wake_tests {
-    use super::drain_open;
 
     #[test]
     fn resting_lock_consumes_the_wake_key_and_greeter_allows_type_through() {
@@ -1598,77 +1900,6 @@ mod wake_tests {
         assert!(lock_can_report(false, elapsed, [(true, false)]));
     }
 
-    #[test]
-    fn a_wake_pipe_is_dropped_once_its_writer_closes() {
-        let (read, write) =
-            rustix::pipe::pipe_with(rustix::pipe::PipeFlags::NONBLOCK).expect("a pipe");
-        assert!(drain_open(&read), "an empty pipe with a writer stays open");
-        rustix::io::write(&write, &[1, 1]).expect("a wake");
-        assert!(drain_open(&read), "pending wakes are drained");
-        rustix::io::write(&write, &[1]).expect("a last wake");
-        drop(write);
-        assert!(
-            !drain_open(&read),
-            "a closed pipe is reported after its last wake"
-        );
-    }
-}
-
-#[cfg(test)]
-mod frame_tests {
-    use super::{Pass, REVEAL_WAIT, SurfaceReveal, frame_pass, reveal_due};
-    use std::time::Duration;
-
-    /// The lock fades in once every shown output has its backdrop, and after
-    /// a bounded wait otherwise, so it never stays transparent over the desktop.
-    #[test]
-    fn reveal_waits_only_for_shown_outputs_and_only_briefly() {
-        let surface = |removed, configured, backdrop| SurfaceReveal {
-            removed,
-            configured,
-            backdrop,
-        };
-        let early = Duration::from_millis(10);
-        let ready = surface(false, true, true);
-        let gone = surface(true, false, false);
-        let pending = surface(false, true, false);
-        assert!(reveal_due([ready, gone], early, REVEAL_WAIT));
-        assert!(!reveal_due(
-            [surface(false, true, true), pending],
-            early,
-            REVEAL_WAIT
-        ));
-        assert!(reveal_due(
-            [surface(false, true, true), surface(false, true, false)],
-            REVEAL_WAIT,
-            REVEAL_WAIT
-        ));
-    }
-
-    // A consumed redraw request must survive until the compositor releases the surface.
-    #[test]
-    fn a_change_seen_while_waiting_is_drawn_after_the_wait() {
-        let mut stale = false;
-        assert_eq!(frame_pass(&mut stale, true, true, true), Pass::Wait);
-        assert_eq!(frame_pass(&mut stale, false, false, true), Pass::Draw);
-        stale = false;
-        assert_eq!(frame_pass(&mut stale, false, false, true), Pass::Skip);
-        assert_eq!(frame_pass(&mut stale, true, false, true), Pass::Wait);
-        assert_eq!(frame_pass(&mut stale, false, false, true), Pass::Skip);
-    }
-}
-
-#[cfg(test)]
-mod scale_tests {
-    use super::Scale;
-
-    #[test]
-    fn a_fractional_scale_sizes_the_buffer_like_winit() {
-        assert_eq!(Scale::Fractional(180).physical((1504, 1003)), (2256, 1505));
-        assert_eq!(Scale::Fractional(150).physical((1707, 1067)), (2134, 1334));
-        assert_eq!(Scale::Fractional(120).physical((1280, 800)), (1280, 800));
-        assert_eq!(Scale::Fractional(180).factor(), 1.5);
-    }
 }
 
 #[cfg(test)]

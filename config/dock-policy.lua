@@ -1,7 +1,7 @@
 function enzui_dock_window(owner)
     local found
     for _,w in ipairs(hl.get_windows()) do
-        if w.mapped and w.class=="dev.enzui.Dock" and w.pid==owner then
+        if w.mapped and w.class=="dev.enzim.Dock" and w.pid==owner then
             assert(not found,"Ambiguous dock surface");found=w
         end
     end
@@ -104,10 +104,19 @@ function enzui_dock_update(owner,output,rectangles,menu,side,amount,body,overlap
         local watch={events={}}
         enzui_dock_watch=watch
         local check=enzui_dock_check
-        watch.slow=hl.timer(check,{timeout=2000,type="repeat"})
+        watch.slow=hl.timer(function()
+            -- Nothing is visible while every output is off, so check rarely until one is on.
+            for _,m in ipairs(hl.get_monitors()) do if m.dpms_status then check();return end end
+            watch.slow:set_timeout(30000)
+        end,{timeout=2000,type="repeat"})
         for _,name in ipairs({"window.open","window.close","window.destroy","window.move_to_workspace","window.fullscreen","window.minimize","workspace.active","monitor.layout_changed"}) do
             table.insert(watch.events,hl.on(name,function() check() end))
         end
+        -- Return to the normal interval as soon as an output wakes, not after the long one.
+        local woke,wake=pcall(hl.on,"monitor.dpms_changed",function(m)
+            if m and m.dpms_status then watch.slow:set_timeout(2000);check() end
+        end)
+        if woke then table.insert(watch.events,wake) end
         local ok,pointer=pcall(hl.on,"enzui.pointer_button",function(_,state)
             if state==1 and not watch.fast then
                 watch.fast=hl.timer(check,{timeout=160,type="repeat"})

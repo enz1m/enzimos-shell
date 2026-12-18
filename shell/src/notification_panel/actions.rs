@@ -1,4 +1,4 @@
-use enzui_shell::notifications::{activation::Target, model::Key};
+use enzimos_shell::notifications::{activation::Target, model::Key};
 use iced::window;
 use std::{
     collections::BTreeMap,
@@ -51,7 +51,7 @@ impl Actions {
         key: Key,
         intent: Intent,
     ) -> Option<Ticket> {
-        if self.waiting(&key) || self.waiting.len() >= enzui_shell::notifications::model::MAX_ACTIVE
+        if self.waiting(&key) || self.waiting.len() >= enzimos_shell::notifications::model::MAX_ACTIVE
         {
             return None;
         }

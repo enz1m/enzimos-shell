@@ -1,7 +1,7 @@
 //! Locks with compositor acknowledgement before requesting a greeter on another VT.
 
-use enzui_shell::i18n::tr;
-const SERVICE: &str = "org.enzimos.UserSwitch1";
+use enzimos_shell::i18n::tr;
+const SERVICE: &str = "dev.enzim.UserSwitch1";
 
 async fn bus() -> Option<zbus::Proxy<'static>> {
     let system = zbus::Connection::system().await.ok()?;
@@ -40,7 +40,7 @@ pub async fn switch() -> Result<(), String> {
     let system = zbus::Connection::system()
         .await
         .map_err(|_| tr("shell-no-system-bus"))?;
-    let dispatcher = zbus::Proxy::new(&system, SERVICE, "/org/enzimos/UserSwitch1", SERVICE)
+    let dispatcher = zbus::Proxy::new(&system, SERVICE, "/dev/enzim/UserSwitch1", SERVICE)
         .await
         .map_err(|_| tr("shell-user-switching-is-not-available"))?;
     dispatcher

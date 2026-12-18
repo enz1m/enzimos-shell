@@ -1,0 +1,6 @@
+[Unit]
+Description=Reconcile automatic login with account locks and disk unlock
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/enzimos-desktop/enzimos-automatic-login --reconcile

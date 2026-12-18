@@ -6,7 +6,7 @@ the glass filters the stripes behind it, its rim is lit, its shadow falls
 outside it, and the same window without glass leaves the backdrop alone. A
 window of several differently shaped regions then moves for 40 frames, and
 the session's shared memory (where GPU buffers are charged) must not grow.
-Last, the enzUI app enzui-glass-sample (desktop_glass) must filter the
+Last, the enzUI app enzimos-glass-sample (desktop_glass) must filter the
 stripes behind its sidebar too.
 
   test-liquid-glass [--build-root .build/release-scene-7] [--shell-bin-dir .build/release/bin]
@@ -53,9 +53,7 @@ try:
     instance = (run / "instance").read_text().strip()
     xdg = next(p.parent.parent for p in Path(f"/run/user/{os.getuid()}").glob(f"*/hypr/{instance}"))
     env = dict(os.environ, XDG_RUNTIME_DIR=str(xdg), WAYLAND_DISPLAY=(run / "wayland-display").read_text().strip())
-    control = build / "hyprland-current-build/hyprctl/enz-hyprctl"
-    if not control.is_file():
-        control = control.with_name("hyprctl")
+    control = build / "hyprland-current-build/hyprctl/enzimos-hyprctl"
     hyprctl = [str(control), "-i", instance]
     henv = dict(env, LD_LIBRARY_PATH=str(build / "prefix/lib"))
 
@@ -88,11 +86,11 @@ try:
 
     open_window("pattern")
     open_window("none")
-    x0, y0 = window_origin("dev.enzui.GlassDemo")
+    x0, y0 = window_origin("dev.enzim.GlassDemo")
     plain = shot("plain")
-    close("dev.enzui.GlassDemo")
+    close("dev.enzim.GlassDemo")
     open_window("regular")
-    x1, y1 = window_origin("dev.enzui.GlassDemo")
+    x1, y1 = window_origin("dev.enzim.GlassDemo")
     glass = shot("glass")
     if (x0, y0) != (x1, y1):
         failures.append(f"the two demo windows mapped at different places: {(x0, y0)} and {(x1, y1)}")
@@ -139,16 +137,16 @@ try:
     grown = shared() - before
     if grown > 48:
         failures.append(f"shared memory grew {grown:.0f} MiB over 40 frames of glass")
-    close("dev.enzui.GlassDemo")
+    close("dev.enzim.GlassDemo")
     restored = shot("restored")
     if abs(luma(restored, x1 + 120, row) - luma(plain, x1 + 120, row)) > 3:
         failures.append("closing the glass window did not restore the backdrop")
-    sample = Path(args.shell_bin_dir) / "enzui-glass-sample"
+    sample = Path(args.shell_bin_dir) / "enzimos-glass-sample"
     hypr("dispatch", f"hl.dsp.exec_cmd('{sample}')")
     time.sleep(3.0)
     hypr("dispatch", "hl.dsp.window.move({x=300,y=120})")
     time.sleep(1.0)
-    sx, sy = window_origin("dev.enzui.GlassSample")
+    sx, sy = window_origin("dev.enzim.GlassSample")
     app = shot("sample")
     app_row, app_xs = sy + 400, range(sx + 30, sx + 230)
     if not spread(app, app_row, app_xs) < 0.5 * spread(plain, app_row, app_xs):
@@ -164,7 +162,7 @@ try:
 
     if not apart(app, sy + 260, sy + 460) > 0.3 * apart(plain, sy + 260, sy + 460):
         failures.append(f"the app's sidebar does not show the backdrop: {apart(app, sy + 260, sy + 460):.1f} vs {apart(plain, sy + 260, sy + 460):.1f} without it")
-    close("dev.enzui.GlassSample")
+    close("dev.enzim.GlassSample")
 finally:
     stop()
 

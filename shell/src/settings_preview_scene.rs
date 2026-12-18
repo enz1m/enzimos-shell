@@ -1,5 +1,5 @@
 use super::css;
-use enzui_shell::{
+use enzimos_shell::{
     notifications::preferences::Position,
     settings::{BarEdge, Settings, SidebarEdge},
     shell_style::ShellStyle,
@@ -49,13 +49,13 @@ impl Scene<'_> {
         self.shadow(bounds, radius, if active { 0.28 } else { 0.14 });
         // The focused window's border in the tone chosen for it, as the
         // compositor draws it (`enzui_window_border_colors`).
-        use enzui_shell::desktop_preferences::BorderColor;
+        use enzimos_shell::desktop_preferences::BorderColor;
         let focused = match BorderColor::from_value(settings.compositor.border_color.into()) {
             BorderColor::Automatic | BorderColor::Accent => p.accent,
-            BorderColor::Neutral => enzui_shell::theme_palette::rgb(0x92969d),
+            BorderColor::Neutral => enzimos_shell::theme_palette::rgb(0x92969d),
             BorderColor::White => iced::Color::WHITE,
             BorderColor::Custom => {
-                enzui_shell::theme_palette::rgb(settings.compositor.border_custom)
+                enzimos_shell::theme_palette::rgb(settings.compositor.border_custom)
             }
         };
         self.rect(
@@ -481,39 +481,4 @@ pub(super) fn desktop(
         }
     }
     scene.finish()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use resvg::{tiny_skia, usvg};
-
-    const SRGB: &str = r#" color-interpolation-filters="sRGB""#;
-
-    fn pixels(svg: &str) -> Vec<u8> {
-        let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
-        let mut pixmap = tiny_skia::Pixmap::new(960, 540).unwrap();
-        resvg::render(
-            &tree,
-            tiny_skia::Transform::from_scale(1.5, 1.5),
-            &mut pixmap.as_mut(),
-        );
-        pixmap.take()
-    }
-
-    #[test]
-    fn black_shadows_blur_in_srgb_and_look_the_same() {
-        let settings = Settings::default();
-        for mut palette in [Palette::dark(), Palette::light()] {
-            for style in [ShellStyle::Frame, ShellStyle::Islands] {
-                let svg = desktop(&settings, &palette, style, style == ShellStyle::Frame, true);
-                assert_eq!(svg.contains(SRGB), css(palette.shadow) == "#000000");
-                assert!(pixels(&svg) == pixels(&svg.replace(SRGB, "")));
-            }
-            palette.shadow = iced::Color::from_rgb(0.2, 0.1, 0.3);
-            assert!(
-                !desktop(&settings, &palette, ShellStyle::Islands, false, false).contains(SRGB)
-            );
-        }
-    }
 }

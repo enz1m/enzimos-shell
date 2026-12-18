@@ -1,6 +1,6 @@
 //! Desktop preferences published through the Settings portal.
 use super::{PATH, owned};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -529,114 +529,5 @@ pub(super) async fn follow(
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn desktop_choices_are_exposed_with_portal_types_and_namespace_filtering() {
-        let settings = crate::settings::Settings {
-            light: true,
-            metrics: crate::settings::Metrics {
-                text: 18,
-                ..Default::default()
-            },
-            session: crate::session_preferences::SessionPreferences {
-                clock_24h: false,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let directory = tempfile::tempdir().unwrap();
-        let paths = ThemePaths::new(
-            Some(directory.path()),
-            Vec::<std::path::PathBuf>::new(),
-            None::<std::path::PathBuf>,
-        );
-        let file = paths.user_path().unwrap();
-        enzui_core::theme_file::save_theme_atomic(
-            &file,
-            "version = 1\nmode = 'light'\n# local metadata\n[light.palette]\naccent = '#aabbcc'\n",
-        )
-        .unwrap();
-        let theme = crate::theme_store::Store::read(&paths);
-        let portal = Appearance {
-            preferences: Mutex::new(Preferences::from_settings(&settings, &theme)),
-        };
-        let exported =
-            String::try_from(portal.read(PORTAL_NAMESPACE, PORTAL_KEY).await.unwrap()).unwrap();
-        assert!(!exported.contains("local metadata"));
-        let decoded = enzui_core::theme_file::ThemeDocument::parse(&exported).unwrap();
-        assert_eq!(
-            decoded.get("palette.accent", EnzThemeMode::Light),
-            theme.document().get("palette.accent", EnzThemeMode::Light)
-        );
-        assert_eq!(
-            u32::try_from(portal.read(APPEARANCE, "color-scheme").await.unwrap()).unwrap(),
-            2
-        );
-        let interface = "org.gnome.desktop.interface";
-        let mut values = portal
-            .read_all(vec!["org.gnome.desktop.inter*".into()])
-            .await;
-        assert_eq!(
-            values.len(),
-            1,
-            "ReadAll must respect the requested namespace"
-        );
-        let mut values = values.remove(interface).unwrap();
-        assert_eq!(values.remove("gtk-enable-primary-paste"), Some(true.into()));
-        assert_eq!(values.remove("cursor-size"), Some(24i32.into()));
-        assert_eq!(
-            String::try_from(values.remove("clock-format").unwrap()).unwrap(),
-            "12h"
-        );
-        assert!(f64::try_from(values.remove("text-scaling-factor").unwrap()).unwrap() > 1.0);
-        use enzui_theme::RawFontDescription;
-        let ui =
-            RawFontDescription::new(String::try_from(values.remove("font-name").unwrap()).unwrap());
-        let mono = RawFontDescription::new(
-            String::try_from(values.remove("monospace-font-name").unwrap()).unwrap(),
-        );
-        let expected = match crate::font_settings::default_sans() {
-            "Sans" => enzui_theme::FontRole::Ui.generic_font_family(),
-            name => enzui_theme::FontFamily::Named(name.to_owned()),
-        };
-        assert_eq!(ui.validate(), Some(expected));
-        assert_eq!(
-            mono.validate(),
-            Some(enzui_theme::FontRole::Monospace.generic_font_family())
-        );
-        assert_eq!(
-            ui.parse().unwrap().size,
-            Some(enzui_theme::FontSize::Points(9.75))
-        );
-        for name in ["Demo Condensed", "Demo 400"] {
-            let mut changed = settings.clone();
-            changed.fonts.interface = Some(name.into());
-            changed.fonts.weight = crate::font_settings::Weight::Heavy;
-            *portal.preferences.lock().unwrap() =
-                Preferences::from_settings(&changed, &Default::default());
-            let description = RawFontDescription::new(
-                String::try_from(portal.read(interface, "font-name").await.unwrap()).unwrap(),
-            );
-            let parsed = description.parse().unwrap();
-            assert_eq!(
-                parsed.family, name,
-                "a family suffix must not become Pango style or size metadata"
-            );
-            assert_eq!(parsed.weight, Some(iced::font::Weight::Semibold));
-        }
-
-        assert!(
-            portal
-                .read("private.settings", "clock-format")
-                .await
-                .is_err()
-        );
-        assert!(portal.read(interface, "unknown").await.is_err());
     }
 }

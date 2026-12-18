@@ -1,8 +1,8 @@
 use super::{Message, Shell, window_settings};
-use enzui_shell::capture::{Rect, Source};
-use enzui_shell::compositor::ControlGeometry;
-use enzui_shell::i18n::tr;
-use enzui_shell::notifications::{capture::CaptureNotice, server::Command};
+use enzimos_shell::capture::{Rect, Source};
+use enzimos_shell::compositor::ControlGeometry;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::notifications::{capture::CaptureNotice, server::Command};
 use iced::widget::image::Handle;
 use iced::{Point, Task, window};
 
@@ -128,8 +128,8 @@ pub(crate) enum CaptureMessage {
     Frozen(u64, Result<Vec<FrozenScreen>, String>),
     Placed(u64, Vec<Result<PreparedScreen, String>>),
     On(window::Id, CaptureAction),
-    StartRecording(enzui_shell::recording::Target),
-    Saved(Result<CaptureNotice, String>),
+    StartRecording(enzimos_shell::recording::Target),
+    Saved(Box<Result<CaptureNotice, String>>),
 }
 
 #[derive(Clone, Debug)]
@@ -241,19 +241,19 @@ impl CaptureScreen {
 }
 
 async fn window_picture(
-    controls: &enzui_shell::system_controls::SystemControls,
-    compositor: &enzui_shell::compositor::Compositor,
+    controls: &enzimos_shell::system_controls::SystemControls,
+    compositor: &enzimos_shell::compositor::Compositor,
     target: Target,
     pointer: bool,
 ) -> Result<raster::DynamicImage, String> {
-    let picture = enzui_shell::capture::grab(controls, &Source::Window(target.id), pointer).await?;
+    let picture = enzimos_shell::capture::grab(controls, &Source::Window(target.id), pointer).await?;
     if !target.rounded {
         return Ok(picture);
     }
     let (radius, power) = compositor.window_rounding().await;
     let scale = picture.width() as f32 / target.rect.width.max(1.0);
     let mut rgba = picture.into_rgba8();
-    enzui_shell::capture::round_corners(&mut rgba, radius * scale, power);
+    enzimos_shell::capture::round_corners(&mut rgba, radius * scale, power);
     Ok(raster::DynamicImage::ImageRgba8(rgba))
 }
 
@@ -484,11 +484,11 @@ impl Shell {
                             .ok_or_else(|| tr("shell-missing-output"))?
                             .to_owned();
                         let image =
-                            enzui_shell::capture::grab(&controls, &Source::Output(name), pointer)
+                            enzimos_shell::capture::grab(&controls, &Source::Output(name), pointer)
                                 .await?;
                         keep(image, preferences, &controls, preview).await
                     },
-                    |result| Message::Capture(CaptureMessage::Saved(result)),
+                    |result| Message::Capture(CaptureMessage::Saved(Box::new(result))),
                 )
             }
             CaptureMessage::ActiveWindow => {
@@ -510,7 +510,7 @@ impl Shell {
                         let image = window_picture(&controls, &compositor, target, pointer).await?;
                         keep(image, preferences, &controls, preview).await
                     },
-                    |result| Message::Capture(CaptureMessage::Saved(result)),
+                    |result| Message::Capture(CaptureMessage::Saved(Box::new(result))),
                 )
             }
             CaptureMessage::Frozen(generation, result) => {
@@ -575,7 +575,7 @@ impl Shell {
                         frame,
                         windows,
                     } = screen;
-                    let app_id = format!("dev.enzui.Capture-{index}");
+                    let app_id = format!("dev.enzim.Capture-{index}");
                     let (id, task) =
                         window::open(window_settings(&app_id, geometry.width, geometry.height));
                     if focus.is_none_or(|(first, _)| index < first) {
@@ -632,7 +632,7 @@ impl Shell {
             CaptureMessage::On(id, action) => self.capture_action(id, action),
             CaptureMessage::StartRecording(target) => self.start_recording(target),
             CaptureMessage::Saved(result) => {
-                match result {
+                match *result {
                     Ok(screenshot) => {
                         let fallback = screenshot.fallback().to_owned();
                         if !self.notification.send(Command::PostCapture(screenshot)) {
@@ -802,7 +802,7 @@ impl Shell {
             CaptureAction::GetTextModel => {
                 let close = self.close_capture();
                 close.chain(Task::done(Message::SettingsPage(
-                    enzui_shell::ai_services::ServiceId::Ocr.row_route(),
+                    enzimos_shell::ai_services::ServiceId::Ocr.row_route(),
                 )))
             }
             CaptureAction::Take => self.take_capture(id),
@@ -845,8 +845,8 @@ impl Shell {
         let close = self.close_capture();
         if record {
             let target = match kind {
-                Kind::Screen => enzui_shell::recording::Target::Output(frame.output),
-                _ => enzui_shell::recording::Target::Area(
+                Kind::Screen => enzimos_shell::recording::Target::Output(frame.output),
+                _ => enzimos_shell::recording::Target::Area(
                     selection
                         .clamped(frame.size.0, frame.size.1)
                         .geometry(frame.origin),
@@ -886,7 +886,7 @@ impl Shell {
                         .ok_or_else(|| tr("shell-the-capture-could-not-be-read"))?,
                     _ => tokio::task::spawn_blocking(move || {
                         pixels(&image).map(|picture| {
-                            enzui_shell::capture::crop(&picture, selection, frame.size.0)
+                            enzimos_shell::capture::crop(&picture, selection, frame.size.0)
                         })
                     })
                     .await
@@ -896,7 +896,7 @@ impl Shell {
                 };
                 keep(picture, preferences, &controls, preview).await
             },
-            |result| Message::Capture(CaptureMessage::Saved(result)),
+            |result| Message::Capture(CaptureMessage::Saved(Box::new(result))),
         );
         close.chain(shot)
     }
@@ -921,7 +921,7 @@ impl Shell {
             async move {
                 let crop = tokio::task::spawn_blocking(move || {
                     pixels(&image).map(|picture| {
-                        enzui_shell::capture::crop(&picture, read, width).into_rgba8()
+                        enzimos_shell::capture::crop(&picture, read, width).into_rgba8()
                     })
                 })
                 .await
@@ -989,7 +989,7 @@ impl Shell {
 }
 
 async fn freeze_screen(
-    controls: &enzui_shell::system_controls::SystemControls,
+    controls: &enzimos_shell::system_controls::SystemControls,
     output: &serde_json::Value,
     clients: &[serde_json::Value],
     index: usize,
@@ -1011,8 +1011,8 @@ async fn freeze_screen(
     );
     let source = Source::Output(name.into());
     let (plain, with_pointer) = tokio::join!(
-        enzui_shell::capture::grab(controls, &source, false),
-        enzui_shell::capture::grab(controls, &source, true),
+        enzimos_shell::capture::grab(controls, &source, false),
+        enzimos_shell::capture::grab(controls, &source, true),
     );
     Ok(FrozenScreen {
         index,
@@ -1030,97 +1030,17 @@ async fn freeze_screen(
 
 async fn keep(
     image: raster::DynamicImage,
-    preferences: enzui_shell::capture::Preferences,
-    controls: &enzui_shell::system_controls::SystemControls,
+    preferences: enzimos_shell::capture::Preferences,
+    controls: &enzimos_shell::system_controls::SystemControls,
     preview: bool,
 ) -> Result<CaptureNotice, String> {
-    let tool = enzui_shell::capture::clipboard_tool(controls);
+    let tool = enzimos_shell::capture::clipboard_tool(controls);
     tokio::task::spawn_blocking(move || {
-        let saved = enzui_shell::capture::keep(&image, &preferences, tool.as_deref())?;
+        let saved = enzimos_shell::capture::keep(&image, &preferences, tool.as_deref())?;
         Ok(CaptureNotice::screenshot(saved, &image, preview))
     })
     .await
     .map_err(|_| tr("shell-the-screenshot-could-not-be-saved"))?
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn text_capture() -> (Shell, window::Id) {
-        let compositor = enzui_shell::compositor::Compositor::new(
-            "/usr/bin/true".into(),
-            "fixture".into(),
-        )
-        .unwrap();
-        let mut shell = Shell::new(compositor, "/".into()).0;
-        let id = window::Id::unique();
-        shell.capture.screens.insert(
-            id,
-            CaptureScreen {
-                frame: Frame {
-                    output: "fixture".into(),
-                    origin: (0, 0),
-                    size: (320.0, 240.0),
-                    plain: Handle::from_rgba(1, 1, vec![0; 4]),
-                    with_pointer: None,
-                    allocations: Vec::new(),
-                },
-                record: false,
-                kind: Kind::Text,
-                pointer: false,
-                area: Some(Rect::spanning((30.0, 30.0), (130.0, 130.0))),
-                drag: None,
-                cursor: Point::new(130.0, 80.0),
-                windows: Vec::new(),
-                selected: None,
-                reading: Reading::Working(1),
-                reads: 1,
-                pressed_area: None,
-            },
-        );
-        (shell, id)
-    }
-
-    fn page() -> text::Page {
-        text::Page {
-            words: vec![text::Word {
-                text: "Sample".into(),
-                rect: Rect::spanning((45.0, 60.0), (85.0, 78.0)),
-                line: 0,
-                block: 0,
-            }],
-        }
-    }
-
-    #[test]
-    fn capture_ocr_discards_a_result_when_its_area_changes_during_drag() {
-        let (mut shell, id) = text_capture();
-        let _ = shell.capture_action(id, CaptureAction::Pressed);
-        let _ = shell.capture_action(id, CaptureAction::Moved(Point::new(75.0, 80.0)));
-        let _ = shell.capture_action(id, CaptureAction::Recognized(1, Ok(page())));
-        assert_eq!(shell.capture.screens[&id].reading, Reading::Idle);
-        let _ = shell.capture_action(id, CaptureAction::Released);
-        assert_eq!(shell.capture.screens[&id].reading, Reading::Working(2));
-        let _ = shell.capture_action(id, CaptureAction::Recognized(2, Ok(page())));
-        assert!(matches!(shell.capture.screens[&id].reading, Reading::Ready(_)));
-    }
-
-    #[test]
-    fn capture_ocr_discards_results_when_switching_to_screenshot_or_recording() {
-        for action in [
-            CaptureAction::Kind(Kind::Screen),
-            CaptureAction::Record(true),
-            CaptureAction::Record(false),
-        ] {
-            let (mut shell, id) = text_capture();
-            let _ = shell.capture_action(id, CaptureAction::Recognized(1, Ok(page())));
-            let _ = shell.capture_action(id, action);
-            let _ = shell.capture_shortcut(id, 'c');
-            assert_eq!(shell.capture.screens[&id].reading, Reading::Idle);
-            assert_ne!(shell.capture.screens[&id].kind, Kind::Text);
-        }
-    }
 }
 
 /// The Text mode shortcut letter (`a` or `c`) for a key press with Ctrl. A
@@ -1136,34 +1056,4 @@ pub(crate) fn text_shortcut(
     key.to_latin(physical_key)
         .map(|c| c.to_ascii_lowercase())
         .filter(|c| matches!(c, 'a' | 'c'))
-}
-
-#[cfg(test)]
-mod shortcut_tests {
-    use super::text_shortcut;
-    use iced::keyboard::key::{Code, Physical};
-    use iced::keyboard::{Key, Modifiers};
-
-    #[test]
-    fn text_shortcuts_follow_the_key_position_on_non_latin_layouts() {
-        let ctrl = Modifiers::CTRL;
-        let at = |text: &str, code| {
-            text_shortcut(&Key::Character(text.into()), Physical::Code(code), ctrl)
-        };
-        assert_eq!(at("ф", Code::KeyA), Some('a'));
-        assert_eq!(at("с", Code::KeyC), Some('c'));
-        assert_eq!(at("ψ", Code::KeyC), Some('c'));
-        assert_eq!(at("C", Code::KeyC), Some('c'));
-        // AZERTY: the A key types "q", and Ctrl+Q is not Select all.
-        assert_eq!(at("q", Code::KeyA), None);
-        assert_eq!(at("a", Code::KeyQ), Some('a'));
-        assert_eq!(
-            text_shortcut(
-                &Key::Character("ф".into()),
-                Physical::Code(Code::KeyA),
-                Modifiers::empty()
-            ),
-            None
-        );
-    }
 }

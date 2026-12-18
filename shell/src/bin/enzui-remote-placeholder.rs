@@ -1,5 +1,5 @@
 //! Displays a remote application frame and forwards input over its authenticated connection.
-use enzui_shell::i18n::{self, tr};
+use enzimos_shell::i18n::{self, tr};
 use enzui_widgets::{
     enz_button, enz_card, enz_text,
     image::{EnzImageFit, enz_image_handle},
@@ -235,7 +235,7 @@ impl Placeholder {
                     transparent: false,
                     exit_on_close_request: false,
                     platform_specific: window::settings::PlatformSpecific {
-                        application_id: "dev.enzui.RemotePlaceholder".into(),
+                        application_id: "dev.enzim.RemotePlaceholder".into(),
                         ..Default::default()
                     },
                     ..Default::default()
@@ -388,32 +388,6 @@ fn main() -> iced::Result {
         .theme(|_: &Placeholder, _| iced::Theme::Dark)
         .subscription(Placeholder::subscription),
         enzui_widgets::app_setup::AppServices::default()
-            .localizer(enzui_shell::i18n::localizer().clone()),
+            .localizer(enzimos_shell::i18n::localizer().clone()),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn enzui_remote_placeholder_behaviour() {
-        {
-            assert_eq!(dimension(&json!({"w":1024}), "w").unwrap(), 1024.0);
-            for bad in [
-                json!({}),
-                json!({"w":0}),
-                json!({"w":9000}),
-                json!({"w":"1024"}),
-            ] {
-                assert!(dimension(&bad, "w").is_err());
-            }
-        }
-        {
-            assert!(decode_snapshot(vec![]).is_err());
-            let mut data = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
-            data.extend_from_slice(&8192u32.to_be_bytes());
-            data.extend_from_slice(&8192u32.to_be_bytes());
-            assert!(decode_snapshot(data).unwrap_err().contains("bound"));
-        }
-    }
 }

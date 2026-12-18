@@ -1,8 +1,0 @@
-# SPDX-License-Identifier: MIT
-[Unit]
-Description=enzUI desktop session
-# Bind desktop-specific user services to the enzUI session and unlock saved credentials before
-# applications start.
-Wants=enzui-center.service enzimos-ai-setup.service enzimos-inference.service enzimos-ai-gateway.service
-Wants=oo7-daemon.service
-RefuseManualStart=no

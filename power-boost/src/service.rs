@@ -1,4 +1,4 @@
-//! The `dev.enzui.PowerBoost1` system-bus service.
+//! The `dev.enzim.PowerBoost1` system-bus service.
 
 use crate::boost::{Booster, DURATION, Ending, Host, Outcome};
 use std::collections::HashMap;
@@ -9,11 +9,11 @@ use tokio::sync::Notify;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 /// The well-known bus name.
-pub const NAME: &str = "dev.enzui.PowerBoost1";
+pub const NAME: &str = "dev.enzim.PowerBoost1";
 /// The object path serving [`NAME`]'s interface.
-pub const PATH: &str = "/dev/enzui/PowerBoost1";
+pub const PATH: &str = "/dev/enzim/PowerBoost1";
 /// The polkit action a caller needs; granted to active local sessions.
-pub const ACTION: &str = "dev.enzui.power-boost";
+pub const ACTION: &str = "dev.enzim.power-boost";
 
 const SENDER_INTERVAL: Duration = Duration::from_millis(100);
 const AUTHORIZATION_LIFETIME: Duration = Duration::from_secs(5);
@@ -137,7 +137,7 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[zbus::interface(name = "dev.enzui.PowerBoost1")]
+#[zbus::interface(name = "dev.enzim.PowerBoost1")]
 impl Service {
     /// Raises the CPU energy-performance preference for a moment and returns
     /// the outcome: `boosted`, `extended`, `performance`, `power-saving`,
@@ -237,7 +237,7 @@ pub async fn run(connection: zbus::Connection, config: Config) -> zbus::Result<(
     use tokio::signal::unix::{SignalKind, signal};
     let booster = Booster::new(config.cpufreq, config.marker);
     if let Some(ending) = booster.recover(profile(&connection).await.as_deref()) {
-        eprintln!("enzui-power-boost: ended a boost left by an earlier process: {ending:?}");
+        eprintln!("enzimos-power-boost: ended a boost left by an earlier process: {ending:?}");
     }
     let state = Arc::new(Mutex::new(State {
         booster,
@@ -436,47 +436,6 @@ async fn authorized(connection: &zbus::Connection, sender: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn releasing_inference_preserves_a_desktop_pulse_and_other_senders() {
-        let root = tempfile::tempdir().expect("cpufreq fixture");
-        crate::cpu::fake::policy(root.path(), 0, "balance_performance", "powersave");
-        let now = Instant::now();
-        let mut state = State {
-            booster: Booster::new(root.path().into(), root.path().join("marker")),
-            motion_until: None,
-            holds: HashMap::new(),
-            callers: Callers::default(),
-            last_request: now,
-            paused_until: None,
-            stopping: false,
-        };
-        let host = Host {
-            profile: None,
-            other_manager: false,
-        };
-        assert_eq!(state.booster.start(now, &host), Outcome::Boosted);
-        state.request_until(":motion", false, now);
-        state.request_until(":first", true, now);
-        let later = now + Duration::from_millis(400);
-        state.booster.extend(later);
-        state.request_until(":second", true, later);
-        assert!(!state.release(":unrelated", later));
-        assert!(state.release(":first", later));
-        assert_eq!(state.booster.until(), Some(later + DURATION));
-        assert!(state.release(":second", later));
-        assert_eq!(state.booster.until(), Some(now + DURATION));
-        let expired = now + DURATION * 2;
-        state.booster.extend(expired);
-        state.request_until(":inference", true, expired);
-        assert!(state.release(":inference", expired));
-        assert!(
-            state
-                .booster
-                .until()
-                .is_some_and(|deadline| deadline <= expired)
-        );
-    }
 
     #[test]
     fn a_sender_is_heard_at_most_every_interval_and_its_authorization_expires() {

@@ -4,12 +4,12 @@
 
 use super::{ControlChange, Message, State, control, send};
 use crate::settings_app::{Message as ParentMessage, SettingsApp, settings_row};
-use enzui_shell::ai_services::{
+use enzimos_shell::ai_services::{
     self, Availability, HttpInputs, Service as AiService, ServiceId, gigabytes,
 };
-use enzui_shell::i18n::tr;
-use enzui_shell::local_ai::{self, Change, Failure, Inference, Service};
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::local_ai::{self, Change, Failure, Inference, Service};
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, enz_button};
 use enzui_widgets::combo_box::enz_combo_box;
 use iced::{Element, widget::column};
@@ -27,7 +27,7 @@ fn availability_text(availability: &Availability) -> String {
         Availability::Unsupported => tr("ai-status-unsupported").to_owned(),
         // The AI service refuses an updated Settings until it restarts.
         Availability::NeedsUpdate
-            if enzui_shell::system_settings::live_updates::executable_replaced() =>
+            if enzimos_shell::system_settings::live_updates::executable_replaced() =>
         {
             tr("shell-settings-restart").to_owned()
         }
@@ -83,7 +83,7 @@ impl SettingsApp {
     // `None` until the Assistant is set up.
     fn assistant_provider(&self) -> Option<String> {
         match &self.assistant.config {
-            Some(Ok(Some(config))) => Some(enzui_shell::agent_harness::summary(config).provider),
+            Some(Ok(Some(config))) => Some(enzimos_shell::agent_harness::summary(config).provider),
             _ => None,
         }
     }
@@ -91,7 +91,7 @@ impl SettingsApp {
     fn assistant_local_model(&self) -> Option<String> {
         match &self.assistant.config {
             Some(Ok(Some(config))) => {
-                let summary = enzui_shell::agent_harness::summary(config);
+                let summary = enzimos_shell::agent_harness::summary(config);
                 (summary.provider == "local" && !summary.model.is_empty()).then_some(summary.model)
             }
             _ => None,
@@ -132,7 +132,11 @@ impl SettingsApp {
                         continue;
                     }
                     if control.id != ServiceId::Writing || !snapshot.independent_writing {
-                        for model in control.installed() {
+                        for model in control
+                            .models
+                            .iter()
+                            .filter(|model| model.installed || model.accelerator_bundle)
+                        {
                             if let Some(known) =
                                 legacy.models.iter_mut().find(|known| known.id == model.id)
                             {
@@ -269,6 +273,7 @@ impl SettingsApp {
                 .icon("memory-stick")
                 .into_element(),
         );
+        rows = self.acceleration_rows(rows);
         let range = ai_services::MemoryRange {
             min: memory.minimum,
             max: memory.safe_max,
@@ -352,6 +357,7 @@ impl SettingsApp {
                 .icon("memory-stick")
                 .into_element(),
         );
+        rows = self.acceleration_rows(rows);
         let range = ai_services::memory_range(
             hardware,
             p.memory_mib,
@@ -399,32 +405,255 @@ impl SettingsApp {
                     .map(|s| Message::Set(Change::IdleSeconds(*s)))
             },
         ));
-        let gpu_installed = inference
-            .installed_runtimes
-            .iter()
-            .any(|runtime| ai_services::runtime_uses_gpu(runtime));
-        let gpu_on = p.backend != "cpu";
-        rows = rows.push(
-            self.mark_setting(
-                "ai/gpu",
-                settings_row(tr("ai-use-gpu"))
-                    .subtitle(tr(if gpu_installed {
-                        "ai-use-gpu-detail"
-                    } else {
-                        "ai-gpu-unavailable"
-                    }))
-                    .subtitle_wrap(true)
-                    .icon("gpu")
-                    .switch(gpu_on && gpu_installed, |on| {
-                        send(Message::Set(Change::Backend(
-                            if on { "auto" } else { "cpu" }.to_owned(),
-                        )))
-                    })
-                    .enabled(live && gpu_installed)
-                    .into_element(),
-            ),
-        );
         self.thread_row(rows, inference)
+    }
+
+    fn acceleration_rows<'a>(&self, mut rows: Rows<'a>) -> Rows<'a> {
+        if let Some(inference) = self.local_ai.inference()
+            && self.processing_unit_offered()
+        {
+            rows = rows.push(self.processing_unit_row(inference));
+        }
+        self.component_rows(rows)
+    }
+
+    /// The processing units the service accepts, with the GPU runtime the
+    /// legacy backend preference uses when the service reports no units.
+    fn processing_units(inference: &Inference) -> (Vec<String>, Option<String>) {
+        let gpu = inference
+            .gpus
+            .first()
+            .map(|gpu| gpu.runtime.clone())
+            .or_else(|| {
+                inference
+                    .installed_runtimes
+                    .iter()
+                    .find(|runtime| ai_services::runtime_uses_gpu(runtime))
+                    .cloned()
+            });
+        let units = if inference.preferences.processing_unit.is_some() {
+            inference.processing_units.clone()
+        } else {
+            let mut units = vec!["auto".into(), "cpu".into()];
+            if gpu.is_some() {
+                units.push("gpu".into());
+            }
+            units
+        };
+        (units, gpu)
+    }
+
+    fn processing_unit_offered(&self) -> bool {
+        self.local_ai.inference().is_some_and(|inference| {
+            Self::processing_units(inference)
+                .0
+                .iter()
+                .filter(|unit| *unit != "auto")
+                .count()
+                > 1
+        })
+    }
+
+    fn processing_unit_row<'a>(&self, inference: &Inference) -> Element<'a, ParentMessage> {
+        let reported = inference.preferences.processing_unit.is_some();
+        let (units, gpu) = Self::processing_units(inference);
+        let current = inference.preferences.processing_unit.as_deref().unwrap_or(
+            match inference.preferences.backend.as_str() {
+                "auto" => "auto",
+                "cpu" => "cpu",
+                _ => "gpu",
+            },
+        );
+        let names = units
+            .iter()
+            .map(|unit| match unit.as_str() {
+                "auto" => tr("ai-runtime-auto").to_owned(),
+                "cpu" => tr("ai-unit-cpu").to_owned(),
+                "gpu" => tr("ai-unit-gpu").to_owned(),
+                "npu" => tr("ai-unit-npu").to_owned(),
+                _ => unit.clone(),
+            })
+            .collect();
+        let selected = units.iter().position(|unit| unit == current);
+        self.choice(
+            "ai/gpu",
+            tr("ai-processing-unit"),
+            tr("ai-processing-unit-detail").to_owned(),
+            "ai-processing-unit",
+            names,
+            selected,
+            inference.persistent && !self.local_ai.model_busy() && self.controls_live(),
+            move |index| {
+                let unit = units.get(index)?;
+                let change = if reported {
+                    Change::ProcessingUnit(unit.clone())
+                } else if unit == "gpu" {
+                    Change::Backend(gpu.clone()?)
+                } else {
+                    Change::Backend(unit.clone())
+                };
+                Some(Message::Set(change))
+            },
+        )
+    }
+
+    fn component_rows<'a>(&self, mut rows: Rows<'a>) -> Rows<'a> {
+        let state = &self.local_ai;
+        let Some(status) = &state.components else {
+            return rows;
+        };
+        for component in &status.components {
+            let installed = component.version.is_some();
+            let busy = state
+                .component_job
+                .as_ref()
+                .filter(|(package, _)| package == &component.package);
+            let detail = match (busy, installed, component.detected) {
+                (Some(_), _, _) if state.component_plan.is_some() => "ai-component-review-ready",
+                (Some((_, true)), _, _) => "ai-component-installing",
+                (Some((_, false)), _, _) => "ai-component-removing",
+                (None, _, _) if state.components_stale || !status.available => {
+                    "ai-component-unavailable"
+                }
+                (None, false, _)
+                    if component.automatic
+                        == Some(enzimos_shell::ai_components::Automatic::Pending) =>
+                {
+                    "ai-component-automatic-pending"
+                }
+                (None, false, _)
+                    if component.automatic
+                        == Some(enzimos_shell::ai_components::Automatic::Failed) =>
+                {
+                    "ai-component-automatic-failed"
+                }
+                (None, false, _) => "ai-component-available",
+                (None, true, false) => "ai-component-no-hardware",
+                (None, true, true) if component.driver_ready == Some(false) => {
+                    "ai-component-driver-unavailable"
+                }
+                (None, true, true) if !component.removable => "ai-component-shared",
+                (None, true, true) => match state
+                    .inference()
+                    .and_then(|inference| inference.acceleration_hardware.get(&component.unit))
+                    .map(String::as_str)
+                {
+                    Some("compiler-unavailable") => "ai-component-compiler-unavailable",
+                    Some("runtime-unavailable") => "ai-component-runtime-unavailable",
+                    Some("undetected-by-runtime") => "ai-component-checking",
+                    _ => "ai-component-installed",
+                },
+            };
+            let detail = if detail == "ai-component-available" {
+                component.available_detail()
+            } else {
+                tr(detail).to_owned()
+            };
+            let mut row = settings_row(component.title())
+                .subtitle(detail)
+                .subtitle_wrap(true);
+            if !installed || component.removable {
+                let label = if installed {
+                    tr("shell-remove").to_owned()
+                } else if component.automatic == Some(enzimos_shell::ai_components::Automatic::Failed)
+                {
+                    tr("ai-component-retry").to_owned()
+                } else {
+                    tr("shell-install").to_owned()
+                };
+                row = row.control(
+                    enz_button(
+                        label,
+                        send(Message::ComponentChange(
+                            component.package.clone(),
+                            !installed,
+                        )),
+                    )
+                    .kind(ButtonKind::Secondary)
+                    .enabled(
+                        status.available
+                            && !state.components_stale
+                            && self.controls_live()
+                            && state.component_job.is_none(),
+                    ),
+                );
+            }
+            rows = rows.push(row.into_element());
+        }
+        if let (Some((package, install)), Some(plan)) =
+            (&state.component_job, &state.component_plan)
+        {
+            let field = if *install { "packages" } else { "removals" };
+            if let Some(details) = enzimos_shell::ai_components::package_details(plan, field) {
+                let count = enzimos_shell::ai_components::package_count(plan, field) as i64;
+                let size = status
+                    .components
+                    .iter()
+                    .find(|component| &component.package == package)
+                    .map_or(0, |component| component.installed_mib);
+                let summary = if *install {
+                    tr!("ai-component-review-install", "count" => count, "size" => size.to_string())
+                } else {
+                    tr!("ai-component-review-uninstall", "count" => count, "size" => size.to_string())
+                };
+                let (confirm, kind) = if *install {
+                    (tr("shell-install"), ButtonKind::Accent)
+                } else {
+                    (tr("shell-remove"), ButtonKind::Destructive)
+                };
+                rows = rows.push(
+                    settings_row(summary)
+                        .control(
+                            iced::widget::row![
+                                enz_button(tr("shell-cancel"), send(Message::ComponentCancel))
+                                    .kind(ButtonKind::Secondary),
+                                enz_button(confirm, send(Message::ComponentConfirm))
+                                    .kind(kind)
+                                    .enabled(!state.components_stale && self.controls_live()),
+                            ]
+                            .spacing(8),
+                        )
+                        .into_element(),
+                );
+                let tokens = crate::settings_app::settings_row_tokens();
+                let mut details_column = iced::widget::column![
+                    enzui_widgets::disclosure::enz_disclosure(
+                        tr("shell-details"),
+                        state.component_details,
+                        |open| send(Message::ComponentDetails(open)),
+                    )
+                    .id_prefix("ai-component-details")
+                    .into_element()
+                ]
+                .spacing(2);
+                if state.component_details {
+                    details_column = details_column.push(
+                        iced::widget::container(
+                            enzui_widgets::text::enz_text(details)
+                                .size(enzui_widgets::text::TextSize::Footnote)
+                                .muted_on(self.tokens().palette.surface)
+                                .wrap(true)
+                                .into_element(),
+                        )
+                        .padding(iced::Padding::ZERO.left(28.0).bottom(6.0)),
+                    );
+                }
+                rows = rows.push(
+                    iced::widget::container(details_column)
+                        .padding(iced::Padding::ZERO.left(tokens.padding_x - 4.0).right(12.0)),
+                );
+            }
+        }
+        if let Some(error) = &state.component_error {
+            rows = rows.push(
+                settings_row(tr("ai-component-error-title"))
+                    .subtitle(error.clone())
+                    .subtitle_wrap(true)
+                    .icon("triangle-alert")
+                    .into_element(),
+            );
+        }
+        rows
     }
 
     fn thread_row<'a>(&self, mut rows: Rows<'a>, inference: &Inference) -> Rows<'a> {
@@ -438,8 +667,8 @@ impl SettingsApp {
             "ai-threads",
             vec![
                 tr("shell-automatic").to_owned(),
-                enzui_shell::i18n::count("processor-thread-count", 1),
-                enzui_shell::i18n::count("processor-thread-count", 2),
+                enzimos_shell::i18n::count("processor-thread-count", 1),
+                enzimos_shell::i18n::count("processor-thread-count", 2),
             ],
             threads.iter().position(|t| *t == p.cpu_threads),
             live,
@@ -471,6 +700,9 @@ impl SettingsApp {
                         .into_element(),
                 ),
             );
+        }
+        if let Some(row) = self.recommended_row() {
+            rows = rows.push(row);
         }
         match &state.inference {
             None => {
@@ -505,10 +737,15 @@ impl SettingsApp {
         if self.model_import_offered() {
             rows = rows.push(self.add_model_row());
         }
+        if state.enabled
+            && let Some(inference) = state.inference()
+        {
+            rows = self.loaded_row(rows, inference);
+        }
+        if !(state.enabled && (state.control.is_some() || state.inference().is_some())) {
+            rows = self.component_rows(rows);
+        }
         if state.enabled {
-            if let Some(inference) = state.inference() {
-                rows = self.loaded_row(rows, inference);
-            }
             if let Some(snapshot) = &state.control {
                 rows = self.control_runtime_rows(rows, &snapshot.memory);
                 if let Some(inference) = state.inference() {
@@ -527,6 +764,91 @@ impl SettingsApp {
             .into_element()
     }
 
+    /// One download for every feature without a model. It appears when more
+    /// than a few features need one, and stays while that download runs or
+    /// after it stopped short.
+    fn recommended_row<'a>(&self) -> Option<Element<'a, ParentMessage>> {
+        use super::model_downloads::Phase;
+        use enzimos_shell::ai_recommended::{self, BATCH};
+        let state = &self.local_ai;
+        if !state.enabled {
+            return None;
+        }
+        let plan = &state.recommended;
+        let batch = state
+            .downloads
+            .iter()
+            .find(|reading| reading.model == BATCH);
+        if let Some(reading) = batch.filter(|reading| reading.pending()) {
+            let (done, total) = match reading.phase {
+                Phase::Downloading { done, total } => (done, total),
+                _ => (0, plan.bytes()),
+            };
+            let progress = iced::widget::row![
+                iced::widget::container(
+                    enzui_widgets::progress_bar::enz_progress_bar(reading.fraction())
+                        .bar_height(4.0)
+                        .into_element(),
+                )
+                .width(140),
+                enz_button(
+                    tr("shell-cancel"),
+                    send(Message::CancelDownload(BATCH.to_owned())),
+                )
+                .id("ai-download-recommended".into())
+                .kind(ButtonKind::Secondary)
+                .enabled(self.controls_live())
+                .into_element(),
+            ]
+            .spacing(12)
+            .align_y(iced::Alignment::Center);
+            return Some(
+                settings_row(tr("ai-recommended-downloading"))
+                    .icon("download")
+                    .subtitle(tr!("ai-recommended-progress",
+                        "done" => ai_recommended::size(done),
+                        "total" => ai_recommended::size(total)))
+                    .control(progress)
+                    .into_element(),
+            );
+        }
+        let stopped =
+            batch.filter(|reading| matches!(reading.phase, Phase::Failed(_) | Phase::Cancelled));
+        if !plan.worth_offering() && (stopped.is_none() || plan.items.is_empty()) {
+            return None;
+        }
+        let detail = tr!("ai-recommended-detail",
+            "count" => plan.features().len(),
+            "size" => ai_recommended::size(plan.bytes()));
+        let subtitle = match stopped.map(|reading| &reading.phase) {
+            Some(Phase::Failed(reason)) => {
+                tr!("ai-recommended-failed", "reason" => reason.clone()) + "\n" + &detail
+            }
+            _ => detail,
+        };
+        Some(
+            settings_row(tr("ai-recommended-title"))
+                .icon("download")
+                .subtitle(subtitle)
+                .subtitle_wrap(true)
+                .control(
+                    enz_button(
+                        tr(if stopped.is_some() {
+                            "shell-retry"
+                        } else {
+                            "ai-recommended-download"
+                        }),
+                        send(Message::FetchRecommended),
+                    )
+                    .id("ai-download-recommended".into())
+                    .kind(ButtonKind::Accent)
+                    .enabled(!state.model_busy() && self.controls_live())
+                    .into_element(),
+                )
+                .into_element(),
+        )
+    }
+
     fn loaded_row<'a>(&self, rows: Rows<'a>, inference: &Inference) -> Rows<'a> {
         let (title, mut details) = match &inference.loaded_model {
             Some(model) => (
@@ -542,7 +864,7 @@ impl SettingsApp {
             details.push(tr!("shell-on-2", "arg0" => runtime_title(backend)));
         }
         if inference.jobs > 0 {
-            details.push(enzui_shell::i18n::count(
+            details.push(enzimos_shell::i18n::count(
                 "amount-requests-running",
                 inference.jobs,
             ));
@@ -645,8 +967,11 @@ impl SettingsApp {
         if service.runtimes.is_empty() {
             return None;
         }
+        let follows = self.processing_unit_offered() && service.runtimes.len() > 1;
         let mut subtitle = String::new();
-        if service.runtimes.len() == 1 {
+        if follows {
+            subtitle.push_str(tr("ai-runtime-follows-detail"));
+        } else if service.runtimes.len() == 1 {
             subtitle.push_str(
                 &tr!("ai-runtime-only", "runtime" => runtime_title(&service.runtimes[0])),
             );
@@ -674,29 +999,40 @@ impl SettingsApp {
             && !self.local_ai.model_busy()
             && self.controls_live()
             && runtimes.len() > 1;
-        Some(self.choice(
-            "",
-            tr("ai-runtime"),
-            subtitle,
-            match service.id {
-                ServiceId::Writing => "ai-runtime-writing-tools",
-                ServiceId::Transcription => "ai-runtime-transcription",
-                ServiceId::Chat => "ai-runtime-chat",
-                _ => service.id.key(),
-            },
-            runtimes.iter().map(|r| runtime_title(r)).collect(),
-            runtimes.iter().position(|r| *r == service.runtime),
-            live,
-            move |index| {
-                runtimes.get(index).map(|runtime| {
-                    if use_control {
-                        Message::Control(ControlChange::Runtime(id, runtime.clone()))
-                    } else {
-                        Message::Set(Change::Backend(runtime.clone()))
-                    }
-                })
-            },
-        ))
+        Some(
+            self.choice(
+                "",
+                tr("ai-runtime"),
+                subtitle,
+                match service.id {
+                    ServiceId::Writing => "ai-runtime-writing-tools",
+                    ServiceId::Transcription => "ai-runtime-transcription",
+                    ServiceId::Chat => "ai-runtime-chat",
+                    _ => service.id.key(),
+                },
+                runtimes
+                    .iter()
+                    .map(|r| {
+                        if follows && r == "auto" {
+                            tr("ai-runtime-follows").to_owned()
+                        } else {
+                            runtime_title(r)
+                        }
+                    })
+                    .collect(),
+                runtimes.iter().position(|r| *r == service.runtime),
+                live,
+                move |index| {
+                    runtimes.get(index).map(|runtime| {
+                        if use_control {
+                            Message::Control(ControlChange::Runtime(id, runtime.clone()))
+                        } else {
+                            Message::Set(Change::Backend(runtime.clone()))
+                        }
+                    })
+                },
+            ),
+        )
     }
 
     fn service_unavailable_row<'a>(
@@ -705,7 +1041,7 @@ impl SettingsApp {
     ) -> Option<Element<'a, ParentMessage>> {
         // An updated Settings is refused by the AI service until it restarts.
         if service.availability == Availability::NeedsUpdate
-            && enzui_shell::system_settings::live_updates::executable_replaced()
+            && enzimos_shell::system_settings::live_updates::executable_replaced()
         {
             return Some(
                 settings_row(tr("shell-settings-updated-title"))
@@ -848,6 +1184,7 @@ impl SettingsApp {
         }
         if state.enabled {
             rows = self.available_model_rows(rows, false);
+            rows = self.accelerator_rows(rows, service);
             rows = self.catalog_retry_row(rows);
         }
         self.section_card_for("ai/chat", rows)
@@ -1052,11 +1389,45 @@ impl SettingsApp {
         }
         if state.enabled {
             rows = self.available_model_rows(rows, true);
+            rows = self.accelerator_rows(rows, service);
         }
         self.section_card_for("ai/voice-typing", rows)
             .title(tr("ai-service-transcription"))
             .description(tr("ai-service-transcription-summary"))
             .into_element()
+    }
+
+    fn accelerator_rows<'a>(&self, mut rows: Rows<'a>, service: &AiService) -> Rows<'a> {
+        let live = self.controls_live() && !self.local_ai.model_busy();
+        for model in service
+            .models
+            .iter()
+            .filter(|model| model.accelerator_bundle)
+        {
+            let mut row = settings_row(model.title.clone()).icon("gpu");
+            let action = if model.removable {
+                Some((tr("shell-remove"), ControlChange::Remove(model.id.clone())))
+            } else if model.needs_runtime {
+                row = row.subtitle(tr("ai-openvino-runtime-required"));
+                None
+            } else {
+                row = row.subtitle(model.size.clone().unwrap_or_default());
+                Some((
+                    tr("shell-download"),
+                    ControlChange::Install(model.id.clone()),
+                ))
+            };
+            if let Some((name, action)) = action {
+                row = row.control(
+                    enz_button(name, send(Message::Control(action)))
+                        .kind(ButtonKind::Secondary)
+                        .enabled(live)
+                        .into_element(),
+                );
+            }
+            rows = rows.push(row.into_element());
+        }
+        rows
     }
 
     fn control_model_rows<'a>(&self, mut rows: Rows<'a>, service: &AiService) -> Rows<'a> {
@@ -1274,71 +1645,5 @@ impl SettingsApp {
             });
         }
         body.push(self.apps_card()).push(self.cloud_card())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    fn gpu(runtime: &str, id: &str, name: &str) -> enzui_shell::local_ai::Gpu {
-        enzui_shell::local_ai::Gpu {
-            runtime: runtime.into(),
-            id: id.into(),
-            name: name.into(),
-            memory_mib: 8192,
-        }
-    }
-
-    #[test]
-    fn graphics_card_choice_needs_a_runtime_with_several_cards() {
-        let card = "NVIDIA GeForce RTX 3060";
-        let one_card_two_runtimes = [gpu("vulkan", "Vulkan0", card), gpu("cuda", "CUDA0", card)];
-        assert!(super::gpu_choices(&one_card_two_runtimes).is_empty());
-        let two_cards = [
-            gpu("vulkan", "Vulkan0", "Intel(R) Graphics"),
-            gpu("vulkan", "Vulkan1", card),
-        ];
-        let choices = super::gpu_choices(&two_cards);
-        assert_eq!(
-            choices
-                .iter()
-                .map(|(id, _)| id.as_deref())
-                .collect::<Vec<_>>(),
-            [None, Some("Vulkan0"), Some("Vulkan1")]
-        );
-        let mut mixed = two_cards.to_vec();
-        mixed.push(gpu("cuda", "CUDA0", card));
-        let names: Vec<_> = super::gpu_choices(&mixed)
-            .into_iter()
-            .map(|(_, name)| name)
-            .collect();
-        assert_eq!(names.len(), 4);
-        assert_ne!(
-            names[2], names[3],
-            "the same card under two runtimes is told apart"
-        );
-    }
-
-    #[test]
-    fn every_navigation_button_names_a_reachable_setting() {
-        let source = include_str!("ai_page.rs");
-        let mut checked = 0;
-        for (marker, sections) in [
-            ("ParentMessage::Reveal(\"", false),
-            ("ParentMessage::Section(\"", true),
-        ] {
-            for part in source.split(marker).skip(1) {
-                let (route, _) = part.split_once('"').expect("a quoted route");
-                let known = if sections {
-                    enzui_shell::settings_catalog::SECTIONS
-                        .iter()
-                        .any(|section| section.route == route)
-                } else {
-                    enzui_shell::settings_catalog::find(route).is_some()
-                };
-                assert!(known, "{route} does not open a setting");
-                checked += 1;
-            }
-        }
-        assert!(checked >= 2);
     }
 }

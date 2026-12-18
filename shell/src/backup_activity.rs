@@ -84,7 +84,7 @@ impl Tracker {
                     let _ = job.finish(outcome(status, shown.since));
                 }
                 if self.publisher.is_none() {
-                    self.publisher = Publisher::new("dev.enzui.Settings").ok();
+                    self.publisher = Publisher::new("dev.enzim.Settings").ok();
                 }
                 self.job = self.publisher.as_ref().and_then(|publisher| {
                     publisher

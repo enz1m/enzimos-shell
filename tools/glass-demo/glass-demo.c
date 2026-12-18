@@ -172,7 +172,7 @@ int main(int argc, char** argv) {
     struct xdg_toplevel* top = xdg_surface_get_toplevel(xdg);
     xdg_toplevel_add_listener(top, &top_listener, NULL);
     xdg_toplevel_set_title(top, pattern ? "Glass backdrop" : "Glass demo");
-    xdg_toplevel_set_app_id(top, pattern ? "dev.enzui.GlassBackdrop" : "dev.enzui.GlassDemo");
+    xdg_toplevel_set_app_id(top, pattern ? "dev.enzim.GlassBackdrop" : "dev.enzim.GlassDemo");
     wl_surface_commit(surface);
     while (!configured && wl_display_dispatch(display) != -1) {}
 

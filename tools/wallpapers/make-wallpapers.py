@@ -3,8 +3,9 @@
 
     tools/wallpapers/make-wallpapers.py OUTPUT_DIRECTORY [--only 1 6]
 
-Writes enzimos-<design>[-dark|-light].webp at 3840x2160 and, from Deep Field
-(dark), the 1920x1080 fallback picture assets/wallpaper.png. Deterministic:
+Writes enzimos-<design>[-dark|-light].webp at 3840x2160, the variants for other
+screen shapes under aspects/, and, from Graphite (dark), the 1920x1080 fallback
+picture assets/wallpaper.png. The shipped set is rendered with --label Alpha. Deterministic:
 fixed seeds, no network. Needs Pillow, numpy and rsvg-convert (for the vector
 mark). The drafting label uses JetBrains Mono from ./fonts (SIL OFL).
 """
@@ -27,8 +28,21 @@ ROOT = HERE.parents[1]
 MARK_SVG = ROOT / "assets/brand/enzimos-mark-small.svg"
 FONTS = HERE / "fonts"
 JETBRAINS = FONTS / "JetBrainsMono-Regular.ttf"
+ARCHIVO = FONTS / "Archivo[wdth,wght].ttf"
 
 FULL = (3840, 2160)
+# Variants for other screen shapes, so the mark keeps its place instead of being
+# cropped away by fill scaling. The Shell picks the one nearest the output's shape.
+ASPECTS = {
+    "16x10": (3840, 2400),
+    "3x2": (3840, 2560),
+    "4x3": (3200, 2400),
+    "21x9": (3440, 1440),
+    "9x16": (2160, 3840),
+}
+# The release label set beside the mark, in the wordmark's typeface; None for none.
+LABEL = None
+LABEL_STYLE = "inline"
 F32 = np.float32
 
 # Vectorized sRGB and OKLab conversions operate on (..., 3) float32 arrays.
@@ -246,18 +260,61 @@ def mark_alpha(size: int) -> np.ndarray:
 
 
 def place_mark(img, c: Canvas, tone_lab, strength, corner="br", size=0.03, margin=0.05):
-    """Small, low-contrast mark in a corner, clear of bar, dock and clock."""
+    """Small, low-contrast mark in a corner, clear of bar, dock and clock, with the
+    optional release label beside it (inline) or under it (stacked)."""
     s = max(16, int(round(size * c.H)))
     m = int(round(margin * c.H))
-    a = mark_alpha(s) * strength
+    label = label_alpha(c, s) if LABEL else None
+    stacked = label is not None and LABEL_STYLE == "stacked"
+    gap = int(round(s * (0.30 if stacked else 0.34)))
+    y0 = c.H - m - s
+    if stacked:
+        y0 -= gap + label.shape[0]
     if corner == "br":
-        x0, y0 = c.W - m - s, c.H - m - s
+        x0 = c.W - m - s
+        if stacked:
+            x0 = min(x0, c.W - m - (s + label.shape[1]) // 2)
     elif corner == "bl":
-        x0, y0 = m, c.H - m - s
+        x0 = m
+        if stacked:
+            x0 = max(x0, m + (label.shape[1] - s) // 2)
     else:
         raise ValueError(corner)
-    region = img[y0:y0 + s, x0:x0 + s]
-    paint(region, tone_lab, a)
+    paint(img[y0:y0 + s, x0:x0 + s], tone_lab, mark_alpha(s) * strength)
+    if label is None:
+        return
+    lh, lw = label.shape
+    if stacked:
+        lx, ly = x0 + (s - lw) // 2, y0 + s + gap
+    else:
+        lx = x0 - gap - lw if corner == "br" else x0 + s + gap
+        ly = y0 + (s - lh) // 2
+    paint(img[ly:ly + lh, lx:lx + lw], tone_lab, label * strength)
+
+
+def label_alpha(c: Canvas, mark: int) -> np.ndarray:
+    """Coverage of LABEL in capitals with wide tracking, Archivo at width 125, its
+    cap height a third of the mark."""
+    text = LABEL.upper()
+    cap = mark * 0.36
+    size = 8
+    probe = font(ARCHIVO, 100, wght=600, wdth=125)
+    cap_ratio = (probe.getbbox("H")[3] - probe.getbbox("H")[1]) / 100
+    size = max(8, int(round(cap / cap_ratio)))
+    ss = 4
+    f = font(ARCHIVO, size * ss, wght=600, wdth=125)
+    track = 0.16 * size * ss
+    widths = [f.getlength(ch) for ch in text]
+    width = int(sum(widths) + track * (len(text) - 1)) + 2 * ss
+    top, bottom = f.getbbox("H")[1], f.getbbox("H")[3]
+    canvas = Image.new("L", (width, bottom - top + 2 * ss), 0)
+    draw = ImageDraw.Draw(canvas)
+    x = 0.0
+    for ch, w in zip(text, widths):
+        draw.text((x + ss, ss - top), ch, font=f, fill=255)
+        x += w + track
+    small = canvas.resize((max(1, canvas.width // ss), max(1, canvas.height // ss)), Image.LANCZOS)
+    return np.asarray(small, F32) / 255
 
 
 def font(path, size, opsz=None, wght=None, wdth=None):
@@ -525,19 +582,30 @@ def main():
     parser = argparse.ArgumentParser(description="Render the bundled still wallpapers")
     parser.add_argument("output", type=Path)
     parser.add_argument("--only", type=int, nargs="*")
+    parser.add_argument("--aspects", nargs="*", choices=["16x9", *ASPECTS], default=["16x9", *ASPECTS])
+    parser.add_argument("--label", help="release label beside the mark, such as Alpha")
+    parser.add_argument("--label-style", choices=["inline", "stacked"], default="inline")
     args = parser.parse_args()
+    global LABEL, LABEL_STYLE
+    LABEL, LABEL_STYLE = args.label, args.label_style
     args.output.mkdir(parents=True, exist_ok=True)
     for d in DESIGNS:
         if args.only and d["num"] not in args.only:
             continue
         for var in d["variants"]:
             name = f"enzimos-{d['slug']}" + (f"-{var}" if len(d["variants"]) > 1 else "")
-            started = time.time()
-            im = render(d, var, FULL)
-            im.save(args.output / f"{name}.webp", quality=92, method=4)
-            if d["slug"] == "deep-field" and var == "dark":
-                im.resize((1920, 1080), Image.LANCZOS).save(args.output / "wallpaper.png", optimize=True)
-            print(f"{name}: {time.time() - started:.1f}s", flush=True)
+            for aspect in args.aspects:
+                started = time.time()
+                if aspect == "16x9":
+                    im = render(d, var, FULL)
+                    im.save(args.output / f"{name}.webp", quality=92, method=4)
+                    if d["slug"] == "graphite" and var == "dark":
+                        im.resize((1920, 1080), Image.LANCZOS).save(args.output / "wallpaper.png", optimize=True)
+                else:
+                    (args.output / "aspects").mkdir(exist_ok=True)
+                    im = render(d, var, ASPECTS[aspect])
+                    im.save(args.output / "aspects" / f"{name}-{aspect}.webp", quality=92, method=4)
+                print(f"{name} {aspect}: {time.time() - started:.1f}s", flush=True)
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::system_settings::enzimos::{RecoveryJob, RecoveryPreparation, RollingUpdate};
-use enzui_shell::system_settings::{Backed, LongJob};
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::enzimos::{RecoveryJob, RecoveryPreparation, RollingUpdate};
+use enzimos_shell::system_settings::{Backed, LongJob};
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::widget::{Space, column};
 
@@ -176,7 +176,7 @@ impl SettingsApp {
             (_, None | Some(JobState::Done(Ok(false)))) => match (rolling, available) {
                 (_, Some((summary, install))) => (summary, Some((start, install, writes))),
                 (Some(RollingUpdate::Failed(message)), _) => (
-                    enzui_shell::system_settings::enzimos::update_refusal_message(message)
+                    enzimos_shell::system_settings::enzimos::update_refusal_message(message)
                         .unwrap_or_else(|| tr("shell-rolling-update-check-failed"))
                         .into(),
                     None,
@@ -203,7 +203,7 @@ impl SettingsApp {
                     && matches!(&message, Parent::System(Message::StartJob(..)));
                 row = row.control(
                     enz_button(label, message)
-                        .kind(if label == enzui_shell::i18n::tr("shell-restart-now") {
+                        .kind(if label == enzimos_shell::i18n::tr("shell-restart-now") {
                             ButtonKind::Primary
                         } else {
                             ButtonKind::Secondary
@@ -239,12 +239,15 @@ impl SettingsApp {
     /// The independent recovery image: whether it is ready, being prepared or
     /// needs another attempt.
     pub(super) fn recovery_row<'a>(&self) -> Element<'a, Parent> {
+        let ready = || {
+            crate::settings_app::settings_row(tr("shell-live-recovery-title"))
+                .subtitle(tr("shell-live-recovery-detail"))
+                .subtitle_wrap(true)
+                .icon("life-buoy")
+                .into_element()
+        };
         let Some(Reading::Updates(Backed::Ready(state))) = self.reading(Panel::Updates) else {
-            return self.info_row(
-                "life-buoy",
-                tr("shell-live-recovery-title"),
-                tr("shell-live-recovery-detail"),
-            );
+            return ready();
         };
         let preparing = state.recovery_job.is_some_and(RecoveryJob::is_active);
         if (!preparing && state.recovery_preparation == RecoveryPreparation::Retryable)
@@ -273,6 +276,12 @@ impl SettingsApp {
                 tr("shell-recovery-environment-publication-failed"),
                 tr("shell-recovery-environment-may-be-unavailable-at-startup"),
             )
+        } else if state.recovery_job == Some(RecoveryJob::NoSpace) {
+            self.info_row(
+                "circle-alert",
+                tr("shell-recovery-environment-not-updated-no-space"),
+                tr("shell-recovery-environment-may-be-unavailable-at-startup"),
+            )
         } else if state.recovery_job == Some(RecoveryJob::PublishEnvironment) {
             self.info_row(
                 "life-buoy",
@@ -280,11 +289,7 @@ impl SettingsApp {
                 tr("shell-updates-wait-until-it-is-ready"),
             )
         } else if state.recovery_images_ready && !preparing {
-            self.info_row(
-                "life-buoy",
-                tr("shell-live-recovery-title"),
-                tr("shell-live-recovery-detail"),
-            )
+            ready()
         } else {
             self.info_row(
                 "life-buoy",
@@ -300,7 +305,7 @@ pub(super) fn marked_row<'a>(row: Element<'a, Parent>) -> Element<'a, Parent> {
     iced::widget::row![
         iced::widget::container(
             iced::widget::container(
-                enzui_shell::brand::mark(tokens.icon_size + 2.0).into_element()
+                enzimos_shell::brand::mark(tokens.icon_size + 2.0).into_element()
             )
             .center_x(tokens.icon_slot)
         )

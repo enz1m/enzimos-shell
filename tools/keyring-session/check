@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+probe=$(mktemp)
+trap 'unlink "$probe"' EXIT
+source_dir=$(dirname "$(realpath "$0")")
+"${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror "$source_dir/probe.c" -lpam -lcrypto -lsystemd -o "$probe"
+"$probe"
+echo "keyring logind session admission: ok"

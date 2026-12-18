@@ -42,7 +42,7 @@ const NETWORK_SERVICES: [(&str, &str); 3] = [
 pub struct Platform {
     /// `os-release` names enzimOS.
     pub enzimos: bool,
-    /// `org.enzimos.System1` answered.
+    /// `dev.enzim.System1` answered.
     pub system1: bool,
     /// NetworkManager runs on the system bus.
     pub network_manager: bool,
@@ -187,6 +187,12 @@ pub fn features(route: &str) -> &'static [Feature] {
 /// system service's pages wait for it.
 #[must_use]
 pub fn shows(platform: Option<&Platform>, route: &str) -> bool {
+    if route == "googlebook" || route.starts_with("googlebook/") {
+        return crate::googlebook_light_bar::googlebook();
+    }
+    if route == "display/brightness" {
+        return crate::system_controls::backlight_present(std::path::Path::new("/sys"));
+    }
     features(route).iter().all(|feature| match platform {
         Some(platform) => platform.offers(*feature),
         None => !matches!(*feature, Feature::SystemService | Feature::Updates),
@@ -211,7 +217,7 @@ fn remember(platform: &Platform) {
 }
 
 /// The platform, detected again when the last detection is older than 30 s.
-/// Once `org.enzimos.System1` has answered it is not asked again.
+/// Once `dev.enzim.System1` has answered it is not asked again.
 pub async fn current() -> Platform {
     let previous = LATEST.lock().ok().and_then(|latest| latest.clone());
     if let Some((at, platform)) = &previous
@@ -231,7 +237,7 @@ pub async fn current() -> Platform {
     detect(&SystemControls::from_environment(), system1).await
 }
 
-/// Detects the platform now; `system1` is whether `org.enzimos.System1`
+/// Detects the platform now; `system1` is whether `dev.enzim.System1`
 /// answered, which the caller has already asked.
 pub async fn detect(controls: &SystemControls, system1: bool) -> Platform {
     let (system, session) = tokio::join!(
@@ -353,7 +359,7 @@ pub(crate) async fn detect_on(
             || on_system("net.hadess.PowerProfiles"),
         cups: tool("lpstat"),
         upower: on_system("org.freedesktop.UPower"),
-        background_apps: on_session("org.enzimos.Background1"),
+        background_apps: on_session("dev.enzim.Background1"),
         game_mode: on_session("com.feralinteractive.GameMode"),
         local_ai: tool("enzimos-inference-models"),
         thunderbolt: thunderbolt && on_system("org.freedesktop.bolt"),

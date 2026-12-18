@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 mod category;
 mod entries;
 mod search;
@@ -6,7 +6,9 @@ mod sections;
 
 pub use category::{Category, Folder, Group};
 pub use entries::ENTRIES;
-pub use search::{DESKTOP_GROUP_LIMIT, SearchDestination, SearchGroup, SearchRank, search_groups};
+pub use search::{
+    DESKTOP_GROUP_LIMIT, SearchDestination, SearchGroup, SearchRank, find_section, search_groups,
+};
 pub use sections::{SECTIONS, Section};
 
 #[derive(Clone, Copy, Debug)]
@@ -79,6 +81,7 @@ pub fn category(page: &str) -> Option<Category> {
         "remote" => Category::Remote,
         "sound" => Category::Sound,
         "power" => Category::Power,
+        "googlebook" => Category::Googlebook,
         "keyboard" => Category::Keyboard,
         "controllers" => Category::Controllers,
         "accessibility" => Category::Accessibility,
@@ -94,6 +97,7 @@ pub fn category(page: &str) -> Option<Category> {
         "agents" => Category::Agents,
         "apps" => Category::Apps,
         "users" => Category::Users,
+        "privacy-security" => Category::PrivacySecurity,
         "quick-search" => Category::Search,
         "notifications" => Category::Notifications,
         "capture" => Category::Capture,
@@ -133,6 +137,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "wallpaper/hide_date" | "datetime/lock_wallpaper_date" | "datetime/lock_date" => {
             "calendar-days"
         }
+        "datetime/lock_media" => "music",
         "datetime/lock_style" => "layers",
         "datetime/lock_layout" => "panels-top-left",
         "datetime/lock_font" => "type",
@@ -169,6 +174,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
             "ai.assistant"
         }
         "shell/assistant_corner" => "corner-down-right",
+        "shell/assistant_entry" => "mouse-pointer",
         "windows/gaps_inner" => "columns-2",
         "windows/gaps_outer" => "square-dashed",
         "windows/border_size" | "windows/border_opacity" | "windows/border_inactive_opacity" => {
@@ -183,6 +189,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "windows/animation_style" => "film",
         "windows/focus_pointer" => "mouse-pointer",
         "windows/restore_apps" => "history",
+        "updates/metered" => "gauge",
         "windows/pointer_acceleration" => "trending-up",
         "windows/left_handed" => "mouse",
         "windows/natural_scroll" => "arrow-down-up",
@@ -193,6 +200,7 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "windows/repeat_delay" => "timer",
         "windows/repeat_rate" => "repeat",
         "windows/caps_lock" => "arrow-big-up",
+        "windows/compose_key" => "type",
         "windows/super_key" => "command",
         "windows/zoom" => "zoom-in",
         "windows/cursor_size" => "mouse-pointer-2",
@@ -224,6 +232,11 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "quick-search/clear-clipboard" => "clipboard-x",
         "keyboard/input_method" => "languages",
         "windows/layout_switch" => "arrow-right-left",
+        "googlebook/mode" => "lightbulb",
+        "googlebook/color" => "palette",
+        "googlebook/brightness" => "sun",
+        "googlebook/charging" => "battery-charging",
+        "googlebook/notifications" => "bell",
         "power/blank" => "monitor-off",
         "power/lock" => "lock",
         "power/suspend" => "moon",
@@ -236,6 +249,8 @@ pub fn icon(route: &str) -> Option<&'static str> {
         "controllers/notify" => "bell",
         "datetime/clock_24h" => "clock-3",
         "datetime/language" => "languages",
+        "display/primary" | "display/bar-all-displays" => "monitor",
+        "display/brightness" => "sun",
         "display/enabled" => "power",
         "display/color" => "palette",
         "display/resolution" => "maximize-2",

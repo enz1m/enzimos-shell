@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 mod accessibility;
 mod agents;
 mod apps;
@@ -7,13 +7,17 @@ pub(super) mod backups;
 mod controllers;
 mod developer;
 mod devices;
+mod scanners;
 mod disk_unlock;
 mod disks;
 mod display;
+mod drivers;
 mod enzimos;
+mod face_unlock;
 mod fingerprint;
 mod firmware;
 mod forms;
+pub(super) use forms::CertificateFor;
 mod input;
 mod live_updates;
 pub(in crate::settings_app) use live_updates::LiveMessage;
@@ -22,12 +26,13 @@ mod network_sharing;
 pub(super) mod phone_link;
 mod power;
 mod remote;
+mod remote_mesh;
 mod sound;
 mod thunderbolt;
 
 use super::{Message as Parent, SettingsApp};
-use enzui_shell::settings_catalog::Category;
-use enzui_shell::system_settings::{
+use enzimos_shell::settings_catalog::Category;
+use enzimos_shell::system_settings::{
     LongJob, Panel, Reading, Request, SystemSettings, UpdateJobPhase,
 };
 use enzui_widgets::{
@@ -53,17 +58,23 @@ pub(super) struct State {
     drafts: Vec<Request>,
     layouts: Option<Layouts>,
     layouts_loading: bool,
+    /// The keyboard the sign-in screen reads, once layouts are loaded.
+    pub(super) sign_in: Option<enzimos_shell::desktop_preferences::SystemKeyboard>,
+    pub(super) sign_in_busy: bool,
+    pub(super) sign_in_error: Option<String>,
+    all_wifi: bool,
     all_vpns: bool,
     pub(super) layout_query: Option<String>,
     display_selected: Option<String>,
     display_confirm: Option<display::DisplayConfirm>,
+    display_revert: Option<display::DisplayRevert>,
     forms: forms::Forms,
     current: Option<Request>,
     failure: Option<(Request, String)>,
     // A change finished while a reading was in flight; that reading may
     // predate it, so read once more.
     reread: bool,
-    pub(super) platform: Option<enzui_shell::platform::Platform>,
+    pub(super) platform: Option<enzimos_shell::platform::Platform>,
     platform_at: Option<Instant>,
     platform_busy: bool,
     jobs: HashMap<LongJob, JobState>,
@@ -76,12 +87,13 @@ pub(super) struct State {
     display_drag: Option<(String, Option<iced::Point>, iced::Point)>,
     display_pointer: Option<iced::Point>,
     parental: Option<ParentalEdit>,
-    controllers: Option<Vec<enzui_shell::controllers::Controller>>,
+    controllers: Option<Vec<enzimos_shell::controllers::Controller>>,
     controller_test: Option<controllers::Test>,
-    controller_seat: enzui_shell::session_activity::State,
+    controller_seat: enzimos_shell::session_activity::State,
     controller_notice: Option<&'static str>,
     developer: developer::Developer,
     firmware: firmware::Firmware,
+    drivers: drivers::Drivers,
     live: live_updates::LiveUpdates,
     update_check: Option<Result<(), String>>,
     checking_updates: bool,
@@ -89,11 +101,13 @@ pub(super) struct State {
     disks: disks::Disks,
     disk_unlock: disk_unlock::DiskUnlock,
     fingerprint: fingerprint::Fingerprint,
+    face: face_unlock::FaceUnlock,
     backup_space: backup_space::BackupSpace,
-    location: enzui_shell::location::Mode,
+    location: enzimos_shell::location::Mode,
     location_error: Option<String>,
     backups: backups::Backups,
     remote: remote::Remote,
+    mesh: remote_mesh::Mesh,
     phone: phone_link::Phone,
     screen_reader: accessibility::ScreenReader,
     microphone: sound::Microphone,
@@ -103,10 +117,10 @@ pub(super) struct State {
 }
 
 pub(super) struct ParentalEdit {
-    account: enzui_shell::parental::Account,
-    apps: Vec<(enzui_shell::default_apps::Launchable, String)>,
+    account: enzimos_shell::parental::Account,
+    apps: Vec<(enzimos_shell::default_apps::Launchable, String)>,
     // `None` while reading (which may ask for an administrator).
-    controls: Option<Result<enzui_shell::parental::Controls, String>>,
+    controls: Option<Result<enzimos_shell::parental::Controls, String>>,
     saving: bool,
     saved: Option<Result<(), String>>,
 }
@@ -124,6 +138,18 @@ impl JobState {
     }
 }
 impl State {
+    /// The localized name of a layout entry such as `de` or `us(intl)`.
+    pub(super) fn layout_label(&self, code: &str) -> String {
+        let localized = enzimos_shell::osk_letters::layout_name_translator();
+        self.layouts
+            .iter()
+            .flat_map(|(all, _)| all)
+            .find(|(entry, _)| entry == code)
+            .map_or_else(|| code.to_uppercase(), |(_, name)| localized(name).to_owned())
+    }
+    pub(super) fn is_demo(&self) -> bool {
+        self.backend.demo
+    }
     pub(super) fn for_environment() -> Self {
         let backend = SystemSettings::from_environment();
         Self {
@@ -137,11 +163,20 @@ impl State {
             drafts: Vec::new(),
             layouts: None,
             layouts_loading: false,
+            sign_in: None,
+            sign_in_busy: false,
+            sign_in_error: None,
+            all_wifi: false,
             all_vpns: false,
             layout_query: None,
             display_selected: None,
             display_confirm: None,
-            forms: forms::Forms::default(),
+            display_revert: None,
+            forms: {
+                let mut forms = forms::Forms::default();
+                forms.scanners.load();
+                forms
+            },
             current: None,
             failure: None,
             reread: false,
@@ -164,6 +199,7 @@ impl State {
             controller_notice: None,
             developer: developer::Developer::default(),
             firmware: firmware::Firmware::default(),
+            drivers: drivers::Drivers::default(),
             live: live_updates::LiveUpdates::default(),
             update_check: None,
             checking_updates: false,
@@ -171,11 +207,13 @@ impl State {
             disks: disks::Disks::default(),
             disk_unlock: disk_unlock::DiskUnlock::default(),
             fingerprint: fingerprint::Fingerprint::default(),
+            face: face_unlock::FaceUnlock::default(),
             backup_space: backup_space::BackupSpace::default(),
-            location: enzui_shell::location::load(),
+            location: enzimos_shell::location::load(),
             location_error: None,
             backups: backups::Backups::default(),
             remote: remote::Remote::default(),
+            mesh: remote_mesh::Mesh::default(),
             phone: phone_link::Phone::default(),
             screen_reader: accessibility::ScreenReader::default(),
             about_details: false,
@@ -194,15 +232,18 @@ pub(super) enum Message {
     Request(Request),
     Applied(Result<(), String>),
     Layouts(Vec<(String, String)>, Option<String>),
+    RefreshPanel,
+    ShowAllWifi(bool),
     ShowAllVpns(bool),
-    Controllers(Vec<enzui_shell::controllers::Controller>),
+    Controllers(Vec<enzimos_shell::controllers::Controller>),
     TestController(Option<String>),
-    ControllerInput(u64, enzui_shell::controllers::Input),
-    ControllerSeat(enzui_shell::session_activity::State),
+    ControllerInput(u64, enzimos_shell::controllers::Input),
+    ControllerSeat(enzimos_shell::session_activity::State),
     VibrateController(u64),
-    ControllerVibration(u64, u64, enzui_shell::controller_vibration::Event),
+    ControllerVibration(u64, u64, enzimos_shell::controller_vibration::Event),
     Developer(developer::DeveloperMessage),
     Firmware(firmware::FirmwareMessage),
+    Drivers(drivers::DriversMessage),
     Live(live_updates::LiveMessage),
     CheckUpdates,
     UpdatesChecked(Result<(), String>),
@@ -210,10 +251,12 @@ pub(super) enum Message {
     Disks(disks::DisksMessage),
     DiskUnlock(disk_unlock::Message),
     Fingerprint(fingerprint::FingerprintMessage),
+    Face(face_unlock::FaceMessage),
     BackupSpace(backup_space::SpaceMessage),
-    Location(enzui_shell::location::Mode),
-    LocationSaved(enzui_shell::location::Mode, Result<(), String>),
+    Location(enzimos_shell::location::Mode),
+    LocationSaved(enzimos_shell::location::Mode, Result<(), String>),
     Remote(remote::RemoteMessage),
+    Mesh(remote_mesh::MeshMessage),
     Phone(phone_link::PhoneMessage),
     ScreenReader(accessibility::ScreenReaderMessage),
     Backups(backups::BackupsMessage),
@@ -222,14 +265,17 @@ pub(super) enum Message {
     ReadHomeStorage,
     HomeStorageRead(Result<Vec<(String, u64)>, String>),
     SetLayouts(Vec<String>),
+    UseLayoutsAtSignIn,
+    SignInSaved(Result<(), String>),
     SelectDisplay(String),
-    SetDisplay(Vec<enzui_shell::system_settings::display::Change>),
+    SetDisplay(Vec<enzimos_shell::system_settings::display::Change>),
     KeepDisplay,
     RevertDisplay,
     Form(forms::Form),
     VpnProfileSelected(String),
+    CertificateSelected(CertificateFor, String),
     Pairing(Pairing),
-    Platform(Box<enzui_shell::platform::Platform>),
+    Platform(Box<enzimos_shell::platform::Platform>),
     StartJob(LongJob, Option<String>),
     UpdateJobPhase(LongJob, UpdateJobPhase),
     JobDone(LongJob, Result<bool, String>),
@@ -243,13 +289,13 @@ pub(super) enum Message {
     DisplayDragStart,
     DisplayDragMove(iced::Point),
     DisplayDragEnd(bool),
-    ParentalOpen(enzui_shell::parental::Account),
+    ParentalOpen(enzimos_shell::parental::Account),
     ParentalLoaded(
         u32,
         Result<
             (
-                enzui_shell::parental::Controls,
-                Vec<(enzui_shell::default_apps::Launchable, String)>,
+                enzimos_shell::parental::Controls,
+                Vec<(enzimos_shell::default_apps::Launchable, String)>,
             ),
             String,
         >,
@@ -263,8 +309,8 @@ pub(super) enum Message {
 
 #[derive(Clone, Debug)]
 pub(super) enum Pairing {
-    Ask(enzui_shell::system_settings::pairing::Prompt),
-    Answer(enzui_shell::system_settings::pairing::Answer),
+    Ask(enzimos_shell::system_settings::pairing::Prompt),
+    Answer(enzimos_shell::system_settings::pairing::Answer),
     Done(Result<(), String>),
 }
 
@@ -320,7 +366,17 @@ impl SettingsApp {
         self.highlighted.is_none_or(|route| self.route_ready(route))
             && self
                 .restore_view
-                .is_none_or(|(route, _)| self.route_ready(route))
+                .is_none_or(|(route, _)| route.is_none_or(|route| self.route_ready(route)))
+    }
+
+    /// The live update overview replaces a one-row placeholder above the
+    /// drivers and firmware cards, and the drivers list replaces its own
+    /// placeholder above firmware.
+    fn updates_layout_ready(&self, route: &str) -> bool {
+        route == "updates/install"
+            || (self.live_loaded()
+                && (!matches!(route, "updates/drivers" | "updates/firmware")
+                    || self.drivers_loaded()))
     }
 
     pub(super) fn route_ready(&self, route: &str) -> bool {
@@ -330,8 +386,15 @@ impl SettingsApp {
         if route.starts_with("users/") {
             return self.users_ready();
         }
+        if route.starts_with("ai/") {
+            // The first inventory can change the height of every card above the target.
+            return self.local_ai_ready();
+        }
+        if route.starts_with("updates/") && !self.updates_layout_ready(route) {
+            return false;
+        }
         let panel =
-            enzui_shell::settings_catalog::find(route).and_then(|entry| panel(entry.category()));
+            enzimos_shell::settings_catalog::find(route).and_then(|entry| panel(entry.category()));
         panel.is_none_or(|panel| self.system.readings.contains_key(&panel))
             && (!matches!(
                 route,
@@ -361,7 +424,7 @@ impl SettingsApp {
         })
     }
     /// Shows the page until platform detection establishes that its backend is unavailable.
-    pub(super) fn offers(&self, feature: enzui_shell::platform::Feature) -> bool {
+    pub(super) fn offers(&self, feature: enzimos_shell::platform::Feature) -> bool {
         self.system
             .platform
             .as_ref()
@@ -371,7 +434,7 @@ impl SettingsApp {
         if category == Category::PrivacySecurity {
             self.system.disk_unlock.available()
         } else {
-            enzui_shell::platform::shows(self.system.platform.as_ref(), category.page())
+            enzimos_shell::platform::shows(self.system.platform.as_ref(), category.page())
         }
     }
     pub(super) fn disk_unlock_fell_back(&self) -> bool {
@@ -383,21 +446,22 @@ impl SettingsApp {
         Some(if services.is_empty() {
             tr("shell-no-network-service-is-running").to_owned()
         } else {
-            enzui_shell::tr!("shell-managed-by", "arg0" => services.join(", "))
+            enzimos_shell::tr!("shell-managed-by", "arg0" => services.join(", "))
         })
     }
     /// Whether a catalog route is listed: its page and the setting itself.
-    pub(super) fn route_shown(&self, entry: enzui_shell::settings_catalog::Entry) -> bool {
+    pub(super) fn route_shown(&self, entry: enzimos_shell::settings_catalog::Entry) -> bool {
         self.category_available(entry.category())
             && self.local_ai_route_shown(entry.route)
-            && enzui_shell::platform::shows(self.system.platform.as_ref(), entry.route)
+            && ((entry.route == "display/brightness" && self.system.is_demo())
+                || enzimos_shell::platform::shows(self.system.platform.as_ref(), entry.route))
     }
     /// Whether a launch request or search choice for `route` is refused:
     /// only once the platform is known to lack it, so a request that
     /// arrives before detection opens and is moved on when it finishes.
     pub(super) fn route_refused(&self, route: &str) -> bool {
-        self.system.platform.is_some()
-            && !enzui_shell::platform::shows(self.system.platform.as_ref(), route)
+        (self.system.platform.is_some() || route.split('/').next() == Some("googlebook"))
+            && !enzimos_shell::platform::shows(self.system.platform.as_ref(), route)
     }
     pub(super) fn microphone_window_events(&self) -> iced::Subscription<Parent> {
         iced::window::events().filter_map(|(id, event)| {
@@ -416,13 +480,26 @@ impl SettingsApp {
     }
     /// How often the settings tick runs: every second for a countdown, the
     /// sound levels (read every 2 s) or a backup setup that is waiting;
-    /// otherwise every 5 s, as often as any other page is read again.
+    /// static pages only need the 30 s platform availability check.
     pub(super) fn tick_period(&self) -> Duration {
         if self.display_confirm_pending()
             || panel(self.page) == Some(Panel::Sound)
             || self.backup_setup_waiting()
         {
             Duration::from_secs(1)
+        } else if matches!(
+            self.page,
+            Category::Windows
+                | Category::Search
+                | Category::Notifications
+                | Category::Capture
+                | Category::Googlebook
+                | Category::Input
+                | Category::Controllers
+                | Category::About
+        ) || (self.page == Category::Appearance && !self.live_wallpaper_preview_visible())
+        {
+            Duration::from_secs(30)
         } else {
             Duration::from_secs(5)
         }
@@ -458,7 +535,11 @@ impl SettingsApp {
     }
     pub(super) fn read_system(&mut self, force: bool) -> Task<Parent> {
         if self.page == Category::Users {
-            return Task::batch([self.read_users(), self.fingerprint_read(force)]);
+            return Task::batch([
+                self.read_users(),
+                self.fingerprint_read(force),
+                self.face_read(force),
+            ]);
         }
         if self.page == Category::Developer {
             return self.developer_read(force);
@@ -493,7 +574,11 @@ impl SettingsApp {
             return self.read_disk_unlock(force);
         }
         let firmware = if self.page == Category::Updates {
-            Task::batch([self.firmware_read(force), self.live_read(force)])
+            Task::batch([
+                self.firmware_read(force),
+                self.drivers_read(force),
+                self.live_read(force),
+            ])
         } else {
             Task::none()
         };
@@ -505,7 +590,9 @@ impl SettingsApp {
 
     fn read_panel(&mut self, force: bool) -> Task<Parent> {
         if self.page == Category::Remote {
-            return self.remote_read(force);
+            let remote = self.remote_read(force);
+            let mesh = self.mesh_read(force);
+            return Task::batch([remote, mesh]);
         }
         if self.page == Category::Ai {
             let assistant = self.assistant_read();
@@ -527,7 +614,7 @@ impl SettingsApp {
             self.system.layouts_loading = true;
             let backend = self.system.backend.clone();
             return Task::perform(
-                async move { enzui_shell::system_settings::keyboard_layouts(&backend).await },
+                async move { enzimos_shell::system_settings::keyboard_layouts(&backend).await },
                 |(layouts, system)| Parent::System(Message::Layouts(layouts, system)),
             );
         }
@@ -695,7 +782,7 @@ impl SettingsApp {
             Message::ChooseWorldClock(zone) => {
                 self.system.forms.clock_query = None;
                 self.update(Parent::Change(
-                    enzui_shell::settings::Change::WorldClockAdd(zone),
+                    enzimos_shell::settings::Change::WorldClockAdd(zone),
                 ))
             }
             Message::NightTime(from, event) => {
@@ -715,16 +802,16 @@ impl SettingsApp {
                         self.system.night_error = None;
                         let minutes = (time.seconds_since_midnight() / 60) as u16;
                         let change = if from {
-                            enzui_shell::night_light::Change::From(minutes)
+                            enzimos_shell::night_light::Change::From(minutes)
                         } else {
-                            enzui_shell::night_light::Change::To(minutes)
+                            enzimos_shell::night_light::Change::To(minutes)
                         };
-                        self.update(Parent::Change(enzui_shell::settings::Change::NightLight(
+                        self.update(Parent::Change(enzimos_shell::settings::Change::NightLight(
                             change,
                         )))
                     }
                     TimeFieldEvent::Refused(_) => {
-                        self.system.night_error = Some(tr("shell-type-a-time-like-20-00").into());
+                        self.system.night_error = Some(self.time_example_hint());
                         Task::none()
                     }
                 }
@@ -791,13 +878,16 @@ impl SettingsApp {
             Message::VpnProfileSelected(path) => {
                 self.form_message(forms::Form::VpnPath(Some(path)))
             }
+            Message::CertificateSelected(target, path) => {
+                self.form_message(forms::Form::CertificateChosen(target, path))
+            }
             Message::Pairing(Pairing::Ask(prompt)) => {
                 // Informational codes replace each other; questions wait
                 // their turn so none is dropped unanswered.
                 self.system
                     .forms
                     .pair_prompts
-                    .retain(enzui_shell::system_settings::pairing::Prompt::needs_answer);
+                    .retain(enzimos_shell::system_settings::pairing::Prompt::needs_answer);
                 self.system.forms.pair_prompts.push(prompt);
                 Task::none()
             }
@@ -807,7 +897,7 @@ impl SettingsApp {
                     .forms
                     .pair_prompts
                     .iter()
-                    .position(enzui_shell::system_settings::pairing::Prompt::needs_answer)
+                    .position(enzimos_shell::system_settings::pairing::Prompt::needs_answer)
                 {
                     self.system.forms.pair_prompts.remove(index).answer(answer);
                 }
@@ -833,13 +923,13 @@ impl SettingsApp {
                 });
                 Task::perform(
                     async move {
-                        let controls = enzui_shell::parental::controls(&account).await?;
+                        let controls = enzimos_shell::parental::controls(&account).await?;
                         let apps = tokio::task::spawn_blocking(|| {
-                            let refs = enzui_shell::parental::flatpak_refs();
-                            enzui_shell::default_apps::launchable()
+                            let refs = enzimos_shell::parental::flatpak_refs();
+                            enzimos_shell::default_apps::launchable()
                                 .into_iter()
                                 .filter_map(|app| {
-                                    Some((enzui_shell::parental::key(&app, &refs)?, app))
+                                    Some((enzimos_shell::parental::key(&app, &refs)?, app))
                                 })
                                 .map(|(key, app)| (app, key))
                                 .collect()
@@ -907,7 +997,7 @@ impl SettingsApp {
                 let account = edit.account.clone();
                 let uid = account.uid;
                 Task::perform(
-                    async move { enzui_shell::parental::set_controls(&account, &controls).await },
+                    async move { enzimos_shell::parental::set_controls(&account, &controls).await },
                     move |result| Parent::System(Message::ParentalSaved(uid, result)),
                 )
             }
@@ -970,32 +1060,49 @@ impl SettingsApp {
             }
             Message::SetDisplay(change) => self.request_display(change),
             Message::KeepDisplay => {
-                if let Some(confirm) = self.system.display_confirm.take() {
+                let (layout, reapply) = if let Some(confirm) = self.system.display_confirm.take() {
                     confirm.finish();
-                }
-                match self.system.readings.get(&Panel::Display) {
+                    (self.display_layout(), None)
+                } else if let Some(revert) = self.system.display_revert.take() {
+                    // The countdown ended as Keep was clicked; the click still wins.
+                    let layout = revert.keep();
+                    (layout.clone(), Some(layout))
+                } else {
+                    // Nothing is waiting, so the shown layout was never confirmed.
+                    return Task::none();
+                };
+                let save = match self.system.readings.get(&Panel::Display) {
                     Some(Reading::Display(d)) => {
-                        let saved = enzui_shell::system_settings::display::saved(
-                            d,
-                            &enzui_shell::system_settings::display::layout(d),
-                        );
-                        self.update(Parent::Change(enzui_shell::settings::Change::Displays(
+                        let saved = enzimos_shell::system_settings::display::saved(d, &layout);
+                        self.update(Parent::Change(enzimos_shell::settings::Change::Displays(
                             saved,
                         )))
                     }
                     _ => Task::none(),
+                };
+                match reapply {
+                    Some(layout) => Task::batch([
+                        save,
+                        self.system_message(Message::Request(Request::Display(layout))),
+                    ]),
+                    None => save,
                 }
             }
             Message::RevertDisplay => match self.system.display_confirm.take() {
                 Some(confirm) => {
-                    self.system_message(Message::Request(Request::Display(confirm.finish())))
+                    let revert = confirm.revert(self.display_layout());
+                    let layout = revert.layout.clone();
+                    if let Some(earlier) = self.system.display_revert.replace(revert) {
+                        earlier.finished(true);
+                    }
+                    self.system_message(Message::Request(Request::Display(layout)))
                 }
                 None => Task::none(),
             },
             Message::SetLayouts(layouts) => {
                 self.system.layout_query = None;
                 self.update(Parent::Change(
-                    enzui_shell::settings::Change::KeyboardLayouts(layouts),
+                    enzimos_shell::settings::Change::KeyboardLayouts(layouts),
                 ))
             }
             Message::Controllers(list) => {
@@ -1008,9 +1115,9 @@ impl SettingsApp {
                 Task::none()
             }
             Message::TestController(id) => {
-                if id.is_some() && enzui_shell::controller_vibration::has_pending_job() {
+                if id.is_some() && enzimos_shell::controller_vibration::has_pending_job() {
                     self.system.controller_notice =
-                        Some(enzui_shell::controller_vibration::STOPPING);
+                        Some(enzimos_shell::controller_vibration::STOPPING);
                     return Task::none();
                 }
                 self.system.controller_notice = None;
@@ -1051,10 +1158,12 @@ impl SettingsApp {
             }
             Message::Developer(message) => self.developer_message(message),
             Message::Firmware(message) => self.firmware_message(message),
+            Message::Drivers(message) => self.drivers_message(message),
             Message::Live(message) => self.live_message(message),
             Message::Thunderbolt(message) => self.thunderbolt_message(message),
             Message::Disks(message) => self.disks_message(message),
             Message::Fingerprint(message) => self.fingerprint_message(message),
+            Message::Face(message) => self.face_message(message),
             Message::BackupSpace(message) => self.backup_space_message(message),
             Message::ReadHomeStorage => {
                 if self.system.reading_storage {
@@ -1081,7 +1190,7 @@ impl SettingsApp {
                     self.system.location = mode;
                     return Task::none();
                 }
-                Task::perform(enzui_shell::location::set(mode), move |result| {
+                Task::perform(enzimos_shell::location::set(mode), move |result| {
                     Parent::System(Message::LocationSaved(mode, result))
                 })
             }
@@ -1096,9 +1205,15 @@ impl SettingsApp {
                 Task::none()
             }
             Message::Remote(message) => self.remote_message(message),
+            Message::Mesh(message) => self.mesh_message(message),
             Message::Phone(message) => self.phone_message(message),
             Message::ScreenReader(message) => self.screen_reader_message(message),
             Message::Backups(message) => self.backups_message(message),
+            Message::RefreshPanel => self.read_panel(true),
+            Message::ShowAllWifi(all) => {
+                self.system.all_wifi = all;
+                Task::none()
+            }
             Message::ShowAllVpns(all) => {
                 self.system.all_vpns = all;
                 Task::none()
@@ -1106,7 +1221,34 @@ impl SettingsApp {
             Message::Layouts(layouts, system) => {
                 self.system.layouts_loading = false;
                 self.system.layouts = Some((layouts, system));
+                self.system.sign_in = Some(enzimos_shell::desktop_preferences::system_keyboard());
                 Task::none()
+            }
+            Message::UseLayoutsAtSignIn => {
+                if self.system.sign_in_busy {
+                    return Task::none();
+                }
+                self.system.sign_in_busy = true;
+                self.system.sign_in_error = None;
+                let keyboard = self.settings.compositor.sign_in_keyboard();
+                Task::perform(
+                    async move {
+                        enzimos_shell::desktop_preferences::set_sign_in_keyboard(&keyboard).await
+                    },
+                    |result| Parent::System(Message::SignInSaved(result)),
+                )
+            }
+            Message::SignInSaved(result) => {
+                self.system.sign_in_busy = false;
+                self.system.sign_in_error = result.err().filter(|error| !error.is_empty());
+                self.system.sign_in = Some(enzimos_shell::desktop_preferences::system_keyboard());
+                // The computer's default layout may have changed with it.
+                self.system.layouts_loading = true;
+                let backend = self.system.backend.clone();
+                Task::perform(
+                    async move { enzimos_shell::system_settings::keyboard_layouts(&backend).await },
+                    |(layouts, system)| Parent::System(Message::Layouts(layouts, system)),
+                )
             }
             Message::Request(request) => {
                 if self.closing {
@@ -1131,6 +1273,16 @@ impl SettingsApp {
                 let handled = request
                     .as_ref()
                     .is_some_and(|request| self.finish_form(request, &result));
+                if let Some(Request::Display(layout)) = &request
+                    && self
+                        .system
+                        .display_revert
+                        .as_ref()
+                        .is_some_and(|revert| &revert.layout == layout)
+                    && let Some(revert) = self.system.display_revert.take()
+                {
+                    revert.finished(result.is_ok());
+                }
                 if result.is_ok()
                     && let Some((failed, error)) = &self.system.failure
                     && request
@@ -1145,6 +1297,11 @@ impl SettingsApp {
                 if result.is_ok() && matches!(&request, Some(Request::PrinterAdd(_))) {
                     self.system.forms.printer_address = None;
                 }
+                let printer_search = result.is_ok()
+                    && matches!(&request, Some(Request::Trust { trusted: true, .. }))
+                    && self.page == Category::Printers;
+                // Applying closes the editor along with its focused fields.
+                let clock_set = result.is_ok() && matches!(&request, Some(Request::SetTime(_)));
                 if let Err(error) = result {
                     // Only a failed display change ends its own confirmation; another
                     // request failing meanwhile must leave the countdown and its revert.
@@ -1161,24 +1318,34 @@ impl SettingsApp {
                         .retain(|queued| !display && matches!(queued, Request::Display(_)));
                     self.system.drafts.clear();
                 }
-                if self.system.queue.is_empty() {
+                let next = if self.system.queue.is_empty() {
                     self.system.reread |= self.system.in_flight.is_some();
                     self.read_system(true)
                 } else {
                     self.apply_next_system()
+                };
+                if printer_search {
+                    Task::batch([next, self.form_message(forms::Form::SearchPrinters)])
+                } else if clock_set {
+                    Task::batch([
+                        next,
+                        iced::widget::operation::focus(iced::widget::Id::new(forms::CLOCK_CHANGE)),
+                    ])
+                } else {
+                    next
                 }
             }
         }
     }
     /// Resolves stale install progress when the idle backend reports an interrupted update.
     fn settle_interrupted_update(&mut self, reading: &Reading) {
-        let Reading::Updates(enzui_shell::system_settings::Backed::Ready(state)) = reading else {
+        let Reading::Updates(enzimos_shell::system_settings::Backed::Ready(state)) = reading else {
             return;
         };
-        use enzui_shell::system_settings::enzimos::UpdateRecovery;
+        use enzimos_shell::system_settings::enzimos::UpdateRecovery;
         if state.update_recovery == UpdateRecovery::None
             || state.rolling_update
-                == Some(enzui_shell::system_settings::enzimos::RollingUpdate::InProgress)
+                == Some(enzimos_shell::system_settings::enzimos::RollingUpdate::InProgress)
         {
             return;
         }
@@ -1207,7 +1374,7 @@ impl SettingsApp {
                         let _ = events.try_send(Message::UpdateJobPhase(job, phase));
                     })
                     .await;
-                use enzui_shell::system_settings::LongJobOutcome;
+                use enzimos_shell::system_settings::LongJobOutcome;
                 let review_changed = matches!(result, Ok(LongJobOutcome::ReviewChanged));
                 let result = result.and_then(|outcome| match outcome {
                     LongJobOutcome::Completed(changed) => Ok(changed),
@@ -1465,6 +1632,7 @@ impl SettingsApp {
             Category::Bluetooth => self.bluetooth_page(body),
             Category::Sound => self.sound_page(body),
             Category::Power => self.power_page(body),
+            Category::Googlebook => body.push(self.googlebook_page()),
             Category::Printers => self.printers_page(body),
             Category::Thunderbolt => self.thunderbolt_page(body),
             Category::Disks => self.disks_page(body),
@@ -1522,11 +1690,103 @@ mod job_tests {
         app.system.backend.writes_allowed = true;
         let _ = app.system_message(Message::Form(Form::Join(Some((String::new(), true)))));
         let _ = app.system_message(Message::Form(Form::JoinSsid(" Office Café ".into())));
+        let _ = app.system_message(Message::Form(Form::JoinPassword("typing error".into())));
+        let _ = app.system_message(Message::Form(Form::JoinReveal));
         let _ = app.system_message(Message::Form(Form::JoinSubmit));
+        let request = app.system.current.take().unwrap();
+        assert!(matches!(
+            &request,
+            Request::WifiJoin { ssid, hidden: true, .. } if ssid == " Office Café "
+        ));
+        assert!(app.finish_form(&request, &Err("Try again".into())));
+        let join = app.system.forms.join.as_ref().unwrap();
+        assert_eq!(join.error.as_deref(), Some("Try again"));
+        assert_eq!(join.password, "typing error");
+        assert!(!join.revealed);
+    }
+
+    #[test]
+    fn a_hidden_network_joins_with_the_chosen_security() {
+        use enzimos_shell::system_settings::ServerCheck;
+        use forms::{Form, Security};
+
+        let join = |security: Security, fill: &[Form]| {
+            let (mut app, _directory) = app();
+            app.page = Category::Network;
+            app.system.backend.writes_allowed = true;
+            let _ = app.system_message(Message::Form(Form::Join(Some((String::new(), true)))));
+            let _ = app.system_message(Message::Form(Form::JoinSsid("Lab".into())));
+            let _ = app.system_message(Message::Form(Form::JoinPassword("correct horse".into())));
+            let _ = app.system_message(Message::Form(Form::JoinSecurity(security)));
+            for message in fill {
+                let _ = app.system_message(Message::Form(message.clone()));
+            }
+            let _ = app.system_message(Message::Form(Form::JoinSubmit));
+            app.system.current.take()
+        };
 
         assert!(matches!(
-            app.system.current,
-            Some(Request::WifiJoin { ssid, hidden: true, .. }) if ssid == " Office Café "
+            join(Security::Open, &[]),
+            Some(Request::WifiJoin {
+                password: None,
+                enterprise: None,
+                wpa3: false,
+                hidden: true,
+                ..
+            })
+        ));
+        assert!(matches!(
+            join(Security::Personal, &[]),
+            Some(Request::WifiJoin {
+                password: Some(_),
+                enterprise: None,
+                wpa3: false,
+                ..
+            })
+        ));
+        assert!(matches!(
+            join(Security::Wpa3Personal, &[]),
+            Some(Request::WifiJoin {
+                password: Some(_),
+                enterprise: None,
+                wpa3: true,
+                ..
+            })
+        ));
+        use enzimos_shell::system_settings::{Eap, InnerAuth, WiredField};
+        let account = [
+            Form::JoinIdentity("alice".into()),
+            Form::JoinDomain("radius.example.org".into()),
+        ];
+        let submit = |extra: &[Form]| join(Security::Enterprise, &[&account[..], extra].concat());
+        assert!(matches!(
+            submit(&[Form::JoinEap(Eap::Ttls), Form::JoinInner(InnerAuth::Pap)]),
+            Some(Request::WifiJoin { enterprise: Some(e), password: Some(_), .. })
+                if e.eap == Eap::Ttls && e.inner == InnerAuth::Pap
+        ));
+        assert!(submit(&[Form::JoinEap(Eap::Tls)]).is_none());
+        assert!(matches!(
+            submit(&[
+                Form::JoinEap(Eap::Tls),
+                Form::JoinFile(WiredField::ClientCert, "client.pem".into()),
+                Form::JoinFile(WiredField::PrivateKey, "client.key".into()),
+            ]),
+            Some(Request::WifiJoin { enterprise: Some(e), password: None, .. })
+                if e.eap == Eap::Tls && e.client_cert == "client.pem" && e.private_key == "client.key"
+        ));
+        let enterprise = join(
+            Security::Enterprise,
+            &[
+                Form::JoinIdentity("alice".into()),
+                Form::JoinDomain("radius.example.org".into()),
+            ],
+        );
+        assert!(matches!(
+            enterprise,
+            Some(Request::WifiJoin { ssid, hidden: true, wpa3: false, enterprise: Some(e), .. })
+                if ssid == "Lab"
+                    && e.identity == "alice"
+                    && e.server == ServerCheck::Domain("radius.example.org".into())
         ));
     }
 }

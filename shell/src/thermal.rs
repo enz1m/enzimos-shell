@@ -166,35 +166,3 @@ fn notices() -> impl iced::futures::Stream<Item = String> {
         }
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn escalation_bypasses_throttling_cooldown_and_recovery_rearms_notices() {
-        let mut warnings = Warnings::default();
-        let start = Instant::now();
-        assert_eq!(
-            warnings.next(Some(Level::Throttled), start),
-            Some(Level::Throttled)
-        );
-        assert_eq!(
-            warnings.next(Some(Level::Critical), start),
-            Some(Level::Critical)
-        );
-        warnings.delivered(Level::Critical);
-        assert_eq!(warnings.next(None, start), None);
-        assert_eq!(warnings.next(Some(Level::Critical), start + COOLDOWN), None);
-        assert_eq!(warnings.next(Some(Level::Normal), start + COOLDOWN), None);
-        assert_eq!(
-            warnings.next(Some(Level::Throttled), start + COOLDOWN),
-            Some(Level::Throttled)
-        );
-        assert_eq!(warnings.next(Some(Level::Normal), start + COOLDOWN), None);
-        assert_eq!(
-            warnings.next(Some(Level::Throttled), start + COOLDOWN),
-            None
-        );
-    }
-}

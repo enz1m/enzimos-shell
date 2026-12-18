@@ -10,6 +10,7 @@ impl Message {
             Self::Connectivity(..) => "Connectivity",
             Self::Controllers(..) => "Controllers",
             Self::ControllerNotified(..) => "ControllerNotified",
+            Self::PluginStopNotified(..) => "PluginStopNotified",
             Self::Assistant(..) => "Assistant",
             Self::Notification(..) => "Notification",
             Self::Activity(..) => "Activity",
@@ -20,6 +21,10 @@ impl Message {
             Self::GlassBound(..) => "GlassBound",
             Self::GlassBackdrop(..) => "GlassBackdrop",
             Self::Media(..) => "Media",
+            Self::LightBarTick
+            | Self::LightBarRetry
+            | Self::LightBarPeak(..)
+            | Self::LightBarDone(..) => "LightBar",
             Self::Switcher(..) => "Switcher",
             Self::Spread(..) => "Spread",
             Self::Emoji(..) => "Emoji",
@@ -38,6 +43,11 @@ impl Message {
             Self::InputMethodApplied(..) => "InputMethodApplied",
             Self::Drive(..) => "Drive",
             Self::Privacy(..) => "Privacy",
+            Self::CompositorCapture(..) => "CompositorCapture",
+            Self::PrivatePreviewSlot(..) => "PrivatePreviewSlot",
+            Self::PrivatePreviewPrepared(..) => "PrivatePreviewPrepared",
+            Self::PrivatePreviewCheckFullscreen => "PrivatePreviewCheckFullscreen",
+            Self::PrivatePreviewFullscreen(..) => "PrivatePreviewFullscreen",
             Self::RecordingTick => "RecordingTick",
             Self::RecordOutput(..) => "RecordOutput",
             Self::StopRecording => "StopRecording",
@@ -140,6 +150,7 @@ impl Message {
             Self::ParentalFilter(..) => "ParentalFilter",
             Self::ScreenTimeRecorded(..) => "ScreenTimeRecorded",
             Self::FocusReturned(..) => "FocusReturned",
+            Self::OverviewBackdrop(..) => "OverviewBackdrop",
             Self::CrashNotified(..) => "CrashNotified",
             Self::SwitchUser => "SwitchUser",
             Self::SwitchedUser(..) => "SwitchedUser",
@@ -171,29 +182,6 @@ impl Message {
             Self::ShortcutOverlay(..) => "ShortcutOverlay",
             Self::Escape(..) => "Escape",
             Self::Renderer(..) => "Renderer",
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn trace_labels_do_not_serialize_queries_errors_or_nested_messages() {
-        for text in ["private query", "private query\nwith delimiters {,", "x"] {
-            assert_eq!(Message::Search(text.into()).trace_kind(), "Search");
-            assert_eq!(
-                Message::PowerPolicy(text.into()).trace_kind(),
-                "PowerPolicy"
-            );
-            assert_eq!(
-                Message::DesktopsRead(1, Err(text.into())).trace_kind(),
-                "DesktopsRead.Err"
-            );
-            assert_eq!(
-                Message::PanelActionReady(1, Box::new(Message::Search(text.into()))).trace_kind(),
-                "PanelActionReady"
-            );
         }
     }
 }

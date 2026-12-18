@@ -1,6 +1,6 @@
 use super::{ControlBodyKey, Message, Shell, resize_chrome};
-use enzui_shell::compositor::ControlGeometry;
-use enzui_shell::i18n::tr;
+use enzimos_shell::compositor::ControlGeometry;
+use enzimos_shell::i18n::tr;
 use iced::{Subscription, Task};
 use std::time::{Duration, Instant};
 
@@ -19,7 +19,7 @@ impl Shell {
         self.control_connections.reset();
         self.control_details = None;
         self.control_details_open = false;
-        enzui_shell::widget_bounds::bounds(self.panel, self.control_trigger())
+        enzimos_shell::widget_bounds::bounds(self.panel, self.control_trigger())
             .map(move |rect| Message::ControlsAnchor(generation, rect))
     }
 
@@ -57,10 +57,10 @@ impl Shell {
         .chain(geometry)
     }
 
-    pub(crate) fn visible_controls(&self) -> enzui_shell::control_layout::VisibleLayout {
-        enzui_shell::control_layout::VisibleLayout {
+    pub(crate) fn visible_controls(&self) -> enzimos_shell::control_layout::VisibleLayout {
+        enzimos_shell::control_layout::VisibleLayout {
             layout: std::sync::Arc::clone(&self.desired_settings.controls),
-            actions: enzui_shell::settings::QuickAction::ALL
+            actions: enzimos_shell::settings::QuickAction::ALL
                 .into_iter()
                 .filter(|action| {
                     self.desired_settings.shows(*action) && self.system.available(*action)
@@ -101,7 +101,7 @@ impl Shell {
                 Task::perform(
                     async move {
                         tokio::task::spawn_blocking(move || {
-                            enzui_shell::surface_input::acquire_for_glass(payload, shared)
+                            enzimos_shell::surface_input::acquire_for_glass(payload, shared)
                         })
                         .await
                         .unwrap_or_else(|_| Err(tr("shell-bar-glass-worker-stopped").into()))
@@ -119,14 +119,24 @@ impl Shell {
     }
 
     /// Whether something on screen needs the 2 s tick: a countdown, a panel
-    /// that shows live state, or a sharing grant that is not watched.
+    /// that shows live state, or the overview.
     fn tick_busy(&self) -> bool {
         self.confirm_deadline.is_some()
             || self.notification.center_open()
             || self.control_visible
             || self.overview.is_some()
             || self.overview_opening
-            || (self.sharing_watch.is_none() && Self::sharing_shown())
+    }
+
+    /// A missing grant directory must not accelerate unrelated system reads.
+    pub(crate) fn sharing_subscription(&self) -> Subscription<Message> {
+        if let Some(watch) = &self.sharing_watch {
+            watch.subscription().map(|_| Message::SharingChanged)
+        } else if Self::sharing_shown() {
+            iced::time::every(crate::shell_schedule::FAST_TICK).map(|_| Message::SharingChanged)
+        } else {
+            Subscription::none()
+        }
     }
 
     /// The idle tick's period from now; see [`shell_schedule::tick_period`].
@@ -140,7 +150,7 @@ impl Shell {
             wait = wait.min(Duration::from_secs(10));
         }
         if !self.session_restored
-            && enzui_shell::desktop_session::mode() == enzui_shell::desktop_session::Mode::Installed
+            && enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
             && let Some(restore) = self
                 .schedule
                 .session_restore_at
@@ -168,15 +178,15 @@ impl Shell {
 
     /// Whether this session can show a sharing grant at all.
     fn sharing_shown() -> bool {
-        enzui_shell::desktop_session::mode() == enzui_shell::desktop_session::Mode::Installed
-            && !enzui_shell::desktop_session::remote()
+        enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
+            && !enzimos_shell::desktop_session::remote()
     }
 
     /// A watch on the sharing grant folder, where there is one to watch.
     pub(crate) fn watch_sharing_grant() -> Option<enzui_core::file_tree_watch::DirectoryWatchService>
     {
         use enzui_core::file_tree_watch::{DirectoryWatchService, linux::LinuxInotifyBackend};
-        let directory = std::path::Path::new(enzui_shell::remote_access::SHARING_GRANT_DIRECTORY);
+        let directory = std::path::Path::new(enzimos_shell::remote_access::SHARING_GRANT_DIRECTORY);
         if !Self::sharing_shown() || !directory.is_dir() {
             return None;
         }
@@ -245,19 +255,15 @@ impl Shell {
         }
     }
 
-    pub(crate) fn control_content(&self) -> enzui_shell::compositor::ControlContent {
+    pub(crate) fn control_content(&self) -> enzimos_shell::compositor::ControlContent {
         let grid = self.visible_controls();
         let disclosures = grid
             .actions
             .iter()
             .copied()
-            .filter(|&action| {
-                enzui_shell::control_tile::has_disclosure(
-                    self.desired_settings.controls.shape(action),
-                ) && super::control_center::info(self, action).disclosure
-            })
+            .filter(|&action| super::control_center::has_details(self, action))
             .collect();
-        enzui_shell::compositor::ControlContent {
+        enzimos_shell::compositor::ControlContent {
             grid,
             disclosures,
             collapsed: self.control_body.map(|(_, size)| size),
@@ -267,7 +273,7 @@ impl Shell {
     pub(crate) fn control_body_width(&self) -> f32 {
         let radius = f32::from(self.metrics.radius);
         let (left, right) = self.control_attachment.insets(radius);
-        self.control_size.width - left - right - enzui_shell::panel_style::INSET * 2.0
+        self.control_size.width - left - right - enzimos_shell::panel_style::INSET * 2.0
     }
 
     pub(crate) fn control_body_key(&self) -> ControlBodyKey {
@@ -302,7 +308,7 @@ impl Shell {
         }
         let key = self.control_body_key();
         self.control_body_pending = Some((id, key));
-        enzui_shell::widget_bounds::natural_size(id, "control-body-extent")
+        enzimos_shell::widget_bounds::natural_size(id, "control-body-extent")
             .map(move |size| Message::ControlBodyMeasured(id, key, size))
     }
 

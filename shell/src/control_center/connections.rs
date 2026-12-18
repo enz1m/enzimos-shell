@@ -1,5 +1,5 @@
 use super::{Message, Shell, detail_panel, option_row, section_label};
-use enzui_shell::{
+use enzimos_shell::{
     i18n::tr,
     settings::QuickAction,
     system_settings::{
@@ -219,15 +219,20 @@ fn finished(
     state.prompt = None;
     state.pin.clear();
     if result.is_ok()
-        || result.as_ref().is_err_and(|error| error.as_str() == enzui_shell::system_settings::wifi_address_error())
+        || result.as_ref().is_err_and(|error| error.as_str() == enzimos_shell::system_settings::wifi_address_error())
     {
         state.join = None;
     }
     state.error = result.err();
     match reading {
         Ok(reading) => state.reading = Some(reading),
-        Err(error) if state.error.is_none() => state.error = Some(error),
-        Err(_) => {}
+        Err(error) => {
+            state.reading = None;
+            state.join = None;
+            if state.error.is_none() {
+                state.error = Some(error);
+            }
+        }
     }
     Task::none()
 }
@@ -325,6 +330,7 @@ pub(crate) fn update(shell: &mut Shell, event: Event) -> Task<Message> {
                                 password: None,
                                 enterprise: None,
                                 hidden: false,
+                                wpa3: false,
                             }),
                             false,
                         );
@@ -374,8 +380,10 @@ pub(crate) fn update(shell: &mut Shell, event: Event) -> Task<Message> {
                         enterprise: join.enterprise.then(|| Enterprise {
                             identity: join.identity.clone(),
                             server: ServerCheck::Domain(join.domain.clone()),
+                            ..Enterprise::default()
                         }),
                         hidden: false,
+                        wpa3: false,
                     };
                     start(shell, action, Some(request), false)
                 }
@@ -429,6 +437,61 @@ fn can_disconnect_wifi(network: &Network) -> bool {
         .filter(|link| link.kind == InterfaceKind::Wifi && link.state == LinkState::Connected)
         .count()
         == 1
+}
+
+const QUICK_WIFI_OTHER: usize = 5;
+
+/// The network details' height for the rows they show, up to the fixed maximum.
+pub(super) fn network_detail_height(shell: &Shell) -> f32 {
+    let maximum = enzimos_shell::control_tile::detail_height(QuickAction::Network);
+    let state = &shell.control_connections;
+    let font = f32::from(shell.metrics.text);
+    let small = (font - 2.0).max(10.0);
+    let line = |size: f32| size * 1.4;
+    let option = 12.0 + 1.0 + line(font) + line(small);
+    let note = 8.0 + line(small);
+    let label = 8.0 + line(enzui_theme::text_scale::effective().apply_px(11.0));
+    let mut rows = Vec::new();
+    if state.error.is_some() {
+        rows.push(note);
+    }
+    if state.busy() {
+        rows.push(note);
+    }
+    if let Some(Snapshot::Network(network)) = &state.reading {
+        if state.join.is_some() {
+            return maximum;
+        }
+        if network.networking.is_none() {
+            rows.extend([label, note]);
+        } else {
+            let wired = network
+                .interfaces
+                .iter()
+                .filter(|link| link.kind == InterfaceKind::Ethernet)
+                .count();
+            rows.extend(std::iter::repeat_n(option, wired));
+            if network.has_wifi() {
+                rows.push(label);
+                if network.wifi_radio == Some(true) {
+                    if network.access_points.is_empty() && !state.busy() {
+                        rows.push(note);
+                    }
+                    let (visible, hidden) = network.visible_access_points(QUICK_WIFI_OTHER, None);
+                    rows.extend(std::iter::repeat_n(
+                        option,
+                        visible.len() + usize::from(hidden > 0),
+                    ));
+                } else {
+                    rows.push(note);
+                }
+            }
+        }
+    }
+    let content = rows.iter().sum::<f32>() + 4.0 * rows.len().saturating_sub(1) as f32;
+    // Panel padding, then the action buttons below the list.
+    let height = 24.0 + content.max(note) + 8.0 + 32.0;
+    height.min(maximum)
 }
 
 pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
@@ -490,6 +553,14 @@ pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
                 small_button(tr("shell-cancel"), Event::CancelJoin, !busy),
                 small_button(tr("shell-connect"), Event::Join, writes && join.ready()),
             ];
+        } else if network.networking.is_none() {
+            content = content
+                .push(section_label(shell, tr("shell-network-service-not-running")))
+                .push(note(shell, tr("shell-network-service-not-running-detail")));
+            actions.insert(
+                0,
+                small_button(tr("shell-check-again"), Event::Refresh(false), !busy),
+            );
         } else {
             for link in network
                 .interfaces
@@ -519,7 +590,9 @@ pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
                         if network.access_points.is_empty() && !busy {
                             content = content.push(note(shell, tr("shell-no-networks-found")));
                         }
-                        for point in &network.access_points {
+                        let (visible, hidden) =
+                            network.visible_access_points(QUICK_WIFI_OTHER, None);
+                        for point in visible {
                             let label = if point.active {
                                 "shell-connected"
                             } else if point.saved {
@@ -554,6 +627,21 @@ pub(super) fn network(shell: &Shell) -> Element<'_, Message> {
                             } else {
                                 content.push(item)
                             };
+                        }
+                        if hidden > 0 {
+                            content = content.push(option_row(
+                                shell,
+                                "quick-wifi-more".into(),
+                                "settings",
+                                enzimos_shell::i18n::count(
+                                    "shell-more-networks-count",
+                                    hidden as u64,
+                                ),
+                                Some(tr("shell-open-settings").into()),
+                                false,
+                                !shell.control_placing,
+                                Message::SettingsPage("network/wifi"),
+                            ));
                         }
                         actions.insert(
                             0,
@@ -615,14 +703,7 @@ pub(super) fn bluetooth(shell: &Shell) -> Element<'_, Message> {
                     format!("quick-bluetooth-{}", device.address),
                     device.kind.icon(),
                     device.name.clone(),
-                    Some(
-                        tr(if device.connected {
-                            "shell-connected"
-                        } else {
-                            "shell-not-connected"
-                        })
-                        .into(),
-                    ),
+                    Some(device.status()),
                     device.connected,
                     writes,
                     send(request.clone()),
@@ -659,6 +740,17 @@ pub(super) fn bluetooth(shell: &Shell) -> Element<'_, Message> {
                     small_button(tr("shell-refresh"), Event::Refresh(false), !busy)
                 },
             );
+        } else if devices.service_unavailable {
+            content = content
+                .push(section_label(
+                    shell,
+                    tr("shell-bluetooth-service-not-running"),
+                ))
+                .push(note(shell, tr("shell-bluetooth-service-not-running-detail")));
+            actions.insert(
+                0,
+                small_button(tr("shell-check-again"), Event::Refresh(false), !busy),
+            );
         } else {
             let key = if devices.adapter.is_some() {
                 "shell-turn-bluetooth-on-to-add-devices"
@@ -674,7 +766,7 @@ pub(super) fn bluetooth(shell: &Shell) -> Element<'_, Message> {
 #[cfg(test)]
 #[test]
 fn changing_panels_drops_credentials_and_late_results() {
-    use enzui_shell::compositor::Compositor;
+    use enzimos_shell::compositor::Compositor;
     use std::path::PathBuf;
 
     let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();

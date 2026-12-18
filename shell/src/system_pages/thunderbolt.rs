@@ -1,6 +1,6 @@
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::thunderbolt::{Overview, Security, Status};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::thunderbolt::{Overview, Security, Status};
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::widget::column;
 
@@ -31,7 +31,7 @@ impl SettingsApp {
         let state = &mut self.system.thunderbolt;
         if self.system.backend.demo {
             if state.overview.is_none() {
-                state.overview = Some(enzui_shell::thunderbolt::demo());
+                state.overview = Some(enzimos_shell::thunderbolt::demo());
             }
             return Task::none();
         }
@@ -43,7 +43,7 @@ impl SettingsApp {
         };
         state.epoch = epoch;
         state.loading = true;
-        Task::perform(enzui_shell::thunderbolt::read(), move |overview| {
+        Task::perform(enzimos_shell::thunderbolt::read(), move |overview| {
             wrap(ThunderboltMessage::Read(epoch, overview))
         })
     }
@@ -90,7 +90,7 @@ impl SettingsApp {
                     return Task::done(wrap(ThunderboltMessage::Changed(Ok(()))));
                 }
                 Task::perform(
-                    async move { enzui_shell::thunderbolt::allow(&uid).await },
+                    async move { enzimos_shell::thunderbolt::allow(&uid).await },
                     |r| wrap(ThunderboltMessage::Changed(r)),
                 )
             }
@@ -109,7 +109,7 @@ impl SettingsApp {
                     return Task::done(wrap(ThunderboltMessage::Changed(Ok(()))));
                 }
                 Task::perform(
-                    async move { enzui_shell::thunderbolt::forget(&uid).await },
+                    async move { enzimos_shell::thunderbolt::forget(&uid).await },
                     |r| wrap(ThunderboltMessage::Changed(r)),
                 )
             }

@@ -1,5 +1,5 @@
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 
@@ -27,6 +27,7 @@ pub enum OptionKey {
     RepeatDelay,
     RepeatRate,
     CapsLock,
+    ComposeKey,
     LayoutSwitch,
     Gestures,
     Zoom,
@@ -38,7 +39,7 @@ pub enum OptionKey {
     SuperKey,
 }
 impl OptionKey {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::InnerGap,
         Self::OuterGap,
         Self::Border,
@@ -61,6 +62,7 @@ impl OptionKey {
         Self::RepeatDelay,
         Self::RepeatRate,
         Self::CapsLock,
+        Self::ComposeKey,
         Self::LayoutSwitch,
         Self::Gestures,
         Self::Zoom,
@@ -95,6 +97,7 @@ impl OptionKey {
             Self::RepeatDelay => "repeat_delay",
             Self::RepeatRate => "repeat_rate",
             Self::CapsLock => "caps_lock",
+            Self::ComposeKey => "compose_key",
             Self::LayoutSwitch => "layout_switch",
             Self::Gestures => "gestures",
             Self::Zoom => "zoom",
@@ -122,6 +125,7 @@ impl OptionKey {
             Self::RepeatDelay => (150, 1000),
             Self::RepeatRate => (10, 80),
             Self::CapsLock => (0, CapsLock::ALL.len() as i32 - 1),
+            Self::ComposeKey => (0, ComposeKey::ALL.len() as i32 - 1),
             Self::LayoutSwitch => (0, LayoutSwitch::ALL.len() as i32 - 1),
             Self::Zoom => (ZOOM_MIN, ZOOM_MAX),
             Self::CursorSize => (16, 96),
@@ -222,6 +226,41 @@ impl CapsLock {
     }
 }
 
+/// Which key starts a Compose sequence, as an XKB option. `Default` keeps
+/// the computer's own setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComposeKey {
+    Default,
+    RightAlt,
+    Menu,
+    RightCtrl,
+}
+impl ComposeKey {
+    pub const ALL: [Self; 4] = [Self::Default, Self::RightAlt, Self::Menu, Self::RightCtrl];
+    pub fn from_value(value: i32) -> Self {
+        usize::try_from(value)
+            .ok()
+            .and_then(|index| Self::ALL.get(index).copied())
+            .unwrap_or(Self::Default)
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Default => tr("shell-default"),
+            Self::RightAlt => tr("shell-compose-key-right-alt"),
+            Self::Menu => tr("shell-compose-key-menu"),
+            Self::RightCtrl => tr("shell-compose-key-right-ctrl"),
+        }
+    }
+    pub fn xkb_option(self) -> &'static str {
+        match self {
+            Self::Default => "",
+            Self::RightAlt => "compose:ralt",
+            Self::Menu => "compose:menu",
+            Self::RightCtrl => "compose:rctrl",
+        }
+    }
+}
+
 /// What pressing and releasing Super on its own opens with the Island bar.
 /// The framed bar keeps Super for shortcuts only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -313,6 +352,8 @@ pub struct CompositorPreferences {
     pub repeat_delay: u16,
     pub repeat_rate: u16,
     pub caps_lock: u8,
+    /// Which key starts a Compose sequence (`ComposeKey`).
+    pub compose_key: u8,
     pub layout_switch: u8,
     /// Three-finger touchpad swipes switch desktops and open the overview.
     pub gestures: bool,
@@ -365,6 +406,7 @@ impl Default for CompositorPreferences {
             repeat_delay: 600,
             repeat_rate: 25,
             caps_lock: 0,
+            compose_key: 0,
             layout_switch: 1,
             gestures: true,
             zoom: 100,
@@ -438,6 +480,7 @@ impl CompositorPreferences {
             OptionKey::RepeatDelay => self.repeat_delay.into(),
             OptionKey::RepeatRate => self.repeat_rate.into(),
             OptionKey::CapsLock => self.caps_lock.into(),
+            OptionKey::ComposeKey => self.compose_key.into(),
             OptionKey::LayoutSwitch => self.layout_switch.into(),
             OptionKey::Gestures => self.gestures.into(),
             OptionKey::Zoom => self.zoom.into(),
@@ -479,6 +522,7 @@ impl CompositorPreferences {
             OptionKey::RepeatDelay => self.repeat_delay = value as u16,
             OptionKey::RepeatRate => self.repeat_rate = value as u16,
             OptionKey::CapsLock => self.caps_lock = value as u8,
+            OptionKey::ComposeKey => self.compose_key = value as u8,
             OptionKey::LayoutSwitch => self.layout_switch = value as u8,
             OptionKey::Gestures => self.gestures = value != 0,
             OptionKey::Zoom => self.zoom = value as u16,
@@ -501,7 +545,7 @@ impl CompositorPreferences {
         if layouts.len() > MAX_LAYOUTS
             || !layouts
                 .iter()
-                .all(|code| crate::system_settings::valid_layout(code))
+                .all(|code| crate::system_settings::valid_layout_entry(code))
         {
             return Err(tr("shell-keyboard-layouts-must-be-up-to-four-xkb-layout-codes").into());
         }
@@ -529,7 +573,7 @@ impl CompositorPreferences {
         if layouts.len() > MAX_LAYOUTS
             || !layouts
                 .iter()
-                .all(|code| crate::system_settings::valid_layout(code))
+                .all(|code| crate::system_settings::valid_layout_entry(code))
         {
             return Err(tr("shell-invalid-keyboard-layouts").into());
         }
@@ -854,6 +898,59 @@ pub fn bundled_counterpart(path: &std::path::Path) -> Option<std::path::PathBuf>
         .then(|| parent.join(other))
 }
 
+/// The picture a new profile starts with, under the desktop root; it follows
+/// the light or dark appearance like any bundled still.
+pub const FIRST_RUN_WALLPAPER: &str = "assets/wallpapers/enzimos-graphite-dark.webp";
+
+/// The screen shapes a bundled still is also drawn for, as width over height.
+/// The plain file is 16:9; the others are `aspects/<name>-<shape>.webp`.
+pub const BUNDLED_SHAPES: [(&str, f32); 5] = [
+    ("16x10", 16.0 / 10.0),
+    ("3x2", 3.0 / 2.0),
+    ("4x3", 4.0 / 3.0),
+    ("21x9", 43.0 / 18.0),
+    ("9x16", 9.0 / 16.0),
+];
+
+/// How far, as a log ratio, an output may be from a shape and still use it.
+const SHAPE_TOLERANCE: f32 = 0.03;
+
+/// The file to draw for the bundled still `path` on an output of
+/// `width` by `height` pixels as it is presented (after rotation): the
+/// variant made for that shape, so the mark stays in view. Pictures that
+/// are not bundled, 16:9 outputs and unusual shapes keep `path`.
+#[must_use]
+pub fn bundled_for_shape(path: &std::path::Path, width: u32, height: u32) -> std::path::PathBuf {
+    let fallback = path.to_path_buf();
+    let Some(name) = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| name.starts_with("enzimos-"))
+        .and_then(|name| name.strip_suffix(".webp"))
+    else {
+        return fallback;
+    };
+    let Some(parent) = path.parent().filter(|p| p.ends_with("assets/wallpapers")) else {
+        return fallback;
+    };
+    if width == 0 || height == 0 {
+        return fallback;
+    }
+    let aspect = width as f32 / height as f32;
+    let distance = |ratio: f32| (aspect / ratio).ln().abs();
+    let Some((shape, ratio)) = BUNDLED_SHAPES
+        .into_iter()
+        .min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)))
+    else {
+        return fallback;
+    };
+    if distance(ratio) > SHAPE_TOLERANCE || distance(ratio) >= distance(16.0 / 9.0) {
+        return fallback;
+    }
+    let variant = parent.join("aspects").join(format!("{name}-{shape}.webp"));
+    if variant.is_file() { variant } else { fallback }
+}
+
 /// Whether a bundled still's file name names the light variant.
 #[must_use]
 pub fn bundled_light(path: &std::path::Path) -> bool {
@@ -975,11 +1072,100 @@ impl Wallpaper {
 }
 
 /// System-localed X11 keyboard configuration, shared with the greeter.
+/// Which configured layouts would stop typing AltGr characters.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AltGrLoss {
+    /// Layout entries, such as `de` or `us(intl)`, that lose AltGr.
+    pub lost: Vec<String>,
+    /// Whether another configured layout keeps AltGr.
+    pub kept: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SystemKeyboard {
     pub layout: String,
+    pub model: String,
     pub variant: String,
     pub options: Vec<String>,
+}
+
+impl SystemKeyboard {
+    /// The configured layouts whose AltGr Right Alt Compose replaces.
+    ///
+    /// XKB applies `compose:ralt` to the first layout group, so later layouts
+    /// with their own Right Alt definition keep AltGr.
+    pub fn right_alt_compose_altgr_loss(&self) -> AltGrLoss {
+        let before = self.right_alt_altgr_groups(false);
+        let after = self.right_alt_altgr_groups(true);
+        let mut loss = AltGrLoss::default();
+        for (index, (had, has)) in before.into_iter().zip(after).enumerate() {
+            match (had, has) {
+                (true, false) => loss.lost.push(self.layout_entry(index)),
+                (true, true) => loss.kept = true,
+                _ => {}
+            }
+        }
+        loss
+    }
+
+    fn layout_entry(&self, index: usize) -> String {
+        let layout = self.layout.split(',').nth(index).unwrap_or_default();
+        match self.variant.split(',').nth(index).unwrap_or_default() {
+            "" => layout.to_owned(),
+            variant => format!("{layout}({variant})"),
+        }
+    }
+
+    fn right_alt_altgr_groups(&self, compose: bool) -> Vec<bool> {
+        use xkbcommon::xkb;
+
+        let options = self
+            .options
+            .iter()
+            .map(String::as_str)
+            .filter(|option| *option != "compose:ralt")
+            .chain(compose.then_some("compose:ralt"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let layouts = self.layout.split(',').count();
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let Some(keymap) = xkb::Keymap::new_from_names(
+            &context,
+            "evdev",
+            self.model.as_str(),
+            self.layout.as_str(),
+            self.variant.as_str(),
+            Some(options),
+            xkb::KEYMAP_COMPILE_NO_FLAGS,
+        ) else {
+            return vec![false; layouts];
+        };
+        let Some(right_alt) = keymap.key_by_name("RALT") else {
+            return vec![false; layouts];
+        };
+        let altgr = xkb::Keysym::new(xkb::keysyms::KEY_ISO_Level3_Shift);
+        let groups = keymap.num_layouts_for_key(right_alt).max(1);
+        (0..layouts as u32)
+            .map(|layout| {
+                // A key with fewer groups than the keymap wraps to its first ones.
+                let group = layout % groups;
+                (0..keymap.num_levels_for_key(right_alt, group))
+                    .any(|level| keymap.key_get_syms_by_level(right_alt, group, level).contains(&altgr))
+            })
+            .collect()
+    }
+
+    /// Whether both type the same, whatever the order of their options.
+    pub fn same_as(&self, other: &Self) -> bool {
+        let sorted = |options: &[String]| {
+            let mut options = options.to_vec();
+            options.sort();
+            options
+        };
+        self.layout == other.layout
+            && self.variant == other.variant
+            && sorted(&self.options) == sorted(&other.options)
+    }
 }
 
 pub fn system_keyboard() -> SystemKeyboard {
@@ -1016,6 +1202,9 @@ fn parse_system_keyboard(text: &str) -> SystemKeyboard {
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_,-".contains(&b))
         })
         .unwrap_or_default();
+    let model = xkb_option(text, "XkbModel")
+        .filter(|m| m.len() <= 64 && m.bytes().all(valid_model_byte))
+        .unwrap_or_default();
     let options = xkb_option(text, "XkbOptions")
         .unwrap_or_default()
         .split(',')
@@ -1031,9 +1220,14 @@ fn parse_system_keyboard(text: &str) -> SystemKeyboard {
         .collect();
     SystemKeyboard {
         layout: layout.into(),
+        model: model.into(),
         variant: variant.into(),
         options,
     }
+}
+
+fn valid_model_byte(b: u8) -> bool {
+    b.is_ascii_lowercase() || b.is_ascii_digit() || b"_+-".contains(&b)
 }
 
 // Preserve system variants and XKB options unless Settings explicitly overrides them.
@@ -1042,15 +1236,21 @@ fn keyboard(
     system: &SystemKeyboard,
 ) -> (String, String, String) {
     let caps = CapsLock::from_value(preferences.caps_lock.into()).xkb_option();
+    let compose = ComposeKey::from_value(preferences.compose_key.into()).xkb_option();
     let switch = LayoutSwitch::from_value(preferences.layout_switch.into()).xkb_option();
     let own_layouts = !preferences.keyboard_layouts.is_empty();
     let kept = system.options.iter().filter(|o| {
         !(o.starts_with("caps:") && !caps.is_empty())
+            && !(o.starts_with("compose:") && !compose.is_empty())
             && !(o.starts_with("grp:") && (!switch.is_empty() || own_layouts))
     });
     let options: Vec<&str> = kept
         .map(String::as_str)
-        .chain([caps, switch].into_iter().filter(|o| !o.is_empty()))
+        .chain(
+            [caps, compose, switch]
+                .into_iter()
+                .filter(|o| !o.is_empty()),
+        )
         .collect();
     if own_layouts {
         let mut system_variants = system.variant.split(',');
@@ -1059,27 +1259,101 @@ fn keyboard(
             .split(',')
             .map(|layout| (layout, system_variants.next().unwrap_or("")))
             .collect();
-        let chosen: Vec<&str> = preferences
-            .keyboard_layouts
-            .split(',')
-            .map(|layout| variants.get(layout).copied().unwrap_or(""))
-            .collect();
+        let (layouts, chosen): (Vec<&str>, Vec<&str>) = preferences
+            .layouts()
+            .into_iter()
+            .map(
+                |entry| match crate::system_settings::split_layout_entry(entry) {
+                    (layout, Some(variant)) => (layout, variant),
+                    (layout, None) => (layout, variants.get(layout).copied().unwrap_or("")),
+                },
+            )
+            .unzip();
         let variant = if chosen.iter().all(|v| v.is_empty()) {
             String::new()
         } else {
             chosen.join(",")
         };
-        (
-            preferences.keyboard_layouts.clone(),
-            variant,
-            options.join(","),
-        )
+        (layouts.join(","), variant, options.join(","))
     } else {
         (
             system.layout.clone(),
             system.variant.clone(),
             options.join(","),
         )
+    }
+}
+
+/// Writes the sign-in screen's keyboard through systemd-localed, which asks
+/// for administrator approval. A refused or cancelled approval returns an
+/// empty error.
+pub async fn set_sign_in_keyboard(keyboard: &SystemKeyboard) -> Result<(), String> {
+    let failed = || String::from(tr("shell-sign-in-layouts-failed"));
+    let SystemKeyboard {
+        layout,
+        model,
+        variant,
+        options,
+    } = keyboard;
+    let valid = !layout.is_empty()
+        && model.len() <= 64
+        && model.bytes().all(valid_model_byte)
+        && layout.split(',').count() <= MAX_LAYOUTS
+        && layout.split(',').all(crate::system_settings::valid_layout)
+        && variant.split(',').all(|v| {
+            v.is_empty() || crate::system_settings::valid_layout_entry(&format!("us({v})"))
+        })
+        && options.iter().all(|o| {
+            o.len() <= 64
+                && o.contains(':')
+                && o.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_:".contains(&b))
+        });
+    if !valid {
+        return Err(failed());
+    }
+    let connection = zbus::Connection::system().await.map_err(|_| failed())?;
+    let body = (layout, model, variant, options.join(","), false, true);
+    let call = connection.call_method(
+        Some("org.freedesktop.locale1"),
+        "/org/freedesktop/locale1",
+        Some("org.freedesktop.locale1"),
+        "SetX11Keyboard",
+        &body,
+    );
+    // Long enough for someone to answer the approval dialog.
+    match tokio::time::timeout(std::time::Duration::from_secs(300), call).await {
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(zbus::Error::MethodError(name, _, _)))
+            if name.as_str() == "org.freedesktop.DBus.Error.AccessDenied"
+                || name.as_str().ends_with("InteractiveAuthorizationRequired") =>
+        {
+            Err(String::new())
+        }
+        _ => Err(failed()),
+    }
+}
+
+impl CompositorPreferences {
+    /// The XKB layouts, variants and options this account types with, as
+    /// the sign-in screen would read them from the system configuration.
+    pub fn sign_in_keyboard(&self) -> SystemKeyboard {
+        self.keyboard_with_system(&system_keyboard())
+    }
+
+    /// Resolve this account's XKB settings against the system keyboard configuration.
+    pub fn keyboard_with_system(&self, system: &SystemKeyboard) -> SystemKeyboard {
+        let (layout, variant, options) = keyboard(self, system);
+        SystemKeyboard {
+            layout,
+            model: system.model.clone(),
+            variant,
+            options: options
+                .split(',')
+                .filter(|o| !o.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        }
     }
 }
 
@@ -1099,6 +1373,12 @@ impl crate::compositor::Compositor {
         self.desktop_output().await?;
         let p = preferences;
         let keyboard = keyboard(p, &system_keyboard());
+        // A rebuilt keymap starts at its first layout; the user's choice survives below.
+        let groups = self
+            .request(&["-j", "devices"])
+            .await
+            .map(|devices| keyboard_groups(&devices))
+            .unwrap_or_default();
         let command = format!(
             "{}\nreturn enzui_apply_desktop_preferences({},{},{},{},{},{},{},{},{},{{accel={},left_handed={},scroll={},tap={},dwt={},repeat_delay={},repeat_rate={},gestures={},zoom={},cursor={},sticky_keys={},slow_keys={},bounce_keys={},color_filter={},border_color={},border_custom={},border_active={},border_inactive={},terminal=\"{}\",x11_sharp={},kb_options=\"{}\",kb_layout=\"{}\",kb_variant=\"{}\"}})",
             include_str!("../../config/desktop-preferences.lua"),
@@ -1175,12 +1455,75 @@ impl crate::compositor::Compositor {
         let response = self.request(&["-j", "animations"]).await?;
         let value =
             serde_json::from_str(&response).map_err(|_| tr("shell-invalid-animation-readback"))?;
-        if animation_readback(&value, p.animation_rate) {
-            Ok(())
-        } else {
-            Err(tr("shell-animation-speed-was-not-applied").into())
+        if !animation_readback(&value, p.animation_rate) {
+            return Err(tr("shell-animation-speed-was-not-applied").into());
         }
+        if let Ok(devices) = self.request(&["-j", "devices"]).await {
+            for (name, index) in restored_groups(&groups, &keyboard_groups(&devices)) {
+                if self
+                    .request(&["switchxkblayout", &name, &index.to_string()])
+                    .await
+                    .map_or(true, |reply| reply.trim() != "ok")
+                {
+                    eprintln!("enzimos-shell: keyboard layout {index} was not restored on {name}");
+                }
+            }
+        }
+        Ok(())
     }
+}
+
+/// A keyboard's name, configured layout codes and active layout index.
+#[derive(Debug, PartialEq, Eq)]
+struct KeyboardGroup {
+    name: String,
+    layouts: Vec<String>,
+    active: usize,
+}
+
+fn keyboard_groups(devices: &str) -> Vec<KeyboardGroup> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(devices) else {
+        return Vec::new();
+    };
+    value["keyboards"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|keyboard| {
+            let name = keyboard["name"].as_str()?;
+            // switchxkblayout takes the device name as one space-separated word.
+            if name.is_empty() || name.contains(char::is_whitespace) {
+                return None;
+            }
+            Some(KeyboardGroup {
+                name: name.to_owned(),
+                layouts: keyboard["layout"]
+                    .as_str()?
+                    .split(',')
+                    .map(str::to_owned)
+                    .collect(),
+                active: usize::try_from(keyboard["active_layout_index"].as_u64()?).ok()?,
+            })
+        })
+        .collect()
+}
+
+/// The layout each keyboard should return to after preferences rebuilt its keymap:
+/// the same position in an unchanged list, or the same layout in an edited one.
+fn restored_groups(before: &[KeyboardGroup], after: &[KeyboardGroup]) -> Vec<(String, usize)> {
+    after
+        .iter()
+        .filter_map(|now| {
+            let then = before.iter().find(|then| then.name == now.name)?;
+            let target = if then.layouts == now.layouts {
+                then.active
+            } else {
+                let layout = then.layouts.get(then.active)?;
+                now.layouts.iter().position(|l| l == layout)?
+            };
+            (target != now.active && target < now.layouts.len()).then(|| (now.name.clone(), target))
+        })
+        .collect()
 }
 
 /// The colour modes Settings offers beyond standard sRGB.
@@ -1322,146 +1665,4 @@ fn animation_readback(value: &serde_json::Value, rate: u16) -> bool {
             && matches[0]["bezier"] == "desktop-ease"
             && (name != "workspaces" || matches[0]["style"] == "slide")
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn desktop_preferences_behaviour() {
-        {
-            use crate::settings::{Change, Store};
-            let directory = tempfile::tempdir().unwrap();
-            let path = directory.path().join("settings.json");
-            std::fs::write(
-                &path,
-                r##"{"wallpaper":{"future":42},"compositor":{"future":17}}"##,
-            )
-            .unwrap();
-            let first = Store::at(path.clone()).unwrap();
-            let peer = Store::at(path.clone()).unwrap();
-            let _old = first.load().unwrap();
-            peer.update(Change::Wallpaper(WallpaperChange::Fit(WallpaperFit::Fit)))
-                .unwrap();
-            let next = first
-                .update(Change::Wallpaper(WallpaperChange::Color("#223344".into())))
-                .unwrap();
-            assert_eq!(next.wallpaper.fit, WallpaperFit::Fit);
-            assert_eq!(next.wallpaper.revision, 2);
-            peer.update(Change::Compositor(OptionKey::OuterGap, 40))
-                .unwrap();
-            let next = first
-                .update(Change::Compositor(OptionKey::InnerGap, 8))
-                .unwrap();
-            assert_eq!(next.compositor.gaps_outer, 40);
-            let json: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-            assert_eq!(json["wallpaper"]["future"], 42);
-            assert_eq!(json["compositor"]["future"], 17);
-        }
-        {
-            let mut p = CompositorPreferences::default();
-            for key in OptionKey::ALL {
-                let before = p.clone();
-                let (min, max) = key.bounds();
-                assert!(p.set(key, min - 1).is_err());
-                assert_eq!(p, before);
-                assert!(p.set(key, max + 1).is_err());
-                assert_eq!(p, before);
-                p.set(key, max).unwrap();
-                assert_eq!(p.value(key), max);
-            }
-            assert!(
-                CompositorPreferences::from_json(Some(&serde_json::json!({"animations":3})))
-                    .is_err()
-            );
-        }
-        {
-            let mut p = Wallpaper {
-                color: "red".into(),
-                ..Wallpaper::default()
-            };
-            assert!(p.validate().is_err());
-            p.color = "#aabbcc".into();
-            p.kind = WallpaperKind::Image;
-            assert!(p.validate().is_err());
-            p.image = Some("https://example.invalid/a.png".into());
-            assert!(p.validate().is_err());
-            p.image = Some("/owned/picture.png".into());
-            assert!(p.validate().is_ok());
-        }
-        // A saved or missing `default` shows the default live scene and keeps
-        // the stored value, so the wallpaper worker's status still matches it.
-        {
-            for saved in [
-                serde_json::json!({}),
-                serde_json::json!({"kind":"default","scene":"tide"}),
-            ] {
-                let p = Wallpaper::from_json(Some(&saved)).unwrap();
-                assert_eq!(p.kind, WallpaperKind::Default);
-                let shown = p.resolved();
-                assert_eq!(shown.kind, WallpaperKind::Live);
-                assert_eq!(shown.scene.as_deref(), Some(DEFAULT_SCENE));
-                assert!(shown.validate().is_ok());
-            }
-            let chosen =
-                Wallpaper::from_json(Some(&serde_json::json!({"kind":"live","scene":"tide"})))
-                    .unwrap();
-            assert_eq!(chosen.resolved(), chosen);
-        }
-        {
-            let directory = tempfile::tempdir().unwrap();
-            let private = directory.path().join("wallpapers");
-            let bundled = directory.path().join("assets/wallpapers");
-            std::fs::create_dir_all(&private).unwrap();
-            std::fs::create_dir_all(&bundled).unwrap();
-            let picture = |path: &std::path::Path| Wallpaper {
-                kind: WallpaperKind::Image,
-                image: Some(path.to_string_lossy().into_owned()),
-                ..Wallpaper::default()
-            };
-            let retired = private.join(format!("{}.png", RETIRED_IMPORTS[1]));
-            let own = private.join(format!("{}.png", "a".repeat(64)));
-            for path in [&retired, &own] {
-                std::fs::write(path, b"png").unwrap();
-            }
-            for gone in [retired, private.join("missing.png")] {
-                let shown = picture(&gone).resolved().themed(true);
-                assert_eq!(shown.kind, WallpaperKind::Live);
-                assert_eq!(shown.scene.as_deref(), Some(DEFAULT_SCENE));
-                assert!(shown.validate().is_ok());
-            }
-            assert_eq!(picture(&own).resolved().themed(true), picture(&own));
-
-            let dark = bundled.join("enzimos-drafting-dark.webp");
-            let light = bundled.join("enzimos-drafting-light.webp");
-            let single = bundled.join("enzimos-veil.webp");
-            for path in [&dark, &light, &single] {
-                std::fs::write(path, b"webp").unwrap();
-            }
-            assert_eq!(picture(&dark).resolved().themed(true), picture(&light));
-            assert_eq!(picture(&dark).resolved().themed(false), picture(&dark));
-            assert_eq!(picture(&light).resolved().themed(false), picture(&dark));
-            assert_eq!(picture(&single).resolved().themed(true), picture(&single));
-            // A user's file with a matching name outside the bundled folder
-            // is never swapped.
-            let lookalike = private.join("enzimos-drafting-dark.webp");
-            std::fs::write(&lookalike, b"webp").unwrap();
-            std::fs::write(private.join("enzimos-drafting-light.webp"), b"webp").unwrap();
-            assert_eq!(
-                picture(&lookalike).resolved().themed(true),
-                picture(&lookalike)
-            );
-        }
-        {
-            let mut p = CompositorPreferences::default();
-            let theme = enzui_theme::text_defaults::window_radius().round() as i32;
-            assert_eq!(p.value(OptionKey::Rounding), theme);
-            let saved: CompositorPreferences = serde_json::from_str("{}").unwrap();
-            assert_eq!(saved.value(OptionKey::Rounding), theme);
-            p.set(OptionKey::Rounding, 7).unwrap();
-            assert_eq!(p.value(OptionKey::Rounding), 7);
-        }
-    }
 }

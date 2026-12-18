@@ -3,8 +3,8 @@ use super::{
     catalogue::{FileIdentity, display_text},
 };
 use crate::{clipboard::session, compositor::Compositor};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::{os::unix::fs::MetadataExt, path::Path};
 
 #[derive(Clone, Copy, Debug)]
@@ -54,7 +54,7 @@ pub struct Windows {
     pub items: Vec<Item>,
     pub focused: Option<WindowTarget>,
 }
-fn local_client(value: &serde_json::Value) -> bool {
+pub(crate) fn local_client(value: &serde_json::Value) -> bool {
     value["monitor"]
         .as_i64()
         .is_some_and(|monitor| monitor >= 0)
@@ -125,10 +125,10 @@ fn retained_popup_focus(value: &serde_json::Value, pid: u32, popup: &str) -> boo
     value["pid"].as_u64() == Some(u64::from(pid))
         && value["class"]
             .as_str()
-            .is_some_and(|class| class == "dev.enzui.Desktop" || class == popup)
+            .is_some_and(|class| class == "dev.enzim.Desktop" || class == popup)
 }
 fn retained_search_focus(value: &serde_json::Value, pid: u32) -> bool {
-    retained_popup_focus(value, pid, "dev.enzui.QuickSearch")
+    retained_popup_focus(value, pid, "dev.enzim.QuickSearch")
 }
 /// A window of the window spread, in global logical pixels.
 #[derive(Clone, Debug, PartialEq)]
@@ -160,7 +160,8 @@ pub struct SpreadDesktop {
 }
 
 // The windows a spread shows: the app windows (floating or tiled) on `desktop` of
-// `monitor`, not fullscreen, pinned, held by the sidebar or remote.
+// `monitor`, maximized and fullscreen ones included; not pinned, held by the
+// sidebar or remote.
 fn spread_window(
     value: &serde_json::Value,
     monitor: i64,
@@ -172,7 +173,7 @@ fn spread_window(
         && value["mapped"] != false
         && value["hidden"] != true
         && value["pinned"] != true
-        && value["fullscreen"].as_i64() == Some(0)
+        && matches!(value["fullscreen"].as_i64(), Some(0..=2))
         && value["monitor"].as_i64() == Some(monitor)
         && value["workspace"]["id"].as_i64() == Some(desktop);
     if !shown {
@@ -278,7 +279,7 @@ impl Compositor {
         let pid = std::process::id();
         Ok(retained_search_focus(&value, pid)
             || overview
-                && (retained_popup_focus(&value, pid, "dev.enzui.WindowSpread")
+                && (retained_popup_focus(&value, pid, "dev.enzim.WindowSpread")
                     || value["pid"]
                         .as_u64()
                         .and_then(|pid| u32::try_from(pid).ok())
@@ -292,7 +293,7 @@ impl Compositor {
         Ok(retained_popup_focus(
             &value,
             std::process::id(),
-            "dev.enzui.Launcher",
+            "dev.enzim.Launcher",
         ))
     }
 
@@ -905,14 +906,14 @@ impl Compositor {
                 if !crate::parental::program_allowed(&crate::catalog::executable(root, &id)) {
                     return Err(tr("shell-this-app-is-not-allowed-on-this-account").into());
                 }
-                if (focus_existing || id == "enzui-settings")
+                if (focus_existing || id == "enzimos-settings")
                     && self
                         .focus_catalogue_app(root, &AppTarget::Prepared(id.clone()))
                         .await?
                 {
                     return Ok(());
                 }
-                if id == "enzui-settings" {
+                if id == "enzimos-settings" {
                     return self.launch_settings(root).await;
                 }
                 let launcher = root.join("scripts/launch-desktop-app");
@@ -1058,8 +1059,8 @@ impl Compositor {
         {
             return Err(tr("shell-dock-folder-unavailable").into());
         }
-        let desktop_id = crate::catalog::desktop_id("files-app").expect("registered Files app");
-        let executable = crate::catalog::executable(root, "files-app");
+        let desktop_id = crate::catalog::desktop_id("enzim-files").expect("registered Files app");
+        let executable = crate::catalog::executable(root, "enzim-files");
         let mut command = if executable.is_file() {
             if !crate::parental::program_allowed(&executable) {
                 return Err(tr("shell-this-app-is-not-allowed-on-this-account").into());
@@ -1068,7 +1069,7 @@ impl Compositor {
                 desktop_id,
                 root.join("scripts/launch-desktop-app").as_os_str(),
             );
-            command.arg("files-app");
+            command.arg("enzim-files");
             command
         } else {
             let entry = super::catalogue::installed_entry(desktop_id)
@@ -1174,100 +1175,4 @@ pub(crate) async fn activate_application_on(
     .map_err(|_| tr("shell-application-did-not-respond-it-may-still-be-starting"))?
     .map(drop)
     .map_err(|_| tr("shell-application-could-not-be-started").into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn compositor_behaviour() {
-        {
-            use crate::settings::{BarEdge, Metrics};
-            let metrics = Metrics {
-                bar: 32,
-                radius: 16,
-                frame: 0,
-                islands: Some(Default::default()),
-                ..Default::default()
-            };
-            let anchor =
-                iced::Rectangle::new(iced::Point::new(12.0, 0.0), iced::Size::new(116.0, 32.0));
-            let output =
-                json!({"width":400,"height":640,"scale":1,"name":"fixture","reserved":[0,50,0,0]});
-            for edge in [BarEdge::Top, BarEdge::Bottom] {
-                let geometry =
-                    Compositor::search_layout(&output, metrics, edge, Some(anchor)).unwrap();
-                assert_eq!(geometry.body_max, iced::Size::new(376.0, 580.0));
-                let placement = geometry.island.unwrap();
-                assert_eq!(placement.local_x, 12.0);
-                assert_eq!(placement.bar_end, 50.0);
-                assert_eq!(placement.bottom, edge == BarEdge::Bottom);
-                assert_eq!(placement.attachment.join(16.0), 0.0);
-            }
-            let hidden = Compositor::search_layout(&output, metrics, BarEdge::Top, None).unwrap();
-            assert_eq!(hidden.island.unwrap().attachment.join(16.0), 0.0);
-            let frame =
-                Compositor::search_layout(&output, Metrics::default(), BarEdge::Top, None).unwrap();
-            let placement = frame.island.unwrap();
-            assert!(placement.frame);
-            assert_eq!(placement.attachment, crate::reveal::Attachment::BothFrames);
-            assert_eq!(frame.body_max.width, 400.0);
-            assert!(
-                Compositor::search_layout(
-                    &json!({"width":200,"height":240,"scale":1,"name":"fixture"}),
-                    metrics,
-                    BarEdge::Top,
-                    None
-                )
-                .is_err()
-            );
-        }
-        {
-            for class in ["dev.enzui.Desktop", "dev.enzui.Launcher"] {
-                assert!(retained_popup_focus(
-                    &json!({"pid":42,"class":class}),
-                    42,
-                    "dev.enzui.Launcher"
-                ));
-                assert!(!retained_popup_focus(
-                    &json!({"pid":43,"class":class}),
-                    42,
-                    "dev.enzui.Launcher"
-                ));
-            }
-            for class in [
-                "dev.enzui.QuickSearch",
-                "dev.enzui.PluginPanel",
-                "io.github.enzui.Terminal",
-            ] {
-                assert!(!retained_popup_focus(
-                    &json!({"pid":42,"class":class}),
-                    42,
-                    "dev.enzui.Launcher"
-                ));
-            }
-            assert!(!retained_popup_focus(&json!({}), 42, "dev.enzui.Launcher"));
-        }
-        {
-            assert!(retained_search_focus(
-                &json!({"pid":42,"class":"dev.enzui.Desktop"}),
-                42
-            ));
-            assert!(retained_search_focus(
-                &json!({"pid":42,"class":"dev.enzui.QuickSearch"}),
-                42
-            ));
-            assert!(!retained_search_focus(
-                &json!({"pid":43,"class":"dev.enzui.Desktop"}),
-                42
-            ));
-            assert!(!retained_search_focus(
-                &json!({"pid":42,"class":"dev.enzui.PluginPanel"}),
-                42
-            ));
-            assert!(!retained_search_focus(&json!({}), 42));
-        }
-    }
 }

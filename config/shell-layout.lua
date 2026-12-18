@@ -8,7 +8,7 @@ function enzui_panels_onto(output,owner)
     assert(monitor and not monitor.is_mirror, "Unsupported shell output")
     local elsewhere=false
     for _,window in ipairs(hl.get_windows()) do
-        if window.mapped and window.class=="dev.enzui.Desktop" and window.pid==owner and not (window.monitor and window.monitor.name==output) then
+        if window.mapped and window.class=="dev.enzim.Desktop" and window.pid==owner and not (window.monitor and window.monitor.name==output) then
             local result=hl.dispatch(hl.dsp.window.move({window=window,monitor=output,follow=false}))
             assert(result and result.ok==true, "Could not move desktop panel")
             result=hl.dispatch(hl.dsp.window.move({window=window,x=monitor.x,y=monitor.y}))
@@ -25,7 +25,7 @@ enzui_settings_fits=enzui_settings_fits or {}
 
 local function fitted_size(window,available_width,available_height)
     local width,height=window.size.x,window.size.y
-    if window.class~="dev.enzui.Settings" or not window.stable_id then
+    if window.class~="dev.enzim.Settings" or not window.stable_id then
         return math.min(width,available_width),math.min(height,available_height)
     end
     local id=window.stable_id
@@ -69,7 +69,7 @@ end
 local function desktop_panels()
     local panels={}
     for _,window in ipairs(hl.get_windows()) do
-        if window.mapped and window.class=="dev.enzui.Desktop" then
+        if window.mapped and window.class=="dev.enzim.Desktop" then
             panels[#panels+1]=window
         end
     end
@@ -78,6 +78,39 @@ end
 
 function enzui_reflow_output_windows(monitor,window)
     enzui_fit_windows(monitor,monitor.reserved or {left=0,right=0,top=0,bottom=0},desktop_panels(),window)
+end
+
+local function reflowable_output(monitor)
+    return monitor.enabled and not monitor.is_mirror and not monitor.name:match("^ENZREMOTE%-")
+end
+
+-- Windows from a removed output can land outside the survivor's work area, and a fullscreen or
+-- maximized window keeps its restore box in the removed output's coordinates.
+enzui_output_removed_refits=enzui_output_removed_refits or {}
+
+function enzui_reflow_after_output_removal()
+    for _,monitor in ipairs(hl.get_monitors()) do
+        if reflowable_output(monitor) then pcall(enzui_reflow_output_windows,monitor) end
+    end
+    for _,window in ipairs(hl.get_windows()) do
+        if window.mapped and type(window.fullscreen)=="number" and window.fullscreen>0 then
+            enzui_output_removed_refits[window.address]=true
+        end
+    end
+end
+
+if hl.on and not enzui_output_removed_reflow then
+    enzui_output_removed_reflow=hl.on("monitor.removed",function()
+        -- The compositor drops the output from its list after this event.
+        hl.timer(function() pcall(enzui_reflow_after_output_removal) end,{timeout=50,type="oneshot"})
+    end)
+    hl.on("window.fullscreen",function(window)
+        if not window or not enzui_output_removed_refits[window.address] then return end
+        if type(window.fullscreen)=="number" and window.fullscreen>0 then return end
+        enzui_output_removed_refits[window.address]=nil
+        local monitor=window.monitor
+        if monitor and reflowable_output(monitor) then enzui_reflow_output_windows(monitor,window) end
+    end)
 end
 
 function enzui_apply_shell_layout(output,edge,metrics)
@@ -115,7 +148,7 @@ function enzui_apply_shell_layout(output,edge,metrics)
         end
     end
     pcall(enzui_fit_windows,monitor,reserved,panels)
-    hl.window_rule({name="desktop-panel",match={class="^dev[.]enzui[.]Desktop$"},monitor=output,
+    hl.window_rule({name="desktop-panel",match={class="^dev[.]enzim[.]Desktop$"},monitor=output,
         move=string.format("0 %.0f",y),size=string.format("%.0f %d",width,metrics.bar),
         min_size=string.format("%.0f %d",width,metrics.bar),max_size=string.format("%.0f %d",width,metrics.bar)})
     for _,window in ipairs(panels) do
@@ -169,13 +202,13 @@ function enzui_layout_secondary_bars(primary,edge,metrics,owner,outputs)
         if monitor and name~=primary and not name:match("^ENZREMOTE%-") then
             local width,height=enzui_output_w(monitor),enzui_output_h(monitor)
             local y=edge=="top" and 0 or height-metrics.bar
-            local class="dev.enzui.SecondaryBar-"..slot
+            local class="dev.enzim.SecondaryBar-"..slot
             local band={left=0,right=0,top=0,bottom=0}
             band[edge]=metrics.bar
             local key=table.concat({edge,width,height,metrics.bar,slot,monitor.x,monitor.y,owner},":")
             if previous[name]~=key then
                 enzui_apply_reservations(monitor,band)
-                hl.window_rule({name="desktop-secondary-bar-"..slot,match={class="^dev[.]enzui[.]SecondaryBar-"..slot.."$"},
+                hl.window_rule({name="desktop-secondary-bar-"..slot,match={class="^dev[.]enzim[.]SecondaryBar-"..slot.."$"},
                     monitor=name,move="0 "..y,size=width.." "..metrics.bar,min_size=width.." "..metrics.bar,max_size=width.." "..metrics.bar,
                     float=true,pin=true,border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_initial_focus=true,no_xdg_drags=true})
                 for _,window in ipairs(hl.get_windows()) do
@@ -195,5 +228,6 @@ end
 if hl.on and not enzui_settings_fit_close then
     enzui_settings_fit_close=hl.on("window.close",function(window)
         if window.stable_id then enzui_settings_fits[window.stable_id]=nil end
+        enzui_output_removed_refits[window.address]=nil
     end)
 end

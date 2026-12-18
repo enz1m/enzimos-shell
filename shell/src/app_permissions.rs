@@ -1,7 +1,7 @@
 //! Bounded Flatpak inventory and portal summaries; static sandbox edits use the permissions
 //! worker.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::collections::HashMap;
 
 const STORE: (&str, &str, &str) = (

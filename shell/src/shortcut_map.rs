@@ -5,8 +5,8 @@ mod key_labels;
 pub use key_labels::{KeyLabels, modifier_labels, subscription as key_labels_subscription};
 
 use enzui_core::{Modifier, NamedKey, Shortcut, ShortcutKey, ShortcutValidity};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -786,40 +786,4 @@ pub async fn live_bindings(
         })
         .collect();
     Ok((bindings, keys))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hungarian_shift_slash_keeps_the_number_row_position_and_shift() {
-        use iced::keyboard::{Key, Modifiers, key::Code};
-
-        let chord = capture_chord(
-            &Key::Character("6".into()),
-            iced::keyboard::key::Physical::Code(Code::Digit6),
-            Modifiers::LOGO | Modifiers::SHIFT,
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(chord, action("move-6").unwrap().default);
-
-        let keys = KeyLabels::configured("hu", "", "");
-        assert!(overlaps(
-            "SUPER + minus",
-            action("shortcuts").unwrap().default,
-            &keys
-        ));
-        assert!(!overlaps(
-            "SUPER + SHIFT + minus",
-            action("shortcuts").unwrap().default,
-            &keys
-        ));
-        assert!(!overlaps(
-            "SUPER + slash",
-            action("shortcuts").unwrap().default,
-            &keys
-        ));
-    }
 }

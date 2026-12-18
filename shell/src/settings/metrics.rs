@@ -1,5 +1,5 @@
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 
 pub struct Metrics {

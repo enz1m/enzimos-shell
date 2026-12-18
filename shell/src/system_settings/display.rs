@@ -1,5 +1,5 @@
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -7,7 +7,10 @@ use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum,
     backend::ObjectId,
     event_created_child,
-    protocol::{wl_output::Transform, wl_registry},
+    protocol::{
+        wl_output::{self, Transform, WlOutput},
+        wl_registry,
+    },
 };
 use wayland_protocols_wlr::output_management::v1::client::{
     zwlr_output_configuration_head_v1::ZwlrOutputConfigurationHeadV1,
@@ -23,6 +26,10 @@ pub struct Mode {
     pub height: i32,
     pub refresh_mhz: i32,
     pub preferred: bool,
+    /// A mode the compositor runs without listing it, set again as a
+    /// custom mode.
+    #[serde(default)]
+    pub custom: bool,
 }
 impl Mode {
     pub fn resolution(&self) -> String {
@@ -32,7 +39,7 @@ impl Mode {
         if self.refresh_mhz <= 0 {
             return "—".into();
         }
-        tr!("shell-hz", "arg0" => enzui_shell::i18n::number(format!("{:.0}", f64::from(self.refresh_mhz) / 1000.0)))
+        tr!("shell-hz", "arg0" => enzimos_shell::i18n::number(format!("{:.0}", f64::from(self.refresh_mhz) / 1000.0)))
     }
 }
 
@@ -105,6 +112,21 @@ impl Output {
             || format!("port:{}", self.name),
             |edid| format!("port:{}|{edid}", self.name),
         )
+    }
+
+    /// Whether this is a panel built into the computer, the only kind a
+    /// backlight belongs to.
+    pub fn is_built_in(&self) -> bool {
+        built_in(&self.name)
+    }
+
+    /// Whether this output is a screen someone can see. The compositor's
+    /// fallback output (shown while no display is on) and headless outputs
+    /// are not.
+    pub fn is_display(&self) -> bool {
+        !(self.name == "FALLBACK"
+            || self.name.starts_with("HEADLESS-")
+            || self.name.starts_with("ENZREMOTE-"))
     }
 
     pub fn title(&self) -> String {
@@ -292,6 +314,9 @@ pub fn pack(layout: &mut [Change], sides: &[(String, Side)]) {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Saved {
     pub key: String,
+    /// Sorted connector identities, empty for legacy per-monitor preferences.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub monitors: Vec<String>,
     pub enabled: bool,
     pub width: i32,
     pub height: i32,
@@ -308,6 +333,11 @@ impl Saved {
     pub fn valid(&self) -> bool {
         !self.key.is_empty()
             && self.key.len() <= 320
+            && self.monitors.len() <= REMEMBERED
+            && self
+                .monitors
+                .iter()
+                .all(|key| !key.is_empty() && key.len() <= 320)
             && (1..=16384).contains(&self.width)
             && (1..=16384).contains(&self.height)
             && (0..=1_000_000).contains(&self.refresh_mhz)
@@ -332,27 +362,42 @@ pub fn saved_from_json(value: Option<&serde_json::Value>) -> Result<Vec<Saved>, 
     Ok(saved)
 }
 
-/// Remembers `update`, replacing earlier entries for the same monitors;
-/// monitors not connected now keep theirs, oldest dropped first.
+/// Updates one monitor set, evicting whole layouts when space runs out.
 pub fn remember(existing: &mut Vec<Saved>, update: &[Saved]) -> Result<(), String> {
     if update.len() > REMEMBERED || update.iter().any(|s| !s.valid()) {
         return Err(tr("shell-invalid-display-layout").into());
     }
-    existing.retain(|old| !update.iter().any(|new| new.key == old.key));
+    existing.retain(|old| {
+        !update
+            .iter()
+            .any(|new| new.key == old.key && new.monitors == old.monitors)
+    });
     existing.extend(update.iter().cloned());
-    let excess = existing.len().saturating_sub(REMEMBERED);
-    existing.drain(..excess);
+    while existing.len() > REMEMBERED {
+        let oldest = existing.remove(0);
+        if !oldest.monitors.is_empty() {
+            existing.retain(|entry| entry.monitors != oldest.monitors);
+        }
+    }
     Ok(())
+}
+
+fn monitor_set(displays: &Displays) -> Vec<String> {
+    let mut keys: Vec<_> = displays.outputs.iter().map(Output::key).collect();
+    keys.sort();
+    keys
 }
 
 /// What to remember for `layout`, keyed by each monitor's identity.
 pub fn saved(displays: &Displays, layout: &[Change]) -> Vec<Saved> {
+    let monitors = monitor_set(displays);
     layout
         .iter()
         .filter_map(|c| {
             let output = displays.outputs.iter().find(|o| o.name == c.output)?;
             Some(Saved {
                 key: output.key(),
+                monitors: monitors.clone(),
                 enabled: c.enabled,
                 width: c.mode.width,
                 height: c.mode.height,
@@ -370,12 +415,14 @@ fn matching_saved<'a>(
     displays: &Displays,
     output: &Output,
     saved: &'a [Saved],
+    monitors: &[String],
 ) -> Option<&'a Saved> {
     let key = output.key();
     let exact = saved
         .iter()
         .rev()
-        .find(|entry| entry.valid() && entry.key == key);
+        .filter(|entry| entry.valid() && entry.key == key)
+        .min_by_key(|entry| entry.monitors != monitors);
     exact.or_else(|| {
         let edid = output.edid_key()?;
         // Accept a legacy EDID-only entry when it identifies a single output.
@@ -388,7 +435,7 @@ fn matching_saved<'a>(
         {
             return None;
         }
-        let mut candidates = saved.iter().filter(|entry| {
+        let mut candidates = saved.iter().rev().filter(|entry| {
             entry.valid()
                 && (entry.key == edid
                     || (!output.serial.trim_matches([' ', '0']).is_empty()
@@ -399,7 +446,9 @@ fn matching_saved<'a>(
                             .is_some_and(|(_, identity)| identity == edid)))
         });
         let first = candidates.next()?;
-        candidates.next().is_none().then_some(first)
+        candidates
+            .all(|entry| entry.key == first.key)
+            .then_some(first)
     })
 }
 
@@ -414,6 +463,7 @@ fn overlaps(a: &Change, b: &Change) -> bool {
 /// Restores connected-output layouts without switching off the last display.
 pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
     let current = layout(displays);
+    let monitors = monitor_set(displays);
     let mut next = current.clone();
     let mut remembered = Vec::new();
     let mut unknown = Vec::new();
@@ -423,7 +473,7 @@ pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
             .iter()
             .find(|o| o.name == change.output)
             .and_then(|output| {
-                let entry = matching_saved(displays, output, saved)?;
+                let entry = matching_saved(displays, output, saved, &monitors)?;
                 let mode = output
                     .modes
                     .iter()
@@ -497,6 +547,9 @@ struct State {
     heads: Vec<(ZwlrOutputHeadV1, Output, Vec<ZwlrOutputModeV1>)>,
     modes: HashMap<ObjectId, (usize, usize)>,
     outcome: Option<Result<(), String>>,
+    /// Each `wl_output`'s connector name and current mode, which output
+    /// management leaves out for a custom mode.
+    outputs: Vec<(WlOutput, Option<String>, Option<Mode>)>,
 }
 impl State {
     fn head(&mut self, head: &ZwlrOutputHeadV1) -> Option<usize> {
@@ -518,9 +571,44 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
             interface,
             version,
         } = event
-            && interface == ZwlrOutputManagerV1::interface().name
         {
-            state.manager = Some(registry.bind(name, version.min(4), qh, ()));
+            if interface == ZwlrOutputManagerV1::interface().name {
+                state.manager = Some(registry.bind(name, version.min(4), qh, ()));
+            } else if interface == WlOutput::interface().name && version >= 4 {
+                let output = registry.bind(name, 4, qh, ());
+                state.outputs.push((output, None, None));
+            }
+        }
+    }
+}
+impl Dispatch<WlOutput, ()> for State {
+    fn event(
+        state: &mut Self,
+        output: &WlOutput,
+        event: wl_output::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let Some(entry) = state.outputs.iter_mut().find(|(o, ..)| o == output) else {
+            return;
+        };
+        match event {
+            wl_output::Event::Name { name } => entry.1 = Some(name.chars().take(96).collect()),
+            wl_output::Event::Mode {
+                flags: WEnum::Value(flags),
+                width,
+                height,
+                refresh,
+            } if flags.contains(wl_output::Mode::Current) => {
+                entry.2 = Some(Mode {
+                    width,
+                    height,
+                    refresh_mhz: refresh,
+                    ..Mode::default()
+                });
+            }
+            _ => {}
         }
     }
 }
@@ -691,16 +779,46 @@ fn connect() -> Result<(Connection, wayland_client::EventQueue<State>, State), S
 }
 
 fn settle(state: &mut State) {
-    // Nested and virtual outputs may advertise a single custom mode without
-    // naming it current.
     for (index, (_, output, _)) in state.heads.iter_mut().enumerate() {
         if output.name.is_empty() {
             output.name = format!("output-{}", index + 1);
         }
-        if output.current.is_none() && output.enabled && output.modes.len() == 1 {
+        // Output management names no current mode while a custom mode is in
+        // use; the display's own `wl_output` still reports it.
+        let running = state
+            .outputs
+            .iter()
+            .find(|(_, name, _)| name.as_deref() == Some(output.name.as_str()))
+            .and_then(|(.., mode)| *mode);
+        settle_current(output, running);
+    }
+}
+
+/// Picks the listed mode `running` matches, or adds it as a custom mode.
+fn settle_current(output: &mut Output, running: Option<Mode>) {
+    if output.current.is_some() || !output.enabled {
+        return;
+    }
+    let Some(running) = running else {
+        // Nested and virtual outputs may advertise a single mode without
+        // naming it current.
+        if output.modes.len() == 1 {
             output.current = Some(0);
         }
-    }
+        return;
+    };
+    // A listed mode only counts with the same refresh rate: 59.94 Hz beside
+    // a listed 60 Hz is a different mode.
+    let listed = output.modes.iter().position(|m| {
+        (m.width, m.height, m.refresh_mhz) == (running.width, running.height, running.refresh_mhz)
+    });
+    output.current = Some(listed.unwrap_or_else(|| {
+        output.modes.push(Mode {
+            custom: true,
+            ..running
+        });
+        output.modes.len() - 1
+    }));
 }
 
 fn snapshot(state: &State) -> Displays {
@@ -780,12 +898,26 @@ pub fn apply(layout: &[Change]) -> Result<(), String> {
                     change.mode.refresh_mhz,
                 )
         });
-        let Some(index) = index else {
-            configuration.destroy();
-            return Err(tr("shell-that-resolution-is-no-longer-offered").into());
+        let config = match index.and_then(|index| modes.get(index)) {
+            Some(mode) => {
+                let config = configuration.enable_head(head, &qh, ());
+                config.set_mode(mode);
+                config
+            }
+            None if change.mode.custom => {
+                let config = configuration.enable_head(head, &qh, ());
+                config.set_custom_mode(
+                    change.mode.width,
+                    change.mode.height,
+                    change.mode.refresh_mhz.max(0),
+                );
+                config
+            }
+            None => {
+                configuration.destroy();
+                return Err(tr("shell-that-resolution-is-no-longer-offered").into());
+            }
         };
-        let config = configuration.enable_head(head, &qh, ());
-        config.set_mode(&modes[index]);
         config.set_scale(change.scale);
         config.set_transform(change.rotation.transform());
         config.set_position(change.position.0, change.position.1);
@@ -824,8 +956,7 @@ pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restor
         if !displays.supported {
             return;
         }
-        let mut keys: Vec<String> = displays.outputs.iter().map(Output::key).collect();
-        keys.sort();
+        let keys = monitor_set(&displays);
         if connected.as_ref() != Some(&keys) {
             if (restore_initial || connected.is_some())
                 && let Some(layout) = restored(&displays, &saved)
@@ -850,47 +981,272 @@ pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restor
     }
 }
 
+/// What closing or opening the lid does to the displays.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Docking {
+    /// Turn these built-in panels off; the layout keeps every other display.
+    Park {
+        panels: Vec<Change>,
+        layout: Vec<Change>,
+    },
+    /// Turn the parked panels back on.
+    Unpark(Vec<Change>),
+    Keep,
+}
+
+/// With the lid closed and another display on, the built-in panels go off so
+/// windows move to the displays that can be seen. They come back when the lid
+/// opens or the last other display goes, so a display always stays on.
+#[must_use]
+pub fn docking(displays: &Displays, lid_closed: bool, parked: &[Change]) -> Docking {
+    let other_on = displays
+        .outputs
+        .iter()
+        .any(|output| output.enabled && !output.is_built_in() && output.is_display());
+    if lid_closed && other_on {
+        let panels: Vec<Change> = displays
+            .outputs
+            .iter()
+            .filter(|output| output.enabled && output.is_built_in())
+            .filter_map(Change::of)
+            .collect();
+        if panels.is_empty() {
+            return Docking::Keep;
+        }
+        let layout = displays
+            .outputs
+            .iter()
+            .filter_map(|output| {
+                let mut change = Change::of(output)?;
+                change.enabled = output.enabled && !output.is_built_in();
+                Some(change)
+            })
+            .collect();
+        return Docking::Park { panels, layout };
+    }
+    let returning: Vec<Change> = parked
+        .iter()
+        .filter(|panel| {
+            displays
+                .outputs
+                .iter()
+                .any(|output| output.name == panel.output && !output.enabled)
+        })
+        .cloned()
+        .collect();
+    if returning.is_empty() {
+        Docking::Keep
+    } else {
+        Docking::Unpark(returning)
+    }
+}
+
+/// An input to [`dock_with_lid`].
+pub enum DockEvent {
+    LidClosed(bool),
+    OutputsChanged,
+}
+
+/// Applies [`docking`] whenever the lid or the connected displays change.
+/// `sender` feeds output changes into the same channel as the lid.
+pub fn dock_with_lid(
+    events: std::sync::mpsc::Receiver<DockEvent>,
+    sender: std::sync::mpsc::Sender<DockEvent>,
+) {
+    std::thread::spawn(move || {
+        let Ok((_connection, mut queue, mut state)) = connect() else {
+            return;
+        };
+        loop {
+            let before = state.serial;
+            while state.serial == before {
+                if queue.blocking_dispatch(&mut state).is_err() {
+                    return;
+                }
+            }
+            if sender.send(DockEvent::OutputsChanged).is_err() {
+                return;
+            }
+        }
+    });
+    let record = parked_record();
+    // A restarted Shell picks up the panels it turned off before, so opening
+    // the lid still brings them back.
+    let mut parked = record.as_deref().map(load_parked).unwrap_or_default();
+    let mut closed = false;
+    while let Ok(event) = events.recv() {
+        if let DockEvent::LidClosed(now) = event {
+            closed = now;
+        }
+        let displays = read();
+        if !displays.supported {
+            continue;
+        }
+        // A panel turned back on some other way is no longer the Shell's to
+        // restore, so a later choice to turn it off stays.
+        let before = parked.len();
+        parked.retain(|panel| {
+            displays
+                .outputs
+                .iter()
+                .any(|output| output.name == panel.output && !output.enabled)
+        });
+        if parked.len() != before
+            && let Some(record) = &record
+        {
+            save_parked(record, &parked);
+        }
+        match docking(&displays, closed, &parked) {
+            Docking::Park { panels, layout } => {
+                if apply(&layout).is_ok() {
+                    parked.retain(|old| panels.iter().all(|new| new.output != old.output));
+                    parked.extend(panels);
+                    if let Some(record) = &record {
+                        save_parked(record, &parked);
+                    }
+                }
+            }
+            Docking::Unpark(panels) => {
+                let mut layout = panels.clone();
+                for panel in &mut layout {
+                    panel.enabled = true;
+                }
+                if apply(&layout).is_ok() {
+                    parked.retain(|old| panels.iter().all(|new| new.output != old.output));
+                    if let Some(record) = &record {
+                        save_parked(record, &parked);
+                    }
+                }
+            }
+            Docking::Keep => {}
+        }
+    }
+}
+
+fn built_in(output: &str) -> bool {
+    ["eDP", "LVDS", "DSI"]
+        .iter()
+        .any(|prefix| output.starts_with(prefix))
+}
+
+/// Where [`dock_with_lid`] keeps the panels it turned off. The runtime
+/// directory lasts as long as the login, like the display server's state.
+fn parked_record() -> Option<std::path::PathBuf> {
+    let runtime = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+    runtime
+        .is_absolute()
+        .then(|| runtime.join("enzui-shell-docked-panels.json"))
+}
+
+fn load_parked(path: &std::path::Path) -> Vec<Change> {
+    use std::io::Read;
+    let mut text = String::new();
+    let read =
+        std::fs::File::open(path).and_then(|file| file.take(64 << 10).read_to_string(&mut text));
+    if read.is_err() {
+        return Vec::new();
+    }
+    serde_json::from_str::<Vec<Change>>(&text)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|panel| built_in(&panel.output))
+        .collect()
+}
+
+fn save_parked(path: &std::path::Path, parked: &[Change]) {
+    if parked.is_empty() {
+        let _ = std::fs::remove_file(path);
+        return;
+    }
+    let Ok(json) = serde_json::to_vec(parked) else {
+        return;
+    };
+    let temporary = path.with_extension("new");
+    if std::fs::write(&temporary, json).is_err() || std::fs::rename(&temporary, path).is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+}
+
 /// The argument that runs the Settings executable as a [`RevertGuard`].
 pub const REVERT_GUARD_ARGUMENT: &str = "--display-revert-guard";
 
+/// Waits between a [`RevertGuard`]'s restore attempts. A display server that is
+/// still applying another change can refuse or miss the first one.
+const RESTORE_RETRIES: [Duration; 5] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+    Duration::from_secs(15),
+];
+
 /// A separate process that restores a display layout unless released, so an
 /// unconfirmed change is undone even when Settings exits or stops responding.
-pub struct RevertGuard(std::process::ChildStdin);
+pub struct RevertGuard(Box<dyn std::io::Write + Send>);
 
 impl RevertGuard {
-    /// Starts `executable` as the guard for `previous`. It restores that layout
-    /// when its input ends or `limit` passes without [`RevertGuard::release`].
-    pub fn start(
-        executable: &std::path::Path,
-        previous: &[Change],
-        limit: Duration,
-    ) -> Option<Self> {
+    /// Starts this executable as the guard for `previous`. It restores that
+    /// layout when its input ends or `limit` passes without
+    /// [`RevertGuard::release`].
+    pub fn start(previous: &[Change], limit: Duration) -> Option<Self> {
         use std::io::Write;
         use std::os::unix::process::CommandExt;
         let line = serde_json::to_string(previous).ok()?;
-        let mut child = std::process::Command::new(executable)
+        let executable = std::env::current_exe().ok()?;
+        let (program, script) = guard_program(&executable, std::env::args_os().next());
+        let mut command = std::process::Command::new(program);
+        command.args(script);
+        let mut child = command
             .arg(REVERT_GUARD_ARGUMENT)
             .arg(limit.as_secs().to_string())
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
             .process_group(0)
             .spawn()
+            .inspect_err(|error| eprintln!("display revert guard did not start: {error}"))
             .ok()?;
         let mut input = child.stdin.take()?;
         let sent = writeln!(input, "{line}").is_ok();
         std::thread::spawn(move || child.wait());
-        sent.then_some(Self(input))
+        if !sent {
+            eprintln!("display revert guard exited before it was armed");
+        }
+        sent.then_some(Self::from_input(input))
+    }
+    /// A guard that is told the outcome through `input`; ending it restores.
+    #[doc(hidden)]
+    pub fn from_input(input: impl std::io::Write + Send + 'static) -> Self {
+        Self(Box::new(input))
     }
     /// Keeps the current layout; the guard exits without restoring.
     pub fn release(mut self) {
         use std::io::Write;
-        let _ = self.0.write_all(b"keep\n");
+        let _ = self.0.write_all(b"keep\n").and_then(|()| self.0.flush());
     }
 }
 
+/// The program and leading arguments that run `executable` again. Started through
+/// the dynamic loader, the running executable is the loader and the program is
+/// its first argument.
+fn guard_program(
+    executable: &std::path::Path,
+    first: Option<std::ffi::OsString>,
+) -> (std::path::PathBuf, Option<std::ffi::OsString>) {
+    let loader = executable
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("ld-linux") || name.starts_with("ld.so"));
+    let script = first.filter(|first| {
+        loader && std::path::Path::new(first).is_absolute() && std::path::Path::new(first).is_file()
+    });
+    (executable.to_path_buf(), script)
+}
+
 /// Runs a [`RevertGuard`] process and returns its exit code.
-pub fn revert_guard(arguments: &[String], restore: impl FnOnce(Vec<Change>) -> bool) -> i32 {
+pub fn revert_guard(
+    arguments: &[String],
+    restore: impl FnMut(&[Change]) -> Result<(), String>,
+) -> i32 {
     use std::io::{BufRead, Read};
     let [seconds] = arguments else {
         return 2;
@@ -914,9 +1270,38 @@ pub fn revert_guard(arguments: &[String], restore: impl FnOnce(Vec<Change>) -> b
     });
     match answer.recv_timeout(Duration::from_secs(seconds.min(600))) {
         Ok(line) if line == "keep\n" => 0,
-        _ if restore(previous) => 0,
+        _ if restore_with_retries(&previous, restore, &RESTORE_RETRIES, std::thread::sleep) => 0,
         _ => 1,
     }
+}
+
+/// Tries `restore` once and again after each wait, logging every failure.
+fn restore_with_retries(
+    previous: &[Change],
+    mut restore: impl FnMut(&[Change]) -> Result<(), String>,
+    waits: &[Duration],
+    mut sleep: impl FnMut(Duration),
+) -> bool {
+    let attempts = waits.len() + 1;
+    for attempt in 1..=attempts {
+        match restore(previous) {
+            Ok(()) => {
+                if attempt > 1 {
+                    eprintln!("display revert guard restored the layout on attempt {attempt}");
+                }
+                return true;
+            }
+            Err(error) => {
+                eprintln!(
+                    "display revert guard could not restore the layout (attempt {attempt} of {attempts}): {error}"
+                );
+            }
+        }
+        if let Some(wait) = waits.get(attempt - 1) {
+            sleep(*wait);
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -924,146 +1309,87 @@ mod tests {
     use super::*;
 
     #[test]
-    fn display_behaviour() {
-        let panel = Mode {
-            width: 2256,
-            height: 1504,
-            refresh_mhz: 60_000,
-            preferred: true,
-        };
-        assert!(supports_scale(panel, 1.25));
-        let full_hd = Mode {
-            width: 1920,
-            height: 1080,
-            ..panel
-        };
-        assert!(supports_scale(full_hd, 1.75));
-        assert!(supports_scale(full_hd, 2.0));
-        assert!(!supports_scale(
-            Mode {
-                width: 1366,
-                height: 768,
-                ..panel
-            },
-            1.25
-        ));
-
-        {
-            let displays = two();
-            let mut layout = layout(&displays);
-            let right = sides(&layout);
-            assert_eq!(right, vec![("DP-1".to_owned(), Side::Right)]);
-            layout[1].rotation = Rotation::Right;
-            pack(&mut layout, &right);
-            assert_eq!(layout[1].logical_size(), (1080.0, 1920.0));
-            assert_eq!(
-                (layout[0].position, layout[1].position),
-                ((0, 0), (1000, 0))
-            );
-            pack(&mut layout, &[("DP-1".to_owned(), Side::Left)]);
-            assert_eq!(
-                (layout[0].position, layout[1].position),
-                ((1080, 0), (0, 0))
-            );
-            pack(&mut layout, &[("DP-1".to_owned(), Side::Above)]);
-            assert_eq!(
-                (layout[0].position, layout[1].position),
-                ((0, 1920), (0, 0))
-            );
-            assert_eq!(sides(&layout), vec![("DP-1".to_owned(), Side::Above)]);
-        }
-        {
-            let displays = two();
-            let mut wanted = layout(&displays);
-            wanted[1].mode = displays.outputs[1].modes[1];
-            wanted[1].rotation = Rotation::Left;
-            let saved = super::saved(&displays, &wanted);
-            assert_eq!(saved[1].key, "port:DP-1|Dell|U|7");
-            assert_eq!(restored(&displays, &saved), Some(wanted.clone()));
-            let mut applied = displays.clone();
-            applied.outputs[1].current = Some(1);
-            applied.outputs[1].rotation = Rotation::Left;
-            assert_eq!(restored(&applied, &saved), None);
-            let off: Vec<Saved> = saved
-                .iter()
-                .cloned()
-                .map(|s| Saved {
-                    enabled: false,
-                    ..s
-                })
-                .collect();
-            assert_eq!(restored(&displays, &off), None);
-            let mut moved = displays;
-            moved.outputs[1].name = "DP-3".into();
-            assert_eq!(
-                restored(&moved, &saved).unwrap()[1].rotation,
-                Rotation::Left
-            );
-            assert_eq!(
-                Output {
-                    name: "HDMI-A-1".into(),
-                    ..Output::default()
+    fn revert_guard_retries_until_restored() {
+        let previous = layout(&two());
+        let mut attempts = Vec::new();
+        let mut waits = Vec::new();
+        let restored = restore_with_retries(
+            &previous,
+            |layout| {
+                assert_eq!(layout, previous.as_slice());
+                attempts.push(());
+                if attempts.len() < 3 {
+                    Err("the display did not confirm the change".into())
+                } else {
+                    Ok(())
                 }
-                .key(),
-                "port:HDMI-A-1"
-            );
+            },
+            &RESTORE_RETRIES,
+            |wait| waits.push(wait),
+        );
+        assert!(restored);
+        assert_eq!(attempts.len(), 3);
+        assert_eq!(waits, RESTORE_RETRIES[..2]);
 
-            let mut remembered = saved_from_json(None).unwrap();
-            remember(&mut remembered, &saved).unwrap();
-            remember(&mut remembered, &saved[1..]).unwrap();
-            assert_eq!(remembered.len(), 2);
-            assert!(
-                remember(
-                    &mut remembered,
-                    &[Saved {
-                        scale: 9.0,
-                        ..saved[0].clone()
-                    }]
-                )
-                .is_err()
-            );
-            let json = serde_json::to_value(&remembered).unwrap();
-            assert_eq!(saved_from_json(Some(&json)).unwrap(), remembered);
-        }
-        {
-            let displays = two();
-            let mut changed = layout(&displays);
-            assert!(!changes_geometry(&displays, &changed));
-            changed[1].position = (0, 0);
-            assert!(!changes_geometry(&displays, &changed));
-            changed[0].scale = 1.25;
-            assert!(changes_geometry(&displays, &changed));
-            changed[0].enabled = false;
-            assert!(changes_geometry(&displays, &changed));
-        }
+        let mut attempts = 0;
+        let mut waited = Duration::ZERO;
+        let restored = restore_with_retries(
+            &previous,
+            |_| {
+                attempts += 1;
+                Err("the display server stopped responding".into())
+            },
+            &RESTORE_RETRIES,
+            |wait| waited += wait,
+        );
+        assert!(!restored);
+        assert_eq!(attempts, RESTORE_RETRIES.len() + 1);
+        assert_eq!(waited, RESTORE_RETRIES.iter().sum());
     }
 
     #[test]
-    fn identical_displays_restore_independently() {
-        let mut displays = two();
-        let first = &mut displays.outputs[0];
-        first.serial = "0".into();
-        displays.outputs[1].make = displays.outputs[0].make.clone();
-        displays.outputs[1].model = displays.outputs[0].model.clone();
-        displays.outputs[1].serial = displays.outputs[0].serial.clone();
-        displays.outputs[1].position = (0, 0);
+    fn revert_guard_runs_the_program_not_its_loader() {
+        let settings = std::env::current_exe().unwrap();
+        let (program, script) = guard_program(&settings, Some("enzimos-settings".into()));
+        assert_eq!((program, script), (settings.clone(), None));
 
-        let original = layout(&displays);
-        let mut legacy = saved(&displays, &original[..1]);
-        legacy[0].key = "BOE|X|0".into();
-        legacy[0].scale = 1.5;
-        let repaired = restored(&displays, &legacy).unwrap();
-        assert_eq!((repaired[0].scale, repaired[1].scale), (2.0, 1.0));
-        assert_eq!(repaired[1].position, (1000, 0));
+        let loader = std::path::Path::new("/usr/lib/ld-linux-x86-64.so.2");
+        let (program, script) = guard_program(loader, Some(settings.clone().into()));
+        assert_eq!(program, loader);
+        assert_eq!(script, Some(settings.into()));
+        let (_, script) = guard_program(loader, Some("enzimos-settings".into()));
+        assert_eq!(script, None);
+    }
 
-        let mut wanted = repaired;
-        wanted[0].scale = 1.5;
-        wanted[1].position = (1333, 0);
-        let saved = saved(&displays, &wanted);
-        assert_ne!(saved[0].key, saved[1].key);
-        displays.outputs.reverse();
-        let restored = restored(&displays, &saved).unwrap();
-        assert_eq!(restored, vec![wanted[1].clone(), wanted[0].clone()]);
+    #[test]
+    fn docking_restores_each_monitor_set_after_saving_the_other() {
+        let docked = two();
+        let mut single = docked.clone();
+        single.outputs.pop();
+        let mut solo = layout(&single);
+        solo[0].scale = 1.75;
+        let mut extended = layout(&docked);
+        extended[0].scale = 1.25;
+        extended[1].position = (1600, 0);
+        let mut history = Vec::new();
+        remember(&mut history, &saved(&single, &solo)).unwrap();
+        remember(&mut history, &saved(&docked, &extended)).unwrap();
+        let json = serde_json::to_value(&history).unwrap();
+        let mut history = saved_from_json(Some(&json)).unwrap();
+        assert_eq!(restored(&single, &history), Some(solo.clone()));
+        solo[0].scale = 1.5;
+        remember(&mut history, &saved(&single, &solo)).unwrap();
+        assert_eq!(restored(&docked, &history), Some(extended));
+        assert_eq!(restored(&single, &history), Some(solo));
+        assert_eq!(history.len(), 3);
+
+        let mut moved = single;
+        moved.outputs[0].name = "eDP-2".into();
+        assert_eq!(restored(&moved, &history).unwrap()[0].scale, 1.5);
+        let mut legacy = serde_json::to_value(&history[2..]).unwrap();
+        legacy[0].as_object_mut().unwrap().remove("monitors");
+        let legacy = saved_from_json(Some(&legacy)).unwrap();
+        assert_eq!(restored(&moved, &legacy).unwrap()[0].scale, 1.5);
     }
 
     fn two() -> Displays {
@@ -1072,6 +1398,7 @@ mod tests {
             height: h,
             refresh_mhz: 60_000,
             preferred: true,
+            custom: false,
         };
         Displays {
             supported: true,

@@ -4,7 +4,8 @@
 //! to unlock them.
 
 use crate::auth;
-use enzui_shell::i18n::tr;
+use enzimos_shell::fingerprint::{self as policy, PasswordPolicy};
+use enzimos_shell::i18n::tr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -19,10 +20,64 @@ const SLEEP_GAP: Duration = Duration::from_secs(1);
 
 /// What the fingerprint thread reports to the lock.
 pub(crate) enum Report {
-    /// Text below the password field; `None` clears it.
-    Text(Option<String>),
+    /// The reader waits for a finger.
+    Ready,
+    /// The reader asks for another scan, saying why.
+    Retry(String),
+    /// The reader stopped answering for now; the text explains while it is new.
+    Paused(Option<String>),
+    /// No reader or enrollment: fingerprint unlock is not offered.
+    Gone,
+    /// Fingerprint unlock waits for the password first.
+    NeedsPassword(String),
     /// The enrolled finger matched.
     Matched,
+    /// A finger was read but not recognized; more attempts remain.
+    Mismatch,
+    /// The reader exhausted its allowed attempts.
+    LockedOut,
+}
+
+/// What a pam_fprintd message says, read from its untranslated text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Scan {
+    /// The reader is waiting for a finger.
+    Prompt,
+    Retry,
+    NoMatch,
+    TimedOut,
+}
+
+// pam_fprintd translates with the calling process's locale, which neither the
+// lock nor greetd sets, so its C-locale messages are mapped to localized text.
+pub(crate) fn guidance(message: &str) -> (Scan, String) {
+    let swipe = message.contains("wip");
+    let retry = |retry: policy::Retry| (Scan::Retry, retry.hint(swipe).to_owned());
+    match message {
+        "Failed to match fingerprint" => (Scan::NoMatch, tr("shell-fingerprint-try-again").into()),
+        "Verification timed out" => (
+            Scan::TimedOut,
+            tr("shell-fingerprint-timed-out-sign-in").into(),
+        ),
+        "Place your finger on the reader again" | "Swipe your finger again" => {
+            retry(policy::Retry::Unclear)
+        }
+        "Swipe was too short, try again" => retry(policy::Retry::TooShort),
+        "Swipe was too fast, try again" | "Finger scan was too fast, try again" => {
+            retry(policy::Retry::TooFast)
+        }
+        m if m.starts_with("Your finger was not centered") => retry(policy::Retry::NotCentered),
+        m if m.starts_with("Remove your finger") => retry(policy::Retry::Lift),
+        _ => (
+            Scan::Prompt,
+            tr(if swipe {
+                "shell-fingerprint-lock-swipe"
+            } else {
+                "shell-fingerprint-lock-touch"
+            })
+            .into(),
+        ),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,12 +112,13 @@ fn after_unavailable(prompted: bool, slept: bool, failures: u32) -> Next {
     }
 }
 
-// Remember when the login password does not unlock the keyring.
-fn marker() -> Option<PathBuf> {
+fn runtime_file(name: &str) -> Option<PathBuf> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)?;
-    runtime
-        .is_absolute()
-        .then(|| runtime.join("enzui-lock-keyring-password-tried"))
+    runtime.is_absolute().then(|| runtime.join(name))
+}
+
+fn marker() -> Option<PathBuf> {
+    runtime_file("enzui-lock-keyring-password-tried")
 }
 
 /// Records that a password unlock happened while the lock was waiting for it.
@@ -78,7 +134,19 @@ pub(crate) fn password_used_for_keyring() {
     }
 }
 
-fn sleep_gap() -> Duration {
+/// Whether the lock waits for the password because saved credentials are locked.
+pub(crate) fn credentials_need_password() -> bool {
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return false;
+    };
+    let password_tried = marker().is_some_and(|path| path.exists());
+    password_first(runtime.block_on(keyring()), password_tried)
+}
+
+pub(crate) fn sleep_gap() -> Duration {
     use rustix::time::{ClockId, clock_gettime};
     let span = |id| {
         let t = clock_gettime(id);
@@ -147,6 +215,12 @@ async fn preparing_for_sleep() -> bool {
     )
 }
 
+fn wait_for_resume(runtime: &tokio::runtime::Runtime) {
+    while runtime.block_on(preparing_for_sleep()) {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
 /// Offers fingerprint unlock until a finger matches, the reader refuses
 /// further attempts, or no reader or enrolled finger exists. Blocking.
 ///
@@ -159,6 +233,10 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
     else {
         return;
     };
+    wait_for_resume(&runtime);
+    if !runtime.block_on(enzimos_shell::fingerprint::has_enrolled()) {
+        return;
+    }
     let password_tried = marker().is_some_and(|path| path.exists());
     let keyring = runtime.block_on(keyring());
     if keyring == Keyring::Open
@@ -168,30 +246,53 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
     }
     if password_first(keyring, password_tried) {
         waiting_for_password.store(true, Ordering::Release);
-        report(Report::Text(Some(
+        report(Report::NeedsPassword(
             tr("shell-fingerprint-credentials-locked").to_owned(),
-        )));
+        ));
         return;
     }
     let mut prompted = false;
     let mut failures = 0;
     loop {
-        while runtime.block_on(preparing_for_sleep()) {
-            std::thread::sleep(Duration::from_millis(500));
+        wait_for_resume(&runtime);
+        match policy::password_policy() {
+            PasswordPolicy::Ready => {}
+            PasswordPolicy::LockedOut => return report(Report::LockedOut),
+            PasswordPolicy::NeedsPassword => {
+                return report(Report::NeedsPassword(
+                    tr("shell-fingerprint-password-required").to_owned(),
+                ));
+            }
         }
         let gap = sleep_gap();
         let started = Instant::now();
         let reached = AtomicBool::new(false);
         let show = |text: String| {
             reached.store(true, Ordering::Relaxed);
-            report(Report::Text(Some(text)));
+            match guidance(&text) {
+                (Scan::Retry, text) => report(Report::Retry(text)),
+                (Scan::NoMatch, _) => {}
+                (Scan::Prompt | Scan::TimedOut, _) => report(Report::Ready),
+            }
         };
         match auth::fingerprint(&show) {
-            auth::Fingerprint::Matched => return report(Report::Matched),
+            auth::Fingerprint::Matched if policy::password_policy() == PasswordPolicy::Ready => {
+                return report(Report::Matched);
+            }
+            auth::Fingerprint::Matched => continue,
             auth::Fingerprint::Refused => {
-                return report(Report::Text(Some(
-                    tr("shell-fingerprint-not-recognized").to_owned(),
-                )));
+                match policy::record_mismatch() {
+                    PasswordPolicy::Ready => {}
+                    PasswordPolicy::LockedOut => return report(Report::LockedOut),
+                    PasswordPolicy::NeedsPassword => {
+                        return report(Report::NeedsPassword(
+                            tr("shell-fingerprint-password-required").to_owned(),
+                        ));
+                    }
+                }
+                report(Report::Mismatch);
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
             }
             auth::Fingerprint::Unavailable => {}
         }
@@ -201,10 +302,13 @@ pub(crate) fn run(report: &dyn Fn(Report), waiting_for_password: &AtomicBool) {
         }
         let slept = sleep_gap() > gap + SLEEP_GAP || runtime.block_on(preparing_for_sleep());
         match after_unavailable(prompted, slept, failures) {
-            Next::Stop => return report(Report::Text(None)),
+            Next::Stop => return report(Report::Gone),
             Next::Retry(delay) => {
                 if !delay.is_zero() {
-                    report(Report::Text(None));
+                    report(Report::Paused(
+                        (started.elapsed() < STEADY_ATTEMPT)
+                            .then(|| tr("shell-fingerprint-paused").to_owned()),
+                    ));
                     failures += 1;
                     std::thread::sleep(delay);
                 }
@@ -218,7 +322,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn locked_keyring_waits_for_the_password_once() {
+    fn password_is_required_for_a_locked_keyring() {
         assert!(password_first(Keyring::Locked, false));
         assert!(!password_first(Keyring::Locked, true));
         assert!(!password_first(Keyring::Open, false));

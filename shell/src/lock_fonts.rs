@@ -92,7 +92,7 @@ pub fn weights(family: &str) -> Vec<u16> {
     weights
 }
 
-struct Outline(String);
+pub(crate) struct Outline(pub(crate) String);
 impl ttf_parser::OutlineBuilder for Outline {
     fn move_to(&mut self, x: f32, y: f32) {
         let _ = write!(self.0, "M{x} {y}");
@@ -220,55 +220,3 @@ const BUNDLED: &[&[u8]] = &[
     include_bytes!("../assets/lock-fonts/Rubik-800.ttf"),
     include_bytes!("../assets/lock-fonts/Rubik-900.ttf"),
 ];
-
-pub fn monogram(name: &str) -> String {
-    load();
-    let words: Vec<_> = name.split_whitespace().collect();
-    let letters: String = words
-        .first()
-        .and_then(|s| s.chars().next())
-        .into_iter()
-        .chain(
-            (words.len() > 1)
-                .then(|| words.last().and_then(|s| s.chars().next()))
-                .flatten(),
-        )
-        .flat_map(char::to_uppercase)
-        .take(2)
-        .collect();
-    let mut system = font_system().write().expect("font catalog");
-    let db = system.raw().db();
-    let face = db.query(&fontdb::Query {
-        families: &[fontdb::Family::Name("Nunito")],
-        weight: fontdb::Weight(600),
-        ..Default::default()
-    });
-    let path=face.and_then(|id|db.with_face_data(id,|bytes,index| {
-        let face=ttf_parser::Face::parse(bytes,index).ok()?;
-        let (mut x,mut minx,mut miny,mut maxx,mut maxy)=(0.0_f32,f32::MAX,f32::MAX,f32::MIN,f32::MIN);
-        let mut paths=String::new();
-        for c in letters.chars() {
-            let g=face.glyph_index(c)?;let b=face.glyph_bounding_box(g)?;
-            minx=minx.min(x+f32::from(b.x_min));maxx=maxx.max(x+f32::from(b.x_max));miny=miny.min(f32::from(b.y_min));maxy=maxy.max(f32::from(b.y_max));
-            let mut o=Outline(String::new());face.outline_glyph(g,&mut o)?;
-            let _=write!(paths,"<path transform='translate({x} 0)' d='{}'/>",o.0);
-            x+=f32::from(face.glyph_hor_advance(g)?);
-        }
-        if paths.is_empty(){return None;}
-        let scale=(54.0/(maxx-minx)).min(42.0/(maxy-miny));let tx=48.0-(minx+maxx)*scale*0.5;let ty=48.0+(miny+maxy)*scale*0.5;
-        Some(format!("<g transform='translate({tx} {ty}) scale({scale} -{scale})' fill='#ffffff'>{paths}</g>"))
-    })).flatten().unwrap_or_else(||"<circle cx='48' cy='36' r='12' fill='white'/><path d='M25 70q0-30 23-30t23 30' fill='white'/>".into());
-    let colors = [
-        ("#435c87", "#73618e"),
-        ("#456c6c", "#6d8c7c"),
-        ("#786381", "#b08284"),
-        ("#65709e", "#8c97b1"),
-    ];
-    let hash = name
-        .bytes()
-        .fold(0_usize, |h, c| h.wrapping_mul(31).wrapping_add(c as usize));
-    let (a, b) = colors[hash % colors.len()];
-    format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><defs><linearGradient id='avatar' x2='1' y2='1'><stop stop-color='{a}'/><stop offset='1' stop-color='{b}'/></linearGradient></defs><circle cx='48' cy='48' r='48' fill='url(#avatar)'/>{path}</svg>"
-    )
-}

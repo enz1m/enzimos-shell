@@ -223,6 +223,11 @@ pub const SECTIONS: &[Section] = &[
         route: "remote/sharing",
     },
     Section {
+        category: Category::Remote,
+        label: "shell-mesh-title",
+        route: "remote/mesh",
+    },
+    Section {
         category: Category::Display,
         label: "shell-arrangement",
         route: "display/arrangement",
@@ -251,6 +256,11 @@ pub const SECTIONS: &[Section] = &[
         category: Category::Sound,
         label: "shell-input",
         route: "sound/input",
+    },
+    Section {
+        category: Category::Googlebook,
+        label: "shell-light-bar",
+        route: "googlebook/mode",
     },
     Section {
         category: Category::Power,
@@ -384,6 +394,11 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         category: Category::Updates,
+        label: "shell-additional-drivers",
+        route: "updates/drivers",
+    },
+    Section {
+        category: Category::Updates,
         label: "shell-device-firmware",
         route: "updates/firmware",
     },
@@ -496,6 +511,11 @@ pub const SECTIONS: &[Section] = &[
         category: Category::Ai,
         label: "ai-service-detection",
         route: "ai/object-detection",
+    },
+    Section {
+        category: Category::Ai,
+        label: "ai-service-object-selection",
+        route: "ai/object-selection",
     },
     Section {
         category: Category::Ai,

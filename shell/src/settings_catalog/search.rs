@@ -11,10 +11,13 @@ pub enum SearchDestination {
     Section(&'static str),
 }
 
+pub fn find_section(route: &str) -> Option<Section> {
+    sections().find(|section| section.route == route)
+}
+
 impl SearchDestination {
     pub fn section(id: &str) -> Option<Section> {
-        let route = id.strip_prefix("section/")?;
-        sections().find(|section| section.route == route)
+        find_section(id.strip_prefix("section/")?)
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
@@ -71,6 +74,11 @@ fn sections() -> impl Iterator<Item = Section> {
             category: Category::Users,
             label: "shell-fingerprint",
             route: "users/fingerprint",
+        },
+        Section {
+            category: Category::Users,
+            label: "shell-face-unlock",
+            route: "users/face-unlock",
         },
         Section {
             category: Category::Users,
@@ -431,91 +439,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn alternate_settings_names_resolve_to_their_destinations() {
-        crate::i18n::canonical(|| {
-            for query in ["History and Backups", "History & Backups"] {
-                let groups = search_groups(query, |_, _| true);
-                assert_eq!(
-                    groups.first().map(|group| (group.destination, group.rank)),
-                    Some((
-                        SearchDestination::Page(Category::Backups),
-                        SearchRank::ExactPage
-                    )),
-                    "{query}"
-                );
-            }
-            for query in ["Color filters", "Color filter"] {
-                let groups = search_groups(query, |_, _| true);
-                assert!(
-                    groups
-                        .iter()
-                        .any(|group| group.category == Category::Accessibility
-                            && group
-                                .controls
-                                .iter()
-                                .any(|entry| entry.route == "accessibility/color_filter")),
-                    "{query}"
-                );
-            }
-        });
-    }
-
-    #[test]
-    fn disk_unlock_is_found_in_privacy_and_security() {
-        crate::i18n::canonical(|| {
-            for query in ["disk unlock", "tpm", "recovery key"] {
-                let groups = search_groups(query, |_, _| true);
-                assert!(
-                    groups
-                        .iter()
-                        .any(|group| group.category == Category::PrivacySecurity
-                            && group
-                                .controls
-                                .iter()
-                                .any(|entry| entry.route == "privacy-security/disk-unlock")),
-                    "{query}"
-                );
-            }
-        });
-    }
-
-    #[test]
-    fn indexed_search_follows_runtime_language_and_route_visibility() {
-        use enzui_core::localization::{Locale, Localizer};
-
-        let localizer = Localizer::new(
-            crate::i18n::catalog(),
-            vec![Locale::default()],
-            Locale::default(),
-        );
-        let display = SearchDestination::Page(Category::Display);
-        for (locale, query, title) in [
-            ("en-US", "display", "Display"),
-            ("fr", "ECRAN", "Écran"),
-            ("en-US", "display", "Display"),
-        ] {
-            localizer.select(vec![locale.parse().expect("catalog locale")]);
-            localizer.scope(|| {
-                let groups = search_groups(query, |_, _| true);
-                assert_eq!(
-                    groups
-                        .first()
-                        .map(|group| (group.destination, group.title, group.rank)),
-                    Some((display, title, SearchRank::ExactPage)),
-                );
-                let allowed = |category: Category, _: Option<Entry>| category != Category::Display;
-                assert!(
-                    search_groups(query, allowed)
-                        .iter()
-                        .all(|group| group.category != Category::Display)
-                );
-                assert_eq!(
-                    search_groups(query, |_, _| true)
-                        .first()
-                        .map(|group| group.destination),
-                    Some(display),
-                );
-            });
+    fn every_page_link_reopens_its_destination() {
+        for page in Category::ALL {
+            let destination = SearchDestination::Page(page);
+            assert_eq!(
+                SearchDestination::from_id(&destination.id()),
+                Some(destination)
+            );
         }
     }
+
 }

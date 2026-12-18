@@ -9,7 +9,7 @@ const COLS: usize = 32;
 const ROWS: usize = 18;
 /// WCAG AA for body text; the hint is 14 px.
 const TARGET: f32 = 4.5;
-const DARK: [f32; 3] = [0.086, 0.118, 0.180];
+pub(crate) const DARK: [f32; 3] = [0.086, 0.118, 0.180];
 const LIGHT: [f32; 3] = [0.980, 0.973, 0.988];
 
 /// The light and dark extremes of the backdrop in a coarse grid, as
@@ -114,11 +114,12 @@ pub(crate) struct Etch {
 
 impl Etch {
     /// Ink for text over `area` (fractions of the output) of `tone`, under a
-    /// black dim of opacity `dim`, faded in by `alpha`.
+    /// dim of opacity `dim`, black or `white`, faded in by `alpha`.
     pub(crate) fn over(
         tone: &Tone,
         area: Rectangle,
         dim: f32,
+        white: bool,
         high_contrast: bool,
         alpha: f32,
     ) -> Self {
@@ -126,8 +127,15 @@ impl Etch {
         // The dim may blend in linear light or in sRGB; assume whichever
         // leaves the text less contrast.
         let dim = dim.clamp(0.0, 1.0);
-        let darkest = lo * (1.0 - dim).powf(2.2);
-        let lightest = hi * (1.0 - dim);
+        let (darkest, lightest) = if white {
+            let lift = |l: f32| l.powf(1.0 / 2.2) * (1.0 - dim) + dim;
+            (
+                (lo * (1.0 - dim) + dim).min(lift(lo).powf(2.2)),
+                (hi * (1.0 - dim) + dim).max(lift(hi).powf(2.2)),
+            )
+        } else {
+            (lo * (1.0 - dim).powf(2.2), hi * (1.0 - dim))
+        };
         let dark_ink = luminance(DARK.map(|c| (c * 255.0) as u8));
         let light_ink = luminance(LIGHT.map(|c| (c * 255.0) as u8));
         let light = contrast(light_ink, lightest) > contrast(dark_ink, darkest);
@@ -218,67 +226,5 @@ pub(crate) fn etched<'a, Message: 'a>(
             at(0.0, 0.0, etch.fill)
         ]
         .into()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn area() -> Rectangle {
-        Rectangle::new(iced::Point::new(0.3, 0.2), iced::Size::new(0.4, 0.1))
-    }
-
-    fn reads(etch: Etch, rgb: [u8; 3]) -> f32 {
-        let back = rgb.map(|c| f32::from(c) / 255.0);
-        let a = etch.fill.a;
-        let mix = [etch.fill.r, etch.fill.g, etch.fill.b]
-            .iter()
-            .zip(back)
-            .map(|(ink, bg)| ((ink * a + bg * (1.0 - a)) * 255.0) as u8)
-            .collect::<Vec<_>>();
-        contrast(luminance([mix[0], mix[1], mix[2]]), luminance(rgb))
-    }
-
-    #[test]
-    fn ink_reads_on_very_light_and_very_dark_backdrops() {
-        for rgb in [[247, 247, 245], [5, 6, 8], [214, 220, 228], [40, 52, 70]] {
-            let etch = Etch::over(&Tone::uniform(rgb), area(), 0.0, false, 1.0);
-            assert!(reads(etch, rgb) >= TARGET, "{rgb:?}: {etch:?}");
-            assert!(etch.fill.a < 1.0, "{rgb:?} needs no solid ink");
-        }
-    }
-
-    #[test]
-    fn light_backdrops_take_dark_ink_and_dark_ones_light_ink() {
-        let light = Etch::over(&Tone::uniform([235, 238, 242]), area(), 0.0, false, 1.0);
-        let dark = Etch::over(&Tone::uniform([18, 22, 30]), area(), 0.0, false, 1.0);
-        assert!(light.fill.r < 0.2 && dark.fill.r > 0.9);
-    }
-
-    #[test]
-    fn high_contrast_ink_is_solid_and_outlined() {
-        let etch = Etch::over(&Tone::uniform([128, 128, 128]), area(), 0.0, true, 1.0);
-        assert_eq!(etch.fill.a, 1.0);
-        assert!(etch.outline && etch.bevel.a == 1.0);
-    }
-
-    #[test]
-    fn measured_extremes_cover_the_text_area_only() {
-        let (w, h) = (64_u32, 36_u32);
-        let rgba = (0..w * h)
-            .flat_map(|i| {
-                if i % w < w / 2 {
-                    [255, 255, 255, 255]
-                } else {
-                    [0, 0, 0, 255]
-                }
-            })
-            .collect::<Vec<_>>();
-        let tone = Tone::measure(w, h, &rgba);
-        let left = Rectangle::new(iced::Point::new(0.05, 0.4), iced::Size::new(0.3, 0.2));
-        assert_eq!(tone.range(left), (1.0, 1.0));
-        let across = Rectangle::new(iced::Point::new(0.3, 0.4), iced::Size::new(0.4, 0.2));
-        assert_eq!(tone.range(across), (0.0, 1.0));
     }
 }

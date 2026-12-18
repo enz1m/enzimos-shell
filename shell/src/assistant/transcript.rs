@@ -2,9 +2,9 @@
 //! into rows the panel draws and the list can measure.
 
 use enzui_core::virtual_sequence::{ItemProvider, KeyedProvider, SequenceKey, VariableHeightModel};
-use enzui_shell::agent_mock::Item;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::agent_mock::Item;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::{markdown::EnzMarkdownBlock, row_measure::RowMeasurement};
 use serde_json::Value;
 use std::cell::OnceCell;
@@ -27,6 +27,8 @@ pub(crate) enum Decision {
     Allowed,
     Denied,
     Closed,
+    /// Nobody answered before the harness's deadline, so it refused.
+    TimedOut,
 }
 
 #[derive(Clone, Debug)]
@@ -51,14 +53,10 @@ pub(crate) enum Body {
         millis: u64,
         live: bool,
     },
-    Tool {
-        call: String,
-        tool: String,
-        title: String,
-        arguments: String,
-        output: String,
-        status: ToolStatus,
-        millis: u64,
+    /// Consecutive tool calls, drawn as one collapsible line. `Row::open`
+    /// expands the group; each call opens its own details.
+    Tools {
+        calls: Vec<Call>,
     },
     Approval {
         request: String,
@@ -69,6 +67,10 @@ pub(crate) enum Body {
         decision: Decision,
         once_only: bool,
         reason: String,
+        target: String,
+        shown: Instant,
+        /// When the harness refuses on its own.
+        deadline: Option<Instant>,
     },
     Note {
         text: String,
@@ -78,6 +80,92 @@ pub(crate) enum Body {
         text: String,
         reply: String,
     },
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Call {
+    pub call: String,
+    pub tool: String,
+    pub app: Option<String>,
+    pub label: String,
+    pub arguments: String,
+    pub output: String,
+    pub status: ToolStatus,
+    pub millis: u64,
+    pub open: bool,
+}
+
+impl Call {
+    fn new(call: String, tool: String, title: &str, app: &str, arguments: &Value) -> Self {
+        Self {
+            app: enzimos_shell::assistant_tools::app(&tool, app),
+            label: enzimos_shell::assistant_tools::action(&tool, title, app, arguments),
+            call,
+            tool,
+            arguments: pretty(arguments),
+            output: String::new(),
+            status: ToolStatus::Running,
+            millis: 0,
+            open: false,
+        }
+    }
+}
+
+/// What a group says when collapsed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Summary {
+    pub text: String,
+    pub status: ToolStatus,
+    pub failed: usize,
+}
+
+/// The collapsed line: the running step, or the apps used and how many calls.
+pub(crate) fn summarize(calls: &[Call], running: bool) -> Summary {
+    let failed = calls
+        .iter()
+        .filter(|call| call.status == ToolStatus::Failed)
+        .count();
+    let current = calls
+        .iter()
+        .rev()
+        .find(|call| call.status == ToolStatus::Running);
+    if running && let Some(call) = current {
+        let text = match &call.app {
+            Some(app) => {
+                tr!("shell-assistant-tools-step-in-app", "action" => call.label.clone(), "app" => app.clone())
+            }
+            None => tr!("shell-assistant-tools-step", "action" => call.label.clone()),
+        };
+        return Summary {
+            text,
+            status: ToolStatus::Running,
+            failed,
+        };
+    }
+    let mut apps: Vec<String> = Vec::new();
+    for app in calls.iter().filter_map(|call| call.app.as_ref()) {
+        if !apps.contains(app) {
+            apps.push(app.clone());
+        }
+    }
+    let count = calls.len();
+    let text = if apps.is_empty() {
+        tr!("shell-assistant-tools-used", "count" => count)
+    } else {
+        tr!("shell-assistant-tools-used-apps", "apps" => enzimos_shell::assistant_tools::join(&apps), "count" => count)
+    };
+    let status = if failed > 0 {
+        ToolStatus::Failed
+    } else if calls.iter().all(|call| call.status == ToolStatus::Done) {
+        ToolStatus::Done
+    } else {
+        ToolStatus::Cancelled
+    };
+    Summary {
+        text,
+        status,
+        failed,
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -231,19 +319,42 @@ fn estimate(row: &Row) -> f32 {
                 30.0
             }
         }
-        Body::Tool { output, .. } => {
+        Body::Tools { calls } => {
+            let failures: f32 = calls
+                .iter()
+                .filter(|call| call.status == ToolStatus::Failed && !call.output.trim().is_empty())
+                .map(|call| 17.0 * wrapped_lines(call.output.trim(), 50).min(4) as f32)
+                .sum();
             if row.open {
-                110.0 + 15.0 * output.lines().count().min(12) as f32
+                34.0 + calls
+                    .iter()
+                    .map(|call| {
+                        26.0 + if call.open {
+                            90.0 + 15.0 * call.output.lines().count().min(12) as f32
+                        } else {
+                            0.0
+                        }
+                    })
+                    .sum::<f32>()
+                    + failures
             } else {
-                30.0
+                30.0 + failures
             }
         }
         Body::Approval {
-            arguments, reason, ..
+            arguments,
+            reason,
+            target,
+            ..
         } => {
             108.0
                 + 15.0 * arguments.lines().count().min(6) as f32
                 + if reason.is_empty() { 0.0 } else { 34.0 }
+                + if target.is_empty() {
+                    0.0
+                } else {
+                    12.0 + 16.0 * wrapped_lines(target, 45) as f32
+                }
         }
         Body::Note { .. } => 40.0,
         Body::Meta { .. } => 26.0,
@@ -444,22 +555,17 @@ impl Transcript {
                     output,
                     status,
                     millis,
-                } => self.push(
-                    "tool",
-                    Body::Tool {
-                        call: String::new(),
-                        tool,
-                        title,
-                        arguments: pretty(&arguments),
-                        output,
-                        status: match status.as_str() {
-                            "failed" => ToolStatus::Failed,
-                            "cancelled" => ToolStatus::Cancelled,
-                            _ => ToolStatus::Done,
-                        },
-                        millis,
-                    },
-                ),
+                } => {
+                    let mut call = Call::new(String::new(), tool, &title, "", &arguments);
+                    call.output = output;
+                    call.status = match status.as_str() {
+                        "failed" => ToolStatus::Failed,
+                        "cancelled" => ToolStatus::Cancelled,
+                        _ => ToolStatus::Done,
+                    };
+                    call.millis = millis;
+                    self.add_call(call);
+                }
                 Item::Note(text) => self.push("note", Body::Note { text, error: false }),
             }
         }
@@ -489,18 +595,20 @@ impl Transcript {
             return "Thinking";
         }
         match self.rows.last().map(|row| &row.body) {
-            Some(Body::Tool {
-                status: ToolStatus::Running,
-                tool,
-                ..
-            }) => match tool.as_str() {
-                "run_command" => tr("shell-running-a-command"),
-                "read_file" => tr("shell-reading-a-file"),
-                "write_file" => tr("shell-writing-a-file"),
-                "search_files" => tr("shell-searching-files"),
-                "render_chart" => tr("shell-rendering-a-chart"),
-                _ => tr("shell-using-a-tool"),
-            },
+            Some(Body::Tools { calls })
+                if calls
+                    .last()
+                    .is_some_and(|call| call.status == ToolStatus::Running) =>
+            {
+                match calls.last().map_or("", |call| call.tool.as_str()) {
+                    "bash" | "command" | "run_command" => tr("shell-running-a-command"),
+                    "file_read" | "read_file" => tr("shell-reading-a-file"),
+                    "file_write" | "write_file" => tr("shell-writing-a-file"),
+                    "files_list" | "search_files" => tr("shell-searching-files"),
+                    "render_chart" => tr("shell-rendering-a-chart"),
+                    _ => tr("shell-using-a-tool"),
+                }
+            }
             Some(Body::Approval {
                 decision: Decision::Pending,
                 ..
@@ -605,23 +713,18 @@ impl Transcript {
             }
             "tool.started" => {
                 self.restart_reply();
-                self.push(
-                    "tool",
-                    Body::Tool {
-                        call: text("call_id"),
-                        tool: text("tool"),
-                        title: text("title"),
-                        arguments: pretty(&event["arguments"]),
-                        output: String::new(),
-                        status: ToolStatus::Running,
-                        millis: 0,
-                    },
-                );
+                self.add_call(Call::new(
+                    text("call_id"),
+                    text("tool"),
+                    &text("title"),
+                    &text("app"),
+                    &event["arguments"],
+                ));
                 self.restart_reply();
             }
             "tool.output.delta" => {
                 let call = text("call_id");
-                if let Some(Body::Tool { output, .. }) = self.tool(&call) {
+                if let Some(Call { output, .. }) = self.tool(&call) {
                     output.push_str(&text("text"));
                 }
             }
@@ -629,12 +732,16 @@ impl Transcript {
                 let call = text("call_id");
                 let millis = event["duration_ms"].as_u64().unwrap_or(0);
                 let final_output = text("output");
+                // A terminal command the user refused is stopped, not failed; its
+                // approval card already says so.
+                let refused = final_output.starts_with("The user denied this command");
                 let state = match event["status"].as_str() {
+                    Some("failed") if refused => ToolStatus::Cancelled,
                     Some("failed") => ToolStatus::Failed,
                     Some("cancelled") => ToolStatus::Cancelled,
                     _ => ToolStatus::Done,
                 };
-                if let Some(Body::Tool {
+                if let Some(Call {
                     status,
                     millis: time,
                     output,
@@ -647,6 +754,7 @@ impl Transcript {
                         *output = final_output;
                     }
                 }
+                self.remeasure_calls(&call);
             }
             "approval.requested" => {
                 self.restart_reply();
@@ -657,10 +765,31 @@ impl Transcript {
                         binding: text("binding"),
                         tool: text("tool"),
                         title: text("title"),
-                        arguments: pretty(&event["arguments"]),
+                        arguments: if event["target"].is_string()
+                            && matches!(event["tool"].as_str(), Some("web_fetch" | "file_read" | "files_list"))
+                        {
+                            String::new()
+                        } else {
+                            pretty(&event["arguments"])
+                        },
                         decision: Decision::Pending,
                         once_only: event["once_only"] == true,
                         reason: text("reason"),
+                        target: event["target"].as_str().map_or_else(String::new, |target| {
+                            let mut visible = String::new();
+                            for ch in target.chars() {
+                                if ch.is_control() || matches!(ch, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
+                                    visible.extend(ch.escape_unicode());
+                                } else {
+                                    visible.push(ch);
+                                }
+                            }
+                            visible
+                        }),
+                        shown: Instant::now(),
+                        deadline: event["timeout_ms"].as_u64().map(|millis| {
+                            Instant::now() + std::time::Duration::from_millis(millis)
+                        }),
                     },
                 );
                 self.restart_reply();
@@ -672,6 +801,7 @@ impl Transcript {
                     if let Body::Approval {
                         request: id,
                         decision,
+                        deadline,
                         ..
                     } = &mut row.body
                         && *id == request
@@ -680,6 +810,9 @@ impl Transcript {
                         *decision = match (allow, *decision) {
                             (Some(true), _) => Decision::Allowed,
                             (Some(false), Decision::Sending(_)) => Decision::Denied,
+                            (None | Some(false), Decision::Pending) if deadline.is_some() => {
+                                Decision::TimedOut
+                            }
                             _ => Decision::Closed,
                         };
                     }
@@ -731,20 +864,48 @@ impl Transcript {
                 let seconds = event["duration_ms"].as_u64().unwrap_or(0) as f32 / 1000.0;
                 let tokens = event["usage"]["output_tokens"].as_u64().unwrap_or(0);
                 self.finish(Some(match event["status"].as_str() {
-                    Some("cancelled") => tr!("shell-stopped-after-s", "arg0" => enzui_shell::i18n::number(format!("{seconds:.1}"))),
-                    _ if tokens > 0 => tr!("shell-s-tokens", "arg0" => enzui_shell::i18n::number(format!("{seconds:.1}")), "arg1" => compact(tokens)),
+                    Some("cancelled") => tr!("shell-stopped-after-s", "arg0" => enzimos_shell::i18n::number(format!("{seconds:.1}"))),
+                    _ if tokens > 0 => tr!("shell-s-tokens", "arg0" => enzimos_shell::i18n::number(format!("{seconds:.1}")), "arg1" => compact(tokens)),
                     _ => format!("{seconds:.1} s"),
                 }));
             }
             _ => {}
         }
     }
-    fn tool(&mut self, call: &str) -> Option<&mut Body> {
+    fn tool(&mut self, call: &str) -> Option<&mut Call> {
         self.rows
             .iter_mut()
             .rev()
-            .map(|row| &mut row.body)
-            .find(|body| matches!(body, Body::Tool { call: id, .. } if id == call))
+            .find_map(|row| match &mut row.body {
+                Body::Tools { calls } => calls.iter_mut().find(|entry| entry.call == call),
+                _ => None,
+            })
+    }
+    // A failure adds its message under the collapsed line.
+    fn remeasure_calls(&mut self, call: &str) {
+        if let Some(index) = self.rows.iter().rposition(|row| {
+            matches!(&row.body, Body::Tools { calls } if calls.iter().any(|entry| entry.call == call))
+        }) {
+            self.remeasure(index);
+        }
+    }
+    fn remeasure(&mut self, index: usize) {
+        self.heights[index] = estimate(&self.rows[index]);
+        if let Some(model) = self.geometry.get_mut() {
+            model.set_height(index, self.heights[index]);
+        }
+    }
+    // Calls join the group directly above them; anything else in between starts
+    // a new group, so an approval card always stays in view.
+    fn add_call(&mut self, call: Call) {
+        if let Some(index) = self.rows.len().checked_sub(1)
+            && let Body::Tools { calls } = &mut self.rows[index].body
+        {
+            calls.push(call);
+            self.remeasure(index);
+            return;
+        }
+        self.push("tools", Body::Tools { calls: vec![call] });
     }
     pub(crate) fn finish(&mut self, meta: Option<String>) {
         if self.live.is_none() {
@@ -754,10 +915,13 @@ impl Transcript {
         for row in &mut self.rows {
             match &mut row.body {
                 Body::Thought { live, .. } => *live = false,
-                Body::Tool {
-                    status: status @ ToolStatus::Running,
-                    ..
-                } => *status = ToolStatus::Cancelled,
+                Body::Tools { calls } => {
+                    for call in calls {
+                        if call.status == ToolStatus::Running {
+                            call.status = ToolStatus::Cancelled;
+                        }
+                    }
+                }
                 Body::Approval {
                     decision: decision @ (Decision::Pending | Decision::Sending(_)),
                     ..
@@ -772,6 +936,34 @@ impl Transcript {
             self.push("meta", Body::Meta { text, reply });
         }
     }
+    pub(crate) fn interrupt(&mut self) {
+        let text = tr("shell-assistant-interrupted");
+        if self.live.is_some() {
+            self.fail(text);
+        } else {
+            self.push(
+                "note",
+                Body::Note {
+                    text: text.to_owned(),
+                    error: true,
+                },
+            );
+        }
+    }
+
+    pub(crate) fn discard_live(&mut self) {
+        if let Some(index) = self
+            .rows
+            .iter()
+            .rposition(|row| matches!(row.body, Body::User { .. }))
+        {
+            self.rows.truncate(index);
+            self.heights.truncate(index);
+            self.geometry.take();
+        }
+        self.live = None;
+    }
+
     // The turn's connection ended without a final event.
     pub(crate) fn fail(&mut self, error: &str) {
         if self.live.is_some() {
@@ -797,10 +989,16 @@ impl Transcript {
     pub(crate) fn toggle(&mut self, key: &str) {
         if let Some(index) = self.rows.iter().position(|row| row.key == key) {
             self.rows[index].open = !self.rows[index].open;
-            self.heights[index] = estimate(&self.rows[index]);
-            if let Some(model) = self.geometry.get_mut() {
-                model.set_height(index, self.heights[index]);
-            }
+            self.remeasure(index);
+        }
+    }
+    pub(crate) fn toggle_call(&mut self, key: &str, call: usize) {
+        if let Some(index) = self.rows.iter().position(|row| row.key == key)
+            && let Body::Tools { calls } = &mut self.rows[index].body
+            && let Some(entry) = calls.get_mut(call)
+        {
+            entry.open = !entry.open;
+            self.remeasure(index);
         }
     }
     pub(crate) fn decide(&mut self, key: &str, allow: bool) -> Option<(String, String)> {
@@ -837,15 +1035,21 @@ impl Transcript {
     }
 
     pub(crate) fn replace_last(&mut self, prompt: &str) {
-        if let Some(index) = self
-            .rows
-            .iter()
-            .rposition(|row| matches!(row.body, Body::User { .. }))
-        {
-            let files = self
-                .last_user()
-                .map(|(_, files)| files.to_vec())
-                .unwrap_or_default();
+        self.replace_user(prompt, true);
+    }
+
+    pub(crate) fn retry_interrupted(&mut self, prompt: &str) {
+        self.replace_user(prompt, false);
+    }
+
+    fn replace_user(&mut self, prompt: &str, include_steers: bool) {
+        if let Some(index) = self.rows.iter().rposition(
+            |row| matches!(&row.body, Body::User { steering, .. } if include_steers || !steering),
+        ) {
+            let Body::User { attachments, .. } = &self.rows[index].body else {
+                return;
+            };
+            let files = attachments.clone();
             self.rows.truncate(index);
             self.heights.truncate(index);
             self.geometry.take();
@@ -908,27 +1112,51 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn completion_does_not_repeat_content_already_settled_before_reasoning() {
-        let reply = "I can’t answer this question.";
-        let mut transcript = Transcript::default();
-        transcript.begin("Try this", vec![]);
-        transcript.apply(&json!({"type": "message.delta", "text": reply}));
-        transcript.apply(&json!({"type": "reasoning.delta", "text": "Other reasoning"}));
-        transcript.apply(&json!({"type": "reasoning.completed"}));
-        transcript.apply(&json!({"type": "message.completed", "content": reply}));
-        transcript.apply(&json!({"type": "message.completed", "content": "A later answer."}));
-        transcript.finish(None);
+    fn started(transcript: &mut Transcript, call: &str, tool: &str) {
+        transcript.apply(
+            &json!({"type": "tool.started", "call_id": call, "tool": tool, "arguments": {}}),
+        );
+    }
 
-        let replies: Vec<_> = transcript
+    fn completed(transcript: &mut Transcript, call: &str, status: &str) {
+        transcript.apply(&json!({"type": "tool.completed", "call_id": call, "status": status, "output": if status == "failed" { "No such message" } else { "ok" }}));
+    }
+
+    fn groups(transcript: &Transcript) -> Vec<usize> {
+        transcript
             .rows
             .iter()
             .filter_map(|row| match &row.body {
-                Body::Markdown { text, .. } => Some(text.as_ref()),
+                Body::Tools { calls } => Some(calls.len()),
                 _ => None,
             })
-            .collect();
-        assert_eq!(replies, [reply, "A later answer."]);
+            .collect()
+    }
+
+    #[test]
+    fn an_approval_is_never_folded_into_a_group() {
+        let mut transcript = Transcript::default();
+        transcript.begin("Tidy my notes", vec![]);
+        started(&mut transcript, "a", "file_read");
+        completed(&mut transcript, "a", "completed");
+        started(&mut transcript, "b", "file_write");
+        transcript.apply(&json!({"type": "approval.requested", "request_id": "r", "binding": "s:r", "tool": "file_write", "arguments": {"path": "notes.md"}}));
+        started(&mut transcript, "c", "file_read");
+
+        assert_eq!(groups(&transcript), [2, 1]);
+        assert!(matches!(
+            transcript.rows[transcript.rows.len() - 2].body,
+            Body::Approval {
+                decision: Decision::Pending,
+                ..
+            }
+        ));
+        // The approval's own call completes inside the group above the card.
+        completed(&mut transcript, "b", "completed");
+        let Body::Tools { calls } = &transcript.rows[1].body else {
+            panic!("expected the first group")
+        };
+        assert_eq!(calls[1].status, ToolStatus::Done);
     }
 
     #[test]

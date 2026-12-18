@@ -2,7 +2,7 @@ use super::{
     budget::{BudgetPool, BudgetSlot},
     manifest::{MAX_PROGRAM_BYTES, Package, Permission},
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
@@ -134,7 +134,7 @@ pub fn helper() -> Option<std::path::PathBuf> {
         .map(std::path::PathBuf::from)
         .filter(|root| root.is_absolute());
     let helper = match root.as_deref().and_then(crate::installation::layout) {
-        Some(layout) => layout.bin.join("enzui-plugin-worker"),
+        Some(layout) => layout.bin.join("enzimos-plugin-worker"),
         None => Some(env!("ENZUI_PLUGIN_WORKER"))
             .filter(|path| !path.is_empty())?
             .into(),

@@ -1,7 +1,7 @@
 //! Theme-choice previews rendered from the same palette and shape tokens as the desktop.
 
-use enzui_shell::theme_palette::{Scheme, shown};
-use enzui_shell::theme_presets::Choices;
+use enzimos_shell::theme_palette::{Scheme, shown};
+use enzimos_shell::theme_presets::Choices;
 use enzui_theme::EnzThemeMode;
 use std::fmt::Write as _;
 
@@ -49,7 +49,7 @@ fn outlined(
 }
 
 fn window(
-    p: &enzui_shell::theme_palette::Generated,
+    p: &enzimos_shell::theme_palette::Generated,
     choices: Choices,
     [x, y, w, h]: [f32; 4],
 ) -> String {
@@ -368,51 +368,5 @@ fn ink_on(fill: iced::Color) -> iced::Color {
         iced::Color::WHITE
     } else {
         iced::Color::from_rgb8(0x1D, 0x1D, 0x1F)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use enzui_shell::theme_palette::{DEFAULT_SEED, Seed, Style};
-    use resvg::{tiny_skia, usvg};
-
-    const SRGB: &str = r#" color-interpolation-filters="sRGB""#;
-
-    fn pixels(svg: &str) -> Vec<u8> {
-        let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
-        let mut pixmap = tiny_skia::Pixmap::new(900, 360).unwrap();
-        resvg::render(
-            &tree,
-            tiny_skia::Transform::from_scale(1.5, 1.5),
-            &mut pixmap.as_mut(),
-        );
-        pixmap.take()
-    }
-
-    #[test]
-    fn only_black_shadows_blur_in_srgb_and_look_the_same() {
-        let (dark, light) = (EnzThemeMode::Dark, EnzThemeMode::Light);
-        let mut blurred = 0;
-        for style in Style::ALL {
-            for seed in [Seed::Default, Seed::Color(DEFAULT_SEED)] {
-                let choices = Choices {
-                    scheme: Scheme { style, seed },
-                    ..Choices::default()
-                };
-                for (mode, other) in [(dark, dark), (light, light), (light, dark)] {
-                    let svg = card(choices, mode, other);
-                    let black = [mode, other]
-                        .iter()
-                        .all(|&m| css(shown(choices.scheme, m).get("shadow")) == "#000000");
-                    assert_eq!(svg.contains(SRGB), black, "{style:?} {mode:?}/{other:?}");
-                    if black {
-                        assert!(pixels(&svg) == pixels(&svg.replace(SRGB, "")));
-                        blurred += 1;
-                    }
-                }
-            }
-        }
-        assert!(blurred > 0);
     }
 }

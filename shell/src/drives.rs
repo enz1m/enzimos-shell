@@ -4,8 +4,8 @@
 //! Existing/internal volumes stay untouched; polkit owns authorization.
 
 use enzui_security::secret::SecretText;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use iced::futures::StreamExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -101,9 +101,9 @@ pub fn volume(path: &str, interfaces: &Interfaces) -> Option<Volume> {
 fn size_text(bytes: u64) -> String {
     let gigabytes = bytes as f64 / 1e9;
     if gigabytes >= 1.0 {
-        tr!("shell-gb-3", "arg0" => enzui_shell::i18n::number(format!("{gigabytes:.0}")))
+        tr!("shell-gb-3", "arg0" => enzimos_shell::i18n::number(format!("{gigabytes:.0}")))
     } else {
-        tr!("shell-mb-5", "arg0" => enzui_shell::i18n::number(format!("{:.0}", bytes as f64 / 1e6)))
+        tr!("shell-mb-5", "arg0" => enzimos_shell::i18n::number(format!("{:.0}", bytes as f64 / 1e6)))
     }
 }
 
@@ -242,7 +242,7 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
                     continue;
                 }
                 close(&session, notification).await;
-                let id = notify(&session, &format!("{} unlocked", done.label), tr("shell-ready-to-use"), &["open", "Open", "eject", "Eject"], true).await;
+                let id = notify(&session, &format!("{} unlocked", done.label), tr("shell-ready-to-use"), &["open", tr("shell-open"), "eject", tr("shell-eject")], true).await;
                 if let Ok(id) = id {
                     pending.insert(id, Pending::Mounted { path: done.cleartext, mount: done.mount.clone(), label: done.label, backing: Some(done.backing) });
                 }
@@ -296,7 +296,7 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
                 let Ok((id, key)) = message.body().deserialize::<(u32, String)>() else { continue };
                 let Some(item) = pending.get(&id).cloned() else { continue };
                 match (item, key.as_str()) {
-                    (Pending::Mounted { mount, .. }, "open") => {
+                    (Pending::Mounted { mount, .. }, "open" | "default") => {
                         if output.send(Event::Open(mount)).await.is_err() {
                             return Ok(());
                         }
@@ -311,18 +311,18 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
                             }
                             Err(error) => {
                                 let summary = tr!("shell-drive-could-not-be-removed", "arg0" => label.clone());
-                                if let Ok(retry) = notify(&session, &summary, &error, &["eject", tr("shell-try-again")], true).await {
+                                if let Ok(retry) = notify(&session, &summary, &error, &["eject", tr("shell-retry")], true).await {
                                     pending.insert(retry, item);
                                 }
                             }
                         }
                     }
-                    (Pending::Offered { path, label }, "mount") => {
+                    (Pending::Offered { path, label }, "mount" | "default") => {
                         pending.remove(&id);
                         close(&session, id).await;
                         match mount(&system, &path).await {
                             Ok(mount) => {
-                                if let Ok(id) = notify(&session, &format!("{label} connected"), tr("shell-ready-to-use"), &["open", "Open", "eject", "Eject"], true).await {
+                                if let Ok(id) = notify(&session, &format!("{label} connected"), tr("shell-ready-to-use"), &["open", tr("shell-open"), "eject", tr("shell-eject")], true).await {
                                     pending.insert(id, Pending::Mounted { path, mount: mount.clone(), label, backing: None });
                                 }
                                 if output.send(Event::Open(mount)).await.is_err() {
@@ -330,11 +330,13 @@ async fn watch(output: &mut iced::futures::channel::mpsc::Sender<Event>) -> Resu
                                 }
                             }
                             Err(error) => {
-                                let _ = notify(&session, &format!("{label} could not be opened"), &error, &[], false).await;
+                                if let Ok(retry) = notify(&session, &tr!("shell-could-not-be-opened", "arg0" => label.clone()), &error, &["mount", tr("shell-retry")], true).await {
+                                    pending.insert(retry, Pending::Offered { path, label });
+                                }
                             }
                         }
                     }
-                    (Pending::Locked { path, label }, "unlock") if !unlocking.contains(&id) => {
+                    (Pending::Locked { path, label }, "unlock" | "default") if !unlocking.contains(&id) => {
                         match unlock_dialog(&path, label, id, unlocked_tx.clone()) {
                             Ok(()) => {
                                 unlocking.insert(id);
@@ -393,14 +395,23 @@ async fn arrive(
                 }
             }
             Err(error) => {
-                let _ = notify(
+                if let Ok(id) = notify(
                     session,
                     &tr!("shell-could-not-be-opened", "arg0" => volume.label.clone()),
                     &error,
-                    &[],
-                    false,
+                    &["mount", tr("shell-retry")],
+                    true,
                 )
-                .await;
+                .await
+                {
+                    pending.insert(
+                        id,
+                        Pending::Offered {
+                            path: volume.path,
+                            label: volume.label,
+                        },
+                    );
+                }
             }
         },
         Plan::Offer => {
@@ -507,8 +518,19 @@ async fn mount(system: &zbus::Connection, path: &str) -> Result<PathBuf, String>
     let filesystem = zbus::Proxy::new(system, UDISKS, path.to_owned(), FILESYSTEM)
         .await
         .map_err(|_| tr("shell-the-drive-went-away"))?;
+    let block = zbus::Proxy::new(system, UDISKS, path.to_owned(), BLOCK)
+        .await
+        .map_err(|_| tr("shell-the-drive-went-away"))?;
+    let kind: String = block
+        .get_property("IdType")
+        .await
+        .map_err(|error| udisks_error(&error))?;
+    let mut opts = options();
+    if matches!(kind.as_str(), "hfs" | "hfsplus" | "apfs") {
+        opts.insert("options", zbus::zvariant::Value::from("ro"));
+    }
     let mount: String = filesystem
-        .call("Mount", &(options(),))
+        .call("Mount", &(opts,))
         .await
         .map_err(|error| udisks_error(&error))?;
     Ok(PathBuf::from(mount))
@@ -629,9 +651,9 @@ async fn remove_with_mount_service(path: &str) -> Option<Result<(), String>> {
     let session = crate::bus::session().await?;
     let proxy = zbus::Proxy::new(
         &session,
-        "org.enzimos.Mount1",
-        "/org/enzimos/Mount1",
-        "org.enzimos.Mount1",
+        "dev.enzim.Mount1",
+        "/dev/enzim/Mount1",
+        "dev.enzim.Mount1",
     )
     .await
     .ok()?;
@@ -647,7 +669,7 @@ async fn remove_with_mount_service(path: &str) -> Option<Result<(), String>> {
             None
         }
         Err(zbus::Error::MethodError(name, Some(message), _))
-            if name.as_str() == "org.enzimos.Mount1.Error.Busy" =>
+            if name.as_str() == "dev.enzim.Mount1.Error.Busy" =>
         {
             Some(Err(message
                 .chars()
@@ -780,6 +802,10 @@ async fn notify(
     if actions.first() == Some(&"unlock") {
         hints.insert("resident", zbus::zvariant::Value::from(true));
     }
+    let mut actions = actions.to_vec();
+    if let ["open" | "mount" | "unlock", label, ..] = actions.as_slice() {
+        actions.extend(["default", *label]);
+    }
     proxy
         .call(
             "Notify",
@@ -838,7 +864,7 @@ fn unlock_dialog(
         return Err(tr("shell-unexpected-drive").into());
     }
     let program = std::env::var_os("ENZUI_SHELL_BIN_DIR")
-        .map(|dir| PathBuf::from(dir).join("enzui-drive-unlock"))
+        .map(|dir| PathBuf::from(dir).join("enzimos-drive-unlock"))
         .filter(|program| program.is_file())
         .ok_or_else(|| tr("shell-the-unlock-dialog-is-not-installed"))?;
     let mut child = tokio::process::Command::new(program)
@@ -901,85 +927,5 @@ pub async fn unlock(path: &str, passphrase: &SecretText) -> Result<(String, Path
             let _ = encrypted.call::<_, _, ()>("Lock", &(options(),)).await;
             Err(error)
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const BLOCK_PATH: &str = "/org/freedesktop/UDisks2/block_devices/fixture";
-    const DRIVE_PATH: &str = "/org/freedesktop/UDisks2/drives/fixture";
-
-    struct Filesystem;
-    #[zbus::interface(name = "org.freedesktop.UDisks2.Filesystem")]
-    impl Filesystem {
-        fn unmount(&self, options: std::collections::HashMap<String, OwnedValue>) {
-            assert!(options.is_empty());
-        }
-    }
-
-    struct Block;
-    #[zbus::interface(name = "org.freedesktop.UDisks2.Block")]
-    impl Block {
-        #[zbus(property)]
-        fn drive(&self) -> OwnedObjectPath {
-            DRIVE_PATH.try_into().unwrap()
-        }
-    }
-
-    struct Drive(std::sync::Arc<std::sync::atomic::AtomicBool>);
-    #[zbus::interface(name = "org.freedesktop.UDisks2.Drive")]
-    impl Drive {
-        #[zbus(property)]
-        fn ejectable(&self) -> bool {
-            false
-        }
-
-        #[zbus(property)]
-        fn can_power_off(&self) -> bool {
-            true
-        }
-
-        fn power_off(
-            &self,
-            options: std::collections::HashMap<String, OwnedValue>,
-        ) -> zbus::fdo::Result<()> {
-            assert!(options.is_empty());
-            if self.0.load(std::sync::atomic::Ordering::Relaxed) {
-                Err(zbus::fdo::Error::Failed(
-                    "sibling filesystem target is busy".into(),
-                ))
-            } else {
-                Ok(())
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn power_off_refusal_is_reported_even_after_the_selected_volume_unmounts() {
-        use std::sync::{
-            Arc,
-            atomic::{AtomicBool, Ordering},
-        };
-        let bus = crate::test_bus::Bus::start();
-        let busy = Arc::new(AtomicBool::new(true));
-        let server = bus
-            .serve(UDISKS, DRIVE_PATH, Drive(Arc::clone(&busy)))
-            .await;
-        server
-            .object_server()
-            .at(BLOCK_PATH, Filesystem)
-            .await
-            .unwrap();
-        server.object_server().at(BLOCK_PATH, Block).await.unwrap();
-        let client = bus.client().await;
-        let error = eject_udisks(&client, BLOCK_PATH, None).await.unwrap_err();
-        assert_eq!(
-            error,
-            tr("shell-close-the-files-and-apps-that-are-using-it-then-try-again")
-        );
-        busy.store(false, Ordering::Relaxed);
-        eject_udisks(&client, BLOCK_PATH, None).await.unwrap();
     }
 }

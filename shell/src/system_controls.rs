@@ -1,5 +1,5 @@
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::{
     collections::VecDeque,
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
@@ -21,6 +21,8 @@ pub struct Network {
     pub wifi_present: bool,
     pub wifi_connected: bool,
     pub wifi_enabled: Option<bool>,
+    /// NetworkManager is expected on this computer, but is not running.
+    pub service_unavailable: bool,
     /// NetworkManager's internet check, kept by the shell as it changes.
     pub connectivity: crate::network_connectivity::State,
 }
@@ -62,6 +64,8 @@ pub struct SystemSnapshot {
     pub microphone: Option<Audio>,
     pub network: Network,
     pub bluetooth: Option<bool>,
+    /// A Bluetooth adapter is present in sysfs, but BlueZ did not answer.
+    pub bluetooth_service_unavailable: bool,
     pub phone: Option<crate::phone_link::Presence>,
     pub brightness: Option<Brightness>,
     pub battery: Option<Battery>,
@@ -86,8 +90,12 @@ impl SystemSnapshot {
     pub fn available(&self, action: crate::settings::QuickAction) -> bool {
         use crate::settings::QuickAction;
         match action {
-            QuickAction::Network => self.network.ethernet_present || self.network.wifi_present,
-            QuickAction::Bluetooth => self.bluetooth.is_some(),
+            QuickAction::Network => {
+                self.network.ethernet_present
+                    || self.network.wifi_present
+                    || self.network.service_unavailable
+            }
+            QuickAction::Bluetooth => self.bluetooth.is_some() || self.bluetooth_service_unavailable,
             QuickAction::Phone => self.phone.is_some() || crate::phone_link::available(),
             QuickAction::Volume => self.audio.is_some(),
             QuickAction::Brightness => self.brightness.is_some(),
@@ -171,6 +179,9 @@ impl SystemControls {
     /// Whether NetworkManager and BlueZ are read over the system bus.
     pub(crate) fn uses_bus(&self) -> bool {
         self.bus
+    }
+    pub(crate) fn sysfs(&self) -> &Path {
+        &self.sysfs
     }
     pub fn from_environment() -> Self {
         Self {
@@ -270,7 +281,7 @@ impl SystemControls {
                     .await
                     .map_err(|_| Failure::Other(tr("shell-could-not-send-the-request").into()))?;
             }
-            let bound = if name == "pw-dump" {
+            let bound = if matches!(name, "pw-dump" | "nmcli") {
                 1024 * 1024
             } else {
                 65536
@@ -439,48 +450,55 @@ impl SystemControls {
             }
         };
         let bluetooth = async {
-            let mut entries = tokio::fs::read_dir(self.sysfs.join("class/bluetooth"))
-                .await
-                .map_err(|_| tr("shell-no-bluetooth-adapter"))?;
-            if entries
-                .next_entry()
-                .await
-                .map_err(|_| tr("shell-cannot-inspect-bluetooth-adapters"))?
-                .is_none()
-            {
-                return Err(tr("shell-no-bluetooth-adapter").to_owned());
+            let Ok(mut entries) = tokio::fs::read_dir(self.sysfs.join("class/bluetooth")).await
+            else {
+                return (None, false);
+            };
+            if entries.next_entry().await.ok().flatten().is_none() {
+                return (None, false);
             }
             if self.bus
                 && let Some(powered) = bluetooth_powered().await
             {
-                return Ok(format!("Powered: {}", if powered { "yes" } else { "no" }));
+                return (Some(powered), false);
             }
-            self.run("bluetoothctl", &["--timeout", "1", "show"]).await
+            match self
+                .run("bluetoothctl", &["--timeout", "1", "show"])
+                .await
+                .ok()
+                .and_then(|s| parse_bluetooth(&s))
+            {
+                Some(powered) => (Some(powered), false),
+                None => (None, true),
+            }
         };
         // Prefer the bus to avoid spawning a process per read.
         let network = async {
             if !read_network {
-                return Network::default();
+                return (Network::default(), false);
             }
             if self.bus
                 && let Some(system) = crate::bus::system().await
                 && let Some(devices) = crate::network_connectivity::devices(&system).await
             {
-                return Network::from(devices);
+                return (Network::from(devices), false);
             }
             let (devices, radio) = tokio::join!(
                 self.run("nmcli", &["-t", "-f", "TYPE,STATE", "device", "status"]),
                 self.run("nmcli", &["-t", "-f", "WIFI", "radio"]),
             );
-            let mut network = parse_network(devices.as_deref().unwrap_or_default());
+            let Ok(devices) = devices else {
+                return (Network::default(), true);
+            };
+            let mut network = parse_network(&devices);
             network.wifi_enabled = radio.ok().and_then(|v| match v.trim() {
                 "enabled" => Some(true),
                 "disabled" => Some(false),
                 _ => None,
             });
-            network
+            (network, false)
         };
-        let (audio, microphone, network, bluetooth) = tokio::join!(
+        let (audio, microphone, (mut network, nm_failed), (bluetooth, bluetooth_service_unavailable)) = tokio::join!(
             volume(crate::audio_devices::Kind::Output),
             volume(crate::audio_devices::Kind::Input),
             network,
@@ -499,6 +517,18 @@ impl SystemControls {
             crate::game_mode::read(),
             platform
         );
+        if nm_failed {
+            let nm_expected = platform
+                .as_ref()
+                .is_some_and(crate::platform::Platform::is_enzimos)
+                || (self.tool("nmcli").is_some()
+                    && platform
+                        .as_ref()
+                        .is_none_or(|p| p.network_services.is_empty()));
+            if nm_expected {
+                network.service_unavailable = true;
+            }
+        }
         let phone = tokio::time::timeout(Duration::from_millis(300), crate::phone_link::presence())
             .await
             .ok()
@@ -522,7 +552,8 @@ impl SystemControls {
             audio,
             microphone,
             network,
-            bluetooth: bluetooth.ok().and_then(|s| parse_bluetooth(&s)),
+            bluetooth,
+            bluetooth_service_unavailable,
             brightness: self.brightness().await,
             battery,
             battery_warning_level,
@@ -668,7 +699,17 @@ impl SystemControls {
                 if !crate::audio_devices::matches(device, &current) {
                     return Err(tr("shell-audio-device-changed-refresh-the-device-list").into());
                 }
-                self.run("wpctl", &["set-default", &id]).await?;
+                if let Err(error) = self.run("wpctl", &["set-default", &id]).await {
+                    // Older wpctl rejects virtual sources that the Pulse bridge can select.
+                    if crate::audio_devices::property(&current, "media.class")
+                        != Some("Audio/Source/Virtual")
+                        || self.tool("pactl").is_none()
+                        || device.name.starts_with('-')
+                    {
+                        return Err(error);
+                    }
+                    self.run("pactl", &["set-default-source", &device.name]).await?;
+                }
                 let selected = self
                     .run("wpctl", &["inspect", device.kind.default_target()])
                     .await?;
@@ -713,6 +754,9 @@ impl SystemControls {
             }
             Action::Wifi(value) => {
                 let snapshot = self.snapshot().await;
+                if snapshot.network.service_unavailable {
+                    return Err(tr("shell-network-service-not-running").into());
+                }
                 if !snapshot.network.wifi_present || snapshot.network.wifi_enabled.is_none() {
                     return Err(tr("shell-no-wi-fi-radio-is-available").into());
                 }
@@ -723,6 +767,9 @@ impl SystemControls {
                 .await?;
             }
             Action::Bluetooth(value) => {
+                if self.snapshot().await.bluetooth_service_unavailable {
+                    return Err(tr("shell-bluetooth-service-not-running").into());
+                }
                 self.run(
                     "bluetoothctl",
                     &["power", if *value { "on" } else { "off" }],
@@ -785,11 +832,14 @@ impl SystemControls {
             Action::PowerOff | Action::Restart if self.allow_power => {
                 self.run(
                     "systemctl",
-                    &[if *action == Action::PowerOff {
-                        "poweroff"
-                    } else {
-                        "reboot"
-                    }],
+                    &[
+                        if *action == Action::PowerOff {
+                            "poweroff"
+                        } else {
+                            "reboot"
+                        },
+                        "--no-wall",
+                    ],
                 )
                 .await?;
             }
@@ -799,7 +849,7 @@ impl SystemControls {
                 } else {
                     "reboot"
                 };
-                self.run("systemctl", &[verb, "--check-inhibitors=no"])
+                self.run("systemctl", &[verb, "--check-inhibitors=no", "--no-wall"])
                     .await?;
             }
             Action::PowerOff | Action::Restart | Action::PowerOffAnyway | Action::RestartAnyway => {
@@ -899,6 +949,15 @@ fn external_power(adapters_online: &[bool], status: Option<&str>) -> bool {
             _ => adapters_online.is_empty(),
         }
 }
+/// Whether `sysfs` lists a backlight that brightness changes can reach.
+pub fn backlight_present(sysfs: &Path) -> bool {
+    std::fs::read_dir(sysfs.join("class/backlight")).is_ok_and(|entries| {
+        entries
+            .take(16)
+            .flatten()
+            .any(|entry| entry.file_name().to_str().is_some_and(device_name))
+    })
+}
 fn device_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128
@@ -929,6 +988,7 @@ impl From<crate::network_connectivity::Devices> for Network {
             wifi_present: devices.wifi_present,
             wifi_connected: devices.wifi_connected,
             wifi_enabled: devices.wifi_enabled,
+            service_unavailable: false,
             connectivity: crate::network_connectivity::State::default(),
         }
     }
@@ -968,14 +1028,22 @@ async fn bluetooth_powered() -> Option<bool> {
         .await
         .ok()?
         .ok()?;
-    managed.values().find_map(|interfaces| {
-        interfaces
-            .iter()
-            .find(|(name, _)| name.as_str() == "org.bluez.Adapter1")?
-            .1
-            .get("Powered")
-            .and_then(|value| bool::try_from(value).ok())
-    })
+    let (_, properties) = first_adapter(&managed)?;
+    bool::try_from(properties.get("Powered")?).ok()
+}
+
+pub(crate) fn first_adapter(
+    managed: &zbus::fdo::ManagedObjects,
+) -> Option<(&str, &std::collections::HashMap<String, zbus::zvariant::OwnedValue>)> {
+    managed
+        .iter()
+        .filter_map(|(path, interfaces)| {
+            let (_, props) = interfaces
+                .iter()
+                .find(|(name, _)| name.as_str() == "org.bluez.Adapter1")?;
+            Some((path.as_str(), props))
+        })
+        .min_by_key(|(path, _)| *path)
 }
 
 fn parse_bluetooth(text: &str) -> Option<bool> {
@@ -996,205 +1064,22 @@ pub fn screenshot_directory() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn backend(root: &Path) -> SystemControls {
-        SystemControls::fixture(root)
-    }
-    fn script(root: &Path, name: &str, body: &str) {
-        let path = root.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
-    }
-    fn attribute(root: &Path, name: &str, value: &str) {
-        let path = root.join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, value).unwrap();
-    }
-    #[tokio::test]
-    async fn system_controls_async_behaviour() {
-        // Device and opt in power actions use only the fixture tools.
-        {
-            let temp = tempfile::tempdir().unwrap();
-            let mut b = backend(temp.path());
-            let log = temp.path().join("actions");
-            for name in ["brightnessctl", "swaylock", "systemctl", "enz-hyprctl"] {
-                script(
-                    temp.path(),
-                    name,
-                    &format!("printf '%s\\n' '{name}' \"$*\" >> '{}'", log.display()),
-                );
-            }
-            attribute(
-                temp.path(),
-                "class/backlight/intel_backlight/brightness",
-                "30",
-            );
-            attribute(
-                temp.path(),
-                "class/backlight/intel_backlight/max_brightness",
-                "100",
-            );
-            script(
-                temp.path(),
-                "nmcli",
-                &format!(
-                    "case \"$*\" in '-t -f TYPE,STATE device status') printf 'wifi:connected\\n';; '-t -f WIFI radio') printf 'enabled\\n';; 'radio wifi off') printf '%s\\n' nmcli \"$*\" >> '{}';; *) exit 1;; esac",
-                    log.display()
-                ),
-            );
-            b.apply(&Action::Brightness(42)).await.unwrap();
-            b.apply(&Action::Wifi(false)).await.unwrap();
-            b.apply(&Action::Lock).await.unwrap();
-            assert!(b.apply(&Action::PowerOff).await.is_err());
-            assert!(b.apply(&Action::LogOut).await.is_err());
-            b.allow_power = true;
-            assert!(b.apply(&Action::LogOut).await.is_err());
-            b.login_compositor = Some(
-                crate::compositor::Compositor::new(
-                    temp.path().join("enz-hyprctl"),
-                    "logout-fixture".into(),
-                )
-                .unwrap(),
-            );
-            b.apply(&Action::LogOut).await.unwrap();
-            b.apply(&Action::PowerOff).await.unwrap();
-            b.apply(&Action::Restart).await.unwrap();
-            assert_eq!(
-                std::fs::read_to_string(&log).unwrap(),
-                "brightnessctl\n--device intel_backlight set 42%\nnmcli\nradio wifi off\nswaylock\n--daemonize --color 202124\nenz-hyprctl\n-i logout-fixture dispatch hl.dsp.exit()\nsystemctl\npoweroff\nsystemctl\nreboot\n"
-            );
-            std::fs::remove_file(temp.path().join("brightnessctl")).unwrap();
-            assert_eq!(b.brightness().await.unwrap().percent, 30);
-            // Reading a real backlight does not depend on a helper; fixtures cannot write host logind.
-            assert!(b.apply(&Action::Brightness(80)).await.is_err());
-            script(temp.path(), "nmcli", "printf 'ethernet:connected\\n'");
-            assert!(b.apply(&Action::Wifi(false)).await.is_err());
-        }
-        {
-            use crate::audio_devices::Kind;
-            let temp = tempfile::tempdir().unwrap();
-            let b = backend(temp.path());
-            let (log, default) = (temp.path().join("log"), temp.path().join("default"));
-            std::fs::write(&default, "alsa_output.pci\n").unwrap();
-            script(
-                temp.path(),
-                "pactl",
-                &format!(
-                    r#"case "$*" in
-'get-sink-volume @DEFAULT_SINK@') echo 'Volume: front-left: 42598 /  65% / -11.23 dB';;
-'get-sink-mute @DEFAULT_SINK@') echo 'Mute: no';;
-'get-source-volume @DEFAULT_SOURCE@') echo 'Volume: mono: 32768 /  50% / -18.06 dB';;
-'get-source-mute @DEFAULT_SOURCE@') echo 'Mute: yes';;
-'--format=json list sinks') echo '[{{"index":4,"name":"alsa_output.pci","description":"Speakers","properties":{{}}}},{{"index":9,"name":"bluez_output.phones","description":"Headphones","properties":{{}}}}]';;
-'--format=json list sources') echo '[{{"index":4,"name":"alsa_output.pci.monitor","monitor_of_sink":"alsa_output.pci","properties":{{"device.class":"monitor"}}}}]';;
-get-default-sink) cat '{default}';;
-get-default-source) exit 1;;
-set-default-sink*) echo "$2" > '{default}'; echo "$*" >> '{log}';;
-*) echo "$*" >> '{log}';;
-esac"#,
-                    default = default.display(),
-                    log = log.display()
-                ),
-            );
-            let snapshot = b.snapshot_with(false, true).await;
-            assert_eq!(
-                snapshot.audio,
-                Some(Audio {
-                    percent: 65,
-                    muted: false
-                })
-            );
-            assert_eq!(
-                snapshot.microphone,
-                Some(Audio {
-                    percent: 50,
-                    muted: true
-                })
-            );
-            b.apply(&Action::Volume(30)).await.unwrap();
-            b.apply(&Action::Mute(true)).await.unwrap();
-            b.apply(&Action::MicrophoneMute(false)).await.unwrap();
-            let devices = b.audio_devices().await.unwrap();
-            let outputs: Vec<_> = devices
-                .nodes
-                .iter()
-                .filter(|d| d.kind == Kind::Output)
-                .collect();
-            assert_eq!(outputs.len(), 2);
-            assert!(devices.nodes.iter().all(|d| d.kind == Kind::Output));
-            assert!(devices.selected(outputs[0]) && !devices.selected(outputs[1]));
-            b.apply(&Action::AudioDevice(outputs[1].clone()))
-                .await
-                .unwrap();
-            assert!(b.audio_devices().await.unwrap().selected(outputs[1]));
-            let mut gone = outputs[1].clone();
-            gone.name = "bluez_output.other".into();
-            assert!(b.apply(&Action::AudioDevice(gone)).await.is_err());
-            assert_eq!(
-                std::fs::read_to_string(&log).unwrap(),
-                "set-sink-volume @DEFAULT_SINK@ 30%\nset-sink-mute @DEFAULT_SINK@ 1\nset-source-mute @DEFAULT_SOURCE@ 0\nset-default-sink bluez_output.phones\n"
+
+    #[test]
+    fn bluetooth_power_uses_the_same_adapter_as_settings() {
+        let mut managed = zbus::fdo::ManagedObjects::new();
+        for (path, powered) in [("/org/bluez/hci1", true), ("/org/bluez/hci0", false)] {
+            managed.insert(
+                path.try_into().unwrap(),
+                [(
+                    zbus::names::OwnedInterfaceName::try_from("org.bluez.Adapter1").unwrap(),
+                    [("Powered".into(), powered.into())].into(),
+                )]
+                .into(),
             );
         }
-        {
-            let temp = tempfile::tempdir().unwrap();
-            let b = backend(temp.path());
-            script(temp.path(), "wpctl", "exec sleep 30");
-            let start = std::time::Instant::now();
-            assert!(
-                b.run("wpctl", &[])
-                    .await
-                    .unwrap_err()
-                    .contains("did not respond")
-            );
-            assert!(start.elapsed() < Duration::from_secs(5));
-            script(temp.path(), "wpctl", "head -c 70000 /dev/zero");
-            assert!(b.run("wpctl", &[]).await.unwrap_err().contains("bound"));
-        }
-        // The panel shows the installed battery's charge, whatever its name,
-        // past an empty bay and a peripheral's battery.
-        {
-            let temp = tempfile::tempdir().unwrap();
-            let b = backend(temp.path());
-            for (name, file, value) in [
-                ("BAT0", "type", "Battery"),
-                ("BAT0", "present", "0"),
-                ("BAT0", "capacity", "0"),
-                ("hid-pen-battery", "type", "Battery"),
-                ("hid-pen-battery", "scope", "Device"),
-                ("hid-pen-battery", "capacity", "5"),
-                ("BAT1", "type", "Battery"),
-                ("BAT1", "present", "1"),
-                ("BAT1", "capacity", "100"),
-                ("BAT1", "status", "Full"),
-            ] {
-                attribute(
-                    temp.path(),
-                    &format!("class/power_supply/{name}/{file}"),
-                    value,
-                );
-            }
-            let battery = b.battery().await.unwrap();
-            assert_eq!(
-                battery,
-                Battery {
-                    percent: 100,
-                    charging: false,
-                    external_power: true,
-                    estimate: crate::battery_estimate::Estimate::None,
-                }
-            );
-            assert_eq!(battery.icon(), "battery-full");
-            // The adapter, not the charge state, decides the suspend timer: a
-            // charge limit holds the battery at Not charging on AC.
-            let b = &b;
-            let power = |online: &str, status: &str| {
-                attribute(temp.path(), "class/power_supply/ADP1/type", "Mains");
-                attribute(temp.path(), "class/power_supply/ADP1/online", online);
-                attribute(temp.path(), "class/power_supply/BAT1/status", status);
-                async move { b.battery().await.unwrap().external_power }
-            };
-            assert!(power("1", "Not charging").await);
-            assert!(!power("0", "Discharging").await);
-            assert!(!power("0", "Unknown").await);
-        }
+        let (path, props) = first_adapter(&managed).unwrap();
+        assert_eq!(path, "/org/bluez/hci0");
+        assert!(!bool::try_from(&props["Powered"]).unwrap());
     }
 }

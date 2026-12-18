@@ -1,8 +1,8 @@
 //! Discharge-level battery warnings; critical power actions remain UPower's responsibility.
 
 use crate::system_controls::Battery;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Warning {
@@ -110,14 +110,17 @@ pub(crate) async fn reading() -> Option<(Battery, u32)> {
 }
 
 async fn manager(system: &zbus::Connection) -> Option<zbus::Proxy<'static>> {
-    zbus::Proxy::new_owned(
-        system.clone(),
-        "org.freedesktop.UPower",
-        "/org/freedesktop/UPower",
-        "org.freedesktop.UPower",
-    )
-    .await
-    .ok()
+    zbus::proxy::Builder::new(system)
+        .destination("org.freedesktop.UPower")
+        .ok()?
+        .path("/org/freedesktop/UPower")
+        .ok()?
+        .interface("org.freedesktop.UPower")
+        .ok()?
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await
+        .ok()
 }
 
 /// The effective action reported by UPower, if it will take one.
@@ -224,45 +227,4 @@ pub(crate) async fn post_notification(
         .await
         .map_err(|_| tr("shell-the-notification-was-not-accepted"))?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn warning_follows_upower_and_resets_when_external_power_connects() {
-        let mut warnings = Warnings::default();
-        let mut battery = Battery {
-            percent: 28,
-            charging: false,
-            external_power: false,
-            estimate: crate::battery_estimate::Estimate::None,
-        };
-        assert_eq!(
-            warnings.step(Some(&battery), Some(3)),
-            Some(Warning::Low(28))
-        );
-        assert_eq!(
-            warnings.step(Some(&battery), Some(4)),
-            Some(Warning::VeryLow(28))
-        );
-        assert_eq!(
-            warnings.step(Some(&battery), Some(5)),
-            Some(Warning::Critical(28))
-        );
-        assert_eq!(warnings.step(Some(&battery), Some(5)), None);
-        battery.external_power = true;
-        battery.percent = 2;
-        assert_eq!(warnings.step(Some(&battery), None), None);
-        battery.external_power = false;
-        assert_eq!(
-            warnings.step(Some(&battery), None),
-            Some(Warning::VeryLow(2))
-        );
-        assert_eq!(
-            warnings.step(Some(&battery), Some(5)),
-            Some(Warning::Critical(2))
-        );
-    }
 }

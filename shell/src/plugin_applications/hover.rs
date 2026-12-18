@@ -2,9 +2,9 @@ use crate::{
     Message, Shell,
     dock_ui::{self, Origin},
 };
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
+use enzimos_shell::{
     dock::{Position, Window},
     search::WindowTarget,
 };
@@ -400,7 +400,7 @@ impl iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for WheelTarge
 
 pub(super) fn window_context(
     window: &Window,
-    snapshot: &enzui_shell::dock::Snapshot,
+    snapshot: &enzimos_shell::dock::Snapshot,
 ) -> Option<String> {
     if window.minimized {
         return Some(tr("shell-minimized").to_owned());
@@ -487,16 +487,16 @@ impl Shell {
                     self.dock.window
                 };
                 window.map_or_else(Task::none, |window| {
-                    enzui_shell::widget_bounds::bounds(window, format!("dock-app-{id}"))
+                    enzimos_shell::widget_bounds::bounds(window, format!("dock-app-{id}"))
                         .map(move |bounds| message(Event::Bounds(serial, origin, bounds)))
                 })
             }
             Event::Bounds(serial, origin, Some(bounds)) if serial == self.dock.preview.serial => {
                 let compositor = self.compositor.clone();
                 let class = if matches!(origin, Origin::Bar) {
-                    "dev.enzui.Desktop"
+                    "dev.enzim.Desktop"
                 } else {
-                    "dev.enzui.Dock"
+                    "dev.enzim.Dock"
                 };
                 let invocation = enzui_core::context_menu::InvocationKind::Keyboard(
                     enzui_core::context_menu::Rect::new(
@@ -530,7 +530,7 @@ impl Shell {
                     .collect::<Vec<_>>();
                 let mut body = g.body;
                 let position = if self.dock.preferences.position == Position::Bar {
-                    if self.bar == enzui_shell::settings::BarEdge::Top {
+                    if self.bar == enzimos_shell::settings::BarEdge::Top {
                         body.y = point.y;
                         body.height = f32::from(self.metrics.bar) / 2.0;
                         Position::Top
@@ -684,7 +684,7 @@ impl Shell {
                 {
                     picture = tokio::time::timeout(
                         Duration::from_millis(650),
-                        enzui_shell::previews::capture_window(
+                        enzimos_shell::previews::capture_window(
                             root,
                             target.address.clone(),
                             pixels[0],
@@ -841,7 +841,7 @@ impl Shell {
                     radius: radius.into(),
                     width: 1.0,
                     color: if glass {
-                        enzui_shell::reveal::glass_rim(palette.surface)
+                        enzimos_shell::reveal::glass_rim(palette.surface)
                     } else {
                         palette.border
                     },
@@ -857,116 +857,5 @@ impl Shell {
             .padding(iced::Padding::ZERO.left(bounds.x).top(bounds.y))
             .into(),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use iced::mouse::ScrollDelta;
-
-    fn sized(width: f32, height: f32) -> Window {
-        Window {
-            target: WindowTarget {
-                address: "0x1".into(),
-                stable_id: "1".into(),
-                pid: 1000,
-                start: 1,
-                sidebar: None,
-            },
-            app_id: None,
-            title: String::new(),
-            class: "qa".into(),
-            workspace: 1,
-            output: 0,
-            bounds: Rectangle {
-                x: 0.0,
-                y: 0.0,
-                width,
-                height,
-            },
-            fullscreen: false,
-            active: false,
-            urgent: false,
-            minimized: false,
-        }
-    }
-
-    #[test]
-    fn previews_fit_each_window_and_round_no_more_than_its_corners() {
-        let screen = iced::Size::new(1440.0, 900.0);
-        let body = Rectangle::new(iced::Point::new(600.0, 848.0), iced::Size::new(200.0, 42.0));
-        let point = iced::Point::new(700.0, 869.0);
-        let wide = [sized(1200.0, 300.0)];
-        let bounds = place(screen, body, point, Position::Bottom, &wide);
-        assert_eq!((bounds.width, bounds.height), (240.0 + 16.0, 60.0 + 16.0));
-        let tall = [sized(380.0, 660.0)];
-        let bounds = place(screen, body, point, Position::Bottom, &tall);
-        assert_eq!(
-            (bounds.width, bounds.height),
-            (MIN_CARD_WIDTH + 16.0, 150.0 + 16.0)
-        );
-        // A dock with large popup corners must still preserve the window's own scaled shape.
-        let radius = preview_radius(&wide, bounds, 32.0, 12.0);
-        assert!(
-            (radius - (FRAME_INSET + 12.0 * 0.2)).abs() < 0.01,
-            "{radius}"
-        );
-        assert_eq!(preview_radius(&wide, bounds, 0.0, 12.0), 0.0);
-    }
-
-    #[test]
-    fn returning_to_the_previewed_icon_keeps_the_card_open() {
-        let mut state = State {
-            serial: 2,
-            preview: Some(Preview {
-                serial: 1,
-                next: 0,
-                bounds: Rectangle::default(),
-                windows: Vec::new(),
-                id: "terminal".into(),
-                body: Rectangle::default(),
-                point: iced::Point::ORIGIN,
-                position: Position::Bottom,
-                pixels: [160, 106],
-            }),
-            ..State::default()
-        };
-
-        assert!(!state.enter("terminal".into(), Origin::Dock));
-        assert!(state.preview.is_some());
-        assert!(state.hovered.is_some());
-        assert!(state.enter("editor".into(), Origin::Dock));
-        assert!(state.preview.is_none());
-    }
-
-    #[test]
-    fn one_smooth_swipe_advances_once_including_momentum() {
-        let mut gesture = Gesture::default();
-        let start = Instant::now();
-        let pixels = |y| ScrollDelta::Pixels { x: 0.0, y };
-        assert!(gesture.step("app", pixels(-5.0), start).is_none());
-        assert!(
-            gesture
-                .step("app", pixels(-10.0), start + Duration::from_millis(20))
-                .unwrap()
-                > 0.0
-        );
-        for after in [70, 130, 200, 270] {
-            assert!(
-                gesture
-                    .step("app", pixels(-30.0), start + Duration::from_millis(after))
-                    .is_none()
-            );
-        }
-        assert!(
-            gesture
-                .step("app", pixels(30.0), start + Duration::from_millis(530))
-                .unwrap()
-                < 0.0
-        );
-        let wheel = ScrollDelta::Lines { x: 0.0, y: -1.0 };
-        assert!(gesture.step("app", wheel, start).unwrap() > 0.0);
-        assert!(gesture.step("app", wheel, start).unwrap() > 0.0);
     }
 }

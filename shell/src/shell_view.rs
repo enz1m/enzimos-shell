@@ -1,12 +1,8 @@
 use super::{Message, Shell};
 use crate::{control_center, region, sidebar_view, theme_cache, workspace_view};
-use enzui_shell::i18n::{self, tr};
-use enzui_shell::tr;
-use enzui_shell::{
-    catalog::{self, APPS},
-    desktop_frame,
-    settings::BarEdge,
-};
+use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::tr;
+use enzimos_shell::{catalog, desktop_frame, settings::BarEdge};
 use enzui_theme::{EnzTheme, SpaceToken};
 use enzui_widgets::{
     clickable::enz_clickable,
@@ -27,9 +23,15 @@ impl Shell {
             self.tick_subscription(),
             self.overview_frame_subscription(),
             if self.shortcut_overlay.window.is_some() {
-                enzui_shell::shortcut_map::key_labels_subscription().map(|keys| {
+                enzimos_shell::shortcut_map::key_labels_subscription().map(|keys| {
                     Message::ShortcutOverlay(crate::shortcut_overlay::Message::KeyLabels(keys))
                 })
+            } else {
+                Subscription::none()
+            },
+            if self.osk.shown() {
+                enzimos_shell::shortcut_map::key_labels_subscription()
+                    .map(|keys| Message::Osk(crate::shell_osk::OskMessage::Layout(keys)))
             } else {
                 Subscription::none()
             },
@@ -43,15 +45,11 @@ impl Shell {
             } else {
                 Subscription::none()
             },
-            self.sharing_watch
-                .as_ref()
-                .map_or_else(Subscription::none, |watch| {
-                    watch.subscription().map(|_| Message::SharingChanged)
-                }),
+            self.sharing_subscription(),
             self.settings_tick_subscription(),
-            enzui_shell::backup_notices::subscription().map(|()| Message::BackupCheck),
-            enzui_shell::backup_activity::subscription().map(|()| Message::BackupCheck),
-            enzui_shell::desktop_glass::luminance_changes().map(|()| Message::GlassBackdrop(false)),
+            enzimos_shell::backup_notices::subscription().map(|()| Message::BackupCheck),
+            enzimos_shell::backup_activity::subscription().map(|()| Message::BackupCheck),
+            enzimos_shell::desktop_glass::luminance_changes().map(|()| Message::GlassBackdrop(false)),
             window::events().map(|(id, event)| Message::Window(id, event)),
             iced::event::listen_with_interest(
                 iced::event::Interest::KEYBOARD,
@@ -102,9 +100,9 @@ impl Shell {
             self.dictation_subscription(),
             crate::desktop_update::subscription(),
             self.assistant_subscription(),
-            enzui_shell::network_connectivity::subscription().map(Message::Connectivity),
+            enzimos_shell::network_connectivity::subscription().map(Message::Connectivity),
             if self.desired_settings.controller_notifications {
-                enzui_shell::controllers::subscription()
+                enzimos_shell::controllers::subscription()
                     .with(self.controllers_generation)
                     .map(|(generation, list)| Message::Controllers(generation, list))
             } else {
@@ -113,10 +111,14 @@ impl Shell {
             self.activity_subscription(),
             self.command_subscription(),
             self.media_subscription(),
+            self.light_bar_subscription(),
             self.search_subscription(),
             self.dock_subscription(),
-            enzui_shell::workspaces::config_reloads(self.compositor.event_socket())
+            enzimos_shell::workspaces::config_reloads(self.compositor.event_socket())
                 .map(|()| Message::CompositorConfigReloaded),
+            enzimos_shell::screen_capture::subscription(self.compositor.event_socket())
+                .map(Message::CompositorCapture),
+            self.private_preview_subscription(),
             self.compositor
                 .desktop_changes()
                 .map(|()| Message::DesktopChanged),
@@ -135,38 +137,46 @@ impl Shell {
 
     fn session_subscription(&self) -> Subscription<Message> {
         let session = &self.desired_settings.session;
-        let idle = enzui_shell::idle::subscription(self.idle_config())
+        let idle = enzimos_shell::idle::subscription(self.idle_config())
             .map(|(config, event)| Message::Idle(config, event));
         // Previews require idle opt-in to avoid host inhibitors; remote sessions have no idle
         // seat.
-        if enzui_shell::desktop_session::mode().nested() || enzui_shell::desktop_session::remote() {
-            return if std::env::var("ENZUI_PREVIEW_IDLE").as_deref() == Ok("1") {
+        if enzimos_shell::desktop_session::mode().nested() || enzimos_shell::desktop_session::remote() {
+            let idle = if std::env::var("ENZUI_PREVIEW_IDLE").as_deref() == Ok("1") {
                 idle
             } else {
                 Subscription::none()
             };
+            // A preview reads the lid from the system bus it is given.
+            let dock = if std::env::var("ENZUI_PREVIEW_LID").as_deref() == Ok("1") {
+                enzimos_shell::power_policy::dock_subscription().map(Message::PowerPolicy)
+            } else {
+                Subscription::none()
+            };
+            return Subscription::batch([idle, dock]);
         }
         // Plugged-in drives belong to the person at the computer: only an
         // installed login mounts them.
-        let drives = if enzui_shell::desktop_session::mode()
-            == enzui_shell::desktop_session::Mode::Installed
+        let drives = if enzimos_shell::desktop_session::mode()
+            == enzimos_shell::desktop_session::Mode::Installed
         {
-            enzui_shell::drives::subscription().map(Message::Drive)
+            enzimos_shell::drives::subscription().map(Message::Drive)
         } else {
             Subscription::none()
         };
         Subscription::batch([
             idle,
-            if enzui_shell::desktop_session::mode() == enzui_shell::desktop_session::Mode::Installed
+            if enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
             {
-                enzui_shell::idle_inhibit::subscription().map(Message::IdleInhibited)
+                enzimos_shell::idle_inhibit::subscription().map(Message::IdleInhibited)
             } else {
                 Subscription::none()
             },
-            enzui_shell::power_policy::subscription(session.lid).map(Message::PowerPolicy),
-            enzui_shell::thermal::subscription().map(Message::ThermalWarningFailed),
+            enzimos_shell::power_policy::subscription(session.lid).map(Message::PowerPolicy),
+            enzimos_shell::power_policy::dock_subscription().map(Message::PowerPolicy),
+            enzimos_shell::thermal::subscription().map(Message::ThermalWarningFailed),
             drives,
-            enzui_shell::privacy::subscription().map(Message::Privacy),
+            enzimos_shell::privacy::subscription().map(Message::Privacy),
             if self.recording.is_some() {
                 iced::time::every(Duration::from_secs(1)).map(|_| Message::RecordingTick)
             } else {
@@ -175,11 +185,11 @@ impl Shell {
         ])
     }
 
-    pub(crate) fn idle_config(&self) -> enzui_shell::idle::Config {
+    pub(crate) fn idle_config(&self) -> enzimos_shell::idle::Config {
         if !self.idle_inhibition_ready || self.idle_inhibited {
-            enzui_shell::idle::Config::default()
+            enzimos_shell::idle::Config::default()
         } else {
-            enzui_shell::idle::Config::from_preferences(
+            enzimos_shell::idle::Config::from_preferences(
                 &self.desired_settings.session,
                 self.system
                     .battery
@@ -220,7 +230,7 @@ impl Shell {
                     .plugin
                     .theme_tokens(base)
                     .unwrap_or_else(|| base.clone());
-                enzui_shell::motion::scale(&mut theme, rate);
+                enzimos_shell::motion::scale(&mut theme, rate);
                 theme
             },
         )
@@ -238,7 +248,7 @@ impl Shell {
     }
 
     pub(crate) fn themed_surface(&self) -> Option<[u8; 3]> {
-        enzui_shell::panel_style::themed_surface(
+        enzimos_shell::panel_style::themed_surface(
             self.desired_settings.theme_scheme.as_deref(),
             &self.theme_document,
             self.light,
@@ -253,7 +263,7 @@ impl Shell {
     }
 
     fn resolve_chrome_color(&self) -> Option<Color> {
-        use enzui_shell::chrome_style::ChromeColor;
+        use enzimos_shell::chrome_style::ChromeColor;
         let color = self.desired_settings.chrome.color;
         let accent = if color == ChromeColor::Accent {
             self.theme_tokens_in(self.light, None).palette.accent
@@ -268,7 +278,7 @@ impl Shell {
     /// theme takes the dark palette).
     pub(crate) fn chrome_light(&self) -> bool {
         self.chrome_color()
-            .map_or(self.light, enzui_shell::chrome_style::is_light)
+            .map_or(self.light, enzimos_shell::chrome_style::is_light)
     }
 
     pub(crate) fn app_theme(&self) -> EnzTheme {
@@ -303,7 +313,7 @@ impl Shell {
 
     fn resolve_base(&self) -> theme_cache::Base {
         let chrome = self.resolve_chrome_color();
-        let light = chrome.map_or(self.light, enzui_shell::chrome_style::is_light);
+        let light = chrome.map_or(self.light, enzimos_shell::chrome_style::is_light);
         let mut theme = self.theme_tokens_in(light, chrome);
         theme.palette.surface.a = f32::from(self.desired_settings.chrome.opacity) / 100.0;
         theme_cache::Base { chrome, theme }
@@ -367,11 +377,11 @@ impl Shell {
         );
         // At the default weight, shell text is one step heavier than app body
         // text; a weight the person chose in Settings is kept as chosen.
-        if self.desired_settings.fonts.weight == enzui_shell::font_settings::Weight::Regular {
+        if self.desired_settings.fonts.weight == enzimos_shell::font_settings::Weight::Regular {
             theme.typography.weight_regular = theme.typography.weight_regular.max(500);
             theme.typography.weight_medium = theme.typography.weight_medium.max(560);
         }
-        enzui_shell::settings::apply_text_scale(&mut theme, self.metrics.text_scale());
+        enzimos_shell::settings::apply_text_scale(&mut theme, self.metrics.text_scale());
         theme
     }
 
@@ -379,7 +389,7 @@ impl Shell {
         let mut theme = self.tokens();
         if self.search.window == Some(id) {
             if self.desired_settings.compositor.animation_style == 0 {
-                enzui_shell::motion::search_timing(
+                enzimos_shell::motion::search_timing(
                     &mut theme,
                     self.desired_settings.compositor.animation_rate,
                     self.search.preferences.animations,
@@ -393,7 +403,7 @@ impl Shell {
             .glass_style(id)
             .filter(|_| self.glass_surface(id).is_some())
         {
-            Some(style) => enzui_shell::glass_ink::look(&theme, style, self.window_ink(id)).0,
+            Some(style) => enzimos_shell::glass_ink::look(&theme, style, self.window_ink(id)).0,
             None => theme,
         }
     }
@@ -405,9 +415,11 @@ impl Shell {
     }
     pub(crate) fn title(&self, id: window::Id) -> String {
         if id == self.panel {
-            tr("shell-enzui-desktop")
+            tr("shell-enzimos-desktop")
         } else if Some(id) == self.shortcut_overlay.window {
             tr("shell-keyboard-shortcuts")
+        } else if self.owns_switcher(id) {
+            tr("shell-switch-windows")
         } else if Some(id) == self.overview {
             tr("shell-desktops")
         } else if Some(id) == self.control_center {
@@ -451,6 +463,9 @@ impl Shell {
             return view;
         }
         if let Some(view) = self.osd_view(id) {
+            return view;
+        }
+        if let Some(view) = self.private_preview_view(id) {
             return view;
         }
         if let Some(view) = self.switcher_view(id) {
@@ -501,7 +516,7 @@ impl Shell {
         } else if Some(id) == self.overview {
             let island = matches!(
                 self.overview_attachment,
-                enzui_shell::reveal::Attachment::Island { .. }
+                enzimos_shell::reveal::Attachment::Island { .. }
             );
             if island {
                 region::popup(
@@ -524,9 +539,9 @@ impl Shell {
                     },
                     Message::OverviewHidden(id),
                     &self.tokens().iced_theme(),
-                    enzui_shell::reveal::Reveal {
+                    enzimos_shell::reveal::Reveal {
                         shape_input: false,
-                        shape: enzui_shell::reveal::Shape::Overview {
+                        shape: enzimos_shell::reveal::Shape::Overview {
                             left: self.desktop_edges().0 as f32,
                             right: self.desktop_edges().1 as f32,
                             bottom: self.bar == BarEdge::Bottom,
@@ -535,7 +550,7 @@ impl Shell {
                         color: self.tokens().palette.surface,
                     },
                     self.surface_inputs.get(&id).cloned(),
-                    enzui_shell::motion::expressive(
+                    enzimos_shell::motion::expressive(
                         self.desired_settings.compositor.animation_style,
                     ),
                 )
@@ -583,7 +598,7 @@ impl Shell {
         &self,
         id: iced::window::Id,
         visible: bool,
-        attachment: enzui_shell::reveal::Attachment,
+        attachment: enzimos_shell::reveal::Attachment,
         hidden: Message,
     ) -> region::Popup {
         region::Popup {
@@ -594,7 +609,7 @@ impl Shell {
             attachment,
             radius: f32::from(self.metrics.radius),
             color: self.glass_tint(id, self.tokens().palette.surface),
-            expressive: enzui_shell::motion::expressive(
+            expressive: enzimos_shell::motion::expressive(
                 self.desired_settings.compositor.animation_style,
             ),
             input: self.surface_inputs.get(&id).cloned(),
@@ -604,7 +619,7 @@ impl Shell {
     }
 
     pub(crate) fn chrome_glass(&self) -> Option<enzui_theme::MaterialStyle> {
-        enzui_shell::reveal::chrome_material(self.desired_settings.panel_glass)
+        enzimos_shell::reveal::chrome_material(self.desired_settings.panel_glass)
     }
 
     pub(crate) fn glass_style(&self, id: window::Id) -> Option<enzui_theme::MaterialStyle> {
@@ -623,7 +638,7 @@ impl Shell {
         .filter(|_| self.metrics.islands.is_some())
     }
 
-    fn glass_surface(&self, id: window::Id) -> Option<&enzui_shell::surface_input::SurfaceInput> {
+    fn glass_surface(&self, id: window::Id) -> Option<&enzimos_shell::surface_input::SurfaceInput> {
         let input = if id == self.panel {
             self.bar_glass.as_ref()
         } else {
@@ -641,7 +656,7 @@ impl Shell {
         if self.chrome_color().is_some() {
             return None;
         }
-        enzui_shell::glass_ink::ink(style, self.glass_inks.get(&id))
+        enzimos_shell::glass_ink::ink(style, self.glass_inks.get(&id))
     }
 
     pub(crate) fn window_tokens(&self, id: Option<window::Id>) -> EnzTheme {
@@ -667,7 +682,7 @@ impl Shell {
         }
         match (self.glass_style(id), self.window_ink(id)) {
             (Some(style), Some(ink)) => {
-                enzui_shell::glass_ink::look(&self.tokens().iced_theme(), style, Some(ink)).1
+                enzimos_shell::glass_ink::look(&self.tokens().iced_theme(), style, Some(ink)).1
             }
             _ => fallback,
         }
@@ -689,7 +704,7 @@ impl Shell {
         for id in ids {
             let Some(luminance) = self
                 .glass_surface(id)
-                .map(enzui_shell::surface_input::SurfaceInput::average_luminance)
+                .map(enzimos_shell::surface_input::SurfaceInput::average_luminance)
             else {
                 continue;
             };
@@ -745,16 +760,16 @@ impl Shell {
         let lit =
             0.2126 * palette.surface.r + 0.7152 * palette.surface.g + 0.0722 * palette.surface.b
                 > 0.5;
-        let glass = enzui_shell::desktop_glass::WindowGlass {
+        let glass = enzimos_shell::desktop_glass::WindowGlass {
             input: self.glass_windows.get(&id).cloned(),
             style: self.glass_style(id),
             tint: palette.surface,
             light_ink: self.window_ink(id),
             reduced_motion: self.tokens().motion.reduced_motion,
-            shadow: enzui_shell::reveal::glass_shadow(level, palette.surface, false),
+            shadow: enzimos_shell::reveal::glass_shadow(level, palette.surface, false),
             pending: self.glass_binding.contains(&id),
         };
-        let mut pane = enzui_shell::desktop_glass::glass_pane(body)
+        let mut pane = enzimos_shell::desktop_glass::glass_pane(body)
             .radius(radius)
             .fallback(palette.surface)
             .outline(palette.border);
@@ -770,7 +785,7 @@ impl Shell {
         } else {
             pane.into()
         };
-        enzui_shell::desktop_glass::window_glass(pane, &glass)
+        enzimos_shell::desktop_glass::window_glass(pane, &glass)
     }
 
     pub(crate) fn bind_transient_glass(&mut self, id: window::Id) -> Task<Message> {
@@ -778,14 +793,14 @@ impl Shell {
             return Task::none();
         }
         self.glass_binding.insert(id);
-        enzui_shell::desktop_glass::bind(id, self.surface_globals.clone())
+        enzimos_shell::desktop_glass::bind(id, self.surface_globals.clone())
             .map(move |result| Message::GlassBound(id, result))
     }
 
     pub(crate) fn glass_bound(
         &mut self,
         id: window::Id,
-        result: Result<enzui_shell::surface_input::SurfaceInput, String>,
+        result: Result<enzimos_shell::surface_input::SurfaceInput, String>,
     ) -> Task<Message> {
         self.glass_binding.remove(&id);
         match result {
@@ -800,13 +815,13 @@ impl Shell {
                 self.glass_windows.insert(id, input);
             }
             Ok(_) => {}
-            Err(error) => eprintln!("enzui-shell glass: {error}"),
+            Err(error) => eprintln!("enzimos-shell glass: {error}"),
         }
         Task::none()
     }
 
     pub(crate) fn panel_glass(&self) -> Option<enzui_theme::MaterialStyle> {
-        let materials = &enzui_shell::reveal::PANEL_MATERIALS;
+        let materials = &enzimos_shell::reveal::PANEL_MATERIALS;
         materials[usize::from(self.desired_settings.panel_glass).min(materials.len() - 1)].1
     }
 
@@ -816,14 +831,14 @@ impl Shell {
         if self.metrics.islands.is_some() {
             self.desired_settings
                 .panel_shadow
-                .min(enzui_shell::reveal::ISLAND_PANEL_SHADOW_MAX)
+                .min(enzimos_shell::reveal::ISLAND_PANEL_SHADOW_MAX)
         } else {
             self.desired_settings.panel_shadow
         }
     }
 
-    pub(crate) fn panel_shadow(&self) -> enzui_shell::reveal::PanelShadow {
-        enzui_shell::reveal::PanelShadow {
+    pub(crate) fn panel_shadow(&self) -> enzimos_shell::reveal::PanelShadow {
+        enzimos_shell::reveal::PanelShadow {
             room: true,
             level: self.panel_shadow_level(),
         }
@@ -831,9 +846,9 @@ impl Shell {
 
     pub(crate) fn popover_window(
         &self,
-        geometry: &enzui_shell::compositor::ControlGeometry,
+        geometry: &enzimos_shell::compositor::ControlGeometry,
     ) -> iced::Size {
-        let m = enzui_shell::reveal::margins(self.bar == BarEdge::Bottom, geometry.attachment);
+        let m = enzimos_shell::reveal::margins(self.bar == BarEdge::Bottom, geometry.attachment);
         iced::Size::new(
             geometry.width + m.left + m.right,
             geometry.height + m.top + m.bottom,
@@ -841,10 +856,10 @@ impl Shell {
     }
 
     pub(crate) fn applications_button(&self) -> Element<'_, Message> {
-        enzui_shell::bar_item::trigger(
+        enzimos_shell::bar_item::trigger(
             enz_clickable(
                 row![
-                    enzui_shell::brand::mark(f32::from(self.metrics.icon) + 2.0).into_element(),
+                    enzimos_shell::brand::mark(f32::from(self.metrics.icon) + 2.0).into_element(),
                     enz_text(tr("shell-apps"))
                         .size_px(f32::from(self.metrics.text))
                         .weight_rung(enzui_theme::WeightRung::Semibold)
@@ -863,7 +878,7 @@ impl Shell {
 
     fn recording_indicator(&self) -> Option<Element<'_, Message>> {
         let recording = self.recording.as_ref()?;
-        let elapsed = enzui_shell::recording::elapsed_text(recording.started.elapsed());
+        let elapsed = enzimos_shell::recording::elapsed_text(recording.started.elapsed());
         let danger = self.tokens().palette.destructive;
         let dot = container(iced::widget::space())
             .width(10)
@@ -881,12 +896,13 @@ impl Shell {
             enz_text(elapsed.clone())
                 .size_px(f32::from(self.metrics.text))
                 .weight_rung(enzui_theme::WeightRung::Medium)
+                .tabular_figures(true)
                 .into_element()
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
         Some(
-            enzui_shell::bar_item::trigger(
+            enzimos_shell::bar_item::trigger(
                 enz_clickable(content, Message::StopRecording),
                 self.metrics,
             )
@@ -896,13 +912,55 @@ impl Shell {
         )
     }
 
-    pub(crate) fn read_sharing_grant() -> Option<enzui_shell::remote_access::SharingGrant> {
-        if enzui_shell::desktop_session::mode() != enzui_shell::desktop_session::Mode::Installed
-            || enzui_shell::desktop_session::remote()
+    /// Whether the bar layout shows the Control Center item, which carries the
+    /// recording control and the privacy dots.
+    fn controls_placed(&self) -> bool {
+        enzimos_shell::bar_layout::Section::ALL.iter().any(|section| {
+            self.desired_settings
+                .layout
+                .items(*section)
+                .iter()
+                .any(|item| item.enabled() && item.id() == "builtin.controls")
+        })
+    }
+
+    // Recording and privacy indicators stay on the bar when a custom layout
+    // leaves out the Control Center item.
+    fn capture_status_shown(&self) -> bool {
+        !self.controls_placed() && (self.recording.is_some() || self.privacy.any())
+    }
+
+    fn capture_status(&self) -> Option<Element<'_, Message>> {
+        if !self.capture_status_shown() {
+            return None;
+        }
+        let mut status = row![].spacing(8).align_y(iced::Alignment::Center);
+        if let Some(recording) = self.recording_indicator() {
+            status = status.push(recording);
+        }
+        if let Some(dots) = control_center::privacy_dots(self) {
+            status = status.push(
+                enzimos_shell::bar_item::trigger(
+                    enz_clickable(dots, Message::ToggleControls),
+                    self.metrics,
+                )
+                .aria_label(self.privacy.describe())
+                // Control Center opens from the trigger with this id, which
+                // the fallback stands in for.
+                .id("control-center".into())
+                .into_element(),
+            );
+        }
+        Some(status.into())
+    }
+
+    pub(crate) fn read_sharing_grant() -> Option<enzimos_shell::remote_access::SharingGrant> {
+        if enzimos_shell::desktop_session::mode() != enzimos_shell::desktop_session::Mode::Installed
+            || enzimos_shell::desktop_session::remote()
         {
             return None;
         }
-        enzui_shell::remote_access::sharing_grant()
+        enzimos_shell::remote_access::sharing_grant()
     }
 
     fn sharing_indicator(&self) -> Option<Element<'_, Message>> {
@@ -923,31 +981,41 @@ impl Shell {
             });
         let content = row![
             dot,
-            enz_text(enzui_shell::i18n::tr("shell-sharing"))
+            enz_text(enzimos_shell::i18n::tr("shell-sharing"))
                 .size_px(f32::from(self.metrics.text))
                 .into_element()
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
         let permission = match access {
-            enzui_shell::remote_access::SharingGrant::ViewOnly => {
+            enzimos_shell::remote_access::SharingGrant::ViewOnly => {
                 tr("shell-viewers-can-watch-this-desktop")
             }
-            enzui_shell::remote_access::SharingGrant::Control => {
+            enzimos_shell::remote_access::SharingGrant::Control => {
                 tr("shell-viewers-can-watch-and-control-this-desktop")
             }
         };
-        Some(enzui_shell::bar_item::trigger(enz_clickable(content, Message::SettingsPage("remote/sharing")), self.metrics)
+        Some(enzimos_shell::bar_item::trigger(enz_clickable(content, Message::SettingsPage("remote/sharing")), self.metrics)
             .aria_label(tr!("shell-desktop-sharing-enabled-open-remote-access-to-stop-sharing", "arg0" => permission.to_owned()))
             .id("desktop-sharing-enabled".into()).into_element())
     }
 
+    /// Whether a bar layout item takes a place on the bar. The Assistant button
+    /// follows the Assistant's entry choice instead of the item's visibility.
+    fn bar_item_shown(&self, id: &str, enabled: bool) -> bool {
+        if id == enzimos_shell::bar_layout::ASSISTANT {
+            self.desired_settings.assistant_bar_button()
+        } else {
+            enabled
+        }
+    }
+
     pub(crate) fn bar_island_keys(&self) -> Vec<String> {
-        use enzui_shell::bar_layout::Section;
+        use enzimos_shell::bar_layout::Section;
         Section::ALL
             .iter()
             .flat_map(|section| self.desired_settings.layout.items(*section))
-            .filter(|item| item.enabled())
+            .filter(|item| self.bar_item_shown(item.id(), item.enabled()))
             .flat_map(|item| {
                 let menu = (item.id() == "builtin.controls"
                     && self.desired_settings.accessibility_menu)
@@ -968,10 +1036,14 @@ impl Shell {
                     .filter(|_| self.desired_settings.sharing_indicator)
                     .map(|_| "builtin.sharing".to_owned()),
             )
+            .chain(
+                self.capture_status_shown()
+                    .then(|| "builtin.capture-status".to_owned()),
+            )
             .collect()
     }
 
-    fn bar_item(&self, id: &str, primary: bool) -> Option<Element<'_, Message>> {
+    pub(crate) fn bar_item(&self, id: &str, primary: bool) -> Option<Element<'_, Message>> {
         if self
             .dock
             .surface_element
@@ -987,7 +1059,7 @@ impl Shell {
         {
             return if primary
                 && self.dock_active()
-                && self.dock.preferences.position == enzui_shell::dock::Position::Bar
+                && self.dock.preferences.position == enzimos_shell::dock::Position::Bar
                 && !self.dock.entries.is_empty()
             {
                 let side_padding = self
@@ -1007,10 +1079,11 @@ impl Shell {
         }
         match id {
             "builtin.applications" => Some(self.applications_button()),
-            "builtin.notifications" if enzui_shell::desktop_session::mode().managed() => {
+            "builtin.notifications" if enzimos_shell::desktop_session::mode().managed() => {
                 Some(self.notification_bell())
             }
             "builtin.notifications" => None,
+            "builtin.assistant" => self.assistant_bar_button(),
             "builtin.desktops" => Some(workspace_view::indicator(self)),
             "builtin.controls" => {
                 let mut corner = row![].spacing(8).align_y(iced::Alignment::Center);
@@ -1019,7 +1092,7 @@ impl Shell {
                 }
                 Some(corner.push(control_center::status_button(self)).into())
             }
-            "builtin.clock" if enzui_shell::desktop_session::mode().managed() => {
+            "builtin.clock" if enzimos_shell::desktop_session::mode().managed() => {
                 Some(self.notification_clock())
             }
             "builtin.clock" => Some(
@@ -1037,12 +1110,30 @@ impl Shell {
                 ])
                 .into(),
             ),
-            _ => self.plugin_bar(id),
+            _ => self.plugin_bar(id, primary),
         }
     }
 
+    /// The visible pointer entry to the Assistant beside the corner reveal.
+    fn assistant_bar_button(&self) -> Option<Element<'_, Message>> {
+        self.desired_settings.assistant_enabled.then(|| {
+            enzimos_shell::bar_item::trigger(
+                enz_clickable(
+                    enz_icon("ai.assistant")
+                        .size(f32::from(self.metrics.icon))
+                        .into_element(),
+                    crate::assistant::message(crate::assistant::Message::Toggle),
+                ),
+                self.metrics,
+            )
+            .aria_label(tr("shell-open-the-assistant"))
+            .id("assistant-bar-trigger".into())
+            .into_element()
+        })
+    }
+
     fn osk_item(&self) -> Element<'_, Message> {
-        enzui_shell::bar_item::trigger(
+        enzimos_shell::bar_item::trigger(
             enz_clickable(
                 enz_icon("keyboard")
                     .size(f32::from(self.metrics.icon))
@@ -1062,10 +1153,10 @@ impl Shell {
 
     pub(crate) fn bar_zone(
         &self,
-        section: enzui_shell::bar_layout::Section,
+        section: enzimos_shell::bar_layout::Section,
         primary: bool,
     ) -> Option<Element<'_, Message>> {
-        let middle = section == enzui_shell::bar_layout::Section::Middle;
+        let middle = section == enzimos_shell::bar_layout::Section::Middle;
         let activity = middle
             .then(|| self.activity_item())
             .flatten()
@@ -1074,12 +1165,16 @@ impl Shell {
             .then(|| self.sharing_indicator())
             .flatten()
             .map(|view| ("builtin.sharing", view));
+        let capture = (section == enzimos_shell::bar_layout::Section::End)
+            .then(|| self.capture_status())
+            .flatten()
+            .map(|view| ("builtin.capture-status", view));
         let items: Vec<_> = self
             .desired_settings
             .layout
             .items(section)
             .iter()
-            .filter(|i| i.enabled())
+            .filter(|i| self.bar_item_shown(i.id(), i.enabled()))
             .flat_map(|i| {
                 let menu = (i.id() == "builtin.controls"
                     && self.desired_settings.accessibility_menu)
@@ -1092,6 +1187,7 @@ impl Shell {
             })
             .chain(activity)
             .chain(sharing)
+            .chain(capture)
             .map(|(id, view)| {
                 let island = container(view)
                     .id(iced::advanced::widget::Id::from(format!("bar-island-{id}")))
@@ -1150,7 +1246,7 @@ impl Shell {
     }
 
     pub(crate) fn bar_contents(&self, width: f32, primary: bool) -> Element<'_, Message> {
-        use enzui_shell::bar_layout::Section;
+        use enzimos_shell::bar_layout::Section;
         use enzui_widgets::scroll_view::{Axis, enz_scroll_view};
         let items = Section::ALL.map(|section| (section, self.bar_zone(section, primary)));
         let count = items
@@ -1182,7 +1278,7 @@ impl Shell {
             if let Some(item) = item {
                 let has_dock = primary
                     && self.dock_active()
-                    && self.dock.preferences.position == enzui_shell::dock::Position::Bar
+                    && self.dock.preferences.position == enzimos_shell::dock::Position::Bar
                     && self.dock.surface_element.as_ref().is_some_and(|(_, dock)| {
                         self.desired_settings
                             .layout
@@ -1227,7 +1323,7 @@ impl Shell {
         let palette = self.window_tokens(Some(self.panel)).palette;
         let zones = iced::widget::responsive(move |size| self.bar_contents(size.width, true))
             .height(f32::from(self.metrics.bar));
-        let zones = enzui_shell::bar_geometry::observe(
+        let zones = enzimos_shell::bar_geometry::observe(
             zones.into(),
             self.bar_island_keys(),
             self.bar_applied_epoch,
@@ -1287,15 +1383,15 @@ impl Shell {
                         .collect()
                 })
         };
-        let bar = enzui_shell::desktop_glass::fixed_glass(
+        let bar = enzimos_shell::desktop_glass::fixed_glass(
             bar.into(),
-            enzui_shell::desktop_glass::WindowGlass {
+            enzimos_shell::desktop_glass::WindowGlass {
                 input: self.bar_glass.clone(),
                 style: self.chrome_glass().filter(|_| self.bar_glass_on),
                 tint: self.glass_tint(self.panel, self.tokens().palette.surface),
                 light_ink: self.window_ink(self.panel),
                 reduced_motion: self.tokens().motion.reduced_motion,
-                shadow: enzui_shell::desktop_frame::bar_glass_shadow(
+                shadow: enzimos_shell::desktop_frame::bar_glass_shadow(
                     self.desired_settings.bar_shadow,
                     self.light,
                     self.bar == BarEdge::Bottom,
@@ -1329,26 +1425,29 @@ impl Shell {
                 .into_element(),
         ]
         .align_y(iced::Alignment::Center);
-        let filtered: Vec<_> = APPS
+        let filtered: Vec<_> = self
+            .launcher_apps
             .iter()
-            .filter(|app| catalog::matches(app, &self.query))
+            .filter(|app| catalog::matches(&app.app, &self.query))
             .collect();
         let mut search = enz_search_field(&self.query, Message::Search)
             .placeholder(tr("shell-search-apps"))
             .id("launcher-search")
             .width(Length::Fill);
         if let Some(app) = filtered.first() {
-            search = search.on_submit(Message::Launch(app.id));
+            search = search.on_submit(Message::Launch(app.app.id));
         }
         let cells: Vec<CellFn<'_, Message>> = filtered
-            .iter()
-            .map(|&&app| {
-                let installed = catalog::executable(&self.root, app.id).is_file();
+            .into_iter()
+            .map(|entry| {
+                let app = entry.app;
+                let installed = entry.installed;
+                let icon_path = entry.icon.as_deref();
                 let enabled = installed && !self.launching;
                 Box::new(move || {
-                    let icon: Element<'_, Message> = match app.themed_icon(64) {
+                    let icon: Element<'_, Message> = match icon_path {
                         Some(path) => {
-                            container(enzui_shell::icon_theme::source(&path).into_element(64.0))
+                            container(enzimos_shell::icon_theme::source(path).into_element(64.0))
                                 .center(64)
                                 .into()
                         }

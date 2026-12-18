@@ -2,7 +2,7 @@ use super::{
     content::{Content, Mime, SELF_MIME, choose},
     session::Target,
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     fs::{FileType, OFlags, fcntl_getfl, fcntl_setfl, fstat},
@@ -55,6 +55,11 @@ pub enum Event {
     },
     Rejected {
         error: String,
+        started: Instant,
+    },
+    /// A new selection the history does not collect, such as a password manager's or an
+    /// unsupported type: what the history shows last is no longer on the clipboard.
+    Withheld {
         started: Instant,
     },
 }
@@ -146,6 +151,12 @@ impl State {
             return;
         };
         let Some((mime, name)) = choose(&meta.mimes) else {
+            // The Shell's own restore is already in the history.
+            if !meta.mimes.iter().any(|m| m == SELF_MIME) {
+                self.emit(Event::Withheld {
+                    started: Instant::now(),
+                });
+            }
             return;
         };
         let result = (|| {

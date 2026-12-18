@@ -1,5 +1,5 @@
 use super::{Message as ParentMessage, SettingsApp, settings_row};
-use enzui_shell::{
+use enzimos_shell::{
     compositor::Compositor,
     i18n::{self, tr},
     settings::Change,
@@ -32,6 +32,11 @@ pub(super) struct State {
     feedback: Option<(String, String)>,
     draft: Option<(String, CustomShortcut)>,
     confirm_reset: bool,
+}
+impl State {
+    pub(super) fn capturing(&self) -> bool {
+        self.armed.is_some()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -485,7 +490,7 @@ impl SettingsApp {
         let mut groups = column![
             self.mark_setting("keyboard/shortcuts", reference),
             super::sections::group_card(
-                self.compositor_row(enzui_shell::desktop_preferences::OptionKey::SuperKey)
+                self.compositor_row(enzimos_shell::desktop_preferences::OptionKey::SuperKey)
             ),
         ]
         .spacing(20);

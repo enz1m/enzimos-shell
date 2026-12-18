@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 #[path = "app_style_settings.rs"]
 mod app_style_settings;
 #[path = "assistant_settings.rs"]
@@ -19,6 +19,8 @@ mod control_editor;
 mod dev_tools;
 #[path = "settings_fonts.rs"]
 mod fonts;
+#[path = "settings_googlebook.rs"]
+mod googlebook;
 #[path = "local_ai_extensions.rs"]
 mod local_ai_extensions;
 #[path = "local_ai_settings.rs"]
@@ -65,8 +67,6 @@ mod theme_preview;
 mod theme_settings;
 #[path = "settings_users.rs"]
 mod users;
-#[path = "wallpaper_picker.rs"]
-mod wallpaper_picker;
 mod wallpaper_settings;
 
 thread_local! {
@@ -86,8 +86,8 @@ pub(crate) fn settings_row_tokens() -> enzui_widgets::preferences_row::Preferenc
     tokens.icon_slot = tokens.icon_slot.max(tokens.icon_size + 6.0);
     tokens
 }
-use enzui_shell::settings::{Change, Settings, Store};
-use enzui_shell::settings_catalog::Category as Page;
+use enzimos_shell::settings::{Change, Settings, Store};
+use enzimos_shell::settings_catalog::Category as Page;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     app_shell::{ShellLayout, enz_app_shell, enz_window_settings},
@@ -100,7 +100,7 @@ use enzui_widgets::{
 use iced::{Element, Subscription, Task, window};
 use std::{collections::VecDeque, time::Duration};
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum ImagePurpose {
     #[default]
     Desktop,
@@ -120,11 +120,10 @@ enum Message {
     Wallpaper(wallpaper_settings::Message),
     System(system_pages::Message),
     WallpaperFrame,
-    WallpaperPicker(wallpaper_picker::Message),
     PreviewNotification,
     PreviewAlertSound,
     PreviewNotificationSent(Result<(), String>),
-    DesktopStatus(enzui_shell::motion::Status),
+    DesktopStatus(enzimos_shell::motion::Status),
     Plugin(plugins_settings::Message),
     Shortcuts(shortcuts_settings::Message),
     Sandbox(sandbox_settings::Message),
@@ -133,8 +132,12 @@ enum Message {
     LocalAi(local_ai_settings::Message),
     Noop,
     Page(Page),
+    NavigateBack,
+    NavigateForward,
+    /// A titlebar history button; `true` is Forward.
+    HistoryButton(bool),
     Prewarm(Page),
-    Category(enzui_shell::settings_catalog::Category, bool),
+    Category(enzimos_shell::settings_catalog::Category, bool),
     Collapse,
     Section(&'static str),
     SectionLocated(u64, Option<navigation::Position>),
@@ -149,11 +152,11 @@ enum Message {
     Reveal(&'static str),
     RevealFrame,
     Opened(window::Id),
-    ViewportHeight(window::Id, f32),
+    WindowResized(window::Id, iced::Size),
     Menu(String, bool),
     Sidebar(NavSplitState),
     Change(Change),
-    Layout(enzui_shell::settings_layout::Action),
+    Layout(enzimos_shell::settings_layout::Action),
     Saved(Result<Settings, String>),
     Loaded(u64, Result<Settings, String>),
     DismissError(String),
@@ -170,13 +173,13 @@ enum Message {
     ThemePrepared(u64, theme_settings::Action),
     AppStyle(app_style_settings::Action),
     SharedTheme(Box<enzui_core::theme_file::integration::ThemeEvent>),
-    ThemeEditorRead(u64, Box<enzui_shell::theme_store::Store>),
+    ThemeEditorRead(u64, Box<enzimos_shell::theme_store::Store>),
     ThemeEdit(theme_settings::Edit),
     ReduceMotion(bool),
     Center(enzui_agent::center::ConnectorEvent),
     ApplicationWake,
     BackgroundTaskRefused(String),
-    AgentClock(Box<enzui_shell::system_settings::Reading>),
+    AgentClock(Box<enzimos_shell::system_settings::Reading>),
     DesktopToolResult(
         enzui_agent::center::CallRef,
         Result<serde_json::Value, &'static str>,
@@ -184,18 +187,20 @@ enum Message {
     // Retain the approving bus connection for the subsequent mutation.
     AgentApproved(
         u64,
-        Result<enzui_shell::authorization::Approval, String>,
-        Option<enzui_shell::authorization::Authority>,
+        Result<enzimos_shell::authorization::Approval, String>,
+        Option<enzimos_shell::authorization::Authority>,
     ),
     AgentCommitted(u64, Result<(), (&'static str, String)>),
     AgentDeadline,
     LockFontOpen(bool),
+    LightBarCustom(bool),
+    LightBarPreset([u8; 3]),
     LockFontMove(i32),
     LockFontSelect(String),
     LockBackgroundChoose,
     LockBackgroundDropped(enzui_widgets::file_drop::FileDrop),
     Users(users::Message),
-    FontQuery(Option<(enzui_shell::font_settings::Slot, String)>),
+    FontQuery(Option<(enzimos_shell::font_settings::Slot, String)>),
 }
 
 struct SettingsApp {
@@ -213,21 +218,24 @@ struct SettingsApp {
     system: system_pages::State,
     agent: settings_app_center::Agent,
     process: enzui_agent_app::AgentProcess<Message>,
-    picker: Option<wallpaper_picker::State>,
     file_chooser: settings_file_chooser::State,
     startup: settings_startup::State,
     image_purpose: ImagePurpose,
     users: users::Users,
     lock_font_active: usize,
-    font_query: Option<(enzui_shell::font_settings::Slot, String)>,
+    font_query: Option<(enzimos_shell::font_settings::Slot, String)>,
     theme_custom: Option<theme_settings::Custom>,
     // Bind wallpaper colour reads to their source so newer selections win.
     theme_wallpaper: (Option<String>, u64),
     renderer_font: Option<iced::Font>,
-    picker_generation: u64,
-    picker_read: Option<u64>,
     settings: Settings,
-    theme: enzui_shell::theme_store::Store,
+    compose_altgr: std::cell::RefCell<
+        Option<(
+            enzimos_shell::desktop_preferences::SystemKeyboard,
+            enzimos_shell::desktop_preferences::AltGrLoss,
+        )>,
+    >,
+    theme: enzimos_shell::theme_store::Store,
     app_style: app_style_settings::State,
     themes: Option<enzui_core::theme_file::integration::ThemeIntegration>,
     theme_editor_generation: u64,
@@ -241,7 +249,7 @@ struct SettingsApp {
     /// When the settings files were last read.
     files_read_at: std::time::Instant,
     motion_supported: bool,
-    display_colors: Vec<enzui_shell::desktop_preferences::ColorSupport>,
+    display_colors: Vec<enzimos_shell::desktop_preferences::ColorSupport>,
     islands_supported: bool,
     page: Page,
     /// The page the pointer, a finger or keyboard focus is approaching in
@@ -255,14 +263,16 @@ struct SettingsApp {
     highlighted: Option<&'static str>,
     reveal_pending: bool,
     // The page offset to restore once the reopened page has its content.
-    restore_view: Option<(&'static str, f32)>,
+    restore_view: Option<(Option<&'static str>, f32)>,
     window: Option<window::Id>,
+    window_size: Option<iced::Size>,
     pending_activation: Vec<enzui_core::activation::ActivationContext>,
     viewport_height: f32,
     nav: NavSplitState,
     busy: bool,
     resetting_layout: bool,
     reading: bool,
+    opening: bool,
     error: Option<String>,
     generation: u64,
     // The generation carried by the newest settings read.
@@ -277,6 +287,7 @@ struct SettingsApp {
     dev_tools_launch: dev_tools::DevToolsLaunch,
     // Disable governed rows while building an inactive settings group.
     suspended: std::cell::Cell<bool>,
+    light_bar_custom: bool,
 }
 impl SettingsApp {
     pub(super) fn new(store: Store) -> (Self, Task<Message>) {
@@ -285,7 +296,7 @@ impl SettingsApp {
         (app, task)
     }
     pub(super) fn model(store: Store) -> Self {
-        let layout_preview = enzui_shell::desktop_session::mode().managed();
+        let layout_preview = enzimos_shell::desktop_session::mode().managed();
         let requested = std::env::var("ENZUI_SETTINGS_PAGE").ok();
         // Without a requested page, reopen where Settings was last closed.
         let restored = requested
@@ -305,13 +316,13 @@ impl SettingsApp {
         let requested = requested.or_else(|| restored.map(|(route, _)| route.to_owned()));
         let section = requested
             .as_deref()
-            .and_then(enzui_shell::settings_catalog::SearchDestination::section)
+            .and_then(enzimos_shell::settings_catalog::SearchDestination::section)
             .map(|section| section.route);
         let page = Page::requested(section.or(requested.as_deref()), layout_preview);
         let target = requested
             .as_deref()
             .filter(|_| restored.is_none())
-            .and_then(enzui_shell::settings_catalog::find);
+            .and_then(enzimos_shell::settings_catalog::find);
         let mut app = Self {
             store,
             plugins,
@@ -323,7 +334,7 @@ impl SettingsApp {
             local_ai: Default::default(),
             numeric: Default::default(),
             controls: Default::default(),
-            theme: enzui_shell::theme_store::Store::read(&theme_paths()),
+            theme: enzimos_shell::theme_store::Store::read(&theme_paths()),
             app_style: app_style_settings::State::default(),
             themes: None,
             theme_editor_generation: 0,
@@ -331,7 +342,6 @@ impl SettingsApp {
             system: system_pages::State::for_environment(),
             agent: settings_app_center::Agent::start(),
             process: enzui_agent_app::AgentProcess::desktop(None),
-            picker: None,
             file_chooser: settings_file_chooser::State::default(),
             startup: settings_startup::State::default(),
             image_purpose: ImagePurpose::Desktop,
@@ -341,9 +351,8 @@ impl SettingsApp {
             theme_custom: None,
             theme_wallpaper: (None, 0),
             renderer_font: None,
-            picker_generation: 0,
-            picker_read: None,
             settings: Settings::default(),
+            compose_altgr: Default::default(),
             desktop_status: None,
             desktop_status_busy: false,
             polls: std::collections::HashMap::new(),
@@ -359,8 +368,9 @@ impl SettingsApp {
             menu: None,
             highlighted: target.map(|entry| entry.route),
             reveal_pending: target.is_some() || restored.is_some(),
-            restore_view: restored,
+            restore_view: restored.map(|(route, offset)| (Some(route), offset)),
             window: None,
+            window_size: None,
             pending_activation: Vec::new(),
             chrome: enzui_widgets::app_shell::ShellWindowState::deferred(),
             viewport_height: 768.0,
@@ -369,12 +379,14 @@ impl SettingsApp {
             busy: false,
             resetting_layout: false,
             reading: true,
+            opening: false,
             error: None,
             generation: 0,
             read_generation: 0,
             closing: false,
             stop_requested: false,
             suspended: std::cell::Cell::new(false),
+            light_bar_custom: false,
             pending: VecDeque::new(),
             layout_preview,
             layout_drag: Default::default(),
@@ -390,7 +402,7 @@ impl SettingsApp {
         app.navigation.expanded = Some(page);
         if restored.is_none()
             && let Some(route) = section.filter(|route| {
-                enzui_shell::settings_catalog::find(route)
+                enzimos_shell::settings_catalog::find(route)
                     .is_some_and(|entry| entry.category() == page)
             })
         {
@@ -413,7 +425,7 @@ impl SettingsApp {
         }
         let read = self.refresh_settings_read();
         let theme_boot = if self.themes.is_none() {
-            let (themes, boot) = match enzui_core::app_data::AppId::new("dev.enzui.Settings") {
+            let (themes, boot) = match enzui_core::app_data::AppId::new("dev.enzim.Settings") {
                 Ok(app) => enzui_core::theme_file::integration::ThemeIntegration::boot_for(app),
                 Err(_) => enzui_core::theme_file::integration::ThemeIntegration::boot(),
             };
@@ -446,7 +458,7 @@ impl SettingsApp {
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
-                    if let Err(error) = enzui_shell::font_settings::migrate_legacy(&store, &paths) {
+                    if let Err(error) = enzimos_shell::font_settings::migrate_legacy(&store, &paths) {
                         eprintln!("desktop font migration: {error}");
                     }
                     store.load()
@@ -470,6 +482,7 @@ impl SettingsApp {
     }
     pub(super) fn refresh_settings_read(&mut self) -> Task<Message> {
         // Reopening preferences picks up edits made while only the worker was running.
+        self.opening = true;
         self.generation = self.generation.wrapping_add(1);
         self.reading = true;
         self.read()
@@ -482,7 +495,7 @@ impl SettingsApp {
         let path = self.store.path().to_owned();
         Task::perform(
             async move {
-                tokio::task::spawn_blocking(move || enzui_shell::motion::read_status(&path))
+                tokio::task::spawn_blocking(move || enzimos_shell::motion::read_status(&path))
                     .await
                     .unwrap_or_default()
             },
@@ -493,12 +506,12 @@ impl SettingsApp {
         self.busy = true;
         let store = self.store.clone();
         let login_display = (matches!(&change, Change::PrimaryDisplay(_))
-            && enzui_shell::desktop_session::mode()
-                == enzui_shell::desktop_session::Mode::Installed)
+            && enzimos_shell::desktop_session::mode()
+                == enzimos_shell::desktop_session::Mode::Installed)
             .then(|| store.clone());
         let compositor = (matches!(&change, Change::Light(_) | Change::ThemeScheme(_))
             && !self.tokens().motion.reduced_motion)
-            .then(enzui_shell::compositor::Compositor::from_environment)
+            .then(enzimos_shell::compositor::Compositor::from_environment)
             .and_then(Result::ok);
         Task::perform(
             async move {
@@ -510,7 +523,7 @@ impl SettingsApp {
                     .map_err(|_| tr("shell-settings-writer-stopped").to_owned())?;
                 if result.is_ok()
                     && let Some(store) = login_display
-                    && let Err(error) = enzui_shell::settings::publish_login_display(store).await
+                    && let Err(error) = enzimos_shell::settings::publish_login_display(store).await
                 {
                     eprintln!("Unable to publish primary display to the login screen: {error}");
                 }
@@ -535,6 +548,55 @@ fn requested_window_size(width: Option<&str>, height: Option<&str>) -> Option<ic
         .filter(|value| (240..=768).contains(value))?;
     Some(iced::Size::new(f32::from(width), f32::from(height)))
 }
+
+/// The remembered size, kept inside the work area the launcher reports, or
+/// within the default size when the work area is unknown.
+fn initial_window_size(
+    saved: Option<iced::Size>,
+    requested: Option<iced::Size>,
+    work_area: Option<iced::Size>,
+) -> Option<iced::Size> {
+    let Some(saved) = saved else {
+        return requested;
+    };
+    let bound = work_area
+        .or(requested)
+        .unwrap_or(iced::Size::new(1024.0, 768.0));
+    Some(iced::Size::new(
+        saved.width.min(bound.width),
+        saved.height.min(bound.height),
+    ))
+}
+
+/// The work area the launcher reported for this process.
+fn launch_work_area() -> Option<iced::Size> {
+    static AREA: std::sync::OnceLock<Option<iced::Size>> = std::sync::OnceLock::new();
+    *AREA.get_or_init(|| {
+        work_area_size(
+            std::env::var("ENZUI_SETTINGS_MAX_WIDTH").ok().as_deref(),
+            std::env::var("ENZUI_SETTINGS_MAX_HEIGHT").ok().as_deref(),
+        )
+    })
+}
+
+/// The compositor marks every window maximized, so a maximized window is
+/// recognized by filling the work area; its size is not remembered.
+fn fills_work_area(size: iced::Size, work_area: Option<iced::Size>) -> bool {
+    work_area.is_some_and(|area| {
+        size.width >= area.width - 2.0 && size.height >= area.height - 2.0
+    })
+}
+
+fn work_area_size(width: Option<&str>, height: Option<&str>) -> Option<iced::Size> {
+    let dimension = |value: Option<&str>| {
+        value?
+            .parse::<u16>()
+            .ok()
+            .filter(|value| (240..=16384).contains(value))
+            .map(f32::from)
+    };
+    Some(iced::Size::new(dimension(width)?, dimension(height)?))
+}
 pub(crate) fn main() -> std::process::ExitCode {
     use enzui_agent_app::LaunchMode;
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -547,13 +609,13 @@ pub(crate) fn main() -> std::process::ExitCode {
             Ok(Some(app)) => run_gui(Some(app)),
             Ok(None) => std::process::ExitCode::SUCCESS,
             Err(error) => {
-                eprintln!("enzui-settings: background mode: {error}");
+                eprintln!("enzimos-settings: background mode: {error}");
                 std::process::ExitCode::FAILURE
             }
         },
         Ok(LaunchMode::Gui) => run_gui(None),
         Err(error) => {
-            eprintln!("enzui-settings: {error}");
+            eprintln!("enzimos-settings: {error}");
             std::process::ExitCode::from(2)
         }
     }
@@ -562,7 +624,7 @@ pub(crate) fn main() -> std::process::ExitCode {
 fn run_gui(presented: Option<SettingsApp>) -> std::process::ExitCode {
     use enzui_agent_app::{AgentProcess, DesktopClaim};
     let Some(store) = Store::from_environment() else {
-        eprintln!("enzui-settings: no shell settings directory is configured");
+        eprintln!("enzimos-settings: no shell settings directory is configured");
         return std::process::ExitCode::from(2);
     };
     let mut service = None;
@@ -571,24 +633,29 @@ fn run_gui(presented: Option<SettingsApp>) -> std::process::ExitCode {
             std::env::var("ENZUI_SETTINGS_PAGE").ok().as_deref(),
             std::env::var("ENZUI_SETTINGS_PLUGIN").ok().as_deref(),
         );
-        match enzui_agent_app::claim_desktop(enzui_shell::settings_agent::APP_ID, intent) {
+        match enzui_agent_app::claim_desktop(enzimos_shell::settings_agent::APP_ID, intent) {
             Ok(DesktopClaim::Owner(owned)) => service = Some(owned),
             Ok(DesktopClaim::Forwarded) => return std::process::ExitCode::SUCCESS,
             Ok(DesktopClaim::Independent) => {}
             Err(error) => {
-                eprintln!("enzui-settings: could not reach the running Settings: {error}");
+                eprintln!("enzimos-settings: could not reach the running Settings: {error}");
                 return std::process::ExitCode::FAILURE;
             }
         }
     }
     let mut settings = enz_window_settings(ShellLayout::TitlebarSidebarContent);
-    if let Some(size) = requested_window_size(
-        std::env::var("ENZUI_SETTINGS_WIDTH").ok().as_deref(),
-        std::env::var("ENZUI_SETTINGS_HEIGHT").ok().as_deref(),
+    let env = |name: &str| std::env::var(name).ok();
+    if let Some(size) = initial_window_size(
+        navigation::read_window_size(),
+        requested_window_size(
+            env("ENZUI_SETTINGS_WIDTH").as_deref(),
+            env("ENZUI_SETTINGS_HEIGHT").as_deref(),
+        ),
+        launch_work_area(),
     ) {
         settings.size = size;
     }
-    settings.platform_specific.application_id = "dev.enzui.Settings".into();
+    settings.platform_specific.application_id = "dev.enzim.Settings".into();
     settings.exit_on_close_request = false;
     let pending = std::cell::RefCell::new(presented);
     let service = std::cell::RefCell::new(service);
@@ -610,12 +677,12 @@ fn run_gui(presented: Option<SettingsApp>) -> std::process::ExitCode {
             .subscription(SettingsApp::subscription),
         enzui_widgets::app_setup::AppServices::default()
             .traversal(enzui_core::focus_traversal::TraversalBinding::Disabled)
-            .localizer(enzui_shell::i18n::localizer().clone()),
+            .localizer(enzimos_shell::i18n::localizer().clone()),
     );
     match result {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("enzui-settings: {error}");
+            eprintln!("enzimos-settings: {error}");
             std::process::ExitCode::FAILURE
         }
     }

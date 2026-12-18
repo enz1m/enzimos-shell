@@ -17,6 +17,8 @@ class Clipboard:
         self.request_id = 0
         self.pending = {}
         self.error = None
+        # The entry now on the clipboard; None after a copy the history leaves out.
+        self.current = None
         self.request('clipboard.subscribe', enabled=self.collecting)
         self.snapshot()
 
@@ -62,14 +64,13 @@ class Clipboard:
         if self.error:
             nodes.append({'type': 'text', 'key': 'error', 'text': self.error[:512], 'tone': 'danger'})
         for key, item in ordered:
-            label = ' '.join(item['preview'].split()).encode('utf-8')[:96].decode('utf-8', errors='ignore') or '(Whitespace)'
-            nodes.append({'type': 'entry', 'key': key, 'label': label,
-                          'thumbnail': key if item['image'] else None,
+            nodes.append({'type': 'entry', 'key': key, 'label': self.label(item, 96),
+                          'thumbnail': key,
                           'copy': key, 'delete': 'delete/' + key, 'pin': 'pin/' + key,
                           'pinned': item['pinned']})
         if not self.entries:
             nodes.append({'type': 'text', 'key': 'empty',
-                          'text': ('Copy text or a PNG image to begin.' if self.collecting else
+                          'text': ('Copy text, an image or files to begin.' if self.collecting else
                                    'Nothing is collected while paused.'), 'tone': 'muted'})
         footer = []
         if self.error:
@@ -79,15 +80,24 @@ class Clipboard:
         header = [action('clear', 'Clear history', 'trash-2', bool(self.entries))]
         height = max(180, 128 + max(1, min(8, len(ordered))) * 40 +
                      (64 if self.error else 0))
-        # Keep copied content out of the bar so it stays private during screen sharing.
-        label = 'Clipboard'
-        self.send({'type': 'snapshot', 'revision': self.revision, 'elements': [{
-            'id': 'history', 'icon': 'clipboard', 'label': label,
+        element = {
+            'id': 'history', 'icon': 'clipboard', 'label': 'Clipboard',
             'tooltip': f"Clipboard history · {len(self.entries)} items" +
                        ('' if self.collecting else ' · paused'),
             'panel': {'title': 'Clipboard history', 'width': 400, 'height': height,
                       'nodes': nodes, 'header': header, 'footer': footer, 'entry_list': True},
-        }]})
+        }
+        # The entry on the clipboard; the Shell hides it while the screen is captured or shared.
+        if self.config.get('show_preview', True) and self.collecting and self.current in self.entries:
+            element['preview'] = {'text': self.label(self.entries[self.current], 120),
+                                  'item': self.current}
+        self.send({'type': 'snapshot', 'revision': self.revision, 'elements': [element]})
+
+    @staticmethod
+    def label(item, limit):
+        """The entry's preview on one line with whitespace collapsed, at most `limit` UTF-8 bytes."""
+        text = ' '.join(item['preview'].split())
+        return text.encode('utf-8')[:limit].decode('utf-8', errors='ignore') or '(Whitespace)'
 
     def handle(self, message):
         changed = self.trim()
@@ -118,7 +128,10 @@ class Clipboard:
                 self.entries[key] = {**data, 'at': old['at'] if old else self.clock(),
                                      'pinned': old['pinned'] if old else False}
                 self.entries.move_to_end(key, last=False)
+                self.current = key
                 self.trim()
+            elif event == 'withheld':
+                self.current = None
             elif event == 'entry':
                 if data['blob'] not in self.entries:
                     self.release([data['blob']])
@@ -163,6 +176,7 @@ class Clipboard:
             if key is not None:
                 if message['result']['ok'] and key in self.entries:
                     self.entries.move_to_end(key, last=False)
+                    self.current = key
                 elif not message['result']['ok']:
                     self.error = message['result']['error'] or 'Entry is no longer available.'
                 changed = True

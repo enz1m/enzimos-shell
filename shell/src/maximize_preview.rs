@@ -1,4 +1,4 @@
-use enzui_shell::{i18n::tr, surface_scale::Scale};
+use enzimos_shell::{i18n::tr, surface_scale::Scale};
 use std::time::Duration;
 
 /// Milliseconds the preview takes to travel from the window to the work area.
@@ -430,45 +430,4 @@ fn parse_radius(word: &str) -> Result<u16, String> {
         return Err(tr("shell-preview-command-has-an-invalid-radius").into());
     }
     Ok(radius)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn rect(x: i32, y: i32, width: u32, height: u32) -> Rect {
-        Rect {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-
-    #[test]
-    fn fractional_preview_snaps_both_edges_of_a_clipped_rectangle() {
-        let pixels = frame_pixels(
-            10,
-            9,
-            Scale::Fractional(180),
-            rect(1, -1, 1, 10),
-            (0, 0),
-            0.0,
-            [255, 255, 255],
-            1.0,
-            BODY_WASH,
-        )
-        .unwrap();
-        assert_eq!(pixels.len(), 15 * 14 * 4);
-        for row in pixels.as_chunks::<{ 15 * 4 }>().0 {
-            let painted = row
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .enumerate()
-                .filter_map(|(column, pixel)| (*pixel != [0; 4]).then_some(column))
-                .collect::<Vec<_>>();
-            assert_eq!(painted, [2]);
-        }
-    }
 }

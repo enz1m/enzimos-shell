@@ -1,0 +1,3 @@
+#%PAM-1.0
+# The lock runs this service alongside its password-only PAM service.
+auth       required     pam_fprintd.so max-tries=1 timeout=30

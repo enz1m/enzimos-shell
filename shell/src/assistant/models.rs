@@ -1,4 +1,4 @@
-use enzui_shell::{agent_harness, i18n::tr, local_ai, welcome};
+use enzimos_shell::{agent_harness, i18n::tr, local_ai, welcome};
 use enzui_widgets::{
     icon::enz_icon,
     popover::enz_popover,
@@ -10,7 +10,7 @@ use enzui_widgets::{
 use iced::{
     Alignment, Element, Length, Task,
     futures::{StreamExt, stream},
-    widget::{column, container, row, scrollable, space},
+    widget::{column, container, row, space},
 };
 
 use super::{COMPOSER, Message as Assistant, message, perform};
@@ -136,7 +136,7 @@ fn event(event: Message) -> ShellMessage {
 fn reset_scroll() -> Task<ShellMessage> {
     iced::widget::operation::snap_to(
         LIST,
-        scrollable::RelativeOffset::START,
+        iced::widget::scrollable::RelativeOffset::START,
         iced::widget::operation::Animation::Instant,
     )
 }
@@ -293,6 +293,7 @@ impl Shell {
                 row![
                     enz_toolbar_icon("arrow-left", event(Message::Provider(None)))
                         .aria_label(tr("shell-assistant-model-providers"))
+                        .id("assistant-model-providers".into())
                         .into_element(),
                     enz_text(provider.map_or("", Provider::label)).into_element(),
                 ]
@@ -445,6 +446,6 @@ impl Shell {
                 )
             },
         );
-        menu.push(scrollable(list).id(LIST).height(height)).into()
+        menu.push(enzui_widgets::scrollable(list).id(LIST).height(height)).into()
     }
 }

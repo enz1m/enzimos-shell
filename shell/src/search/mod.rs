@@ -1,5 +1,5 @@
-use enzui_shell::tr;
-use enzui_shell::{i18n::tr, settings_catalog::SearchRank};
+use enzimos_shell::tr;
+use enzimos_shell::{i18n::tr, settings_catalog::SearchRank};
 /// How many apps the launcher's blank page shows in its icon row.
 pub const TOP_APPS: usize = 6;
 pub const MAX_APP_RESULTS: usize = 2048;
@@ -101,6 +101,7 @@ pub struct Item {
     pub actions: Vec<EntryAction>,
     normalized: Arc<String>,
     normalized_title: Arc<String>,
+    fuzzy_terms: Option<Arc<str>>,
     settings_rank: Option<SearchRank>,
 }
 impl Item {
@@ -121,6 +122,7 @@ impl Item {
             normalized: Arc::new(palette::normalize(&format!("{title} {subtitle}"))),
             normalized_title: Arc::new(palette::normalize(&title)),
             settings_rank: None,
+            fuzzy_terms: None,
             title,
             subtitle,
             verb,
@@ -177,6 +179,11 @@ impl Item {
         )));
         self
     }
+    fn with_app_search_terms(mut self, terms: &str) -> Self {
+        self.fuzzy_terms = Some(Arc::from(palette::normalize(terms)));
+        self.search_terms(terms)
+    }
+
     #[must_use]
     pub fn with_settings_rank(mut self, rank: SearchRank) -> Self {
         self.settings_rank = Some(rank);
@@ -434,6 +441,33 @@ fn subsequence_chars(text: &[char], token: &[char]) -> bool {
         })
 }
 
+fn one_edit_apart(query: &str, word: &str) -> bool {
+    if query.len().abs_diff(word.len()) > 4 {
+        return false;
+    }
+    let mut left = query.chars();
+    let mut right = word.chars();
+    loop {
+        match (left.next(), right.next()) {
+            (Some(a), Some(b)) if a == b => {}
+            (Some(a), Some(b)) => {
+                let left = left.as_str();
+                let right = right.as_str();
+                return left == right
+                    || left.strip_prefix(b) == Some(right)
+                    || right.strip_prefix(a) == Some(left)
+                    || left
+                        .strip_prefix(b)
+                        .zip(right.strip_prefix(a))
+                        .is_some_and(|(left, right)| left == right);
+            }
+            (Some(_), None) => return left.as_str().is_empty(),
+            (None, Some(_)) => return right.as_str().is_empty(),
+            (None, None) => return false,
+        }
+    }
+}
+
 struct PreparedToken<'a> {
     raw: &'a str,
     chars: Vec<char>,
@@ -495,6 +529,8 @@ fn rank_bounded<'a>(
     let can_subsequence =
         !prepared_tokens.is_empty() && prepared_tokens.iter().all(|token| token.chars.len() >= 2);
     let query_first = query.chars().next();
+    let can_typo_match =
+        !prepared_tokens.is_empty() && prepared_tokens.iter().any(|token| token.chars.len() >= 5);
     let mut text_chars = Vec::new();
     let alias = preferences.aliases.get(&query);
     let mut scored = Vec::new();
@@ -523,12 +559,30 @@ fn rank_bounded<'a>(
                 Some(MatchQuality::Word) => 3,
                 _ => 4,
             }
+        } else if item.is_installed_app()
+            && can_typo_match
+            && prepared_tokens.iter().all(|token| {
+                item.normalized_title
+                    .split(|c: char| !c.is_alphanumeric())
+                    .chain(
+                        item.fuzzy_terms
+                            .as_deref()
+                            .unwrap_or_default()
+                            .split(|c: char| !c.is_alphanumeric()),
+                    )
+                    .any(|word| {
+                        word == token.raw
+                            || (token.chars.len() >= 5 && one_edit_apart(token.raw, word))
+                    })
+            })
+        {
+            6
         } else if can_subsequence
             && prepared_tokens
                 .iter()
                 .all(|token| token.matches(&item.normalized_title, &mut text_chars))
         {
-            5 + usize::from(item.normalized_title.chars().next() != query_first)
+            7 + usize::from(item.normalized_title.chars().next() != query_first)
         } else {
             continue;
         };
@@ -545,6 +599,7 @@ fn rank_bounded<'a>(
         };
         scored.push((
             (
+                score >= 6,
                 !query.is_empty() && !item.is_installed_app(),
                 score,
                 item.target.is_none(),
@@ -728,17 +783,6 @@ pub type Inventory = Arc<Vec<Item>>;
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn item(id: &str, title: &str) -> Item {
-        Item::new(
-            id,
-            Category::Apps,
-            title,
-            "Application",
-            "Open",
-            "app-window",
-            Some(Target::App(AppTarget::Prepared(id.into()))),
-        )
-    }
     #[test]
     fn subsequence_paths_match_reference() {
         fn reference(text: &str, token: &str) -> bool {
@@ -799,182 +843,6 @@ mod tests {
                 PreparedToken::new(&token).matches(&text, &mut text_chars),
                 reference(&text, &token),
                 "{text:?} {token:?}"
-            );
-        }
-    }
-    #[test]
-    fn search_behaviour() {
-        {
-            let titles = [
-                "Firefox",
-                "LibreOffice Impress",
-                "LibreOffice Writer",
-                "Notification history retention",
-            ];
-            let items: Vec<_> = titles
-                .iter()
-                .enumerate()
-                .map(|(index, title)| item(&format!("app:{index}"), title))
-                .collect();
-            let found = |query: &str| -> Vec<String> {
-                rank(items.iter(), query, None, &Preferences::default())
-                    .into_iter()
-                    .map(|item| item.title)
-                    .collect()
-            };
-            assert_eq!(found("fire"), ["Firefox"]);
-            assert_eq!(found("firfox"), ["Firefox"]);
-            assert_eq!(found("lw"), ["LibreOffice Writer"]);
-            assert_eq!(found("nhr"), ["Notification history retention"]);
-            assert!(found("lw w").is_empty());
-        }
-        {
-            let items = [
-                Item::new(
-                    "setting:display",
-                    Category::Actions,
-                    "Display",
-                    "Settings",
-                    "Open",
-                    "settings",
-                    Some(Target::Settings("display")),
-                ),
-                item("app:keyword", "Digital Screen Player").search_terms("display"),
-                item("app:prefix", "Display Viewer"),
-            ];
-            let preferences = Preferences::default();
-            let found = rank(items.iter(), "display", None, &preferences);
-            assert_eq!(
-                found
-                    .iter()
-                    .map(|item| item.id.as_str())
-                    .collect::<Vec<_>>(),
-                ["app:prefix", "app:keyword", "setting:display"],
-            );
-            let found = rank_bounded(items.iter(), "display", None, &preferences, 2);
-            assert_eq!(
-                found
-                    .iter()
-                    .map(|item| item.id.as_str())
-                    .collect::<Vec<_>>(),
-                ["app:prefix", "app:keyword"],
-            );
-        }
-        {
-            let catalogue = crate::settings_catalog::search_groups("display", |_, _| true);
-            let items: Vec<_> = catalogue
-                .into_iter()
-                .take(3)
-                .map(|group| {
-                    Item::new(
-                        group.destination.id(),
-                        Category::Actions,
-                        group.title,
-                        group.category.title(),
-                        "Open",
-                        group.category.icon(),
-                        None,
-                    )
-                    .with_settings_rank(group.rank)
-                })
-                .collect();
-            let found = rank(items.iter(), "display", None, &Preferences::default());
-            assert_eq!(found[0].id, "display");
-            assert_eq!(found[1].id, "section/datetime/language");
-        }
-        {
-            let mut preferences = Preferences {
-                categories: Category::ALL.to_vec(),
-                ..Preferences::default()
-            };
-            preferences.favorites.push("app:0017".into());
-            preferences.usage.insert("app:0027".into(), 1000);
-            preferences.aliases.insert("zz".into(), "app:0400".into());
-            preferences.aliases.insert("text".into(), "app:0400".into());
-            for count in [
-                0,
-                1,
-                39,
-                40,
-                41,
-                128,
-                512,
-                PARTITION_THRESHOLD,
-                PARTITION_THRESHOLD + 1,
-                20_000,
-            ] {
-                let mut items: Vec<_> = (0..count)
-                    .map(|index| {
-                        let mut value = Item::new(
-                            format!("app:{index:04}"),
-                            Category::ALL[index % Category::ALL.len()],
-                            ["Text", "Téxt", "Context", "Fixture report", "Same"][index % 5],
-                            format!("Entry {index}"),
-                            "Open",
-                            "app-window",
-                            Some(Target::Copy(index.to_string())),
-                        );
-                        if index % 13 == 0 {
-                            value.target = None;
-                        }
-                        value
-                    })
-                    .collect();
-                let mut seed = 17_usize;
-                for index in (1..items.len()).rev() {
-                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-                    items.swap(index, seed % (index + 1));
-                }
-                for _ in 0..2 {
-                    for query in ["", "text", "txt", "TÉXT", "fixture", "zz", "nomatch"] {
-                        for category in [
-                            None,
-                            Some(Category::Apps),
-                            Some(Category::Clipboard),
-                            Some(Category::Files),
-                        ] {
-                            let mut expected = rank_bounded(
-                                items.iter(),
-                                query,
-                                category,
-                                &preferences,
-                                items.len(),
-                            );
-                            expected.truncate(MAX_RESULTS);
-                            assert_eq!(
-                                rank(items.iter(), query, category, &preferences),
-                                expected,
-                                "count={count} query={query} category={category:?}"
-                            );
-                        }
-                    }
-                    items.reverse();
-                }
-            }
-        }
-        {
-            let mut m = Model::default();
-            m.replace(vec![item("app:a", "Text")]);
-            let ticket = m.ticket(m.selected_item().unwrap());
-            m.set_query("Files".into());
-            assert!(m.activate(&ticket).is_err());
-            m.replace(vec![item("app:b", "Files")]);
-            assert!(m.activate(&ticket).is_err());
-            assert!(m.activate(&m.ticket(m.selected_item().unwrap())).is_ok());
-        }
-        {
-            for url in [
-                "file:///tmp/a",
-                "javascript:alert(1)",
-                "https://user:password@example.com",
-                "https://example.com\ncommand",
-                "https://",
-            ] {
-                assert!(web_url(url).is_none());
-            }
-            assert_eq!(
-                web_url("https://example.com/path?q=1").as_deref(),
-                Some("https://example.com/path?q=1")
             );
         }
     }

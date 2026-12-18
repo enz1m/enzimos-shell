@@ -1,12 +1,12 @@
-//! User switching through org.enzimos.UserSwitch1, preserving locked sessions across VT
+//! User switching through dev.enzim.UserSwitch1, preserving locked sessions across VT
 //! changes.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-const SERVICE: &str = "org.enzimos.UserSwitch1";
-const PATH: &str = "/org/enzimos/UserSwitch1";
+const SERVICE: &str = "dev.enzim.UserSwitch1";
+const PATH: &str = "/dev/enzim/UserSwitch1";
 
 const DISPATCH: Duration = Duration::from_secs(25);
 const QUERY: Duration = Duration::from_secs(10);

@@ -1,5 +1,6 @@
 use super::{Message, SettingsApp};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     stepper::enz_stepper,
@@ -30,7 +31,7 @@ impl SettingsApp {
             enzui_widgets::enz_icon("eye")
                 .size(enzui_theme::text_scale::effective().apply_px(14.0))
                 .into_element(),
-            enzui_widgets::enz_text(enzui_shell::i18n::tr("shell-preview"))
+            enzui_widgets::enz_text(enzimos_shell::i18n::tr("shell-preview"))
                 .size_px(enzui_theme::text_scale::effective().apply_px(12.0))
                 .weight_rung(enzui_theme::WeightRung::Semibold)
                 .muted_on(palette.background)
@@ -121,7 +122,7 @@ impl SettingsApp {
         value: bool,
         on_change: impl Fn(bool) -> Message + 'a,
     ) -> Element<'a, Message> {
-        self.switch_setting_noted(key, value, row_note(key).unwrap_or(""), on_change)
+        self.switch_setting_noted(key, value, self.row_note(key).unwrap_or(""), on_change)
     }
     pub(super) fn switch_setting_noted<'a>(
         &self,
@@ -130,11 +131,11 @@ impl SettingsApp {
         note: &'static str,
         on_change: impl Fn(bool) -> Message + 'a,
     ) -> Element<'a, Message> {
-        let entry = enzui_shell::settings_catalog::find(key).expect("Registered switch setting");
+        let entry = enzimos_shell::settings_catalog::find(key).expect("Registered switch setting");
         self.mark_setting(
             key,
             crate::settings_app::settings_row(entry.title())
-                .icon(enzui_shell::settings_catalog::icon(key).unwrap_or(""))
+                .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
                 .subtitle(note)
                 .id_prefix(format!("control-{key}"))
                 .switch(value, on_change)
@@ -151,12 +152,14 @@ impl SettingsApp {
         unit: &str,
         on_change: impl Fn(i32) -> Message + 'a,
     ) -> Element<'a, Message> {
-        let entry = enzui_shell::settings_catalog::find(key).expect("Registered numeric setting");
+        let Some(entry) = enzimos_shell::settings_catalog::find(key) else {
+            return iced::widget::space().into();
+        };
         if matches!(key, "quick-search/rows" | "notifications/count") {
             return self.mark_setting(
                 key,
                 crate::settings_app::settings_row(entry.title())
-                    .icon(enzui_shell::settings_catalog::icon(key).unwrap_or(""))
+                    .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
                     .control(
                         enz_stepper(value, on_change)
                             .min(min)
@@ -171,7 +174,7 @@ impl SettingsApp {
             );
         }
         let Message::Change(template) = on_change(value) else {
-            unreachable!("Numeric settings use typed preference changes");
+            return iced::widget::space().into();
         };
         let spec = super::numeric::Spec {
             key: key.into(),
@@ -182,6 +185,9 @@ impl SettingsApp {
             unit: unit.into(),
             template,
         };
+        if spec.current(&self.settings).is_none() || spec.change(min).is_err() {
+            return iced::widget::space().into();
+        }
         self.mark_setting(key, self.numeric_view(spec, entry.title()))
     }
     pub(super) fn action_setting<'a>(
@@ -192,11 +198,11 @@ impl SettingsApp {
         kind: ButtonKind,
         on_click: Message,
     ) -> Element<'a, Message> {
-        let entry = enzui_shell::settings_catalog::find(key).expect("Registered action setting");
+        let entry = enzimos_shell::settings_catalog::find(key).expect("Registered action setting");
         self.mark_setting(
             key,
             crate::settings_app::settings_row(entry.title())
-                .icon(enzui_shell::settings_catalog::icon(key).unwrap_or(""))
+                .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
                 .id_prefix(format!("control-{key}"))
                 .control(
                     enz_button(verb, on_click)
@@ -216,7 +222,7 @@ impl SettingsApp {
         current: impl Into<String>,
         choices: Vec<(String, Message)>,
     ) -> Element<'a, Message> {
-        let entry = enzui_shell::settings_catalog::find(key).expect("Registered choice setting");
+        let entry = enzimos_shell::settings_catalog::find(key).expect("Registered choice setting");
         let current = current.into();
         let width = value_menu_width(
             std::iter::once(current.as_str())
@@ -225,8 +231,11 @@ impl SettingsApp {
         self.mark_setting(
             key,
             crate::settings_app::settings_row(entry.title())
-                .icon(enzui_shell::settings_catalog::icon(key).unwrap_or(""))
-                .subtitle(row_note(key).unwrap_or(""))
+                .icon(enzimos_shell::settings_catalog::icon(key).unwrap_or(""))
+                .subtitle(match key {
+                    "windows/compose_key" => self.compose_altgr_note().unwrap_or_default(),
+                    _ => self.row_note(key).unwrap_or("").into(),
+                })
                 .id_prefix(format!("control-{key}"))
                 .accessory_width(width)
                 .value_menu(
@@ -240,6 +249,71 @@ impl SettingsApp {
                 .into_element(),
         )
     }
+
+    fn compose_altgr_note(&self) -> Option<std::borrow::Cow<'static, str>> {
+        use enzimos_shell::desktop_preferences::ComposeKey;
+
+        let preferences = &self.settings.compositor;
+        if ComposeKey::from_value(preferences.compose_key.into()) != ComposeKey::RightAlt {
+            return None;
+        }
+        let keyboard = match &self.system.sign_in {
+            Some(system) => preferences.keyboard_with_system(system),
+            None => preferences.sign_in_keyboard(),
+        };
+        let mut cached = self.compose_altgr.borrow_mut();
+        let _ = cached.take_if(|(previous, _)| *previous != keyboard);
+        let (_, loss) = cached.get_or_insert_with(|| {
+            let loss = keyboard.right_alt_compose_altgr_loss();
+            (keyboard, loss)
+        });
+        if loss.lost.is_empty() {
+            return None;
+        }
+        if !loss.kept {
+            return Some(tr("shell-compose-key-altgr-note").into());
+        }
+        let layouts = loss
+            .lost
+            .iter()
+            .map(|entry| self.system.layout_label(entry))
+            .collect::<Vec<_>>()
+            .join(", ");
+        Some(
+            tr!(
+                "shell-compose-key-altgr-note-some",
+                "count" => loss.lost.len(),
+                "layouts" => layouts
+            )
+            .into(),
+        )
+    }
+    fn row_note(&self, key: &str) -> Option<&'static str> {
+        Some(match key {
+            "shell/material" => tr("shell-material-description"),
+            "shell/assistant_entry"
+                if self.settings.assistant_entry()
+                    == enzimos_shell::settings::AssistantEntry::Corner =>
+            {
+                tr("shell-assistant-entry-note")
+            }
+            "shell/chrome_color" => tr("shell-chrome-color-note"),
+            "windows/focus_pointer" => tr("shell-moving-the-pointer-over-a-window-focuses-it"),
+            "windows/super_key" => tr("shell-super-key-note"),
+            "power/lid" => tr("shell-lid-docked-note"),
+            "updates/metered" => tr("shell-metered-updates-note"),
+            "windows/restore_apps" => {
+                tr("shell-reopens-the-apps-that-were-open-when-you-last-logged-out-or-shut-down-each-o")
+            }
+            "wallpaper/pause_idle" => {
+                tr("shell-a-live-wallpaper-dims-and-stops-moving-after-five-minutes-without-input-to-s")
+            }
+            "accessibility/reduce_motion" => {
+                tr("shell-turns-off-window-animations-and-asks-every-enzui-app-to-keep-still")
+            }
+            _ => return None,
+        })
+    }
 }
 
 /// Room for the longest choice, so a value such as "Same as the desktop" is
@@ -252,23 +326,4 @@ pub(super) fn value_menu_width<'a>(labels: impl IntoIterator<Item = &'a str>) ->
         .max()
         .unwrap_or(0);
     (longest as f32 * size * 0.56 + 36.0).clamp(160.0, 300.0)
-}
-
-fn row_note(key: &str) -> Option<&'static str> {
-    Some(match key {
-        "shell/material" => tr("shell-material-description"),
-        "shell/chrome_color" => tr("shell-chrome-color-note"),
-        "windows/focus_pointer" => tr("shell-moving-the-pointer-over-a-window-focuses-it"),
-        "windows/super_key" => tr("shell-super-key-note"),
-        "windows/restore_apps" => {
-            tr("shell-reopens-the-apps-that-were-open-when-you-last-logged-out-or-shut-down-each-o")
-        }
-        "wallpaper/pause_idle" => {
-            tr("shell-a-live-wallpaper-dims-and-stops-moving-after-five-minutes-without-input-to-s")
-        }
-        "accessibility/reduce_motion" => {
-            tr("shell-turns-off-window-animations-and-asks-every-enzui-app-to-keep-still")
-        }
-        _ => return None,
-    })
 }

@@ -5,6 +5,19 @@ enzimOS. The desktop runs on a pinned Hyprland stack and includes Search, floati
 and tiling modes, a window overview, a plugin sidebar, notifications and Control
 Center. Shell and its companion programs use [enzUI](https://github.com/enz1m/enzui).
 
+<p align="center">
+  <a href="docs/screenshots/islands.webp"><img src="docs/screenshots/islands.webp" width="800" alt="enzimOS desktop in Islands mode, with Photos floating over enzim Browser"></a>
+  <br><sub>Islands mode</sub>
+</p>
+
+<table>
+  <tr>
+    <td align="center"><a href="docs/screenshots/frame.webp"><img src="docs/screenshots/frame.webp" width="260" alt="Frame mode with Files and a Markdown document in Text, and Calculator pinned in the sidebar"></a><br><sub>Frame mode</sub></td>
+    <td align="center"><a href="docs/screenshots/control-center.webp"><img src="docs/screenshots/control-center.webp" width="260" alt="Control Center with network, Bluetooth, dark mode, tiling, volume and brightness controls"></a><br><sub>Control Center</sub></td>
+    <td align="center"><a href="docs/screenshots/search.webp"><img src="docs/screenshots/search.webp" width="260" alt="Quick Search listing apps that match the query"></a><br><sub>Quick Search</sub></td>
+  </tr>
+</table>
+
 ## Overview keyboard shortcuts
 
 With the Island overview open and Search empty, press a window's badge key to
@@ -35,7 +48,7 @@ Rust dependencies. The source lock and Git submodules pin the compositor, shader
 sources, wallpaper engine and other components used for staging. [Source pins](sources.lock.json)
 
 The default nested build root is `.build/desktop`. Runtime state is under
-`$XDG_RUNTIME_DIR/enzui-desktop`. Set `ENZUI_HYPR_BUILDROOT`,
+`$XDG_RUNTIME_DIR/enzimos-desktop`. Set `ENZUI_HYPR_BUILDROOT`,
 `ENZUI_HYPR_RUNROOT` and `ENZUI_HYPR_CONFIG` to run an isolated preview alongside
 another session. Use a fresh prepared root when compositor or shader pins change.
 
@@ -75,7 +88,7 @@ The desktop compositor build downloads the X.Org release pinned in
 [`sources.lock.json`](sources.lock.json), checks its SHA-256, and applies
 `scripts/xwayland-xdnd.patch` from the pinned enzim-hyprland source. The
 companion uses system libraries with no ELF RUNPATH and exports beside
-`enz-hyprland` in `lib/enzui/compositor/hyprland-current-build/`. It uses the
+`enzimos-hyprland` in `lib/enzimos-desktop/compositor/hyprland-current-build/`. It uses the
 system XKB data and `xkbcomp`.
 
 Arch builders need `curl`, `xz`, `xorgproto`, `xtrans`, `libxkbfile`,
@@ -104,7 +117,7 @@ notice to match the compositor receipt.
 | Area | Source |
 | --- | --- |
 | Desktop runtime, bar, dock, Search, Control Center and sidebar | [shell/src](shell/src) |
-| Settings entry point and page UI | [enzui-settings](shell/src/bin/enzui-settings.rs), [system pages](shell/src/system_pages), [settings catalog](shell/src/settings_catalog) |
+| Settings entry point and page UI | [enzimos-settings](shell/src/bin/enzimos-settings.rs), [system pages](shell/src/system_pages), [settings catalog](shell/src/settings_catalog) |
 | Lock screen, login and greeter | [lock/src](lock/src) |
 | Compositor integration, native material and private protocols | [compositor](compositor), [protocols](protocols) |
 | Default compositor configuration | [config](config) |

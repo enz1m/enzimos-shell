@@ -1,6 +1,6 @@
 use super::{Message, SettingsApp};
-use enzui_shell::i18n::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::{
     notifications::{
         model::Rule,
         preferences::{Change, Position},
@@ -20,9 +20,9 @@ pub(super) async fn send_preview() -> Result<(), String> {
             .map_err(|_| tr("shell-desktop-notification-service-is-unavailable").to_owned())?;
         let proxy = zbus::Proxy::new(
             &connection,
-            enzui_shell::notifications::server::SERVICE,
-            enzui_shell::notifications::server::PATH,
-            enzui_shell::notifications::server::SERVICE,
+            enzimos_shell::notifications::server::SERVICE,
+            enzimos_shell::notifications::server::PATH,
+            enzimos_shell::notifications::server::SERVICE,
         )
         .await
         .map_err(|_| tr("shell-cannot-connect-to-this-desktop-s-notification-service").to_owned())?;
@@ -163,7 +163,7 @@ impl SettingsApp {
                 ),
                 self.action_setting(
                     "notifications/clear",
-                    enzui_shell::i18n::tr("shell-clear"),
+                    enzimos_shell::i18n::tr("shell-clear"),
                     "trash-2",
                     ButtonKind::QuietDestructive,
                     change(Change::ClearHistory),
@@ -231,7 +231,7 @@ impl SettingsApp {
         };
         column![
             self.section_card_for("notifications/dnd", delivery)
-                .title(enzui_shell::i18n::tr("shell-delivery"))
+                .title(enzimos_shell::i18n::tr("shell-delivery"))
                 .description(tr(
                     "shell-do-not-disturb-hides-pop-ups-they-still-wait-in-the-notification-center"
                 ))
@@ -243,7 +243,7 @@ impl SettingsApp {
                 ))
                 .into_element(),
             self.section_card_for("notifications/history", history)
-                .title(enzui_shell::i18n::tr("shell-history-privacy"))
+                .title(enzimos_shell::i18n::tr("shell-history-privacy"))
                 .description(tr(
                     "shell-keeps-closed-notifications-text-and-pictures-so-you-can-find-them-again"
                 ))
@@ -251,7 +251,7 @@ impl SettingsApp {
             self.mark_setting(
                 "notifications/applications",
                 self.section_card_for("notifications/applications", app_controls)
-                    .title(enzui_shell::i18n::tr("shell-apps"))
+                    .title(enzimos_shell::i18n::tr("shell-apps"))
                     .description(tr("shell-choose-how-each-app-notifies-you"))
                     .into_element()
             ),
@@ -262,7 +262,7 @@ impl SettingsApp {
 }
 
 fn retention_label(minutes: u32) -> String {
-    use enzui_shell::i18n::count;
+    use enzimos_shell::i18n::count;
     match minutes {
         m if m >= 1440 && m % 1440 == 0 => count("duration-days", m / 1440),
         m if m >= 60 && m % 60 == 0 => count("duration-hours", m / 60),

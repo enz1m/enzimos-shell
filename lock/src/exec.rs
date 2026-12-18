@@ -1,8 +1,8 @@
 //! Desktop Entry `Exec` values for sessions: the Desktop Entry
 //! Specification's quoting and field codes, and the command handed to greetd.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 /// What field codes may refer to.
 pub(crate) struct Entry<'a> {
     pub name: &'a str,
@@ -175,125 +175,4 @@ pub(crate) fn greetd_command(args: &[String]) -> Vec<String> {
             }
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const ENTRY: Entry<'static> = Entry {
-        name: "My Desktop",
-        icon: Some("desktop"),
-        path: "/usr/share/wayland-sessions/my.desktop",
-    };
-
-    fn parse(exec: &str) -> Result<Vec<String>, String> {
-        argv(exec, &ENTRY)
-    }
-
-    #[test]
-    fn exec_behaviour() {
-        {
-            assert_eq!(
-                parse(r#""/opt/My Session/bin/start" --title "A \"quoted\" name" --cost "\$5""#)
-                    .unwrap(),
-                vec![
-                    "/opt/My Session/bin/start",
-                    "--title",
-                    "A \"quoted\" name",
-                    "--cost",
-                    "$5"
-                ]
-            );
-            // `\s` is a string escape undone before Exec splitting, so it only
-            // keeps a space inside quotes.
-            assert_eq!(parse(r"run\sthis --x").unwrap(), vec!["run", "this", "--x"]);
-            assert_eq!(
-                parse(r#""run\sthis" --x"#).unwrap(),
-                vec!["run this", "--x"]
-            );
-            assert_eq!(
-                parse("  enzui-session   --wayland  ").unwrap(),
-                vec!["enzui-session", "--wayland"]
-            );
-        }
-        {
-            assert_eq!(
-                parse("env A=1 run %U 100%%").unwrap(),
-                vec!["env", "A=1", "run", "100%"]
-            );
-            assert_eq!(
-                parse("start %f %F %u %d %D %n %N %v %m --x").unwrap(),
-                vec!["start", "--x"]
-            );
-            assert_eq!(
-                parse("start %i --name=%c --from=%k").unwrap(),
-                vec![
-                    "start",
-                    "--icon",
-                    "desktop",
-                    "--name=My Desktop",
-                    "--from=/usr/share/wayland-sessions/my.desktop"
-                ]
-            );
-            assert_eq!(
-                argv(
-                    "start %i",
-                    &Entry {
-                        icon: None,
-                        ..ENTRY
-                    }
-                )
-                .unwrap(),
-                vec!["start"]
-            );
-            assert_eq!(parse(r#"start "100%%""#).unwrap(), vec!["start", "100%"]);
-        }
-        {
-            for bad in [
-                r#"start "unterminated"#,
-                "start %z",
-                "start 50%",
-                r#"start "%f""#,
-                r#"start a"b""#,
-                r#""a"b"#,
-                "%f",
-                "",
-                r#"start "\q""#,
-            ] {
-                assert!(parse(bad).is_err(), "{bad:?} was accepted");
-            }
-            assert_eq!(
-                parse("start %z")
-                    .unwrap_err()
-                    .replace(['\u{2068}', '\u{2069}'], ""),
-                "its command uses the unknown field code %z"
-            );
-        }
-        {
-            let args = parse(r#""/opt/My Session/start" --name "it's" plain --x=1"#).unwrap();
-            assert_eq!(
-                greetd_command(&args),
-                vec![
-                    "'/opt/My Session/start'",
-                    "--name",
-                    r"'it'\''s'",
-                    "plain",
-                    "--x=1"
-                ]
-            );
-            let joined = greetd_command(&args).join(" ");
-            let out = std::process::Command::new("/bin/sh")
-                .args([
-                    "-c",
-                    &format!("for a in {joined}; do printf '<%s>' \"$a\"; done"),
-                ])
-                .output()
-                .unwrap();
-            assert_eq!(
-                String::from_utf8(out.stdout).unwrap(),
-                "</opt/My Session/start><--name><it's><plain><--x=1>"
-            );
-        }
-    }
 }

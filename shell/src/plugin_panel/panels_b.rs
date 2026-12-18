@@ -3,10 +3,10 @@ use super::{
     state::{message, requested_layout},
 };
 use crate::{Message as ShellMessage, Shell, window_settings};
-use enzui_shell::clipboard::transport::Authority;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
-use enzui_shell::{
+use enzimos_shell::clipboard::transport::Authority;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
+use enzimos_shell::{
     compositor::PopupPlacement,
     plugins::{
         protocol::{Request, ShellView, Snapshot},
@@ -35,7 +35,7 @@ impl Shell {
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
-                    enzui_shell::plugins::store::Store::for_settings(settings)?
+                    enzimos_shell::plugins::store::Store::for_settings(settings)?
                         .reconcile_layout(false)
                         .map(|_| ())
                 })
@@ -81,7 +81,7 @@ impl Shell {
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
-                    enzui_shell::plugins::store::Store::for_settings(settings)?
+                    enzimos_shell::plugins::store::Store::for_settings(settings)?
                         .transform_layout_for(&owner.id, owner.activation, |current| {
                             requested_layout(current, &request)
                         })
@@ -239,11 +239,15 @@ impl Shell {
                 self.update_frame();
                 Task::none()
             }
-            Message::Event(Event::Fault { owner, fault }) => {
+            Message::Event(Event::Fault { owner, fault, name }) => {
                 self.plugin.error = Some(
                     tr!("shell-plugin-stopped", "arg0" => owner.id, "arg1" => format!("{:}", fault)),
                 );
-                Task::none()
+                // The plugin stays off until the user turns it back on, so say so once.
+                Task::perform(
+                    enzimos_shell::plugins::notify_stopped(name),
+                    ShellMessage::PluginStopNotified,
+                )
             }
             Message::Event(Event::Removed(owner)) => {
                 if self
@@ -524,7 +528,7 @@ impl Shell {
                     Ok(geometry) => {
                         let size = self.popover_window(&geometry);
                         let mut settings =
-                            window_settings("dev.enzui.PluginPanel", size.width, size.height);
+                            window_settings("dev.enzim.PluginPanel", size.width, size.height);
                         // Fixed Wayland client hints freeze the initial size; compositor rules own the size lock.
                         settings.resizable = true;
                         let (id, open) = window::open(settings);
@@ -559,7 +563,7 @@ impl Shell {
                     return Task::none();
                 }
                 self.plugin.reflow = None;
-                let bottom_bar = self.bar == enzui_shell::settings::BarEdge::Bottom;
+                let bottom_bar = self.bar == enzimos_shell::settings::BarEdge::Bottom;
                 let Some(pane) = self
                     .plugin
                     .pane
@@ -571,7 +575,7 @@ impl Shell {
                 pane.applied_body = body;
                 match result {
                     Ok(geometry) => {
-                        let m = enzui_shell::reveal::margins(bottom_bar, geometry.attachment);
+                        let m = enzimos_shell::reveal::margins(bottom_bar, geometry.attachment);
                         let size = iced::Size::new(
                             geometry.width + m.left + m.right,
                             geometry.height + m.top + m.bottom,
@@ -590,15 +594,16 @@ impl Shell {
                 }
             }
             Message::Inspect(id) => {
-                if !self
+                let Some(owner) = self
                     .plugin
                     .pane
                     .as_ref()
-                    .is_some_and(|p| p.window == id && p.visible && !p.resizing)
-                {
+                    .filter(|p| p.window == id && p.visible && !p.resizing)
+                    .map(|p| p.owner.id.clone())
+                else {
                     return Task::none();
-                }
-                self.queue_panel_action(id, ShellMessage::SettingsPage("plugins"))
+                };
+                self.queue_panel_action(id, crate::plugin_applications::plugin_settings(&owner))
             }
             Message::Close => {
                 self.cancel_panel_action();
@@ -696,5 +701,100 @@ impl Shell {
                 Task::batch([accepted, retry])
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use enzimos_shell::{
+        compositor::{Compositor, ControlGeometry},
+        plugins::manifest::Package,
+    };
+
+    fn shell_with_panel(plugin: &str) -> (Shell, window::Id) {
+        let compositor = Compositor::new("/usr/bin/true".into(), "fixture".into()).unwrap();
+        let (mut shell, _) = Shell::new(compositor, "/".into());
+        let mut package: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../examples/plugins/clipboard/manifest.json"
+        ))
+        .unwrap();
+        package["id"] = plugin.into();
+        package["program"] = "pass\n".into();
+        let package = Package::parse(&serde_json::to_vec(&package).unwrap()).unwrap();
+        let id = window::Id::unique();
+        shell.plugin.pane = Some(Pane {
+            window: id,
+            owner: Owner {
+                id: plugin.into(),
+                activation: 1,
+                run: 1,
+            },
+            element: "history".into(),
+            manifest: Arc::new(package.manifest().clone()),
+            view: Arc::new(enzimos_shell::plugins::protocol::Panel {
+                title: "History".into(),
+                width: 400,
+                height: 200,
+                nodes: Vec::new(),
+                header: Vec::new(),
+                footer: None,
+                entry_list: false,
+            }),
+            revision: 1,
+            geometry: ControlGeometry {
+                width: 400.0,
+                height: 200.0,
+                output: "fixture".into(),
+                attachment: Default::default(),
+            },
+            visible: true,
+            started: true,
+            anchor: iced::Rectangle::default(),
+            applied_body: iced::Size::new(400.0, 200.0),
+            actual_size: iced::Size::new(400.0, 200.0),
+            resizing: false,
+            layout_epoch: 0,
+            scroll: Default::default(),
+            geometry_error: None,
+        });
+        (shell, id)
+    }
+
+    fn queued(shell: &Shell) -> Option<&ShellMessage> {
+        shell
+            .panel_action
+            .as_ref()
+            .map(|(_, _, next)| next.as_ref())
+    }
+
+    #[test]
+    fn panel_settings_opens_the_plugins_own_page() {
+        let (mut shell, id) = shell_with_panel("clipboard");
+        let _ = shell.update(ShellMessage::Plugin(Message::Inspect(id)));
+        assert!(matches!(
+            queued(&shell),
+            Some(ShellMessage::SettingsPlugin(plugin)) if plugin == "clipboard"
+        ));
+        let (mut shell, id) = shell_with_panel("cpu");
+        let _ = shell.update(ShellMessage::Plugin(Message::Inspect(id)));
+        assert!(matches!(
+            queued(&shell),
+            Some(ShellMessage::SettingsPlugin(plugin)) if plugin == "cpu"
+        ));
+        // The bundled dock keeps its settings on the Dock page.
+        let (mut shell, id) = shell_with_panel(enzimos_shell::plugins::applications::DOCK_PLUGIN);
+        let _ = shell.update(ShellMessage::Plugin(Message::Inspect(id)));
+        assert!(matches!(
+            queued(&shell),
+            Some(ShellMessage::SettingsPage("section/dock/enabled"))
+        ));
+        // A hidden panel or another window ignores the button.
+        let (mut shell, id) = shell_with_panel("clipboard");
+        let _ = shell.update(ShellMessage::Plugin(Message::Inspect(window::Id::unique())));
+        assert!(queued(&shell).is_none());
+        shell.plugin.pane.as_mut().unwrap().visible = false;
+        let _ = shell.update(ShellMessage::Plugin(Message::Inspect(id)));
+        assert!(queued(&shell).is_none());
     }
 }

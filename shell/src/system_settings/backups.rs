@@ -1,8 +1,8 @@
 //! Local Snapper history and reviewed OS backup/restore jobs.
 //! Missing backend queries or fields remain unavailable rather than becoming empty results.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 mod retention;
 pub use retention::{BackupPreset, BackupRetention, Cleanup, CleanupState};
 

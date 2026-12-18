@@ -1,8 +1,8 @@
 //! Configuration and private-socket client for the enzimOS agent harness.
 //! The harness owns sessions, tool execution and approval decisions.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -192,30 +192,31 @@ pub enum ApprovalMode {
     #[default]
     Ask,
     WorkspaceEdits,
-    FullSend,
+    AllowAll,
 }
 
 impl ApprovalMode {
     /// The modes offered in the approval selector.
-    pub const ALL: [Self; 3] = [Self::Ask, Self::WorkspaceEdits, Self::FullSend];
+    pub const ALL: [Self; 3] = [Self::Ask, Self::WorkspaceEdits, Self::AllowAll];
 
     /// Decode a service value, using Ask for missing or unrecognized values.
     #[must_use]
     pub fn read(value: &Value) -> Self {
         match value.as_str() {
             Some("workspace_edits") => Self::WorkspaceEdits,
-            Some("full_send") => Self::FullSend,
+            Some("full_send" | "allow_all") => Self::AllowAll,
             _ => Self::Ask,
         }
     }
 
-    /// Stable key shared by the preference file and harness protocol.
+    /// Stable key shared by the preference file and harness protocol. Allow all
+    /// keeps the `full_send` key it had under its earlier name.
     #[must_use]
     pub fn wire(self) -> &'static str {
         match self {
             Self::Ask => "ask",
             Self::WorkspaceEdits => "workspace_edits",
-            Self::FullSend => "full_send",
+            Self::AllowAll => "full_send",
         }
     }
 
@@ -225,7 +226,7 @@ impl ApprovalMode {
         tr(match self {
             Self::Ask => "shell-agent-approval-ask",
             Self::WorkspaceEdits => "shell-agent-approval-edits",
-            Self::FullSend => "shell-agent-approval-full",
+            Self::AllowAll => "shell-agent-approval-full",
         })
     }
 }
@@ -295,6 +296,8 @@ pub enum Edit {
     AddRoot(String),
     RemoveRoot(String),
     ApprovalDefault(ApprovalMode),
+    /// Offer the Assistant a terminal that runs commands as the user.
+    TerminalCommands(bool),
     AddSkills(String),
     RemoveSkills(String),
     ServerEnabled(String, bool),
@@ -483,6 +486,9 @@ pub fn apply(config: &mut Value, edit: &Edit) -> Result<(), String> {
         Edit::ApprovalDefault(mode) => {
             config["enzui"]["approval_default"] = json!(mode.wire());
         }
+        Edit::TerminalCommands(on) => {
+            config["enzui"]["terminal_commands"] = json!(on);
+        }
         Edit::AddSkills(path) | Edit::RemoveSkills(path) => {
             let path = absolute_directory(path)?;
             for key in ["skill_directories", "writable_skill_directories"] {
@@ -540,6 +546,8 @@ pub struct Summary {
     pub model: String,
     pub roots: Vec<String>,
     pub approval_default: ApprovalMode,
+    /// The Assistant may run terminal commands as the user.
+    pub terminal_commands: bool,
     pub skills: Vec<String>,
     /// Skill folders where Settings may create new skills.
     pub writable_skills: Vec<String>,
@@ -591,6 +599,7 @@ pub fn summary(config: &Value) -> Summary {
         model: config["enzui"]["model"].as_str().unwrap_or("").to_owned(),
         roots: texts(&profile["workspace_roots"]),
         approval_default: ApprovalMode::read(&config["enzui"]["approval_default"]),
+        terminal_commands: config["enzui"]["terminal_commands"] == true,
         skills: texts(&config["skill_directories"]),
         writable_skills: texts(&config["writable_skill_directories"]),
         servers,
@@ -662,17 +671,38 @@ pub fn turn_error(code: &str) -> Option<&'static str> {
     let key = match code {
         "gateway-unavailable" => "shell-assistant-gateway-unavailable",
         "local-models-unavailable" => "shell-assistant-local-models-unavailable",
+        "local-model-missing" => "shell-assistant-local-model-missing",
+        "local-model-busy" => "shell-assistant-local-model-busy",
+        "local-model-out-of-memory" => "shell-assistant-local-model-out-of-memory",
         "provider-timeout" => "shell-assistant-provider-timeout",
+        "online-provider-timeout" => "shell-assistant-online-provider-timeout",
         "request-unavailable" => "shell-assistant-request-unavailable",
         "invalid-attachments" => "shell-assistant-invalid-attachments",
         "screenshot-access-off" => "shell-assistant-screenshot-access-off",
         "screenshot-vision-required" => "shell-assistant-screenshot-vision-required",
         "attachment-vision-required" => "shell-assistant-attachment-vision-required",
         "local-context-limit" => "shell-assistant-local-context-limit",
+        "prompt-too-long" => "shell-assistant-prompt-too-long",
         "stale-turn-revision" => "shell-assistant-stale-revision",
         _ => return None,
     };
     Some(tr(key))
+}
+
+/// The Settings page that resolves a turn failure shown as `text`: the
+/// failures whose guidance points at Local AI. A busy model clears on its
+/// own, so Try again stays its only action.
+#[must_use]
+pub fn turn_error_settings(text: &str) -> Option<&'static str> {
+    [
+        "shell-assistant-local-models-unavailable",
+        "shell-assistant-local-model-missing",
+        "shell-assistant-local-model-out-of-memory",
+        "shell-assistant-provider-timeout",
+    ]
+    .into_iter()
+    .any(|key| tr(key) == text)
+    .then_some("ai/chat")
 }
 
 /// The `turn.start` request line, with the skills chosen for this turn as
@@ -1061,11 +1091,20 @@ mod tests {
                 "s1",
                 "hello",
                 &chosen,
-                ApprovalMode::FullSend,
+                ApprovalMode::AllowAll,
                 Screenshots::Vision,
             );
             let body: Value = serde_json::from_slice(&line[..line.len() - 1]).unwrap();
             assert_eq!(body["approval_mode"], "full_send");
+            // Settings saved under the earlier Full send name still read as Allow all.
+            assert_eq!(
+                ApprovalMode::read(&json!("full_send")),
+                ApprovalMode::AllowAll
+            );
+            assert_eq!(
+                ApprovalMode::read(&json!("allow_all")),
+                ApprovalMode::AllowAll
+            );
             assert_eq!(body["screenshots"], "vision");
             assert_eq!(body["skills"].as_array().unwrap().len(), MAX_TURN_SKILLS);
             assert_eq!(body["skills"][0], json!({"name": "skill-0", "sha256": sha}));

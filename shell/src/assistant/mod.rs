@@ -1,6 +1,6 @@
 //! Assistant corner button and chat panel backed by the harness client.
 
-use enzui_shell::{
+use enzimos_shell::{
     agent_harness::{self, ApprovalMode, Screenshots},
     i18n::tr,
 };
@@ -13,8 +13,8 @@ mod transcript;
 mod view;
 
 use crate::{Message as ShellMessage, Shell};
-use enzui_shell::compositor::{ControlGeometry, TriggerLayout};
-use enzui_shell::settings::{AssistantCorner, BarEdge, Change, Metrics};
+use enzimos_shell::compositor::{ControlGeometry, TriggerLayout};
+use enzimos_shell::settings::{AssistantCorner, BarEdge, Change, Metrics};
 use iced::{Task, widget::text_editor, window};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -23,6 +23,12 @@ pub(crate) use transcript::Transcript;
 
 pub(crate) const TRANSCRIPT: &str = "assistant-transcript";
 pub(crate) const COMPOSER: &str = "assistant-composer";
+const MAX_PROMPT_BYTES: usize = 65_536;
+const PROMPT_COUNT_THRESHOLD: usize = MAX_PROMPT_BYTES * 9 / 10;
+
+fn prompt_too_long(text: &str) -> bool {
+    text.trim().len() > MAX_PROMPT_BYTES
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct SessionRow {
@@ -48,11 +54,13 @@ pub(crate) enum Message {
     SaveHistoryAction,
     HistoryActionDone(HistoryAction, Result<Value, String>),
     ModelSettings,
+    OpenSettings(&'static str),
     Pin(bool),
     Shortcuts(bool),
     TriggerPlaced(u64, Result<(String, TriggerLayout), String>),
     Hover(bool),
-    Corner(enzui_shell::commands::EdgeContact),
+    Corner(enzimos_shell::commands::EdgeContact),
+    ShowCornerDue(u64),
     HideDue(u64),
     Toggle,
     PanelPrepared(u64, Result<ControlGeometry, String>),
@@ -60,7 +68,8 @@ pub(crate) enum Message {
     Close,
     Sessions(Result<Vec<SessionRow>, String>),
     Loaded(String, Result<Value, String>),
-    Created(String, Result<String, String>),
+    Created(String, Result<(String, Option<String>), String>),
+    ModelResident(u64, Option<bool>),
     Turn(u64, client::TurnEvent),
     Answered(String, Result<Value, String>),
     Steered(String, Result<Value, String>),
@@ -71,10 +80,11 @@ pub(crate) enum Message {
     History(bool),
     Open(String),
     Toggled(String),
+    ToggledCall(String, usize),
     Decide(String, bool, bool),
     ShowApprovals(bool),
     ChooseApproval(ApprovalMode),
-    ConfirmFullSend,
+    ConfirmAllowAll,
     ApprovalChanged(Result<(), String>, ApprovalMode),
     ChooseScreenshots(Screenshots),
     AllowDesktopControl,
@@ -99,6 +109,7 @@ pub(crate) fn message(message: Message) -> ShellMessage {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Placement {
     enabled: bool,
+    corner_hover: bool,
     corner: AssistantCorner,
     metrics: Metrics,
     bar: BarEdge,
@@ -128,17 +139,23 @@ struct EditLast {
     draft: text_editor::Content,
 }
 
-struct RevisionRun {
-    original: Transcript,
-    prompt: String,
-    started: bool,
+#[derive(Clone, Copy)]
+enum TurnRequest {
+    New,
+    Revise(u64),
+    RetryInterrupted,
 }
 
 pub(crate) struct Running {
     pub serial: u64,
     pub since: Instant,
+    pub loading_model: bool,
+    checking_model: bool,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
-    revision: Option<RevisionRun>,
+    previous: Option<Transcript>,
+    request: TurnRequest,
+    prompt: String,
+    started: bool,
     completed: Option<u64>,
 }
 
@@ -152,6 +169,7 @@ pub(crate) struct State {
     pub shown: bool,
     hover: bool,
     corner_hover: bool,
+    corner_serial: u64,
     hide_serial: u64,
     pub panel: Option<Pane>,
     panel_serial: u64,
@@ -162,11 +180,12 @@ pub(crate) struct State {
     /// The model the service answers with, for the composer.
     pub model: String,
     pub sessions: Vec<SessionRow>,
+    local_model: Option<String>,
     pub session: Option<String>,
     pub approval_mode: ApprovalMode,
     pub screenshots: Screenshots,
     pub choosing_approval: bool,
-    pub confirming_full_send: bool,
+    pub confirming_allow_all: bool,
     pub approval_busy: bool,
     pub desktop_control_pending: bool,
     pub title: String,
@@ -184,6 +203,7 @@ pub(crate) struct State {
     shortcut_editor: shortcuts::State,
     steering: bool,
     pub export_failed: bool,
+    interrupted: bool,
     pub running: Option<Running>,
     turn_serial: u64,
     pub history: bool,
@@ -198,9 +218,9 @@ pub(crate) struct State {
 impl State {
     fn new_approval(&mut self, preferred: ApprovalMode) {
         self.screenshots = Screenshots::Off;
-        self.confirming_full_send = preferred == ApprovalMode::FullSend;
-        self.choosing_approval = self.confirming_full_send;
-        self.approval_mode = if self.confirming_full_send {
+        self.confirming_allow_all = preferred == ApprovalMode::AllowAll;
+        self.choosing_approval = self.confirming_allow_all;
+        self.approval_mode = if self.confirming_allow_all {
             ApprovalMode::Ask
         } else {
             preferred
@@ -218,8 +238,10 @@ impl State {
                 .insert(self.session.clone(), (previous, previous_files));
         }
         self.completed = None;
+        self.interrupted = false;
         self.last_files.clear();
         self.session = next;
+        self.local_model = None;
     }
 
     fn cancel_edit(&mut self) {
@@ -250,7 +272,7 @@ impl State {
             && self.running.is_none()
             && !self.approval_busy
             && !self.steering
-            && !self.confirming_full_send
+            && !self.confirming_allow_all
             && !self.export_failed
             && !self.attachment_loader.busy()
     }
@@ -286,7 +308,7 @@ fn revoke_desktop_control(session: Option<String>) -> Task<ShellMessage> {
         return Task::none();
     };
     Task::future(async move {
-        use enzui_shell::desktop_control::{Request, request};
+        use enzimos_shell::desktop_control::{Request, request};
         let _ = request(&session, Request::Revoke).await;
     })
     .discard()
@@ -326,6 +348,18 @@ fn warmup(session: Option<String>) -> Task<ShellMessage> {
     Task::future(client::warmup(session)).discard()
 }
 
+fn model_residency(serial: u64, model: String, delay: Duration) -> Task<ShellMessage> {
+    perform(async move {
+        tokio::time::sleep(delay).await;
+        let resident =
+            tokio::task::spawn_blocking(move || enzimos_shell::local_ai::text_model_resident(&model))
+                .await
+                .ok()
+                .flatten();
+        Message::ModelResident(serial, resident)
+    })
+}
+
 fn export(id: String) -> Task<ShellMessage> {
     perform(async move {
         let result = async {
@@ -361,7 +395,7 @@ impl Shell {
                 iced::Subscription::none()
             },
             if self.assistant.shortcuts {
-                enzui_shell::shortcut_map::key_labels_subscription()
+                enzimos_shell::shortcut_map::key_labels_subscription()
                     .map(|labels| shortcuts::event(shortcuts::Message::Labels(labels)))
             } else {
                 iced::Subscription::none()
@@ -393,6 +427,7 @@ impl Shell {
     pub(crate) fn assistant_sync(&mut self) -> Task<ShellMessage> {
         let placement = Placement {
             enabled: self.desired_settings.assistant_enabled,
+            corner_hover: self.desired_settings.assistant_corner_hover,
             corner: self.desired_settings.assistant_corner,
             metrics: self.metrics,
             bar: self.bar,
@@ -554,6 +589,7 @@ impl Shell {
                 list()
             }
             Message::ModelSettings => Task::done(ShellMessage::SettingsPage("agents/assistant")),
+            Message::OpenSettings(page) => Task::done(ShellMessage::SettingsPage(page)),
             Message::Pin(pinned) => self.save_setting(Change::AssistantPinned(pinned)),
             Message::Regenerate => self.assistant_revise(None),
             Message::EditLast => {
@@ -578,6 +614,7 @@ impl Shell {
             Message::Service(state) => {
                 let ready = matches!(state, client::Service::Ready(_));
                 let was_ready = self.assistant.service == Some(Ok(()));
+                let before = (self.assistant.service.clone(), self.assistant.model.clone());
                 self.assistant.service = Some(match state {
                     client::Service::Ready(model) => {
                         if !model.is_empty() {
@@ -600,6 +637,10 @@ impl Shell {
                     if !was_ready && self.assistant.running.is_none() {
                         return warmup(self.assistant.session.clone());
                     }
+                }
+                // The service repeats its state on every health check.
+                if before == (self.assistant.service.clone(), self.assistant.model.clone()) {
+                    self.quiet = true;
                 }
                 Task::none()
             }
@@ -629,7 +670,7 @@ impl Shell {
                             replace = self.finish_panel_close(old);
                         }
                         let (id, open) = window::open(crate::window_settings(
-                            "dev.enzui.AssistantTrigger",
+                            "dev.enzim.AssistantTrigger",
                             size.width,
                             size.height,
                         ));
@@ -647,16 +688,38 @@ impl Shell {
                 self.assistant_reveal(false)
             }
             Message::Corner(contact) => {
-                use enzui_shell::commands::EdgeContact;
-                if !self.desired_settings.assistant_enabled {
+                use enzimos_shell::commands::EdgeContact;
+                if !self.desired_settings.assistant_enabled
+                    || !self.desired_settings.assistant_corner_hover
+                {
                     return Task::none();
                 }
                 match contact {
-                    EdgeContact::Enter => self.assistant.corner_hover = true,
-                    EdgeContact::Leave => self.assistant.corner_hover = false,
-                    EdgeContact::Tap => {}
+                    EdgeContact::Enter => {
+                        self.assistant.corner_hover = true;
+                        self.assistant.corner_serial = self.assistant.corner_serial.wrapping_add(1);
+                        let serial = self.assistant.corner_serial;
+                        perform(async move {
+                            tokio::time::sleep(Duration::from_millis(140)).await;
+                            Message::ShowCornerDue(serial)
+                        })
+                    }
+                    EdgeContact::Leave => {
+                        self.assistant.corner_hover = false;
+                        self.assistant_reveal(false)
+                    }
+                    EdgeContact::Tap => self.assistant_reveal(true),
                 }
-                self.assistant_reveal(contact == EdgeContact::Tap)
+            }
+            Message::ShowCornerDue(serial) => {
+                if self.desired_settings.assistant_enabled
+                    && self.desired_settings.assistant_corner_hover
+                    && self.assistant.corner_hover
+                    && self.assistant.corner_serial == serial
+                {
+                    return self.assistant_reveal(false);
+                }
+                Task::none()
             }
             Message::HideDue(serial) => {
                 if serial == self.assistant.hide_serial
@@ -695,7 +758,7 @@ impl Shell {
                     Ok(geometry) => {
                         let size = self.assistant_window(&geometry);
                         let mut settings = crate::window_settings(
-                            "dev.enzui.AssistantPanel",
+                            "dev.enzim.AssistantPanel",
                             size.width,
                             size.height,
                         );
@@ -772,10 +835,16 @@ impl Shell {
                             .as_str()
                             .unwrap_or_default()
                             .clone_into(&mut self.assistant.model);
+                        self.assistant.local_model =
+                            (value["provider"] == "local").then(|| self.assistant.model.clone());
                         self.assistant.completed = value["last_turn_revision"].as_u64();
+                        self.assistant.interrupted = value["interrupted"] == true;
                         self.assistant
                             .transcript
                             .load(value["items"].as_array().map_or(&[][..], Vec::as_slice));
+                        if self.assistant.interrupted {
+                            self.assistant.transcript.interrupt();
+                        }
                         value["title"]
                             .as_str()
                             .filter(|title| !title.trim().is_empty())
@@ -798,17 +867,39 @@ impl Shell {
             Message::Created(prompt, result) => {
                 self.assistant.approval_busy = false;
                 match result {
-                    Ok(id) => {
+                    Ok((id, local_model)) => {
                         self.assistant.session = Some(id.clone());
+                        self.assistant.local_model = local_model;
                         self.assistant.clear_sent_draft(&prompt);
                         let files = std::mem::take(&mut self.assistant.files);
-                        self.assistant_start(id, prompt, files, None)
+                        self.assistant_start(id, prompt, files, TurnRequest::New)
                     }
                     Err(error) => {
                         self.assistant.error = Some(error);
                         iced::widget::operation::focus(COMPOSER)
                     }
                 }
+            }
+            Message::ModelResident(serial, resident) => {
+                let Some(run) = self
+                    .assistant
+                    .running
+                    .as_mut()
+                    .filter(|run| run.serial == serial && run.checking_model)
+                else {
+                    return Task::none();
+                };
+                if run.loading_model && resident == Some(true) {
+                    eprintln!("assistant model_ready_ms={}", run.since.elapsed().as_millis());
+                }
+                run.loading_model = resident == Some(false);
+                run.checking_model = run.loading_model;
+                if run.checking_model
+                    && let Some(model) = self.assistant.local_model.clone()
+                {
+                    return model_residency(serial, model, Duration::from_millis(250));
+                }
+                Task::none()
             }
             Message::Turn(serial, event) => {
                 if self
@@ -820,22 +911,45 @@ impl Shell {
                     return Task::none();
                 }
                 match event {
+                    client::TurnEvent::Resumed(approval, screenshots) => {
+                        self.assistant.approval_mode = approval;
+                        self.assistant.screenshots = screenshots;
+                        Task::none()
+                    }
                     client::TurnEvent::Event(event) => {
-                        if event["type"] == "turn.started"
-                            && let Some(model) = event["model"].as_str()
+                        if matches!(
+                            event["type"].as_str(),
+                            Some(
+                                "reasoning.delta"
+                                    | "message.delta"
+                                    | "message.completed"
+                                    | "tool.started"
+                                    | "approval.requested"
+                                    | "turn.completed"
+                            )
+                        ) && let Some(run) = self.assistant.running.as_mut()
                         {
-                            model.clone_into(&mut self.assistant.model);
+                            run.loading_model = false;
+                            run.checking_model = false;
                         }
-                        if event["type"] == "turn.started"
-                            && event["replacing"] == true
-                            && let Some(revision) = self
-                                .assistant
-                                .running
-                                .as_mut()
-                                .and_then(|run| run.revision.as_mut())
-                        {
-                            self.assistant.transcript.replace_last(&revision.prompt);
-                            revision.started = true;
+
+                        if event["type"] == "turn.started" {
+                            if let Some(model) = event["model"].as_str() {
+                                model.clone_into(&mut self.assistant.model);
+                            }
+                            if let Some(run) = self.assistant.running.as_mut() {
+                                run.started = !matches!(run.request, TurnRequest::Revise(_))
+                                    || event["replacing"] == true;
+                                match run.request {
+                                    TurnRequest::Revise(_) if run.started => {
+                                        self.assistant.transcript.replace_last(&run.prompt);
+                                    }
+                                    TurnRequest::RetryInterrupted => {
+                                        self.assistant.transcript.retry_interrupted(&run.prompt);
+                                    }
+                                    _ => {}
+                                }
+                            }
                         }
                         if event["type"] == "turn.completed"
                             && event["status"] == "completed"
@@ -844,18 +958,30 @@ impl Shell {
                             run.completed = event["sequence"].as_u64();
                         }
                         self.assistant.transcript.apply(&event);
+                        if event["type"] == "approval.requested" {
+                            return enzimos_shell::arm_delay::ArmGate::wake(message(Message::Tick));
+                        }
                         Task::none()
                     }
                     client::TurnEvent::Finished(result) => {
                         let run = self.assistant.running.take().expect("turn serial matched");
-                        let completed = matches!(&result, Ok(status) if status == "completed");
-                        if let Some(revision) = run.revision
-                            && (!completed || !revision.started)
+                        if matches!(result, Err(client::TurnError::Disconnected(_))) && run.started
                         {
-                            self.assistant.transcript = revision.original;
-                            self.assistant.error = result.err();
+                            self.assistant.interrupted = true;
+                            self.assistant.completed = None;
+                            self.assistant.cancel_edit();
+                            self.assistant.transcript.interrupt();
+                            return list();
+                        }
+                        let completed = matches!(&result, Ok(status) if status == "completed");
+                        if let Some(previous) = run.previous
+                            && (!completed || !run.started)
+                        {
+                            self.assistant.transcript = previous;
+                            self.assistant.error = result.err().map(client::TurnError::text);
                             return iced::widget::operation::focus(COMPOSER);
                         }
+                        self.assistant.interrupted = false;
                         self.assistant.completed = run.completed.filter(|_| completed);
                         if completed {
                             self.assistant.cancel_edit();
@@ -871,7 +997,24 @@ impl Shell {
                                 .transcript
                                 .fail(tr("shell-assistant-request-unavailable")),
                             Ok(_) => self.assistant.transcript.finish(None),
-                            Err(error) => self.assistant.transcript.fail(&error),
+                            Err(client::TurnError::PromptTooLong) => {
+                                self.assistant.transcript.discard_live();
+                                let draft = self.assistant.composer.text();
+                                let restored = if draft.trim().is_empty() {
+                                    run.prompt
+                                } else {
+                                    format!("{}\n{draft}", run.prompt)
+                                };
+                                if !prompt_too_long(&restored) {
+                                    self.assistant.error =
+                                        Some(client::TurnError::PromptTooLong.text());
+                                }
+                                self.assistant.composer =
+                                    text_editor::Content::with_text(&restored);
+                                self.assistant.files =
+                                    std::mem::take(&mut self.assistant.last_files);
+                            }
+                            Err(error) => self.assistant.transcript.fail(&error.text()),
                         }
                         Task::batch([list(), iced::widget::operation::focus(COMPOSER)])
                     }
@@ -899,7 +1042,11 @@ impl Shell {
                 Task::none()
             }
             Message::Send => {
-                let text = self.assistant.composer.text().trim().to_owned();
+                let text = self.assistant.composer.text();
+                if prompt_too_long(&text) {
+                    return Task::none();
+                }
+                let text = text.trim().to_owned();
                 if self.assistant.revision.is_some() {
                     return if text.is_empty() {
                         Task::none()
@@ -923,11 +1070,25 @@ impl Shell {
                 (Some(session), Some(prompt))
                     if self.assistant.running.is_none()
                         && !self.assistant.approval_busy
-                        && !self.assistant.confirming_full_send
+                        && !self.assistant.confirming_allow_all
                         && !self.assistant.steering
                         && !self.assistant.export_failed =>
                 {
-                    self.assistant_start(session, prompt, self.assistant.last_files.clone(), None)
+                    if self.assistant.interrupted {
+                        self.assistant_start(
+                            session,
+                            prompt,
+                            Vec::new(),
+                            TurnRequest::RetryInterrupted,
+                        )
+                    } else {
+                        self.assistant_start(
+                            session,
+                            prompt,
+                            self.assistant.last_files.clone(),
+                            TurnRequest::New,
+                        )
+                    }
                 }
                 _ => Task::none(),
             },
@@ -1007,7 +1168,7 @@ impl Shell {
                 self.assistant.approval_mode = ApprovalMode::Ask;
                 self.assistant.screenshots = Screenshots::Off;
                 self.assistant.choosing_approval = false;
-                self.assistant.confirming_full_send = false;
+                self.assistant.confirming_allow_all = false;
                 self.assistant.title = self
                     .assistant
                     .sessions
@@ -1020,6 +1181,10 @@ impl Shell {
             }
             Message::Toggled(key) => {
                 self.assistant.transcript.toggle(&key);
+                Task::none()
+            }
+            Message::ToggledCall(key, call) => {
+                self.assistant.transcript.toggle_call(&key, call);
                 Task::none()
             }
             Message::Decide(key, allow, remember) => match (
@@ -1035,23 +1200,23 @@ impl Shell {
             Message::ShowApprovals(show) => {
                 self.assistant.choosing_approval = show;
                 if !show {
-                    self.assistant.confirming_full_send = false;
+                    self.assistant.confirming_allow_all = false;
                 }
                 Task::none()
             }
-            Message::ChooseApproval(ApprovalMode::FullSend)
-                if self.assistant.approval_mode != ApprovalMode::FullSend
+            Message::ChooseApproval(ApprovalMode::AllowAll)
+                if self.assistant.approval_mode != ApprovalMode::AllowAll
                     && self.assistant.running.is_none()
                     && !self.assistant.approval_busy =>
             {
-                self.assistant.confirming_full_send = true;
+                self.assistant.confirming_allow_all = true;
                 Task::none()
             }
             Message::ChooseApproval(mode) => self.assistant_apply_approval(mode),
-            Message::ConfirmFullSend if self.assistant.confirming_full_send => {
-                self.assistant_apply_approval(ApprovalMode::FullSend)
+            Message::ConfirmAllowAll if self.assistant.confirming_allow_all => {
+                self.assistant_apply_approval(ApprovalMode::AllowAll)
             }
-            Message::ConfirmFullSend => Task::none(),
+            Message::ConfirmAllowAll => Task::none(),
             Message::ApprovalChanged(result, mode) => {
                 self.assistant.approval_busy = false;
                 match result {
@@ -1071,7 +1236,7 @@ impl Shell {
                 self.assistant.choosing_approval = false;
                 self.assistant.error = None;
                 perform(async move {
-                    use enzui_shell::desktop_control::{Request, request};
+                    use enzimos_shell::desktop_control::{Request, request};
                     let result = request(&id, Request::Allow).await;
                     Message::DesktopControlFinished(id, result)
                 })
@@ -1162,15 +1327,19 @@ impl Shell {
             }
             Message::Latest => {
                 self.assistant.away = false;
-                iced::widget::operation::snap_to(
-                    TRANSCRIPT,
-                    iced::widget::scrollable::RelativeOffset::END,
-                    iced::widget::operation::Animation::Instant,
-                )
+                // Latest disappears at the end, so keyboard focus would otherwise be lost.
+                Task::batch([
+                    iced::widget::operation::snap_to(
+                        TRANSCRIPT,
+                        iced::widget::scrollable::RelativeOffset::END,
+                        iced::widget::operation::Animation::Instant,
+                    ),
+                    iced::widget::operation::focus(COMPOSER),
+                ])
             }
             Message::Placed(result) => {
                 if let Err(error) = result {
-                    eprintln!("enzui-shell assistant: {error}");
+                    eprintln!("enzimos-shell assistant: {error}");
                 }
                 Task::none()
             }
@@ -1183,7 +1352,7 @@ impl Shell {
                             trigger.placed = true;
                         }
                     }
-                    Err(error) => eprintln!("enzui-shell assistant: {error}"),
+                    Err(error) => eprintln!("enzimos-shell assistant: {error}"),
                 }
                 Task::none()
             }
@@ -1191,12 +1360,12 @@ impl Shell {
                 self.assistant.now = Some(Instant::now());
                 let picker = &mut self.assistant.model_picker;
                 if let Some(id) = &picker.download
-                    && let Some(reading) = enzui_shell::local_ai::download::reading(id)
+                    && let Some(reading) = enzimos_shell::local_ai::download::reading(id)
                 {
                     if reading.pending() {
                         picker.progress = Some(reading);
                     } else {
-                        if let enzui_shell::local_ai::download::Phase::Failed(error) = reading.phase
+                        if let enzimos_shell::local_ai::download::Phase::Failed(error) = reading.phase
                         {
                             self.assistant.error = Some(error);
                         }
@@ -1238,7 +1407,7 @@ impl Shell {
             return Task::none();
         }
         self.assistant.choosing_approval = false;
-        self.assistant.confirming_full_send = false;
+        self.assistant.confirming_allow_all = false;
         self.assistant.error = None;
         if let Some(id) = self.assistant.session.clone() {
             self.assistant.approval_busy = true;
@@ -1253,7 +1422,7 @@ impl Shell {
 
     fn assistant_send(&mut self, text: String) -> Task<ShellMessage> {
         if self.assistant.approval_busy
-            || self.assistant.confirming_full_send
+            || self.assistant.confirming_allow_all
             || self.assistant.steering
             || self.assistant.export_failed
             || self.assistant.attachment_loader.busy()
@@ -1283,7 +1452,7 @@ impl Shell {
             Some(session) => {
                 self.assistant.clear_sent_draft(&text);
                 let files = std::mem::take(&mut self.assistant.files);
-                self.assistant_start(session, text, files, None)
+                self.assistant_start(session, text, files, TurnRequest::New)
             }
             None => {
                 self.assistant.transcript.clear();
@@ -1316,7 +1485,7 @@ impl Shell {
             return Task::none();
         };
         let prompt = edited.unwrap_or_else(|| last.to_owned());
-        self.assistant_start(session, prompt, Vec::new(), Some(expected))
+        self.assistant_start(session, prompt, Vec::new(), TurnRequest::Revise(expected))
     }
 
     fn assistant_start(
@@ -1324,17 +1493,15 @@ impl Shell {
         session: String,
         prompt: String,
         files: Vec<attachments::Attachment>,
-        expected: Option<u64>,
+        request: TurnRequest,
     ) -> Task<ShellMessage> {
         self.assistant.away = false;
         self.assistant.turn_serial += 1;
         let serial = self.assistant.turn_serial;
-        let revision = expected.as_ref().map(|_| RevisionRun {
-            original: self.assistant.transcript.clone(),
-            prompt: prompt.clone(),
-            started: false,
-        });
-        if revision.is_none() {
+        let previous =
+            (!matches!(request, TurnRequest::New)).then(|| self.assistant.transcript.clone());
+        if previous.is_none() {
+            self.assistant.interrupted = false;
             self.assistant.completed = None;
             self.assistant.transcript.begin(
                 &prompt,
@@ -1346,8 +1513,13 @@ impl Shell {
         self.assistant.running = Some(Running {
             serial,
             since: Instant::now(),
+            loading_model: false,
+            checking_model: self.assistant.local_model.is_some(),
             stop: Some(stop),
-            revision,
+            previous,
+            request,
+            prompt: prompt.clone(),
+            started: false,
             completed: None,
         });
         self.assistant.now = Some(Instant::now());
@@ -1361,23 +1533,36 @@ impl Shell {
         }
         let mode = self.assistant.approval_mode;
         let screenshots = self.assistant.screenshots;
-        let (method, payload) = if let Some(expected) = expected {
-            (
-                "turn.revise",
-                json!({"session_id": session, "prompt": prompt, "expected_revision": expected,
-                "approval_mode": mode.wire(), "screenshots": screenshots.wire()}),
-            )
-        } else {
-            (
-                "turn.start",
-                json!({"session_id": session, "prompt": prompt, "attachments": files.iter().map(attachments::Attachment::wire).collect::<Vec<_>>(),
-                "approval_mode": mode.wire(), "screenshots": screenshots.wire()}),
-            )
+        let mut payload = json!({"session_id": session, "approval_mode": mode.wire(),
+            "screenshots": screenshots.wire()});
+        let method = match request {
+            TurnRequest::New => {
+                payload["prompt"] = json!(prompt);
+                payload["attachments"] = json!(
+                    files
+                        .iter()
+                        .map(attachments::Attachment::wire)
+                        .collect::<Vec<_>>()
+                );
+                "turn.start"
+            }
+            TurnRequest::Revise(expected) => {
+                payload["prompt"] = json!(prompt);
+                payload["expected_revision"] = json!(expected);
+                "turn.revise"
+            }
+            TurnRequest::RetryInterrupted => "turn.retry",
         };
         Task::batch([
             Task::run(client::turn(method, payload, cancelled), move |event| {
                 message(Message::Turn(serial, event))
             }),
+            self.assistant
+                .local_model
+                .clone()
+                .map_or_else(Task::none, |model| {
+                    model_residency(serial, model, Duration::ZERO)
+                }),
             iced::widget::operation::focus(COMPOSER),
             iced::widget::operation::snap_to(
                 TRANSCRIPT,
@@ -1388,7 +1573,7 @@ impl Shell {
     }
 
     fn assistant_window(&self, geometry: &ControlGeometry) -> iced::Size {
-        let m = enzui_shell::reveal::margins(
+        let m = enzimos_shell::reveal::margins(
             self.desired_settings.assistant_corner.bottom(),
             geometry.attachment,
         );
@@ -1534,10 +1719,11 @@ impl Shell {
     // Place mapped windows explicitly because window rules use the reserved work-area origin.
     pub(crate) fn assistant_mapped(&mut self, id: window::Id) -> Task<ShellMessage> {
         let compositor = self.compositor.clone();
-        let (metrics, bar, corner) = (
+        let (metrics, bar, corner, hot_zone) = (
             self.metrics,
             self.bar,
             self.desired_settings.assistant_corner,
+            self.desired_settings.assistant_corner_hover,
         );
         let trigger = self.assistant.owns_trigger(id);
         let delays = if trigger {
@@ -1554,7 +1740,7 @@ impl Shell {
                     let mut result = Err(String::new());
                     for _ in 0..20 {
                         result = compositor
-                            .move_assistant_trigger(metrics, bar, corner)
+                            .move_assistant_trigger(metrics, bar, corner, hot_zone)
                             .await;
                         if result.is_ok() {
                             break;
@@ -1597,19 +1783,19 @@ mod approval_tests {
     use super::*;
 
     #[test]
-    fn a_full_send_default_starts_a_new_chat_in_ask_pending_confirmation() {
+    fn an_allow_all_default_starts_a_new_chat_in_ask_pending_confirmation() {
         let mut chat = State {
-            approval_mode: ApprovalMode::FullSend,
+            approval_mode: ApprovalMode::AllowAll,
             screenshots: Screenshots::Vision,
             ..State::default()
         };
-        chat.new_approval(ApprovalMode::FullSend);
+        chat.new_approval(ApprovalMode::AllowAll);
         assert_eq!(chat.approval_mode, ApprovalMode::Ask);
-        assert!(chat.confirming_full_send && chat.choosing_approval);
+        assert!(chat.confirming_allow_all && chat.choosing_approval);
         assert_eq!(chat.screenshots, Screenshots::Off);
 
         chat.new_approval(ApprovalMode::WorkspaceEdits);
         assert_eq!(chat.approval_mode, ApprovalMode::WorkspaceEdits);
-        assert!(!chat.confirming_full_send && !chat.choosing_approval);
+        assert!(!chat.confirming_allow_all && !chat.choosing_approval);
     }
 }

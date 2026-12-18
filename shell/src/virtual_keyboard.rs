@@ -1,6 +1,6 @@
 //! Types Unicode text through a generated virtual-keyboard keymap.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::fmt::Write as _;
 use std::io::Write;
 use std::os::fd::AsFd;

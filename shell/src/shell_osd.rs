@@ -1,6 +1,6 @@
 use super::{Message, Shell, window_settings};
-use enzui_shell::compositor::ControlGeometry;
-use enzui_shell::i18n::tr;
+use enzimos_shell::compositor::ControlGeometry;
+use enzimos_shell::i18n::tr;
 use enzui_widgets::{icon::enz_icon, progress_bar::enz_progress_bar, text::enz_text};
 use iced::widget::{container, row};
 use iced::{Element, Task, window};
@@ -54,7 +54,7 @@ impl Shell {
                 async move {
                     compositor
                         .prepare_overlay(
-                            "dev.enzui.Osd",
+                            "dev.enzim.Osd",
                             WIDTH + 2.0 * SHADOW_ROOM,
                             HEIGHT + 2.0 * SHADOW_ROOM,
                             false,
@@ -77,7 +77,7 @@ impl Shell {
                     return Task::none();
                 }
                 let (id, open) = window::open(window_settings(
-                    "dev.enzui.Osd",
+                    "dev.enzim.Osd",
                     WIDTH + 2.0 * SHADOW_ROOM,
                     HEIGHT + 2.0 * SHADOW_ROOM,
                 ));

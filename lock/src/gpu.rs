@@ -25,11 +25,11 @@ impl Gpu {
             })
             .ok_or_else(|| tr("shell-no-graphics-adapter-can-draw-the-lock-screen"))?;
         device.on_uncaptured_error(std::sync::Arc::new(|error: wgpu::Error| {
-            eprintln!("enzui-lock: graphics error: {error}");
+            eprintln!("enzimos-lock: graphics error: {error}");
         }));
         let info = adapter.get_info();
         eprintln!(
-            "enzui-lock: {} ({:?}, {:?})",
+            "enzimos-lock: {} ({:?}, {:?})",
             info.name, info.backend, info.device_type
         );
         Ok(Self {
@@ -84,7 +84,7 @@ fn request_device(adapter: &wgpu::Adapter) -> Option<(wgpu::Device, wgpu::Queue)
         )
         .find_map(|(required_features, required_limits)| {
             pollster_block(adapter.request_device(&wgpu::DeviceDescriptor {
-                label: Some("enzui-lock"),
+                label: Some("enzimos-lock"),
                 required_features,
                 required_limits,
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
@@ -115,12 +115,7 @@ pub(super) fn configure(
     } else {
         wgpu::CompositeAlphaMode::Opaque
     };
-    let format = caps
-        .formats
-        .iter()
-        .copied()
-        .find(|f| !f.is_srgb())
-        .unwrap_or(caps.formats[0]);
+    let format = surface_format(&caps.formats);
     surface.configure(
         &gpu.device,
         &wgpu::SurfaceConfiguration {
@@ -137,4 +132,20 @@ pub(super) fn configure(
         },
     );
     format
+}
+
+fn surface_format(formats: &[wgpu::TextureFormat]) -> wgpu::TextureFormat {
+    use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba8UnormSrgb};
+
+    // The material renderer can sample its backdrop only in 8-bit RGBA or BGRA.
+    formats
+        .iter()
+        .copied()
+        .min_by_key(|format| match format {
+            Bgra8Unorm | Rgba8Unorm => 0,
+            Bgra8UnormSrgb | Rgba8UnormSrgb => 1,
+            other if !other.is_srgb() => 2,
+            _ => 3,
+        })
+        .unwrap_or(Bgra8Unorm)
 }

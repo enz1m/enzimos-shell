@@ -1,9 +1,9 @@
 //! Backups: where the space goes and what backups skip.
 use super::*;
-use enzui_shell::history_client::{self, Rules, Usage};
-use enzui_shell::i18n::tr;
-use enzui_shell::system_settings::enzimos::Safety;
-use enzui_shell::tr;
+use enzimos_shell::history_client::{self, Rules, Usage};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::enzimos::Safety;
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::Length;
 use iced::widget::{column, row};
@@ -34,6 +34,10 @@ pub(super) struct BackupSpace {
     open_folder: Option<String>,
     show_skipped: bool,
     measuring: bool,
+    /// Free up space: asking for confirmation, or running.
+    confirm_free: bool,
+    freeing: bool,
+    freed: Option<String>,
 }
 
 /// Everything the cards show, read together.
@@ -51,6 +55,9 @@ pub(in crate::settings_app) enum SpaceMessage {
     Limit(Option<u64>),
     OpenFolder(Option<String>),
     ShowSkipped(bool),
+    FreeAsk(bool),
+    Free,
+    Freed(Result<u64, String>),
 }
 
 fn wrap(message: SpaceMessage) -> Parent {
@@ -75,6 +82,7 @@ fn reason_label(key: &str) -> &'static str {
         "cache" => tr("shell-skip-reason-cache"),
         "games" => tr("shell-skip-reason-games"),
         "trash" => tr("shell-skip-reason-trash"),
+        "machines" => tr("shell-skip-reason-machines"),
         _ => tr("shell-skip-reason-excluded"),
     }
 }
@@ -110,6 +118,9 @@ impl SettingsApp {
                 state.usage = Some(Ok(usage));
                 state.rules = Some(rules);
                 state.removals = removals;
+                // Screenshots open the Free up space confirmation directly.
+                state.confirm_free =
+                    std::env::var("ENZUI_DEMO_FREE_SPACE").as_deref() == Ok("confirm");
             }
             return Task::none();
         }
@@ -236,6 +247,43 @@ impl SettingsApp {
             SpaceMessage::ShowSkipped(show) => {
                 state.show_skipped = show;
                 Task::none()
+            }
+            SpaceMessage::FreeAsk(open) => {
+                state.confirm_free = open && !state.freeing;
+                state.freed = None;
+                Task::none()
+            }
+            SpaceMessage::Free => {
+                if state.freeing || demo {
+                    state.confirm_free = false;
+                    return Task::none();
+                }
+                state.confirm_free = false;
+                state.freeing = true;
+                state.error = None;
+                state.freed = None;
+                let backend = self.system.backend.clone();
+                Task::perform(async move { backend.live_prune().await }, |r| {
+                    wrap(SpaceMessage::Freed(r))
+                })
+            }
+            SpaceMessage::Freed(result) => {
+                state.freeing = false;
+                match result {
+                    Ok(removed) => {
+                        state.freed = Some(if removed > 0 {
+                            tr("shell-free-space-done").to_owned()
+                        } else {
+                            tr("shell-free-space-nothing").to_owned()
+                        });
+                    }
+                    Err(e) => state.error = Some(e),
+                }
+                // Sizes come from the background measurement, so measure again.
+                Task::batch([
+                    self.backup_space_read(true),
+                    Task::done(wrap(SpaceMessage::Measure)),
+                ])
             }
         }
     }
@@ -371,6 +419,7 @@ impl SettingsApp {
                     .icon("history")
                     .into_element(),
             );
+            rows = rows.push(self.row_caption(tr("shell-history-skips")));
             let system = match usage.system_bytes {
                 Some(bytes) => {
                     tr!("shell-system-snapshots-space", "arg0" => size(bytes), "arg1" => usage.system_count.to_string())
@@ -383,6 +432,21 @@ impl SettingsApp {
                     .icon("layers")
                     .into_element(),
             );
+            if let Some(points) = &usage.restore_points {
+                let measured = match points.bytes {
+                    Some(bytes) => size(bytes),
+                    None => tr("shell-restore-points-size-unavailable").to_owned(),
+                };
+                let detail =
+                    tr!("shell-restore-points-space", "size" => measured, "count" => points.count);
+                rows = rows.push(
+                    crate::settings_app::settings_row(tr("shell-live-points-section"))
+                        .subtitle(detail)
+                        .icon("history")
+                        .into_element(),
+                );
+            }
+            rows = rows.push(self.free_space_rows(usage));
             if let Some(keep) = usage.keep_free_percent {
                 let menu = "backups/keep-free";
                 let choices: Vec<(String, Parent)> = FLOORS
@@ -613,6 +677,79 @@ impl SettingsApp {
         .into_element()
     }
 
+    /// A note under the row above it, lined up with the row's text.
+    fn row_caption<'a>(&self, text: impl Into<String>) -> Element<'a, Parent> {
+        iced::widget::container(self.caption(text))
+            .padding(iced::Padding {
+                top: 0.0,
+                right: 12.0,
+                bottom: 6.0,
+                left: 44.0,
+            })
+            .into()
+    }
+
+    /// Free up space: remove restore points and system snapshots that no
+    /// rollback needs. The newest restore point and pinned ones stay.
+    fn free_space_rows<'a>(&self, usage: &Usage) -> Element<'a, Parent> {
+        let state = &self.system.backup_space;
+        let mut rows = column![].spacing(2);
+        let reclaimable = usage.reclaimable().unwrap_or(0);
+        if state.confirm_free && reclaimable > 0 {
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-free-space-question"))
+                    .subtitle(tr!("shell-free-space-consequence", "size" => size(reclaimable)))
+                    .subtitle_wrap(true)
+                    .icon("triangle-alert")
+                    .into_element(),
+            );
+            rows = rows.push(
+                row![
+                    iced::widget::Space::new().width(Length::Fill),
+                    enz_button(tr("shell-cancel"), wrap(SpaceMessage::FreeAsk(false)))
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .id("backup-free-cancel".into())
+                        .into_element(),
+                    enz_button(tr("shell-free-space-confirm"), wrap(SpaceMessage::Free))
+                        .kind(ButtonKind::Primary)
+                        .size(ButtonSize::Sm)
+                        .id("backup-free-accept".into())
+                        .into_element(),
+                ]
+                .spacing(8)
+                .padding([4, 12]),
+            );
+        } else if reclaimable > 0 || state.freeing {
+            rows = rows.push(
+                crate::settings_app::settings_row(tr("shell-free-space"))
+                    .subtitle(tr!("shell-free-space-detail", "size" => size(reclaimable)))
+                    .subtitle_wrap(true)
+                    .icon("brush-cleaning")
+                    .control(
+                        enz_button(
+                            if state.freeing {
+                                tr("shell-free-space-working")
+                            } else {
+                                tr("shell-free-space-action")
+                            },
+                            wrap(SpaceMessage::FreeAsk(true)),
+                        )
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .id("backup-free-open".into())
+                        .enabled(!state.freeing && !state.busy)
+                        .into_element(),
+                    )
+                    .into_element(),
+            );
+        }
+        if let Some(done) = &state.freed {
+            rows = rows.push(self.caption_row(done.clone()));
+        }
+        rows.into()
+    }
+
     /// The Backups page's "What's backed up" card.
     pub(super) fn backup_rules_card<'a>(&'a self, safety: &Safety) -> Element<'a, Parent> {
         let route = "backups/rules";
@@ -664,6 +801,7 @@ impl SettingsApp {
             tr("shell-exclude-a-folder"),
             tr("shell-exclude-from-files"),
         ));
+        rows = rows.push(self.row_caption(tr("shell-backup-images-skipped")));
         let pending = safety.pending_removals.max(state.removals.len() as u64);
         if pending > 0 {
             let share_only = safety.share_only();

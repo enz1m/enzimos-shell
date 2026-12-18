@@ -86,7 +86,7 @@ fn preview_cache() -> Option<PathBuf> {
     let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
     runtime
         .is_absolute()
-        .then(|| runtime.join("enzui-portal").join("wallpaper-preview"))
+        .then(|| runtime.join("enzimos-portal").join("wallpaper-preview"))
 }
 
 fn apply(store: &crate::settings::Store, target: WallpaperTarget, path: &Path) -> Result<(), ()> {

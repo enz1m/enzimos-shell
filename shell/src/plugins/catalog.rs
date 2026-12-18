@@ -3,8 +3,8 @@
 //! review.
 
 use super::manifest::{MAX_PACKAGE_BYTES, Package};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ pub fn config() -> Option<PathBuf> {
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(config.join("enzui/plugin-catalog.json")).filter(|path| path.is_file())
+    Some(config.join("enzimos/plugin-catalog.json")).filter(|path| path.is_file())
 }
 
 fn tool() -> Option<PathBuf> {

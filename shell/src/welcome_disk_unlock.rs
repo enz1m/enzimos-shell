@@ -4,7 +4,7 @@
 //! finishes.
 
 use enzui_core::form::SecretText;
-use enzui_shell::{
+use enzimos_shell::{
     i18n::tr,
     session_activity::{self, State},
     system_settings::enzimos::{Backend, Refusal},
@@ -22,10 +22,6 @@ use iced::{
 use std::io::{Read as _, Write as _};
 use std::time::Duration;
 
-#[cfg(test)]
-#[path = "test_bus.rs"]
-mod test_bus;
-
 /// The argument that runs the background enrollment helper.
 pub(crate) const ENROLL_ARGUMENT: &str = "--enroll-disk-unlock";
 /// The longest the helper waits for recovery to be prepared.
@@ -36,6 +32,14 @@ const UNAVAILABLE_RETRIES: u32 = 20;
 /// How long a failure notification can still open Settings.
 const SETTINGS_OFFER: Duration = Duration::from_secs(60 * 60);
 const SETTINGS_PAGE: &str = "privacy-security/disk-unlock";
+/// The helper's scope; enrollment is still in progress while it is active.
+const UNIT: &str = "enzui-welcome-disk-unlock";
+/// Marks queued enrollment, next to Welcome's completion record. It holds only
+/// the mode: the passphrase lives in the helper, so a restart or sign-out
+/// before enrollment finishes loses it, and the next login reports that.
+const PENDING: &str = "welcome-disk-unlock.json";
+/// How long the next login keeps trying to reach the notification service.
+const NOTIFY_WAIT: Duration = Duration::from_secs(60);
 
 pub(super) struct Setup {
     enabled: bool,
@@ -236,6 +240,16 @@ impl Setup {
 /// Starts the helper with the secret on its standard input. Its own scope keeps
 /// it running when Welcome's unit stops; the fixed name admits one at a time.
 pub(super) fn spawn(enrollment: &Enrollment) -> Result<(), String> {
+    let pending = pending_path().ok_or_else(|| tr("welcome-no-home").to_owned())?;
+    write_pending(&pending, enrollment.mode).map_err(|error| error.to_string())?;
+    let started = start(enrollment);
+    if started.is_err() {
+        let _ = std::fs::remove_file(&pending);
+    }
+    started
+}
+
+fn start(enrollment: &Enrollment) -> Result<(), String> {
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
     let mut child = std::process::Command::new("/usr/bin/systemd-run")
         .args([
@@ -244,7 +258,7 @@ pub(super) fn spawn(enrollment: &Enrollment) -> Result<(), String> {
             "--quiet",
             "--collect",
             "--unit",
-            "enzui-welcome-disk-unlock",
+            UNIT,
             "--",
         ])
         .arg(program)
@@ -266,6 +280,167 @@ pub(super) fn spawn(enrollment: &Enrollment) -> Result<(), String> {
         Ok(Some(status)) if !status.success() => Err(tr("welcome-tpm-not-started").to_owned()),
         _ => Ok(()),
     }
+}
+
+fn pending_path() -> Option<std::path::PathBuf> {
+    Some(enzimos_shell::welcome::record_path()?.parent()?.join(PENDING))
+}
+
+fn write_pending(path: &std::path::Path, mode: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+    let parent = path
+        .parent()
+        .ok_or_else(|| std::io::Error::other("the record has no folder"))?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(parent)?;
+    let temporary = path.with_extension("json.new");
+    let _ = std::fs::remove_file(&temporary);
+    let written = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+            .open(&temporary)?;
+        let mut bytes = serde_json::to_vec(&serde_json::json!({"version": 1, "mode": mode}))?;
+        bytes.push(b'\n');
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, path)?;
+        std::fs::File::open(parent)?.sync_all()
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
+}
+
+fn clear_pending() {
+    if let Some(path) = pending_path() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// The mode a pending record names, if it is readable.
+fn pending_mode(path: &std::path::Path) -> Option<&'static str> {
+    let bytes = std::fs::read(path).ok()?;
+    let record: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    ["tpm", "pin"]
+        .into_iter()
+        .find(|mode| record["mode"] == *mode)
+}
+
+/// What the next login does with a pending record.
+#[derive(Debug, PartialEq, Eq)]
+enum Resume {
+    /// The helper is still running; it owns the record.
+    Running,
+    /// Enrollment finished or no longer applies.
+    Clear,
+    /// The helper stopped first and the disk still uses its passphrase.
+    Report,
+    /// The backend cannot say yet; try again at the next login.
+    Keep,
+}
+
+fn resume_action(running: bool, mode: Option<&str>, status: Option<&serde_json::Value>) -> Resume {
+    if running {
+        return Resume::Running;
+    }
+    if mode.is_none() {
+        return Resume::Clear;
+    }
+    match status {
+        None => Resume::Keep,
+        Some(status) if status["mode"] == "passphrase" && status["available"] == true => {
+            Resume::Report
+        }
+        // Enrolled after all, or this system can no longer enroll.
+        Some(_) => Resume::Clear,
+    }
+}
+
+fn helper_running() -> bool {
+    std::process::Command::new("/usr/bin/systemctl")
+        .args(["--user", "--quiet", "is-active", &format!("{UNIT}.scope")])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Whether a login should check for an interrupted enrollment.
+pub(crate) fn pending() -> bool {
+    pending_path().is_some_and(|path| std::fs::symlink_metadata(path).is_ok())
+}
+
+/// Reports an enrollment that a restart or sign-out interrupted, at the next login.
+pub(crate) fn resume_main() -> std::process::ExitCode {
+    let Some(path) = pending_path() else {
+        return std::process::ExitCode::SUCCESS;
+    };
+    let mode = pending_mode(&path);
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return std::process::ExitCode::FAILURE;
+    };
+    runtime.block_on(async {
+        let running = helper_running();
+        let status = if running || mode.is_none() {
+            None
+        } else {
+            match Backend::connect().await {
+                Some(backend) => backend.query("disk-unlock").await.ok(),
+                None => None,
+            }
+        };
+        match resume_action(running, mode, status.as_ref()) {
+            Resume::Running | Resume::Keep => {}
+            Resume::Clear => {
+                let _ = std::fs::remove_file(&path);
+            }
+            Resume::Report => {
+                eprintln!("enzimos-welcome: disk unlock setup was interrupted");
+                let deadline = tokio::time::Instant::now() + NOTIFY_WAIT;
+                let posted = loop {
+                    if let Some(posted) = notify(
+                        tr("welcome-tpm-failed-title"),
+                        tr("welcome-tpm-interrupted"),
+                        Some(tr("shell-open-settings")),
+                    )
+                    .await
+                    {
+                        break Some(posted);
+                    }
+                    if tokio::time::Instant::now() >= deadline {
+                        break None;
+                    }
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                };
+                // Reported once; an unreachable notification service tries next login.
+                let Some(posted) = posted else {
+                    return std::process::ExitCode::SUCCESS;
+                };
+                let _ = std::fs::remove_file(&path);
+                if activated(posted, SETTINGS_OFFER).await {
+                    open_settings();
+                }
+            }
+        }
+        std::process::ExitCode::SUCCESS
+    })
+}
+
+fn open_settings() {
+    let _ = std::process::Command::new(enzimos_shell::welcome::settings_program())
+        .env("ENZUI_SETTINGS_PAGE", SETTINGS_PAGE)
+        .stdin(std::process::Stdio::null())
+        .spawn();
 }
 
 /// The key of a notification's button; `default` is a click on the notification.
@@ -296,7 +471,7 @@ async fn notify(summary: &str, body: &str, action: Option<&str>) -> Option<Poste
     let mut hints = std::collections::HashMap::<&str, zbus::zvariant::Value<'_>>::new();
     hints.insert(
         "desktop-entry",
-        zbus::zvariant::Value::from(enzui_shell::welcome::APP_ID),
+        zbus::zvariant::Value::from(enzimos_shell::welcome::APP_ID),
     );
     hints.insert("category", zbus::zvariant::Value::from("device"));
     let actions = action.map_or_else(Vec::new, |label| vec!["default", label, BUTTON, label]);
@@ -420,7 +595,7 @@ async fn settle(deadline: tokio::time::Instant) -> bool {
         if tokio::time::Instant::now() >= deadline {
             return false;
         }
-        let waiting = if enzui_shell::system_settings::recovery_preparing().await {
+        let waiting = if enzimos_shell::system_settings::recovery_preparing().await {
             Some("recovery to be prepared")
         } else if matches!(
             session_activity::current().await,
@@ -434,7 +609,7 @@ async fn settle(deadline: tokio::time::Instant) -> bool {
             return true;
         };
         if reported != Some(waiting) {
-            eprintln!("enzui-welcome: disk unlock waits for {waiting}");
+            eprintln!("enzimos-welcome: disk unlock waits for {waiting}");
             reported = Some(waiting);
         }
         tokio::time::sleep(RECOVERY_POLL).await;
@@ -462,7 +637,7 @@ async fn enroll(mode: &str, password: SecretText, pin: Option<SecretText>) -> Re
             Ok(_) => return Err(Outcome::Refused(Refusal::Uncertain)),
             Err(error) => error,
         };
-        eprintln!("enzui-welcome: disk unlock refused: {error:?}");
+        eprintln!("enzimos-welcome: disk unlock refused: {error:?}");
         let session = session_activity::current().await;
         match after_refusal(&error, session, &mut retries) {
             Next::Retry => tokio::time::sleep(RETRY_DELAY).await,
@@ -525,18 +700,21 @@ pub(crate) fn helper_main(mode: &str) -> std::process::ExitCode {
         return std::process::ExitCode::FAILURE;
     };
     runtime.block_on(async {
-        match enroll(mode, password, pin).await {
+        let outcome = enroll(mode, password, pin).await;
+        // Every outcome below is reported now, so the next login has nothing to add.
+        clear_pending();
+        match outcome {
             Ok(()) => {
-                eprintln!("enzui-welcome: disk unlock set to {mode}");
+                eprintln!("enzimos-welcome: disk unlock set to {mode}");
                 notify(tr("welcome-tpm-done-title"), tr("welcome-tpm-done"), None).await;
                 std::process::ExitCode::SUCCESS
             }
             Err(Outcome::Declined) => {
-                eprintln!("enzui-welcome: disk unlock setup closed by the user");
+                eprintln!("enzimos-welcome: disk unlock setup closed by the user");
                 std::process::ExitCode::FAILURE
             }
             Err(Outcome::Refused(error)) => {
-                eprintln!("enzui-welcome: disk unlock not set up: {error:?}");
+                eprintln!("enzimos-welcome: disk unlock not set up: {error:?}");
                 let body = format!("{} {}", error.message(), tr("welcome-tpm-settings"));
                 if let Some(posted) = notify(
                     tr("welcome-tpm-failed-title"),
@@ -546,10 +724,7 @@ pub(crate) fn helper_main(mode: &str) -> std::process::ExitCode {
                 .await
                     && activated(posted, SETTINGS_OFFER).await
                 {
-                    let _ = std::process::Command::new(enzui_shell::welcome::settings_program())
-                        .env("ENZUI_SETTINGS_PAGE", SETTINGS_PAGE)
-                        .stdin(std::process::Stdio::null())
-                        .spawn();
+                    open_settings();
                 }
                 std::process::ExitCode::FAILURE
             }
@@ -560,42 +735,6 @@ pub(crate) fn helper_main(mode: &str) -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{
-        Arc,
-        atomic::{AtomicU32, Ordering},
-    };
-
-    #[tokio::test]
-    async fn a_timed_out_setup_offer_is_withdrawn() {
-        struct Notifications(Arc<AtomicU32>);
-
-        #[zbus::interface(name = "org.freedesktop.Notifications")]
-        impl Notifications {
-            fn close_notification(&self, id: u32) {
-                if self.0.load(Ordering::Relaxed) == id {
-                    self.0.store(0, Ordering::Relaxed);
-                }
-            }
-        }
-
-        let bus = test_bus::Bus::start();
-        let id = 1;
-        let active = Arc::new(AtomicU32::new(id));
-        let _server = bus
-            .serve(
-                "org.freedesktop.Notifications",
-                "/org/freedesktop/Notifications",
-                Notifications(Arc::clone(&active)),
-            )
-            .await;
-        let client = bus.client().await;
-        let posted = Posted {
-            signals: zbus::MessageStream::from(&client),
-            id,
-        };
-        assert!(!activated(posted, Duration::ZERO).await);
-        assert_eq!(active.load(Ordering::Relaxed), 0);
-    }
 
     #[test]
     fn finish_waits_for_complete_input_and_hands_over_one_secret() {

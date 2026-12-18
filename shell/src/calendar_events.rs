@@ -1,14 +1,14 @@
 //! Calendar events through MCP Center's read-only list_events call and per-agent consent.
 //! The adapter session persists for the shell's lifetime.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-pub const AGENT_ID: &str = "dev.enzui.Desktop";
-const CALENDAR_ID: &str = "io.github.enzui.Calendar";
+pub const AGENT_ID: &str = "dev.enzim.Desktop";
+const CALENDAR_ID: &str = "dev.enzim.Calendar";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Event {
@@ -86,7 +86,7 @@ impl Client {
             next: 1,
         };
         client
-            .request("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "enzui-shell", "version": "1"}}))
+            .request("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "enzimos-shell", "version": "1"}}))
             .await?;
         client
             .send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))

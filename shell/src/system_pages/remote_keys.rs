@@ -1,4 +1,4 @@
-use enzui_shell::remote_access::key_fingerprint;
+use enzimos_shell::remote_access::key_fingerprint;
 use std::{
     fs::OpenOptions,
     io::Read,
@@ -67,7 +67,7 @@ pub(super) async fn generate() -> Result<SelectedKey, ()> {
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
         .filter(|path| path.is_absolute())
         .ok_or(())?
-        .join("enzui/remote-access/keys");
+        .join("enzimos/remote-access/keys");
     generate_at(&base).await
 }
 

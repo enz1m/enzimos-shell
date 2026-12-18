@@ -1,6 +1,6 @@
 use super::{Message, Shell};
 use crate::quick_search;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::{Task, window};
 
 impl Shell {
@@ -40,7 +40,7 @@ impl Shell {
                 if let Some(input) = self.surface_inputs.remove(&id) {
                     input.invalidate();
                 }
-                self.dock_save(enzui_shell::dock::Change::Enabled(false))
+                self.dock_save(enzimos_shell::dock::Change::Enabled(false))
             }
 
             Message::Window(id, event) if self.writing.owns(id) => self.writing_window(&event),
@@ -74,7 +74,7 @@ impl Shell {
             Message::Escape(id) | Message::Window(id, window::Event::CloseRequested)
                 if self.dictation.permission(id) =>
             {
-                self.dictation_message(crate::shell_dictation::Event::Permission(false))
+                self.dictation_message(crate::shell_dictation::Event::Dismiss(id))
             }
             Message::Opened(id)
                 if self.owns_osd(id) || self.owns_switcher(id) || self.osk.owns(id) =>
@@ -111,7 +111,7 @@ impl Shell {
                         Task::perform(
                             async move {
                                 tokio::task::spawn_blocking(move || {
-                                    enzui_shell::surface_input::acquire(payload, shared)
+                                    enzimos_shell::surface_input::acquire(payload, shared)
                                 })
                                 .await
                                 .unwrap_or_else(|_| {
@@ -145,7 +145,7 @@ impl Shell {
                 if self
                     .desired_settings
                     .assistant_shortcuts
-                    .contains_key(&enzui_shell::shortcut_map::AssistantShortcut::Close)
+                    .contains_key(&enzimos_shell::shortcut_map::AssistantShortcut::Close)
                 {
                     Task::none()
                 } else {
@@ -207,7 +207,7 @@ impl Shell {
                 if self
                     .sidebar
                     .as_ref()
-                    .is_some_and(enzui_shell::sidebar::Snapshot::visible)
+                    .is_some_and(enzimos_shell::sidebar::Snapshot::visible)
                 {
                     window::disable_mouse_passthrough(id)
                 } else {

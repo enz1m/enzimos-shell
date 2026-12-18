@@ -1,0 +1,13 @@
+[Unit]
+Description=Fingerprint password policy request
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/enzimos-desktop/enzimos-fingerprint-state
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=5s
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full

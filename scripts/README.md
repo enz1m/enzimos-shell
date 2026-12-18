@@ -4,6 +4,13 @@ Run from the repository root. Build commands serialize shared output and
 accept an optional `ENZUI_BUILD_MEMORY_MAX` cap. Use a separate build root for
 a runtime needed alongside a live desktop.
 
+For repeat release builds from disposable checkouts, set `ENZUI_RELEASE_CACHE`
+to a persistent directory private to the builder and toolchain. This sets Cargo
+home and the target directories for the desktop and shader helper. Shell and
+enzwall share the release target. Without this setting, the scripts respect
+`CARGO_HOME` and `CARGO_TARGET_DIR` and default to the checkout's target tree.
+The release uses mold when available unless Rust flags are already set.
+
 | Task | Entry points |
 | --- | --- |
 | Source setup | `setup-sources` |

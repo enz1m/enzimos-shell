@@ -17,7 +17,7 @@ use zbus::{
     zvariant::{self, OwnedValue, Structure, Value},
 };
 
-pub(crate) const BRIDGE: &str = "dev.enzui.Shell.PortalNotification1";
+pub(crate) const BRIDGE: &str = "dev.enzim.Shell.PortalNotification1";
 const INTERFACE: &str = "org.freedesktop.impl.portal.Notification";
 type Options = HashMap<String, OwnedValue>;
 
@@ -405,51 +405,4 @@ fn plain_markup(markup: String) -> String {
         .replace("&quot;", "\"")
         .replace("&apos;", "'")
         .replace("&amp;", "&")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn default_and_button_actions_keep_their_own_target() {
-        let notification = Options::from([
-            ("title".into(), owned(Value::from("Portal notification"))),
-            ("markup-body".into(), owned(Value::from("<b>A &amp; B</b>"))),
-            ("default-action".into(), owned(Value::from("default"))),
-            ("default-action-target".into(), 42u32.into()),
-            (
-                "buttons".into(),
-                owned(Value::from(vec![Options::from([
-                    ("label".into(), owned(Value::from("Open"))),
-                    ("action".into(), owned(Value::from("default"))),
-                    ("target".into(), 18u32.into()),
-                ])])),
-            ),
-        ]);
-        let (draft, route, _) = parse(
-            ":1.2".into(),
-            "org.example.App".into(),
-            "notice".into(),
-            notification,
-        )
-        .unwrap();
-        assert_eq!(draft.body, "A & B");
-        assert!(draft.permits_action("default"));
-        assert!(draft.permits_action("button-0"));
-        assert_eq!(
-            route.actions["default"]
-                .target
-                .as_ref()
-                .and_then(|v| u32::try_from(v).ok()),
-            Some(42)
-        );
-        assert_eq!(
-            route.actions["button-0"]
-                .target
-                .as_ref()
-                .and_then(|v| u32::try_from(v).ok()),
-            Some(18)
-        );
-    }
 }

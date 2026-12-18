@@ -1,22 +1,31 @@
 enzui_switcher = enzui_switcher or {revision=0, active=false, entries={}, selected=1}
 
 local shell_classes = {
-    ["dev.enzui.Desktop"]=true, ["dev.enzui.Dock"]=true, ["dev.enzui.Launcher"]=true, ["dev.enzui.QuickSearch"]=true,
-    ["dev.enzui.ControlCenter"]=true, ["dev.enzui.WorkspaceOverview"]=true,
-    ["dev.enzui.Sidebar"]=true, ["dev.enzui.SidebarPane"]=true, ["dev.enzui.SidebarBacking"]=true,
-    ["dev.enzui.PluginPanel"]=true, ["dev.enzui.WindowSpread"]=true, ["dev.enzui.Switcher"]=true,
-    ["dev.enzui.AssistantPanel"]=true, ["dev.enzui.AssistantTrigger"]=true,
-    ["dev.enzui.Dictation"]=true, ["dev.enzui.DictationPermission"]=true,
-    ["dev.enzui.NotificationCenter"]=true, ["dev.enzui.NotificationToasts"]=true,
-    ["dev.enzui.WritingTools"]=true, ["dev.enzui.EmojiPicker"]=true, ["dev.enzui.Keyboard"]=true, ["dev.enzui.Shortcuts"]=true, ["dev.enzui.Osd"]=true, ["dev.enzui.Capture"]=true,
+    ["dev.enzim.Desktop"]=true, ["dev.enzim.Dock"]=true, ["dev.enzim.Launcher"]=true, ["dev.enzim.QuickSearch"]=true,
+    ["dev.enzim.ControlCenter"]=true, ["dev.enzim.WorkspaceOverview"]=true,
+    ["dev.enzim.Sidebar"]=true, ["dev.enzim.SidebarPane"]=true, ["dev.enzim.SidebarBacking"]=true,
+    ["dev.enzim.PluginPanel"]=true, ["dev.enzim.WindowSpread"]=true, ["dev.enzim.Switcher"]=true,
+    ["dev.enzim.AssistantPanel"]=true, ["dev.enzim.AssistantTrigger"]=true,
+    ["dev.enzim.Dictation"]=true, ["dev.enzim.DictationPermission"]=true,
+    ["dev.enzim.NotificationCenter"]=true, ["dev.enzim.NotificationToasts"]=true,
+    ["dev.enzim.WritingTools"]=true, ["dev.enzim.EmojiPicker"]=true, ["dev.enzim.Keyboard"]=true, ["dev.enzim.Shortcuts"]=true, ["dev.enzim.Osd"]=true, ["dev.enzim.ClipboardPreview"]=true, ["dev.enzim.Capture"]=true,
 }
+-- A maximized or fullscreen window blocks input to the windows stacked below it
+-- until one of them is raised; the switcher lists and raises those windows too.
+local function below_fullscreen(window)
+    local workspace = window.workspace
+    return workspace and workspace.has_fullscreen and window.fullscreen == 0
+        and not window.allowed_over_fullscreen and window.group == nil
+        and (window.floating or workspace.tiled_layout ~= "monocle")
+end
 local function eligible(window, workspace, output)
-    return window and window.mapped and not window.hidden and window.accepts_input ~= false
+    return window and window.mapped and not window.hidden
+        and (window.accepts_input ~= false or below_fullscreen(window))
         and window.workspace and window.workspace.addressable_name == workspace
         and window.monitor and window.monitor.name == output and not output:match("^ENZREMOTE%-")
         and not shell_classes[window.class]
-        and not (window.class or ""):match("^dev%.enzui%.Capture%-%d+$")
-        and not (window.class or ""):match("^dev%.enzui%.SecondaryBar%-%d+$")
+        and not (window.class or ""):match("^dev%.enzim%.Capture%-%d+$")
+        and not (window.class or ""):match("^dev%.enzim%.SecondaryBar%-%d+$")
         and not (function()
             for _,tag in ipairs(window.tags or {}) do
                 if tag:match("^enzui%-sidebar%-") or tag:match("^enzremote%-") then return true end
@@ -48,7 +57,7 @@ local function place_overlay(state, monitor)
     local x = math.max(0,math.floor((mode.width-width)/2+0.5))
     local y = math.max(0,math.floor((mode.height-height)/2+0.5))
     hl.window_rule({
-        name="desktop-overlay-switcher", match={class="^dev[.]enzui[.]Switcher$"},
+        name="desktop-overlay-switcher", match={class="^dev[.]enzim[.]Switcher$"},
         monitor=state.output .. " silent", workspace=state.workspace .. " silent",
         float=true, size=size, min_size=size, max_size=size,
         move=string.format("%d %d",x,y),

@@ -1,9 +1,9 @@
 use super::support::{CARD_OUTER_PADDING, CARD_PADDING, FIELD_SIZE};
 use super::{Message, message, source_chord};
 use crate::{Message as ShellMessage, Shell};
-use enzui_shell::i18n::tr;
-use enzui_shell::search::Ticket;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::search::Ticket;
+use enzimos_shell::tr;
 use enzui_widgets::{
     icon::enz_icon,
     listbox_shape::{listbox, listbox_option},
@@ -149,7 +149,7 @@ impl Shell {
                 let chosen = !state.browse_all_apps && state.model.selected_index() == Some(index);
                 let selected = chosen && state.model.explicit_selection;
                 let glyph = match &item.image {
-                    Some(path) => enzui_shell::icon_theme::source(path).into_element(46.0),
+                    Some(path) => enzimos_shell::icon_theme::source(path).into_element(46.0),
                     None => enz_icon(&item.icon)
                         .size(28.0)
                         .tint(palette.text_muted)
@@ -340,7 +340,7 @@ impl Shell {
                     container(
                         enz_text_field(
                             "",
-                            enzui_shell::i18n::current().text("shell-2-16-letters-or-digits"),
+                            enzimos_shell::i18n::current().text("shell-2-16-letters-or-digits"),
                             &state.alias_draft,
                             |value| message(Message::AliasDraft(value))
                         )
@@ -352,7 +352,7 @@ impl Shell {
                         format!("{presentation_key}:{composing}"),
                         row![
                             enzui_widgets::button::enz_button(
-                                enzui_shell::i18n::tr("shell-save"),
+                                enzimos_shell::i18n::tr("shell-save"),
                                 message(Message::AliasSave)
                             )
                             .enabled(!composing)
@@ -429,7 +429,7 @@ impl Shell {
             .radius(button_radius)
             .palette(theme.palette)
             .selected_index(selected_source)
-            .aria_label(enzui_shell::i18n::tr("shell-search-in"))
+            .aria_label(enzimos_shell::i18n::tr("shell-search-in"))
             .on_select_index(move |index| {
                 message(Message::Category(
                     index
@@ -499,7 +499,7 @@ impl Shell {
         }
         if composing && state.alias.is_none() {
             body = column![
-                enz_text(enzui_shell::i18n::tr("shell-composing"))
+                enz_text(enzimos_shell::i18n::tr("shell-composing"))
                     .size(TextSize::Caption)
                     .muted_on(palette.surface_elevated)
                     .into_element(),
@@ -542,7 +542,7 @@ impl Shell {
         let content: Element<'_, ShellMessage> = if let Some(footer) = footer {
             use super::support::{FOOTER_GAP, FOOTER_HEIGHT};
             column![
-                container(enzui_shell::natural_height::natural_height(
+                container(enzimos_shell::natural_height::natural_height(
                     content,
                     settled - FOOTER_HEIGHT - FOOTER_GAP,
                 ))
@@ -558,7 +558,7 @@ impl Shell {
             .height(Length::Fill)
             .into()
         } else {
-            enzui_shell::natural_height::natural_height(content, settled).into()
+            enzimos_shell::natural_height::natural_height(content, settled).into()
         };
         let card = container(content)
             .id("quick-search-visible-card")
@@ -632,7 +632,7 @@ impl Shell {
                         .preferences
                         .animations
                         .then(|| {
-                            enzui_shell::motion::expressive(
+                            enzimos_shell::motion::expressive(
                                 self.desired_settings.compositor.animation_style,
                             )
                         })
@@ -641,7 +641,7 @@ impl Shell {
                     shadow: self.panel_shadow(),
                     glass: self.panel_glass(),
                 },
-                Some(enzui_shell::presentation::FitHeight {
+                Some(enzimos_shell::presentation::FitHeight {
                     targets: vec![(
                         "quick-search-visible-card".into(),
                         2.0 * CARD_OUTER_PADDING + join,

@@ -1,7 +1,7 @@
 {
   "hyprland": {
     "url": "https://github.com/enz1m/enzim-hyprland.git",
-    "revision": "cffaab5483b370c3dab9a2a573af6a9d84384055",
+    "revision": "554552f590cc2a104f7675539768c1759070f01d",
     "destination": "vendor/Hyprland",
     "variants": {
       "scoped-eis": "173de69ebc7dc3fd3743257482bc416d0e2d8caf",
@@ -15,7 +15,7 @@
   },
   "aquamarine": {
     "url": "https://github.com/enz1m/enzim-aquamarine.git",
-    "revision": "a5583046637ecbc17fe4a3be0702dba9904de7f9",
+    "revision": "4dbfa664ec9f573357e3c0293e4078006a857ed0",
     "destination": "vendor/aquamarine",
     "variants": {
       "headless-render-node": "e0eaba6cde8d1ae7c74a50677b629fa401128990"
@@ -23,11 +23,11 @@
   },
   "framework": {
     "url": "https://github.com/enz1m/enzui.git",
-    "revision": "f07aba62f36d3760703bc4b5eccdfd3e4b8e8116"
+    "revision": "191d2eaf19c33317d20122a03505fe98e12a3307"
   },
   "iced": {
     "url": "https://github.com/enz1m/enzim-iced.git",
-    "revision": "7304ac2d13002d2ab1cb22954cf9463ea0fd123e",
+    "revision": "2c35c2f0acee4ba6196640b16e3cce02d51b614a",
     "destination": "vendor/iced"
   },
   "winit": {
@@ -36,18 +36,18 @@
   },
   "enzwall": {
     "url": "https://github.com/enz1m/enzwall.git",
-    "revision": "96628ec883a8ba56e378e735b0a126f69c56fed0",
+    "revision": "5bfcf9045f200aeec359826878a7c3825608292b",
     "destination": "enzwall"
   },
   "remote_desktop_portal": {
     "url": "https://github.com/enz1m/enzim-xdg-desktop-portal-hyprland.git",
-    "revision": "3c1e06ab6e0ec8ee926bc98498201a2c6288bd38",
+    "revision": "9b91ab33146d2062b7a3a7bd2f1158482f9cb027",
     "upstream_revision": "0e832b50ecc49d4bae01a29845c1b3fafc5c5c99",
     "destination": "vendor/xdg-desktop-portal-hyprland"
   },
   "phone_link_client": {
     "url": "https://github.com/enz1m/enzimos-phone-link.git",
-    "revision": "75ea513af59de824cc2d60d740d03dbe3f95c3e5",
+    "revision": "615e048c4c57af793effa0b9bb0dff3d9f8891f8",
     "destination": "vendor/phone-link"
   }
 }

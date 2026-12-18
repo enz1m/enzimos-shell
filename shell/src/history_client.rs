@@ -1,11 +1,11 @@
-//! Client for `org.enzimos.History1` (enzimos-history): space measurement,
+//! Client for `dev.enzim.History1` (enzimos-history): space measurement,
 //! what backups skip, removals waiting for the backup drive, and the free-space
 //! floor of home history.
 use crate::i18n::tr;
 use serde_json::Value;
 
-const NAME: &str = "org.enzimos.History1";
-const PATH: &str = "/org/enzimos/History1";
+const NAME: &str = "dev.enzim.History1";
+const PATH: &str = "/dev/enzim/History1";
 
 /// Where the space goes, as last measured in the background.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -22,6 +22,9 @@ pub struct Usage {
     /// Data only system snapshots keep alive.
     pub system_bytes: Option<u64>,
     pub system_count: u64,
+    /// What removing system snapshots no rollback needs would free.
+    pub system_reclaimable: Option<u64>,
+    pub restore_points: Option<RestorePointUsage>,
     /// The caller's home: total and its folders (one or two levels deep).
     pub home_total: u64,
     pub folders: Vec<(String, u64)>,
@@ -32,6 +35,14 @@ pub struct Usage {
     /// Free space on the home disk now, and the floor history keeps.
     pub free_percent: Option<f64>,
     pub keep_free_percent: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RestorePointUsage {
+    pub bytes: Option<u64>,
+    pub count: u64,
+    /// What removing every point but the newest and pinned ones would free.
+    pub reclaimable: Option<u64>,
 }
 
 impl Usage {
@@ -68,6 +79,14 @@ impl Usage {
             oldest: value["home"]["oldest"].as_i64(),
             system_bytes: value["system"]["snapshot_bytes"].as_u64(),
             system_count: value["system"]["snapshots"].as_u64().unwrap_or(0),
+            system_reclaimable: value["system"]["reclaimable"].as_u64(),
+            restore_points: value["restore_points"]["count"].as_u64().map(|count| {
+                RestorePointUsage {
+                    bytes: value["restore_points"]["bytes"].as_u64(),
+                    count,
+                    reclaimable: value["restore_points"]["reclaimable"].as_u64(),
+                }
+            }),
             home_total: mine["total"].as_u64().unwrap_or(0),
             folders: pairs("folders"),
             skipped,
@@ -90,6 +109,14 @@ impl Usage {
             keep_free_percent: value["disk"]["keep_free_percent"]
                 .as_u64()
                 .and_then(|n| u32::try_from(n).ok()),
+        }
+    }
+    /// What Free up space would return, when the service measured it.
+    pub fn reclaimable(&self) -> Option<u64> {
+        let points = self.restore_points.as_ref().and_then(|p| p.reclaimable);
+        match (points, self.system_reclaimable) {
+            (None, None) => None,
+            (a, b) => Some(a.unwrap_or(0).saturating_add(b.unwrap_or(0))),
         }
     }
     /// Top-level folders of the home, largest first.
@@ -216,7 +243,13 @@ pub fn demo() -> (Usage, Rules, Vec<(String, i64)>) {
         history_count: 41,
         oldest: Some(now - 180 * 86_400),
         system_bytes: Some(3 * gib + gib / 2),
-        system_count: 6,
+        system_count: 2,
+        system_reclaimable: Some(gib + gib / 4),
+        restore_points: Some(RestorePointUsage {
+            bytes: Some(2 * gib),
+            count: 2,
+            reclaimable: Some(gib + gib / 2),
+        }),
         home_total: 142 * gib,
         folders: vec![
             ("Videos".into(), 61 * gib),
@@ -268,4 +301,22 @@ pub fn demo() -> (Usage, Rules, Vec<(String, i64)>) {
             now - 3600,
         )],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reclaimable_adds_restore_points_and_system_snapshots() {
+        let usage = Usage::from_json(&serde_json::json!({
+            "system": {"snapshot_bytes": 10, "snapshots": 1, "reclaimable": 4},
+            "restore_points": {"bytes": 30, "count": 2, "reclaimable": 20},
+        }));
+        assert_eq!(usage.reclaimable(), Some(24));
+        let old = Usage::from_json(&serde_json::json!({
+            "restore_points": {"bytes": 30, "count": 2},
+        }));
+        assert_eq!(old.reclaimable(), None);
+    }
 }

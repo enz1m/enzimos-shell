@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use enzui_theme::EnzTheme;
 use iced::Color;
 use std::collections::BTreeMap;

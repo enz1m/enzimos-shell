@@ -1,7 +1,7 @@
 //! Online provider API keys in the user's keyring (Secret Service).
 //!
 //! The AI gateway reads a provider's key from the item with the attributes
-//! `xdg:schema = org.enzimos.AIProvider` and `provider = <name>` when the
+//! `xdg:schema = dev.enzim.AIProvider` and `provider = <name>` when the
 //! provider has `"credential_keyring": true`. Keys never go into a file.
 
 use crate::i18n::tr;
@@ -11,7 +11,7 @@ use std::time::Duration;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value as Variant};
 
 /// The Secret Service schema the gateway looks provider keys up by.
-pub const SCHEMA: &str = "org.enzimos.AIProvider";
+pub const SCHEMA: &str = "dev.enzim.AIProvider";
 
 const SERVICE: &str = "org.freedesktop.secrets";
 

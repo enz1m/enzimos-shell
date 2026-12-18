@@ -44,7 +44,7 @@ class GalleryTests(unittest.TestCase):
 
     def test_gallery_inputs_are_bounded_normalized_thumbnails(self):
         path = self.picture()
-        self.cache = self.root / 'fresh-config' / 'enzui-shell' / 'thumbs'
+        self.cache = self.root / 'fresh-config' / 'enzimos-shell' / 'thumbs'
         before = path.read_bytes()
         result = self.listing()
         self.assertEqual(self.cache.parent.stat().st_mode & 0o777, 0o700)

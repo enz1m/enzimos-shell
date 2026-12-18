@@ -114,11 +114,13 @@ fn state_path() -> Option<std::path::PathBuf> {
         .or_else(|| {
             std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".local/state"))
         })?;
-    Some(base.join("enzui/backup-notices.json"))
+    Some(base.join("enzimos/backup-notices.json"))
 }
 
 /// Check once: query the status, decide, remember and notify.
-pub async fn check() -> Result<(), String> {
+pub async fn check(
+    channel: Option<tokio::sync::mpsc::Sender<crate::notifications::server::Command>>,
+) -> Result<(), String> {
     let Some(backend) = crate::system_settings::enzimos::Backend::connect().await else {
         return Ok(());
     };
@@ -135,48 +137,22 @@ pub async fn check() -> Result<(), String> {
     let before = said.clone();
     let now = chrono::Utc::now().timestamp();
     let notice = decide(&status, &mut said, now);
+    let resolved = status["schedule_enabled"] == false
+        || status["local_configured"] == false
+        || (status["run"]["state"] == "ok" && status["budget"]["over"] != true);
+    if notice.is_some() || resolved {
+        let (ack, mut result) = tokio::sync::mpsc::channel(1);
+        let unavailable = || tr("shell-notification-service-is-unavailable").to_owned();
+        channel
+            .ok_or_else(unavailable)?
+            .try_send(crate::notifications::server::Command::Backup(notice, ack))
+            .map_err(|_| unavailable())?;
+        result.recv().await.ok_or_else(unavailable)??;
+    }
     if said != before {
         enzui_core::atomic_state::save_atomic_raw(&path, said.to_json().to_string().as_bytes())
             .map_err(|error| error.to_string())?;
     }
-    if let Some(notice) = notice {
-        notify(&notice).await?;
-    }
-    Ok(())
-}
-
-async fn notify(notice: &Notice) -> Result<(), String> {
-    let connection = zbus::Connection::session()
-        .await
-        .map_err(|_| tr("shell-no-session-bus").to_owned())?;
-    let proxy = zbus::Proxy::new(
-        &connection,
-        "org.freedesktop.Notifications",
-        "/org/freedesktop/Notifications",
-        "org.freedesktop.Notifications",
-    )
-    .await
-    .map_err(|_| tr("shell-no-notification-service").to_owned())?;
-    let mut hints = std::collections::HashMap::<&str, zbus::zvariant::Value<'_>>::new();
-    hints.insert("urgency", zbus::zvariant::Value::U8(1));
-    hints.insert("category", zbus::zvariant::Value::from("x-enzui.backup"));
-    let actions: Vec<&str> = Vec::new();
-    let _: u32 = proxy
-        .call(
-            "Notify",
-            &(
-                tr("shell-backups"),
-                0u32,
-                "shield-alert",
-                notice.summary.as_str(),
-                notice.body.as_str(),
-                actions,
-                hints,
-                -1i32,
-            ),
-        )
-        .await
-        .map_err(|_| tr("shell-the-notification-was-not-accepted").to_owned())?;
     Ok(())
 }
 
@@ -226,4 +202,22 @@ pub fn subscription() -> iced::Subscription<()> {
             Some(((), false))
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backup_failure_is_retried_until_its_delivery_is_recorded() {
+        let mut status = json!({"local_configured":true, "schedule_enabled":true,
+            "run":{"state":"failed","since":1}});
+        let mut said = Said::default();
+        let notice = decide(&status, &mut said.clone(), 2).unwrap();
+        assert_eq!(decide(&status, &mut said, 3), Some(notice));
+        let mut saved = Said::from_json(&said.to_json());
+        assert_eq!(decide(&status, &mut saved, 4), None);
+        status["run"]["since"] = json!(5);
+        assert!(decide(&status, &mut saved, 6).is_some());
+    }
 }

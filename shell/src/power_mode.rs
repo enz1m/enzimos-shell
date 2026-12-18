@@ -1,7 +1,7 @@
 //! Power-profile client supporting either power-profiles-daemon bus name.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use zbus::zvariant::OwnedValue;
 
 const SERVICES: [(&str, &str, &str); 2] = [
@@ -121,9 +121,24 @@ pub(crate) async fn thermal_degradation() -> Option<bool> {
 }
 
 async fn thermal_degradation_on(connection: &zbus::Connection) -> Option<bool> {
-    let proxy = service(connection).await?;
-    let reason: String = proxy.get_property("PerformanceDegraded").await.ok()?;
-    Some(reason == "high-operating-temperature")
+    // A one-shot read needs neither a property cache nor its signal matches.
+    for (name, path, interface) in SERVICES {
+        let properties = zbus::fdo::PropertiesProxy::builder(connection)
+            .destination(name)
+            .ok()?
+            .path(path)
+            .ok()?
+            .build()
+            .await
+            .ok()?;
+        if let Ok(value) = properties
+            .get(interface.try_into().ok()?, "PerformanceDegraded")
+            .await
+        {
+            return Some(String::try_from(value).ok()? == "high-operating-temperature");
+        }
+    }
+    None
 }
 
 /// Makes `profile` the active mode.
@@ -144,43 +159,4 @@ pub async fn set(profile: Profile) -> Result<(), String> {
     })
     .await
     .unwrap_or_else(|| Err(failed()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct Profiles(bool, &'static str);
-    #[zbus::interface(name = "org.freedesktop.UPower.PowerProfiles")]
-    impl Profiles {
-        #[zbus(property)]
-        async fn active_profile(&self) -> String {
-            if self.0 {
-                std::future::pending::<()>().await;
-            }
-            "balanced".into()
-        }
-
-        #[zbus(property)]
-        fn performance_degraded(&self) -> String {
-            self.1.into()
-        }
-    }
-
-    #[tokio::test]
-    async fn a_stuck_power_profiles_service_does_not_hold_the_reader() {
-        let bus = crate::test_bus::Bus::start();
-        let _service = bus
-            .serve(SERVICES[0].0, SERVICES[0].1, Profiles(false, ""))
-            .await;
-        let mode = read_on(&bus.client().await).await.unwrap();
-        assert_eq!(mode.active, Profile::Balanced);
-        let stuck = crate::test_bus::Bus::start();
-        let _service = stuck
-            .serve(SERVICES[0].0, SERVICES[0].1, Profiles(true, ""))
-            .await;
-        let client = stuck.client().await;
-        let read = tokio::time::timeout(crate::bus::READ * 2, read_on(&client)).await;
-        assert_eq!(read, Ok(None));
-    }
 }

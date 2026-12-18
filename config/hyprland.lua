@@ -13,6 +13,18 @@ hl.monitor({ output = "", mode = "1440x900@60", position = "0x0", scale = 1, res
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
 hl.env("ENZUI_LOCK_XRAY", "1")
+if os.getenv("ENZUI_DESKTOP_SESSION") == "installed" then
+    local handoff <close> = io.open("/run/enzimos-drm-handoff/active", "r")
+    if handoff then
+        local tone = "202224"
+        hl.config({ misc = { background_color = tonumber("ff" .. tone, 16) } })
+        hl.env("AQ_DRM_START_COLOR", tone)
+        hl.env("AQ_DRM_EXIT_COLOR", tone)
+        hl.env("ENZUI_KEEP_INITIAL_SCANOUT", "1")
+        -- If this compositor dies, the escrow replaces its frame with the tone.
+        hl.env("AQ_DRM_SCANOUT_ESCROW", "/run/enzimos-drm-handoff/escrow")
+    end
+end
 hl.config({
     general = {
         gaps_in = 6, gaps_out = 12, float_gaps = 12, border_size = 2, resize_on_border = true,
@@ -59,78 +71,100 @@ hl.animation({ leaf = "global", enabled = true, speed = 3, bezier = "desktop-eas
 hl.animation({ leaf = "workspaces", enabled = true, speed = 3, bezier = "desktop-ease", style = "slide" })
 
 hl.window_rule({
-    name = "desktop-panel", match = { class = "^dev[.]enzui[.]Desktop$" },
+    name = "desktop-panel", match = { class = "^dev[.]enzim[.]Desktop$" },
     float = true, pin = true, move = "0 0", size = "monitor_w 36",
     min_size = "monitor_w 36", max_size = "monitor_w 36",
     border_size = 0, rounding = 0, decorate = false, no_shadow = true, no_anim = true, no_initial_focus = true,
 })
+-- Copied content shown on the bar: screen captures, screenshots and remote viewers never see it.
 hl.window_rule({
-    name = "desktop-launcher", match = { class = "^dev[.]enzui[.]Launcher$" },
+    name = "desktop-clipboard-preview", match = { class = "^dev[.]enzim[.]ClipboardPreview$" },
+    float = true, pin = true, no_screen_share = true, border_size = 0, rounding = 6,
+    decorate = false, no_anim = true, no_shadow = true, no_blur = true,
+    no_initial_focus = true, no_focus = true,
+})
+-- Floating windows rise when focused or restacked, and the bar is one of them; the preview must
+-- stay above it, so it rises again after anything that can restack the bar.
+function enzui_raise_private_preview()
+    for _, window in ipairs(hl.get_windows()) do
+        if window.mapped and window.class == "dev.enzim.ClipboardPreview" then
+            hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = window }))
+        end
+    end
+end
+if hl.on and not enzui_private_preview_hooks then
+    enzui_private_preview_hooks = {}
+    for _, event in ipairs({ "window.active", "window.open", "window.close", "window.fullscreen", "workspace.active" }) do
+        table.insert(enzui_private_preview_hooks, hl.on(event, enzui_raise_private_preview))
+    end
+end
+hl.window_rule({
+    name = "desktop-launcher", match = { class = "^dev[.]enzim[.]Launcher$" },
     float = true, center = true, size = "720 500", border_size = 0, rounding = 16,
     decorate = false, no_anim = true,
 })
 
 hl.window_rule({
-    name = "desktop-quick-search", match = { class = "^dev[.]enzui[.]QuickSearch$" },
+    name = "desktop-quick-search", match = { class = "^dev[.]enzim[.]QuickSearch$" },
     float = true, move = "10000 10000", no_initial_focus = true, border_size = 0, rounding = 0,
     decorate = false, no_anim = true, no_shadow = true, no_xdg_drags = true,
     suppress_event = "maximize fullscreen",
 })
 
 hl.window_rule({
-    name = "desktop-welcome", match = { class = "^dev[.]enzui[.]Welcome$" },
+    name = "desktop-welcome", match = { class = "^dev[.]enzim[.]Welcome$" },
     float = true, center = true,
 })
 
 hl.window_rule({
-    name = "desktop-authentication", match = { class = "^dev[.]enzui[.]Authentication$" },
+    name = "desktop-authentication", match = { class = "^dev[.]enzim[.]Authentication$" },
     float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,
 })
 hl.window_rule({
-    name = "desktop-keyring", match = { class = "^dev[.]enzui[.]KeyringPrompt$" },
+    name = "desktop-keyring", match = { class = "^dev[.]enzim[.]KeyringPrompt$" },
     float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,
 })
 hl.window_rule({
-    name = "desktop-drive-unlock", match = { class = "^dev[.]enzui[.]DriveUnlock$" },
+    name = "desktop-drive-unlock", match = { class = "^dev[.]enzim[.]DriveUnlock$" },
     float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,
 })
 hl.window_rule({
-    name = "desktop-pinentry", match = { class = "^dev[.]enzui[.]Pinentry$" },
+    name = "desktop-pinentry", match = { class = "^dev[.]enzim[.]Pinentry$" },
     float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,
 })
 hl.window_rule({
-    name = "desktop-network-secrets", match = { class = "^dev[.]enzui[.]NetworkSecrets$" },
+    name = "desktop-network-secrets", match = { class = "^dev[.]enzim[.]NetworkSecrets$" },
     float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,
 })
 hl.window_rule({
-    name = "desktop-file-chooser", match = { class = "^dev[.]enzui[.]FileChooser$" },
+    name = "desktop-file-chooser", match = { class = "^dev[.]enzim[.]FileChooser$" },
     float = true, center = true,
 })
 hl.window_rule({
-    name = "desktop-portal-access", match = { class = "^dev[.]enzui[.]PortalAccess$" },
+    name = "desktop-portal-access", match = { class = "^dev[.]enzim[.]PortalAccess$" },
     float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,
 })
 hl.window_rule({
-    name = "desktop-portal-print", match = { class = "^dev[.]enzui[.]PortalPrint$" },
+    name = "desktop-portal-print", match = { class = "^dev[.]enzim[.]PortalPrint$" },
     float = true, center = true,
 })
 hl.window_rule({
-    name = "desktop-portal-dialog", match = { class = "^dev[.]enzui[.]PortalDialog$" },
+    name = "desktop-portal-dialog", match = { class = "^dev[.]enzim[.]PortalDialog$" },
     float = true, center = true,
 })
 hl.window_rule({
-    name = "desktop-share-picker", match = { class = "^dev[.]enzui[.]SharePicker$" },
+    name = "desktop-share-picker", match = { class = "^dev[.]enzim[.]SharePicker$" },
     float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, dim_around = true,
 })
 hl.window_rule({
-    name = "desktop-agent-consent", match = { class = "^dev[.]enzui[.]AgentConsent$" },
+    name = "desktop-agent-consent", match = { class = "^dev[.]enzim[.]AgentConsent$" },
     float = true, center = true, pin = true, border_size = 0, rounding = 16,
     decorate = false, stay_focused = true, dim_around = true,
 })

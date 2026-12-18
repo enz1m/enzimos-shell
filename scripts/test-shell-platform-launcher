@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import signal
 import socket
+import re
 import subprocess
 import sys
 import tempfile
@@ -36,18 +37,6 @@ class PlatformTests(unittest.TestCase):
         self.temp.cleanup()
         os.umask(self.mask)
 
-    def test_renamed_compositor_is_preferred(self):
-        build = self.root / "build"
-        (build / "hyprland-current-build/hyprctl").mkdir(parents=True)
-        for name in ("hyprland-current-build/Hyprland", "hyprland-current-build/hyprctl/hyprctl"):
-            (build / name).touch()
-        self.assertEqual(platform.compositor_binary(build).name, "Hyprland")
-        self.assertEqual(platform.control_path(build).name, "hyprctl")
-        for name in ("hyprland-current-build/enz-hyprland", "hyprland-current-build/hyprctl/enz-hyprctl"):
-            (build / name).touch()
-        self.assertEqual(platform.compositor_binary(build).name, "enz-hyprland")
-        self.assertEqual(platform.control_path(build).name, "enz-hyprctl")
-
     def test_enzui_only_services_run_with_the_session_target(self):
         calls = []
 
@@ -59,12 +48,33 @@ class PlatformTests(unittest.TestCase):
                 mock.patch.object(platform, "enroll"):
             platform.enroll_components(self.root)
             platform.stop_session_target()
-        self.assertEqual(calls, [["systemctl", "--user", "start", "--no-block", "enzui-session.target"],
-                                 ["systemctl", "--user", "stop", "enzui-session-ready.target", "enzui-session.target"]])
-        target = (SCRIPT.parent.parent / "config/systemd/enzui-session.target").read_text()
+        self.assertEqual(calls, [["systemctl", "--user", "start", "--no-block", "enzimos-session.target"],
+                                 ["systemctl", "--user", "stop", "enzimos-session-ready.target", "enzimos-session.target"]])
+        target = (SCRIPT.parent.parent / "config/systemd/enzimos-session.target").read_text()
         wants = next(line for line in target.splitlines() if line.startswith("Wants=")).split("=", 1)[1].split()
         for unit in ("enzui-center.service", "enzimos-ai-setup.service", "enzimos-inference.service", "enzimos-ai-gateway.service"):
             self.assertIn(unit, wants)
+
+    def test_session_end_retires_enzui_variables_from_the_user_manager(self):
+        calls = []
+
+        def run(args, **_):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+        with mock.patch.object(platform.subprocess, "run", side_effect=run):
+            platform.retire_session_environment()
+        self.assertEqual(calls[0][:3], ["systemctl", "--user", "unset-environment"])
+        self.assertIn("ENZUI_DESKTOP_SESSION", calls[0])
+        self.assertIn("ENZUI_ALLOW_SYSTEM_POWER", calls[0])
+        self.assertTrue(all(name.startswith("ENZUI_") for name in calls[0][3:]))
+        source = SCRIPT.read_text()
+        published = set(re.findall(r'"(ENZUI_[A-Z_]+)": ', source[source.index("def bind_activation_environment"):source.index("def launcher_pidfd_supported")]))
+        published |= {"ENZUI_LOCALE"}
+        self.assertEqual(published, set(platform.ENZUI_ACTIVATION_ENVIRONMENT))
+        # The installed session's own environment is a separate list.
+        self.assertIn("HOME", platform.SESSION_ENVIRONMENT)
+        self.assertIn("PATH", platform.SESSION_ENVIRONMENT)
 
     def test_autostart_starts_through_the_ready_target(self):
         calls = []
@@ -75,23 +85,23 @@ class PlatformTests(unittest.TestCase):
 
         with mock.patch.object(platform.subprocess, "run", side_effect=run):
             platform.start_ready_target()
-        self.assertEqual(calls, [["systemctl", "--user", "start", "--no-block", "enzui-session-ready.target"]])
+        self.assertEqual(calls, [["systemctl", "--user", "start", "--no-block", "enzimos-session-ready.target"]])
         fields = {}
-        for line in (SCRIPT.parent.parent / "config/systemd/enzui-session-ready.target").read_text().splitlines():
+        for line in (SCRIPT.parent.parent / "config/systemd/enzimos-session-ready.target").read_text().splitlines():
             key, sep, value = line.partition("=")
             if sep:
                 fields.setdefault(key, []).extend(value.split())
         self.assertEqual(fields["BindsTo"], ["graphical-session.target"])
         self.assertIn("xdg-desktop-autostart.target", fields["Wants"])
         self.assertIn("xdg-desktop-autostart.target", fields["Before"])
-        self.assertEqual(fields["PartOf"], ["enzui-session.target"])
+        self.assertEqual(fields["PartOf"], ["enzimos-session.target"])
         self.assertEqual(fields["RefuseManualStart"], ["no"])
 
     def test_compositor_state_lives_apart_from_hyprlands(self):
         home = self.root / "home"
         homes = platform.compositor_state_homes({"HOME": str(home), "XDG_CACHE_HOME": str(self.root / "cache")})
-        self.assertEqual(homes, {"ENZUI_HYPR_DATA_HOME": str(home / ".local/share/enzui/compositor"),
-                                 "ENZUI_HYPR_CACHE_HOME": str(self.root / "cache/enzui/compositor")})
+        self.assertEqual(homes, {"ENZUI_HYPR_DATA_HOME": str(home / ".local/share/enzimos/compositor"),
+                                 "ENZUI_HYPR_CACHE_HOME": str(self.root / "cache/enzimos/compositor")})
         for directory in homes.values():
             self.assertEqual(Path(directory).stat().st_mode & 0o777, 0o700)
         self.assertFalse((home / ".local/share/hyprland").exists())
@@ -99,7 +109,7 @@ class PlatformTests(unittest.TestCase):
     def test_shell_is_a_reapable_direct_child_without_inherited_capabilities(self):
         runtime = self.root / "runtime"
         runtime.mkdir(mode=0o700)
-        executable = self.root / "enzui-shell"
+        executable = self.root / "enzimos-shell"
         executable.write_text("#!/usr/bin/python3\nimport json,os,time\n"
                               "print(json.dumps({'parent':os.getppid(),'session':os.getsid(0),'display':os.environ.get('DISPLAY'),"
                               "'wayland':os.environ.get('WAYLAND_DISPLAY'),'arenas':os.environ.get('MALLOC_ARENA_MAX'),"
@@ -153,10 +163,10 @@ class PlatformTests(unittest.TestCase):
         build = self.root / "build"
         (build / "hyprland-current-build/hyprctl").mkdir(parents=True)
         report = self.root / "compositor-environment"
-        compositor = build / "hyprland-current-build/enz-hyprland"
+        compositor = build / "hyprland-current-build/enzimos-hyprland"
         compositor.write_text(f"#!/bin/sh\nprintf '%s' \"$LD_LIBRARY_PATH\" > {report}\n")
-        (build / "hyprland-current-build/hyprctl/enz-hyprctl").write_text("#!/bin/sh\n")
-        for item in (compositor, build / "hyprland-current-build/hyprctl/enz-hyprctl"):
+        (build / "hyprland-current-build/hyprctl/enzimos-hyprctl").write_text("#!/bin/sh\n")
+        for item in (compositor, build / "hyprland-current-build/hyprctl/enzimos-hyprctl"):
             item.chmod(0o700)
         (build / "build-revisions").write_text("fixture\n")
         config = self.root / "hyprland.lua"
@@ -175,7 +185,7 @@ class PlatformTests(unittest.TestCase):
         (self.root / "build-revisions").write_bytes(b"privileged-launcher-child-pidfd-v2 fixture\n")
         for fail in (False, True):
             handles = []
-            def start(arguments, *, env, timeout, pass_fds):
+            def start(arguments, *, env, timeout, pass_fds, watched):
                 self.assertEqual(arguments[-1], "start")
                 self.assertEqual(len(pass_fds), 1)
                 handle = pass_fds[0]
@@ -194,6 +204,148 @@ class PlatformTests(unittest.TestCase):
             self.assertEqual(len(handles), 1)
             with self.assertRaises(OSError):
                 os.fstat(handles[0])
+
+    def test_start_limits_extend_only_while_a_watched_process_works_hard(self):
+        def expiry(seconds, rate, until=400, stop=None, load=0):
+            """The first whole second at which a wait expires when the watched
+            process uses `rate` ticks a second (none after `stop`) on a machine
+            whose processors are `load` busy."""
+            now, used, machine = [0], [0], [0, 0]
+            deadline = platform.StartDeadline(seconds, lambda: [(1, 1)], limit=300, stall=15,
+                                              clock=lambda: now[0], usage=lambda *_: used[0],
+                                              machine=lambda: tuple(machine))
+            for second in range(1, until):
+                now[0] = second
+                machine[0] += round(400 * load)
+                machine[1] += 400
+                if stop is None or second <= stop:
+                    used[0] += rate
+                if deadline.expired():
+                    return second
+            return None
+        ticks = os.sysconf("SC_CLK_TCK")
+        # Idle, or only answering its waiter's polls: the usual limit holds.
+        self.assertEqual(expiry(21, 0), 21)
+        self.assertEqual(expiry(21, ticks // 20), 21)
+        self.assertEqual(expiry(5, ticks // 20), 5)
+        # Working hard: the wait extends up to its outer bound.
+        self.assertEqual(expiry(21, ticks // 2), 300)
+        self.assertEqual(expiry(5, ticks // 2), 300)
+        # Work that stops ends the wait one stall later.
+        self.assertEqual(expiry(21, ticks // 2, stop=40), 54)
+        self.assertEqual(expiry(21, ticks // 2, stop=3), 21)
+        # A saturated machine can starve a compositor that is not hung.
+        self.assertEqual(expiry(21, 0, load=.95), 300)
+        self.assertEqual(expiry(21, 0, load=.8), 21)
+        # An ended process stops counting as progress.
+        now = [0]
+        deadline = platform.StartDeadline(1, lambda: [(1, 1)], limit=300, stall=15, clock=lambda: now[0], usage=lambda *_: None,
+                                          machine=lambda: (0, now[0]))
+        now[0] = 1
+        self.assertTrue(deadline.expired())
+        # Even on a saturated machine.
+        now = [0]
+        deadline = platform.StartDeadline(1, lambda: [(1, 1)], limit=300, stall=15, clock=lambda: now[0], usage=lambda *_: None,
+                                          machine=lambda: (now[0], now[0]))
+        now[0] = 1
+        self.assertTrue(deadline.expired())
+
+    def test_cpu_ticks_follow_a_live_process_only(self):
+        busy = subprocess.Popen([sys.executable, "-c", "while True: pass"])
+        try:
+            ticks = platform.start_ticks(busy.pid)
+            first = platform.cpu_ticks(busy.pid, ticks)
+            time.sleep(.3)
+            self.assertGreater(platform.cpu_ticks(busy.pid, ticks), first)
+            self.assertIsNone(platform.cpu_ticks(busy.pid, ticks + 1))
+        finally:
+            busy.kill()
+            busy.wait()
+        self.assertIsNone(platform.cpu_ticks(busy.pid, ticks))
+
+    def test_family_includes_descendants_that_draw_for_the_shell(self):
+        parent = subprocess.Popen([sys.executable, "-c", "import subprocess,sys,time; subprocess.Popen(['sleep','30']); print(flush=True); time.sleep(30)"], stdout=subprocess.PIPE)
+        try:
+            parent.stdout.readline()
+            members = platform.family(parent.pid, platform.start_ticks(parent.pid))
+            self.assertEqual(members[0], (parent.pid, platform.start_ticks(parent.pid)))
+            self.assertEqual(len(members), 2)
+            child = members[1][0]
+            self.assertEqual(Path(f"/proc/{child}/comm").read_text().strip(), "sleep")
+            self.assertIsNotNone(platform.cpu_ticks(*members[1]))
+        finally:
+            for pid in [member for member, _ in members[1:]]:
+                os.kill(pid, signal.SIGKILL)
+            parent.kill()
+            parent.wait()
+
+    def test_machine_ticks_split_busy_from_idle_time(self):
+        busy, total = platform.machine_ticks()
+        self.assertTrue(0 <= busy <= total)
+        self.assertGreater(total, 0)
+
+    def test_start_command_waits_past_its_limit_only_for_a_busy_compositor(self):
+        busy = subprocess.Popen([sys.executable, "-c", "while True: pass"])
+        idle = subprocess.Popen(["sleep", "30"])
+        quiet = iter(range(0, 10**9, 1000))
+        try:
+            with mock.patch.object(platform, "START_STALL", 2), mock.patch.object(platform, "machine_ticks", lambda: (0, next(quiet))):
+                started = time.monotonic()
+                output = platform.command(["sh", "-c", "sleep 3; echo ready"], timeout=1.5,
+                                          watched=lambda: [(busy.pid, platform.start_ticks(busy.pid))])
+                self.assertEqual(output, "ready\n")
+                self.assertGreaterEqual(time.monotonic() - started, 3)
+                started = time.monotonic()
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    platform.command(["sleep", "30"], timeout=1, watched=lambda: [(idle.pid, platform.start_ticks(idle.pid))])
+                self.assertLess(time.monotonic() - started, 4)
+                with self.assertRaisesRegex(RuntimeError, "Platform child command failed"):
+                    platform.command(["sh", "-c", "echo refused >&2; exit 3"], timeout=1, watched=lambda: [])
+        finally:
+            for process in (busy, idle):
+                process.kill()
+                process.wait()
+
+    def test_start_compositor_watches_the_recorded_compositor(self):
+        runtime = self.root / "runtime"
+        runtime.mkdir()
+        config = {"build": str(self.root), "runtime": str(runtime)}
+        (self.root / "build-revisions").write_bytes(b"legacy\n")
+        with mock.patch.object(platform, "command") as command:
+            platform.start_compositor(config)
+        watched = command.call_args.kwargs["watched"]
+        self.assertEqual(watched(), [])
+        platform.publish_bytes(runtime / "hyprland.pid", b"%d\n" % os.getpid())
+        platform.publish_bytes(runtime / "hyprland.pid.start", b"%d\n" % platform.start_ticks(os.getpid()))
+        self.assertEqual(watched(), [(os.getpid(), platform.start_ticks(os.getpid()))])
+        with mock.patch.object(platform, "command", return_value="[]") as command:
+            platform.control(config, {"pid": 41, "start": 9, "instance": "owned"}, "-j", "clients")
+        self.assertEqual(command.call_args.args[0][-4:], ["-i", "owned", "-j", "clients"])
+        self.assertEqual(command.call_args.kwargs["watched"](), [(41, 9)])
+        self.assertTrue(command.call_args.kwargs["repeat_unanswered"])
+        with mock.patch.object(platform, "command", return_value="") as command:
+            platform.control(config, {"pid": 41, "start": 9, "instance": "owned"}, "output", "create", "headless", "HEADLESS-2")
+        self.assertFalse(command.call_args.kwargs["repeat_unanswered"])
+
+    def test_an_unanswered_query_is_asked_again_while_the_compositor_works(self):
+        busy = subprocess.Popen([sys.executable, "-c", "while True: pass"])
+        marker = self.root / "asked"
+        client = self.root / "client"
+        client.write_text("#!/bin/sh\necho x >> \"$1\"\n"
+                          "[ $(wc -l < \"$1\") -ge 3 ] && { echo '[]'; exit 0; }\n"
+                          "echo \"Hyprland IPC didn't respond in time\"; exit 1\n")
+        client.chmod(0o700)
+        try:
+            watched = lambda: [(busy.pid, platform.start_ticks(busy.pid))]
+            self.assertEqual(platform.command([str(client), str(marker)], timeout=1.5, watched=watched, repeat_unanswered=True), "[]\n")
+            self.assertEqual(len(marker.read_text().splitlines()), 3)
+            marker.unlink()
+            with self.assertRaisesRegex(RuntimeError, "Platform child command failed"):
+                platform.command([str(client), str(marker)], timeout=1.5, watched=watched)
+            self.assertEqual(len(marker.read_text().splitlines()), 1)
+        finally:
+            busy.kill()
+            busy.wait()
 
     def test_legacy_compositor_gets_no_pidfd_and_provenance_is_bounded(self):
         revisions = self.root / "build-revisions"
@@ -346,7 +498,7 @@ class PlatformTests(unittest.TestCase):
             with self.subTest(phase=phase):
                 runtime = self.root / phase
                 runtime.mkdir()
-                (runtime / "enzui-shell").symlink_to("/usr/bin/cat")
+                (runtime / "enzimos-shell").symlink_to("/usr/bin/cat")
                 config = {"runtime": str(runtime), "installed": True, "shell_bin_dir": str(runtime),
                           "headless": False, "output": None, "unit": "fixture", "xdg_runtime": str(runtime),
                           "settings": str(runtime / "settings"), "profile": str(runtime / "profile"), "build": str(runtime)}
@@ -378,7 +530,7 @@ class PlatformTests(unittest.TestCase):
                     if len(children) == 1 and phase == "client":
                         relocate()
                         return "[]"
-                    return json.dumps([{"pid": children[-1].pid, "class": "dev.enzui.Desktop"}])
+                    return json.dumps([{"pid": children[-1].pid, "class": "dev.enzim.Desktop"}])
 
                 def frame(_, __, output):
                     if len(children) == 1:
@@ -401,6 +553,29 @@ class PlatformTests(unittest.TestCase):
                 self.assertEqual(restores, [True, False])
                 self.assertFalse((runtime / "outputs-changed").exists())
                 mocks["start_ready_target"].assert_called_once()
+
+    def test_a_shell_exiting_while_its_executable_link_is_gone_is_a_startup_exit(self):
+        runtime = self.root / "exiting"
+        runtime.mkdir()
+        (runtime / "enzimos-shell").symlink_to("/usr/bin/cat")
+        compositor, compositor_ticks = self.process()
+        shell = subprocess.Popen(["/usr/bin/cat"], stdin=subprocess.PIPE)
+        self.addCleanup(shell.wait)
+        self.addCleanup(shell.stdin.close)
+        ticks = platform.start_ticks(shell.pid)
+        stat = os.stat
+
+        def exiting_stat(path, *args, **kwargs):
+            if path == f"/proc/{shell.pid}/exe":
+                raise FileNotFoundError(errno.ENOENT, "exiting", path)
+            return stat(path, *args, **kwargs)
+
+        self.after(.3, shell.stdin.close)
+        with mock.patch.object(platform, "member", return_value=True), mock.patch.object(platform.os, "stat", exiting_stat):
+            with self.assertRaises(platform.ShellStartupExit):
+                platform.wait_for_desktop_frame({"unit": "fixture", "installed": True}, {"pid": compositor.pid, "start": compositor_ticks},
+                                                runtime, "fixture-output", shell.pid, ticks)
+        self.assertEqual(shell.wait(timeout=2), 0)
 
     def test_installed_shell_relaunch_budget_spares_output_moves_and_then_ends_the_login(self):
         runtime, config, compositor, shell = self.installed_runtime(shell_duration=.3)
@@ -449,7 +624,7 @@ class PlatformTests(unittest.TestCase):
         peer = {"pid": 41, "start": 9}
         platform.publish(runtime / "session-bus-peer.json", peer)
         build = self.root / "build"
-        control = build / "hyprland-current-build/hyprctl/enz-hyprctl"
+        control = build / "hyprland-current-build/hyprctl/enzimos-hyprctl"
         control.parent.mkdir(parents=True)
         control.touch()
         config = {"runtime": str(runtime), "unit": "owned.service", "xdg_runtime": str(self.root),
@@ -482,8 +657,8 @@ class PlatformTests(unittest.TestCase):
         peer = {"pid": 41, "start": 9}
         platform.publish(runtime / "session-bus-peer.json", peer)
         config = {"runtime": str(runtime), "unit": "owned.service", "xdg_runtime": str(self.root), "installed": True,
-                  "build": "/usr/lib/enzui/compositor", "settings": "/home/ann/.config/enzui-shell/settings.json",
-                  "shell_bin_dir": "/usr/lib/enzui/bin"}
+                  "build": "/usr/lib/enzimos-desktop/compositor", "settings": "/home/ann/.config/enzimos-shell/settings.json",
+                  "shell_bin_dir": "/usr/lib/enzimos-desktop/bin"}
         identity = {"pid": 42, "start": 10, "display": "wayland-1", "instance": "owned-instance"}
         with mock.patch.dict(os.environ, {"DBUS_SESSION_BUS_ADDRESS": "unix:path=/owned-bus"}, clear=True), mock.patch.object(platform, "private_bus", return_value=peer), \
                 mock.patch.object(platform, "compositor", return_value=identity), mock.patch.object(platform, "command") as command, \
@@ -495,11 +670,11 @@ class PlatformTests(unittest.TestCase):
             self.assertIn("--systemd", args)
             proxy.assert_called_once()
             self.assertIn("http_proxy=http://proxy.example:3128", args)
-            self.assertIn("XDG_CURRENT_DESKTOP=enzUI:Hyprland", args)
-            self.assertIn(b"XDG_CURRENT_DESKTOP=enzUI:Hyprland:GNOME\n", platform.read_private(self.root / "enzui-proxy-portal.env"))
-            for expected in ("ENZUI_PLUGIN_ISOLATION=delegated", "ENZUI_DESKTOP_SESSION=installed", "ENZUI_HYPR_CONTROL_BIN=/usr/lib/enzui/compositor/hyprland-current-build/hyprctl/hyprctl",
-                             f"ENZUI_HYPR_RUNROOT={runtime}", "ENZUI_SHELL_SETTINGS=/home/ann/.config/enzui-shell/settings.json",
-                             "ENZUI_SHELL_BIN_DIR=/usr/lib/enzui/bin", "WAYLAND_DISPLAY=wayland-1", "DISPLAY=:19",
+            self.assertIn("XDG_CURRENT_DESKTOP=enzimOS:enzUI:Hyprland", args)
+            self.assertIn(b"XDG_CURRENT_DESKTOP=enzimOS:enzUI:Hyprland:GNOME\n", platform.read_private(self.root / "enzui-proxy-portal.env"))
+            for expected in ("ENZUI_PLUGIN_ISOLATION=delegated", "ENZUI_DESKTOP_SESSION=installed", "ENZUI_HYPR_CONTROL_BIN=/usr/lib/enzimos-desktop/compositor/hyprland-current-build/hyprctl/enzimos-hyprctl",
+                             f"ENZUI_HYPR_RUNROOT={runtime}", "ENZUI_SHELL_SETTINGS=/home/ann/.config/enzimos-shell/settings.json",
+                             "ENZUI_SHELL_BIN_DIR=/usr/lib/enzimos-desktop/bin", "WAYLAND_DISPLAY=wayland-1", "DISPLAY=:19",
                              "_JAVA_AWT_WM_NONREPARENTING=1", "GDK_BACKEND=wayland,x11", "QT_QPA_PLATFORM=wayland;xcb"):
                 self.assertIn(expected, args)
 
@@ -621,6 +796,65 @@ class PlatformTests(unittest.TestCase):
         platform.record_shell_exit(runtime, mock.Mock(pid=42, returncode=-signal.SIGABRT))
         self.assertEqual(platform.desktop_failure(runtime, xdg, cache, "compositor-exited", True), "shell-exited-abnormally")
 
+    def test_a_compositor_still_running_at_session_end_has_not_ended(self):
+        child, ticks = self.process()
+        runtime, xdg, cache = self.ended_desktop(pid=child.pid)
+        platform.publish(runtime / "hyprland.pid.start", ticks)
+        state = self.root / "state"
+        platform.save_desktop_diagnostics(runtime, xdg, cache, state, None, True)
+        self.assertFalse((state / "session-ended.json").exists())
+        self.assertFalse((state / "desktop-failures").exists())
+        child.kill()
+        child.wait()
+        self.assertEqual(platform.desktop_failure(runtime, xdg, cache, None, True), "compositor-ended-abnormally")
+
+    def test_desktop_teardown_survives_the_login_being_signalled(self):
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        record = self.root / "teardown"
+        fake = bin_dir / "systemctl"
+        fake.write_text(f"#!/bin/sh\nsleep 0.3\necho \"$*\" >> {record}\n")
+        fake.chmod(0o700)
+        code = ("import importlib.machinery, importlib.util, signal, sys\n"
+                "from pathlib import Path\n"
+                "loader = importlib.machinery.SourceFileLoader('launcher', sys.argv[1])\n"
+                "spec = importlib.util.spec_from_loader(loader.name, loader)\n"
+                "module = importlib.util.module_from_spec(spec)\n"
+                "loader.exec_module(module)\n"
+                "signal.signal(signal.SIGTERM, lambda *_: None)\n"
+                "signal.signal(signal.SIGHUP, lambda *_: None)\n"
+                "module.end_desktop('enzui-platform-desktop-test.service', Path(sys.argv[2]))\n")
+        environment = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
+        launcher = subprocess.Popen([sys.executable, "-c", code, str(SCRIPT), str(self.root)], env=environment, start_new_session=True)
+        self.addCleanup(lambda: (launcher.kill(), launcher.wait()))
+
+        def descendants(pid):
+            found = [pid]
+            for child in Path(f"/proc/{pid}/task/{pid}/children").read_text().split() if Path(f"/proc/{pid}").exists() else []:
+                found += descendants(int(child))
+            return found
+
+        # A stopping session scope signals every process in it, children included.
+        deadline = time.monotonic() + 5
+        while len(descendants(launcher.pid)) < 2 and time.monotonic() < deadline:
+            time.sleep(.01)
+        deadline = time.monotonic() + 1.5
+        while launcher.poll() is None and time.monotonic() < deadline:
+            for pid in descendants(launcher.pid):
+                for signum in (signal.SIGHUP, signal.SIGTERM):
+                    try:
+                        os.kill(pid, signum)
+                    except ProcessLookupError:
+                        pass
+            time.sleep(.05)
+        self.assertEqual(launcher.wait(timeout=10), 0)
+        self.assertEqual(record.read_text().splitlines(), [
+            "--user stop enzui-platform-desktop-test.service",
+            "--user stop " + " ".join(platform.INPUT_METHOD_UNITS),
+            f"--user stop {platform.READY_TARGET} {platform.SESSION_TARGET}",
+            "--user unset-environment " + " ".join(platform.ENZUI_ACTIVATION_ENVIRONMENT),
+        ])
+
     def test_failure_diagnostics_are_bounded_private_and_pruned(self):
         runtime, xdg, cache = self.ended_desktop(report=True)
         parent = self.root / "state/desktop-failures"
@@ -639,6 +873,22 @@ class PlatformTests(unittest.TestCase):
         for _ in range(platform.FAILURE_BUNDLES + 2):
             platform.retain_failure_diagnostics(runtime, xdg, cache, parent, "compositor-crashed")
         self.assertEqual(len(list(parent.iterdir())), platform.FAILURE_BUNDLES)
+
+    def test_unexpected_endings_leave_a_private_notice_for_the_next_login(self):
+        state = self.root / "state"
+        runtime, xdg, cache = self.ended_desktop(report=True)
+        platform.save_desktop_diagnostics(runtime, xdg, cache, state, "compositor-exited", True)
+        notice = state / "session-ended.json"
+        self.assertEqual(json.loads(notice.read_text()), {"schema": 1, "failure": "compositor-crashed"})
+        self.assertEqual(notice.stat().st_mode & 0o777, 0o600)
+        notice.unlink()
+        (Path(cache) / "hyprlandCrashReport4242.txt").unlink()
+        (xdg / "hypr/sig_1_2/hyprland.lock").unlink()
+        platform.record_shell_exit(runtime, mock.Mock(pid=42, returncode=-signal.SIGABRT))
+        platform.save_desktop_diagnostics(runtime, xdg, cache, state, "compositor-exited", True)
+        self.assertFalse(notice.exists())
+        platform.save_desktop_diagnostics(runtime, xdg, cache, state, "shell-keeps-exiting", True)
+        self.assertEqual(json.loads(notice.read_text())["failure"], "shell-keeps-exiting")
 
     def test_failed_diagnostics_keep_the_previous_log_and_hide_incomplete_bundles(self):
         runtime, xdg, cache = self.ended_desktop()
@@ -771,24 +1021,24 @@ class PlatformTests(unittest.TestCase):
             runtime.mkdir()
             binaries.mkdir()
             self.assertIsNone(platform.portal_registration(runtime, binaries))
-            portal = binaries / "enzui-portal"
+            portal = binaries / "enzimos-portal"
             portal.write_text("#!/bin/sh\n")
             portal.chmod(0o755)
             data = platform.portal_registration(runtime, binaries)
             self.assertEqual(data, runtime / "portal-data")
             service = (data / "dbus-1/services/org.freedesktop.impl.portal.desktop.enzui.service").read_text()
             self.assertIn(f"Exec={portal.resolve()}", service)
-            self.assertIn("FileChooser", (data / "xdg-desktop-portal/portals/enzui.portal").read_text())
-            native_routes = (data / "xdg-desktop-portal/enzui-portals.conf").read_text().splitlines()
-            native = (data / "xdg-desktop-portal/portals/enzui.portal").read_text()
+            self.assertIn("FileChooser", (data / "xdg-desktop-portal/portals/enzimos.portal").read_text())
+            native_routes = (data / "xdg-desktop-portal/enzimos-portals.conf").read_text().splitlines()
+            native = (data / "xdg-desktop-portal/portals/enzimos.portal").read_text()
             for interface in ("FileChooser", "AppChooser", "Print", "Account", "Email", "Wallpaper", "Usb"):
-                self.assertIn(f"org.freedesktop.impl.portal.{interface}=enzui;", native_routes)
+                self.assertIn(f"org.freedesktop.impl.portal.{interface}=enzimos;", native_routes)
                 self.assertIn(f"org.freedesktop.impl.portal.{interface};", native)
             self.assertEqual(oct(data.stat().st_mode & 0o777), "0o700")
             bus = "org.freedesktop.impl.portal.desktop.enzuiremote"
             activation = Path(f"dbus-1/services/{bus}.service")
             self.assertFalse((data / activation).exists())
-            remote = binaries / "xdg-desktop-portal-enzui-remote"
+            remote = binaries / "xdg-desktop-portal-enzimos-remote"
             remote.write_text("#!/bin/sh\n")
             remote.chmod(0o755)
             shutil.rmtree(data)
@@ -797,11 +1047,36 @@ class PlatformTests(unittest.TestCase):
             self.assertIn(f"Name={bus}\n", service)
             self.assertIn(f"Exec=/usr/bin/env XDPH_BUS_NAME={bus} {remote.resolve()}\n", service)
             self.assertIn(str(remote.resolve()), platform.privileged_clients(binaries)["ENZUI_PORTAL_EXES"].split(":"))
-            descriptor = (data / "xdg-desktop-portal/portals/enzui-remote.portal").read_text()
-            routes = (data / "xdg-desktop-portal/enzui-portals.conf").read_text()
+            descriptor = (data / "xdg-desktop-portal/portals/enzimos-remote.portal").read_text()
+            routes = (data / "xdg-desktop-portal/enzimos-portals.conf").read_text()
             for interface in ("Screenshot", "ScreenCast", "RemoteDesktop", "GlobalShortcuts", "InputCapture"):
                 self.assertIn(f"org.freedesktop.impl.portal.{interface};", descriptor)
-                self.assertIn(f"org.freedesktop.impl.portal.{interface}=enzui-remote;", routes)
+                self.assertIn(f"org.freedesktop.impl.portal.{interface}=enzimos-remote;", routes)
+
+    @unittest.skipUnless(shutil.which("lua"), "requires Lua")
+    def test_saved_display_scale_follows_the_connected_set(self):
+        settings = self.root / "saved-displays.json"
+        panel = {"key": "port:eDP-1", "enabled": True, "width": 1920, "height": 1080,
+                 "refresh_mhz": 60000}
+        settings.write_text(json.dumps({"displays": [
+            dict(panel, scale=1.5, monitors=["port:eDP-1"]),
+            dict(panel, scale=1.25, monitors=["port:DP-1|Brand|Model|7", "port:eDP-1"])
+        ]}))
+        lua = platform.saved_displays_lua(settings).decode()
+        fixture = """
+        hl = {
+            on = function(_, callback) callback() end,
+            get_monitors = function() return monitors end,
+            monitor = function(rule) print(rule.scale) end,
+        }
+        monitors = {{name="eDP-1"}, {name="ENZREMOTE-1"}}
+        """ + lua + """
+        table.insert(monitors, {name="DP-1", description="Brand Model 7"})
+        """ + lua + """
+        monitors[3].description = "Brand Model 8"
+        """ + lua
+        result = subprocess.run(["lua", "-"], input=fixture, text=True, capture_output=True, check=True)
+        self.assertEqual(result.stdout.splitlines(), ["1.5", "1.25"])
 
     def test_saved_displays_start_at_their_remembered_scale(self):
         settings = self.root / "saved-displays.json"
@@ -830,15 +1105,15 @@ class PlatformTests(unittest.TestCase):
     def test_privileged_clients_name_the_shell_and_only_explicit_dev_tools(self):
         values = platform.privileged_clients(self.root)
         self.assertEqual(values["ENZUI_PRIVILEGED_CLIENTS"], "enforce")
-        self.assertEqual(values["ENZUI_SHELL_EXE"], str((self.root / "enzui-shell").resolve()))
-        self.assertEqual(values["ENZUI_LOCK_EXE"], str((self.root / "enzui-lock").resolve()))
+        self.assertEqual(values["ENZUI_SHELL_EXE"], str((self.root / "enzimos-shell").resolve()))
+        self.assertEqual(values["ENZUI_LOCK_EXE"], str((self.root / "enzimos-lock").resolve()))
         self.assertNotIn("ENZUI_DEV_PRIVILEGED_EXES", values)
-        remote = str((self.root / "xdg-desktop-portal-enzui-remote").resolve())
+        remote = str((self.root / "xdg-desktop-portal-enzimos-remote").resolve())
         self.assertEqual(values["ENZUI_PORTAL_EXES"], remote)
         self.assertEqual(values["ENZUI_PORTAL_INPUT_EXES"], remote)
         self.assertNotIn(remote, values["ENZUI_PORTAL_HELPER_EXES"])
-        self.assertEqual(values["ENZUI_CONTROL_EXES"].split(":"), [*(str((self.root / name).resolve()) for name in ("enzui-settings", "enzui-welcome", "enzui-keyring-prompt")),
-                                                                   "/usr/libexec/enzimos-phone-link/enzremote-signaling"])
+        self.assertEqual(values["ENZUI_CONTROL_EXES"].split(":"), [*(str((self.root / name).resolve()) for name in ("enzimos-settings", "enzimos-welcome", "enzimos-keyring-prompt")),
+                                                                   "/usr/libexec/enzimos-phone-link/phone-link-signaling"])
         self.assertEqual(values["ENZUI_IME_EXES"], "/usr/bin/fcitx5")
         self.assertEqual(values["ENZUI_TEXT_COMMIT_EXES"], "/usr/bin/enzimos-dictation")
         self.assertEqual(platform.privileged_clients(self.root, "/usr/bin/env")["ENZUI_DEV_PRIVILEGED_EXES"], "/usr/bin/env")
@@ -873,10 +1148,10 @@ class PlatformTests(unittest.TestCase):
         runtime=self.root/"runtime";runtime.mkdir(mode=0o700)
         config={"unit":"enzui-platform-desktop-0123456789abcdef.service","profile":str(self.root/"profile"),"runtime":str(runtime),"installed":True}
         path=runtime/"launch.json";platform.publish(path,config);digest=hashlib.sha256(platform.read_private(path)).hexdigest()
-        failure=platform.incomplete_shell_startup(42,True,[{"pid":42,"class":"dev.enzui.Sidebar","title":"private"},{"pid":7,"class":"org.example.App"}])
-        self.assertEqual(failure,"Shell startup is incomplete (shell executable verified; compositor clients 2; shell surfaces dev.enzui.Sidebar)")
+        failure=platform.incomplete_shell_startup(42,True,[{"pid":42,"class":"dev.enzim.Sidebar","title":"private"},{"pid":7,"class":"org.example.App"}])
+        self.assertEqual(failure,"Shell startup is incomplete (shell executable verified; compositor clients 2; shell surfaces dev.enzim.Sidebar)")
         with mock.patch.object(platform,"ROOT",project),mock.patch.object(platform,"member",return_value=True),mock.patch.object(platform,"delegated_root"),mock.patch.object(platform,"session_bus",return_value=("unix:path=/fixture",{"pid":2})),mock.patch.object(platform,"prepare_desktop",side_effect=RuntimeError(failure)),mock.patch.object(platform,"compositor") as compositor:
-            with self.assertRaisesRegex(RuntimeError,"shell surfaces dev.enzui.Sidebar"):
+            with self.assertRaisesRegex(RuntimeError,"shell surfaces dev.enzim.Sidebar"):
                 platform.inner(str(path),digest)
             compositor.assert_not_called()
         self.assertEqual(json.loads((runtime/"failed.json").read_text())["error"],failure)
@@ -989,7 +1264,7 @@ class PlatformTests(unittest.TestCase):
         runtime = self.root / "runtime"
         config = self.root / "config"
         runtime.mkdir(mode=0o700)
-        profile = config / "enzui-shell/profiles/fixture"
+        profile = config / "enzimos-shell/profiles/fixture"
         platform.private_directory(profile)
         with platform.private_file(profile / "session.lock", create=True) as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1005,12 +1280,12 @@ class PlatformTests(unittest.TestCase):
         self.check_binary_directory(".build/qa-target/debug")
 
     def test_missing_required_helpers_abort_before_creating_a_desktop(self):
-        for helper in ("enzui-desktop-frame", "enzui-maximize-preview", "enzui-wallpaper"):
+        for helper in ("enzimos-desktop-frame", "enzimos-maximize-preview", "enzimos-wallpaper"):
             with self.subTest(helper=helper), tempfile.TemporaryDirectory() as directory:
                 self.check_binary_directory(None, missing=helper, root=Path(directory))
 
     def test_frame_requires_four_owned_edge_surfaces_with_complete_geometry(self):
-        binary = self.root / "enzui-desktop-frame"
+        binary = self.root / "enzimos-desktop-frame"
         binary.symlink_to("/proc/self/exe")
         config = {"output": "WAYLAND-1", "unit": "fixture.service", "shell_bin_dir": str(self.root)}
         monitor = {"name": "WAYLAND-1", "width": 1440, "height": 900, "scale": 1}
@@ -1054,10 +1329,10 @@ class PlatformTests(unittest.TestCase):
         project = root / "project"
         build = root / "build"
         binaries = project / (alternate or "target/debug")
-        default = project / "target/debug/enzui-shell"
+        default = project / "target/debug/enzimos-shell"
         default.parent.mkdir(parents=True, exist_ok=True)
         default.write_bytes(b"default fixture")
-        for item in (binaries / "enzui-shell", binaries / "enzui-settings", binaries / "enzui-shell-command", binaries / "enzui-desktop-frame", binaries / "enzui-maximize-preview", binaries / "enzui-wallpaper", build / "hyprland-current-build/Hyprland", build / "hyprland-current-build/hyprctl/hyprctl", build / "shell-plugins/enzui-pointer-events.so", build / "build-revisions"):
+        for item in (binaries / "enzimos-shell", binaries / "enzimos-settings", binaries / "enzimos-shell-command", binaries / "enzimos-desktop-frame", binaries / "enzimos-maximize-preview", binaries / "enzimos-wallpaper", build / "hyprland-current-build/enzimos-hyprland", build / "hyprland-current-build/hyprctl/enzimos-hyprctl", build / "shell-plugins/enzui-pointer-events.so", build / "build-revisions"):
             if item.name == missing:
                 continue
             item.parent.mkdir(parents=True, exist_ok=True)

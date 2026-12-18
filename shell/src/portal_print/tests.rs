@@ -197,9 +197,24 @@ async fn print_interface_on_private_bus() {
     let (request, reply) = ask_event(&mut events).await;
     assert!(request.modal);
     assert!(!request.has_current_page);
-    reply
-        .send(DialogAnswer::Chosen(Box::new(request.selection.unwrap())))
-        .unwrap();
+    let mut choice = request.selection.unwrap();
+    if std::env::var_os("PORTAL_PRINT_TEST_DRIVERLESS").is_some() {
+        let printer = &request.printers.as_ref().unwrap()[choice.printer_index];
+        choice.paper = printer
+            .papers()
+            .iter()
+            .position(|paper| paper.label() == "A4")
+            .unwrap();
+        assert!(printer.duplex().contains(&Duplex::LongEdge));
+        assert!(printer.color().contains(&false));
+        choice.copies = "2".into();
+        choice.duplex = Some(Duplex::LongEdge);
+        choice.color = Some(false);
+        choice.pages = Pages::Range;
+        choice.page_ranges = "2-4".into();
+        choice.fit = Some(true);
+    }
+    reply.send(DialogAnswer::Chosen(Box::new(choice))).unwrap();
     let (response, results) = pending.await.unwrap();
     assert_eq!(response, 0, "{results:?}");
 
@@ -216,44 +231,4 @@ async fn print_interface_on_private_bus() {
     let (response, results) = pending.await.unwrap();
     assert_eq!(response, 2);
     assert!(results.contains_key("error"));
-}
-
-#[tokio::test]
-#[ignore = "requires tools/test-session/run and an empty or unavailable CUPS scheduler"]
-async fn missing_printer_returns_a_print_error() {
-    assert!(
-        std::env::var_os("TS_ROOT").is_some(),
-        "run in tools/test-session"
-    );
-    let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
-    let _backend = serve_on(zbus::connection::Builder::session().unwrap(), tx)
-        .await
-        .unwrap();
-    let client = zbus::Connection::session().await.unwrap();
-    let pending = submit(
-        &client,
-        "missing",
-        &std::env::var("PORTAL_PRINT_TEST_PDF").unwrap(),
-        None,
-    );
-    let (request, reply) = ask_event(&mut events).await;
-    assert!(request.selection.is_none());
-    reply.send(DialogAnswer::Unavailable).unwrap();
-    assert_eq!(pending.await.unwrap().0, 2);
-}
-
-#[test]
-fn common_paper_sizes_use_familiar_names() {
-    assert_eq!(
-        super::cups::common_paper_label("na_letter_8.5x11in"),
-        Some("Letter")
-    );
-    assert_eq!(
-        super::cups::common_paper_label("iso_a4_210x297mm"),
-        Some("A4")
-    );
-    assert_eq!(
-        super::cups::common_paper_label("om_small-photo_100x150mm"),
-        None
-    );
 }

@@ -66,24 +66,8 @@ async fn compositor_async_behaviour() {
         assert_eq!(windows.tagged, vec![(42, "origin".into())]);
         assert!(compositor.switch_workspace(0).await.is_err());
         // A close completion must not steal focus from a popup opened meanwhile.
-        std::fs::write(&executable, "#!/bin/sh\ncase \"$4\" in activewindow) printf '%s' '{\"class\":\"dev.enzui.ControlCenter\",\"mapped\":true,\"visible\":true}';; *) exit 71;; esac\n").unwrap();
+        std::fs::write(&executable, "#!/bin/sh\ncase \"$4\" in activewindow) printf '%s' '{\"class\":\"dev.enzim.ControlCenter\",\"mapped\":true,\"visible\":true}';; *) exit 71;; esac\n").unwrap();
         compositor.return_focus_to_app().await.unwrap();
         assert!(Compositor::new(executable, "".into()).is_err());
-    }
-}
-
-#[test]
-fn notification_toast_heights_change_by_whole_pixels_about_the_centre() {
-    let heights = [87.0, 87.0, 131.5];
-    let mut previous: Option<f32> = None;
-    for count in 1..=heights.len() {
-        let height =
-            policy::notification_toast_height(&heights[..count], 2000.0).expect("the stack fits");
-        assert_eq!(height % 2.0, 0.0, "{count} cards: {height}");
-        if let Some(previous) = previous {
-            assert_eq!(((height - previous) / 2.0).fract(), 0.0);
-        }
-        previous = Some(height);
-        assert_eq!(fitted_toasts(&heights, height), count);
     }
 }

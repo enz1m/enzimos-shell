@@ -1,11 +1,11 @@
 use super::*;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 
 impl SettingsApp {
     /// Shows the part of a page a route lives in when the page builds it only
     /// for the current choice, such as the wallpaper kind.
     fn show_route_section(&mut self, route: &str) {
-        use enzui_shell::desktop_preferences::WallpaperKind;
+        use enzimos_shell::desktop_preferences::WallpaperKind;
         if route == "wallpaper/color" {
             self.wallpaper.reveal_color_editor();
         }
@@ -122,7 +122,7 @@ impl SettingsApp {
             Message::Center(event) => self.center_event(event),
             Message::ApplicationWake => self.application_wake(),
             Message::BackgroundTaskRefused(error) => {
-                eprintln!("enzui-settings: windowless task refused: {error}");
+                eprintln!("enzimos-settings: windowless task refused: {error}");
                 Task::none()
             }
             Message::AgentClock(reading) => self.agent_clock_read(*reading),
@@ -157,17 +157,26 @@ impl SettingsApp {
                     self.chrome
                         .update(enzui_widgets::app_shell::ShellWindowEvent::Observed(id))
                         .map(Message::WindowState),
-                    window::size(id).map(move |size| Message::ViewportHeight(id, size.height)),
+                    window::size(id).map(move |size| Message::WindowResized(id, size)),
                     self.activate_pending_launches(id),
                 ])
             }
-            Message::ViewportHeight(id, height) => {
+            Message::WindowResized(id, size) => {
                 if self.window == Some(id)
-                    && height.is_finite()
-                    && height > 0.0
-                    && self.viewport_height != height
+                    && size.width.is_finite()
+                    && size.height.is_finite()
+                    && size.width >= 240.0
+                    && size.height >= 240.0
+                    && !self.chrome.fullscreen()
                 {
-                    self.viewport_height = height;
+                    self.window_size = Some(size);
+                }
+                if self.window == Some(id)
+                    && size.height.is_finite()
+                    && size.height > 0.0
+                    && self.viewport_height != size.height
+                {
+                    self.viewport_height = size.height;
                     Task::none()
                 } else {
                     window::invalidate(window::Invalidation::none())
@@ -258,6 +267,12 @@ impl SettingsApp {
                 Task::none()
             }
             Message::Filter(value) => {
+                if self.filter.trim().is_empty() && !value.trim().is_empty() {
+                    self.navigation.pre_filter = Some(self.current_location());
+                } else if value.trim().is_empty() {
+                    self.navigation.pre_filter = None;
+                }
+                self.file_chooser_leave();
                 self.users_leave();
                 self.sandbox_leave();
                 self.developer_leave();
@@ -265,13 +280,19 @@ impl SettingsApp {
                 self.phone_leave();
                 self.backup_setup_leave();
                 self.dev_tools_launch.cancel(false);
-                self.navigation.reset_scroll();
+                // Reuse the keyed search cards while refining a query at the top.
+                // Replacing the scroll tree also drops every shaped paragraph.
+                if self.filter.trim().is_empty()
+                    || value.trim().is_empty()
+                    || self.navigation.scroll.get().y != 0.0
+                {
+                    self.navigation.reset_scroll();
+                }
                 self.navigation.cancel();
                 self.navigation.selected = None;
                 self.controls.navigation();
                 self.numeric.cancel();
                 self.nav.dismiss_overlay();
-                self.picker = None;
                 if !self.wallpaper.busy {
                     self.image_purpose = super::ImagePurpose::Desktop;
                 }
@@ -287,6 +308,9 @@ impl SettingsApp {
                 if open && self.menu.as_ref() == Some(&key) {
                     self.menu = None;
                 } else if open {
+                    if key == "appearance/app_style" {
+                        self.app_style.discover();
+                    }
                     self.menu = Some(key);
                 } else if self.menu.as_ref() == Some(&key) {
                     self.menu = None;
@@ -296,9 +320,10 @@ impl SettingsApp {
             Message::Reveal(route) | Message::RevealSection(route) => {
                 let section = matches!(message, Message::RevealSection(_));
                 self.dev_tools_launch.cancel(false);
-                if let Some(entry) = enzui_shell::settings_catalog::find(route)
+                if let Some(entry) = enzimos_shell::settings_catalog::find(route)
                     .filter(|entry| !self.route_refused(entry.route))
                 {
+                    self.record_history(entry.category(), Some(entry.route));
                     self.sandbox_leave();
                     self.developer_leave();
                     self.remote_leave();
@@ -432,7 +457,6 @@ impl SettingsApp {
                 self.wallpaper.settle_preview();
                 Task::none()
             }
-            Message::WallpaperPicker(message) => self.wallpaper_picker_message(message),
             Message::PreviewAlertSound => {
                 if self.controls_live() && !self.layout_preview {
                     let alerts = self.settings.notifications.policy.alerts;
@@ -478,7 +502,7 @@ impl SettingsApp {
                         .as_ref()
                         .is_some_and(|value| value["shell_style_version"] == 1);
                 self.desktop_status = status.value.and_then(|value| {
-                    if enzui_shell::desktop_preferences::CompositorPreferences::from_json(Some(
+                    if enzimos_shell::desktop_preferences::CompositorPreferences::from_json(Some(
                         value.get("preferences")?,
                     ))
                     .ok()?
@@ -513,7 +537,11 @@ impl SettingsApp {
             }
             Message::Page(Page::Notifications) if !self.layout_preview => Task::none(),
             Message::Page(page) if self.route_refused(page.page()) => Task::none(),
+            Message::NavigateBack => self.navigate_history(false),
+            Message::NavigateForward => self.navigate_history(true),
+            Message::HistoryButton(forward) => self.history_button(forward),
             Message::Page(page) => {
+                self.record_history(page, None);
                 self.prewarm = None;
                 self.file_chooser_leave();
                 self.startup.close();
@@ -531,7 +559,6 @@ impl SettingsApp {
                 self.controls.navigation();
                 self.numeric.cancel();
                 self.nav.dismiss_overlay();
-                self.picker = None;
                 if !self.wallpaper.busy {
                     self.image_purpose = super::ImagePurpose::Desktop;
                 }
@@ -561,7 +588,7 @@ impl SettingsApp {
                 self.nav = nav;
                 Task::none()
             }
-            Message::Layout(enzui_shell::settings_layout::Action::Reset)
+            Message::Layout(enzimos_shell::settings_layout::Action::Reset)
                 if !self.closing && self.layout_preview && !self.busy && !self.plugins.busy() =>
             {
                 self.busy = true;
@@ -572,7 +599,7 @@ impl SettingsApp {
                 Task::perform(
                     async move {
                         tokio::task::spawn_blocking(move || {
-                            enzui_shell::plugins::store::Store::for_settings(settings)?
+                            enzimos_shell::plugins::store::Store::for_settings(settings)?
                                 .reconcile_layout(true)
                         })
                         .await
@@ -581,12 +608,12 @@ impl SettingsApp {
                     Message::Saved,
                 )
             }
-            Message::Layout(enzui_shell::settings_layout::Action::Reset) => Task::none(),
+            Message::Layout(enzimos_shell::settings_layout::Action::Reset) => Task::none(),
             Message::Layout(action)
                 if !self.closing && self.layout_preview && !self.resetting_layout =>
             {
                 let mut layout = (*self.settings.layout).clone();
-                match action.apply(&mut layout) {
+                match action.apply(&mut layout, self.settings.assistant_bar_button()) {
                     Ok(()) => self.update(Message::Change(Change::Layout {
                         expected: std::sync::Arc::clone(&self.settings.layout),
                         value: std::sync::Arc::new(layout),
@@ -599,13 +626,13 @@ impl SettingsApp {
             }
             Message::Layout(_) => Task::none(),
             Message::Change(Change::Layout { .. }) if self.resetting_layout => Task::none(),
-            Message::Change(Change::ShellStyle(enzui_shell::shell_style::ShellStyle::Islands))
+            Message::Change(Change::ShellStyle(enzimos_shell::shell_style::ShellStyle::Islands))
                 if !self.islands_supported =>
             {
                 Task::none()
             }
             Message::Change(Change::Compositor(
-                enzui_shell::desktop_preferences::OptionKey::AnimationRate,
+                enzimos_shell::desktop_preferences::OptionKey::AnimationRate,
                 _,
             )) if !self.motion_supported && !self.closing => {
                 self.error = Some(tr("shell-animation-speed-requires-a-current-managed-desktop-this-session-will-not-be").into());
@@ -616,13 +643,13 @@ impl SettingsApp {
                     self.font_query = None;
                 }
                 if let Change::Compositor(
-                    enzui_shell::desktop_preferences::OptionKey::Rounding,
+                    enzimos_shell::desktop_preferences::OptionKey::Rounding,
                     radius,
                 ) = change
                     && let Ok(radius) = u16::try_from(radius)
                 {
                     if self.themes.is_some() {
-                        self.theme = enzui_shell::theme_store::Store::read(&theme_paths());
+                        self.theme = enzimos_shell::theme_store::Store::read(&theme_paths());
                     }
                     if let Err(error) = theme_settings::update(
                         &mut self.theme,
@@ -651,7 +678,7 @@ impl SettingsApp {
                         .as_deref()
                         .is_some_and(|path| {
                             self.settings.wallpaper.kind
-                                != enzui_shell::desktop_preferences::WallpaperKind::Image
+                                != enzimos_shell::desktop_preferences::WallpaperKind::Image
                                 || self.settings.wallpaper.image.as_deref() != Some(path)
                         })
                     {
@@ -684,6 +711,7 @@ impl SettingsApp {
                 self.resetting_layout = false;
                 match result {
                     Ok(mut settings) => {
+                        self.opening = false;
                         // A native import is complete only once its cached image is persisted.
                         if self
                             .wallpaper
@@ -694,7 +722,7 @@ impl SettingsApp {
                                     settings.session.lock_clock.background.as_deref() == Some(path)
                                 } else {
                                     settings.wallpaper.kind
-                                        == enzui_shell::desktop_preferences::WallpaperKind::Image
+                                        == enzimos_shell::desktop_preferences::WallpaperKind::Image
                                         && settings.wallpaper.image.as_deref() == Some(path)
                                 }
                             })
@@ -753,6 +781,7 @@ impl SettingsApp {
                     return Task::none();
                 }
                 self.reading = false;
+                self.opening = false;
                 let mut agent = Task::none();
                 if !self.busy {
                     match result {
@@ -801,15 +830,21 @@ impl SettingsApp {
                 // version; the AI service refuses the old executable.
                 if self.window.is_none()
                     && !self.busy
-                    && enzui_shell::system_settings::live_updates::executable_replaced()
+                    && enzimos_shell::system_settings::live_updates::executable_replaced()
                 {
-                    let error = enzui_shell::system_settings::live_updates::restart_self();
-                    eprintln!("enzui-settings: restart into the updated version failed: {error}");
+                    let error = enzimos_shell::system_settings::live_updates::restart_self();
+                    eprintln!("enzimos-settings: restart into the updated version failed: {error}");
                 }
                 self.tick()
             }
             Message::Connectivity => self.network_changed(),
             Message::Close | Message::Window(WindowCommand::Close) => {
+                if let Some(size) = self
+                    .window_size
+                    .filter(|size| !super::fills_work_area(*size, super::launch_work_area()))
+                {
+                    super::navigation::save_window_size(size);
+                }
                 if self.filter.trim().is_empty()
                     && let Some(route) = self
                         .navigation
@@ -833,7 +868,6 @@ impl SettingsApp {
                     .flush(&self.settings)
                     .map_or_else(Task::none, |change| self.update(Message::Change(change)));
                 self.numeric.close();
-                self.picker = None;
                 if !self.wallpaper.busy {
                     self.image_purpose = super::ImagePurpose::Desktop;
                 }
@@ -857,13 +891,23 @@ impl SettingsApp {
             Message::Window(command) => self.chrome.run_command(command),
             Message::WindowState(event) => self.chrome.update(event).map(Message::WindowState),
             Message::LockFontOpen(open) => self.lock_font_open(open),
+            Message::LightBarCustom(open) => {
+                self.light_bar_custom = open;
+                Task::none()
+            }
+            Message::LightBarPreset(color) => {
+                self.light_bar_custom = false;
+                Task::done(Message::Change(enzimos_shell::settings::Change::LightBar(
+                    enzimos_shell::googlebook_light_bar::Change::Color(color),
+                )))
+            }
             Message::LockFontMove(movement) => self.lock_font_move(movement),
             Message::LockFontSelect(family) => {
                 self.menu = None;
                 let change = if family == "Fredoka" {
-                    enzui_shell::session_preferences::SessionChange::LockFontReset
+                    enzimos_shell::session_preferences::SessionChange::LockFontReset
                 } else {
-                    enzui_shell::session_preferences::SessionChange::LockFont(Some(family))
+                    enzimos_shell::session_preferences::SessionChange::LockFont(Some(family))
                 };
                 self.update(Message::Change(Change::Session(change)))
             }
@@ -902,7 +946,7 @@ impl SettingsApp {
             Message::ReduceMotion(reduced) => {
                 self.theme_editor_generation = self.theme_editor_generation.wrapping_add(1);
                 if self.themes.is_some() {
-                    self.theme = enzui_shell::theme_store::Store::read(&theme_paths());
+                    self.theme = enzimos_shell::theme_store::Store::read(&theme_paths());
                 }
                 if let Err(error) = theme_settings::update(
                     &mut self.theme,
@@ -911,8 +955,8 @@ impl SettingsApp {
                     self.error = Some(error);
                     return Task::none();
                 }
-                let animations = enzui_shell::desktop_preferences::OptionKey::Animations;
-                self.update(Message::Change(enzui_shell::settings::Change::Compositor(
+                let animations = enzimos_shell::desktop_preferences::OptionKey::Animations;
+                self.update(Message::Change(enzimos_shell::settings::Change::Compositor(
                     animations,
                     i32::from(!reduced),
                 )))
@@ -934,7 +978,7 @@ impl SettingsApp {
                 let reload = Task::perform(
                     async move {
                         tokio::task::spawn_blocking(|| {
-                            enzui_shell::theme_store::Store::read(&theme_paths())
+                            enzimos_shell::theme_store::Store::read(&theme_paths())
                         })
                         .await
                         .ok()
@@ -963,7 +1007,7 @@ impl SettingsApp {
                 let generation = self.theme_editor_generation;
                 let compositor = (matches!(&action, theme_settings::Action::Choose { .. })
                     && !self.tokens().motion.reduced_motion)
-                    .then(enzui_shell::compositor::Compositor::from_environment)
+                    .then(enzimos_shell::compositor::Compositor::from_environment)
                     .and_then(Result::ok);
                 Task::perform(
                     async move {
@@ -981,7 +1025,7 @@ impl SettingsApp {
             Message::ThemePrepared(_, action) => {
                 self.theme_editor_generation = self.theme_editor_generation.wrapping_add(1);
                 if self.themes.is_some() {
-                    self.theme = enzui_shell::theme_store::Store::read(&theme_paths());
+                    self.theme = enzimos_shell::theme_store::Store::read(&theme_paths());
                 }
                 let chosen = match &action {
                     theme_settings::Action::Choose { before, after } => Some((*before, *after)),
@@ -996,7 +1040,7 @@ impl SettingsApp {
                 };
                 let mut tasks = Vec::new();
                 if chosen.is_some()
-                    && let Ok(compositor) = enzui_shell::compositor::Compositor::from_environment()
+                    && let Ok(compositor) = enzimos_shell::compositor::Compositor::from_environment()
                 {
                     tasks.push(Task::perform(
                         async move {
@@ -1009,13 +1053,13 @@ impl SettingsApp {
                     let id = choices.scheme.to_id_string();
                     if self.settings.theme_scheme.as_ref() != Some(&id) {
                         tasks.push(self.update(Message::Change(
-                            enzui_shell::settings::Change::ThemeScheme(id),
+                            enzimos_shell::settings::Change::ThemeScheme(id),
                         )));
                     }
                     if choices.corners != before.corners {
-                        let rounding = enzui_shell::desktop_preferences::OptionKey::Rounding;
+                        let rounding = enzimos_shell::desktop_preferences::OptionKey::Rounding;
                         tasks.push(self.update(Message::Change(
-                            enzui_shell::settings::Change::Compositor(
+                            enzimos_shell::settings::Change::Compositor(
                                 rounding,
                                 i32::from(choices.corners.window_radius()),
                             ),
@@ -1030,8 +1074,8 @@ impl SettingsApp {
         self.controller_context_changed();
         let tokens = self.tokens();
         let published =
-            self.themes.is_none() && enzui_shell::font_settings::publish_text_defaults(&tokens);
-        let font = enzui_shell::font_settings::renderer_default(&tokens);
+            self.themes.is_none() && enzimos_shell::font_settings::publish_text_defaults(&tokens);
+        let font = enzimos_shell::font_settings::renderer_default(&tokens);
         let renderer_font =
             if self.themes.is_some() || self.renderer_font == Some(font) && !published {
                 Task::none()
@@ -1039,7 +1083,7 @@ impl SettingsApp {
                 self.renderer_font = Some(font);
                 iced::font::set_defaults(
                     font,
-                    enzui_shell::font_settings::renderer_text_size(&tokens),
+                    enzimos_shell::font_settings::renderer_text_size(&tokens),
                 )
             };
         if let Some(failure) = saved {

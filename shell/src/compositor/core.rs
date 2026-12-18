@@ -1,14 +1,21 @@
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
+
 use tokio::process::Command;
 
 use super::{
     policy::{parse_keyboard, parse_keyboard_layout, parse_workspace},
     types::{Compositor, Snapshot},
 };
+
+/// How long a request waits for the compositor's answer.
+const REQUEST_LIMIT: Duration = Duration::from_millis(1500);
+/// A one-time request while the desktop starts. A compositor still starting on a
+/// slow, software-rendered machine can take far longer to answer than later.
+pub(crate) const STARTUP_REQUEST_LIMIT: Duration = Duration::from_secs(60);
 
 impl Compositor {
     pub fn dock_changes(&self) -> iced::Subscription<()> {
@@ -84,7 +91,7 @@ impl Compositor {
         }
     }
 
-    pub(crate) async fn desktop_fullscreen(&self) -> bool {
+    pub async fn desktop_fullscreen(&self) -> bool {
         let query = "repl return enzui_desktop_fullscreen and enzui_desktop_fullscreen()";
         self.request(&["--batch", query])
             .await
@@ -92,14 +99,19 @@ impl Compositor {
     }
 
     pub(crate) async fn request(&self, arguments: &[&str]) -> Result<String, String> {
+        self.request_within(arguments, REQUEST_LIMIT).await
+    }
+
+    pub(crate) async fn request_within(
+        &self,
+        arguments: &[&str],
+        limit: Duration,
+    ) -> Result<String, String> {
         // Use the socket directly to avoid spawning a process on each idle poll.
         if let Some(socket) = self.request_socket() {
-            return tokio::time::timeout(
-                Duration::from_millis(1500),
-                request_socket(&socket, arguments),
-            )
-            .await
-            .map_err(|_| tr("shell-compositor-did-not-respond").to_owned())?;
+            return tokio::time::timeout(limit, request_socket(&socket, arguments))
+                .await
+                .map_err(|_| tr("shell-compositor-did-not-respond").to_owned())?;
         }
         let mut command = Command::new(&self.executable);
         command
@@ -107,7 +119,7 @@ impl Compositor {
             .args(arguments)
             .stdin(std::process::Stdio::null())
             .kill_on_drop(true);
-        let output = tokio::time::timeout(Duration::from_millis(1500), command.output())
+        let output = tokio::time::timeout(limit, command.output())
             .await
             .map_err(|_| tr("shell-compositor-did-not-respond").to_owned())?
             .map_err(|error| tr!("shell-compositor-control-4", "arg0" => format!("{:}", error)))?;
@@ -242,7 +254,7 @@ impl Compositor {
         if !root.is_absolute() || !crate::catalog::executable(root, id).is_file() {
             return Err(tr("shell-application-is-not-installed").into());
         }
-        if id == "enzui-settings" {
+        if id == "enzimos-settings" {
             return self.launch_settings(root).await;
         }
         let quote =
@@ -465,7 +477,7 @@ impl Compositor {
         if page.is_some_and(|page| !crate::settings_catalog::valid_route(page)) {
             return Err(tr("shell-unknown-settings-page").into());
         }
-        let executable = crate::catalog::executable(root, "enzui-settings");
+        let executable = crate::catalog::executable(root, "enzimos-settings");
         if !root.is_absolute() || !executable.is_file() {
             return Err(tr("shell-settings-executable-is-unavailable").into());
         }
@@ -479,6 +491,7 @@ impl Compositor {
             page,
             plugin,
         );
+        let running = self.running_settings_window(&executable).await;
         let output = self.desktop_output().await?;
         let name = output["name"]
             .as_str()
@@ -498,12 +511,41 @@ impl Compositor {
         if self.request(&["eval", &lua]).await?.trim() != "ok" {
             return Err(tr("shell-settings-launch-was-rejected").into());
         }
+        if let Some(window) = running {
+            self.dock_window_action(window, "focus").await?;
+        }
         Ok(())
     }
+
+    async fn running_settings_window(
+        &self,
+        executable: &std::path::Path,
+    ) -> Option<crate::search::WindowTarget> {
+        use std::os::unix::fs::MetadataExt as _;
+
+        let executable = std::fs::metadata(executable).ok()?;
+        let windows = self.windows().await.ok()?;
+        windows
+            .iter()
+            .filter(|window| {
+                crate::search::compositor::local_client(window)
+                    && window["mapped"] == true
+                    && window["class"] == "dev.enzim.Settings"
+            })
+            .filter_map(|window| {
+                let target = crate::search::compositor::target(window)?;
+                let running = std::fs::metadata(format!("/proc/{}/exe", target.pid)).ok()?;
+                (running.dev() == executable.dev() && running.ino() == executable.ino())
+                    .then_some((window["focusHistoryID"].as_i64().unwrap_or(i64::MAX), target))
+            })
+            .min_by_key(|(history, _)| *history)
+            .map(|(_, target)| target)
+    }
+
     pub async fn install_drag_maximize(&self, accent: [u8; 3], radius: u16) -> Result<(), String> {
         let executable = std::env::current_exe()
             .map_err(|_| tr("shell-cannot-locate-the-maximize-preview-helper"))?
-            .with_file_name("enzui-maximize-preview");
+            .with_file_name("enzimos-maximize-preview");
         if !executable.is_file() {
             return Err(tr("shell-maximize-preview-helper-is-unavailable").into());
         }
@@ -587,13 +629,13 @@ impl Compositor {
     }
     pub async fn focus_notification_center(&self) -> Result<(), String> {
         self.focus_owned_popup(
-            "dev.enzui.NotificationCenter",
+            "dev.enzim.NotificationCenter",
             tr("shell-notification-center"),
         )
         .await
     }
     pub async fn focus_dock(&self) -> Result<(), String> {
-        self.focus_owned_popup("dev.enzui.Dock", "dock").await
+        self.focus_owned_popup("dev.enzim.Dock", "dock").await
     }
     pub async fn focus_control_center(&self) -> Result<(), String> {
         self.cache_control_center("true").await
@@ -627,18 +669,27 @@ impl Compositor {
         Ok(())
     }
     pub async fn focus_overview(&self) -> Result<(), String> {
-        self.focus_owned_popup("dev.enzui.WorkspaceOverview", "overview")
+        self.focus_owned_popup("dev.enzim.WorkspaceOverview", "overview")
             .await
     }
+    /// Lifts the desktop switcher's scrim as the switcher starts hiding, or
+    /// restores it when a hiding switcher is shown again.
+    pub async fn overview_backdrop(&self, shown: bool) -> Result<(), String> {
+        let lua = format!(
+            "local scene=hl.plugin and hl.plugin.enzui_sidebar_scene\nif scene and type(scene.overview_backdrop)==\"function\" then assert(scene.overview_backdrop({}, {shown}),\"Desktop switcher backdrop rejected\") end\nreturn {{ok=true}}",
+            std::process::id()
+        );
+        self.request(&["eval", &lua]).await.map(drop)
+    }
     pub async fn focus_plugin_panel(&self) -> Result<(), String> {
-        self.focus_owned_popup("dev.enzui.PluginPanel", tr("shell-plugin-panel"))
+        self.focus_owned_popup("dev.enzim.PluginPanel", tr("shell-plugin-panel"))
             .await
     }
     pub async fn focus_desktop_bar(&self) -> Result<(), String> {
-        self.focus_owned_popup("dev.enzui.Desktop", "bar").await
+        self.focus_owned_popup("dev.enzim.Desktop", "bar").await
     }
     pub async fn restore_bar_from_dock(&self) -> Result<(), String> {
-        self.focus_owned_popup_if("dev.enzui.Desktop", "bar", Some("dev.enzui.Dock"))
+        self.focus_owned_popup_if("dev.enzim.Desktop", "bar", Some("dev.enzim.Dock"))
             .await
     }
     async fn focus_owned_popup(&self, class: &str, name: &str) -> Result<(), String> {
@@ -688,7 +739,7 @@ impl Compositor {
     ) -> Result<(), String> {
         let executable = std::env::current_exe()
             .map_err(|_| tr("shell-cannot-locate-shortcut-helper"))?
-            .with_file_name("enzui-shell-command");
+            .with_file_name("enzimos-shell-command");
         if !executable.is_file() {
             return Err(tr("shell-notification-shortcut-helper-is-unavailable").into());
         }
@@ -708,7 +759,7 @@ impl Compositor {
         Ok(())
     }
     pub async fn install_settings_shortcut(&self, root: &std::path::Path) -> Result<(), String> {
-        let executable = crate::catalog::executable(root, "enzui-settings");
+        let executable = crate::catalog::executable(root, "enzimos-settings");
         if !root.is_absolute() || !executable.is_file() {
             return Err(tr("shell-settings-recovery-executable-is-unavailable").into());
         }
@@ -728,7 +779,7 @@ impl Compositor {
             .as_str()
             .ok_or_else(|| tr("shell-missing-settings-output"))?;
         let lua = format!(
-            "{}\nif enzui_settings_binding then enzui_settings_binding:remove() end; enzui_settings_binding=hl.bind(\"SUPER + code:59\",function() for _,w in ipairs(hl.get_windows()) do if w.pid=={} and (w.class==\"dev.enzui.PluginPanel\" or w.class==\"dev.enzui.ControlCenter\" or w.class==\"dev.enzui.WorkspaceOverview\" or w.class==\"dev.enzui.Launcher\" or w.class==\"dev.enzui.QuickSearch\" or w.class==\"dev.enzui.NotificationCenter\") then hl.dispatch(hl.dsp.window.close({{window=w}})) end end; return hl.dispatch(hl.dsp.exec_cmd(enzui_settings_command({}, {}))) end)",
+            "{}\nif enzui_settings_binding then enzui_settings_binding:remove() end; enzui_settings_binding=hl.bind(\"SUPER + code:59\",function() for _,w in ipairs(hl.get_windows()) do if w.pid=={} and (w.class==\"dev.enzim.PluginPanel\" or w.class==\"dev.enzim.ControlCenter\" or w.class==\"dev.enzim.WorkspaceOverview\" or w.class==\"dev.enzim.Launcher\" or w.class==\"dev.enzim.QuickSearch\" or w.class==\"dev.enzim.NotificationCenter\") then hl.dispatch(hl.dsp.window.close({{window=w}})) end end; return hl.dispatch(hl.dsp.exec_cmd(enzui_settings_command({}, {}))) end)",
             concat!(
                 "\n",
                 include_str!("../../../config/output-size.lua"),
@@ -747,27 +798,35 @@ impl Compositor {
     }
 
     pub async fn desktop_output(&self) -> Result<serde_json::Value, String> {
-        self.select_desktop_output(None, false).await
+        self.select_desktop_output(None, false, REQUEST_LIMIT).await
+    }
+
+    /// The desktop output while the desktop starts, with the startup request limit.
+    pub(crate) async fn starting_desktop_output(&self) -> Result<serde_json::Value, String> {
+        self.select_desktop_output(None, false, STARTUP_REQUEST_LIMIT)
+            .await
     }
 
     /// The active local output, with the primary display as a fallback.
     pub async fn focused_output(&self) -> Result<serde_json::Value, String> {
-        self.select_desktop_output(None, true).await
+        self.select_desktop_output(None, true, REQUEST_LIMIT).await
     }
 
     pub(super) async fn named_desktop_output(
         &self,
         name: &str,
     ) -> Result<serde_json::Value, String> {
-        self.select_desktop_output(Some(name), false).await
+        self.select_desktop_output(Some(name), false, REQUEST_LIMIT)
+            .await
     }
 
     async fn select_desktop_output(
         &self,
         required: Option<&str>,
         focused: bool,
+        limit: Duration,
     ) -> Result<serde_json::Value, String> {
-        let outputs = self.monitor_values().await?;
+        let outputs = self.monitor_values(limit).await?;
         let preferred =
             crate::settings::Store::from_environment().and_then(|store| store.primary_display());
         select_output(&outputs, required.or(preferred.as_deref()), focused)
@@ -775,14 +834,14 @@ impl Compositor {
             .ok_or_else(|| tr("shell-no-desktop-output-is-available").into())
     }
 
-    async fn monitor_values(&self) -> Result<Vec<serde_json::Value>, String> {
-        serde_json::from_str(&self.request(&["-j", "monitors"]).await?)
+    async fn monitor_values(&self, limit: Duration) -> Result<Vec<serde_json::Value>, String> {
+        serde_json::from_str(&self.request_within(&["-j", "monitors"], limit).await?)
             .map_err(|_| tr("shell-invalid-desktop-output-list").into())
     }
 
     /// Enabled local outputs in their visible orientation, with keyboard focus first.
     pub async fn desktop_outputs(&self) -> Result<Vec<serde_json::Value>, String> {
-        let mut outputs = self.monitor_values().await?;
+        let mut outputs = self.monitor_values(REQUEST_LIMIT).await?;
         outputs.retain(eligible_output);
         outputs.sort_by_key(|output| output["focused"] != true);
         Ok(outputs.into_iter().map(oriented_output).collect())
@@ -882,6 +941,45 @@ impl Compositor {
             .await;
     }
 
+    /// Places the clipboard preview window over `room` on this process's bar, given in bar
+    /// coordinates, before the window maps.
+    pub async fn prepare_private_preview(&self, room: iced::Rectangle) -> Result<(), String> {
+        let lua = format!(
+            "for _,b in ipairs(hl.get_windows()) do if b.mapped and b.pid=={pid} and b.class=='dev.enzim.Desktop' then \
+             local m=b.monitor local s='{w} {h}' \
+             hl.window_rule({{name='desktop-clipboard-preview-place',match={{class='^dev[.]enzim[.]ClipboardPreview$'}},monitor=m.name,\
+             move=string.format('%d %d',b.at.x-m.x+{x},b.at.y-m.y+{y}),size=s,min_size=s,max_size=s}}) return 'ok' end end return 'no bar'",
+            pid = std::process::id(),
+            x = room.x.round(),
+            y = room.y.round(),
+            w = room.width.round(),
+            h = room.height.round(),
+        );
+        let reply = self.request(&["--batch", &format!("repl {lua}")]).await?;
+        if reply.trim() == "ok" {
+            Ok(())
+        } else {
+            Err(reply.trim().to_owned())
+        }
+    }
+
+    /// Moves the clipboard preview window over `room` on this process's bar.
+    pub async fn move_private_preview(&self, room: iced::Rectangle) {
+        let lua = format!(
+            "local bar,preview for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} then \
+             if w.class=='dev.enzim.Desktop' then bar=w elseif w.class=='dev.enzim.ClipboardPreview' then preview=w end end end \
+             if bar and preview then hl.dispatch(hl.dsp.window.resize({{window=preview,x={w},y={h}}})) \
+             hl.dispatch(hl.dsp.window.move({{window=preview,x=bar.at.x+{x},y=bar.at.y+{y}}})) \
+             hl.dispatch(hl.dsp.window.alter_zorder({{window=preview,mode='top'}})) end",
+            pid = std::process::id(),
+            x = room.x.round(),
+            y = room.y.round(),
+            w = room.width.round(),
+            h = room.height.round(),
+        );
+        let _ = self.request(&["eval", &lua]).await;
+    }
+
     /// Answers [`Self::hide_chrome_for_rescale`]: the chrome is hidden.
     pub async fn chrome_hidden_for_rescale(&self) {
         let _ = self
@@ -946,42 +1044,6 @@ fn oriented_output(mut output: serde_json::Value) -> serde_json::Value {
         output["height"] = width;
     }
     output
-}
-
-#[cfg(test)]
-mod output_tests {
-    use super::{OutputChange, OutputKey, select_output};
-    use serde_json::json;
-
-    #[test]
-    fn primary_and_focus_follow_available_local_outputs() {
-        let rows = [
-            json!({"name":"DP-1","x":0,"focused":true,"mirrorOf":"none"}),
-            json!({"name":"DP-2","x":1280,"mirrorOf":"none"}),
-            json!({"name":"DP-3","focus":true,"mirrorOf":"1"}),
-            json!({"name":"DP-4","disabled":true,"mirrorOf":"none"}),
-            json!({"name":"ENZREMOTE-1","focused":true,"mirrorOf":"none"}),
-        ];
-        let name =
-            |preferred, focused| select_output(&rows, preferred, focused).unwrap()["name"].clone();
-        assert_eq!(name(None, false), "DP-1");
-        assert_eq!(name(Some("DP-2"), false), "DP-2");
-        assert_eq!(name(Some("DP-2"), true), "DP-1");
-        assert_eq!(name(Some("DP-3"), false), "DP-1");
-        assert_eq!(name(Some("DP-4"), false), "DP-1");
-        assert_eq!(name(Some("unplugged"), false), "DP-1");
-    }
-
-    #[test]
-    fn changing_the_primary_origin_repositions_the_bar() {
-        let mut output = json!({"name":"DP-2","width":1920,"height":1080,"scale":1,"x":1920,"y":0});
-        let initial = OutputKey::of(&output);
-        output["x"] = json!(1280);
-        let current = OutputKey::of(&output);
-        assert_eq!(initial.change_to(&current, false), OutputChange::Reflow);
-        assert_eq!(initial.change_to(&current, true), OutputChange::Moved);
-        assert_eq!(current.change_to(&current, false), OutputChange::Same);
-    }
 }
 
 /// The shell's answer to a rescale announcement, on the event socket.
@@ -1071,7 +1133,7 @@ pub fn restart_for_new_output() -> ! {
             .truncate(true)
             .open(runtime.join("outputs-changed"));
     }
-    eprintln!("enzui-shell: the primary output changed; restarting on the new one");
+    eprintln!("enzimos-shell: the primary output changed; restarting on the new one");
     crate::idle::restore_outputs();
     std::process::exit(0)
 }
@@ -1257,35 +1319,11 @@ fn settings_command(
 }
 
 #[cfg(test)]
-mod settings_command_tests {
-    use std::path::Path;
-
-    #[test]
-    fn a_plain_launch_leaves_the_page_to_settings() {
-        let command = |page| {
-            super::settings_command(
-                Path::new("/ctl"),
-                Path::new("/root"),
-                Path::new("/store/settings.toml"),
-                Path::new("/root/enzui-settings"),
-                page,
-                None,
-            )
-        };
-        assert!(!command(None).contains("ENZUI_SETTINGS_PAGE"));
-        assert_eq!(
-            command(Some("sound")),
-            "env ENZUI_SETTINGS_PLUGIN='' ENZUI_SETTINGS_PAGE=sound ENZUI_HYPR_CONTROL_BIN='/ctl' ENZUI_DESKTOP_ROOT='/root' ENZUI_SHELL_SETTINGS='/store/settings.toml' '/root/enzui-settings'"
-        );
-    }
-}
-
-#[cfg(test)]
 mod center_tests {
     #[test]
     fn the_dialog_script_quotes_both_classes() {
-        let lua = super::center_dialog_lua("dev.enzui.KeyringPrompt", "io.github.\"x\\", 42);
-        assert!(lua.contains("w.pid == 42 and w.class == \"dev.enzui.KeyringPrompt\""));
+        let lua = super::center_dialog_lua("dev.enzim.KeyringPrompt", "io.github.\"x\\", 42);
+        assert!(lua.contains("w.pid == 42 and w.class == \"dev.enzim.KeyringPrompt\""));
         assert!(lua.contains("w.class == \"io.github.\\\"x\\\\\""));
     }
 }

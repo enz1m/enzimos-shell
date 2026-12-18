@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 use super::{Message as System, Parent, SettingsApp};
 use enzui_core::form::SecretText;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     secure_field::enz_secure_field,
@@ -209,7 +209,7 @@ impl SettingsApp {
         body = body
             .push(enz_text(tr("shell-disk-unlock")).size(TextSize::Title2))
             .push(enz_text(
-                enzui_shell::tr!("shell-disk-unlock-current", "arg0" => current.label()),
+                enzimos_shell::tr!("shell-disk-unlock-current", "arg0" => current.label()),
             ));
         if state.fell_back() {
             body = body.push(enz_text(tr("shell-disk-unlock-fallback")));

@@ -1,7 +1,7 @@
 use super::forms::Form;
 use super::*;
-use enzui_shell::network_proxy::{self, Mode};
-use enzui_shell::system_settings::{Network, Secret, hotspot};
+use enzimos_shell::network_proxy::{self, Mode};
+use enzimos_shell::system_settings::{Network, Secret, hotspot};
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
     text_field::enz_text_field,
@@ -62,7 +62,7 @@ impl SettingsApp {
         writes: bool,
     ) -> Element<'a, Parent> {
         let menu = "network/proxy-mode";
-        let locale = enzui_shell::i18n::current();
+        let locale = enzimos_shell::i18n::current();
         let saving = self.busy_with(|request| matches!(request, Request::Proxy(_)));
         let interactive = writes && !saving;
         let mut rows = column![
@@ -178,6 +178,11 @@ impl SettingsApp {
         let title = tr("shell-hotspot");
         let content = match network {
             None => self.loading_row(),
+            Some(network) if network.networking.is_none() => self.info_row(
+                "wifi-off",
+                tr("shell-network-service-not-running"),
+                tr("shell-network-service-not-running-detail"),
+            ),
             Some(network) => {
                 let status = &network.hotspot;
                 if let Some(active) = &status.active {
@@ -227,7 +232,7 @@ impl SettingsApp {
         let mut rows = column![self.mark_setting(route, content)];
         if let Some(edit) = &self.system.forms.hotspot {
             let writable = writes && !busy;
-            let locale = enzui_shell::i18n::current();
+            let locale = enzimos_shell::i18n::current();
             let ready = network.is_some_and(|n| {
                 n.hotspot.ready && n.hotspot.active.is_none() && n.wifi_radio == Some(true)
             });

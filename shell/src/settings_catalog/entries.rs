@@ -17,6 +17,41 @@ macro_rules! entry {
 
 pub static ENTRIES: &[Entry] = &[
     entry!(
+        Googlebook,
+        "googlebook/mode",
+        "shell-light-bar-mode",
+        "shell-light-bar",
+        "shell-light-bar-keywords"
+    ),
+    entry!(
+        Googlebook,
+        "googlebook/color",
+        "shell-color",
+        "shell-light-bar",
+        "shell-light-bar-keywords"
+    ),
+    entry!(
+        Googlebook,
+        "googlebook/brightness",
+        "shell-brightness",
+        "shell-light-bar",
+        "shell-light-bar-keywords"
+    ),
+    entry!(
+        Googlebook,
+        "googlebook/charging",
+        "shell-light-bar-charging",
+        "shell-light-bar",
+        "shell-light-bar-keywords"
+    ),
+    entry!(
+        Googlebook,
+        "googlebook/notifications",
+        "shell-light-bar-unread",
+        "shell-light-bar",
+        "shell-light-bar-keywords"
+    ),
+    entry!(
         Phone,
         "phone/overview",
         "shell-phone-enable",
@@ -477,6 +512,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-ai-assistant",
         "shell-ai-assistant",
         "shell-ai-chat-agent-assistant-button-corner-panel-copilot"
+    ),
+    entry!(
+        Shell,
+        "shell/assistant_entry",
+        "shell-assistant-button",
+        "shell-ai-assistant",
+        "shell-ai-assistant-button-floating-corner-hover-bar-top-bar"
     ),
     entry!(
         Shell,
@@ -1186,6 +1228,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-remote-desktop-sharing-vnc-screen-share-control-view-help-support"
     ),
     entry!(
+        Remote,
+        "remote/mesh",
+        "shell-mesh-title",
+        "shell-mesh-title",
+        "shell-mesh-search-terms"
+    ),
+    entry!(
         Display,
         "display/arrangement",
         "shell-arrangement",
@@ -1205,6 +1254,27 @@ pub static ENTRIES: &[Entry] = &[
         "shell-position",
         "shell-arrangement",
         "shell-monitor-screen-arrange-left-right-above-below-side"
+    ),
+    entry!(
+        Display,
+        "display/primary",
+        "shell-primary-display",
+        "shell-display-settings",
+        "shell-primary-display-keywords"
+    ),
+    entry!(
+        Display,
+        "display/bar-all-displays",
+        "shell-bar-on-all-displays",
+        "shell-display-settings",
+        "shell-bar-on-all-displays-keywords"
+    ),
+    entry!(
+        Display,
+        "display/brightness",
+        "shell-brightness",
+        "shell-display-settings",
+        "shell-screen-brightness-keywords"
     ),
     entry!(
         Display,
@@ -1620,6 +1690,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-caps-lock-escape-control-remap"
     ),
     entry!(
+        Keyboard,
+        "windows/compose_key",
+        "shell-compose-key",
+        "shell-typing",
+        "shell-compose-key-accents-special-characters"
+    ),
+    entry!(
         Controllers,
         "controllers/list",
         "shell-game-controllers",
@@ -1711,11 +1788,25 @@ pub static ENTRIES: &[Entry] = &[
         "shell-ntp-network-time-sync-clock-automatic"
     ),
     entry!(
+        DateTime,
+        "datetime/manual",
+        "shell-date-and-time",
+        "shell-time",
+        "shell-set-date-time-manually-keywords"
+    ),
+    entry!(
         Users,
         "users/fingerprint",
         "shell-fingerprint",
         "shell-fingerprint",
         "shell-fingerprint-search-keywords"
+    ),
+    entry!(
+        Users,
+        "users/face-unlock",
+        "shell-face-unlock",
+        "shell-face-unlock",
+        "shell-face-unlock-search-keywords"
     ),
     entry!(
         Users,
@@ -1765,6 +1856,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-show-date",
         "shell-login-screen",
         "shell-login-greeter-lock-screen-calendar-date-visible"
+    ),
+    entry!(
+        Appearance,
+        "datetime/lock_media",
+        "shell-show-media-controls",
+        "shell-login-screen",
+        "shell-lock-screen-media-keywords"
     ),
     entry!(
         Appearance,
@@ -1824,6 +1922,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Updates,
+        "updates/drivers",
+        "shell-additional-drivers",
+        "shell-additional-drivers",
+        "shell-drivers-search-keywords"
+    ),
+    entry!(
+        Updates,
         "updates/firmware",
         "shell-device-firmware",
         "shell-device-firmware",
@@ -1835,6 +1940,13 @@ pub static ENTRIES: &[Entry] = &[
         "shell-check-for-updates",
         "shell-enzimos-section",
         "shell-check-for-updates"
+    ),
+    entry!(
+        Updates,
+        "updates/metered",
+        "shell-metered-updates",
+        "shell-enzimos-section",
+        "shell-metered-updates-search-keywords"
     ),
     entry!(
         Updates,
@@ -2090,6 +2202,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Ai,
+        "ai/service-object-selection",
+        "ai-service-object-selection",
+        "ai-services-title",
+        "ai-search-object-selection"
+    ),
+    entry!(
+        Ai,
         "ai/service-image-labels",
         "ai-service-labels",
         "ai-services-title",
@@ -2133,7 +2252,7 @@ pub static ENTRIES: &[Entry] = &[
     entry!(
         Ai,
         "ai/gpu",
-        "ai-use-gpu",
+        "ai-processing-unit",
         "ai-services-title",
         "shell-ai-search-runtime-engine"
     ),

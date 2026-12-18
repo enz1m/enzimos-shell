@@ -1,5 +1,5 @@
 use crate::clipboard::session::{self, Target, private_bytes};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use enzui_theme::EnzTheme;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

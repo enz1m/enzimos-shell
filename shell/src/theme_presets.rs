@@ -2,7 +2,7 @@
 
 use enzui_core::theme_file::ThemeDocument;
 use enzui_core::theme_file::registry::TokenValue;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use enzui_theme::EnzThemeMode;
 use iced::Color;
 

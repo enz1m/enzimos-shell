@@ -1,7 +1,7 @@
 use super::*;
 use crate::system_controls::{Action, Failure};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::time::Duration;
 
 // polkit may ask an administrator for their password first.
@@ -193,8 +193,31 @@ impl SystemSettings {
             }
             Request::AudioDevice(device) => run.apply(&Action::AudioDevice(device.clone())).await,
             Request::WifiRadio(on) => run.apply(&Action::Wifi(*on)).await,
+            Request::VpnLock(on) => {
+                let verb = if *on { "enable" } else { "disable" };
+                self.tool("systemctl", &[verb, "--now", VPN_LOCK], ADMIN_SECONDS)
+                    .await
+            }
             Request::Vpn(uuid, on) => {
-                self.known_vpn(uuid).await?;
+                let service = self.known_vpn(uuid).await?;
+                if *on && matches!(service, VpnService::WireGuard | VpnService::OpenVpn) {
+                    // A negative priority excludes the underlay's resolvers in both families.
+                    self.tool(
+                        "nmcli",
+                        &[
+                            "connection",
+                            "modify",
+                            "uuid",
+                            uuid,
+                            "ipv4.dns-priority",
+                            "-100",
+                            "ipv6.dns-priority",
+                            "-100",
+                        ],
+                        ADMIN_SECONDS,
+                    )
+                    .await?;
+                }
                 self.tool(
                     "nmcli",
                     &[
@@ -356,6 +379,7 @@ impl SystemSettings {
                 password,
                 hidden,
                 enterprise: Some(enterprise),
+                ..
             } => {
                 self.join_enterprise(ssid, enterprise, password.as_ref(), *hidden)
                     .await
@@ -365,6 +389,30 @@ impl SystemSettings {
                 password,
                 hidden,
                 enterprise: None,
+                wpa3: true,
+            } => {
+                self.join_chosen(ssid, password.as_ref(), *hidden, Some("sae"))
+                    .await
+            }
+            // A hidden network's security is the one the person chose, never
+            // one read from a saved profile.
+            Request::WifiJoin {
+                ssid,
+                password,
+                hidden: true,
+                enterprise: None,
+                wpa3: false,
+            } => {
+                let security = password.as_ref().map(|_| "wpa-psk");
+                self.join_chosen(ssid, password.as_ref(), true, security)
+                    .await
+            }
+            Request::WifiJoin {
+                ssid,
+                password,
+                hidden,
+                enterprise: None,
+                wpa3: false,
             } => self.join(ssid, password.as_ref(), *hidden).await,
             Request::Ipv4 { connection, manual } => {
                 let (by, key) = self.known_connection(connection).await?;
@@ -416,6 +464,30 @@ impl SystemSettings {
                 // A new address needs the connection brought up again.
                 self.tool("nmcli", &["--wait", "20", "connection", "up", by, &key], 25)
                     .await
+            }
+            Request::Ipv6 { connection, config } => {
+                let (by, key) = self.known_connection(connection).await?;
+                let config = config.validated().map_err(|(_, error)| error)?;
+                let settings = config.nm_settings();
+                let mut args = vec!["connection", "modify", by, &key];
+                for (name, value) in &settings {
+                    args.extend([*name, value.as_str()]);
+                }
+                self.tool("nmcli", &args, 10).await?;
+                self.tool("nmcli", &["--wait", "20", "connection", "up", by, &key], 25)
+                    .await
+            }
+            Request::Wired8021x {
+                device,
+                connection,
+                security,
+                secret,
+            } => {
+                self.wired_8021x(device, connection, security.as_ref(), secret.as_ref())
+                    .await
+            }
+            Request::BluetoothAudioProfile { address, profile } => {
+                self.bluetooth_audio_profile(address, *profile).await
             }
             Request::Forget(name) => {
                 // Delete by Wi-Fi profile UUID because a VPN can share the same name.
@@ -481,9 +553,13 @@ impl SystemSettings {
                     .await
                     .map(|v| enzimos::trust_rows(&v))
                     .map_err(|r| r.message())?;
-                let row = rows
-                    .iter()
-                    .find(|r| r.name == *connection)
+                let row = rows.iter().find(|r| r.connection == *connection);
+                let mut by_name = rows.iter().filter(|r| r.active && r.name == *connection);
+                let row = row
+                    .or_else(|| {
+                        let found = by_name.next()?;
+                        by_name.next().is_none().then_some(found)
+                    })
                     .ok_or_else(|| tr("shell-that-connection-is-no-longer-known"))?;
                 let selection =
                     serde_json::json!({"connection": row.connection, "trusted": trusted});
@@ -600,6 +676,25 @@ impl SystemSettings {
                 self.tool(
                     "nmcli",
                     &["connection", "modify", by, &key, "connection.zone", zone],
+                    10,
+                )
+                .await
+            }
+            Request::Metered {
+                connection,
+                metered,
+            } => {
+                let (by, key) = self.known_connection(connection).await?;
+                // Only "unknown" hands the decision back to NetworkManager; an
+                // explicit "no" keeps even a phone tether unmetered.
+                let value = match metered {
+                    None => "unknown",
+                    Some(true) => "yes",
+                    Some(false) => "no",
+                };
+                self.tool(
+                    "nmcli",
+                    &["connection", "modify", by, &key, "connection.metered", value],
                     10,
                 )
                 .await
@@ -847,6 +942,11 @@ impl SystemSettings {
                 )
                 .await
             }
+            Request::SetTime(at) => {
+                let at = at.format("%Y-%m-%d %H:%M:%S").to_string();
+                self.tool("timedatectl", &["set-time", &at], ADMIN_SECONDS)
+                    .await
+            }
         }
     }
     async fn add_printer(&self, printer: &Discovered) -> Result<(), String> {
@@ -984,12 +1084,14 @@ impl SystemSettings {
             Err(_) => Err(tr("shell-networkmanager-did-not-answer").into()),
         }
     }
-    async fn known_vpn(&self, uuid: &str) -> Result<(), String> {
-        if self.network().await.vpns.iter().any(|v| v.uuid == uuid) {
-            Ok(())
-        } else {
-            Err(tr("shell-that-vpn-connection-no-longer-exists").into())
-        }
+    async fn known_vpn(&self, uuid: &str) -> Result<VpnService, String> {
+        self.network()
+            .await
+            .vpns
+            .into_iter()
+            .find(|v| v.uuid == uuid)
+            .map(|v| v.vpn.map_or(VpnService::Other, |vpn| vpn.service))
+            .ok_or_else(|| tr("shell-that-vpn-connection-no-longer-exists").into())
     }
     async fn tool(&self, name: &str, args: &[&str], seconds: u64) -> Result<(), String> {
         match self
@@ -1100,7 +1202,6 @@ impl SystemSettings {
         }
         result.map(|_| ()).map_err(wifi_join_error)
     }
-    // Enterprise Wi-Fi uses PEAP/MSCHAPv2.
     async fn join_enterprise(
         &self,
         ssid: &str,
@@ -1111,81 +1212,18 @@ impl SystemSettings {
         if ssid.is_empty() || ssid.len() > 32 {
             return Err(tr("shell-network-names-are-1-to-32-characters").into());
         }
-        let identity = enterprise.identity.trim();
-        if identity.is_empty() || identity.len() > 128 || identity.chars().any(char::is_control) {
-            return Err(tr("shell-enter-your-username").into());
-        }
-        let password = password
-            .filter(|p| !p.0.is_empty())
-            .ok_or_else(|| tr("shell-enter-your-password"))?;
-        if password.0.chars().any(char::is_control) {
-            return Err(tr("shell-the-password-cannot-contain-line-breaks").into());
-        }
-        let server = server_check(&enterprise.server)?;
+        let profile = enterprise.settings(password, false).map_err(|(_, message)| message)?;
         let network = self.network().await;
         if !hidden && !network.access_points.iter().any(|p| p.ssid == ssid) {
             return Err(tr("shell-that-network-is-out-of-range").into());
         }
-        let replaced = wifi_profiles(&network, ssid);
-        let uuid = new_uuid().ok_or_else(|| tr("shell-the-network-could-not-be-added"))?;
-        let mut add = vec![
-            "connection",
-            "add",
-            "type",
-            "wifi",
-            "con-name",
-            ssid,
-            "ssid",
-            ssid,
-            "connection.uuid",
-            &uuid,
-            "wifi-sec.key-mgmt",
-            "wpa-eap",
-            "802-1x.eap",
-            "peap",
-            "802-1x.phase2-auth",
-            "mschapv2",
-            "802-1x.identity",
-            identity,
-        ];
-        for (key, value) in &server {
-            add.extend([*key, value.as_str()]);
-        }
-        if hidden {
-            add.extend(["802-11-wireless.hidden", "yes"]);
-        }
-        self.tool("nmcli", &add, 10).await?;
-        // NetworkManager asks for the identity as a secret too. Both go in a
-        // passwd-file read from standard input, never on the command line.
-        let input = format!(
-            "802-1x.identity:{identity}\n802-1x.password:{}\n",
-            password.0
-        );
+        let mut settings = vec![("wifi-sec.key-mgmt", "wpa-eap".to_owned())];
+        // Empty properties clear old values on edit. New profiles have no values to clear.
+        settings.extend(profile.into_iter().filter(|(_, value)| !value.is_empty()));
+        let input = password.map_or_else(String::new, |secret| enterprise.secrets(secret));
         let result = self
-            .controls
-            .run_with(
-                "nmcli",
-                &[
-                    "--wait",
-                    "45",
-                    "connection",
-                    "up",
-                    "uuid",
-                    &uuid,
-                    "passwd-file",
-                    "/dev/stdin",
-                ],
-                Some(&input),
-                Duration::from_secs(55),
-            )
-            .await;
-        // The network's old profiles go only once the new one has connected.
-        let leftover = if result.is_ok() { replaced } else { vec![uuid] };
-        for uuid in leftover {
-            let _ = self
-                .tool("nmcli", &["connection", "delete", "uuid", &uuid], 10)
-                .await;
-        }
+            .add_and_activate(ssid, hidden, &settings, &input)
+            .await?;
         match result {
             Ok(_) => Ok(()),
             Err(Failure::Rejected(line))
@@ -1201,6 +1239,113 @@ impl SystemSettings {
                 "shell-the-username-or-password-is-incorrect-or-the-network-did-not-answer",
             )
             .into()),
+        }
+    }
+    /// Adds a profile for a network with the given security settings and
+    /// activates exactly that profile with secrets read from standard input.
+    /// Other saved profiles are left alone: a profile's name or SSID alone
+    /// cannot show that it is a stale copy of this one. Only the new profile
+    /// is removed when it fails.
+    async fn add_and_activate(
+        &self,
+        ssid: &str,
+        hidden: bool,
+        settings: &[(&str, String)],
+        secrets: &str,
+    ) -> Result<Result<String, Failure>, String> {
+        let uuid = new_uuid().ok_or_else(|| tr("shell-the-network-could-not-be-added"))?;
+        let mut add = vec![
+            "connection",
+            "add",
+            "type",
+            "wifi",
+            "con-name",
+            ssid,
+            "ssid",
+            ssid,
+            "connection.uuid",
+            &uuid,
+        ];
+        for (key, value) in settings {
+            add.extend([*key, value.as_str()]);
+        }
+        if hidden {
+            add.extend(["802-11-wireless.hidden", "yes"]);
+        }
+        if let Err(error) = self.tool("nmcli", &add, 10).await {
+            // NetworkManager can keep a profile whose creation it reported as
+            // failed.
+            self.forget_profile(&uuid).await;
+            return Err(error);
+        }
+        let result = self
+            .controls
+            .run_with(
+                "nmcli",
+                &[
+                    "--wait",
+                    "45",
+                    "connection",
+                    "up",
+                    "uuid",
+                    &uuid,
+                    "passwd-file",
+                    "/dev/stdin",
+                ],
+                Some(secrets),
+                Duration::from_secs(55),
+            )
+            .await;
+        if result.is_err() {
+            self.forget_profile(&uuid).await;
+        }
+        Ok(result)
+    }
+    async fn forget_profile(&self, uuid: &str) {
+        let _ = self
+            .tool("nmcli", &["connection", "delete", "uuid", uuid], 10)
+            .await;
+    }
+    /// Joins with the security the person chose (`None` for an open
+    /// network) through a new profile, so a saved profile for the same name
+    /// with other security is never activated in its place. nmcli's `device
+    /// wifi connect` reuses saved profiles and cannot choose SAE for a network
+    /// missing from the scan.
+    async fn join_chosen(
+        &self,
+        ssid: &str,
+        password: Option<&Secret>,
+        hidden: bool,
+        key_mgmt: Option<&str>,
+    ) -> Result<(), String> {
+        if ssid.is_empty() || ssid.len() > 32 {
+            return Err(tr("shell-network-names-are-1-to-32-characters").into());
+        }
+        let mut settings = Vec::new();
+        let mut input = String::new();
+        if let Some(key_mgmt) = key_mgmt {
+            let password = password
+                .filter(|p| p.0.chars().count() >= 8)
+                .ok_or_else(|| tr("shell-at-least-8-characters"))?;
+            if password.0.chars().any(char::is_control) {
+                return Err(tr("shell-the-password-cannot-contain-line-breaks").into());
+            }
+            settings.push(("wifi-sec.key-mgmt", key_mgmt.to_owned()));
+            input = format!("802-11-wireless-security.psk:{}\n", password.0);
+        }
+        let network = self.network().await;
+        if !hidden && !network.access_points.iter().any(|p| p.ssid == ssid) {
+            return Err(tr("shell-that-network-is-out-of-range").into());
+        }
+        match self
+            .add_and_activate(ssid, hidden, &settings, &input)
+            .await?
+        {
+            Ok(_) => Ok(()),
+            Err(Failure::Rejected(line)) if key_mgmt.is_some() && bad_wifi_credentials(&line) => {
+                Err(tr("shell-the-password-is-incorrect-or-the-network-did-not-answer").into())
+            }
+            Err(failure) => Err(wifi_join_error(failure)),
         }
     }
     /// Joins a network through NetworkManager's bus, for a name that
@@ -1317,6 +1462,142 @@ impl SystemSettings {
             }
             _ => Err(tr("shell-the-network-did-not-answer").into()),
         }
+    }
+    /// Stores 802.1X sign-in on a wired link's profile, creating one for a
+    /// link that has none, and activates it with the secret on standard
+    /// input. A profile created here is removed again when it fails.
+    async fn wired_8021x(
+        &self,
+        device: &str,
+        connection: &str,
+        security: Option<&Wired8021x>,
+        secret: Option<&Secret>,
+    ) -> Result<(), String> {
+        let present = self
+            .network()
+            .await
+            .interfaces
+            .iter()
+            .any(|i| i.device == device && i.kind == InterfaceKind::Ethernet);
+        if !present || device.starts_with('-') {
+            return Err(tr("shell-wired-adapter-gone").into());
+        }
+        let stored = if connection.is_empty() {
+            None
+        } else {
+            // Only a wired profile is changed, whatever the form was opened on.
+            let fields = self
+                .controls
+                .run(
+                    "nmcli",
+                    &["-t", "-f", "connection.type,802-1x.eap", "connection", "show", "uuid", connection],
+                )
+                .await
+                .map_err(|_| tr("shell-that-connection-is-no-longer-active"))?;
+            let field = |name: &str| {
+                fields
+                    .lines()
+                    .find_map(|line| line.strip_prefix(name)?.strip_prefix(':'))
+                    .map(str::trim)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            if field("connection.type") != "802-3-ethernet" {
+                return Err(tr("shell-that-connection-is-no-longer-active").into());
+            }
+            Some(field("802-1x.eap"))
+        };
+        let Some(security) = security else {
+            if stored.as_deref().is_none_or(str::is_empty) {
+                return Ok(());
+            }
+            self.tool(
+                "nmcli",
+                &["connection", "modify", "uuid", connection, "remove", "802-1x"],
+                10,
+            )
+            .await?;
+            return self
+                .tool("nmcli", &["--wait", "20", "connection", "up", "uuid", connection, "ifname", device], 25)
+                .await;
+        };
+        let keep = stored.as_deref() == Some(security.eap.nm());
+        let settings = security.settings(secret, keep).map_err(|(_, error)| error)?;
+        let created = connection.is_empty();
+        let uuid = if created {
+            new_uuid().ok_or_else(|| tr("shell-the-network-could-not-be-added"))?
+        } else {
+            connection.to_owned()
+        };
+        let name = format!("{device} 802.1X");
+        let mut args = if created {
+            vec![
+                "connection", "add", "type", "ethernet", "ifname", device, "con-name", &name,
+                "connection.uuid", &uuid, "connection.autoconnect-priority", "10",
+            ]
+        } else {
+            vec!["connection", "modify", "uuid", &uuid]
+        };
+        for (key, value) in &settings {
+            args.extend([*key, value.as_str()]);
+        }
+        if let Err(error) = self.tool("nmcli", &args, 10).await {
+            if created {
+                self.forget_profile(&uuid).await;
+            }
+            return Err(error);
+        }
+        let secret = secret.filter(|s| !s.0.is_empty());
+        let mut up = vec!["--wait", "45", "connection", "up", "uuid", &uuid, "ifname", device];
+        let input = secret.map(|secret| security.secrets(secret));
+        if input.is_some() {
+            up.extend(["passwd-file", "/dev/stdin"]);
+        }
+        let result = self
+            .controls
+            .run_with("nmcli", &up, input.as_deref(), Duration::from_secs(55))
+            .await;
+        if result.is_err() && created {
+            self.forget_profile(&uuid).await;
+        }
+        match result {
+            Ok(_) => Ok(()),
+            Err(Failure::Rejected(line))
+                if !line.to_lowercase().contains("timeout") && !line.contains("ecrets") =>
+            {
+                Err(explain("nmcli", &line))
+            }
+            Err(_) => Err(tr(
+                "shell-the-username-or-password-is-incorrect-or-the-network-did-not-answer",
+            )
+            .into()),
+        }
+    }
+    /// Sets a connected Bluetooth device's PipeWire profile, checking that
+    /// the device listed is still the one with this address.
+    async fn bluetooth_audio_profile(
+        &self,
+        address: &str,
+        profile: crate::bluetooth_audio::Profile,
+    ) -> Result<(), String> {
+        let gone = || String::from(tr("shell-bluetooth-audio-device-gone"));
+        let dump = self.controls.run("pw-dump", &[]).await?;
+        let device = crate::bluetooth_audio::parse_dump(&dump)
+            .into_iter()
+            .find(|d| d.address.eq_ignore_ascii_case(address))
+            .ok_or_else(gone)?;
+        let index = device.index(profile).ok_or_else(gone)?.to_string();
+        let id = device.id.to_string();
+        let inspection = self.controls.run("wpctl", &["inspect", &id]).await?;
+        if !crate::audio_devices::property(&inspection, "api.bluez5.address")
+            .is_some_and(|a| a.eq_ignore_ascii_case(address))
+        {
+            return Err(gone());
+        }
+        self.controls
+            .run("wpctl", &["set-profile", &id, &index])
+            .await
+            .map(drop)
     }
     /// How `nmcli` names the profile in use under `name`: by UUID when it is
     /// known, since several profiles can share a name and `modify id` would
@@ -1490,46 +1771,6 @@ fn wifi_profiles(network: &Network, ssid: &str) -> Vec<String> {
         .filter(|c| c.ssid.as_deref().unwrap_or(&c.name) == ssid)
         .map(|c| c.uuid.clone())
         .collect()
-}
-
-/// The `802-1x` settings with which a join checks the network's sign-in
-/// server, refused before any profile changes.
-fn server_check(check: &ServerCheck) -> Result<Vec<(&'static str, String)>, String> {
-    let domain = |domain: &str| {
-        let domain = domain.trim();
-        let valid = (1..=253).contains(&domain.len())
-            && !domain.starts_with(['-', '.'])
-            && domain
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.');
-        valid
-            .then(|| domain.to_owned())
-            .ok_or_else(|| String::from(tr("shell-enter-the-sign-in-server-domain")))
-    };
-    Ok(match check {
-        ServerCheck::Domain(name) => vec![
-            ("802-1x.system-ca-certs", "yes".into()),
-            ("802-1x.domain-suffix-match", domain(name)?),
-        ],
-        ServerCheck::Authority { file, domain: name } => {
-            let file = file.trim();
-            if file.chars().any(char::is_control)
-                || !std::path::Path::new(file).is_absolute()
-                || !std::path::Path::new(file).is_file()
-            {
-                return Err(tr("shell-that-certificate-file-does-not-exist").into());
-            }
-            let mut settings = vec![
-                ("802-1x.system-ca-certs", "no".into()),
-                ("802-1x.ca-cert", file.to_owned()),
-            ];
-            if !name.trim().is_empty() {
-                settings.push(("802-1x.domain-suffix-match", domain(name)?));
-            }
-            settings
-        }
-        ServerCheck::Unchecked => vec![("802-1x.system-ca-certs", "no".into())],
-    })
 }
 
 /// A random profile UUID from the kernel, so a profile added with `nmcli` is

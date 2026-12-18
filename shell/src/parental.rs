@@ -2,7 +2,7 @@
 //! Administrator accounts bypass the filter; arbitrary terminal commands remain outside its
 //! scope.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::path::{Path, PathBuf};
 
 const ACCOUNTS: &str = "org.freedesktop.Accounts";

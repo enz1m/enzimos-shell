@@ -23,7 +23,7 @@ pub(super) struct Rail<'a> {
     pub interactive: bool,
     pub color: iced::Color,
     pub policy: MotionScale,
-    pub input: Option<enzui_shell::surface_input::SurfaceInput>,
+    pub input: Option<enzimos_shell::surface_input::SurfaceInput>,
     pub glass: Option<enzui_theme::MaterialTokens>,
 }
 struct State {
@@ -101,9 +101,9 @@ impl Rail<'_> {
         let maximum = bounds.width.min(bounds.height) / 2.0;
         self.radius.unwrap_or(maximum).min(maximum)
     }
-    fn frame(&self, state: &State, size: Size) -> enzui_shell::reveal::Frame {
+    fn frame(&self, state: &State, size: Size) -> enzimos_shell::reveal::Frame {
         let clip = self.body(state, size);
-        enzui_shell::reveal::Frame {
+        enzimos_shell::reveal::Frame {
             extended: true,
             translation: Vector::ZERO,
             fills: vec![(clip, self.radius(clip).into())],
@@ -299,7 +299,7 @@ impl Widget<Message, iced::Theme, iced::Renderer> for Rail<'_> {
         }
         let marker = State::sample(&state.marker, state.frame).clamp(0.0, 1.0);
         let layouts: Vec<_> = layout.children(&tree.children).collect();
-        for region in enzui_shell::surface_input::content_regions(&frame, bounds.size()) {
+        for region in enzimos_shell::surface_input::content_regions(&frame, bounds.size()) {
             if let Some(clip) = (region + offset).intersection(&outer) {
                 renderer.with_layer(clip, |renderer| {
                     self.children[0].as_widget().draw(

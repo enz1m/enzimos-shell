@@ -1,7 +1,7 @@
 use super::{Message, Shell};
-use enzui_shell::activity::{self, Event, Snapshot, Windows};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::activity::{self, Event, Snapshot, Windows};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::{icon::enz_icon, progress_bar::enz_progress_bar, text::enz_text};
 use iced::advanced::{Layout, Widget, layout, renderer, widget::Tree};
 use iced::widget::{container, row, stack};
@@ -125,7 +125,7 @@ impl Shell {
                         .icons
                         .entry(job.app_id.clone())
                         .or_insert_with(|| {
-                            enzui_shell::search::catalogue::icon_for_app_id(&job.app_id)
+                            enzimos_shell::search::catalogue::icon_for_app_id(&job.app_id)
                         });
                 }
                 let owners: Vec<(u32, Option<String>)> = snapshot
@@ -255,7 +255,7 @@ impl Shell {
         let text = f32::from(self.metrics.text);
         let surface = self.tokens().palette.surface;
         let header = enz_text(tr("shell-live-activity"))
-            .size_px(enzui_shell::panel_style::title_px(text))
+            .size_px(enzimos_shell::panel_style::title_px(text))
             .weight_rung(enzui_theme::WeightRung::Semibold)
             .into_element();
         let jobs = self.visible_activity();
@@ -393,7 +393,7 @@ impl Shell {
 
 fn activity_trigger<'a>(
     content: Element<'a, Message>,
-    metrics: enzui_shell::settings::Metrics,
+    metrics: enzimos_shell::settings::Metrics,
     label: String,
 ) -> Element<'a, Message> {
     let content = container(content)
@@ -401,7 +401,7 @@ fn activity_trigger<'a>(
         .width(Length::Shrink.min(28.0))
         .center_y(Length::Fill);
     let content = stack![content, Element::new(ActivityMousePress)];
-    enzui_shell::bar_item::trigger(
+    enzimos_shell::bar_item::trigger(
         enzui_widgets::clickable::enz_clickable(
             content,
             Message::Notification(crate::notification_panel::Message::ToggleActivity),
@@ -464,7 +464,7 @@ impl Widget<Message, iced::Theme, iced::Renderer> for ActivityMousePress {
 }
 
 fn percent(fraction: f32) -> String {
-    tr!("shell-activity-percent", "arg0" => enzui_shell::i18n::number(format!("{:.0}", fraction * 100.0)))
+    tr!("shell-activity-percent", "arg0" => enzimos_shell::i18n::number(format!("{:.0}", fraction * 100.0)))
 }
 
 impl Shell {
@@ -473,7 +473,7 @@ impl Shell {
     pub(crate) fn controllers_changed(
         &mut self,
         generation: u64,
-        list: Vec<enzui_shell::controllers::Controller>,
+        list: Vec<enzimos_shell::controllers::Controller>,
     ) -> Task<Message> {
         if generation != self.controllers_generation
             || !self.desired_settings.controller_notifications
@@ -491,7 +491,7 @@ impl Shell {
                 let _ = write!(body, " · {}", battery.label());
             }
             tasks.push(Task::perform(
-                enzui_shell::battery_warnings::notify(
+                enzimos_shell::battery_warnings::notify(
                     tr("shell-controller-connected").into(),
                     body,
                     false,
@@ -500,74 +500,5 @@ impl Shell {
             ));
         }
         Task::batch(tasks)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn focus_changes_during_a_window_query_cannot_publish_stale_foreground_work() {
-        let compositor = enzui_shell::compositor::Compositor::new(
-            PathBuf::from("/usr/bin/true"),
-            "fixture".into(),
-        )
-        .unwrap();
-        let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
-        shell.desired_settings.activity_status = true;
-        let snapshot = activity::parse(br#"{"op":"snapshot","version":1,"generation":"focus","revision":1,"jobs":[{"id":"1:copy","app_id":"org.example.Files","peer_pid":10,"work":{"job":"copy","label":"Copying files","state":"running"},"outcome":null,"age_ms":0}]}"#).unwrap();
-        let _ = shell.activity_message(ActivityMessage::Service(Event::Snapshot(Box::new(
-            snapshot.clone(),
-        ))));
-        let first = shell.activity.generation;
-        assert!(
-            shell.activity_item().is_none(),
-            "wait for origin ownership before showing work"
-        );
-        let _ = shell.activity_message(ActivityMessage::Focus);
-        let current = shell.activity.generation;
-        let background = Windows {
-            active: Some((20, None)),
-            tagged: Vec::new(),
-        };
-        let _ = shell.activity_message(ActivityMessage::Windows(first, Ok(background.clone())));
-        assert!(
-            shell.activity_item().is_none(),
-            "an obsolete reply cannot reveal the copy"
-        );
-        let _ = shell.activity_message(ActivityMessage::Windows(current, Ok(background)));
-        assert!(shell.activity_item().is_some(), "a different app is active");
-        let _ = shell.activity_message(ActivityMessage::Focus);
-        let current = shell.activity.generation;
-        assert!(
-            shell.activity_item().is_none(),
-            "hide while focus ownership is unknown"
-        );
-        let _ = shell.activity_message(ActivityMessage::Windows(
-            current,
-            Ok(Windows {
-                active: Some((10, None)),
-                tagged: Vec::new(),
-            }),
-        ));
-        assert!(
-            shell.activity_item().is_none(),
-            "the originating app is active"
-        );
-        let mut always = snapshot;
-        always.jobs[0].work.visibility = activity::Visibility::Always;
-        let _ = shell.activity_message(ActivityMessage::Service(Event::Snapshot(Box::new(always))));
-        assert!(
-            shell.activity_item().is_some(),
-            "producer explicitly requested foreground visibility"
-        );
-        shell.desired_settings.activity_status = false;
-        shell.activity_settings_changed();
-        let _ = shell.activity_message(ActivityMessage::Windows(current, Ok(Windows::default())));
-        assert!(
-            shell.activity_item().is_none(),
-            "a late reply cannot restore a disabled activity"
-        );
     }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env lua
 local config = arg[0]:match("^(.*)/") .. "/../config/"
 local path = config .. "panel-policy.lua"
-local panel = {class="dev.enzui.Desktop",mapped=true,at={x=0,y=0},size={x=1440,y=36}}
+local panel = {class="dev.enzim.Desktop",mapped=true,at={x=0,y=0},size={x=1440,y=36}}
 local app = {class="app",mapped=true,at={x=200,y=80},size={x=800,y=600}}
 local active, point = panel, {x=400,y=18}
 local bindings, removed, dispatched, rules, panel_events = {}, {}, {}, {}, {}
@@ -32,7 +32,7 @@ end
 local function call(key) return bindings[key].action() end
 dofile(path)
 local rule=rules["desktop-panel"]
-assert(rule.match.class=="^dev[.]enzui[.]Desktop$" and rule.no_xdg_drags)
+assert(rule.match.class=="^dev[.]enzim[.]Desktop$" and rule.no_xdg_drags)
 assert(rule.suppress_event=="maximize fullscreen")
 local keyboard={"SUPER + Q","ALT + F4","SUPER + V","SUPER + F","SUPER + M"}
 for i=1,9 do table.insert(keyboard,"SUPER + SHIFT + code:"..(i+9)) end
@@ -56,14 +56,14 @@ point={x=400,y=18};call("SUPER + mouse:273");assert(#dispatched==count+4)
 point={x=400,y=37};call("SUPER + mouse:272");assert(#dispatched==count+4)
 -- Parked panels stay mapped but never claim the pointer: Quick Search on its special
 -- workspace and a cached Control Center.
-local search={class="dev.enzui.QuickSearch",mapped=true,at={x=0,y=40},size={x=600,y=600},workspace={name="special:enzui-search"}}
-local cached={class="dev.enzui.ControlCenter",mapped=true,visible=false,at={x=700,y=40},size={x=400,y=600},workspace={id=1,name="1"}}
+local search={class="dev.enzim.QuickSearch",mapped=true,at={x=0,y=40},size={x=600,y=600},workspace={name="special:enzui-search"}}
+local cached={class="dev.enzim.ControlCenter",mapped=true,visible=false,at={x=700,y=40},size={x=400,y=600},workspace={id=1,name="1"}}
 windows={panel,app,search,cached}
 point={x=300,y=300};call("SUPER + mouse:272");call("SUPER + mouse:272");assert(#dispatched==count+6)
 point={x=800,y=300};call("SUPER + mouse:272");call("SUPER + mouse:272");assert(#dispatched==count+8)
 cached.visible=true;assert(call("SUPER + mouse:272").pass_event)
 cached.visible=false
-local portal={class="dev.enzui.PortalAccess",mapped=true,visible=true,pinned=true,at={x=700,y=100},size={x=400,y=400},workspace={id=1,name="1"}}
+local portal={class="dev.enzim.PortalAccess",mapped=true,visible=true,pinned=true,at={x=700,y=100},size={x=400,y=400},workspace={id=1,name="1"}}
 windows={panel,app,search,cached,portal}
 assert(call("SUPER + mouse:272").pass_event and call("SUPER + mouse:273").pass_event)
 assert(#dispatched==count+8)
@@ -72,9 +72,9 @@ panel.at={x=8,y=791};point={x=400,y=805};call("SUPER + mouse:272");assert(#dispa
 panel.hidden=true;call("SUPER + mouse:272");assert(#dispatched==count+5);call("SUPER + mouse:272")
 panel.hidden=false;panel.mapped=false;call("SUPER + mouse:273");assert(#dispatched==count+7);call("SUPER + mouse:273")
 active=nil;call("SUPER + Q");assert(#dispatched==count+8)
-panel.mapped=true;panel.class="dev.enzui.WorkspaceOverview";active=panel
+panel.mapped=true;panel.class="dev.enzim.WorkspaceOverview";active=panel
 call("SUPER + Q");assert(#dispatched==count+8)
-for _,class in ipairs({"dev.enzui.PluginPanel","dev.enzui.NotificationCenter","dev.enzui.NotificationToasts"}) do
+for _,class in ipairs({"dev.enzim.PluginPanel","dev.enzim.NotificationCenter","dev.enzim.NotificationToasts"}) do
  panel.class=class
  for _,key in ipairs(keyboard)do call(key)end
  assert(#dispatched==count+8)
@@ -91,7 +91,7 @@ call("SUPER + SHIFT + code:18");assert(#dispatched==count+1)
 local observed={}
 function enzui_sidebar_press()observed[#observed+1]=#dispatched end
 function enzui_sidebar_release()observed[#observed+1]=#dispatched end
-panel.class="dev.enzui.Sidebar";panel.at={x=0,y=0};panel.size={x=36,y=864}
+panel.class="dev.enzim.Sidebar";panel.at={x=0,y=0};panel.size={x=36,y=864}
 enzui_sidebar={entries={},reveal=false,error=""}
 point={x=400,y=200};local start=#dispatched
 call("SUPER + mouse:272")
@@ -99,7 +99,7 @@ enzui_sidebar.reveal=true;point={x=18,y=200};call("SUPER + mouse:272")
 assert(observed[1]==start and observed[2]==start+2)
 local before=#dispatched;assert(call("SUPER + mouse:272").pass_event);assert(#dispatched==before)
 enzui_sidebar.reveal=false;call("SUPER + mouse:272");call("SUPER + mouse:272");assert(#dispatched==before+2)
-local trigger = {class="dev.enzui.AssistantTrigger",mapped=true,address="0x1",pid=10,at={x=353,y=150},size={x=180,y=160}}
+local trigger = {class="dev.enzim.AssistantTrigger",mapped=true,address="0x1",pid=10,at={x=353,y=150},size={x=180,y=160}}
 local shows_button = false
 hl.plugin = {enzui_sidebar_scene={input_at=function(address, pid, x, y)
     return address=="0x1" and pid==10 and shows_button and x>=410 and y>=210
@@ -118,11 +118,11 @@ print("Panel policy: client drags, focused shortcuts, pointer targeting, release
 local primary, external = {name="WAYLAND-1"}, {name="EXTERNAL"}
 local desktop, other_desktop, empty = {monitor=primary}, {monitor=external}, {monitor=primary}
 local outputs = {[primary.name]=desktop, [external.name]=other_desktop}
-local trigger = {class="dev.enzui.AssistantTrigger",mapped=true,monitor=primary,tags={}}
-local external_panel = {class="dev.enzui.Desktop",mapped=true,monitor=external,tags={}}
-panel.class="dev.enzui.Desktop";panel.monitor=primary;panel.tags={}
+local trigger = {class="dev.enzim.AssistantTrigger",mapped=true,monitor=primary,tags={}}
+local external_panel = {class="dev.enzim.Desktop",mapped=true,monitor=external,tags={}}
+panel.class="dev.enzim.Desktop";panel.monitor=primary;panel.tags={}
 panel.pid=8
-app.class="dev.enzui.Settings";app.pid=9;app.fullscreen=1;app.workspace=desktop;app.tags={}
+app.class="dev.enzim.Settings";app.pid=9;app.fullscreen=1;app.workspace=desktop;app.tags={}
 local events={}
 local refresh
 function hl.timer(callback) assert(not refresh); refresh=callback; return {} end
@@ -146,10 +146,10 @@ function hl.dsp.window.tag(args)
         return {ok=true}
     end
 end
-local sidebar = {class="dev.enzui.AssistantPanel",mapped=true,monitor=primary,tags={}}
-local remote_sidebar = {class="dev.enzui.AssistantPanel",mapped=true,monitor=external,tags={}}
-local prompt = {class="dev.enzui.PortalAccess",mapped=true,monitor=primary}
-local other_prompt = {class="dev.enzui.PortalAccess",mapped=true,monitor=primary}
+local sidebar = {class="dev.enzim.AssistantPanel",mapped=true,monitor=primary,tags={}}
+local remote_sidebar = {class="dev.enzim.AssistantPanel",mapped=true,monitor=external,tags={}}
+local prompt = {class="dev.enzim.PortalAccess",mapped=true,monitor=primary}
+local other_prompt = {class="dev.enzim.PortalAccess",mapped=true,monitor=primary}
 function hl.get_windows() return {sidebar, remote_sidebar, prompt, other_prompt} end
 panel_events["window.open"](prompt)
 assert(sidebar.tags[1]==rules["desktop-assistant-consent"].match.tag and #remote_sidebar.tags==0)
@@ -160,8 +160,8 @@ panel_events["window.close"](other_prompt)
 assert(#sidebar.tags==0 and #remote_sidebar.tags==0)
 print("Assistant consent hides the sidebar on the dialog's output until the last dialog closes.")
 
-local center = {class="dev.enzui.NotificationCenter",mapped=true}
-local auth = {class="dev.enzui.Authentication",mapped=true}
+local center = {class="dev.enzim.NotificationCenter",mapped=true}
+local auth = {class="dev.enzim.Authentication",mapped=true}
 local function closes(target)
     local n = 0
     for _, action in ipairs(dispatched) do

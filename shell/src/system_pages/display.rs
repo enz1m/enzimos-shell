@@ -1,9 +1,9 @@
 use super::*;
-use enzui_shell::i18n::{self, tr};
-use enzui_shell::system_settings::display::{
+use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::system_settings::display::{
     self, Change, Displays, Mode, Output, Rotation, SCALES, Side, supports_scale,
 };
-use enzui_shell::tr;
+use enzimos_shell::tr;
 use enzui_widgets::pressable::{PressableStyle, enz_pressable};
 use iced::{
     Alignment, Length,
@@ -25,9 +25,8 @@ pub(super) struct DisplayConfirm {
 impl DisplayConfirm {
     fn new(previous: Vec<Change>, guarded: bool) -> Self {
         let guard = guarded
-            .then(std::env::current_exe)
-            .and_then(Result::ok)
-            .and_then(|exe| display::RevertGuard::start(&exe, &previous, CONFIRM + GUARD_GRACE));
+            .then(|| display::RevertGuard::start(&previous, CONFIRM + GUARD_GRACE))
+            .flatten();
         Self {
             previous,
             deadline: Instant::now() + CONFIRM,
@@ -40,6 +39,40 @@ impl DisplayConfirm {
             guard.release();
         }
         self.previous
+    }
+    /// Ends the confirmation by restoring its layout, undoing `undone`. The
+    /// guard stays armed until that restore is applied.
+    pub(super) fn revert(self, undone: Vec<Change>) -> DisplayRevert {
+        DisplayRevert {
+            layout: self.previous,
+            undone,
+            guard: self.guard,
+        }
+    }
+}
+
+/// A restore Settings has requested, still covered by the confirmation's guard.
+pub(super) struct DisplayRevert {
+    pub(super) layout: Vec<Change>,
+    undone: Vec<Change>,
+    guard: Option<display::RevertGuard>,
+}
+
+impl DisplayRevert {
+    /// Keeps the layout being undone after all, for a Keep that arrives while
+    /// the restore is on its way. Returns that layout.
+    pub(super) fn keep(self) -> Vec<Change> {
+        if let Some(guard) = self.guard {
+            guard.release();
+        }
+        self.undone
+    }
+    /// Releases the guard once Settings applied the layout. Otherwise the guard
+    /// sees its input end and restores the layout itself, retrying as needed.
+    pub(super) fn finished(self, applied: bool) {
+        if applied && let Some(guard) = self.guard {
+            guard.release();
+        }
     }
 }
 
@@ -141,35 +174,44 @@ impl SettingsApp {
     }
     /// Restores an unconfirmed display change before Settings exits.
     pub(crate) fn revert_display_on_close(&mut self) -> Option<Task<Parent>> {
-        let confirm = self.system.display_confirm.take()?;
+        let revert = self.system.display_confirm.take()?.revert(Vec::new());
         let backend = self.system.backend.clone();
-        // The guard stays armed until the layout is back.
-        let DisplayConfirm {
-            previous, guard, ..
-        } = confirm;
         Some(
             Task::future(async move {
-                if backend.apply(&Request::Display(previous)).await.is_ok()
-                    && let Some(guard) = guard
-                {
-                    guard.release();
-                }
+                let applied = backend
+                    .apply(&Request::Display(revert.layout.clone()))
+                    .await
+                    .is_ok();
+                revert.finished(applied);
             })
             .discard(),
         )
     }
-    pub(super) fn request_display(&mut self, layout: Vec<Change>) -> Task<Parent> {
-        let previous = match self.system.readings.get(&Panel::Display) {
+    pub(super) fn display_layout(&self) -> Vec<Change> {
+        match self.system.readings.get(&Panel::Display) {
             Some(Reading::Display(d)) => display::layout(d),
             _ => Vec::new(),
-        };
+        }
+    }
+    pub(super) fn request_display(&mut self, layout: Vec<Change>) -> Task<Parent> {
+        let mut previous = self.display_layout();
         if previous == layout {
             return Task::none();
+        }
+        // A new change replaces a restore that is still on its way. The reading
+        // still shows the layout being undone, so count down to the restored one.
+        let replaced = self.system.display_revert.take();
+        if let Some(revert) = &replaced {
+            previous.clone_from(&revert.layout);
         }
         // A revert keeps the original layout, not the one being undone.
         if self.system.display_confirm.is_none() && !previous.is_empty() {
             let guarded = !self.system.backend.demo && !cfg!(test);
             self.system.display_confirm = Some(DisplayConfirm::new(previous, guarded));
+        }
+        // The new confirmation's guard covers the layout from here on.
+        if let Some(revert) = replaced {
+            revert.finished(true);
         }
         self.system_message(Message::Request(Request::Display(layout)))
     }
@@ -263,6 +305,61 @@ impl SettingsApp {
         }
         arrangement.into()
     }
+    /// The backlight belongs to the built-in panel, so an external display
+    /// does not offer it unless it is the only one.
+    fn brightness_row<'a>(&self, output: &Output, displays: &Displays) -> Element<'a, Parent> {
+        let row = match brightness_row_kind(
+            output.is_built_in(),
+            displays.outputs.len(),
+            self.display_brightness(),
+            self.controls_read(),
+        ) {
+            BrightnessRow::Hidden => {
+                return self.mark_control_anchor("display/brightness", Space::new());
+            }
+            BrightnessRow::Slider(percent) => {
+                let slider = enzui_widgets::slider::enz_slider(
+                    5.0..=100.0,
+                    f32::from(percent),
+                    |value| {
+                        Parent::Controls(crate::settings_app::control_editor::Message::SetBrightness(
+                            value.round() as u8,
+                        ))
+                    },
+                )
+                .step(1.0)
+                .step_marks(false)
+                .show_value(false)
+                .aria_label(tr("shell-brightness"))
+                .id("control-display/brightness".into())
+                .enabled(self.controls_live())
+                .into_element();
+                let readout = container(
+                    enz_text(format!("{percent}%"))
+                        .size_px(self.text_px(12.0))
+                        .muted_on(self.tokens().palette.surface)
+                        .into_element(),
+                )
+                .width(44.0)
+                .align_x(iced::alignment::Horizontal::Right);
+                crate::settings_app::settings_row(tr("shell-brightness"))
+                    .icon("sun")
+                    .control(
+                        iced::widget::row![container(slider).width(240.0), readout]
+                            .spacing(10)
+                            .align_y(Alignment::Center),
+                    )
+                    .into_element()
+            }
+            BrightnessRow::Unavailable => crate::settings_app::settings_row(tr("shell-brightness"))
+                .icon("sun")
+                .subtitle(tr("shell-no-controllable-backlight-is-available"))
+                .subtitle_wrap(true)
+                .enabled(false)
+                .into_element(),
+        };
+        self.mark_setting("display/brightness", row)
+    }
     fn display_rows<'a>(&self, output: &Output, displays: &Displays) -> Element<'a, Parent> {
         let enabled = displays.outputs.iter().filter(|o| o.enabled).count();
         let mut rows = column![].spacing(2);
@@ -294,11 +391,11 @@ impl SettingsApp {
             );
             let choices = std::iter::once((
                 tr("shell-primary-display-automatic").to_owned(),
-                Parent::Change(enzui_shell::settings::Change::PrimaryDisplay(None)),
+                Parent::Change(enzimos_shell::settings::Change::PrimaryDisplay(None)),
             ))
             .chain(displays.outputs.iter().filter(|o| o.enabled).map(|o| (
                 o.title(),
-                Parent::Change(enzui_shell::settings::Change::PrimaryDisplay(Some(o.name.clone()))),
+                Parent::Change(enzimos_shell::settings::Change::PrimaryDisplay(Some(o.name.clone()))),
             )))
             .collect();
             let preferred = self.settings.primary_display.as_deref();
@@ -310,28 +407,34 @@ impl SettingsApp {
                 },
             );
             rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-primary-display"))
-                    .icon("monitor")
-                    .id_prefix("control-display/primary")
-                    .value_menu(
-                        selected,
-                        self.menu.as_deref() == Some("display/primary"),
-                        Parent::Menu("display/primary".into(), true),
-                        Parent::Menu("display/primary".into(), false),
-                        choices,
-                    )
-                    .enabled(self.controls_live())
-                    .into_element(),
+                self.mark_setting(
+                    "display/primary",
+                    crate::settings_app::settings_row(tr("shell-primary-display"))
+                        .icon("monitor")
+                        .id_prefix("control-display/primary")
+                        .value_menu(
+                            selected,
+                            self.menu.as_deref() == Some("display/primary"),
+                            Parent::Menu("display/primary".into(), true),
+                            Parent::Menu("display/primary".into(), false),
+                            choices,
+                        )
+                        .enabled(self.controls_live())
+                        .into_element(),
+                ),
             );
             rows = rows.push(
-                crate::settings_app::settings_row(tr("shell-bar-on-all-displays"))
-                    .icon("monitor")
-                    .id_prefix("control-display/bar-all-displays")
-                    .switch(self.settings.bar_all_displays, |on| {
-                        Parent::Change(enzui_shell::settings::Change::BarAllDisplays(on))
-                    })
-                    .enabled(self.controls_live())
-                    .into_element(),
+                self.mark_setting(
+                    "display/bar-all-displays",
+                    crate::settings_app::settings_row(tr("shell-bar-on-all-displays"))
+                        .icon("monitor")
+                        .id_prefix("control-display/bar-all-displays")
+                        .switch(self.settings.bar_all_displays, |on| {
+                            Parent::Change(enzimos_shell::settings::Change::BarAllDisplays(on))
+                        })
+                        .enabled(self.controls_live())
+                        .into_element(),
+                ),
             );
             let name = output.name.clone();
             let owned = displays.clone();
@@ -360,8 +463,12 @@ impl SettingsApp {
                 ),
             );
         } else {
-            rows = rows.push(self.mark_control_anchor("display/enabled", Space::new()));
+            rows = rows
+                .push(self.mark_control_anchor("display/primary", Space::new()))
+                .push(self.mark_control_anchor("display/bar-all-displays", Space::new()))
+                .push(self.mark_control_anchor("display/enabled", Space::new()));
         }
+        rows = rows.push(self.brightness_row(output, displays));
         let (Some(current), true) = (output.current_mode(), output.enabled) else {
             return rows
                 .push(self.info_row(
@@ -458,21 +565,21 @@ impl SettingsApp {
             .push(self.choice_setting("display/scale", scale_label(output.scale), scale_choices))
             .push(self.choice_setting("display/rotation", output.rotation.label(), rotation_choices))
             .push(color)
-            .push(container(self.caption(tr!("shell-apps-see-a-desktop-on-this-display", "arg0" => enzui_shell::i18n::number(format!("{lw:.0}")), "arg1" => enzui_shell::i18n::number(format!("{lh:.0}"))))).padding([4, 12]))
+            .push(container(self.caption(tr!("shell-apps-see-a-desktop-on-this-display", "arg0" => enzimos_shell::i18n::number(format!("{lw:.0}")), "arg1" => enzimos_shell::i18n::number(format!("{lh:.0}"))))).padding([4, 12]))
             .into()
     }
     fn color_row<'a>(&self, name: &str) -> Element<'a, Parent> {
-        use enzui_shell::desktop_preferences::DisplayChange;
+        use enzimos_shell::desktop_preferences::DisplayChange;
         let Some(support) = self.display_colors.iter().find(|s| s.name == name) else {
             return self.mark_control_anchor("display/color", Space::new());
         };
         let label = |mode: &str| match mode {
             "wide" => tr("shell-wide-colour"),
             "hdr" => "HDR",
-            _ => enzui_shell::i18n::tr("shell-standard-srgb"),
+            _ => enzimos_shell::i18n::tr("shell-standard-srgb"),
         };
         let set = |mode: Option<&str>| {
-            Parent::Change(enzui_shell::settings::Change::Display(
+            Parent::Change(enzimos_shell::settings::Change::Display(
                 DisplayChange::ColorMode {
                     output: name.to_owned(),
                     mode: mode.map(str::to_owned),
@@ -553,7 +660,7 @@ impl SettingsApp {
                 tr("shell-keep-these-display-settings"),
                 enzui_widgets::toast::ToastTone::Warning,
             )
-            .description(enzui_shell::tr!("shell-reverting-in-s-if-you-do-nothing", "arg0" => enzui_shell::i18n::argument(&(left))))
+            .description(enzimos_shell::tr!("shell-reverting-in-s-if-you-do-nothing", "arg0" => enzimos_shell::i18n::argument(&(left))))
             .action(tr("shell-keep-changes"), Parent::System(Message::KeepDisplay))
             .secondary_action(tr("shell-revert"), Parent::System(Message::RevertDisplay)),
         )
@@ -575,6 +682,9 @@ impl SettingsApp {
                     self.mark_setting("display/scale", Space::new()),
                     self.mark_setting("display/rotation", Space::new()),
                     self.mark_setting("display/color", Space::new()),
+                    self.mark_setting("display/primary", Space::new()),
+                    self.mark_setting("display/bar-all-displays", Space::new()),
+                    self.mark_setting("display/brightness", Space::new()),
                     self.mark_setting("display/enabled", Space::new()),
                     self.mark_setting("display/position", Space::new()),
                     self.mark_setting("display/mirror", Space::new()),
@@ -597,6 +707,9 @@ impl SettingsApp {
                     self.mark_setting("display/scale", Space::new()),
                     self.mark_setting("display/rotation", Space::new()),
                     self.mark_setting("display/color", Space::new()),
+                    self.mark_setting("display/primary", Space::new()),
+                    self.mark_setting("display/bar-all-displays", Space::new()),
+                    self.mark_setting("display/brightness", Space::new()),
                     self.mark_setting("display/enabled", Space::new()),
                     self.mark_setting("display/position", Space::new()),
                     self.mark_setting("display/mirror", Space::new()),
@@ -612,7 +725,7 @@ impl SettingsApp {
                 }
                 let mirror = if d.outputs.len() > 1 || self.settings.display_mirror {
                     self.switch_setting("display/mirror", self.settings.display_mirror, |on| {
-                        Parent::Change(enzui_shell::settings::Change::DisplayMirror(on))
+                        Parent::Change(enzimos_shell::settings::Change::DisplayMirror(on))
                     })
                 } else {
                     self.mark_control_anchor("display/mirror", Space::new())
@@ -653,12 +766,12 @@ impl SettingsApp {
                 .into_element(),
         )
         .push({
-            use enzui_shell::desktop_preferences::DisplayChange;
+            use enzimos_shell::desktop_preferences::DisplayChange;
             let sharp = self.switch_setting_noted(
                 "display/x11_sharp",
                 self.settings.compositor.x11_sharp,
                 tr("shell-they-may-then-look-small-unless-they-have-their-own-size-setting"),
-                |on| Parent::Change(enzui_shell::settings::Change::Display(DisplayChange::X11Sharp(on))),
+                |on| Parent::Change(enzimos_shell::settings::Change::Display(DisplayChange::X11Sharp(on))),
             );
             self.section_card_for("display/x11_sharp", sharp)
                 .title(tr("shell-legacy-apps"))
@@ -699,9 +812,9 @@ impl SettingsApp {
 
     fn night_light_rows(&self) -> Element<'_, Parent> {
         use enzui_core::time_of_day::{HourCycle, TimeFormat, TimeOfDay};
-        use enzui_shell::night_light::{COOLEST, Change as Night, WARMEST};
+        use enzimos_shell::night_light::{COOLEST, Change as Night, WARMEST};
         let night = self.settings.night_light;
-        let change = |c: Night| Parent::Change(enzui_shell::settings::Change::NightLight(c));
+        let change = |c: Night| Parent::Change(enzimos_shell::settings::Change::NightLight(c));
         let format = TimeFormat::new(if self.settings.session.clock_24h {
             HourCycle::H23
         } else {
@@ -798,5 +911,29 @@ impl SettingsApp {
         ]
         .spacing(2)
         .into()
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum BrightnessRow {
+    Hidden,
+    Slider(u8),
+    Unavailable,
+}
+
+/// The backlight belongs to the built-in panel, so an external display does
+/// not offer it unless it is the only one. A panel without a backlight says
+/// so once the first reading has arrived.
+fn brightness_row_kind(
+    built_in: bool,
+    outputs: usize,
+    percent: Option<u8>,
+    read: bool,
+) -> BrightnessRow {
+    match percent {
+        _ if !built_in && outputs > 1 => BrightnessRow::Hidden,
+        Some(percent) => BrightnessRow::Slider(percent),
+        None if built_in && read => BrightnessRow::Unavailable,
+        None => BrightnessRow::Hidden,
     }
 }

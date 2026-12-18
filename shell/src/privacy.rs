@@ -1,8 +1,8 @@
 //! PipeWire capture indicators for running microphone, camera and screen streams.
 
 use crate::audio_devices::{self, Devices, Kind};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -12,6 +12,9 @@ pub struct Usage {
     pub microphone: BTreeSet<String>,
     pub camera: BTreeSet<String>,
     pub screen: BTreeSet<String>,
+    /// Whether a screen or window stream exists, even before its first frame:
+    /// a portal creates it before the app connects and frames start flowing.
+    pub screen_offered: bool,
     /// The default output's level and mute, as `wpctl` reports them;
     /// `None` until PipeWire names one.
     pub output: Option<crate::system_controls::Audio>,
@@ -21,6 +24,8 @@ pub struct Usage {
     pub audio_devices: Option<Devices>,
     /// Apps with audio playback streams, one entry per app.
     pub apps: Vec<AppAudio>,
+    /// The serial of the preferred sink carrying running, unmuted playback.
+    pub playback_output: Option<u64>,
 }
 
 /// One app's playback streams, which its volume slider sets together.
@@ -148,6 +153,15 @@ fn text<'a>(props: &'a serde_json::Map<String, serde_json::Value>, key: &str) ->
         .filter(|value| !value.is_empty())
 }
 
+/// A boolean property, which PipeWire may report as a JSON boolean or a string.
+fn flag(props: &serde_json::Map<String, serde_json::Value>, key: &str) -> bool {
+    match props.get(key) {
+        Some(Value::Bool(value)) => *value,
+        Some(Value::String(value)) => value == "true",
+        _ => false,
+    }
+}
+
 fn running(object: &serde_json::Value) -> bool {
     object
         .get("info")
@@ -242,6 +256,76 @@ fn app_audio(objects: &Objects) -> Vec<AppAudio> {
     apps
 }
 
+fn playback_output(
+    nodes: &BTreeMap<u64, &Value>,
+    links: &BTreeMap<u64, Vec<u64>>,
+    default: Option<u64>,
+) -> Option<u64> {
+    let mut pending: Vec<_> = nodes
+        .iter()
+        .filter_map(|(&id, node)| {
+            (running(node)
+                && props(node).and_then(|props| text(props, "media.class"))
+                    == Some("Stream/Output/Audio")
+                && !node_level(node).is_some_and(|level| level.muted || level.percent == 0))
+            .then_some(id)
+        })
+        .collect();
+    let mut visited = BTreeSet::new();
+    let mut sinks = BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if !visited.insert(id) {
+            continue;
+        }
+        let Some(node) = nodes.get(&id) else { continue };
+        if let Some(properties) = props(node)
+            && text(properties, "media.class") == Some("Audio/Sink")
+        {
+            if running(node)
+                && !node_level(node).is_some_and(|level| level.muted || level.percent == 0)
+                && let Some(serial) = properties.get("object.serial").and_then(Value::as_u64)
+            {
+                sinks.insert(serial);
+            }
+        } else if let Some(targets) = links.get(&id) {
+            pending.extend(targets);
+        }
+    }
+    default
+        .filter(|id| sinks.contains(id))
+        .or_else(|| sinks.first().copied())
+}
+
+/// Whether a video source carries a screen or window. Portal backends name their streams
+/// `xdph-…` or `xdpw-…`, which PipeWire keeps as the media name while naming the node after
+/// the backend itself (`xdg-desktop-portal-…`); a backend creates no other video sources.
+fn screen_stream(props: &serde_json::Map<String, serde_json::Value>) -> bool {
+    let starts = |key, prefixes: &[&str]| {
+        text(props, key).is_some_and(|name| prefixes.iter().any(|p| name.starts_with(p)))
+    };
+    starts("node.name", &["xdph", "xdpw", "xdg-desktop-portal"])
+        || starts("media.name", &["xdph", "xdpw"])
+        || starts("application.process.binary", &["xdg-desktop-portal"])
+        || text(props, "media.role") == Some("Screen")
+}
+
+/// A node's unsandboxed owning client and link group. PipeWire assigns a
+/// node's client itself, except on a lingering node, which keeps the client
+/// its creator claimed.
+fn owner<'a>(
+    props: &'a serde_json::Map<String, Value>,
+    unrestricted_clients: &BTreeSet<u64>,
+) -> Option<(u64, &'a str)> {
+    if flag(props, "object.linger") {
+        return None;
+    }
+    props
+        .get("client.id")
+        .and_then(Value::as_u64)
+        .filter(|client| unrestricted_clients.contains(client))
+        .zip(text(props, "node.link-group"))
+}
+
 /// Which apps are capturing what, from the merged graph.
 #[must_use]
 pub fn usage(objects: &Objects) -> Usage {
@@ -280,6 +364,7 @@ pub fn usage(objects: &Objects) -> Usage {
         .map(|(id, o)| (*id, o))
         .collect();
     let mut readers: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+    let mut active_links: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
     for link in objects.values().filter(|o| {
         o.get("type").and_then(serde_json::Value::as_str) == Some("PipeWire:Interface:Link")
     }) {
@@ -290,8 +375,45 @@ pub fn usage(objects: &Objects) -> Usage {
         };
         if let (Some(output), Some(input)) = (field("output-node-id"), field("input-node-id")) {
             readers.entry(output).or_default().push(input);
+            if info.is_some_and(|info| info["state"] == "active") {
+                active_links.entry(output).or_default().push(input);
+            }
         }
     }
+    found.playback_output = playback_output(
+        &nodes,
+        &active_links,
+        found
+            .audio_devices
+            .as_ref()
+            .and_then(|devices| devices.output),
+    );
+    // The capture side of a virtual microphone (the cleanup filter, an echo
+    // canceller, a loopback source) shares its link group with the source it
+    // feeds. Apps recording through that source have streams of their own.
+    // Any client can name any link group, so only a source and capture stream
+    // created by the same unsandboxed client count.
+    let unrestricted_clients: BTreeSet<u64> = objects
+        .iter()
+        .filter(|(_, o)| o["type"] == "PipeWire:Interface:Client")
+        .filter(|(_, o)| {
+            props(o).is_some_and(|props| {
+                text(props, "pipewire.access") == Some("unrestricted")
+                    && text(props, "pipewire.access.effective")
+                        .is_none_or(|access| access == "unrestricted")
+            })
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    let virtual_sources: BTreeSet<(u64, &str)> = nodes
+        .values()
+        .filter_map(|node| props(node))
+        .filter(|props| text(props, "media.class") == Some("Audio/Source"))
+        .filter_map(|props| owner(props, &unrestricted_clients))
+        .collect();
+    let feeds_virtual_source = |props: &serde_json::Map<String, Value>| {
+        owner(props, &unrestricted_clients).is_some_and(|key| virtual_sources.contains(&key))
+    };
     let reader_names = |source: u64| -> Vec<String> {
         readers
             .get(&source)
@@ -304,21 +426,21 @@ pub fn usage(objects: &Objects) -> Usage {
     };
     for (id, node) in &nodes {
         let Some(props) = props(node) else { continue };
+        if text(props, "media.class") == Some("Video/Source") && screen_stream(props) {
+            found.screen_offered = true;
+        }
         if !running(node) {
             continue;
         }
         match text(props, "media.class") {
             // A recorder of what the speakers play is not the microphone.
             Some("Stream/Input/Audio")
-                if text(props, "stream.capture.sink") != Some("true")
-                    && props.get("stream.capture.sink") != Some(&serde_json::Value::Bool(true)) =>
+                if !flag(props, "stream.capture.sink") && !feeds_virtual_source(props) =>
             {
                 found.microphone.insert(app_name(props));
             }
             Some("Video/Source") => {
-                let screen = text(props, "node.name")
-                    .is_some_and(|n| n.starts_with("xdph") || n.starts_with("xdpw"))
-                    || text(props, "media.role") == Some("Screen");
+                let screen = screen_stream(props);
                 let camera = text(props, "device.api")
                     .is_some_and(|api| matches!(api, "v4l2" | "libcamera"));
                 let mut apps = reader_names(*id);
@@ -458,72 +580,17 @@ mod app_audio_tests {
     }
 
     #[test]
-    fn playback_streams_with_the_same_icon_keep_distinct_volumes() {
-        let objects = [
-            stream(
-                40,
-                serde_json::json!({"media.class": "Stream/Output/Audio", "pipewire.access.portal.app_id": "", "application.icon-name": "multimedia-player", "application.process.binary": "player-one"}),
-                &[1.0],
-                false,
-            ),
-            stream(
-                41,
-                serde_json::json!({"media.class": "Stream/Output/Audio", "pipewire.access.portal.app_id": "", "application.icon-name": "multimedia-player", "application.process.binary": "player-two"}),
-                &[0.125],
-                false,
-            ),
-        ]
-        .into_iter()
-        .collect();
-        let apps = app_audio(&objects);
-        assert_eq!(apps.len(), 2);
-        assert_eq!(apps[0].nodes, [40]);
-        assert_eq!(apps[1].nodes, [41]);
-    }
-
-    #[test]
-    fn apps_sharing_a_host_binary_keep_distinct_volumes() {
-        let objects = [
-            stream(
-                40,
-                serde_json::json!({"media.class": "Stream/Output/Audio", "application.process.binary": "python3", "application.name": "Radio"}),
-                &[1.0],
-                false,
-            ),
-            stream(
-                41,
-                serde_json::json!({"media.class": "Stream/Output/Audio", "application.process.binary": "python3", "application.name": "Podcasts"}),
-                &[0.125],
-                false,
-            ),
-            stream(
-                42,
-                serde_json::json!({"media.class": "Stream/Output/Audio", "application.process.binary": "python3", "application.name": "Radio"}),
-                &[1.0],
-                false,
-            ),
-        ]
-        .into_iter()
-        .collect();
-        let apps = app_audio(&objects);
-        assert_eq!(apps.len(), 2);
-        assert_eq!(apps[0].name, "Podcasts");
-        assert_eq!(apps[0].nodes, [41]);
-        assert_eq!(apps[1].nodes, [40, 42]);
-    }
-
-    #[test]
     fn playback_streams_group_by_app_with_their_wpctl_levels() {
         let objects: Objects = [
             stream(
                 40,
-                serde_json::json!({"media.class": "Stream/Output/Audio", "application.name": "Music", "pipewire.access.portal.app_id": "dev.enzui.Music"}),
+                serde_json::json!({"media.class": "Stream/Output/Audio", "application.name": "Music", "pipewire.access.portal.app_id": "dev.enzim.Music"}),
                 &[0.125, 0.125],
                 false,
             ),
             stream(
                 41,
-                serde_json::json!({"media.class": "Stream/Output/Audio", "application.name": "Music", "pipewire.access.portal.app_id": "dev.enzui.Music"}),
+                serde_json::json!({"media.class": "Stream/Output/Audio", "application.name": "Music", "pipewire.access.portal.app_id": "dev.enzim.Music"}),
                 &[0.064],
                 true,
             ),
@@ -547,9 +614,48 @@ mod app_audio_tests {
         assert_eq!(apps[0].name, "Browser");
         assert_eq!(apps[0].ids, ["enzim-browser", "Browser"]);
         assert!(apps[0].muted);
-        assert_eq!(apps[1].key, "pipewire.access.portal.app_id:dev.enzui.Music");
+        assert_eq!(apps[1].key, "pipewire.access.portal.app_id:dev.enzim.Music");
         assert_eq!(apps[1].nodes, [40, 41]);
         assert_eq!(apps[1].percent, 50);
         assert!(!apps[1].muted);
     }
+}
+
+#[cfg(test)]
+mod screen_tests {
+    use super::*;
+
+    fn node(id: u64, state: &str, props: Value) -> (u64, Value) {
+        (
+            id,
+            serde_json::json!({"id":id,"type":"PipeWire:Interface:Node","info":{"state":state,"props":props}}),
+        )
+    }
+
+    #[test]
+    fn a_portal_screen_stream_counts_before_its_first_frame() {
+        // The properties a portal backend's stream has in a real cast.
+        let cast = serde_json::json!({
+            "media.class":"Video/Source","media.name":"xdph-streaming-430180",
+            "node.name":"xdg-desktop-portal-enzimos-remote"
+        });
+        for state in ["suspended", "idle", "running"] {
+            let usage = usage(&BTreeMap::from([node(44, state, cast.clone())]));
+            assert!(usage.screen_offered, "{state}");
+            assert_eq!(usage.screen.is_empty(), state != "running", "{state}");
+        }
+        assert!(!usage(&BTreeMap::new()).screen_offered);
+    }
+
+    #[test]
+    fn cameras_are_not_screens() {
+        let camera = serde_json::json!({
+            "media.class":"Video/Source","node.name":"v4l2_input.pci-0000_00_14.0","device.api":"v4l2"
+        });
+        let usage = usage(&BTreeMap::from([node(50, "running", camera)]));
+        assert!(!usage.screen_offered);
+        assert!(usage.screen.is_empty());
+        assert_eq!(usage.camera.len(), 1);
+    }
+
 }

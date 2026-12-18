@@ -1,7 +1,7 @@
 //! The lock/login backdrop: an embedded default scene, with personal image,
 //! solid-colour and live wallpaper choices respected.
 
-use enzui_shell::desktop_preferences::{Wallpaper, WallpaperKind};
+use enzimos_shell::desktop_preferences::{Wallpaper, WallpaperKind};
 use raster::{RgbaImage, imageops};
 use std::path::Path;
 
@@ -101,21 +101,26 @@ fn flatten(image: &mut RgbaImage, color: [u8; 3]) {
 }
 
 fn image_file(path: &Path, width: u32, height: u32) -> Option<RgbaImage> {
-    let image = enzui_shell::profile_image::decode(path).ok()?;
+    let image = enzimos_shell::profile_image::decode(path).ok()?;
     Some(cover(&image, width, height))
 }
 
 // Builds the backdrop for one output size, falling back to the wallpaper
 // colour whenever a file cannot be read.
 pub(crate) fn load(wallpaper: &Wallpaper, width: u32, height: u32) -> Backdrop {
+    // The desktop's first-run picture in the variant for this output's shape,
+    // then the desktop's fallback picture, then the one built in.
     let default = || {
         std::env::var_os("ENZUI_DESKTOP_ROOT")
             .and_then(|root| {
-                image_file(
-                    &Path::new(&root).join("assets/wallpaper.png"),
+                let root = Path::new(&root);
+                let picture = enzimos_shell::desktop_preferences::bundled_for_shape(
+                    &root.join(enzimos_shell::desktop_preferences::FIRST_RUN_WALLPAPER),
                     width,
                     height,
-                )
+                );
+                image_file(&picture, width, height)
+                    .or_else(|| image_file(&root.join("assets/wallpaper.png"), width, height))
             })
             .or_else(|| {
                 raster::load_from_memory(include_bytes!("../../assets/wallpaper.png"))
@@ -129,7 +134,10 @@ pub(crate) fn load(wallpaper: &Wallpaper, width: u32, height: u32) -> Backdrop {
             wallpaper
                 .image
                 .as_deref()
-                .and_then(|p| image_file(Path::new(p), width, height)),
+                .map(|p| {
+                    enzimos_shell::desktop_preferences::bundled_for_shape(Path::new(p), width, height)
+                })
+                .and_then(|p| image_file(&p, width, height)),
             false,
         ),
         WallpaperKind::Default => (default(), false),
@@ -171,7 +179,7 @@ pub(crate) fn load(wallpaper: &Wallpaper, width: u32, height: u32) -> Backdrop {
 /// otherwise the desktop wallpaper as the desktop shows it.
 pub(crate) fn selected(
     wallpaper: &Wallpaper,
-    clock: &enzui_shell::session_preferences::LockClock,
+    clock: &enzimos_shell::session_preferences::LockClock,
     light: bool,
 ) -> Wallpaper {
     let mut selected = wallpaper.clone();

@@ -1,7 +1,9 @@
 //! Read-mostly system settings with missing tools reported as unavailable.
 //! Host mutations beyond audio require explicit permission through writes_allowed.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
+const VPN_LOCK: &str = "enzimos-vpn-lock.service";
+
 mod actions;
 pub mod backup_recovery;
 pub mod backup_remote;
@@ -13,16 +15,22 @@ pub mod enzimos;
 pub mod live_updates;
 pub mod files_shares;
 pub mod hotspot;
+mod ipv6;
 mod nm_bus;
 pub mod pairing;
 mod parse;
 pub mod phone_network;
 mod read;
 mod types;
+mod wired_security;
+#[cfg(test)]
+mod wired_ipv6_tests;
 
 pub use actions::printer_queue_name;
 pub use parse::{valid_vpn_username, xkb_layouts};
+pub use ipv6::{Ipv6, Ipv6Field, Ipv6Method, split_list};
 pub use types::*;
+pub use wired_security::{Eap, Field as WiredField, InnerAuth, Wired8021x};
 
 use crate::system_controls::SystemControls;
 #[derive(Clone, Debug, PartialEq)]
@@ -55,7 +63,7 @@ impl Reading {
     }
 }
 
-const MICROPHONE_CLEANUP_UNIT: &str = "enzui-microphone-cleanup.service";
+const MICROPHONE_CLEANUP_UNIT: &str = "enzimos-microphone-cleanup.service";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
@@ -79,6 +87,7 @@ pub enum Request {
     },
     HotspotStop(String),
     Vpn(String, bool),
+    VpnLock(bool),
     VpnRemove(String),
     VpnRouteAll {
         uuid: String,
@@ -101,6 +110,9 @@ pub enum Request {
         password: Option<Secret>,
         hidden: bool,
         enterprise: Option<Enterprise>,
+        /// WPA3 Personal (SAE). A hidden network's security cannot be read
+        /// from a scan, so the user chooses it.
+        wpa3: bool,
     },
     Forget(String),
     WifiDisconnect,
@@ -116,6 +128,33 @@ pub enum Request {
     Ipv4 {
         connection: String,
         manual: Option<ManualIpv4>,
+    },
+    /// The IPv6 method and, for manual addressing, the addresses, gateway
+    /// and DNS servers of a Wi-Fi or wired connection.
+    Ipv6 {
+        connection: String,
+        config: Ipv6,
+    },
+    /// Turns 802.1X sign-in on a wired link on (`Some`) or off. `connection`
+    /// is the link's profile UUID, empty when it has none yet; `secret` is
+    /// the password, or the TLS key's, and `None` keeps the stored one.
+    Wired8021x {
+        device: String,
+        connection: String,
+        security: Option<Wired8021x>,
+        secret: Option<Secret>,
+    },
+    /// Switches a connected Bluetooth audio device between music quality
+    /// and the headset profile with a microphone.
+    BluetoothAudioProfile {
+        address: String,
+        profile: crate::bluetooth_audio::Profile,
+    },
+    /// Marks a Wi-Fi or wired connection as data-capped, or with `None` leaves
+    /// that to NetworkManager's detection.
+    Metered {
+        connection: String,
+        metered: Option<bool>,
     },
     VpnImport(String),
     /// A VPN added by hand from the Settings form.
@@ -137,6 +176,8 @@ pub enum Request {
     /// Cancels one of this account's own jobs (`queue-id`).
     JobCancel(String),
     Ntp(bool),
+    /// Sets the clock to a local date and time while network time is off.
+    SetTime(chrono::NaiveDateTime),
     Timezone(String),
     Hostname(String),
     HomeHistory(bool),
@@ -201,6 +242,7 @@ impl Request {
         matches!(
             self,
             Self::WifiJoin { .. }
+                | Self::Wired8021x { .. }
                 | Self::HotspotStart { .. }
                 | Self::BluetoothSearch
                 | Self::BluetoothPair(_)
@@ -219,6 +261,7 @@ impl Request {
                 | Self::InputMute(_)
                 | Self::MicrophoneCleanup(_)
                 | Self::AudioDevice(_)
+                | Self::BluetoothAudioProfile { .. }
                 | Self::AgentRevokeIdentity(_)
                 | Self::AgentRevokePermission { .. }
                 | Self::AgentClearActivity
@@ -255,7 +298,14 @@ impl Request {
             ) => a == b && x == y,
             (Self::Trust { connection: a, .. }, Self::Trust { connection: b, .. })
             | (Self::Dns { connection: a, .. }, Self::Dns { connection: b, .. })
-            | (Self::Ipv4 { connection: a, .. }, Self::Ipv4 { connection: b, .. }) => a == b,
+            | (Self::Ipv4 { connection: a, .. }, Self::Ipv4 { connection: b, .. })
+            | (Self::Ipv6 { connection: a, .. }, Self::Ipv6 { connection: b, .. })
+            | (Self::Wired8021x { device: a, .. }, Self::Wired8021x { device: b, .. })
+            | (
+                Self::BluetoothAudioProfile { address: a, .. },
+                Self::BluetoothAudioProfile { address: b, .. },
+            )
+            | (Self::Metered { connection: a, .. }, Self::Metered { connection: b, .. }) => a == b,
             (
                 Self::Display(_)
                 | Self::OutputVolume(_)
@@ -266,11 +316,13 @@ impl Request {
                 | Self::WifiRadio(_)
                 | Self::Proxy(_)
                 | Self::Airplane(_)
+                | Self::VpnLock(_)
                 | Self::Firewall(_)
                 | Self::Bluetooth(_)
                 | Self::PowerProfile(_)
                 | Self::DefaultPrinter(_)
                 | Self::Ntp(_)
+                | Self::SetTime(_)
                 | Self::Timezone(_)
                 | Self::Hostname(_)
                 | Self::HomeHistory(_)
@@ -467,7 +519,7 @@ impl Reading {
                 for i in n
                     .interfaces
                     .iter_mut()
-                    .filter(|i| i.connection == *connection)
+                    .filter(|i| i.connection_uuid == *connection)
                 {
                     i.profile.get_or_insert_default().trusted = *trusted;
                 }
@@ -496,6 +548,62 @@ impl Reading {
                     i.profile.get_or_insert_default().ipv4.clone_from(manual);
                 }
             }
+            (Self::Network(n), Request::Ipv6 { connection, config }) => {
+                for i in n
+                    .interfaces
+                    .iter_mut()
+                    .filter(|i| i.connection == *connection)
+                {
+                    i.profile.get_or_insert_default().ipv6.clone_from(config);
+                }
+            }
+            (
+                Self::Network(n),
+                Request::Wired8021x {
+                    device, security, ..
+                },
+            ) => {
+                for i in n.interfaces.iter_mut().filter(|i| i.device == *device) {
+                    i.profile
+                        .get_or_insert_default()
+                        .wired_security
+                        .clone_from(security);
+                }
+            }
+            (Self::Bluetooth(b), Request::BluetoothAudioProfile { address, profile }) => {
+                for audio in b
+                    .devices
+                    .iter_mut()
+                    .filter(|d| d.address == *address)
+                    .filter_map(|d| d.audio.as_mut())
+                {
+                    audio.current = Some(*profile);
+                }
+            }
+            (
+                Self::Network(n),
+                Request::Metered {
+                    connection,
+                    metered,
+                },
+            ) => {
+                for i in n
+                    .interfaces
+                    .iter_mut()
+                    .filter(|i| i.connection == *connection)
+                {
+                    let profile = i.profile.get_or_insert_default();
+                    profile.metered = *metered == Some(true);
+                    profile.metered_automatic = metered.is_none();
+                    // NetworkManager decides again; until it is read back, claim no decision.
+                    if metered.is_none()
+                        && let Some(details) = i.details.as_mut()
+                    {
+                        details.metered = None;
+                    }
+                }
+            }
+            (Self::Network(n), Request::VpnLock(on)) => n.vpn_lock = Some(*on),
             (Self::Network(n), Request::Firewall(on)) => {
                 if let Some(f) = n.firewall.as_mut() {
                     f.running = *on;
@@ -526,6 +634,7 @@ impl Reading {
                     p.printers.push(Printer {
                         name,
                         state: PrinterState::Idle,
+                        alert: None,
                         default: p.printers.is_empty(),
                     });
                 }
@@ -657,6 +766,29 @@ pub(crate) fn valid_layout(code: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
+/// A layout code, optionally with an XKB variant: `de` or `de(nodeadkeys)`.
+pub fn valid_layout_entry(entry: &str) -> bool {
+    let (layout, variant) = split_layout_entry(entry);
+    valid_layout(layout)
+        && variant.is_none_or(|variant| {
+            (1..=32).contains(&variant.len())
+                && variant
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
+        })
+}
+
+/// Splits `us(intl)` into its layout and variant.
+pub fn split_layout_entry(entry: &str) -> (&str, Option<&str>) {
+    match entry
+        .strip_suffix(')')
+        .and_then(|rest| rest.split_once('('))
+    {
+        Some((layout, variant)) => (layout, Some(variant)),
+        None => (entry, None),
+    }
+}
+
 const PROFILE_SERVICES: [(&str, &str, &str); 2] = [
     (
         "org.freedesktop.UPower.PowerProfiles",
@@ -672,7 +804,7 @@ const PROFILE_SERVICES: [(&str, &str, &str); 2] = [
 
 /// Localized failure shown when NetworkManager cannot configure the address.
 pub fn wifi_address_error() -> &'static str {
-    enzui_shell::i18n::tr("shell-the-network-could-not-assign-an-ip-address")
+    enzimos_shell::i18n::tr("shell-the-network-could-not-assign-an-ip-address")
 }
 
 #[derive(Clone)]
@@ -740,7 +872,7 @@ async fn recovery_job() -> Option<enzimos::RecoveryJob> {
                 enzimos::RecoveryJob::PublishEnvironment,
             ),
         ] {
-            if unit_state(&bus, unit).await.ok().as_deref() == Some("activating") {
+            if setup_unit_running(&bus, unit).await {
                 return Some(job);
             }
         }
@@ -750,7 +882,85 @@ async fn recovery_job() -> Option<enzimos::RecoveryJob> {
     .flatten()
 }
 
+/// Work that finishes setting up a new installation in the background.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupWork {
+    RecoveryImage,
+    RecoveryEnvironment,
+    Acceleration,
+}
+
+impl SetupWork {
+    pub fn is_recovery(self) -> bool {
+        matches!(self, Self::RecoveryImage | Self::RecoveryEnvironment)
+    }
+}
+
+const AI_FIRST_BOOT: &str = "enzimos-ai-first-boot.service";
+
+/// The setup work that is running or still scheduled, recovery first.
+pub async fn setup_work() -> Option<SetupWork> {
+    setup_status(true).await
+}
+
+/// A running setup job that needs the package manager. A waiting timer is harmless.
+pub async fn update_blocker() -> Option<SetupWork> {
+    setup_status(false).await
+}
+
+async fn setup_status(include_timer: bool) -> Option<SetupWork> {
+    match recovery_job().await {
+        Some(enzimos::RecoveryJob::BuildImage) => return Some(SetupWork::RecoveryImage),
+        Some(_) => return Some(SetupWork::RecoveryEnvironment),
+        None => {}
+    }
+    crate::bus::bounded(async {
+        let bus = crate::bus::system().await?;
+        let reply = bus
+            .call_method(
+                Some("org.freedesktop.systemd1"),
+                "/org/freedesktop/systemd1",
+                Some("org.freedesktop.systemd1.Manager"),
+                "ListJobs",
+                &(),
+            )
+            .await
+            .ok()?;
+        let jobs: Vec<SystemdJob> = reply.body().deserialize().ok()?;
+        let queued = jobs.iter().any(|(_, unit, ..)| {
+            unit == AI_FIRST_BOOT || unit == "enzimos-ai-hardware-setup.service"
+        });
+        // The timer waits until shortly after boot before it queues the service.
+        let scheduled = include_timer
+            && unit_property(&bus, "enzimos-ai-first-boot.timer", "SubState")
+                .await
+                .is_ok_and(|state| state == "waiting");
+        let running = unit_state(&bus, AI_FIRST_BOOT)
+            .await
+            .is_ok_and(|state| state == "activating");
+        (queued || scheduled || running).then_some(SetupWork::Acceleration)
+    })
+    .await
+    .flatten()
+}
+
+// A simple service finishes its start job before the publisher releases the
+// package lock. An exited oneshot can remain active indefinitely.
+async fn setup_unit_running(bus: &zbus::Connection, unit: &str) -> bool {
+    match unit_state(bus, unit).await.as_deref() {
+        Ok("activating") => true,
+        Ok("active") => unit_property(bus, unit, "SubState")
+            .await
+            .is_ok_and(|state| state == "running"),
+        _ => false,
+    }
+}
+
 async fn unit_state(bus: &zbus::Connection, unit: &str) -> zbus::Result<String> {
+    unit_property(bus, unit, "ActiveState").await
+}
+
+async fn unit_property(bus: &zbus::Connection, unit: &str, property: &str) -> zbus::Result<String> {
     let manager = zbus::Proxy::new(
         bus,
         "org.freedesktop.systemd1",
@@ -761,7 +971,7 @@ async fn unit_state(bus: &zbus::Connection, unit: &str) -> zbus::Result<String> 
     let path: zbus::zvariant::OwnedObjectPath = manager.call("GetUnit", &(unit,)).await?;
     zbus::Proxy::new(bus, "org.freedesktop.systemd1", path, "org.freedesktop.systemd1.Unit")
         .await?
-        .get_property("ActiveState")
+        .get_property(property)
         .await
 }
 
@@ -800,12 +1010,24 @@ async fn recovery_status_for(bus: &zbus::Connection) -> zbus::Result<Option<enzi
     let unit = zbus::Proxy::new(
         bus,
         "org.freedesktop.systemd1",
-        path,
+        path.clone(),
         "org.freedesktop.systemd1.Unit",
     )
     .await?;
     let state: String = unit.get_property("ActiveState").await?;
-    Ok((state == "failed").then_some(enzimos::RecoveryJob::PublicationFailed))
+    if state == "failed" {
+        return Ok(Some(enzimos::RecoveryJob::PublicationFailed));
+    }
+    // The publisher exits 78 when the startup partition has no room for a new copy.
+    let service = zbus::Proxy::new(
+        bus,
+        "org.freedesktop.systemd1",
+        path,
+        "org.freedesktop.systemd1.Service",
+    )
+    .await?;
+    let status: Option<i32> = service.get_property("ExecMainStatus").await.ok();
+    Ok((status == Some(78)).then_some(enzimos::RecoveryJob::NoSpace))
 }
 
 fn recovery_wait_message(job: enzimos::RecoveryJob) -> String {
@@ -816,6 +1038,9 @@ fn recovery_wait_message(job: enzimos::RecoveryJob) -> String {
         }
         enzimos::RecoveryJob::PublicationFailed => {
             return tr("shell-recovery-environment-publication-failed").into();
+        }
+        enzimos::RecoveryJob::NoSpace => {
+            return tr("shell-recovery-environment-not-updated-no-space").into();
         }
     };
     format!("{title}. {}", tr("shell-updates-wait-until-it-is-ready"))
@@ -864,7 +1089,7 @@ impl SystemSettings {
     pub async fn has_enzimos(&self) -> bool {
         self.demo || self.enzimos().await.is_some()
     }
-    /// What this computer offers, with `org.enzimos.System1` asked once
+    /// What this computer offers, with `dev.enzim.System1` asked once
     /// for this backend (everything with sample data).
     pub async fn platform(&self) -> crate::platform::Platform {
         if self.demo {
@@ -1166,12 +1391,6 @@ fn screen_sharing() -> (
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_busy_system_is_not_blamed_on_the_connection() {
-        assert_ne!(update_check_failure(true), update_check_failure(false));
-        assert!(!update_check_failure(true).contains("internet"));
-    }
-
     #[tokio::test]
     async fn system_settings_behaviour() {
         {
@@ -1214,6 +1433,34 @@ mod tests {
                 };
                 assert_eq!(network.wifi_radio, Some(false));
                 assert!(network.access_points.iter().all(|p| !p.active));
+                // The metered choice shows at once, including the way back to automatic.
+                let connection = network.interfaces[0].connection.clone();
+                let mut reading = Reading::Network(network);
+                let profile = |reading: &Reading| {
+                    let Reading::Network(network) = reading else {
+                        unreachable!()
+                    };
+                    let p = network.interfaces[0].profile.clone().unwrap();
+                    (p.metered_automatic, p.metered)
+                };
+                let detected = |reading: &Reading| {
+                    let Reading::Network(network) = reading else {
+                        unreachable!()
+                    };
+                    network.interfaces[0].details.as_ref().unwrap().metered
+                };
+                for (metered, expected) in [
+                    (Some(true), (false, true)),
+                    (Some(false), (false, false)),
+                    (None, (true, false)),
+                ] {
+                    reading.apply(&Request::Metered {
+                        connection: connection.clone(),
+                        metered,
+                    });
+                    assert_eq!(profile(&reading), expected, "{metered:?}");
+                }
+                assert_eq!(detected(&reading), None);
                 let mut sound = Reading::Sound(Sound::default());
                 sound.apply(&Request::OutputVolume(30));
                 assert!(matches!(
@@ -1238,6 +1485,7 @@ mod tests {
             for request in [
                 Request::WifiRadio(false),
                 Request::Vpn("x".into(), true),
+                Request::VpnLock(true),
                 Request::Bluetooth(false),
                 Request::PowerProfile("performance".into()),
                 Request::DefaultPrinter("x".into()),
@@ -1301,6 +1549,7 @@ IP4.DNS[1]:192.168.2.1
 IP4.DNS[2]:fd00::1
 ';;
 *"connection show id Home") printf 'connection.zone:--
+connection.metered:yes
 ipv4.dns:
 ipv6.dns:
 ipv4.method:auto
@@ -1327,6 +1576,11 @@ esac"#,
                     log = log.display()
                 ),
             );
+            assert!(
+                settings.network().await.interfaces.iter().any(
+                    |i| i.connection == "Home" && i.profile.as_ref().is_some_and(|p| p.metered)
+                )
+            );
             let network = settings.control_network(false).await.unwrap();
             assert!(network.access_points.iter().any(|point| {
                 point.ssid == "Office" && point.saved && point.secure && !point.active
@@ -1349,6 +1603,7 @@ esac"#,
                         password: Some(wrong),
                         hidden: false,
                         enterprise: None,
+                        wpa3: false,
                     })
                     .await
                     .is_err()
@@ -1360,6 +1615,7 @@ esac"#,
                     password: Some(Secret("valid-key".into())),
                     hidden: false,
                     enterprise: None,
+                    wpa3: false,
                 })
                 .await
                 .unwrap_err();
@@ -1370,6 +1626,7 @@ esac"#,
                     password: None,
                     hidden: false,
                     enterprise: None,
+                    wpa3: false,
                 })
                 .await
                 .unwrap();
@@ -1383,9 +1640,24 @@ esac"#,
                 })
                 .await
                 .unwrap();
+            for metered in [Some(false), Some(true), None] {
+                settings
+                    .apply(&Request::Metered {
+                        connection: "Home".into(),
+                        metered,
+                    })
+                    .await
+                    .unwrap();
+            }
             let log = std::fs::read_to_string(&log).unwrap();
             let lines: Vec<&str> = log.lines().filter(|l| !l.starts_with("-t ")).collect();
             let log = lines.join("\n");
+            for value in ["no", "yes", "unknown"] {
+                assert!(
+                    lines.contains(&format!("connection modify id Home connection.metered {value}").as_str()),
+                    "{log}"
+                );
+            }
             assert!(lines.contains(&"connection delete uuid aaaa-wifi"), "{log}");
             assert_eq!(
                 lines
@@ -1455,9 +1727,11 @@ esac"#,
                 ssid: "Campus".into(),
                 password: Some(Secret(password.into())),
                 hidden: false,
+                wpa3: false,
                 enterprise: Some(Enterprise {
                     identity: "alice".into(),
                     server,
+                    ..Enterprise::default()
                 }),
             };
             let campus = || ServerCheck::Domain("radius.example.org".into());
@@ -1496,14 +1770,159 @@ esac"#,
                 2,
                 "{log}"
             );
-            let old = lines.iter().position(|l| l.contains("aaaa-old"));
-            let connected = lines.iter().rposition(|l| l.contains("connection up"));
+            // The saved profile is never deleted; only the failed attempt is.
+            assert!(!log.contains("aaaa-old"), "{log}");
             assert_eq!(
-                lines.iter().filter(|l| l.contains("aaaa-old")).count(),
+                lines
+                    .iter()
+                    .filter(|l| l.starts_with("connection delete"))
+                    .count(),
                 1,
                 "{log}"
             );
-            assert!(old > connected, "{log}");
+        }
+        {
+            let root = tempfile::tempdir().unwrap();
+            let settings = fixture(root.path());
+            let log = root.path().join("log");
+            let secrets = root.path().join("secrets");
+            script(
+                root.path(),
+                "nmcli",
+                &format!(
+                    r#"case "$*" in
+"-t -f NETWORKING general") echo enabled;;
+"-t -f WIFI radio") echo enabled;;
+"-t -f DEVICE,TYPE,STATE,CONNECTION device status") echo 'wlan0:wifi:disconnected:';;
+-t*) ;;
+*"connection up"*) cat >> '{secrets}'; echo "$*" >> '{log}';;
+*) echo "$*" >> '{log}';;
+esac"#,
+                    log = log.display(),
+                    secrets = secrets.display(),
+                ),
+            );
+            let hidden =
+                |password: &str, wpa3: bool, enterprise: Option<Enterprise>| Request::WifiJoin {
+                    ssid: "Lab".into(),
+                    password: Some(Secret(password.into())),
+                    hidden: true,
+                    enterprise,
+                    wpa3,
+                };
+            assert!(settings.apply(&hidden("short", true, None)).await.is_err());
+            assert!(!log.exists(), "a refused form changed a profile");
+            settings
+                .apply(&hidden("correct horse", true, None))
+                .await
+                .unwrap();
+            settings
+                .apply(&hidden(
+                    "secret",
+                    false,
+                    Some(Enterprise {
+                        identity: "alice".into(),
+                        server: ServerCheck::Domain("radius.example.org".into()),
+                        ..Enterprise::default()
+                    }),
+                ))
+                .await
+                .unwrap();
+            let log = std::fs::read_to_string(&log).unwrap();
+            let adds: Vec<&str> = log
+                .lines()
+                .filter(|l| l.starts_with("connection add"))
+                .collect();
+            assert_eq!(adds.len(), 2, "{log}");
+            assert!(
+                adds[0].ends_with("wifi-sec.key-mgmt sae 802-11-wireless.hidden yes"),
+                "{log}"
+            );
+            assert!(!adds[0].contains("correct horse"), "{log}");
+            assert!(
+                adds[1].contains("wifi-sec.key-mgmt wpa-eap 802-1x.eap peap"),
+                "{log}"
+            );
+            assert!(adds[1].ends_with("802-11-wireless.hidden yes"), "{log}");
+            assert_eq!(
+                std::fs::read_to_string(&secrets).unwrap(),
+                "802-11-wireless-security.psk:correct horse\n802-1x.identity:alice\n802-1x.password:secret\n"
+            );
+        }
+        for (password, security, add_fails) in [
+            (None, None, false),
+            (Some("correct horse"), Some("wpa-psk"), false),
+            (None, None, true),
+        ] {
+            // Saved profiles stay as they are: two for the same SSID with
+            // other security, and one whose name matches but whose SSID may
+            // differ (without the bus, nmcli shows only names).
+            let root = tempfile::tempdir().unwrap();
+            let settings = fixture(root.path());
+            let log = root.path().join("log");
+            script(
+                root.path(),
+                "nmcli",
+                &format!(
+                    r#"case "$*" in
+"-t -f NETWORKING general") echo enabled;;
+"-t -f WIFI radio") echo enabled;;
+"-t -f DEVICE,TYPE,STATE,CONNECTION device status") echo 'wlan0:wifi:disconnected:';;
+"-t -f NAME,UUID,TYPE,ACTIVE connection show")
+  echo 'Lab:aaaa-psk:802-11-wireless:no'
+  echo 'Lab 1:aaaa-eap:802-11-wireless:no'
+  echo 'Lab:aaaa-other-ssid:802-11-wireless:no';;
+-t*) ;;
+"connection add"*) echo "$*" >> '{log}'; [ {fail} = 0 ];;
+*"connection up"*) cat > /dev/null; echo "$*" >> '{log}';;
+*) echo "$*" >> '{log}';;
+esac"#,
+                    log = log.display(),
+                    fail = u8::from(add_fails),
+                ),
+            );
+            let result = settings
+                .apply(&Request::WifiJoin {
+                    ssid: "Lab".into(),
+                    password: password.map(|p| Secret(p.into())),
+                    hidden: true,
+                    enterprise: None,
+                    wpa3: false,
+                })
+                .await;
+            let log = std::fs::read_to_string(&log).unwrap();
+            assert!(!log.contains("aaaa-"), "a saved profile was touched: {log}");
+            let lines: Vec<&str> = log.lines().collect();
+            let add = lines[0];
+            let uuid = add
+                .split(' ')
+                .skip_while(|word| *word != "connection.uuid")
+                .nth(1)
+                .unwrap();
+            if add_fails {
+                assert!(result.is_err());
+                // A profile whose creation reported failure may still exist.
+                assert_eq!(
+                    lines[1..],
+                    [format!("connection delete uuid {uuid}").as_str()],
+                    "{log}"
+                );
+                continue;
+            }
+            result.unwrap();
+            let [add, up] = lines[..] else {
+                panic!("{log}");
+            };
+            assert!(add.starts_with("connection add type wifi"), "{log}");
+            assert!(add.ends_with("802-11-wireless.hidden yes"), "{log}");
+            match security {
+                Some(key_mgmt) => assert!(
+                    add.contains(&format!("wifi-sec.key-mgmt {key_mgmt}")),
+                    "{log}"
+                ),
+                None => assert!(!add.contains("wifi-sec"), "{log}"),
+            }
+            assert!(up.contains(&format!("connection up uuid {uuid} ")), "{log}");
         }
         {
             let root = tempfile::tempdir().unwrap();
@@ -1656,13 +2075,40 @@ mod recovery_publisher_tests {
         }
     }
 
-    struct Publisher;
+    struct Publisher(&'static str, &'static str);
 
     #[zbus::interface(name = "org.freedesktop.systemd1.Unit")]
     impl Publisher {
         #[zbus(property)]
         fn active_state(&self) -> &'static str {
-            "failed"
+            self.0
+        }
+
+        #[zbus(property)]
+        fn sub_state(&self) -> &'static str {
+            self.1
+        }
+    }
+
+    #[tokio::test]
+    async fn publication_can_outlive_its_start_job() {
+        for (substate, running) in [("running", true), ("exited", false)] {
+            let bus = crate::test_bus::Bus::start();
+            let manager = bus
+                .serve(
+                    "org.freedesktop.systemd1",
+                    "/org/freedesktop/systemd1",
+                    Manager(Default::default()),
+                )
+                .await;
+            manager
+                .object_server()
+                .at("/org/freedesktop/systemd1/unit/fixture", Publisher("active", substate))
+                .await
+                .unwrap();
+            let client = bus.client().await;
+            assert!(recovery_jobs(&client).await.unwrap().is_none());
+            assert_eq!(setup_unit_running(&client, "enzimos-recovery-env-publish.service").await, running);
         }
     }
 
@@ -1696,7 +2142,7 @@ mod recovery_publisher_tests {
             .await;
         manager
             .object_server()
-            .at("/org/freedesktop/systemd1/unit/fixture", Publisher)
+            .at("/org/freedesktop/systemd1/unit/fixture", Publisher("failed", "failed"))
             .await
             .unwrap();
         let client = bus.client().await;

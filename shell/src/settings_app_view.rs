@@ -1,6 +1,6 @@
 use super::*;
-use enzui_shell::i18n::{self, tr};
-use enzui_shell::tr;
+use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::tr;
 use iced::widget::prewarm::intent;
 
 /// Vertical padding around a sidebar section label.
@@ -40,7 +40,7 @@ impl SettingsApp {
             |themes| themes.theme().clone(),
         );
         if self.themes.is_none() {
-            enzui_shell::settings::apply_text_scale(
+            enzimos_shell::settings::apply_text_scale(
                 &mut theme,
                 self.settings.effective_metrics().text_scale(),
             );
@@ -68,7 +68,7 @@ impl SettingsApp {
             window::open_events().map(Message::Opened),
             self.shortcut_capture_subscription(),
             if self.page == Page::Keyboard {
-                enzui_shell::shortcut_map::key_labels_subscription().map(|labels| {
+                enzimos_shell::shortcut_map::key_labels_subscription().map(|labels| {
                     Message::Shortcuts(shortcuts_settings::Message::KeyLabels(labels))
                 })
             } else {
@@ -83,7 +83,7 @@ impl SettingsApp {
                         .subscription()
                         .map(|event| Message::SharedTheme(Box::new(event)))
                 }),
-            window::resize_events().map(|(id, size)| Message::ViewportHeight(id, size.height)),
+            window::resize_events().map(|(id, size)| Message::WindowResized(id, size)),
             iced::event::listen_with_interest(
                 iced::event::Interest::KEYBOARD,
                 |event, status, window| {
@@ -91,10 +91,32 @@ impl SettingsApp {
                     {
                         return Some(Message::Traverse(direction, window));
                     }
+                    use iced::keyboard::{Event, Key, Modifiers, key::Named};
+                    // Handle navigation shortcuts before Captured because focused text inputs
+                    // capture Alt+Arrow keys on Linux even when empty.
+                    if let iced::Event::Keyboard(Event::KeyPressed {
+                        key: Key::Named(named),
+                        modifiers,
+                        ..
+                    }) = &event
+                    {
+                        if *modifiers == Modifiers::ALT {
+                            match named {
+                                Named::ArrowLeft => return Some(Message::NavigateBack),
+                                Named::ArrowRight => return Some(Message::NavigateForward),
+                                _ => {}
+                            }
+                        } else if modifiers.is_empty() {
+                            match named {
+                                Named::BrowserBack => return Some(Message::NavigateBack),
+                                Named::BrowserForward => return Some(Message::NavigateForward),
+                                _ => {}
+                            }
+                        }
+                    }
                     if status == iced::event::Status::Captured {
                         return None;
                     }
-                    use iced::keyboard::Event;
                     let iced::Event::Keyboard(Event::KeyPressed {
                         key,
                         physical_key,
@@ -104,11 +126,28 @@ impl SettingsApp {
                     else {
                         return None;
                     };
-                    (modifiers == iced::keyboard::Modifiers::CTRL
+                    (modifiers == Modifiers::CTRL
                         && key
                             .to_latin(physical_key)
                             .is_some_and(|c| c.eq_ignore_ascii_case(&'f')))
                     .then_some(Message::FindSetting)
+                },
+            ),
+            iced::event::listen_with_interest(
+                iced::event::Interest::POINTER,
+                |event, status, _| {
+                    if status == iced::event::Status::Captured {
+                        return None;
+                    }
+                    match event {
+                        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                            iced::mouse::Button::Back,
+                        )) => Some(Message::NavigateBack),
+                        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                            iced::mouse::Button::Forward,
+                        )) => Some(Message::NavigateForward),
+                        _ => None,
+                    }
                 },
             ),
             numeric::subscription(),
@@ -121,13 +160,13 @@ impl SettingsApp {
             self.background_subscription(),
             self.remote_subscription(),
             if self.page == Page::Network {
-                enzui_shell::network_connectivity::subscription().map(|_| Message::Connectivity)
+                enzimos_shell::network_connectivity::subscription().map(|_| Message::Connectivity)
             } else {
                 Subscription::none()
             },
             if self.page == Page::Updates && !self.closing {
                 Subscription::batch([
-                    enzui_shell::session_activity::subscription().map(|activity| {
+                    enzimos_shell::session_activity::subscription().map(|activity| {
                         Message::System(system_pages::Message::Live(
                             system_pages::LiveMessage::Session(activity),
                         ))
@@ -251,6 +290,9 @@ impl SettingsApp {
                 .on_dismiss(Message::DismissError(error.clone())),
             );
         }
+        if let Some(notice) = self.users_notice() {
+            notices.push(notice);
+        }
         if let Some(confirm) = self.display_confirm_notice() {
             notices.push(confirm);
         }
@@ -274,7 +316,9 @@ impl SettingsApp {
             row_height: (36.0 * scale).max(36.0),
             ..row_tokens
         };
-        enz_app_shell(|| self.page_view())
+        let groups = self.matching_search_groups();
+        let first = groups.first().map(|group| group.destination);
+        enz_app_shell(move || self.page_view(&groups))
             .layout(ShellLayout::TitlebarSidebarContent)
             .tokens(
                 ShellTokens::default()
@@ -285,16 +329,36 @@ impl SettingsApp {
             .on_window_gesture(Message::Window)
             .maximized(self.chrome.maximized())
             .fullscreen(self.chrome.fullscreen())
-            .titlebar(|| {
+            .titlebar(move || {
                 enz_title_bar()
+                    .leading(
+                        enzui_widgets::toolbar_icon::enz_toolbar_icon(
+                            "navigation.back",
+                            Message::HistoryButton(false),
+                        )
+                        .label(tr("shell-navigation-back"))
+                        .id(navigation::BACK_BUTTON.into())
+                        .enabled(self.navigation.can_go_back() && !self.closing)
+                        .into_element(),
+                    )
+                    .leading(
+                        enzui_widgets::toolbar_icon::enz_toolbar_icon(
+                            "navigation.forward",
+                            Message::HistoryButton(true),
+                        )
+                        .label(tr("shell-forward"))
+                        .id(navigation::FORWARD_BUTTON.into())
+                        .enabled(self.navigation.can_go_forward() && !self.closing)
+                        .into_element(),
+                    )
                     .center(
                         {
                             let field = enzui_widgets::search_field::enz_titlebar_search(
                                 &self.filter,
                                 Message::Filter,
                             );
-                            use enzui_shell::settings_catalog::SearchDestination;
-                            match self.first_search_destination() {
+                            use enzimos_shell::settings_catalog::SearchDestination;
+                            match first {
                                 Some(SearchDestination::Page(page)) => {
                                     field.on_submit(Message::Page(page))
                                 }
@@ -313,7 +377,7 @@ impl SettingsApp {
             })
             .sidebar_titlebar(|| enz_title_bar().title(tr("shell-settings")).into_element())
             .sidebar(move || {
-                use enzui_shell::settings_catalog::Category;
+                use enzimos_shell::settings_catalog::Category;
                 let theme = &sidebar_theme;
                 let mut categories = enz_sidebar_content().spacing_scale(theme.spacing);
                 let mut group = None;
@@ -340,7 +404,7 @@ impl SettingsApp {
                                     category.group().title(),
                                 )
                                 .title_size(self.text_px(11.0))
-                                .subtle_on(theme.palette.surface)
+                                .subtle_on(sidebar_backdrop(&theme.palette))
                                 .into_element(),
                             )
                             .padding(
@@ -468,7 +532,7 @@ impl SettingsApp {
     }
     fn sidebar_sections(
         &self,
-        entries: Vec<enzui_shell::settings_catalog::Section>,
+        entries: Vec<enzimos_shell::settings_catalog::Section>,
         indent: f32,
         tokens: enzui_widgets::sidebar_row::SidebarRowTokens,
         palette: &enzui_theme::Palette,
@@ -591,14 +655,18 @@ impl SettingsApp {
             tr("shell-search")
         }).to_owned())
     }
-    pub(super) fn page_view(&self) -> Element<'_, Message> {
-        let page = if self.picker.is_some() {
-            self.wallpaper_picker_view()
-        } else {
-            self.settings_page()
-        };
+    pub(super) fn page_view(
+        &self,
+        groups: &[enzimos_shell::settings_catalog::SearchGroup],
+    ) -> Element<'_, Message> {
+        let page = self.settings_page(groups);
         iced::widget::prewarm::prewarm(page)
             .ahead(self.prewarm.and_then(|page| self.prewarmed_page(page)))
             .into()
     }
+}
+
+/// The fill the Settings sidebar is painted with, which its captions sit on.
+fn sidebar_backdrop(palette: &enzui_theme::Palette) -> iced::Color {
+    palette.surface_alt
 }

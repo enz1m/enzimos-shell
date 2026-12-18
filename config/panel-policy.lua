@@ -1,5 +1,5 @@
 hl.window_rule({
-    name = "desktop-panel", match = { class = "^dev[.]enzui[.]Desktop$" },
+    name = "desktop-panel", match = { class = "^dev[.]enzim[.]Desktop$" },
     no_xdg_drags = true, suppress_event = "maximize fullscreen",
 })
 
@@ -11,18 +11,18 @@ hl.window_rule({
 
 if enzui_panel_policy_installed ~= 22 then
     local function consent_window(window)
-        return window and (window.class == "dev.enzui.AssistantPanel" or window.class == "dev.enzui.PortalAccess")
+        return window and (window.class == "dev.enzim.AssistantPanel" or window.class == "dev.enzim.PortalAccess")
     end
     local function refresh_consent(closing)
         local windows, prompts = hl.get_windows(), {}
         for _, window in ipairs(windows) do
-            if window ~= closing and window.class == "dev.enzui.PortalAccess"
+            if window ~= closing and window.class == "dev.enzim.PortalAccess"
                 and window.mapped and not window.hidden and window.monitor then
                 prompts[window.monitor.name] = true
             end
         end
         for _, window in ipairs(windows) do
-            if window ~= closing and window.class == "dev.enzui.AssistantPanel" and window.mapped then
+            if window ~= closing and window.class == "dev.enzim.AssistantPanel" and window.mapped then
                 local hide = window.monitor ~= nil and prompts[window.monitor.name] == true
                 local hidden = false
                 for _, tag in ipairs(window.tags or {}) do
@@ -47,32 +47,32 @@ if enzui_panel_policy_installed ~= 22 then
 
     local function panel(window)
         return window and window.mapped and not window.hidden
-            and (window.class == "dev.enzui.Dock" or window.class == "dev.enzui.Desktop" or window.class == "dev.enzui.Shortcuts" or window.class == "dev.enzui.QuickSearch" or window.class == "dev.enzui.WorkspaceOverview" or window.class == "dev.enzui.ControlCenter" or window.class == "dev.enzui.PluginPanel"
-                or window.class == "dev.enzui.NotificationCenter" or window.class == "dev.enzui.NotificationToasts"
-                or window.class == "dev.enzui.AssistantPanel" or window.class == "dev.enzui.AssistantTrigger"
-                or (window.class == "dev.enzui.Sidebar" and enzui_sidebar and (enzui_sidebar.reveal or #enzui_sidebar.entries>0 or enzui_sidebar.error~="")))
+            and (window.class == "dev.enzim.Dock" or window.class == "dev.enzim.Desktop" or window.class == "dev.enzim.Shortcuts" or window.class == "dev.enzim.QuickSearch" or window.class == "dev.enzim.WorkspaceOverview" or window.class == "dev.enzim.ControlCenter" or window.class == "dev.enzim.PluginPanel"
+                or window.class == "dev.enzim.NotificationCenter" or window.class == "dev.enzim.NotificationToasts"
+                or window.class == "dev.enzim.AssistantPanel" or window.class == "dev.enzim.AssistantTrigger"
+                or (window.class == "dev.enzim.Sidebar" and enzui_sidebar and (enzui_sidebar.reveal or #enzui_sidebar.entries>0 or enzui_sidebar.error~="")))
     end
     local function panel_at_pointer()
         local point = hl.get_cursor_pos()
         for _, window in ipairs(hl.get_windows()) do
-            if window.class=="dev.enzui.Dock" then
+            if window.class=="dev.enzim.Dock" then
                 if enzui_dock_pointer_inside and enzui_dock_pointer_inside(window,point) then return true end
             -- Parked panels stay mapped: Quick Search on its special workspace and a cached
             -- Control Center that is not visible. Neither may claim the pointer.
-            elseif (panel(window) or (window.class=="dev.enzui.PortalAccess" and window.mapped and not window.hidden))
+            elseif (panel(window) or (window.class=="dev.enzim.PortalAccess" and window.mapped and not window.hidden))
                 and not (enzui_fullscreen_chrome_hidden and enzui_fullscreen_chrome_hidden(window))
                 and window.visible~=false
                 and not (window.workspace and type(window.workspace.name)=="string" and window.workspace.name:sub(1,8)=="special:") then
                 local api=hl.plugin and hl.plugin.enzui_sidebar_scene
                 local class = window.class
-                local shaped = class == "dev.enzui.AssistantTrigger" or class == "dev.enzui.Sidebar"
+                local shaped = class == "dev.enzim.AssistantTrigger" or class == "dev.enzim.Sidebar"
                 local hit
                 if shaped and api and api.input_at then
                     hit = api.input_at(window.address, window.pid, point.x, point.y)
                 end
                 if hit then return true end
-                if hit == nil and class ~= "dev.enzui.AssistantTrigger" then
-                    local bar_state = class == "dev.enzui.Desktop" and api and api.bar_regions_state and api.bar_regions_state(window.pid)
+                if hit == nil and class ~= "dev.enzim.AssistantTrigger" then
+                    local bar_state = class == "dev.enzim.Desktop" and api and api.bar_regions_state and api.bar_regions_state(window.pid)
                     local at, size = window.at, window.size
                     if not (bar_state and bar_state.suppressed) and point.x >= at.x - 2 and point.y >= at.y - 2
                         and point.x < at.x + size.x + 2 and point.y < at.y + size.y + 2 then
@@ -143,15 +143,15 @@ end
 -- transient panel that opens while a prompt is showing closes again at once.
 if hl.on and enzui_prompt_panels_installed ~= 2 then
     local prompts = {
-        ["dev.enzui.AgentConsent"] = true, ["dev.enzui.Authentication"] = true,
-        ["dev.enzui.DriveUnlock"] = true, ["dev.enzui.KeyringPrompt"] = true,
-        ["dev.enzui.NetworkSecrets"] = true, ["dev.enzui.Pinentry"] = true,
-        ["dev.enzui.PortalAccess"] = true,
+        ["dev.enzim.AgentConsent"] = true, ["dev.enzim.Authentication"] = true,
+        ["dev.enzim.DriveUnlock"] = true, ["dev.enzim.KeyringPrompt"] = true,
+        ["dev.enzim.NetworkSecrets"] = true, ["dev.enzim.Pinentry"] = true,
+        ["dev.enzim.PortalAccess"] = true,
     }
     local transient = {
-        ["dev.enzui.ControlCenter"] = true, ["dev.enzui.Launcher"] = true,
-        ["dev.enzui.NotificationCenter"] = true, ["dev.enzui.PluginPanel"] = true,
-        ["dev.enzui.QuickSearch"] = true, ["dev.enzui.WorkspaceOverview"] = true,
+        ["dev.enzim.ControlCenter"] = true, ["dev.enzim.Launcher"] = true,
+        ["dev.enzim.NotificationCenter"] = true, ["dev.enzim.PluginPanel"] = true,
+        ["dev.enzim.QuickSearch"] = true, ["dev.enzim.WorkspaceOverview"] = true,
     }
     local function close(window)
         hl.dispatch(hl.dsp.window.close({ window = window }))

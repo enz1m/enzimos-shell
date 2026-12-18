@@ -27,59 +27,59 @@ impl App {
 #[must_use]
 pub fn desktop_id(id: &str) -> Option<&'static str> {
     Some(match id {
-        "files-app" => "io.github.enzui.Files",
-        "text-app" => "io.github.enzui.Text",
-        "terminal-emulator" => "io.github.enzui.Terminal",
-        "task-manager-app" => "io.github.enzui.TaskManager",
+        "enzim-files" => "dev.enzim.Files",
+        "enzim-text" => "dev.enzim.Text",
+        "enzim-terminal" => "dev.enzim.Terminal",
+        "enzim-task-manager" => "dev.enzim.TaskManager",
         _ => return None,
     })
 }
 
 pub const APPS: &[App] = &[
     App {
-        id: "enzui-settings",
+        id: "enzimos-settings",
         name: "Settings",
         description: "Desktop and appearance",
         icon: "settings",
-        theme_icon: Some("dev.enzui.Settings"),
+        theme_icon: Some("dev.enzim.Settings"),
         color: [106, 114, 130],
     },
     App {
-        id: "files-app",
+        id: "enzim-files",
         name: "Files",
         description: "Folders and documents",
         icon: "folder",
-        theme_icon: Some("io.github.enzui.Files"),
+        theme_icon: Some("dev.enzim.Files"),
         color: [55, 130, 220],
     },
     App {
-        id: "text-app",
+        id: "enzim-text",
         name: "Text",
         description: "Write and edit",
         icon: "file-text",
-        theme_icon: Some("io.github.enzui.Text"),
+        theme_icon: Some("dev.enzim.Text"),
         color: [61, 151, 126],
     },
     App {
-        id: "terminal-emulator",
+        id: "enzim-terminal",
         name: "Terminal",
         description: "Command line",
         icon: "terminal",
-        theme_icon: Some("io.github.enzui.Terminal"),
+        theme_icon: Some("dev.enzim.Terminal"),
         color: [105, 104, 133],
     },
     App {
-        id: "task-manager-app",
+        id: "enzim-task-manager",
         name: "System Monitor",
         description: "Processes and resources",
         icon: "activity",
-        theme_icon: Some("io.github.enzui.TaskManager"),
+        theme_icon: Some("dev.enzim.TaskManager"),
         color: [147, 103, 199],
     },
 ];
 
 fn shell_binary(id: &str) -> bool {
-    id == "enzui-settings"
+    id == "enzimos-settings"
 }
 
 pub fn executable(root: &std::path::Path, id: &str) -> std::path::PathBuf {

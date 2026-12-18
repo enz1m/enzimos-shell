@@ -1,6 +1,6 @@
 use super::{SystemSettings, enzimos};
 use enzui_core::form::SecretText;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::{
     io::{Seek, SeekFrom, Write},
@@ -8,8 +8,8 @@ use std::{
     time::Duration,
 };
 
-const NAME: &str = "org.enzimos.System1";
-const PATH: &str = "/org/enzimos/System1";
+const NAME: &str = "dev.enzim.System1";
+const PATH: &str = "/dev/enzim/System1";
 const LIMIT: usize = 512 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -326,10 +326,10 @@ impl Client {
         if bus
             .get_name_owner(
                 NAME.try_into()
-                    .map_err(|_| enzui_shell::i18n::tr("shell-invalid-system-service-identity"))?,
+                    .map_err(|_| enzimos_shell::i18n::tr("shell-invalid-system-service-identity"))?,
             )
             .await
-            .map_err(|_| enzui_shell::i18n::tr("shell-the-system-service-stopped"))?
+            .map_err(|_| enzimos_shell::i18n::tr("shell-the-system-service-stopped"))?
             .as_str()
             != client.owner
         {
@@ -359,7 +359,7 @@ impl Client {
             } else {
                 self.connection.call_method(Some(self.owner.as_str()), PATH, Some(NAME), method, &(body,)).await
             }.map_err(|error| match error {
-                zbus::Error::MethodError(name, message, _) if name.as_str() == "org.enzimos.System1.Refused" => enzimos::code_message(message.as_deref().unwrap_or_default()).to_owned(),
+                zbus::Error::MethodError(name, message, _) if name.as_str() == "dev.enzim.System1.Refused" => enzimos::code_message(message.as_deref().unwrap_or_default()).to_owned(),
                 _ => tr("shell-backup-setup-status-is-unavailable-check-this-request-s-status-before-repeat").into(),
             })?;
             let text: String = reply

@@ -1,15 +1,15 @@
 //! Printer administration through cups-pk-helper and polkit.
 //! Account-local defaults, queue reads and own-job cancellation use local CUPS tools.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::process::Command;
 
 pub(super) const LOCAL_SERVER: &str = "/run/cups/cups.sock";
 mod ipp;
 
-const QUEUE_CONTROL: &str = "/usr/lib/enzui/enzimos-print-queue";
+const QUEUE_CONTROL: &str = "/usr/lib/enzimos-desktop/enzimos-print-queue";
 const SERVICE: &str = "org.opensuse.CupsPkHelper.Mechanism";
 
 // How long a change may wait, including the administrator dialog.
@@ -161,9 +161,134 @@ pub enum QueueState {
     Stopped,
 }
 
-/// Parses `lpstat -l -p` into (queue, state).
-pub fn queues(text: &str) -> Vec<(String, QueueState)> {
-    let mut out: Vec<(String, QueueState)> = Vec::new();
+/// A printer condition from the queue's IPP `printer-state-reasons` that the
+/// person at the printer can act on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Alert {
+    OutOfPaper,
+    PaperJam,
+    LoadPaper,
+    CoverOpen,
+    TrayMissing,
+    OutputFull,
+    SupplyEmpty,
+    Offline,
+    JobFailed,
+    PaperLow,
+    SupplyLow,
+    Connecting,
+}
+
+impl Alert {
+    /// Whether printing cannot continue until the condition is dealt with.
+    #[must_use]
+    pub fn blocks(self) -> bool {
+        !matches!(self, Self::PaperLow | Self::SupplyLow | Self::Connecting)
+    }
+
+    /// What to tell the person at the printer.
+    #[must_use]
+    pub fn message(self) -> &'static str {
+        tr(match self {
+            Self::OutOfPaper => "shell-printer-out-of-paper",
+            Self::PaperJam => "shell-printer-paper-jam",
+            Self::LoadPaper => "shell-printer-load-paper",
+            Self::CoverOpen => "shell-printer-cover-open",
+            Self::TrayMissing => "shell-printer-tray-missing",
+            Self::OutputFull => "shell-printer-output-full",
+            Self::SupplyEmpty => "shell-printer-supply-empty",
+            Self::Offline => "shell-not-responding-check-that-it-is-on-and-on-this-network",
+            Self::JobFailed => "shell-stopped-by-an-error-on-the-printer",
+            Self::PaperLow => "shell-printer-paper-low",
+            Self::SupplyLow => "shell-printer-supply-low",
+            Self::Connecting => "shell-printer-connecting",
+        })
+    }
+
+    // A reason keyword without its severity suffix, most actionable first.
+    fn parse(base: &str) -> Option<Self> {
+        Some(match base {
+            "media-empty" => Self::OutOfPaper,
+            "media-jam" => Self::PaperJam,
+            "media-needed" => Self::LoadPaper,
+            "cover-open" | "door-open" | "interlock-open" => Self::CoverOpen,
+            "input-tray-missing" => Self::TrayMissing,
+            "output-area-full" => Self::OutputFull,
+            "toner-empty" | "marker-supply-empty" => Self::SupplyEmpty,
+            "offline" | "timed-out" => Self::Offline,
+            "cups-filter-failed" | "cups-backend-failed" => Self::JobFailed,
+            "media-low" => Self::PaperLow,
+            "toner-low" | "marker-supply-low" => Self::SupplyLow,
+            "connecting-to-device" => Self::Connecting,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Severity {
+    Report,
+    Warning,
+    Error,
+}
+
+// A reason keyword and its severity. A reason without a severity suffix is an
+// error (RFC 8011, section 5.4.12).
+fn reason(keyword: &str) -> (&str, Severity) {
+    [
+        ("-error", Severity::Error),
+        ("-warning", Severity::Warning),
+        ("-report", Severity::Report),
+    ]
+    .into_iter()
+    .find_map(|(suffix, severity)| Some((keyword.strip_suffix(suffix)?, severity)))
+    .unwrap_or((keyword, Severity::Error))
+}
+
+/// The most actionable recognized reason on an `Alerts:` line.
+fn alert(reasons: &str) -> Option<Alert> {
+    reasons
+        .split_whitespace()
+        .filter_map(|keyword| {
+            let (base, severity) = reason(keyword);
+            let alert = Alert::parse(base)?;
+            // Reports are informational; only connecting is shown.
+            (severity > Severity::Report || alert == Alert::Connecting).then_some((alert, severity))
+        })
+        .max_by(|(a, x), (b, y)| {
+            (a.blocks(), x)
+                .cmp(&(b.blocks(), y))
+                // Ties keep the earlier, more actionable variant.
+                .then((*b as u8).cmp(&(*a as u8)))
+        })
+        .map(|(alert, _)| alert)
+}
+
+/// A queue's status line: a blocking alert replaces the state, a low supply
+/// follows it, and connecting replaces only a ready or printing state.
+#[must_use]
+pub fn status_line(state: String, ready_or_printing: bool, alert: Option<Alert>) -> String {
+    match alert {
+        Some(alert) if alert.blocks() => alert.message().to_owned(),
+        Some(Alert::Connecting) if ready_or_printing => Alert::Connecting.message().to_owned(),
+        Some(alert @ (Alert::PaperLow | Alert::SupplyLow)) => {
+            format!("{state} · {}", alert.message())
+        }
+        _ => state,
+    }
+}
+
+/// One queue from `lpstat -l -p`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Queue {
+    pub name: String,
+    pub state: QueueState,
+    pub alert: Option<Alert>,
+}
+
+/// Parses `lpstat -l -p` (run in the C locale).
+pub fn queues(text: &str) -> Vec<Queue> {
+    let mut out: Vec<Queue> = Vec::new();
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix("printer ") {
             let Some((name, state)) = rest.split_once(' ') else {
@@ -178,22 +303,29 @@ pub fn queues(text: &str) -> Vec<(String, QueueState)> {
             } else {
                 QueueState::Stopped
             };
-            out.push((name.to_owned(), state));
+            out.push(Queue {
+                name: name.to_owned(),
+                state,
+                alert: None,
+            });
         } else if let Some(last) = out.last_mut() {
             if let Some(alerts) = line.strip_prefix("\tAlerts: ") {
-                if alerts
-                    .split_whitespace()
-                    .any(|reason| reason == "moving-to-paused")
+                let reasons = || alerts.split_whitespace();
+                if reasons().any(|reason| reason == "moving-to-paused") {
+                    last.state = QueueState::Pausing;
+                } else if last.state != QueueState::Paused
+                    && reasons().any(|keyword| matches!(reason(keyword).0, "offline" | "timed-out"))
                 {
-                    last.1 = QueueState::Pausing;
+                    last.state = QueueState::Offline;
                 }
-            } else if !matches!(last.1, QueueState::Paused | QueueState::Pausing) {
+                last.alert = alert(alerts);
+            } else if !matches!(last.state, QueueState::Paused | QueueState::Pausing) {
                 let lower = line.to_lowercase();
                 if lower.contains("offline")
                     || lower.contains("unable to connect")
                     || lower.contains("printer not responding")
                 {
-                    last.1 = QueueState::Offline;
+                    last.state = QueueState::Offline;
                 }
             }
         }
@@ -215,8 +347,10 @@ pub struct Job {
 /// Parses `lpstat -W not-completed -l -o -u USER` for that user's own jobs.
 pub fn jobs(text: &str, user: &str) -> Vec<Job> {
     let mut out: Vec<Job> = Vec::new();
+    let mut current = None;
     for line in text.lines() {
         if !line.starts_with(char::is_whitespace) {
+            current = None;
             let mut fields = line.split_whitespace();
             let (Some(id), Some(owner), Some(size)) = (fields.next(), fields.next(), fields.next())
             else {
@@ -235,14 +369,21 @@ pub fn jobs(text: &str, user: &str) -> Vec<Job> {
             if out.iter().any(|job| job.id == id) {
                 continue;
             }
+            current = Some(out.len());
             out.push(Job {
                 id: id.to_owned(),
                 queue: queue.to_owned(),
                 size: human_size(size),
                 held: false,
             });
-        } else if let Some(last) = out.last_mut()
-            && line.to_lowercase().contains("held")
+        } else if let Some(last) = current.and_then(|index| out.get_mut(index))
+            && (line
+                .split_whitespace()
+                .any(|word| word == "job-hold-until-specified")
+                || line
+                    .trim_start()
+                    .strip_prefix("Status:")
+                    .is_some_and(|status| status.to_ascii_lowercase().contains("held")))
         {
             last.held = true;
         }
@@ -254,7 +395,7 @@ pub fn jobs(text: &str, user: &str) -> Vec<Job> {
 fn human_size(bytes: &str) -> String {
     match bytes.parse::<u64>() {
         Ok(b) if b >= 1 << 20 => {
-            tr!("shell-mb-5", "arg0" => enzui_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1 << 20))))
+            tr!("shell-mb-5", "arg0" => enzimos_shell::i18n::number(format!("{:.1}", b as f64 / f64::from(1 << 20))))
         }
         Ok(b) if b >= 1024 => tr!("shell-kb-3", "arg0" => format!("{:}", b / 1024)),
         Ok(b) => tr!("shell-bytes-2", "arg0" => format!("{:}", b)),
@@ -349,6 +490,94 @@ pub fn display_name(name: &str) -> Option<String> {
         .take(96)
         .collect();
     (!name.is_empty()).then_some(name)
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::*;
+
+    fn queue(state_line: &str, alerts: &str) -> Queue {
+        let text = format!(
+            "printer Office {state_line}\n\treason unknown\n\tDescription: Office\n\tAlerts: {alerts}\n\tConnection: direct\n"
+        );
+        let mut parsed = queues(&text);
+        assert_eq!(parsed.len(), 1);
+        parsed.remove(0)
+    }
+
+    #[test]
+    fn held_status_belongs_only_to_the_listed_job() {
+        let rows = jobs(
+            "Office-1 alice 1024\nOffice-2 bob 2048\n\tStatus: held\nOffice-3 alice 1024\n\tAlerts: job-hold-until-specified",
+            "alice",
+        );
+        assert_eq!(rows.len(), 2);
+        assert!(!rows[0].held);
+        assert!(rows[1].held);
+    }
+
+    #[test]
+    fn printer_reasons_keep_the_most_actionable_alert() {
+        // `lpstat -l -p` from CUPS 2.4 for a queue stopped while out of paper.
+        let stopped = queue(
+            "disabled since Mon Dec  7 04:40:45 2026 -",
+            "media-empty-error media-low-warning toner-low-warning cover-open-error paused",
+        );
+        assert_eq!(stopped.state, QueueState::Paused);
+        assert_eq!(stopped.alert, Some(Alert::OutOfPaper));
+        for (alerts, expected) in [
+            ("none", None),
+            ("paused", None),
+            ("media-jam", Some(Alert::PaperJam)),
+            ("offline-error paused", Some(Alert::Offline)),
+            ("cups-filter-failed-error paused", Some(Alert::JobFailed)),
+            ("cups-backend-failed media-jam-error", Some(Alert::PaperJam)),
+            ("door-open-error media-needed-error", Some(Alert::LoadPaper)),
+            ("toner-low-warning", Some(Alert::SupplyLow)),
+            ("marker-supply-low-report", None),
+            ("toner-low-warning media-low-warning", Some(Alert::PaperLow)),
+            (
+                "marker-supply-low-warning toner-empty-error",
+                Some(Alert::SupplyEmpty),
+            ),
+            ("connecting-to-device-report", Some(Alert::Connecting)),
+            (
+                "interlock-open-warning connecting-to-device",
+                Some(Alert::CoverOpen),
+            ),
+            ("fuser-over-temp-error other-warning", None),
+        ] {
+            assert_eq!(
+                queue("is idle.  enabled since today", alerts).alert,
+                expected,
+                "{alerts}"
+            );
+        }
+        assert_eq!(
+            queue(
+                "now printing Office-12.  enabled since today",
+                "offline-report"
+            )
+            .state,
+            QueueState::Offline
+        );
+        assert_eq!(
+            queue(
+                "now printing Office-12.  enabled since today",
+                "moving-to-paused media-low-warning"
+            ),
+            Queue {
+                name: "Office".into(),
+                state: QueueState::Pausing,
+                alert: Some(Alert::PaperLow),
+            }
+        );
+        assert_eq!(
+            queue("disabled since today -", "offline-report paused").state,
+            QueueState::Paused
+        );
+    }
+
 }
 
 #[cfg(test)]

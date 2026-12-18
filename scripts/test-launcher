@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -20,9 +21,9 @@ class LauncherTests(unittest.TestCase):
         self.record = self.root/'control-arguments'
         self.config = self.root/'private.lua'
         self.config.write_text('-- test config\n')
-        self.script(self.build/'hyprland-current-build/Hyprland',
+        self.script(self.build/'hyprland-current-build/enzimos-hyprland',
                     f'printf "%s\\n" "$*" > "{self.record}"\n')
-        self.script(self.build/'hyprland-current-build/hyprctl/hyprctl',
+        self.script(self.build/'hyprland-current-build/hyprctl/enzimos-hyprctl',
                     f'printf "%s\\n" "$*" > "{self.record}"\nprintf "[]"\n')
         (self.build/'build-revisions').write_text('prepared-pin\n')
         blockers = self.root/'bin'; blockers.mkdir()
@@ -61,12 +62,12 @@ class LauncherTests(unittest.TestCase):
 
     def test_app_launch_rejects_unknown_ids_and_foreign_displays(self):
         launcher = LAUNCHER.parent/'scripts/launch-desktop-app'
-        result = subprocess.run([str(launcher),'../text-app'],env=self.env,capture_output=True,text=True,timeout=5)
+        result = subprocess.run([str(launcher),'../enzim-text'],env=self.env,capture_output=True,text=True,timeout=5)
         self.assertEqual(result.returncode,2)
         (self.runtime/'instance').write_text('owned-instance')
         (self.runtime/'wayland-display').write_text('wayland-owned')
         env = {**self.env,'HYPRLAND_INSTANCE_SIGNATURE':'owned-instance','WAYLAND_DISPLAY':'wayland-other'}
-        result = subprocess.run([str(launcher),'text-app'],env=env,capture_output=True,text=True,timeout=5)
+        result = subprocess.run([str(launcher),'enzim-text'],env=env,capture_output=True,text=True,timeout=5)
         self.assertEqual(result.returncode,2)
         self.assertIn('Wrong desktop display',result.stderr)
 
@@ -77,7 +78,7 @@ class LauncherTests(unittest.TestCase):
         launcher = fake_root/'scripts/launch-desktop-app'
         launcher.write_bytes((LAUNCHER.parent/'scripts/launch-desktop-app').read_bytes())
         launcher.chmod(0o700)
-        self.script(fake_root/'.build/apps/bin/terminal-emulator',
+        self.script(fake_root/'.build/apps/bin/enzim-terminal',
                     'printf "%s\\n" "${XDG_CONFIG_HOME:-unset}" "${XDG_DATA_HOME:-unset}" "${XDG_STATE_HOME:-unset}" "${XDG_CONFIG_DIRS:-unset}"\n')
         (self.runtime/'instance').write_text('owned-instance')
         (self.runtime/'wayland-display').write_text('wayland-owned')
@@ -87,14 +88,14 @@ class LauncherTests(unittest.TestCase):
                'ENZUI_DESKTOP_SESSION':'installed','HOME':str(home),**extra}
         for name in ('XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_STATE_HOME','XDG_CONFIG_DIRS'):
             if name not in extra: env.pop(name,None)
-        result = subprocess.run([str(launcher),'terminal-emulator'],env=env,capture_output=True,text=True,timeout=5)
+        result = subprocess.run([str(launcher),'enzim-terminal'],env=env,capture_output=True,text=True,timeout=5)
         self.assertEqual(result.returncode,0,result.stderr)
         return home, result
 
     def test_installed_login_apps_use_the_accounts_own_folders(self):
         custom = self.root/'custom-data'
         home, _ = self.installed_launch({'XDG_DATA_HOME':str(custom),'XDG_CONFIG_HOME':'relative/config'})
-        log = home/'.local/state/enzui/apps/terminal-emulator.log'
+        log = home/'.local/state/enzui/apps/enzim-terminal.log'
         config, data, state, dirs = log.read_text().splitlines()[:4]
         self.assertEqual((config, data, state, dirs), ('unset', str(custom), 'unset', 'unset'))
         self.assertFalse((self.runtime/'apps/data').exists())
@@ -102,7 +103,7 @@ class LauncherTests(unittest.TestCase):
 
     def test_legacy_assistant_launch_opens_the_shell_panel(self):
         launcher = LAUNCHER.parent / 'scripts/launch-desktop-app'
-        self.script(self.root / 'enzui-shell-command', 'printf "%s\\n" "$@"')
+        self.script(self.root / 'enzimos-shell-command', 'printf "%s\\n" "$@"')
         (self.runtime / 'instance').write_text('owned-instance')
         (self.runtime / 'wayland-display').write_text('wayland-owned')
         env = {**self.env, 'HYPRLAND_INSTANCE_SIGNATURE': 'owned-instance',
@@ -120,7 +121,7 @@ class LauncherTests(unittest.TestCase):
         launcher = fake_root/'scripts/launch-desktop-app'
         launcher.write_bytes((LAUNCHER.parent/'scripts/launch-desktop-app').read_bytes())
         launcher.chmod(0o700)
-        self.script(fake_root/'.build/apps/bin/text-app',
+        self.script(fake_root/'.build/apps/bin/enzim-text',
                     'printf "%s\\n" "$XDG_CONFIG_HOME" "$XDG_CONFIG_DIRS"\n')
         (self.runtime/'instance').write_text('owned-instance')
         (self.runtime/'wayland-display').write_text('wayland-owned')
@@ -130,10 +131,10 @@ class LauncherTests(unittest.TestCase):
         env = {**self.env,'HYPRLAND_INSTANCE_SIGNATURE':'owned-instance',
                'WAYLAND_DISPLAY':'wayland-owned',
                'XDG_CONFIG_HOME':str(session_config)}
-        result = subprocess.run([str(launcher),'text-app'],env=env,
+        result = subprocess.run([str(launcher),'enzim-text'],env=env,
                                 capture_output=True,text=True,timeout=5)
         self.assertEqual(result.returncode,0,result.stderr)
-        home, dirs = (self.runtime/'apps/text-app.log').read_text().splitlines()[:2]
+        home, dirs = (self.runtime/'apps/enzim-text.log').read_text().splitlines()[:2]
         self.assertEqual(home,str(self.runtime/'apps/config'))
         self.assertIn(str(session_config),dirs.split(':'))
         self.assertTrue((session_config/'enzui/theme.toml').is_file())
@@ -158,6 +159,41 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn('stopped',result.stdout)
         self.assertFalse(self.record.exists())
+
+    def test_start_waits_extend_only_while_the_compositor_or_machine_works(self):
+        text = LAUNCHER.read_text()
+        helpers = text[text.index('START_LIMIT='):text.index('record_pid() {')]
+        # SECONDS is assignable in bash, so each step sets the elapsed time; the
+        # real pauses let a busy process use more than START_BUSY in between.
+        probe = helpers + '''
+# Pin the machine's load: LOAD percent of each simulated second is busy.
+eval "real_$(declare -f cpu_ticks)"
+machine_clock=0
+cpu_ticks() { real_cpu_ticks "$1"; machine_clock=$(( machine_clock + 1000 )); machine_total=$machine_clock machine_busy=$(( machine_clock * LOAD / 100 )); }
+pid=$1 start_began=0 SECONDS=0
+wait_begin 21
+sleep .6; SECONDS=20; may_wait && echo early-ok
+sleep .6; SECONDS=21; may_wait || echo idle-ends-at-limit
+for t in 30 100 299; do sleep 1.2; SECONDS=$t; may_wait || echo "stopped-at-$t"; done
+sleep 1.2; SECONDS=300; may_wait || echo outer-limit
+'''
+        busy = subprocess.Popen([sys.executable, '-c', 'while True: pass'])
+        idle = subprocess.Popen(['sleep', '30'])
+        ended = subprocess.Popen(['true'])
+        try:
+            outputs = [subprocess.run(['bash', '-c', probe, 'probe', str(process.pid)], env={**os.environ, 'LOAD': load},
+                                      capture_output=True, text=True, timeout=10)
+                       for process, load in ((busy, '0'), (idle, '0'), (idle, '95'), (ended, '95'))]
+        finally:
+            for process in (busy, idle, ended):
+                process.kill()
+                process.wait()
+        self.assertEqual(outputs[0].stdout.split(), ['early-ok', 'outer-limit'], outputs[0].stderr)
+        self.assertEqual(outputs[1].stdout.split(), ['early-ok', 'idle-ends-at-limit', 'stopped-at-30', 'stopped-at-100', 'stopped-at-299', 'outer-limit'], outputs[1].stderr)
+        # An idle compositor on a saturated machine is starved, not hung.
+        self.assertEqual(outputs[2].stdout.split(), ['early-ok', 'outer-limit'], outputs[2].stderr)
+        # A compositor that ended is not waited on past the limit, even then.
+        self.assertEqual(outputs[3].stdout.split(), outputs[1].stdout.split(), outputs[3].stderr)
 
 
 if __name__ == '__main__':

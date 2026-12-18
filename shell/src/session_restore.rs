@@ -63,7 +63,7 @@ pub fn path() -> Option<PathBuf> {
         .or_else(|| {
             std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"))
         })?;
-    Some(state.join("enzui/session-apps.json"))
+    Some(state.join("enzimos/session-apps.json"))
 }
 
 /// Claims this login's one restore: true the first time per logind session
@@ -231,9 +231,9 @@ pub fn launch_lua(
         format!(
             "'{}' proxy-run -- ",
             std::env::var("ENZUI_SHELL_BIN_DIR")
-                .unwrap_or_else(|_| "/usr/lib/enzui/bin".into())
+                .unwrap_or_else(|_| "/usr/lib/enzimos-desktop/bin".into())
                 .trim_end_matches('/')
-                .replace('\'', "'\\''") + "/enzui-shell-command"
+                .replace('\'', "'\\''") + "/enzimos-shell-command"
         )
     } else {
         String::new()
@@ -280,21 +280,21 @@ mod tests {
                     ),
                 ),
                 (
-                    "io.github.enzui.files".to_owned(),
+                    "dev.enzim.files".to_owned(),
                     (
-                        "io.github.enzui.Files.desktop".to_owned(),
-                        PathBuf::from("/x/io.github.enzui.Files.desktop"),
-                        "io.github.enzui.Files".to_owned(),
+                        "dev.enzim.Files.desktop".to_owned(),
+                        PathBuf::from("/x/dev.enzim.Files.desktop"),
+                        "dev.enzim.Files".to_owned(),
                     ),
                 ),
             ]);
             let monitors = json!([{"id": 0, "name": "DP-1", "x": 0, "y": 0}, {"id": 1, "name": "HDMI-A-1", "x": 1920, "y": 0}]);
             let clients = json!([
-                {"class": "dev.enzui.Desktop", "workspace": {"id": 1}, "mapped": true},
+                {"class": "dev.enzim.Desktop", "workspace": {"id": 1}, "mapped": true},
                 {"class": "org.gnome.TextEditor", "workspace": {"id": 2}, "mapped": true, "monitor": 1, "floating": true, "at": [2020, 80], "size": [800, 600]},
                 {"class": "org.gnome.TextEditor", "workspace": {"id": 3}, "mapped": true},
-                {"class": "io.github.enzui.Files", "workspace": {"id": -98}, "mapped": true},
-                {"class": "io.github.enzui.Files", "workspace": {"id": 1}, "mapped": true, "monitor": 0, "floating": false, "at": [0, 36], "size": [960, 1044]},
+                {"class": "dev.enzim.Files", "workspace": {"id": -98}, "mapped": true},
+                {"class": "dev.enzim.Files", "workspace": {"id": 1}, "mapped": true, "monitor": 0, "floating": false, "at": [0, 36], "size": [960, 1044]},
                 {"class": "unknown.App", "workspace": {"id": 1}, "mapped": true},
             ]);
             let chosen = choose(&clients, &monitors, &by_class);
@@ -312,7 +312,7 @@ mod tests {
                         }),
                     },
                     Saved {
-                        id: "io.github.enzui.Files.desktop".into(),
+                        id: "dev.enzim.Files.desktop".into(),
                         workspace: 1,
                         place: Some(Place {
                             monitor: "DP-1".into(),
@@ -324,7 +324,7 @@ mod tests {
                 ]
             );
             let directory = tempfile::tempdir().unwrap();
-            let file = directory.path().join("enzui/session-apps.json");
+            let file = directory.path().join("enzimos/session-apps.json");
             save(&file, &chosen).unwrap();
             assert_eq!(load(&file), chosen);
             std::fs::write(&file, r#"{"version":1,"apps":[{"id":"x;rm.desktop","workspace":1},{"id":"a.b.desktop","workspace":0},{"id":"c.d.desktop","workspace":1,"place":{"monitor":"a b","floating":true,"at":[0,0],"size":[1,1]}}]}"#).unwrap();

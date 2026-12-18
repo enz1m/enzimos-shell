@@ -112,7 +112,7 @@ def worker(args):
         return child
     try:
         run(tool, "start", args.size)
-        greeter = app("greeter", [ROOT / "target/debug/enzui-greeter-preview"])
+        greeter = app("greeter", [ROOT / "target/debug/enzimos-greeter-preview"])
         time.sleep(2)
         if greeter.poll() is not None:
             raise SystemExit("Greeter startup failed; inspect " + str(RUNTIME / "greeter.log"))
@@ -136,7 +136,7 @@ def worker(args):
                         settings.wait(timeout=3)
                     except subprocess.TimeoutExpired:
                         os.killpg(settings.pid,signal.SIGKILL); settings.wait()
-                settings = app("settings", ["dbus-run-session", "--", "env", "ENZUI_SETTINGS_PAGE="+page, ROOT / "target/debug/enzui-settings"])
+                settings = app("settings", ["dbus-run-session", "--", "env", "ENZUI_SETTINGS_PAGE="+page, ROOT / "target/debug/enzimos-settings"])
             time.sleep(.25)
     finally:
         receipt_path = RUNTIME / "owner.json"
@@ -186,7 +186,7 @@ def main():
     if args.action == "settings":
         if state().get("ActiveState") != "active":
             raise SystemExit("Start the nested review first")
-        binary = ROOT / "target/debug/enzui-settings"
+        binary = ROOT / "target/debug/enzimos-settings"
         if not binary.is_file():
             if args.no_build:
                 raise SystemExit("Settings is missing; omit --no-build to build it")
@@ -208,7 +208,7 @@ def main():
         print("Nested review already open."); return
     tool = cu_tool()
     if not args.no_build:
-        run(ROOT / "scripts/with-build-budget", "cargo", "build", "--offline", "--locked", "-p", "enzui-lock", "--features", "greeter-preview", "--bin", "enzui-greeter-preview", cwd=ROOT)
+        run(ROOT / "scripts/with-build-budget", "cargo", "build", "--offline", "--locked", "-p", "enzimos-lock", "--features", "greeter-preview", "--bin", "enzimos-greeter-preview", cwd=ROOT)
     parent = Path(os.environ["XDG_RUNTIME_DIR"])
     display = Path(os.environ.get("WAYLAND_DISPLAY", "wayland-0"))
     socket = display if display.is_absolute() else parent / display

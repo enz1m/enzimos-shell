@@ -2,6 +2,18 @@
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
+local tone = "000000"
+do
+    local handoff <close> = io.open("/run/enzimos-drm-handoff/active", "r")
+    if handoff then
+        tone = "202224"
+        hl.env("AQ_DRM_RETAIN_SCANOUT", "1")
+        hl.env("AQ_DRM_START_COLOR", tone)
+        hl.env("ENZUI_KEEP_INITIAL_SCANOUT", "1")
+        -- If this compositor dies, the escrow replaces its frame with the tone.
+        hl.env("AQ_DRM_SCANOUT_ESCROW", "/run/enzimos-drm-handoff/escrow")
+    end
+end
 hl.config({
     animations = { enabled = false },
     misc = {
@@ -10,7 +22,7 @@ hl.config({
         disable_hyprland_logo = true, disable_splash_rendering = true, force_default_wallpaper = 0,
         -- The desktop supervises its compositor itself and ships no Hyprland dialogs.
         disable_watchdog_warning = true, disable_hyprland_guiutils_check = true, disable_xdg_env_checks = true,
-        background_color = 0xff000000,
+        background_color = tonumber("ff" .. tone, 16),
         disable_autoreload = true,
     },
     ecosystem = { no_update_news = true, no_donation_nag = true },
@@ -31,6 +43,10 @@ do
         if layout and layout:match("^[a-z0-9_,]+$") then input.kb_layout=layout end
         if variant and variant:match("^[a-z0-9_,-]*$") and variant~="" then input.kb_variant=variant end
         if options and options:match("^[a-z0-9:_,-]*$") and options~="" then input.kb_options=options end
+        -- Several sign-in layouts always get the desktop's default switch shortcut.
+        if input.kb_layout and input.kb_layout:find(",") and not (input.kb_options or ""):find("grp:") then
+            input.kb_options=(input.kb_options and input.kb_options.."," or "").."grp:alt_shift_toggle"
+        end
         if next(input) then hl.config({ input=input }) end
     end
 end
@@ -48,5 +64,5 @@ hl.on("hyprland.start", function()
     for _, monitor in ipairs(hl.get_monitors()) do
         hl.monitor({ output = monitor.name, scale = kiosk_scale(monitor.width, monitor.height) })
     end
-    hl.exec_cmd("enzui-greeter; \"$(command -v enz-hyprctl || command -v hyprctl)\" dispatch 'hl.dsp.exit()'")
+    hl.exec_cmd("enzimos-greeter; \"$(command -v enzimos-hyprctl || command -v hyprctl)\" dispatch 'hl.dsp.exit()'")
 end)

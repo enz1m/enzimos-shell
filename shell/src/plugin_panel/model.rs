@@ -1,5 +1,5 @@
-use enzui_shell::clipboard::transport::Authority;
-use enzui_shell::{
+use enzimos_shell::clipboard::transport::Authority;
+use enzimos_shell::{
     bar_layout::Section,
     compositor::ControlGeometry,
     plugins::{

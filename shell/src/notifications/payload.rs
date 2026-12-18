@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::widget::image::Handle;
 use std::collections::{BTreeSet, HashMap};
 use zbus::zvariant::{OwnedValue, Structure};
@@ -203,9 +203,24 @@ impl Draft {
             });
         }
         let reply = if keys.contains("inline-reply") {
-            let submit = hint_text(&hints, "x-kde-reply-submit-button-text", "Send", 40)?;
+            let submit = hint_text(
+                &hints,
+                "x-kde-reply-submit-button-text",
+                tr("shell-send"),
+                40,
+            )?;
+            let placeholder = hint_text(
+                &hints,
+                "x-kde-reply-placeholder-text",
+                tr("shell-reply-2"),
+                120,
+            )?;
             Some(Reply {
-                placeholder: hint_text(&hints, "x-kde-reply-placeholder-text", "Reply…", 120)?,
+                placeholder: if placeholder.trim().is_empty() {
+                    tr("shell-reply-2").into()
+                } else {
+                    placeholder
+                },
                 submit: if submit.trim().is_empty() {
                     tr("shell-send").into()
                 } else {
@@ -380,4 +395,5 @@ mod tests {
             assert!(Image::from_hint(image(2, 2, 8, 4, vec![0; 8])).is_err());
         }
     }
+
 }

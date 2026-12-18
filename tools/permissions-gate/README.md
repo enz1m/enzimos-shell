@@ -1,7 +1,7 @@
 # Public native sandbox permission probe
 
 This fixture exercises the real Notification and Background desktop portals.
-It refuses to run outside its own `org.enzui.PermissionsQA` Flatpak. Notification
+It refuses to run outside its own `dev.enzim.PermissionsQA` Flatpak. Notification
 IDs are short public labels; it never reads user files. Background mode prints
 the portal's actual answer and, when allowed, stays alive for 120 seconds.
 It does not claim that a successful request involved an interactive prompt.
@@ -28,8 +28,8 @@ An unknown metadata group is included to check that unsupported policy stays
 visible. Do not use this fixture in a personal installation.
 
 ```sh
-flatpak run --user org.enzui.PermissionsQA notify initial
-flatpak run --user org.enzui.PermissionsQA background
+flatpak run --user dev.enzim.PermissionsQA notify initial
+flatpak run --user dev.enzim.PermissionsQA background
 ```
 
 Review it in Settings → Apps → App permissions. Check Flatpak's computed
@@ -47,7 +47,7 @@ before stopping QEMU**. Verify the recorded QEMU PID/start identity and recursiv
 cgroup are empty. A forced QEMU stop without sync can lose recent cleanup writes.
 
 ```sh
-flatpak --user uninstall --assumeyes --noninteractive org.enzui.PermissionsQA
+flatpak --user uninstall --assumeyes --noninteractive dev.enzim.PermissionsQA
 flatpak --user remote-delete enzui-permissions-qa
 sync
 ```

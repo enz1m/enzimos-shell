@@ -1,14 +1,14 @@
-//! Manages the encrypted backup copy on an SMB share through org.enzimos.System1.
+//! Manages the encrypted backup copy on an SMB share through dev.enzim.System1.
 
 use super::{SystemSettings, backup_setup, enzimos};
 use enzui_core::form::SecretText;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde_json::{Value, json};
 use std::{os::fd::OwnedFd, time::Duration};
 
-const NAME: &str = "org.enzimos.System1";
-const PATH: &str = "/org/enzimos/System1";
-const REFUSED: &str = "org.enzimos.System1.Refused";
+const NAME: &str = "dev.enzim.System1";
+const PATH: &str = "/dev/enzim/System1";
+const REFUSED: &str = "dev.enzim.System1.Refused";
 /// The share password is one line of at most this many bytes.
 pub const SHARE_PASSWORD_BYTES: usize = 512;
 /// Setup checks the share and may create a repository on it.

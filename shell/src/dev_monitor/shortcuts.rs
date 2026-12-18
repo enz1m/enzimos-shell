@@ -1,6 +1,6 @@
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::path::{Component, Path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +58,7 @@ impl Shortcuts {
             || value.folder.argv != ["/usr/bin/xdg-open", value.folder_uri.as_str()]
             || value.terminal.argv
                 != [
-                    "/usr/bin/terminal-emulator",
+                    "/usr/bin/enzim-terminal",
                     "--working-directory",
                     value.directory.as_str(),
                 ]
@@ -85,7 +85,7 @@ impl Launch {
         let folder = self.argv == ["/usr/bin/xdg-open", file_uri(&self.directory).as_str()];
         let terminal = self.argv
             == [
-                "/usr/bin/terminal-emulator",
+                "/usr/bin/enzim-terminal",
                 "--working-directory",
                 self.directory.as_str(),
             ];
@@ -119,7 +119,7 @@ mod tests {
         let uri = file_uri(directory);
         serde_json::json!({"pid":42,"start_time":123,"directory":directory,"folder_uri":uri,
             "folder":{"argv":["/usr/bin/xdg-open",uri],"directory":directory},
-            "terminal":{"argv":["/usr/bin/terminal-emulator","--working-directory",directory],"directory":directory}})
+            "terminal":{"argv":["/usr/bin/enzim-terminal","--working-directory",directory],"directory":directory}})
     }
     #[test]
     fn descriptors_keep_exact_data_arguments_and_reject_identity_command_cwd_or_uri_changes() {

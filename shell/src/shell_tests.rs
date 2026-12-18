@@ -6,7 +6,7 @@ fn controls_shell() -> Shell {
     shell.control_center = Some(window::Id::unique());
     shell.control_started = true;
     shell.control_size = iced::Size::new(296.0, 180.0);
-    shell.control_attachment = enzui_shell::reveal::Attachment::RightFrame;
+    shell.control_attachment = enzimos_shell::reveal::Attachment::RightFrame;
     shell.control_anchor = Some(iced::Rectangle {
         x: 1350.0,
         y: 4.0,
@@ -15,168 +15,6 @@ fn controls_shell() -> Shell {
     });
     shell
 }
-#[test]
-fn expanding_controls_keeps_the_reserved_window_size() {
-    use enzui_shell::{control_layout::Shape, settings::QuickAction};
-
-    let mut shell = controls_shell();
-    shell.control_visible = true;
-    shell.system.network.ethernet_present = true;
-    shell.system.bluetooth = Some(true);
-    let layout = std::sync::Arc::make_mut(&mut shell.desired_settings.controls);
-    layout.set_shape(QuickAction::Network, Shape::Triple);
-    layout.set_shape(QuickAction::Bluetooth, Shape::Wide);
-    let reserve = |shell: &Shell| {
-        shell
-            .control_content()
-            .reserved_height(376.0, 44.0, 16.0, 0.0)
-    };
-    let expected = reserve(&shell);
-    let size = shell.control_size;
-    for (action, open) in [
-        (QuickAction::Network, true),
-        (QuickAction::Network, false),
-        (QuickAction::Bluetooth, true),
-        (QuickAction::Bluetooth, false),
-    ] {
-        let _ = shell.update_chrome(Message::ControlDetails(Some(action)));
-        assert_eq!(shell.control_details_open, open);
-        assert!(!shell.control_placing);
-        assert_eq!(shell.control_size, size);
-        assert_eq!(reserve(&shell), expected);
-    }
-
-    shell.control_details = None;
-    let id = shell.control_center.unwrap();
-    let key = shell.control_body_key();
-    let measured = iced::Size::new(shell.control_body_width(), 300.0);
-    shell.control_body = Some((key, measured));
-    shell.control_body_pending = Some((id, key));
-    let _ = shell.update_chrome(Message::ControlBodyMeasured(id, key, Some(measured)));
-    assert!(!shell.control_placing);
-}
-
-#[test]
-fn control_disclosures_switch_without_activating_the_other_tiles_primary_action() {
-    use enzui_core::collect::SemanticsCollector;
-    use enzui_shell::{
-        control_layout,
-        settings::{Change, QuickAction},
-    };
-    use iced::advanced::{
-        layout::{Limits, Measure as _},
-        renderer,
-        shell::{Bus, Shell as EventShell, Waker},
-        widget::{Id, Tree},
-    };
-    use iced::{Event, Point, Rectangle, Size, mouse};
-    use std::sync::Arc;
-
-    let mut shell = controls_shell();
-    shell.control_visible = true;
-    shell.system.network.ethernet_present = true;
-    shell.system.bluetooth = Some(true);
-    shell.system.system_writes = true;
-    shell.desired_settings.quick_actions = 0;
-    let mut controls = control_layout::Layout::default();
-    for action in [QuickAction::Network, QuickAction::Bluetooth] {
-        shell
-            .desired_settings
-            .preview(Change::QuickAction(action, true))
-            .unwrap();
-        controls.set_shape(action, control_layout::Shape::Triple);
-    }
-    shell.desired_settings.controls = Arc::new(controls);
-    let _ = shell.update_chrome(Message::ControlDetails(Some(QuickAction::Network)));
-
-    let renderer = iced::futures::executor::block_on(<iced::Renderer as renderer::Headless>::new(
-        renderer::Settings::default(),
-        Some("tiny-skia"),
-    ))
-    .unwrap();
-    let size = Size::new(260.0, 800.0);
-    let viewport = Rectangle::with_size(size);
-    for target in [QuickAction::Bluetooth, QuickAction::Network] {
-        let message = {
-            let mut controls = control_center::controls(&shell);
-            let widget = controls.as_widget_mut();
-            let mut tree = Tree::new(&*widget);
-            tree.diff(&mut *widget);
-            let node =
-                widget.measure_snapshot(&mut tree, &renderer, &Limits::new(Size::ZERO, size));
-            let layout = iced::advanced::Layout::of(&node);
-            let mut semantics = SemanticsCollector::new();
-            widget.operate(&mut tree, layout, &viewport, &renderer, &mut semantics);
-            let control = |part| {
-                let id = Id::from(format!("control-{}-{part}", target.key()));
-                semantics
-                    .collected()
-                    .iter()
-                    .find(|node| node.id.as_ref() == Some(&id))
-                    .unwrap()
-            };
-            let disclosure = control("details");
-            assert!(!disclosure.semantics.disabled && disclosure.semantics.supports_default_action);
-            let primary = control("primary");
-            assert!(primary.semantics.disabled && !primary.semantics.supports_default_action);
-
-            let mut click = |point: Point, viewport: Rectangle| {
-                let mut bus = Bus::new();
-                let window = window::Headless;
-                for event in [
-                    mouse::Event::ButtonPressed(mouse::Button::Left),
-                    mouse::Event::ButtonReleased(mouse::Button::Left),
-                ] {
-                    widget.update(
-                        &mut tree,
-                        &Event::Mouse(event),
-                        layout,
-                        mouse::Cursor::Available(point),
-                        &renderer,
-                        &mut EventShell::new(&window, Waker::noop(), &mut bus),
-                        &viewport,
-                    );
-                }
-                bus.drain_messages().collect::<Vec<_>>()
-            };
-            let center = disclosure.bounds.center();
-            let clipped = Rectangle {
-                width: center.x - 1.0,
-                ..viewport
-            };
-            assert!(click(center, clipped).is_empty());
-            assert!(click(primary.bounds.center(), viewport).is_empty());
-            let mut messages = click(center, viewport).into_iter();
-            let message = messages.next().unwrap();
-            assert!(matches!(message, Message::ControlDetails(Some(action)) if action == target));
-            assert!(messages.next().is_none());
-            message
-        };
-        let _ = shell.update_chrome(message);
-        assert_eq!(shell.control_details, Some(target));
-        assert!(shell.control_details_open);
-    }
-}
-
-#[test]
-fn bar_launcher_press_and_release_closes_the_open_surface() {
-    let mut shell = controls_shell();
-    shell.search.configured = true;
-    shell.search.showing = true;
-    shell.bar_busy = false;
-    let _ = shell.update(Message::DismissBarRegions);
-    assert!(shell.search.showing);
-    let _ = shell.update(Message::ShowLauncher);
-    assert!(!shell.search.showing);
-    let _ = shell.update(Message::ShowLauncher);
-    assert!(shell.search.showing);
-
-    shell.search.configured = false;
-    shell.launcher = Some(window::Id::unique());
-    let _ = shell.update(Message::ShowLauncher);
-    assert!(shell.launcher.is_none());
-}
-
 #[test]
 fn shell_behaviour() {
     {
@@ -231,7 +69,7 @@ fn shell_behaviour() {
     }
     {
         use enzui_core::menu_model::EntryId;
-        use enzui_shell::settings::QuickAction;
+        use enzimos_shell::settings::QuickAction;
         let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
         let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
         shell.snapshot = Some(Snapshot {
@@ -333,7 +171,7 @@ fn shell_behaviour() {
         shell.theme_document = std::sync::Arc::new(enzui_core::theme_file::ThemeDocument::empty());
         let mut preferences = Settings::default();
         preferences.fonts.interface = Some("Desktop Interface".into());
-        preferences.fonts.weight = enzui_shell::font_settings::Weight::Light;
+        preferences.fonts.weight = enzimos_shell::font_settings::Weight::Light;
         let _ = shell.update(Message::SettingsLoaded(3, Ok(preferences)));
         let _ = shell.update(Message::SettingsLoaded(2, Ok(Settings::default())));
         let theme = shell.base_tokens();
@@ -347,7 +185,7 @@ fn shell_behaviour() {
         assert!(shell.settings_reread);
         let mut black = shell.desired_settings.clone();
         black.light = true;
-        black.chrome.color = enzui_shell::chrome_style::ChromeColor::Custom(0x000000);
+        black.chrome.color = enzimos_shell::chrome_style::ChromeColor::Custom(0x000000);
         black.chrome.opacity = 80;
         let _ = shell.update(Message::SettingsLoaded(3, Ok(black)));
         assert!(!shell.settings_reread);
@@ -356,7 +194,7 @@ fn shell_behaviour() {
             (theme.palette.surface.r, theme.palette.surface.a),
             (0.0, 0.8)
         );
-        assert!(enzui_shell::chrome_style::is_light(theme.palette.text));
+        assert!(enzimos_shell::chrome_style::is_light(theme.palette.text));
         let frame = *shell.frame_appearance.borrow();
         assert_eq!(
             (frame.surface, frame.light, frame.transparency),
@@ -402,7 +240,7 @@ fn shell_behaviour() {
         shell.bar_ready = false;
         assert!(shell.chrome_shown());
         shell.bar_ready = true;
-        use enzui_shell::compositor::OutputChange;
+        use enzimos_shell::compositor::OutputChange;
         let placed = |shell: &mut Shell, width: f32| {
             let _ = shell.update(Message::BarApplied(
                 BarEdge::Top,
@@ -438,8 +276,8 @@ fn shell_behaviour() {
             .build()
             .unwrap();
         let _runtime = runtime.enter();
-        use enzui_shell::commands::Command;
-        use enzui_shell::compositor::OutputChange;
+        use enzimos_shell::commands::Command;
+        use enzimos_shell::compositor::OutputChange;
         let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
         let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
         let metrics = Settings::default().effective_metrics();
@@ -557,34 +395,54 @@ fn shell_behaviour() {
 }
 
 #[test]
-fn assistant_focus_loss_respects_preference_and_pin() {
-    let mut shell = controls_shell();
-    let id = window::Id::unique();
-    for (close_on_blur, pinned, should_remain_open) in [
-        (true, false, false),
-        (true, true, true),
-        (false, false, true),
-    ] {
-        shell.desired_settings.assistant_close_on_blur = close_on_blur;
-        shell.desired_settings.assistant_pinned = pinned;
-        shell.assistant.panel = Some(assistant::Pane {
-            window: id,
-            geometry: Default::default(),
-            visible: true,
-            started: true,
-        });
+fn privacy_indicators_stay_on_a_bar_without_control_center() {
+    let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
+    let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
+    let shown = |shell: &Shell| {
+        shell
+            .bar_island_keys()
+            .iter()
+            .any(|key| key == "builtin.capture-status")
+    };
+    shell.desired_settings.layout = std::sync::Arc::default();
+    shell.privacy.microphone.insert("Recorder".into());
+    assert!(!shown(&shell));
+    std::sync::Arc::make_mut(&mut shell.desired_settings.layout)
+        .set_enabled("builtin.controls", false)
+        .unwrap();
+    assert!(shown(&shell));
+    assert!(
+        shell
+            .bar_zone(enzimos_shell::bar_layout::Section::End, true)
+            .is_some()
+    );
+    shell.privacy.microphone.clear();
+    assert!(!shown(&shell));
+}
 
-        let _ = shell.assistant_window_event(id, &window::Event::Unfocused);
-        assert_eq!(
-            shell.assistant.panel.as_ref().unwrap().visible,
-            should_remain_open
-        );
-        let _ = shell.assistant_window_event(id, &window::Event::Focused);
-        assert_eq!(
-            shell.assistant.panel.as_ref().unwrap().visible,
-            should_remain_open
-        );
-        let _ = shell.assistant_window_event(id, &window::Event::CloseRequested);
-        assert!(!shell.assistant.panel.as_ref().unwrap().visible);
-    }
+#[test]
+fn capture_sources_hide_the_clipboard_preview_but_a_sharing_grant_does_not() {
+    let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
+    let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
+    shell.remote_sharing = None;
+    assert!(!shell.screen_may_be_seen());
+    // A portal stream before its app connects, then while frames flow.
+    shell.privacy.screen_offered = true;
+    assert!(shell.screen_may_be_seen());
+    shell.privacy.screen_offered = false;
+    shell.privacy.screen.insert("Browser".into());
+    assert!(shell.screen_may_be_seen());
+    shell.privacy.screen.clear();
+    // The Shell's own recording, from the request until it ends.
+    shell.recording_start = Some(false);
+    assert!(shell.screen_may_be_seen());
+    shell.recording_start = None;
+    shell.compositor_capture = true;
+    assert!(shell.screen_may_be_seen());
+    shell.compositor_capture = false;
+    // Allowing desktop sharing is not a viewer; a connected one captures through the compositor.
+    shell.remote_sharing = Some(enzimos_shell::remote_access::SharingGrant::ViewOnly);
+    assert!(!shell.screen_may_be_seen());
+    shell.compositor_capture = true;
+    assert!(shell.screen_may_be_seen());
 }

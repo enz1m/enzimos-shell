@@ -1,7 +1,7 @@
 use crate::plugin_clipboard::Message;
 use enzimos_phone_client::{ControlRequest, Reply};
-use enzui_shell::clipboard::transport::Authority;
-use enzui_shell::session_activity::{self, State};
+use enzimos_shell::clipboard::transport::Authority;
+use enzimos_shell::session_activity::{self, State};
 use iced::futures::{SinkExt, Stream, StreamExt};
 use std::{
     path::{Path, PathBuf},

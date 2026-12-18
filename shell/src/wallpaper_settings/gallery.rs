@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -39,7 +39,7 @@ pub(crate) fn parse_live_scenes(output: &[u8], scenes: &Path) -> Result<Vec<Live
     let mut ids = std::collections::BTreeSet::new();
     if list.len() > 64
         || list.iter().any(|scene| {
-            !enzui_shell::desktop_preferences::valid_scene_id(&scene.id)
+            !enzimos_shell::desktop_preferences::valid_scene_id(&scene.id)
                 || !ids.insert(scene.id.clone())
                 || scene.name.len() > 64
                 || scene.description.len() > 400

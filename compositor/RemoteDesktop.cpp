@@ -11,6 +11,9 @@
 #include "src/state/MonitorState.hpp"
 #include "src/render/Renderer.hpp"
 #include "src/protocols/XDGShell.hpp"
+#include <algorithm>
+#include <array>
+#include <string_view>
 #include <cerrno>
 #include <cmath>
 #include <cstring>
@@ -201,11 +204,36 @@ void CRemoteDesktop::disconnect(int fd) {
     wl_event_source_remove(found->second->source); close(fd); m_connections.erase(found);
 }
 
+// Wayland app IDs of the Shell's own surfaces and dialogs. Project apps share the dev.enzim. prefix,
+// so only these names are reserved for verified Shell executables.
+static bool shellAppId(std::string_view id) {
+    constexpr std::string_view PREFIX = "dev.enzim.";
+    if (!id.starts_with(PREFIX))
+        return false;
+    id.remove_prefix(PREFIX.size());
+    for (const std::string_view stem : {std::string_view{"SecondaryBar-"}, std::string_view{"Capture-"}}) {
+        if (id.starts_with(stem) && id.size() > stem.size() &&
+            std::ranges::all_of(id.substr(stem.size()), [](char c) { return c >= '0' && c <= '9'; }))
+            return true;
+    }
+    static constexpr std::array<std::string_view, 41> NAMES = {
+        "AgentConsent",  "AssistantPanel",    "AssistantTrigger", "Authentication",     "Capture",        "ClipboardPreview",
+        "ControlCenter", "Desktop",           "DevTools",         "Dictation",          "DictationPermission",
+        "Dock",          "DriveUnlock",       "EmojiPicker",      "FileChooser",        "GlassSample",    "Keyboard",
+        "KeyringPrompt", "Launcher",          "NetworkSecrets",   "NotificationCenter", "NotificationToasts",
+        "Osd",           "Pinentry",          "PluginPanel",      "PortalAccess",       "PortalDialog",   "PortalPrint",
+        "QuickSearch",   "RemotePlaceholder", "Settings",         "SharePicker",        "Shortcuts",      "Sidebar",
+        "SidebarBacking", "SidebarPane",      "Switcher",         "Welcome",            "WindowSpread",   "WorkspaceOverview",
+        "WritingTools",
+    };
+    return std::ranges::find(NAMES, id) != NAMES.end();
+}
+
 Json CRemoteDesktop::list() const {
     Json windows = Json::array();
     for (const auto& window : Desktop::windowState()->windows()) {
         if (!window || !window->mapped() || window->backend().isX11()) continue;
-        if (window->metadata().appID().starts_with("dev.enzui.")) continue;
+        if (shellAppId(window->metadata().appID())) continue;
         auto position = window->position(Desktop::View::IGeometric::GEOMETRIC_GOAL);
         auto size = window->size(Desktop::View::IGeometric::GEOMETRIC_GOAL);
         auto parent=window->backend().parent();
@@ -256,7 +284,7 @@ Json CRemoteDesktop::handle(SConnection& connection, const Json& request) {
         const auto id=request.at("window_id").get<std::string>();
         for (const auto& window : Desktop::windowState()->windows()) {
             if (!window || !window->mapped() || window->backend().isX11() || std::format("{:x}",window->metadata().stableID())!=id) continue;
-            if (window->metadata().appID().starts_with("dev.enzui.")) throw std::runtime_error("Shell surfaces are not app sources");
+            if (shellAppId(window->metadata().appID())) throw std::runtime_error("Shell surfaces are not app sources");
             m_window=window; m_controller=connection.fd;
             m_unmapped=window->m_events.unmap.listen([this]() { if (m_lease) m_lease->windowClosed(); else detach(); });
             if (operation=="prepare") {

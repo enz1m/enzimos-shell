@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 pub(super) fn launcher_rule_selection(islands: bool) -> &'static str {
     // Named Lua rules merge effects; independent style rules prevent stale placement.
     if islands {
@@ -285,9 +285,12 @@ pub(super) fn parse_keyboard_layout(response: &str) -> Option<String> {
     }
     let index = usize::try_from(keyboard["active_layout_index"].as_u64()?).ok()?;
     let code = layouts.get(index)?;
-    code.bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        .then(|| code.chars().take(3).collect::<String>().to_uppercase())
+    if !code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return None;
+    }
+    crate::osk_letters::layout_badges(layouts)
+        .into_iter()
+        .nth(index)
 }
 
 pub(super) fn parse_keyboard(response: &str) -> Option<super::types::Keyboard> {

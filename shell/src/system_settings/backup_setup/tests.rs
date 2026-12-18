@@ -10,7 +10,7 @@ fn response(id: &str, mode: Mode, state: &str, digest: &str) -> Value {
 struct Service {
     calls: Arc<Mutex<Vec<(String, Value, bool)>>>,
 }
-#[zbus::interface(name = "org.enzimos.System1")]
+#[zbus::interface(name = "dev.enzim.System1")]
 impl Service {
     fn get_capabilities(&self) -> String {
         caps().to_string()

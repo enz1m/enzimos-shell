@@ -1,7 +1,7 @@
 //! enzimOS desktop portal backend.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -10,6 +10,7 @@ use tokio::sync::{mpsc, oneshot};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
 mod access_peer;
+pub mod scan;
 
 pub const BUS_NAME: &str = "org.freedesktop.impl.portal.desktop.enzui";
 const PATH: &str = "/org/freedesktop/portal/desktop";
@@ -201,6 +202,7 @@ impl From<bool> for AccessAnswer {
 
 #[derive(Debug)]
 pub enum Event {
+    Scan(String, Option<(String, oneshot::Sender<scan::Answer>)>),
     Begin(Request, oneshot::Sender<Outcome>),
     Access(AccessRequest, oneshot::Sender<AccessAnswer>),
     Print(
@@ -786,7 +788,7 @@ async fn mapped_apps(connection: &zbus::Connection) -> Option<Vec<String>> {
         .call_method(
             Some(crate::window_feed::SERVICE),
             crate::window_feed::PATH,
-            Some("dev.enzui.Shell.Windows1"),
+            Some("dev.enzim.Shell.Windows1"),
             "GetApps",
             &(),
         )
@@ -1096,7 +1098,7 @@ async fn serve_on_with_peers(
     let inhibit_connection = connection.clone();
     tokio::spawn(async move {
         if let Err(error) = inhibit.watch(&inhibit_connection).await {
-            eprintln!("enzui-portal: inhibitor monitor: {error}");
+            eprintln!("enzimos-portal: inhibitor monitor: {error}");
         }
     });
     // Install the window-feed subscription before returning so no change signal is lost.
@@ -1106,7 +1108,7 @@ async fn serve_on_with_peers(
         .await
         && let Ok(rule) = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
-            .interface("dev.enzui.Shell.Windows1")
+            .interface("dev.enzim.Shell.Windows1")
             .and_then(|rule| rule.member("Changed"))
         && let Ok(mut changes) =
             zbus::MessageStream::for_match_rule(rule.build(), &connection, Some(16)).await
@@ -1126,6 +1128,15 @@ async fn serve_on_with_peers(
 pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<(), String> {
     let builder = zbus::connection::Builder::session().map_err(|_| tr("shell-no-session-bus"))?;
     let connection = serve_on(builder, events.clone()).await?;
+    // Give sandboxed scan clients a dedicated bus connection, separate from the
+    // desktop backend. Scanner registration must not disable the other portals.
+    let _scanner = match scan::serve(events.clone()).await {
+        Ok(bus) => Some(bus),
+        Err(error) => {
+            eprintln!("enzimos-portal: scanner unavailable: {error}");
+            None
+        }
+    };
     settings_portal::follow(&connection, events).await
 }
 
@@ -1254,7 +1265,8 @@ mod tests {
         let executable = std::env::current_exe().expect("test executable");
         access_peer::Peers {
             frontend: executable.clone(),
-            broker: executable,
+            broker: executable.clone(),
+            remote: executable,
         }
     }
 
@@ -1364,6 +1376,65 @@ mod tests {
         assert!(matches!(events_rx.try_recv(), Ok(Event::Close(id)) if id == request.id));
     }
 
+    #[tokio::test]
+    async fn remote_desktop_backend_can_ask_for_control_and_withdraw_the_prompt() {
+        use std::time::Duration;
+
+        let bus = PrivateBus::start();
+        let builder = || zbus::connection::Builder::address(bus.address.as_str()).unwrap();
+        let (events_tx, mut events_rx) = mpsc::unbounded_channel();
+        let _portal_conn = serve_on_with_peers(builder(), events_tx, test_access_peers())
+            .await
+            .unwrap();
+        let remote = connect_test_peer(&bus, access_peer::REMOTE).await;
+        let handle = "/org/freedesktop/portal/desktop/request/enzui_remote/r1";
+        let pending = tokio::spawn({
+            let remote = remote.clone();
+            async move {
+                remote
+                    .call_method(
+                        Some(BUS_NAME),
+                        PATH,
+                        Some("org.freedesktop.impl.portal.Access"),
+                        "AccessDialog",
+                        &(
+                            ObjectPath::try_from(handle).unwrap(),
+                            "",
+                            "",
+                            "Allow the Assistant to control this computer?",
+                            "Subtitle",
+                            "Body",
+                            HashMap::<String, OwnedValue>::new(),
+                        ),
+                    )
+                    .await
+            }
+        });
+        let Event::Access(request, _reply) =
+            tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
+                .await
+                .unwrap()
+                .unwrap()
+        else {
+            panic!("expected Access event");
+        };
+        assert_eq!(request.title, "Allow the Assistant to control this computer?");
+
+        // A session that ends while its prompt is open withdraws the prompt.
+        remote
+            .call_method(Some(BUS_NAME), handle, Some("org.freedesktop.impl.portal.Request"), "Close", &())
+            .await
+            .unwrap();
+        let answer = tokio::time::timeout(Duration::from_secs(5), pending)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let (response, _): (u32, HashMap<String, OwnedValue>) = answer.body().deserialize().unwrap();
+        assert_eq!(response, 1);
+        assert!(matches!(events_rx.try_recv(), Ok(Event::Close(id)) if id == request.id));
+    }
+
     #[derive(Default)]
     struct MockFeedState {
         generation: u64,
@@ -1373,7 +1444,7 @@ mod tests {
 
     struct MockWindowsFeed(std::sync::Arc<Mutex<MockFeedState>>);
 
-    #[zbus::interface(name = "dev.enzui.Shell.Windows1")]
+    #[zbus::interface(name = "dev.enzim.Shell.Windows1")]
     impl MockWindowsFeed {
         fn get_apps(&self) -> (u64, bool, Vec<WindowFeedRow>) {
             let state = self
@@ -1518,7 +1589,7 @@ mod tests {
         let feed_state = std::sync::Arc::new(Mutex::new(MockFeedState {
             generation: 1,
             known: true,
-            apps: vec![calendar_row("io.github.enzui.Calendar", 1)],
+            apps: vec![calendar_row("dev.enzim.Calendar", 1)],
         }));
         let feed_conn = zbus::connection::Builder::address(bus.address.as_str())
             .expect("feed address")
@@ -1571,7 +1642,7 @@ mod tests {
             call_notify(
                 client.clone(),
                 "/org/freedesktop/portal/desktop/notify/background1",
-                "io.github.enzui.Calendar",
+                "dev.enzim.Calendar",
             ),
         )
         .await
@@ -1589,7 +1660,7 @@ mod tests {
         let mut pending = call_notify(
             client.clone(),
             "/org/freedesktop/portal/desktop/notify/background2",
-            "io.github.enzui.Calendar",
+            "dev.enzim.Calendar",
         );
         let (request_id, _kept_reply) =
             match tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
@@ -1598,7 +1669,7 @@ mod tests {
                 .expect("access event")
             {
                 Event::Access(req, reply) => {
-                    assert_eq!(req.app_id, "io.github.enzui.Calendar");
+                    assert_eq!(req.app_id, "dev.enzim.Calendar");
                     (req.id, reply)
                 }
                 other => panic!("unexpected event: {other:?}"),
@@ -1607,7 +1678,7 @@ mod tests {
         {
             let mut state = feed_state.lock().unwrap();
             state.generation = 3;
-            state.apps = vec![calendar_row("io.github.enzui.Notes", 1)];
+            state.apps = vec![calendar_row("dev.enzim.Notes", 1)];
         }
         MockWindowsFeed::changed(feed_iface.signal_emitter(), 3)
             .await
@@ -1624,8 +1695,8 @@ mod tests {
             let mut state = feed_state.lock().unwrap();
             state.generation = 4;
             state.apps = vec![
-                calendar_row("io.github.enzui.Notes", 1),
-                calendar_row("io.github.enzui.Calendar", 1),
+                calendar_row("dev.enzim.Notes", 1),
+                calendar_row("dev.enzim.Calendar", 1),
             ];
         }
         MockWindowsFeed::changed(feed_iface.signal_emitter(), 4)
@@ -1649,12 +1720,12 @@ mod tests {
             let mut state = feed_state.lock().unwrap();
             state.generation = 5;
             state.known = false;
-            state.apps = vec![calendar_row("io.github.enzui.Calendar", 1)];
+            state.apps = vec![calendar_row("dev.enzim.Calendar", 1)];
         }
         let pending = call_notify(
             client.clone(),
             "/org/freedesktop/portal/desktop/notify/background3",
-            "io.github.enzui.Calendar",
+            "dev.enzim.Calendar",
         );
         match tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
             .await
@@ -1679,7 +1750,7 @@ mod tests {
         let pending = call_notify(
             client.clone(),
             "/org/freedesktop/portal/desktop/notify/background4",
-            "io.github.enzui.Calendar",
+            "dev.enzim.Calendar",
         );
         match tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
             .await
@@ -1696,7 +1767,7 @@ mod tests {
         assert_eq!(notify_result(&reply), 0);
 
         let handle5 = "/org/freedesktop/portal/desktop/notify/background5";
-        let pending = call_notify(client.clone(), handle5, "io.github.enzui.Calendar");
+        let pending = call_notify(client.clone(), handle5, "dev.enzim.Calendar");
         let (request_id, _kept_reply) =
             match tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
                 .await
@@ -1744,7 +1815,7 @@ mod tests {
                         "AccessDialog",
                         &(
                             path,
-                            "io.github.enzui.Calendar",
+                            "dev.enzim.Calendar",
                             "",
                             "Allow access?",
                             "",

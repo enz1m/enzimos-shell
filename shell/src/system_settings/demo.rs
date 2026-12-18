@@ -41,12 +41,15 @@ fn initial() -> State {
         kind,
         paired: true,
         connected,
+        battery: None,
+        audio: None,
     };
     let mode = |width, height, refresh_mhz, preferred| display::Mode {
         width,
         height,
         refresh_mhz,
         preferred,
+        custom: false,
     };
     State {
         display: display::Displays {
@@ -94,6 +97,7 @@ fn initial() -> State {
                 active: None,
             },
             networking: Some(true),
+            vpn_lock: Some(false),
             firewall: Some(Firewall {
                 running: true,
                 default_zone: "public".into(),
@@ -108,8 +112,12 @@ fn initial() -> State {
                     connection_uuid: String::new(),
                     profile: Some(Profile {
                         trusted: true,
+                        ssid: Some("Harbour Studio".into()),
                         dns: Vec::new(),
                         ipv4: None,
+                        metered: false,
+                        metered_automatic: true,
+                        ..Profile::default()
                     }),
                     details: Some(Details {
                         hardware: Some("3C:A9:F4:12:7E:0B".into()),
@@ -117,16 +125,39 @@ fn initial() -> State {
                         ipv6: None,
                         gateway: Some("10.0.4.1".into()),
                         dns: vec!["10.0.4.1".into()],
+                        metered: Some(false),
                     }),
                 },
                 Interface {
                     device: "enp3s0".into(),
                     kind: InterfaceKind::Ethernet,
-                    state: LinkState::Unavailable,
-                    connection: String::new(),
-                    connection_uuid: String::new(),
-                    details: None,
-                    profile: None,
+                    state: LinkState::Connected,
+                    connection: "Office LAN".into(),
+                    connection_uuid: "3d7a1f0e-52c4-4e8b-a1f6-0c2d9e8b7a61".into(),
+                    profile: Some(Profile {
+                        trusted: true,
+                        metered_automatic: true,
+                        ipv6: super::ipv6::Ipv6 {
+                            method: super::ipv6::Ipv6Method::Manual,
+                            addresses: vec!["2001:db8:40::23/64".into()],
+                            gateway: "fe80::1".into(),
+                            dns: vec!["2001:db8:40::53".into()],
+                        },
+                        wired_security: Some(super::wired_security::Wired8021x {
+                            identity: "alex@harbour.example".into(),
+                            server: ServerCheck::Domain("radius.harbour.example".into()),
+                            ..Default::default()
+                        }),
+                        ..Profile::default()
+                    }),
+                    details: Some(Details {
+                        hardware: Some("8C:16:45:3A:91:D2".into()),
+                        ipv4: Some("10.0.8.41/24".into()),
+                        ipv6: Some("2001:db8:40::23/64".into()),
+                        gateway: Some("10.0.8.1".into()),
+                        dns: vec!["10.0.8.1".into()],
+                        metered: Some(false),
+                    }),
                 },
             ],
             access_points: vec![
@@ -175,14 +206,25 @@ fn initial() -> State {
                 powered: true,
                 discoverable: false,
             }),
+            service_unavailable: false,
             devices: vec![
-                paired(
-                    "AC:80:0A:11:22:33",
-                    "Soundcore Liberty 4",
-                    DeviceKind::Headphones,
-                    true,
-                ),
-                paired("E4:17:D8:44:55:66", "MX Keys", DeviceKind::Keyboard, true),
+                BluetoothDevice {
+                    battery: Some(80),
+                    audio: Some(crate::bluetooth_audio::Profiles {
+                        available: crate::bluetooth_audio::Profile::ALL.to_vec(),
+                        current: Some(crate::bluetooth_audio::Profile::HighQuality),
+                    }),
+                    ..paired(
+                        "AC:80:0A:11:22:33",
+                        "Soundcore Liberty 4",
+                        DeviceKind::Headphones,
+                        true,
+                    )
+                },
+                BluetoothDevice {
+                    battery: Some(45),
+                    ..paired("E4:17:D8:44:55:66", "MX Keys", DeviceKind::Keyboard, true)
+                },
                 paired(
                     "F0:1D:BC:77:88:99",
                     "MX Anywhere 3",
@@ -197,6 +239,8 @@ fn initial() -> State {
                 kind: DeviceKind::Other,
                 paired: false,
                 connected: false,
+                battery: None,
+                audio: None,
             }],
         },
         sound: Sound {
@@ -270,9 +314,9 @@ fn initial() -> State {
                 memory_bytes: Some(1_530_000),
                 protected_names: Some(vec![
                     "Hyprland".into(),
-                    "enzui-shell".into(),
-                    "enzui-lock".into(),
-                    "enzui-polkit-ag".into(),
+                    "enzimos-shell".into(),
+                    "enzimos-lock".into(),
+                    "enzimos-polkit-".into(),
                 ]),
             }),
         },
@@ -301,7 +345,7 @@ fn initial() -> State {
                 created_unix_ms: at + id * 60_000,
                 agent_id: "agent.claude-code".into(),
                 agent_name: Some("Claude Code".into()),
-                app_id: "dev.enzui.Mail".into(),
+                app_id: "dev.enzim.Mail".into(),
                 app_name: Some("Mail".into()),
                 function_id: function.into(),
                 outcome: outcome.into(),
@@ -311,18 +355,18 @@ fn initial() -> State {
                 error: None,
                 identities: vec![
                     credential("agent.claude-code", "Claude Code", "agent"),
-                    credential("dev.enzui.Mail", "Mail", "app"),
+                    credential("dev.enzim.Mail", "Mail", "app"),
                 ],
                 permissions: vec![
                     permission(
                         "agent.claude-code",
-                        "dev.enzui.Mail",
+                        "dev.enzim.Mail",
                         "search_messages",
                         true,
                     ),
                     permission(
                         "agent.claude-code",
-                        "dev.enzui.Mail",
+                        "dev.enzim.Mail",
                         "delete_message",
                         false,
                     ),
@@ -340,11 +384,13 @@ fn initial() -> State {
                 Printer {
                     name: "Studio_LaserJet".into(),
                     state: PrinterState::Idle,
+                    alert: None,
                     default: true,
                 },
                 Printer {
                     name: "Photo_Inkjet".into(),
                     state: PrinterState::Offline,
+                    alert: None,
                     default: false,
                 },
             ],

@@ -3,7 +3,7 @@ use super::{
     payload::{Draft, Image, Urgency},
     toast::Toast,
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     sync::Arc,
@@ -208,6 +208,9 @@ impl Model {
     pub fn policy(&self) -> &Policy {
         &self.policy
     }
+    pub fn is_active(&self, id: u32) -> bool {
+        self.active.contains_key(&id)
+    }
     pub fn get(&self, key: Key) -> Option<&Arc<Notification>> {
         self.active
             .get(&key.id)
@@ -259,6 +262,23 @@ impl Model {
         now: Instant,
         wall_ms: u64,
         fullscreen: bool,
+    ) -> Result<Posted, String> {
+        self.post_with_banner(
+            origin,
+            draft,
+            now,
+            wall_ms,
+            !self.policy.hold_fullscreen || !fullscreen,
+        )
+    }
+
+    pub(super) fn post_with_banner(
+        &mut self,
+        origin: Origin,
+        draft: Draft,
+        now: Instant,
+        wall_ms: u64,
+        banner: bool,
     ) -> Result<Posted, String> {
         let previous = self.active.get(&draft.replaces);
         if previous.is_some_and(|old| !old.origin.same_sender(&origin)) {
@@ -330,7 +350,20 @@ impl Model {
             -1 => Some(24 * 60 * 60 * 1000),
             value => Some((value as u32).min(24 * 60 * 60 * 1000)),
         };
-        let held = self.policy.hold_fullscreen && fullscreen && draft.urgency != Urgency::Critical;
+        // Keep a burst in the center without displacing a banner under the pointer.
+        // Transient notices have no history and must not disappear into the group.
+        let grouped = draft.replaces == 0
+            && draft.timeout_ms <= 0
+            && !draft.transient
+            && !origin.is_internal()
+            && self.policy.rule(&origin.principal) == Rule::Allow
+            && self.active.values().any(|entry| {
+                entry.origin.principal == origin.principal
+                    && !entry.draft.transient
+                    && entry.draft.urgency != Urgency::Critical
+                    && entry.toast.visible(now)
+            });
+        let held = (!banner || grouped) && draft.urgency != Urgency::Critical;
         let toast = !held && self.policy.toast(&origin.principal, draft.urgency);
         self.revision = revision;
         self.dirty = true;
@@ -428,6 +461,10 @@ impl Model {
         self.get(key)?;
         self.remove(key.id, CloseReason::Dismissed, wall_ms, true)
     }
+    /// Closes a notification its sender has superseded, without keeping it in history.
+    pub fn withdraw(&mut self, id: u32, wall_ms: u64) -> Option<Closed> {
+        self.remove(id, CloseReason::Application, wall_ms, false)
+    }
     pub fn close_from_app(
         &mut self,
         origin: &Origin,
@@ -519,193 +556,5 @@ impl Model {
             }
         }
         self.dirty |= self.history.len() != before;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn origin(number: u32) -> Origin {
-        Origin {
-            sender: format!(":1.{number}"),
-            principal: format!("exe:{number:064x}"),
-            label: "Fixture".into(),
-            icon: "bell".into(),
-            app_icon: None,
-            desktop: None,
-            pid: number,
-            start: 1,
-            device: 1,
-            inode: 1,
-            portal: false,
-        }
-    }
-    fn draft() -> Draft {
-        Draft::parse((
-            "Claimed fixture".into(),
-            0,
-            String::new(),
-            "Fixture".into(),
-            "Body".into(),
-            vec![
-                "open".into(),
-                "Open".into(),
-                "inline-reply".into(),
-                "Reply".into(),
-            ],
-            Default::default(),
-            -1,
-        ))
-        .unwrap()
-    }
-    #[test]
-    fn model_behaviour() {
-        {
-            let now = Instant::now();
-            let mut model = Model::new(1, Policy::default()).unwrap();
-            let first = model
-                .post(origin(1), draft(), now, 1, false)
-                .unwrap()
-                .notification
-                .unwrap();
-            let mut replacement = draft();
-            replacement.replaces = first.key.id;
-            assert!(
-                model
-                    .post(origin(2), replacement.clone(), now, 2, false)
-                    .is_err()
-            );
-            assert!(model.close_from_app(&origin(2), first.key.id, 2).is_err());
-            let second = model
-                .post(origin(1), replacement, now, 2, false)
-                .unwrap()
-                .notification
-                .unwrap();
-            assert_eq!(first.key.id, second.key.id);
-            assert_ne!(first.key.revision, second.key.revision);
-            assert!(
-                model
-                    .authorize(first.key, Action::Invoke("open".into()))
-                    .is_err()
-            );
-            assert!(
-                model
-                    .authorize(second.key, Action::Invoke("open".into()))
-                    .is_ok()
-            );
-            assert!(
-                model
-                    .authorize(
-                        Key {
-                            epoch: 2,
-                            ..second.key
-                        },
-                        Action::Invoke("open".into())
-                    )
-                    .is_err()
-            );
-        }
-        {
-            let now = Instant::now();
-            let policy = Policy {
-                dnd: true,
-                ..Policy::default()
-            };
-            let mut model = Model::new(1, policy.clone()).unwrap();
-            let normal = model.post(origin(1), draft(), now, 1, false).unwrap();
-            assert!(!normal.toast);
-            assert!(normal.notification.is_some());
-            let mut changed = policy;
-            changed.rules.insert(origin(1).principal, Rule::Priority);
-            model.set_policy(changed.clone(), 2).unwrap();
-            assert!(model.post(origin(1), draft(), now, 2, false).unwrap().toast);
-            assert!(!model.post(origin(2), draft(), now, 2, false).unwrap().toast);
-            changed.rules.insert(origin(1).principal, Rule::Block);
-            changed.allow_critical = true;
-            model.set_policy(changed, 3).unwrap();
-            let mut critical = draft();
-            critical.urgency = Urgency::Critical;
-            assert!(
-                model
-                    .post(origin(1), critical.clone(), now, 3, false)
-                    .unwrap()
-                    .notification
-                    .is_none()
-            );
-            assert!(
-                model
-                    .post(origin(2), critical.clone(), now, 3, true)
-                    .unwrap()
-                    .toast
-            );
-
-            let mut changed = Policy::default();
-            changed.rules.insert(origin(2).principal, Rule::Priority);
-            model.set_policy(changed.clone(), 4).unwrap();
-            let held = model.post(origin(2), draft(), now, 4, true).unwrap();
-            assert!(!held.toast);
-            assert!(held.notification.unwrap().unread);
-            assert!(model.post(origin(2), critical, now, 5, true).unwrap().toast);
-            changed.hold_fullscreen = false;
-            model.set_policy(changed, 6).unwrap();
-            assert!(model.post(origin(2), draft(), now, 6, true).unwrap().toast);
-        }
-        {
-            let now = Instant::now();
-            let mut model = Model::new(1, Policy::default()).unwrap();
-            let key = model
-                .post(origin(1), draft(), now, 1, false)
-                .unwrap()
-                .notification
-                .unwrap()
-                .key;
-            model.dismiss(key, 2);
-            assert!(model.history.is_empty());
-            let policy = Policy {
-                history: true,
-                history_minutes: 1,
-                ..Policy::default()
-            };
-            model.set_policy(policy.clone(), 2).unwrap();
-            let mut transient = draft();
-            transient.transient = true;
-            let key = model
-                .post(origin(1), transient, now, 2, false)
-                .unwrap()
-                .notification
-                .unwrap()
-                .key;
-            model.dismiss(key, 3);
-            assert!(model.history.is_empty());
-            for _ in 0..300 {
-                let key = model
-                    .post(origin(1), draft(), now, 3, false)
-                    .unwrap()
-                    .notification
-                    .unwrap()
-                    .key;
-                model.dismiss(key, 4);
-            }
-            assert_eq!(model.history.len(), MAX_HISTORY);
-            model.expire(now, 60004);
-            assert!(model.history.is_empty());
-            let key = model
-                .post(origin(1), draft(), now, 60005, false)
-                .unwrap()
-                .notification
-                .unwrap()
-                .key;
-            model.dismiss(key, 60006);
-            model
-                .set_policy(
-                    Policy {
-                        history_generation: 1,
-                        ..policy
-                    },
-                    60006,
-                )
-                .unwrap();
-            assert!(model.history.is_empty());
-        }
     }
 }

@@ -3,8 +3,8 @@ use super::{
     gallery::{Gallery, merge_galleries, parse_gallery, parse_live_scenes, run_child},
     preview::{LivePreviewResult, Message, PreviewVisual, gallery_folder, message, parse_color},
 };
-use enzui_shell::i18n::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::{
     desktop_preferences::{WallpaperChange, WallpaperKind},
     settings::Change,
 };
@@ -100,7 +100,7 @@ impl SettingsApp {
         root: &Path,
         cancel: tokio::sync::watch::Receiver<bool>,
     ) -> Task<AppMessage> {
-        let Some(binary) = enzui_shell::wallpaper_snapshot::binary() else {
+        let Some(binary) = enzimos_shell::wallpaper_snapshot::binary() else {
             return Task::none();
         };
         let scenes = root.join("enzwall/scenes");
@@ -197,13 +197,18 @@ impl SettingsApp {
             |result| message(Message::Imported(result)),
         )
     }
+    pub(crate) fn live_wallpaper_preview_visible(&self) -> bool {
+        self.page == Page::Appearance
+            && self.wallpaper.supported
+            && self
+                .wallpaper
+                .view_kind
+                .unwrap_or_else(|| self.settings.wallpaper.resolved().kind)
+                == WallpaperKind::Live
+    }
+
     pub(crate) fn refresh_live_wallpaper_preview(&mut self) -> Task<AppMessage> {
-        if self
-            .wallpaper
-            .view_kind
-            .unwrap_or_else(|| self.settings.wallpaper.resolved().kind)
-            != WallpaperKind::Live
-        {
+        if !self.live_wallpaper_preview_visible() {
             return Task::none();
         }
         self.warm_wallpaper_preview()
@@ -269,7 +274,7 @@ impl SettingsApp {
                     apply = Some(WallpaperChange::Solid(self.wallpaper.color.clone()));
                 }
             }
-            Message::Browse => return self.start_wallpaper_picker(),
+            Message::Browse => return self.start_image_picker(super::super::ImagePurpose::Desktop),
             Message::Retry if !self.closing => {
                 self.wallpaper.preview_failed = None;
                 self.wallpaper.live_preview.forget();
@@ -406,13 +411,13 @@ impl SettingsApp {
                                     self.wallpaper.native_saved_lock = true;
                                     self.wallpaper.native_saved_path = Some(path.clone());
                                 }
-                                self.update(AppMessage::Change(enzui_shell::settings::Change::Session(
-                                    enzui_shell::session_preferences::SessionChange::LockBackground(Some(path)),
+                                self.update(AppMessage::Change(enzimos_shell::settings::Change::Session(
+                                    enzimos_shell::session_preferences::SessionChange::LockBackground(Some(path)),
                                 )))
                             }
                             super::super::ImagePurpose::Avatar(uid) => {
                                 self.users_message(super::super::users::Message::Apply(
-                                    enzui_shell::user_accounts::Action::Avatar(uid, path),
+                                    enzimos_shell::user_accounts::Action::Avatar(uid, path),
                                 ))
                             }
                             _ => Task::none(),
@@ -533,10 +538,6 @@ impl SettingsApp {
         preview
     }
     pub(crate) fn sync_wallpaper_drafts(&mut self) {
-        let theme = self.tokens();
-        if let Some(picker) = &mut self.picker {
-            picker.theme = theme;
-        }
         if self.settings.wallpaper.color == self.wallpaper.color {
             self.wallpaper.color_dirty = false;
         }

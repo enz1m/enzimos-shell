@@ -20,6 +20,8 @@ pub struct Device {
     pub name: String,
     #[serde(default)]
     pub connected: bool,
+    #[serde(default)]
+    pub needs_pairing: bool,
     pub battery: Option<Battery>,
     #[serde(default)]
     pub permissions: Map<String, Value>,

@@ -1,9 +1,9 @@
 use super::{Message, Shell};
 use crate::shell_osd::Level;
-use enzui_shell::commands::{Command, Event};
-use enzui_shell::i18n::tr;
-use enzui_shell::settings::Change as SettingChange;
-use enzui_shell::system_controls::Action;
+use enzimos_shell::commands::{Command, Event};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::settings::Change as SettingChange;
+use enzimos_shell::system_controls::Action;
 use iced::Task;
 
 const STEP: u8 = 5;
@@ -121,12 +121,12 @@ impl Shell {
                 if self
                     .search
                     .preferences
-                    .shows(enzui_shell::search::Category::Apps) =>
+                    .shows(enzimos_shell::search::Category::Apps) =>
             {
                 let message = if self.search.showing {
                     crate::quick_search::Message::Toggle
                 } else {
-                    crate::quick_search::Message::Show(Some(enzui_shell::search::Category::Apps))
+                    crate::quick_search::Message::Show(Some(enzimos_shell::search::Category::Apps))
                 };
                 self.update(Message::QuickSearch(message))
             }
@@ -143,14 +143,14 @@ impl Shell {
                     .is_some_and(|snapshot| snapshot.tiling),
             )),
             Command::FocusDock => self.dock_focus_keyboard(),
-            Command::Dock => self.dock_save(enzui_shell::dock::Change::Enabled(
+            Command::Dock => self.dock_save(enzimos_shell::dock::Change::Enabled(
                 !self
                     .dock_owner()
                     .is_some_and(|owner| owner.preferences.enabled),
             )),
             Command::Notifications => {
                 self.notification_message(crate::notification_panel::Message::Shortcut(
-                    enzui_shell::shortcuts::Event::OpenNotifications,
+                    enzimos_shell::shortcuts::Event::OpenNotifications,
                 ))
             }
             Command::Overview => self.update(Message::ToggleOverview),
@@ -192,14 +192,14 @@ impl Shell {
     // the shell.
     pub(crate) fn start_recording(
         &mut self,
-        target: enzui_shell::recording::Target,
+        target: enzimos_shell::recording::Target,
     ) -> Task<Message> {
         if self.recording.is_some() || self.recording_start.is_some() {
             return Task::none();
         }
         self.recording_start = Some(false);
         Task::perform(
-            enzui_shell::recording::start_in_background(
+            enzimos_shell::recording::start_in_background(
                 self.controls.clone(),
                 target,
                 self.desired_settings.capture.clone(),
@@ -210,7 +210,7 @@ impl Shell {
 
     pub(crate) fn recording_started(
         &mut self,
-        started: Result<enzui_shell::recording::Started, String>,
+        started: Result<enzimos_shell::recording::Started, String>,
     ) -> Task<Message> {
         let stop = self.recording_start.take().unwrap_or(true);
         match started.map(|started| started.take()) {
@@ -238,7 +238,7 @@ impl Shell {
                 tokio::task::spawn_blocking(move || recording.stop())
                     .await
                     .unwrap_or_else(|_| {
-                        enzui_shell::recording::Ending::Failed(
+                        enzimos_shell::recording::Ending::Failed(
                             tr("shell-the-recording-could-not-be-saved").into(),
                         )
                     })
@@ -255,7 +255,7 @@ impl Shell {
             let compositor = compositor.clone();
             Task::perform(
                 async move {
-                    if !enzui_shell::surface_input::synchronize(payload).await {
+                    if !enzimos_shell::surface_input::synchronize(payload).await {
                         return Ok(());
                     }
                     compositor.return_focus_to_app().await
@@ -271,7 +271,7 @@ impl Shell {
         };
         // The compositor ends screen capture when the session locks; finish
         // the file rather than leave the encoder waiting for frames.
-        if enzui_shell::session_lock::locking() {
+        if enzimos_shell::session_lock::locking() {
             self.notice = Some(tr("shell-recording-stopped-the-screen-locked").into());
             return self.stop_recording();
         }
@@ -287,7 +287,7 @@ impl Shell {
     }
 
     fn zoom_command(&mut self, command: Command) -> Task<Message> {
-        use enzui_shell::desktop_preferences::{OptionKey, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP};
+        use enzimos_shell::desktop_preferences::{OptionKey, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP};
         let current = i32::from(self.desired_settings.compositor.zoom);
         let next = match command {
             Command::ZoomIn => (current + ZOOM_STEP).min(ZOOM_MAX),

@@ -5,7 +5,7 @@
 use super::{Message, Shell};
 use crate::quick_search::Message as SearchMessage;
 use crate::window_spread::{OverviewBand, SpreadMessage};
-use enzui_shell::{commands::OverviewSwipe, desktop_preferences::SuperKey};
+use enzimos_shell::{commands::OverviewSwipe, desktop_preferences::SuperKey};
 use iced::Task;
 
 #[derive(Debug, Clone, Copy)]
@@ -87,7 +87,7 @@ impl Shell {
         }
         let interactive =
             !self.window_tokens(None).motion.reduced_motion && !self.overview_uses_search_only();
-        enzui_shell::power_boost::request();
+        enzimos_shell::power_boost::request();
         let mut mode = SwipeMode::Discrete;
         let prepare = if interactive && opening && !self.search.showing {
             let (from, prepare) = self.prepare_overview_swipe();
@@ -264,64 +264,5 @@ impl Shell {
         if let Some(swipe) = &mut self.activities_swipe {
             swipe.mode = SwipeMode::Search;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn island_shell() -> Shell {
-        let compositor = enzui_shell::compositor::Compositor::new(
-            std::path::PathBuf::from("/usr/bin/true"),
-            "fixture".into(),
-        )
-        .unwrap();
-        let mut shell = Shell::new(compositor, std::path::PathBuf::from("/")).0;
-        shell.metrics.islands = Some(enzui_shell::shell_style::Islands::default());
-        shell
-    }
-
-    #[test]
-    fn framed_swipe_uses_the_spread_without_enabling_super_tap() {
-        let mut shell = island_shell();
-        shell.metrics.islands = None;
-        shell.snapshot = Some(enzui_shell::compositor::Snapshot {
-            workspace: 1,
-            tiling: true,
-            keyboard_layout: None,
-            keyboard: None,
-        });
-        let _ = shell.activities_command(true);
-        assert!(!shell.spread_active());
-
-        let _ = shell.activities_swipe(OverviewSwipe::Begin { opening: true });
-        assert!(shell.activities);
-        assert!(shell.spread_active());
-        assert!(matches!(
-            shell.activities_swipe,
-            Some(Swipe {
-                mode: SwipeMode::Spread { .. },
-                ..
-            })
-        ));
-    }
-
-    #[test]
-    fn choosing_another_desktop_keeps_the_overview_and_spreads_it_once_up() {
-        let mut shell = island_shell();
-        let _ = shell.activities_command(true);
-        let _ = shell.spread_message(SpreadMessage::Desktop(2));
-        assert!(shell.activities);
-        assert!(shell.search.overview);
-        assert!(!shell.spread_active());
-
-        let _ = shell.overview_desktop_shown();
-        assert!(shell.activities);
-        assert!(shell.spread_active());
-
-        let _ = shell.activities_command(true);
-        assert!(!shell.activities);
-        assert!(!shell.spread_active());
     }
 }

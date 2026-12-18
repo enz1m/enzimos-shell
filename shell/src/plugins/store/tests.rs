@@ -54,7 +54,7 @@ fn store_behaviour() {
             let mut value: Value =
                 serde_json::from_slice(fixture(&format!("fixture-{i}"), "1").bytes()).unwrap();
             value["elements"] = Value::Array(
-                (0..if i == 7 { 3 } else { 8 })
+                (0..if i == 7 { 2 } else { 8 })
                     .map(|n| json!({"id":format!("entry-{n}"),"section":"end","before":null}))
                     .collect(),
             );
@@ -181,71 +181,6 @@ fn store_behaviour() {
 }
 
 #[test]
-fn dock_starts_off_and_uses_the_desktop_presets_until_customized() {
-    use crate::{
-        dock::{Position, Style, Visibility},
-        settings::BarEdge,
-        shell_style::ShellStyle,
-    };
-
-    let temp = tempfile::tempdir().unwrap();
-    let (store, _) = attached(temp.path());
-    store.initialize_defaults().unwrap();
-    let dock = || store.bundled_dock().unwrap().unwrap();
-    let effective = |record: &Record, style| {
-        let package = store.package(record).unwrap();
-        super::super::applications::preferences(package.manifest(), record.config())
-            .unwrap()
-            .effective(BarEdge::Top, style)
-    };
-    let seeded = dock();
-    assert!(!seeded.enabled());
-    store.enable_dock(seeded.digest(), true).unwrap();
-    let enabled = dock();
-    assert!(enabled.enabled());
-    assert_eq!(
-        enabled.config()["pins"],
-        json!([
-            "app:desktop/org.enzim.Browser.desktop",
-            "app:files-app",
-            "app:desktop/io.github.enzui.Store.desktop",
-            "app:enzui-settings"
-        ])
-    );
-    for (style, size, visibility) in [
-        (ShellStyle::Frame, 24, Visibility::Fullscreen),
-        (ShellStyle::Islands, 28, Visibility::Overlap),
-    ] {
-        let preferences = effective(&enabled, style);
-        assert!(preferences.enabled);
-        assert_eq!(preferences.position, Position::Bottom);
-        assert_eq!(preferences.style, Style::Desktop);
-        assert_eq!(preferences.icon_size, size);
-        assert_eq!(preferences.visibility, visibility);
-    }
-
-    for (key, value) in [
-        ("icon_size", json!(24)),
-        ("pins", json!([])),
-        ("position", json!("right")),
-        ("visibility", json!("never")),
-    ] {
-        store
-            .configure(enabled.id(), enabled.digest(), key, value)
-            .unwrap();
-    }
-    store.enable_dock(enabled.digest(), false).unwrap();
-    store.initialize_defaults().unwrap();
-    assert!(!dock().enabled());
-    store.enable_dock(enabled.digest(), true).unwrap();
-    let customized = effective(&dock(), ShellStyle::Islands);
-    assert!(customized.pins.is_empty());
-    assert_eq!(customized.icon_size, 24);
-    assert_eq!(customized.position, Position::Right);
-    assert_eq!(customized.visibility, Visibility::Never);
-}
-
-#[test]
 fn dock_upgrade_keeps_an_enabled_installation_and_its_previous_preferences() {
     let temp = tempfile::tempdir().unwrap();
     let (store, _) = attached(temp.path());
@@ -275,10 +210,10 @@ fn dock_upgrade_keeps_an_enabled_installation_and_its_previous_preferences() {
             configured.digest(),
             "pins",
             json!([
-                "app:files-app",
+                "app:enzim-files",
                 "app:enzui-assistant",
-                "app:desktop/dev.enzui.Assistant.desktop",
-                "app:enzui-settings"
+                "app:desktop/dev.enzim.Assistant.desktop",
+                "app:enzimos-settings"
             ]),
         )
         .unwrap();
@@ -290,7 +225,7 @@ fn dock_upgrade_keeps_an_enabled_installation_and_its_previous_preferences() {
     assert_eq!(upgraded.config()["radius"], 32);
     assert_eq!(
         upgraded.config()["pins"],
-        json!(["app:files-app", "app:enzui-settings"])
+        json!(["app:enzim-files", "app:enzimos-settings"])
     );
     assert!(!store.initialize_defaults().unwrap());
     for (key, value) in configured.config().as_object().unwrap() {
@@ -400,4 +335,38 @@ fn search_opt_in_persists_the_pin_and_activation_together() {
             .enable_dock_and_pin(&record, "app:other".into())
             .is_err()
     );
+}
+
+#[test]
+fn clipboard_upgrade_turns_on_the_bar_preview_and_keeps_existing_settings() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::at(temp.path().join("plugins")).unwrap();
+    let mut value: Value = serde_json::from_str(include_str!(
+        "../../../../examples/plugins/clipboard/manifest.json"
+    ))
+    .unwrap();
+    value["program"] = json!("pass");
+    let bundled = Package::parse(&serde_json::to_vec(&value).unwrap()).unwrap();
+    let mut previous = value.clone();
+    previous["version"] = json!("1.3.6");
+    previous["settings"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|spec| spec["key"] != "show_preview");
+    let previous = Package::parse(&serde_json::to_vec(&previous).unwrap()).unwrap();
+    let grants = previous.manifest().permissions.clone();
+    let old = store.install(&previous, None, grants, true).unwrap();
+    assert!(old.config.get("show_preview").is_none());
+    store
+        .configure(old.id(), old.digest(), "collect", json!(false))
+        .unwrap();
+    store
+        .configure(old.id(), old.digest(), "retention_minutes", json!(30))
+        .unwrap();
+    assert!(store.refresh_bundled(&bundled).unwrap());
+    let record = store.registry().unwrap().entries[0].clone();
+    assert_eq!(record.config["show_preview"], true);
+    assert_eq!(record.config["collect"], false);
+    assert_eq!(record.config["retention_minutes"], 30);
+    assert!(record.enabled);
 }

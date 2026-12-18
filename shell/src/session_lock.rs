@@ -1,7 +1,7 @@
 //! Starts the lock client and waits for compositor acknowledgement.
 //! The lock client outlives the shell so shell exit cannot unlock the session.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,12 +33,12 @@ pub fn command() -> Option<PathBuf> {
             .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     };
     std::env::var_os("ENZUI_SHELL_BIN_DIR")
-        .map(|d| PathBuf::from(d).join("enzui-lock"))
+        .map(|d| PathBuf::from(d).join("enzimos-lock"))
         .filter(executable)
         .or_else(|| {
             std::env::split_paths(&std::env::var_os("PATH")?)
                 .filter(|d| d.is_absolute())
-                .map(|d| d.join("enzui-lock"))
+                .map(|d| d.join("enzimos-lock"))
                 .find(executable)
         })
 }
@@ -268,6 +268,7 @@ async fn reap(mut child: tokio::process::Child, mut lines: Lines) -> bool {
     if let Ok(status) = child.wait().await {
         note_crash(status);
     }
+    crate::power_policy::check_cover_recovery();
     unlocked
 }
 
@@ -298,7 +299,7 @@ async fn supervise(program: PathBuf, child: tokio::process::Child, lines: Lines)
             restarts.retain(|at| at.elapsed() < Duration::from_secs(60));
             if restarts.len() >= 5 {
                 HELD.store(false, Ordering::Release);
-                eprintln!("enzui-shell: the lock screen keeps failing; the session stays locked");
+                eprintln!("enzimos-shell: the lock screen keeps failing; the session stays locked");
                 return;
             }
             restarts.push(std::time::Instant::now());
@@ -338,7 +339,7 @@ mod tests {
         assert!(!locked());
 
         let starts = directory.path().join("starts");
-        let program = directory.path().join("enzui-lock");
+        let program = directory.path().join("enzimos-lock");
         std::fs::write(
             &program,
             format!(

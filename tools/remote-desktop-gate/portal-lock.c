@@ -108,7 +108,7 @@ int main(void) {
     g_variant_unref(reply);
     g_object_unref(fds);
     struct ei *ei = ei_new_sender(NULL);
-    ei_configure_name(ei, "enzui-portal-lock-probe");
+    ei_configure_name(ei, "enzimos-portal-lock-probe");
     if (ei_setup_backend_fd(ei, fd)) fail("EIS setup", NULL);
     gint64 end = g_get_monotonic_time() + 90 * G_TIME_SPAN_SECOND;
     gboolean connected = FALSE, ready = FALSE, revoked = FALSE;

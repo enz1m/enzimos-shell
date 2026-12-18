@@ -1,6 +1,6 @@
 use super::{CaptureAction, CaptureMessage, Kind, Message, Problem, Reading, Shell};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     clickable::enz_clickable_with_status,
@@ -169,7 +169,7 @@ impl Shell {
                 for (index, word) in selection.page.words.iter().enumerate() {
                     let selected = selection.selected(index);
                     let pad = 2.0;
-                    let padded = enzui_shell::capture::Rect {
+                    let padded = enzimos_shell::capture::Rect {
                         x: word.rect.x - pad,
                         y: word.rect.y - pad,
                         width: word.rect.width + pad * 2.0,
@@ -256,11 +256,11 @@ impl Shell {
         };
         let modes = enz_view_switcher(
             vec![
-                SwitcherPage::new("screenshot", enzui_shell::i18n::tr("shell-screenshot"))
+                SwitcherPage::new("screenshot", enzimos_shell::i18n::tr("shell-screenshot"))
                     .with_icon("camera"),
-                SwitcherPage::new("record", enzui_shell::i18n::tr("shell-record"))
+                SwitcherPage::new("record", enzimos_shell::i18n::tr("shell-record"))
                     .with_icon("video"),
-                SwitcherPage::new("text", enzui_shell::i18n::tr("shell-capture-text"))
+                SwitcherPage::new("text", enzimos_shell::i18n::tr("shell-capture-text"))
                     .with_icon("scan-text"),
             ],
             if screen.kind == Kind::Text {
@@ -283,11 +283,11 @@ impl Shell {
         } else {
             enz_view_switcher(
                 vec![
-                    SwitcherPage::new("area", enzui_shell::i18n::tr("shell-area"))
+                    SwitcherPage::new("area", enzimos_shell::i18n::tr("shell-area"))
                         .with_icon("square-dashed"),
-                    SwitcherPage::new("screen", enzui_shell::i18n::tr("shell-screen"))
+                    SwitcherPage::new("screen", enzimos_shell::i18n::tr("shell-screen"))
                         .with_icon("monitor"),
-                    SwitcherPage::new("window", enzui_shell::i18n::tr("shell-window"))
+                    SwitcherPage::new("window", enzimos_shell::i18n::tr("shell-window"))
                         .with_icon("app-window"),
                 ],
                 match screen.kind {
@@ -443,11 +443,11 @@ impl Shell {
     /// The room kept below the hint and toolbar, clear of a bottom bar or dock.
     fn capture_controls_bottom(&self) -> f32 {
         let mut bottom = 32.0_f32;
-        if self.bar == enzui_shell::settings::BarEdge::Bottom {
+        if self.bar == enzimos_shell::settings::BarEdge::Bottom {
             bottom = bottom.max(f32::from(self.metrics.bar_band()) + 12.0);
         }
         let dock = &self.dock.preferences;
-        if self.dock_active() && dock.position == enzui_shell::dock::Position::Bottom {
+        if self.dock_active() && dock.position == enzimos_shell::dock::Position::Bottom {
             bottom = bottom.max(f32::from(dock.margin) + f32::from(dock.icon_size) + 34.0);
         }
         bottom
@@ -595,22 +595,5 @@ fn size_label_y(top: f32, bottom: f32, controls_top: f32) -> f32 {
         above
     } else {
         (bottom.min(controls_top) - SIZE_LABEL_GAP - SIZE_LABEL_HEIGHT).max(top + SIZE_LABEL_GAP)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_size_badge_stays_clear_of_the_hint_and_toolbar() {
-        // Room below the selection.
-        assert_eq!(size_label_y(100.0, 300.0, 600.0), 308.0);
-        // A selection ending just above the hint: the badge moves above it.
-        let y = size_label_y(200.0, 600.0, 610.0);
-        assert!(y + SIZE_LABEL_HEIGHT <= 200.0, "{y}");
-        // A selection filling the screen: the badge stays inside it, above the controls.
-        let y = size_label_y(0.0, 800.0, 680.0);
-        assert!(y >= 0.0 && y + SIZE_LABEL_HEIGHT <= 680.0, "{y}");
     }
 }

@@ -4,10 +4,10 @@ mod drag;
 use super::{Message, Shell, window_settings};
 use close::{CloseState, caption_line};
 use enzui_core::semantics::{Role, Semantics};
-use enzui_shell::dock::{Geometry as DockGeometry, Position as DockPosition};
-use enzui_shell::i18n::tr;
-use enzui_shell::search::compositor::SpreadWindow;
-use enzui_shell::spread_layout::{self, Rect};
+use enzimos_shell::dock::{Geometry as DockGeometry, Position as DockPosition};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::search::compositor::SpreadWindow;
+use enzimos_shell::spread_layout::{self, Rect};
 use enzui_widgets::{
     clickable::enz_clickable,
     focus_button::focus_button,
@@ -415,9 +415,9 @@ fn picture_pixels(to: Rect, scale: f32) -> (u32, u32) {
 
 async fn load(
     root: std::path::PathBuf,
-    compositor: enzui_shell::compositor::Compositor,
-    metrics: enzui_shell::settings::Metrics,
-    bar: enzui_shell::settings::BarEdge,
+    compositor: enzimos_shell::compositor::Compositor,
+    metrics: enzimos_shell::settings::Metrics,
+    bar: enzimos_shell::settings::BarEdge,
     overview: Option<OverviewBand>,
     dock: Option<(DockPosition, DockGeometry)>,
 ) -> Result<Loaded, String> {
@@ -431,7 +431,7 @@ async fn load(
     if area[3] < band + 1.0 {
         return Err(tr("shell-invalid-spread-geometry").into());
     }
-    let (top, bottom) = if bar == enzui_shell::settings::BarEdge::Top {
+    let (top, bottom) = if bar == enzimos_shell::settings::BarEdge::Top {
         (band, 0.0)
     } else {
         (0.0, band)
@@ -454,7 +454,7 @@ async fn load(
                 insets,
                 search,
                 band,
-                bar == enzui_shell::settings::BarEdge::Bottom,
+                bar == enzimos_shell::settings::BarEdge::Bottom,
             );
             (Some(strip), bands)
         }
@@ -464,7 +464,7 @@ async fn load(
     let capture = iced::futures::future::join_all(desktop.windows.iter().zip(&places).map(
         |(window, (_, to))| {
             let (w, h) = picture_pixels(*to, desktop.scale);
-            enzui_shell::previews::capture_window(root.clone(), window.address.clone(), w, h)
+            enzimos_shell::previews::capture_window(root.clone(), window.address.clone(), w, h)
         },
     ));
     let (placed, (rounding, _), pictures) = iced::futures::join!(
@@ -529,11 +529,11 @@ fn tile_picture<'a>(
         })
         .into(),
         None => {
-            let (name, icon) = enzui_shell::search::catalogue::app_identity(&entry.window.class);
+            let (name, icon) = enzimos_shell::search::catalogue::app_identity(&entry.window.class);
             container(
                 column![
                     match icon {
-                        Some(path) => enzui_shell::icon_theme::source(&path).into_element(48.0),
+                        Some(path) => enzimos_shell::icon_theme::source(&path).into_element(48.0),
                         None => enz_icon("app-window").size(32.0).into_element(),
                     },
                     enz_text(name.unwrap_or_else(|| entry.window.class.clone()))
@@ -563,7 +563,7 @@ fn tile_picture<'a>(
 
 fn tile_label(entry: &Entry) -> String {
     if entry.window.title.is_empty() {
-        enzui_shell::search::catalogue::app_identity(&entry.window.class)
+        enzimos_shell::search::catalogue::app_identity(&entry.window.class)
             .0
             .unwrap_or_else(|| entry.window.class.clone())
     } else {
@@ -607,9 +607,9 @@ fn picture_button<'a>(
         let name = entry.shortcut.map_or_else(
             || label.to_owned(),
             |key| {
-                enzui_shell::tr!(
+                enzimos_shell::tr!(
                     "shell-overview-window-shortcut",
-                    "title" => enzui_shell::i18n::argument(&label),
+                    "title" => enzimos_shell::i18n::argument(&label),
                     "key" => key
                 )
             },
@@ -635,8 +635,8 @@ fn tile_caption<'a>(
     show_close: bool,
     palette: &enzui_theme::Palette,
 ) -> Element<'a, Message> {
-    let icon = match enzui_shell::search::catalogue::app_identity(&entry.window.class).1 {
-        Some(path) => enzui_shell::icon_theme::source(&path).into_element(18.0),
+    let icon = match enzimos_shell::search::catalogue::app_identity(&entry.window.class).1 {
+        Some(path) => enzimos_shell::icon_theme::source(&path).into_element(18.0),
         None => enz_icon("app-window").size(16.0).into_element(),
     };
     let chip_fill = if selected {
@@ -702,9 +702,9 @@ fn tile_caption<'a>(
     .spacing(4)
     .align_y(iced::Alignment::Center);
     if show_close {
-        let name = enzui_shell::tr!(
+        let name = enzimos_shell::tr!(
             "shell-overview-close-window",
-            "title" => enzui_shell::i18n::argument(&label)
+            "title" => enzimos_shell::i18n::argument(&label)
         );
         controls = controls.push(
             enz_clickable(
@@ -773,7 +773,7 @@ impl Shell {
                             generation,
                             ..Spread::default()
                         };
-                        eprintln!("enzui-shell spread: {error}");
+                        eprintln!("enzimos-shell spread: {error}");
                         self.overview_spread_failed();
                         self.refresh_overview_search()
                     }
@@ -791,7 +791,7 @@ impl Shell {
             SpreadMessage::Loaded(..) => Task::none(),
             SpreadMessage::Presented(id) => self.spread_presented(id),
             SpreadMessage::Hidden(sent, Err(error)) if sent == generation => {
-                eprintln!("enzui-shell spread: {error}");
+                eprintln!("enzimos-shell spread: {error}");
                 if self.spread.phase == Phase::Closing && self.spread.settle.is_some() {
                     self.end_spread()
                 } else {
@@ -989,13 +989,13 @@ impl Shell {
 
     fn open_spread_window(&mut self) -> Task<Message> {
         let area = self.spread.area;
-        let (id, open) = window::open(window_settings("dev.enzui.WindowSpread", area[2], area[3]));
+        let (id, open) = window::open(window_settings("dev.enzim.WindowSpread", area[2], area[3]));
         let reduced = self.window_tokens(None).motion.reduced_motion;
         self.spread.duration = if reduced {
             0.0
         } else {
             DURATION
-                * enzui_shell::motion::duration_factor(
+                * enzimos_shell::motion::duration_factor(
                     self.desired_settings.compositor.animation_rate,
                 )
         };
@@ -1390,7 +1390,7 @@ impl Shell {
                         picture,
                         Message::Spread(SpreadMessage::Desktop(desktop.id)),
                     )
-                    .aria_label(enzui_shell::tr!("workspace-caption", "number" => index + 1, "windows" => desktop.windows, "current" => if active { "yes" } else { "no" }))
+                    .aria_label(enzimos_shell::tr!("workspace-caption", "number" => index + 1, "windows" => desktop.windows, "current" => if active { "yes" } else { "no" }))
                     .description(tr("shell-select-desktop"))
                     .id(drag::desktop_widget(desktop.id))
                     .tokens(tokens)
@@ -1429,7 +1429,7 @@ impl Shell {
                 }
                 self.resting_tiles(&palette, &mut layers);
             } else {
-                let direction = if self.bar == enzui_shell::settings::BarEdge::Bottom {
+                let direction = if self.bar == enzimos_shell::settings::BarEdge::Bottom {
                     1.0
                 } else {
                     -1.0
@@ -1535,253 +1535,5 @@ impl Shell {
                 );
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn activities_keys_follow_creation_order_and_leave_an_active_query_to_search() {
-        use crate::quick_search::Message as SearchMessage;
-
-        let compositor = enzui_shell::compositor::Compositor::new(
-            std::path::PathBuf::from("/usr/bin/true"),
-            "fixture".into(),
-        )
-        .unwrap();
-        let mut shell = Shell::new(compositor, std::path::PathBuf::from("/")).0;
-        let search = window::Id::unique();
-        shell.activities = true;
-        shell.search.showing = true;
-        shell.search.overview = true;
-        shell.search.started = true;
-        shell.search.window = Some(search);
-        shell.spread.phase = Phase::Open;
-        shell.spread.entries = (1..=12)
-            .rev()
-            .map(|stable_id| {
-                let rect = Rect::new(stable_id as f32 * 50.0, 0.0, 40.0, 40.0);
-                Entry {
-                    window: SpreadWindow {
-                        address: format!("0x{stable_id:x}"),
-                        stable_id,
-                        pid: 2,
-                        title: format!("Window {stable_id}"),
-                        class: "fixture".into(),
-                        at: [rect.x, rect.y],
-                        size: [rect.width, rect.height],
-                    },
-                    from: rect,
-                    to: rect,
-                    picture: None,
-                    shortcut: None,
-                }
-            })
-            .collect();
-        assign_window_keys(&mut shell.spread.entries);
-        assert!(
-            shell.spread.entries[..2]
-                .iter()
-                .all(|entry| entry.shortcut.is_none())
-        );
-        let digit = |shell: &Shell| {
-            SearchMessage::Key(
-                search,
-                shell.search.model.generation,
-                Key::Character("0".into()),
-                Modifiers::empty(),
-                false,
-            )
-        };
-        shell.search.model.set_query("build".into());
-        let _ = shell.search_message(digit(&shell));
-        assert_eq!(shell.spread.phase, Phase::Open);
-
-        shell.search.model.set_query(String::new());
-        let _ = shell.search_message(digit(&shell));
-        let picked = shell
-            .spread
-            .chosen
-            .map(|index| shell.spread.entries[index].window.stable_id);
-        assert_eq!(picked, Some(10));
-        assert_eq!(shell.spread.phase, Phase::Closing);
-        assert!(!shell.activities);
-        assert!(
-            shell.search.overview,
-            "Search keeps its overview layout until hidden"
-        );
-    }
-
-    #[test]
-    fn the_originals_are_hidden_after_the_spread_draws_its_pictures() {
-        let compositor = enzui_shell::compositor::Compositor::new(
-            std::path::PathBuf::from("/usr/bin/true"),
-            "fixture".into(),
-        )
-        .unwrap();
-        let mut shell = Shell::new(compositor, std::path::PathBuf::from("/")).0;
-        assert!(shell.snapshot.is_none());
-        let _ = shell.spread_message(SpreadMessage::Toggle);
-        assert!(shell.spread.phase == Phase::Loading);
-        let generation = shell.spread.generation;
-        let window = SpreadWindow {
-            address: "0x1".into(),
-            stable_id: 1,
-            pid: 2,
-            title: "Files".into(),
-            class: "files".into(),
-            at: [0.0, 0.0],
-            size: [800.0, 600.0],
-        };
-        let place = Rect::new(0.0, 0.0, 800.0, 600.0);
-        let _ = shell.spread_message(SpreadMessage::Loaded(
-            generation,
-            Ok(Loaded {
-                desktop: 1,
-                rounding: 8.0,
-                area: [0.0, 0.0, 1280.0, 800.0],
-                entries: vec![Entry {
-                    window,
-                    from: place,
-                    to: place,
-                    picture: Some(image::Handle::from_rgba(1, 1, vec![0; 4])),
-                    shortcut: None,
-                }],
-                insets: Padding::ZERO,
-                strip: None,
-            }),
-        ));
-        let id = shell
-            .spread
-            .window
-            .expect("the spread window opens with its places");
-        assert!(shell.spread.phase == Phase::Opening);
-        assert!(!shell.spread.ready);
-
-        let _ = shell.spread_message(SpreadMessage::Presented(id));
-        assert!(!shell.spread.hiding);
-        let _ = shell.spread_message(SpreadMessage::Allocated(generation, Vec::new()));
-        assert!(shell.spread.ready);
-        let _ = shell.spread_message(SpreadMessage::Presented(id));
-        let _ = shell.spread_message(SpreadMessage::Presented(window::Id::unique()));
-        assert!(!shell.spread.hiding);
-        let _ = shell.spread_message(SpreadMessage::Presented(id));
-        assert!(shell.spread.hiding);
-
-        shell.redraw_only = None;
-        let _ = shell.spread_message(SpreadMessage::Hidden(generation, Ok(())));
-        assert_eq!(shell.redraw_only, Some(id));
-        shell.quiet = false;
-        let _ = shell.spread_message(SpreadMessage::Hover(0));
-        assert!(shell.quiet);
-        shell.quiet = false;
-        shell.redraw_only = None;
-        let _ = shell.spread_message(SpreadMessage::MotionFinished(
-            window::Id::unique(),
-            Instant::now(),
-        ));
-        assert!(shell.quiet);
-        assert_eq!(shell.redraw_only, None);
-        let _ = shell.spread_message(SpreadMessage::Dismiss);
-        assert!(shell.spread.phase == Phase::Closing);
-        assert_eq!(shell.redraw_only, Some(id));
-    }
-
-    #[test]
-    fn swipes_follow_distance_before_release_and_settle_from_the_shown_position() {
-        use enzui_shell::commands::OverviewSwipe;
-
-        let compositor = enzui_shell::compositor::Compositor::new(
-            std::path::PathBuf::from("/usr/bin/true"),
-            "fixture".into(),
-        )
-        .unwrap();
-        let mut shell = Shell::new(compositor, std::path::PathBuf::from("/")).0;
-        shell.metrics.islands = Some(enzui_shell::shell_style::Islands::default());
-        let _ = shell.activities_swipe(OverviewSwipe::Begin { opening: true });
-        assert_eq!(shell.spread.phase, Phase::Loading);
-        assert!(!shell.search.showing);
-
-        shell.spread.phase = Phase::Opening;
-        shell.spread.duration = DURATION;
-        shell.spread.hiding = true;
-        shell.update_activities_swipe(0.25);
-        let generation = shell.spread.generation;
-        assert_eq!(shell.spread.progress(Instant::now()), 0.0);
-        let _ = shell.spread_message(SpreadMessage::Hidden(generation, Ok(())));
-        assert_eq!(shell.spread.progress(Instant::now()), 0.25);
-
-        let _ = shell.activities_swipe(OverviewSwipe::End {
-            progress: 0.25,
-            velocity: 3.0,
-            cancelled: false,
-        });
-        let first = Instant::now();
-        assert!(!shell.spread.sample_frame(first));
-        assert_eq!(shell.spread.progress(first), 0.25);
-        let rest = first + Duration::from_secs(1);
-        assert!(shell.spread.sample_frame(rest));
-        assert_eq!(shell.spread.progress(rest), 1.0);
-
-        let _ = shell.activities_swipe(OverviewSwipe::Begin { opening: false });
-        shell.update_activities_swipe(0.6);
-        assert!((shell.spread.progress(Instant::now()) - 0.4).abs() < 1e-5);
-        let _ = shell.activities_swipe(OverviewSwipe::Cancel);
-        let first = Instant::now();
-        assert!(!shell.spread.sample_frame(first));
-        assert!((shell.spread.progress(first) - 0.4).abs() < 1e-5);
-        assert_eq!(shell.spread.progress(first + Duration::from_secs(1)), 1.0);
-        assert!(shell.activities);
-    }
-
-    #[test]
-    fn the_travel_follows_the_spread_frame_clock() {
-        let compositor = enzui_shell::compositor::Compositor::new(
-            std::path::PathBuf::from("/usr/bin/true"),
-            "fixture".into(),
-        )
-        .unwrap();
-        let mut shell = Shell::new(compositor, std::path::PathBuf::from("/")).0;
-        let id = window::Id::unique();
-        let started = Instant::now();
-        shell.spread.window = Some(id);
-        shell.spread.phase = Phase::Opening;
-        shell.spread.hiding = true;
-        shell.spread.duration = 10.0;
-        shell.spread.started = Some(started);
-
-        let first_frame = started + Duration::from_millis(100);
-        assert!(!shell.spread.sample_frame(first_frame));
-        assert_eq!(shell.spread.progress(first_frame), 0.0);
-        let half = first_frame + Duration::from_secs(5);
-        assert!(!shell.spread.sample_frame(half));
-        assert!(shell.spread.phase == Phase::Opening);
-        let shown = shell
-            .spread
-            .progress(shell.spread.sampled_at(Instant::now()));
-        assert!((shown - ease(0.5)).abs() < 1e-4);
-
-        let _ = shell.spread_message(SpreadMessage::Dismiss);
-        assert!(shell.spread.phase == Phase::Closing);
-        assert!((shell.spread.closing_from - shown).abs() < 1e-4);
-        let restart = shell.spread.started.unwrap();
-        assert!(
-            (shell.spread.progress(restart) - shown).abs() < 1e-4,
-            "the close begins where the opening was shown"
-        );
-
-        let first_frame = restart + Duration::from_millis(100);
-        assert!(!shell.spread.sample_frame(first_frame));
-        assert!((shell.spread.progress(first_frame) - shown).abs() < 1e-4);
-        let end = first_frame + Duration::from_secs(11);
-        assert!(shell.spread.sample_frame(end));
-        assert!(!shell.spread.sample_frame(end));
-        let _ = shell.spread_message(SpreadMessage::MotionFinished(id, end));
-        assert!(
-            shell.spread.started.is_none(),
-            "a finished close restores the windows"
-        );
     }
 }

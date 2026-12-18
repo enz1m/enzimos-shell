@@ -2,12 +2,12 @@
 
 use super::{model::Message, support::perform};
 use crate::{Message as ShellMessage, Shell};
-use enzui_shell::i18n::tr;
-use enzui_shell::search::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::search::{
     Category, Item, Target,
     providers::{self, Declaration, Found},
 };
-use enzui_shell::tr;
+use enzimos_shell::tr;
 use iced::Task;
 use std::sync::{Arc, atomic::Ordering};
 use std::time::Duration;
@@ -26,13 +26,13 @@ const PAUSE: Duration = Duration::from_millis(120);
 const STRIKES: u8 = 3;
 
 // Settings has a native provider ID without a catalogue desktop entry.
-const SETTINGS_PROVIDER: &str = "dev.enzui.Settings";
+const SETTINGS_PROVIDER: &str = "dev.enzim.Settings";
 
 fn native_desktop_id(id: &str) -> Option<&'static str> {
-    if id == "enzui-settings" {
+    if id == "enzimos-settings" {
         Some(SETTINGS_PROVIDER)
     } else {
-        enzui_shell::catalog::desktop_id(id)
+        enzimos_shell::catalog::desktop_id(id)
     }
 }
 
@@ -145,7 +145,7 @@ impl Shell {
         perform(
             async {
                 let (client, capabilities, _) =
-                    enzui_shell::background_apps::Client::connect().await.ok()?;
+                    enzimos_shell::background_apps::Client::connect().await.ok()?;
                 capabilities.search_policy_adapter.then(|| Arc::new(client))
             },
             move |client| Message::Activation(epoch, client),
@@ -317,7 +317,7 @@ impl Shell {
                 self.search
                     .provider_results
                     .extend(rows(&provider, found, &query, |name| {
-                        enzui_shell::icon_theme::lookup(name, 48)
+                        enzimos_shell::icon_theme::lookup(name, 48)
                     }));
                 // Groups keep the providers' order, whichever answered first.
                 let order = |item: &Item| {
@@ -338,7 +338,7 @@ impl Shell {
 
     pub(super) fn search_open_in_app(
         &mut self,
-        ticket: enzui_shell::search::Ticket,
+        ticket: enzimos_shell::search::Ticket,
         target: Target,
     ) -> Task<ShellMessage> {
         let Some(window) = self.search.window else {

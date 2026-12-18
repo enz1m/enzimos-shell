@@ -9,7 +9,7 @@ use std::{
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use enzui_widgets::file_chooser::{
     self, CancelReason, ChooserOptions, DbusBackend, FileRequest, FileResult, PendingRequest,
     PortalOperation, PortalOutcome, PortalParent,

@@ -1,8 +1,8 @@
 //! Metadata-only crash reports from the OS helper; core dumps and environments are never
 //! loaded.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::time::Duration;
 
 pub const HELPER: &str = "/usr/lib/enzimos-native/enzimos-policy";

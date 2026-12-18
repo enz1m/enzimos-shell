@@ -2,7 +2,7 @@ use super::{
     Category, Item, Target,
     catalogue::{FileIdentity, display_text},
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat, openat2};
 use sha2::{Digest, Sha256};
 use std::{

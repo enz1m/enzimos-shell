@@ -1,10 +1,10 @@
-use enzui_shell::clipboard::{
-    content::{Content, Mime},
+use enzimos_shell::clipboard::{
+    content::{Content, Kind},
     session::Target,
     transport::{self, Authority, Command, CommandSender, Event},
 };
-use enzui_shell::i18n::tr;
-use enzui_shell::search::{Category, Item, Target as SearchTarget};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::search::{Category, Item, Target as SearchTarget};
 use iced::{
     Subscription,
     futures::{SinkExt, Stream},
@@ -224,21 +224,32 @@ impl State {
                         return None;
                     };
                     self.next_id = id;
-                    let image = content.mime == Mime::Png;
+                    let (description, icon) = match &content.kind {
+                        Kind::Image => (
+                            tr("shell-image-copy-to-clipboard-never-automatic-paste"),
+                            "image",
+                        ),
+                        Kind::Files { count, folders, .. } => (
+                            tr("shell-files-copy-to-clipboard-never-automatic-paste"),
+                            if folders == count { "folder" } else { "files" },
+                        ),
+                        Kind::Text | Kind::Link => (
+                            tr("shell-text-copy-to-clipboard-never-automatic-paste"),
+                            "clipboard",
+                        ),
+                    };
                     let mut item = Item::new(
                         format!("clipboard:{id}"),
                         Category::Clipboard,
                         content.preview.clone(),
-                        if image {
-                            tr("shell-image-copy-to-clipboard-never-automatic-paste")
-                        } else {
-                            tr("shell-text-copy-to-clipboard-never-automatic-paste")
-                        },
+                        description,
                         tr("shell-copy"),
-                        if image { "image" } else { "clipboard" },
+                        icon,
                         Some(SearchTarget::Clipboard(id)),
                     );
-                    if !image && let Ok(text) = std::str::from_utf8(&content.bytes) {
+                    if matches!(content.kind, Kind::Text | Kind::Link)
+                        && let Ok(text) = std::str::from_utf8(&content.bytes)
+                    {
                         item = item.search_terms(text);
                     }
                     self.entries.push_front(Entry {

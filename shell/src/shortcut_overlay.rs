@@ -1,5 +1,5 @@
 use super::{Message as ShellMessage, Shell, window_settings};
-use enzui_shell::{i18n::tr, shortcut_map};
+use enzimos_shell::{i18n::tr, shortcut_map};
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     key_badge::enz_key_badge,
@@ -112,7 +112,7 @@ impl Shell {
                         self.shortcut_overlay.size = size;
                         self.shortcut_overlay.bindings = bindings;
                         let (id, open) = window::open(window_settings(
-                            "dev.enzui.Shortcuts",
+                            "dev.enzim.Shortcuts",
                             size.width,
                             size.height,
                         ));

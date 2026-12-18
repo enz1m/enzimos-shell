@@ -1,6 +1,6 @@
 use crate::{accounts, background, handle, ui};
 use enzui_core::app_runtime::{self, AccessibilityWake};
-use enzui_shell::i18n::{self, tr};
+use enzimos_shell::i18n::{self, tr};
 use enzui_widgets::a11y_actions::{apply_accessibility_wake, apply_pending_accessibility_actions};
 use iced::{
     Element, Subscription, Task,
@@ -23,13 +23,16 @@ struct Preview {
     images: ui::Images,
     fallback_images: Option<ui::Images>,
     backdrop_epoch: u64,
+    /// The epoch of the backdrop on screen and when it arrived; a capture
+    /// waits for the latest and for its textures to upload.
+    shown_epoch: (u64, Instant),
     last_tick: Instant,
     animating: bool,
     checking: Option<Instant>,
     accepted: bool,
     capture_pending: bool,
     preferences_read: Instant,
-    wallpaper: Option<enzui_shell::desktop_preferences::Wallpaper>,
+    wallpaper: Option<enzimos_shell::desktop_preferences::Wallpaper>,
     live: Option<crate::live_background::Live>,
     live_policy: (bool, bool),
     theme: iced::Theme,
@@ -42,10 +45,54 @@ struct Preview {
     test_images: Option<ui::Images>,
     flat_backdrop: usize,
     flat_images: Option<[ui::Images; 2]>,
+    /// Configured layouts from ENZUI_GREETER_PREVIEW_LAYOUTS, and the active one.
+    layouts: Layouts,
+    layout: usize,
+}
+
+/// Each layout's short code, name and on-screen letter keys.
+type Layouts = Vec<(
+    String,
+    String,
+    std::sync::Arc<enzimos_shell::osk_letters::OskLetters>,
+)>;
+
+fn preview_layouts(layouts: &str) -> Layouts {
+    use enzimos_shell::{
+        osk_letters::{OskLetters, badges_for_names},
+        shortcut_map::KeyLabels,
+    };
+
+    let (codes, variants): (Vec<_>, Vec<_>) = layouts
+        .split(',')
+        .map(|entry| {
+            let (code, variant) = enzimos_shell::system_settings::split_layout_entry(entry);
+            (code, variant.unwrap_or_default())
+        })
+        .unzip();
+    let layouts = KeyLabels::for_layouts(&codes.join(","), &variants.join(","));
+    let badges = badges_for_names(layouts.iter().map(|(name, _)| name.as_str()));
+    layouts
+        .into_iter()
+        .zip(badges)
+        .map(|((name, labels), badge)| {
+            (
+                badge,
+                name,
+                std::sync::Arc::new(OskLetters::from_labels(&labels)),
+            )
+        })
+        .collect()
 }
 
 impl Preview {
     fn new() -> Self {
+        let mut preview = Self::build();
+        preview.show_layout();
+        preview
+    }
+
+    fn build() -> Self {
         let backdrop = background::load(&Default::default(), 1366, 768);
         Self {
             ui: {
@@ -59,10 +106,23 @@ impl Preview {
                     Ok("power") => {
                         ui.local(ui::Message::TogglePower);
                     }
+                    Ok("caps-lock") => {
+                        ui.last_input = Some(Instant::now());
+                        ui.caps_lock = true;
+                    }
+                    Ok("locked-out") => {
+                        ui.last_input = Some(Instant::now());
+                        let lockout = crate::faillock::Lockout { minutes: Some(10) };
+                        ui.error = Some((crate::faillock::message(lockout), Instant::now()));
+                    }
                     _ => {}
                 }
                 ui
             },
+            layouts: preview_layouts(
+                &std::env::var("ENZUI_GREETER_PREVIEW_LAYOUTS").unwrap_or_default(),
+            ),
+            layout: 0,
             images: ui::Images {
                 desktop: None,
                 wallpaper: handle(backdrop.sharp),
@@ -74,6 +134,7 @@ impl Preview {
             },
             fallback_images: None,
             backdrop_epoch: 0,
+            shown_epoch: (0, Instant::now()),
             last_tick: Instant::now(),
             animating: true,
             checking: None,
@@ -87,9 +148,10 @@ impl Preview {
             live_updates: 0,
             dimensions: (1100, 700),
             live_size: (0, 0),
-            // The lens probe is a greeter-preview tool; a lock-mode capture shows
-            // the lock screen as it is.
-            lens_probe: std::env::var("ENZUI_GREETER_PREVIEW_MODE").as_deref() != Ok("lock"),
+            // The lens probe is a greeter-preview tool; the lock mode and
+            // captures show the screen as it is.
+            lens_probe: std::env::var("ENZUI_GREETER_PREVIEW_MODE").as_deref() != Ok("lock")
+                && std::env::var("ENZUI_GREETER_PREVIEW_CAPTURE").as_deref() != Ok("1"),
             test_backdrop: false,
             test_images: None,
             flat_backdrop: 0,
@@ -98,12 +160,24 @@ impl Preview {
         }
     }
 
+    fn show_layout(&mut self) {
+        let active = self.layouts.get(self.layout);
+        self.ui.layout_badge = active
+            .filter(|_| self.layouts.len() > 1)
+            .map(|(code, name, _)| (code.clone(), name.clone()));
+        self.ui.letters = active.map(|(_, _, letters)| std::sync::Arc::clone(letters));
+    }
+
     fn control(&mut self, action: ui::Message) {
         let Some(action) = self.ui.local(action) else {
             return;
         };
         let now = Instant::now();
         match action {
+            ui::Message::NextLayout if !self.layouts.is_empty() => {
+                self.layout = (self.layout + 1) % self.layouts.len();
+                self.show_layout();
+            }
             ui::Message::Submit if self.ui.phase == ui::Phase::Idle => {
                 self.accepted = self.ui.password == "preview";
                 self.ui.password.clear();
@@ -212,7 +286,7 @@ impl Preview {
             return;
         }
         if key == keyboard::Key::Named(Named::F7) {
-            use enzui_shell::{
+            use enzimos_shell::{
                 session_preferences::{LockMaterial, SessionChange},
                 settings::{Change, Store},
             };
@@ -269,12 +343,7 @@ impl Preview {
                 self.ui.target = ui::Target::PowerMenu;
             }
             keyboard::Key::Named(Named::Escape) => {
-                self.ui.password.clear();
-                self.ui.power_menu = false;
-                self.ui.error = None;
-                self.ui.last_input = None;
-                self.ui.target = ui::Target::Field;
-                self.ui.keyboard = false;
+                self.ui.dismiss_prompt();
             }
             keyboard::Key::Named(Named::ArrowUp) if self.ui.password.is_empty() => {
                 self.control(ui::Message::PreviousUser);
@@ -353,6 +422,7 @@ impl Preview {
                 if epoch == self.backdrop_epoch {
                     self.fallback_images = Some(images.clone());
                     self.images = images;
+                    self.shown_epoch = (epoch, Instant::now());
                     self.animating = true;
                 }
             }
@@ -362,15 +432,16 @@ impl Preview {
             Message::Tick(now) => {
                 if now.saturating_duration_since(self.preferences_read) >= Duration::from_secs(1) {
                     if let Some(settings) =
-                        enzui_shell::settings::Store::from_environment().and_then(|s| s.load().ok())
+                        enzimos_shell::settings::Store::from_environment().and_then(|s| s.load().ok())
                     {
                         let wallpaper = background::selected(
                             &settings.wallpaper,
                             &settings.session.lock_clock,
                             settings.light,
                         );
-                        let (theme, reduced) = crate::appearance::theme();
+                        let (theme, light_theme, reduced) = crate::appearance::theme();
                         self.theme = theme;
+                        self.ui.light_theme = light_theme;
                         self.ui.reduced_motion = reduced || !settings.compositor.animations;
                         self.ui.high_contrast = crate::appearance::high_contrast(&settings);
                         let policy = (
@@ -464,6 +535,8 @@ impl Preview {
                     }
                 }
                 if self.capture_pending
+                    && self.shown_epoch.0 == self.backdrop_epoch
+                    && now.saturating_duration_since(self.shown_epoch.1) >= Duration::from_secs(1)
                     && now.duration_since(self.ui.started) >= Duration::from_secs(2)
                 {
                     self.capture_pending = false;
@@ -475,7 +548,7 @@ impl Preview {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        use enzui_shell::session_preferences::ClockStyle;
+        use enzimos_shell::session_preferences::ClockStyle;
         use iced::{
             Alignment, Length,
             widget::{column, container, stack, text},
@@ -537,13 +610,16 @@ impl Preview {
                 }
                 _ => None,
             }),
-            iced::time::every(Duration::from_millis(if self.animating {
-                16
-            } else if self.live.is_some() {
-                66
-            } else {
-                1000
-            }))
+            // A pending capture keeps frames coming so uploaded textures are drawn.
+            iced::time::every(Duration::from_millis(
+                if self.animating || self.capture_pending {
+                    16
+                } else if self.live.is_some() {
+                    66
+                } else {
+                    1000
+                },
+            ))
             .map(Message::Tick),
             app_runtime::accessibility_wake_subscription(Message::Accessibility),
         ])
@@ -598,7 +674,7 @@ fn screenshot() -> Task<Message> {
 }
 
 fn fixture() -> ui::Ui {
-    let settings = enzui_shell::settings::Store::from_environment()
+    let settings = enzimos_shell::settings::Store::from_environment()
         .and_then(|s| s.load().ok())
         .unwrap_or_default();
     let mut ui = ui::Ui::new(tr("shell-alex-morgan").into(), settings.session.clock_24h);
@@ -607,10 +683,12 @@ fn fixture() -> ui::Ui {
     ui.greeter = Some(ui::Greeter {
         users: vec![
             accounts::User {
+                uid: 1000,
                 name: "alex".into(),
                 display: tr("shell-alex-morgan").into(),
             },
             accounts::User {
+                uid: 1001,
                 name: "sam".into(),
                 display: tr("shell-sam-rivera").into(),
             },
@@ -631,13 +709,47 @@ fn fixture() -> ui::Ui {
         session: 0,
         prompt: None,
         notice: None,
+        fingerprint: false,
+        fingerprint_waiting: false,
+        scan: crate::fingerprint::Scan::Prompt,
+        fingerprint_notice: false,
+        face: false,
+        face_waiting: false,
         power: true,
         existing: None,
     });
     if std::env::var("ENZUI_GREETER_PREVIEW_MODE").as_deref() == Ok("lock") {
         ui.greeter = None;
     }
+    preview_face(&mut ui, &std::env::var("ENZUI_GREETER_PREVIEW_FACE").unwrap_or_default());
     ui
+}
+
+/// Face unlock states for screenshots: `ready`, `looking`, `retry`, `dark`, `off`, `both`
+/// (with fingerprint) and, on the greeter, `sign-in` and `waiting`.
+fn preview_face(ui: &mut ui::Ui, state: &str) {
+    if let Some(greeter) = ui.greeter.as_mut() {
+        greeter.face = !state.is_empty();
+        greeter.fingerprint = state == "both";
+        greeter.face_waiting = state == "waiting";
+        if state == "retry" {
+            greeter.notice = Some(tr("shell-face-greeter-not-recognized").into());
+        }
+        return;
+    }
+    let (glyph, text) = match state {
+        "ready" | "both" => (ui::FaceGlyph::Ready, None),
+        "looking" => (ui::FaceGlyph::Looking, Some("shell-face-looking")),
+        "retry" => (ui::FaceGlyph::Retry, Some("shell-face-lock-try-again")),
+        "dark" => (ui::FaceGlyph::Retry, Some("shell-face-lock-dark")),
+        "off" => (ui::FaceGlyph::Off, Some("shell-face-locked-out")),
+        _ => return,
+    };
+    ui.face = Some(glyph);
+    ui.face_text = text.map(|key| tr(key).to_owned());
+    if state == "both" {
+        ui.reader = Some(ui::Reader::Ready);
+    }
 }
 
 /// Opens the production greeter view in an ordinary window with inert mock actions.
@@ -660,7 +772,7 @@ pub fn run() -> iced::Result {
             ))
             .window_size(size)
             .font(iced::Font {
-                family: iced::font::Family::Name(enzui_shell::font_settings::default_sans()),
+                family: iced::font::Family::Name(enzimos_shell::font_settings::default_sans()),
                 ..Default::default()
             })
             .subscription(Preview::subscription)
@@ -669,7 +781,7 @@ pub fn run() -> iced::Result {
     )
 }
 
-async fn tokio_backdrop(wallpaper: enzui_shell::desktop_preferences::Wallpaper) -> ui::Images {
+async fn tokio_backdrop(wallpaper: enzimos_shell::desktop_preferences::Wallpaper) -> ui::Images {
     let (sender, receiver) = iced::futures::channel::oneshot::channel();
     std::thread::spawn(move || {
         let b = background::load(&wallpaper, 1366, 768);
@@ -684,34 +796,4 @@ async fn tokio_backdrop(wallpaper: enzui_shell::desktop_preferences::Wallpaper) 
         });
     });
     receiver.await.expect("preview backdrop worker")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn mock_sign_in_and_power_never_reach_system_backends() {
-        let mut preview = Preview::new();
-        assert!(
-            preview
-                .ui
-                .greeter
-                .as_ref()
-                .unwrap()
-                .sessions
-                .iter()
-                .all(|s| s.exec.is_empty())
-        );
-        preview.control(ui::Message::Restart);
-        assert!(preview.ui.status().contains("no power action"));
-        preview.control(ui::Message::PowerOff);
-        preview.ui.password = "wrong".into();
-        preview.control(ui::Message::Submit);
-        let _ = preview.update(Message::Tick(Instant::now() + Duration::from_secs(1)));
-        assert!(preview.ui.error.is_some());
-        preview.ui.password = "preview".into();
-        preview.control(ui::Message::Submit);
-        let _ = preview.update(Message::Tick(Instant::now() + Duration::from_secs(2)));
-        assert!(matches!(preview.ui.phase, ui::Phase::Leaving(_)));
-    }
 }

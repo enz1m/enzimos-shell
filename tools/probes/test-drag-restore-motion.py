@@ -17,7 +17,7 @@ assert len(json.loads((RUNTIME / "ready.json").read_text())["display"]) > 0
 unit = "enzui-restore-motion-qa-" + secrets.token_hex(5) + ".service"
 env = {**os.environ, "XDG_RUNTIME_DIR": config["xdg_runtime"],
        "LD_LIBRARY_PATH": config["build"] + "/prefix/lib"}
-control = Path(config["build"]) / "hyprland-current-build/hyprctl/enz-hyprctl"
+control = Path(config["build"]) / "hyprland-current-build/hyprctl/enzimos-hyprctl"
 if not control.is_file():
     control = control.with_name("hyprctl")
 ctl = [str(control), "-i", ready["instance"]]
@@ -31,7 +31,7 @@ def hypr(*args):
     return run(*ctl, *args, environment=env)
 
 def app():
-    matches = [w for w in json.loads(hypr("-j", "clients")) if w["class"] == "dev.enzui.Settings"]
+    matches = [w for w in json.loads(hypr("-j", "clients")) if w["class"] == "dev.enzim.Settings"]
     assert len(matches) <= 1, "multiple Settings windows in QA runtime"
     return matches[0] if matches else None
 
@@ -67,8 +67,8 @@ def blue_preview(path):
 assert not app(), "QA runtime already has a Settings window"
 monitor = next(w for w in json.loads(hypr("-j", "monitors")) if w["name"] == ready["output"])
 assert (monitor["width"], monitor["height"], monitor["scale"]) == (1440, 900, 1), "QA virtual pointer needs a 1440x900 output"
-settings = ROOT / "target/debug/enzui-settings"
-preview = ROOT / "target/debug/enzui-maximize-preview"
+settings = ROOT / "target/debug/enzimos-settings"
+preview = ROOT / "target/debug/enzimos-maximize-preview"
 assert settings.is_file() and preview.is_file(), "build the pinned Settings and preview binaries first"
 process = None
 service_started = False

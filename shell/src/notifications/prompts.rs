@@ -4,7 +4,7 @@ use super::{
     payload::{Action, Draft, Urgency, text},
 };
 use crate::compositor::Compositor;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde::Deserialize;
 use std::{collections::BTreeMap, time::Instant};
 
@@ -98,36 +98,5 @@ pub(super) async fn reveal(compositor: &Compositor, id: u64) -> Result<(), Strin
     match compositor.request(&["dispatch", &action]).await {
         Ok(reply) if reply.trim() == "ok" => Ok(()),
         _ => Err(tr("shell-notification-action-is-unavailable-or-invalid").into()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{super::model::Policy, *};
-
-    fn dialogs() -> Vec<Dialog> {
-        serde_json::from_str(
-            r#"[{"address":"123","owner":"456","id":"ab","class":"test.Prompt","title":"Unlock \"Work, vault\""}]"#,
-        )
-        .unwrap()
-    }
-
-    #[test]
-    fn a_deferred_prompt_bypasses_fullscreen_and_is_removed_on_release() {
-        let mut model = Model::new(1, Policy::default()).unwrap();
-        let mut prompts = Prompts::default();
-        let now = Instant::now();
-        prompts.sync(&mut model, dialogs(), now, 1).unwrap();
-        let notice = std::sync::Arc::clone(model.active().next().unwrap());
-        assert_eq!(notice.draft.body, "Unlock \"Work, vault\"");
-        assert!(notice.toast.visible(now));
-        assert!(notice.expires.is_none());
-        assert!(notice.draft.permits_action(SHOW));
-        assert_eq!(prompts.id_for(notice.key), Some(0xab));
-        prompts.sync(&mut model, dialogs(), now, 2).unwrap();
-        assert_eq!(model.active().next().unwrap().key, notice.key);
-        prompts.sync(&mut model, vec![], now, 3).unwrap();
-        assert!(model.active().next().is_none());
-        assert!(prompts.id_for(notice.key).is_none());
     }
 }

@@ -10,7 +10,7 @@ start another app/compositor. This is an experimental integration; ordinary
 1. Prepare the normal pinned desktop stack and apps.
 2. Run `scripts/build-shared-compositor` under the build budget. This uses
    `.build/shared-desktop`, not `.build/desktop` or a running user's libraries.
-3. Build `cargo build -p enzui-shell --bin enzui-remote-placeholder` under the
+3. Build `cargo build -p enzimos-shell --bin enzui-remote-placeholder` under the
    budget. The image/controls use the pinned framework and its accessibility
    runtime.
 4. Start a separately selected runtime with

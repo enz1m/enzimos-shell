@@ -1,8 +1,8 @@
 //! Opt-in account-local screen-time history; retains two weeks and deletes history when
 //! disabled.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -35,7 +35,7 @@ pub fn path() -> Option<PathBuf> {
         .or_else(|| {
             std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"))
         })?;
-    Some(state.join("enzui/screen-time.json"))
+    Some(state.join("enzimos/screen-time.json"))
 }
 
 #[must_use]
@@ -127,7 +127,7 @@ pub fn save(path: &Path, history: &History) -> std::io::Result<()> {
 /// The desktop's own surfaces (bar, launcher, dialogs) are not apps.
 #[must_use]
 pub fn counts_as_app(class: &str) -> bool {
-    !class.starts_with("dev.enzui.") || class == "dev.enzui.Settings"
+    !crate::shell_ids::is_shell_component(class) || class == "dev.enzim.Settings"
 }
 
 /// Records one interval (blocking).

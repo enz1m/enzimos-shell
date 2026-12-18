@@ -3,7 +3,7 @@ use super::{
     session::Target,
 };
 use crate::settings::Store;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::futures::{SinkExt, Stream};
 use std::{
     path::PathBuf,
@@ -177,7 +177,8 @@ async fn persist(
         let tick = tokio::select! {
             biased;
             _ = timer.tick(), if pending => true,
-            _ = retention.tick(), if !pending && latest.policy.history => true,
+            _ = retention.tick(), if !pending && latest.policy.history
+                && (!latest.history.is_empty() || latest.active.iter().any(|entry| !entry.draft.transient)) => true,
             changed=snapshots.changed() => {
                 if changed.is_err() { break; }
                 observe_snapshot(&mut snapshots, &mut latest, &mut retry); dirty=true;

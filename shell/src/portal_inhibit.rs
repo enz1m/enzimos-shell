@@ -386,7 +386,7 @@ async fn require_shell(connection: &Connection, header: &Header<'_>) -> fdo::Res
     let error = |_| fdo::Error::AccessDenied("Only the desktop Shell may call this method".into());
     let current = std::fs::read_link("/proc/self/exe").map_err(error)?;
     let caller = std::fs::read_link(format!("/proc/{pid}/exe")).map_err(error)?;
-    if current.with_file_name("enzui-shell") != caller {
+    if current.with_file_name("enzimos-shell") != caller {
         return Err(fdo::Error::AccessDenied(
             "Only the desktop Shell may call this method".into(),
         ));

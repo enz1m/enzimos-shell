@@ -104,8 +104,8 @@ async fn serve(compositor: Compositor, root: PathBuf) -> Result<()> {
     }
     let listener = UnixListener::bind(&path).map_err(|e| e.to_string())?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
-    let shell = executable("enzui-shell").map_err(|e| e.to_string())?;
-    let settings = executable("enzui-settings").map_err(|e| e.to_string())?;
+    let shell = executable("enzimos-shell").map_err(|e| e.to_string())?;
+    let settings = executable("enzimos-settings").map_err(|e| e.to_string())?;
     let harness = harness_executable().map_err(|e| e.to_string())?;
     let root = Rc::new(root);
     let timers = Arc::new(Semaphore::new(16));

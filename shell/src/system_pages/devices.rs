@@ -1,8 +1,8 @@
 use super::forms::Form;
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::system_settings::{Bluetooth, PrinterState, Printers};
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::{Bluetooth, PrinterState, Printers};
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use iced::widget::column;
 
@@ -27,9 +27,9 @@ impl SettingsApp {
                 .control(
                     enz_button(
                         if searching {
-                            enzui_shell::i18n::tr("shell-searching")
+                            enzimos_shell::i18n::tr("shell-searching")
                         } else {
-                            enzui_shell::i18n::tr("shell-search")
+                            enzimos_shell::i18n::tr("shell-search")
                         },
                         Self::request(Request::BluetoothSearch)
                     )
@@ -83,6 +83,57 @@ impl SettingsApp {
         }
         rows.into()
     }
+    /// The audio profile of a connected headset or speaker, under its row.
+    fn bluetooth_profile_row<'a>(
+        &'a self,
+        index: usize,
+        address: &str,
+        audio: &enzimos_shell::bluetooth_audio::Profiles,
+    ) -> Element<'a, Parent> {
+        use enzimos_shell::bluetooth_audio::Profile;
+        let menu = format!("bluetooth/profile/{address}");
+        let choices: Vec<_> = audio
+            .available
+            .iter()
+            .map(|profile| {
+                (
+                    profile.label().to_owned(),
+                    Self::request(Request::BluetoothAudioProfile {
+                        address: address.to_owned(),
+                        profile: *profile,
+                    }),
+                )
+            })
+            .collect();
+        let width = crate::settings_app::components::value_menu_width(
+            Profile::ALL.iter().map(|p| p.label()),
+        );
+        let switching = self.busy_with(
+            |r| matches!(r, Request::BluetoothAudioProfile { address: a, .. } if a == address),
+        );
+        iced::widget::container(
+            crate::settings_app::settings_row(tr("shell-bluetooth-audio-profile"))
+                .subtitle(
+                    audio
+                        .current
+                        .map_or_else(|| tr("shell-bluetooth-profile-off-detail"), Profile::detail),
+                )
+                .id_prefix(format!("bluetooth-profile-{index}"))
+                .accessory_width(width)
+                .value_menu(
+                    audio.current.map_or_else(|| tr("shell-off"), Profile::label),
+                    self.menu.as_deref() == Some(menu.as_str()),
+                    Parent::Menu(menu.clone(), true),
+                    Parent::Menu(menu, false),
+                    choices,
+                )
+                .enabled(!switching)
+                .into_element(),
+        )
+        // Lines the row up with the device name above it.
+        .padding(iced::Padding::default().left(34.0))
+        .into()
+    }
     pub(super) fn bluetooth_page<'a>(
         &'a self,
         body: iced::widget::Column<'a, Parent>,
@@ -91,6 +142,34 @@ impl SettingsApp {
             Some(Reading::Bluetooth(b)) => Some(b),
             _ => None,
         };
+        if bluetooth.as_ref().is_some_and(|b| b.service_unavailable) {
+            let checking = self.system.in_flight == Some(Panel::Bluetooth);
+            let row = crate::settings_app::settings_row(tr("shell-bluetooth-service-not-running"))
+                .icon("bluetooth-off")
+                .subtitle(tr("shell-bluetooth-service-not-running-detail"))
+                .subtitle_wrap(true)
+                .control(
+                    enz_button(
+                        if checking {
+                            tr("shell-checking")
+                        } else {
+                            tr("shell-check-again")
+                        },
+                        Parent::System(Message::RefreshPanel),
+                    )
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .id("bluetooth-service-refresh".into())
+                    .enabled(!checking)
+                    .into_element(),
+                )
+                .into_element();
+            return body.push(
+                self.section_card_for("bluetooth/power", self.mark_setting("bluetooth/power", row))
+                    .title(tr("shell-bluetooth"))
+                    .into_element(),
+            );
+        }
         let power: Element<'a, Parent> = match &bluetooth {
             None => self.loading_row(),
             Some(Bluetooth { adapter: None, .. }) => self.info_row(
@@ -140,11 +219,7 @@ impl SettingsApp {
                         tr("shell-connect")
                     };
                     let row = crate::settings_app::settings_row(device.name.clone())
-                        .subtitle(if device.connected {
-                            tr("shell-connected")
-                        } else {
-                            tr("shell-not-connected")
-                        })
+                        .subtitle(device.status())
                         .icon(device.kind.icon())
                         .control(
                             iced::widget::row![
@@ -164,7 +239,7 @@ impl SettingsApp {
                                     "x",
                                     Self::request(Request::BluetoothRemove(device.address.clone()))
                                 )
-                                .aria_label(enzui_shell::tr!("shell-forget-2", "arg0" => enzui_shell::i18n::argument(&(device.name))))
+                                .aria_label(enzimos_shell::tr!("shell-forget-2", "arg0" => enzimos_shell::i18n::argument(&(device.name))))
                                 .tooltip(tr("shell-forget-device"))
                                 .id(format!("bluetooth-remove-{index}").into())
                                 .enabled(self.system_writes())
@@ -179,6 +254,17 @@ impl SettingsApp {
                     } else {
                         row
                     });
+                    if let Some(audio) = device
+                        .audio
+                        .as_ref()
+                        .filter(|a| device.connected && a.available.len() > 1)
+                    {
+                        devices = devices.push(self.bluetooth_profile_row(
+                            index,
+                            &device.address,
+                            audio,
+                        ));
+                    }
                 }
             }
         }
@@ -279,6 +365,11 @@ impl SettingsApp {
                             tr("shell-stopped-by-an-error-on-the-printer").to_owned()
                         }
                     };
+                    let state = enzimos_shell::cups_admin::status_line(
+                        state,
+                        matches!(printer.state, PrinterState::Idle | PrinterState::Printing),
+                        printer.alert,
+                    );
                     let paused =
                         matches!(printer.state, PrinterState::Pausing | PrinterState::Paused);
                     let main: Element<'a, Parent> = if printer.default {
@@ -300,7 +391,7 @@ impl SettingsApp {
                             "file-text",
                             Self::request(Request::PrinterTest(printer.name.clone()))
                         )
-                        .aria_label(enzui_shell::tr!("shell-a11y-print-a-test-page-on", "arg0" => enzui_shell::i18n::argument(&(printer.name))))
+                        .aria_label(enzimos_shell::tr!("shell-a11y-print-a-test-page-on", "arg0" => enzimos_shell::i18n::argument(&(printer.name))))
                         .tooltip(tr("shell-print-test-page"))
                         .id(format!("printer-test-{index}").into())
                         .enabled(self.system_writes())
@@ -311,7 +402,7 @@ impl SettingsApp {
                         )
                         .aria_label(format!(
                             "{} {}",
-                            if paused { enzui_shell::i18n::tr("shell-resume") } else { enzui_shell::i18n::tr("shell-a11y-pause") },
+                            if paused { enzimos_shell::i18n::tr("shell-resume") } else { enzimos_shell::i18n::tr("shell-a11y-pause") },
                             printer.name
                         ))
                         .tooltip(if paused {
@@ -320,13 +411,13 @@ impl SettingsApp {
                             tr("shell-pause-printing")
                         })
                         .id(format!("printer-pause-{index}").into())
-                        .enabled(self.system_writes() && enzui_shell::cups_admin::pause_available())
+                        .enabled(self.system_writes() && enzimos_shell::cups_admin::pause_available())
                         .into_element(),
                         enzui_widgets::toolbar_icon::enz_toolbar_icon(
                             "trash-2",
                             Self::request(Request::PrinterRemove(printer.name.clone()))
                         )
-                        .aria_label(enzui_shell::tr!("shell-remove-3", "arg0" => enzui_shell::i18n::argument(&(printer.name))))
+                        .aria_label(enzimos_shell::tr!("shell-remove-3", "arg0" => enzimos_shell::i18n::argument(&(printer.name))))
                         .tooltip(tr("shell-remove-printer"))
                         .id(format!("printer-remove-{index}").into())
                         .enabled(self.system_writes() && p.admin)
@@ -384,6 +475,7 @@ impl SettingsApp {
                 .description(tr("shell-documents-print-to-the-default-printer-unless-an-app-asks-adding-removing-or"))
                 .into_element(),
         );
+        let body = body.push(self.scanners_card());
         let mut jobs = column![].spacing(2);
         match printers.as_ref().filter(|p| p.scheduler == Some(true)) {
             None => {
@@ -443,9 +535,9 @@ impl SettingsApp {
     }
     fn pairing_prompt<'a>(
         &'a self,
-        prompt: &enzui_shell::system_settings::pairing::Prompt,
+        prompt: &enzimos_shell::system_settings::pairing::Prompt,
     ) -> Element<'a, Parent> {
-        enzui_shell::system_settings::pairing::prompt_view(
+        enzimos_shell::system_settings::pairing::prompt_view(
             prompt,
             &self.system.forms.pin,
             self.tokens().palette,
@@ -468,9 +560,9 @@ impl SettingsApp {
                 .control(
                     enz_button(
                         if forms.printer_search {
-                            enzui_shell::i18n::tr("shell-searching")
+                            enzimos_shell::i18n::tr("shell-searching")
                         } else {
-                            enzui_shell::i18n::tr("shell-search")
+                            enzimos_shell::i18n::tr("shell-search")
                         },
                         form(Form::SearchPrinters)
                     )
@@ -485,8 +577,8 @@ impl SettingsApp {
         ]
         .spacing(2);
         let manual: Element<'a, Parent> = if let Some((name, address)) = &forms.printer_address {
-            let valid = enzui_shell::cups_admin::display_name(name).is_some()
-                && enzui_shell::cups_admin::manual_uri(address).is_some();
+            let valid = enzimos_shell::cups_admin::display_name(name).is_some()
+                && enzimos_shell::cups_admin::manual_uri(address).is_some();
             column![
                 enzui_widgets::text_field::enz_text_field(
                     tr("shell-printer-manual-name"),
@@ -540,21 +632,49 @@ impl SettingsApp {
                 // On a public network the firewall drops the printers'
                 // answers: offer to trust the network this computer is on.
                 let public = match self.reading(Panel::Network) {
-                    Some(Reading::Network(network)) => network
-                        .interfaces
-                        .into_iter()
-                        .find(|i| {
-                            i.state == enzui_shell::system_settings::LinkState::Connected
-                                && i.profile.as_ref().is_some_and(|p| !p.trusted)
-                        })
-                        .map(|i| i.connection),
+                    Some(Reading::Network(network)) => {
+                        use enzimos_shell::system_settings::{InterfaceKind, LinkState};
+                        network
+                            .interfaces
+                            .iter()
+                            .filter(|interface| {
+                                matches!(
+                                    interface.kind,
+                                    InterfaceKind::Wifi | InterfaceKind::Ethernet
+                                ) && interface.state == LinkState::Connected
+                            })
+                            .min_by_key(|interface| {
+                                !interface
+                                    .details
+                                    .as_ref()
+                                    .is_some_and(|details| details.gateway.is_some())
+                            })
+                            .filter(|interface| {
+                                !interface.connection_uuid.is_empty()
+                                    && interface
+                                        .profile
+                                        .as_ref()
+                                        .is_some_and(|profile| !profile.trusted)
+                            })
+                            .map(|interface| {
+                                let name = interface.profile.as_ref()
+                                    .and_then(|profile| profile.ssid.as_ref())
+                                    .or_else(|| {
+                                        network.wifi.iter()
+                                            .find(|profile| profile.uuid == interface.connection_uuid)
+                                            .and_then(|profile| profile.ssid.as_ref())
+                                    })
+                                    .unwrap_or(&interface.connection);
+                                (interface.connection_uuid.clone(), name.clone())
+                            })
+                    }
                     _ => None,
                 };
-                if let Some(connection) = public {
+                if let Some((connection, name)) = public {
                     rows = rows.push(
                         crate::settings_app::settings_row(tr!(
                             "shell-trust-network-to-find-printers",
-                            "arg0" => connection.clone()
+                            "arg0" => name
                         ))
                         .subtitle(tr("shell-printers-cannot-answer-on-a-public-network"))
                         .subtitle_wrap(true)

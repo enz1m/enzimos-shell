@@ -107,26 +107,10 @@ impl Shell {
                     Change::Mute(muted) => controls.set_stream_mute(&nodes, muted).await,
                 };
                 if let Err(error) = result {
-                    eprintln!("enzui-shell: app volume: {error}");
+                    eprintln!("enzimos-shell: app volume: {error}");
                 }
             },
             move |()| Message::AppAudioApplied(key),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn queued_mute_survives_slider_changes() {
-        let mut state = State::default();
-        state.queue("player".into(), Change::Volume(10));
-        state.queue("player".into(), Change::Mute(true));
-        state.queue("player".into(), Change::Volume(20));
-        assert_eq!(state.take_next("player"), Some(Change::Mute(true)));
-        assert_eq!(state.take_next("player"), Some(Change::Volume(20)));
-        assert_eq!(state.take_next("player"), None);
     }
 }

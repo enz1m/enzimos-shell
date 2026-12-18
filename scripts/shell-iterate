@@ -8,14 +8,14 @@ import time
 import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
-TARGETS = {"lib": ["--lib"], "settings": ["--bin", "enzui-settings"], "welcome": ["--bin", "enzui-welcome"], "shell": ["--bin", "enzui-shell"]}
+TARGETS = {"lib": ["--lib"], "settings": ["--bin", "enzimos-settings"], "welcome": ["--bin", "enzimos-welcome"], "shell": ["--bin", "enzimos-shell"]}
 
 
 def cargo_arguments(mode, target=None, test_filter=None):
     args = ["cargo", "test" if mode == "gate" else mode, "--offline", "--locked"]
     if mode == "gate":
         return args + ["--workspace", "--all-features", "--", "--test-threads=1"]
-    args += ["-p", "enzui-shell", *TARGETS[target]]
+    args += ["-p", "enzimos-shell", *TARGETS[target]]
     if mode == "test":
         return args + [test_filter, "--", "--test-threads=1"]
     return args

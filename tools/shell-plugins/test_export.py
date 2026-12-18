@@ -12,19 +12,19 @@ import unittest
 import contribution
 import manifest
 
-APP_ID = "io.github.enzui.Fixture"
+APP_ID = "dev.enzim.Fixture"
 SOURCE = {"format": 1, "id": "fixture.cpu", "name": "CPU", "version": "1.0",
           "description": "CPU counters", "permissions": ["shell.bar"],
           "elements": [{"id": "cpu", "section": "end", "before": "builtin.clock"}],
           "settings": []}
 DECLARATION = '''[package.metadata.enzui.shell-plugins]
 format = 1
-app-id = "io.github.enzui.Fixture"
+app-id = "dev.enzim.Fixture"
 contributions = [{manifest = "plugin/manifest.json", program = "plugin/main.py"}]
 '''
-EXPECTED = {"share/enzui/shell-plugins/fixture.cpu.enzplugin",
-            "share/enzui-shell/plugins/fixture.cpu.enzplugin",
-            "share/enzui/shell-plugin-contributions.json"}
+EXPECTED = {"share/enzimos-desktop/shell-plugins/fixture.cpu.enzplugin",
+            "share/enzimos-shell/plugins/fixture.cpu.enzplugin",
+            "share/enzimos-desktop/shell-plugin-contributions.json"}
 
 
 class ExportTests(unittest.TestCase):
@@ -52,11 +52,11 @@ class ExportTests(unittest.TestCase):
         contribution.export(files, self.destination)
         actual = {str(p.relative_to(self.destination)) for p in self.destination.rglob("*") if p.is_file()}
         self.assertEqual(actual, EXPECTED)
-        canonical = self.destination / "share/enzui/shell-plugins/fixture.cpu.enzplugin"
+        canonical = self.destination / "share/enzimos-desktop/shell-plugins/fixture.cpu.enzplugin"
         data = canonical.read_bytes()
-        self.assertEqual(data, (self.destination / "share/enzui-shell/plugins/fixture.cpu.enzplugin").read_bytes())
+        self.assertEqual(data, (self.destination / "share/enzimos-shell/plugins/fixture.cpu.enzplugin").read_bytes())
         self.assertEqual(json.loads(data), {**SOURCE, "program": "print('worker source')\n"})
-        record = json.loads((self.destination / "share/enzui/shell-plugin-contributions.json").read_bytes())
+        record = json.loads((self.destination / "share/enzimos-desktop/shell-plugin-contributions.json").read_bytes())
         self.assertEqual(record["app-id"], APP_ID)
         self.assertEqual(record["contributions"][0]["sha256"], hashlib.sha256(data).hexdigest())
         self.assertIs(record["contributions"][0]["enabled-by-default"], False)
@@ -82,7 +82,7 @@ class ExportTests(unittest.TestCase):
             self.assertIsNone(contribution.flatpak_module(files, self.destination))
         self.cargo.write_text(self.header + DECLARATION)
         contribution.export(self.planned(), self.destination)
-        self.assertTrue((self.destination / "share/enzui/shell-plugins/fixture.cpu.enzplugin").is_file())
+        self.assertTrue((self.destination / "share/enzimos-desktop/shell-plugins/fixture.cpu.enzplugin").is_file())
 
     def test_export_never_executes_app_or_worker(self):
         marker = self.root / "executed"
@@ -136,7 +136,7 @@ class ExportTests(unittest.TestCase):
 
     def test_owner_source_paths_and_duplicates(self):
         with self.assertRaisesRegex(ValueError, "owner"):
-            contribution.plan(self.crate, "io.github.enzui.Other")
+            contribution.plan(self.crate, "dev.enzim.Other")
         for path in ("/etc/passwd", "../Cargo.toml", "plugin/../Cargo.toml", "plugin//main.py"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 contribution.read_source(self.crate, path, 100)
@@ -171,7 +171,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(list(outside.iterdir()), [])
         (self.destination / "share").unlink()
         contribution.export(files, self.destination)
-        package = self.destination / "share/enzui/shell-plugins/fixture.cpu.enzplugin"
+        package = self.destination / "share/enzimos-desktop/shell-plugins/fixture.cpu.enzplugin"
         package.write_bytes(b"unrelated")
         with self.assertRaisesRegex(ValueError, "fresh staging"):
             contribution.export(files, self.destination)

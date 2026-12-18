@@ -1,5 +1,5 @@
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::sync::Arc;
 
 use super::{BarEdge, Metric, Metrics, QuickAction, SidebarEdge};
@@ -27,6 +27,9 @@ pub struct Settings {
     pub activity_status: bool,
     /// The AI assistant's corner button and panel (on by default).
     pub assistant_enabled: bool,
+    /// The Assistant's button floats in its corner, revealed by pointing there
+    /// (on by default); off puts it in the bar instead.
+    pub assistant_corner_hover: bool,
     /// Dismiss the Assistant panel on focus loss unless it is pinned.
     pub assistant_close_on_blur: bool,
     /// Keep the Assistant panel open on focus loss across launches.
@@ -56,6 +59,9 @@ pub struct Settings {
     /// Whether the input method runs; `None` decides automatically (see
     /// `input_method::wanted`).
     pub input_method: Option<bool>,
+    /// The Fcitx5 engine chosen in Settings (empty for the layout only);
+    /// `None` leaves the account's Fcitx5 profile as it is.
+    pub input_method_engine: Option<String>,
     /// A bar button that shows the on-screen keyboard.
     pub osk_button: bool,
     /// The accessibility menu's button in the bar.
@@ -65,6 +71,8 @@ pub struct Settings {
     pub sharing_indicator: bool,
     /// Reopen the apps that were open when this account last left.
     pub restore_apps: bool,
+    /// Download updates on a metered connection without asking first.
+    pub metered_updates: bool,
     /// Every other display shows the main display.
     pub display_mirror: bool,
     /// Connector preferred for the bar and dock, when available.
@@ -86,6 +94,8 @@ pub struct Settings {
     pub session: crate::session_preferences::SessionPreferences,
     pub night_light: crate::night_light::Preferences,
     pub capture: crate::capture::Preferences,
+    /// Lid light bar preferences for Googlebook hardware.
+    pub light_bar: crate::googlebook_light_bar::Preferences,
     pub displays: Vec<crate::system_settings::display::Saved>,
     /// The icon theme folder name; `None` follows the desktop.
     pub icon_theme: Option<String>,
@@ -106,6 +116,7 @@ impl Default for Settings {
             sidebar_enabled: true,
             activity_status: true,
             assistant_enabled: true,
+            assistant_corner_hover: true,
             assistant_close_on_blur: true,
             assistant_pinned: false,
             controller_notifications: true,
@@ -122,10 +133,12 @@ impl Default for Settings {
             tiling: None,
             desktop_tiling: Default::default(),
             input_method: None,
+            input_method_engine: None,
             osk_button: false,
             accessibility_menu: false,
             sharing_indicator: true,
             restore_apps: false,
+            metered_updates: false,
             display_mirror: false,
             primary_display: None,
             bar_all_displays: false,
@@ -137,7 +150,11 @@ impl Default for Settings {
                 .filter(|action| !matches!(action, QuickAction::Lock | QuickAction::Power))
                 .fold(0, |mask, action| mask | action.bit()),
             controls: Arc::default(),
-            layout: Arc::new(crate::bar_layout::BarLayout::default().with_notifications()),
+            layout: Arc::new(
+                crate::bar_layout::BarLayout::default()
+                    .with_notifications()
+                    .with_assistant(),
+            ),
             notifications: Arc::default(),
             quick_search: Arc::default(),
             compositor: Default::default(),
@@ -145,6 +162,7 @@ impl Default for Settings {
             session: Default::default(),
             night_light: Default::default(),
             capture: Default::default(),
+            light_bar: Default::default(),
             displays: Vec::new(),
             icon_theme: None,
             theme_scheme: None,
@@ -152,6 +170,19 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    /// Where the Assistant's button lives.
+    pub fn assistant_entry(&self) -> super::AssistantEntry {
+        if self.assistant_corner_hover {
+            super::AssistantEntry::Corner
+        } else {
+            super::AssistantEntry::Bar
+        }
+    }
+    /// Whether the bar shows the Assistant button. The bar item's own
+    /// visibility does not count: the entry choice decides.
+    pub fn assistant_bar_button(&self) -> bool {
+        self.assistant_enabled && self.assistant_entry() == super::AssistantEntry::Bar
+    }
     pub fn effective_metrics(&self) -> Metrics {
         if self.shell_style == crate::shell_style::ShellStyle::Frame {
             self.metrics
@@ -186,6 +217,12 @@ impl Settings {
             Change::SidebarEnabled(value) => self.sidebar_enabled = value,
             Change::ActivityStatus(value) => self.activity_status = value,
             Change::AssistantEnabled(value) => self.assistant_enabled = value,
+            Change::AssistantEntry(entry) => {
+                self.assistant_corner_hover = entry == super::AssistantEntry::Corner;
+                if entry == super::AssistantEntry::Bar && !self.layout.shows_assistant() {
+                    self.layout = Arc::new((*self.layout).clone().with_assistant_shown(true));
+                }
+            }
             Change::AssistantCloseOnBlur(value) => self.assistant_close_on_blur = value,
             Change::AssistantPinned(value) => self.assistant_pinned = value,
             Change::ControllerNotifications(value) => self.controller_notifications = value,
@@ -260,6 +297,7 @@ impl Settings {
             Change::Session(ref change) => self.session.apply(change)?,
             Change::NightLight(change) => self.night_light.apply(change)?,
             Change::Capture(ref change) => self.capture.apply(change.clone())?,
+            Change::LightBar(change) => self.light_bar.apply(change),
             Change::Displays(ref layout) => {
                 crate::system_settings::display::remember(&mut self.displays, layout)?;
             }
@@ -271,10 +309,17 @@ impl Settings {
             }
             Change::DesktopTilingReset => self.desktop_tiling.clear(),
             Change::InputMethod(value) => self.input_method = Some(value),
+            Change::InputMethodEngine(ref engine) => {
+                if !valid_input_engine(engine) {
+                    return Err(tr("shell-the-input-method-could-not-be-changed").into());
+                }
+                self.input_method_engine = Some(engine.clone());
+            }
             Change::OskButton(value) => self.osk_button = value,
             Change::AccessibilityMenu(value) => self.accessibility_menu = value,
             Change::SharingIndicator(value) => self.sharing_indicator = value,
             Change::RestoreApps(value) => self.restore_apps = value,
+            Change::MeteredUpdates(value) => self.metered_updates = value,
             Change::DisplayMirror(value) => self.display_mirror = value,
             Change::PrimaryDisplay(ref value) => self.primary_display = value.clone(),
             Change::BarAllDisplays(on) => self.bar_all_displays = on,
@@ -325,6 +370,7 @@ pub enum Change {
     SidebarEnabled(bool),
     ActivityStatus(bool),
     AssistantEnabled(bool),
+    AssistantEntry(super::AssistantEntry),
     AssistantCloseOnBlur(bool),
     AssistantPinned(bool),
     ControllerNotifications(bool),
@@ -336,10 +382,12 @@ pub enum Change {
     PanelShadow(u8),
     Chrome(crate::chrome_style::Change),
     InputMethod(bool),
+    InputMethodEngine(String),
     OskButton(bool),
     AccessibilityMenu(bool),
     SharingIndicator(bool),
     RestoreApps(bool),
+    MeteredUpdates(bool),
     DisplayMirror(bool),
     PrimaryDisplay(Option<String>),
     BarAllDisplays(bool),
@@ -348,6 +396,7 @@ pub enum Change {
     WorldClockRemove(String),
     NightLight(crate::night_light::Change),
     Capture(crate::capture::Change),
+    LightBar(crate::googlebook_light_bar::Change),
     IconTheme(Option<String>),
     ThemeScheme(String),
     SidebarPinScope(crate::sidebar_preferences::PinScope),
@@ -530,6 +579,7 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         sidebar_enabled: boolean("sidebar_enabled")?.unwrap_or(true),
         activity_status: boolean("activity_status")?.unwrap_or(true),
         assistant_enabled: boolean("assistant_enabled")?.unwrap_or(true),
+        assistant_corner_hover: boolean("assistant_corner_hover")?.unwrap_or(true),
         assistant_close_on_blur: boolean("assistant_close_on_blur")?.unwrap_or(true),
         assistant_pinned: boolean("assistant_pinned")?.unwrap_or(false),
         controller_notifications: boolean("controller_notifications")?.unwrap_or(true),
@@ -590,10 +640,16 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         tiling: boolean("tiling")?,
         desktop_tiling: desktop_tiling_from_json(value.get("desktop_tiling"))?,
         input_method: boolean("input_method")?,
+        input_method_engine: value
+            .get("input_method_engine")
+            .and_then(serde_json::Value::as_str)
+            .filter(|engine| valid_input_engine(engine))
+            .map(str::to_owned),
         osk_button: boolean("osk_button")?.unwrap_or(false),
         accessibility_menu: boolean("accessibility_menu")?.unwrap_or(false),
         sharing_indicator: boolean("sharing_indicator")?.unwrap_or(true),
         restore_apps: boolean("restore_apps")?.unwrap_or(false),
+        metered_updates: boolean("metered_updates")?.unwrap_or(false),
         display_mirror: boolean("display_mirror")?.unwrap_or(false),
         primary_display: value["primary_display"]
             .as_str()
@@ -609,6 +665,7 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         session: crate::session_preferences::SessionPreferences::from_json(value.get("session"))?,
         night_light: crate::night_light::Preferences::from_json(value.get("night_light"))?,
         capture: crate::capture::Preferences::from_json(value.get("capture"))?,
+        light_bar: crate::googlebook_light_bar::Preferences::from_json(value.get("light_bar")),
         displays: crate::system_settings::display::saved_from_json(value.get("displays"))?,
         icon_theme: match value.get("icon_theme") {
             None | Some(serde_json::Value::Null) => None,
@@ -638,6 +695,7 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
                 .transpose()?
                 .unwrap_or_default()
                 .with_notifications()
+                .with_assistant_once(boolean(crate::bar_layout::ASSISTANT_ADDED)?.unwrap_or(false))
                 .without_legacy_dock(),
         ),
     })
@@ -738,4 +796,11 @@ pub fn valid_primary_display(name: &str) -> bool {
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
+}
+
+fn valid_input_engine(engine: &str) -> bool {
+    engine.is_empty()
+        || enzimos_shell::input_method::ENGINES
+            .iter()
+            .any(|(id, _)| *id == engine)
 }

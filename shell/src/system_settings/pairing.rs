@@ -1,13 +1,13 @@
 //! BlueZ pairing agent forwarding passkey and PIN questions to Settings.
 
-use enzui_shell::i18n::tr;
-use std::collections::HashMap;
+use enzimos_shell::i18n::tr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::oneshot;
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue};
+use zbus::fdo::ManagedObjects as Objects;
+use zbus::zvariant::{ObjectPath, OwnedObjectPath};
 
-const AGENT_PATH: &str = "/dev/enzui/settings/pairing";
+const AGENT_PATH: &str = "/dev/enzim/settings/pairing";
 
 /// A question BlueZ asks while pairing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,7 +127,12 @@ impl Agent {
     }
     async fn request_passkey(&self, _device: ObjectPath<'_>) -> zbus::fdo::Result<u32> {
         match self.ask(Question::EnterPin).await {
-            Answer::Pin(pin) => pin.parse().map_err(|_| rejected()),
+            Answer::Pin(pin)
+                if (1..=6).contains(&pin.len())
+                    && pin.bytes().all(|digit| digit.is_ascii_digit()) =>
+            {
+                pin.parse().map_err(|_| rejected())
+            }
             _ => Err(rejected()),
         }
     }
@@ -161,8 +166,6 @@ impl Agent {
     fn cancel(&self) {}
 }
 
-type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
-
 async fn objects(connection: &zbus::Connection) -> Result<Objects, String> {
     let manager = zbus::Proxy::new(
         connection,
@@ -182,21 +185,27 @@ fn addresses(objects: &Objects, interface: &str) -> Vec<(OwnedObjectPath, String
     objects
         .iter()
         .filter_map(|(path, interfaces)| {
-            let address = interfaces.get(interface)?.get("Address")?;
+            let (_, properties) = interfaces
+                .iter()
+                .find(|(name, _)| name.as_str() == interface)?;
+            let address = properties.get("Address")?;
             Some((path.clone(), String::try_from(address.clone()).ok()?))
         })
         .collect()
 }
 
-async fn device_path(
-    connection: &zbus::Connection,
-    address: &str,
-) -> Result<OwnedObjectPath, String> {
-    addresses(&objects(connection).await?, "org.bluez.Device1")
+fn device_path(objects: &Objects, address: &str) -> Option<OwnedObjectPath> {
+    let (adapter, _) = crate::system_controls::first_adapter(objects)?;
+    addresses(objects, "org.bluez.Device1")
         .into_iter()
-        .find(|(_, a)| a.eq_ignore_ascii_case(address))
+        .find(|(path, a)| {
+            a.eq_ignore_ascii_case(address)
+                && path
+                    .as_str()
+                    .rsplit_once('/')
+                    .is_some_and(|(parent, _)| parent == adapter)
+        })
         .map(|(path, _)| path)
-        .ok_or_else(|| tr("shell-that-device-is-no-longer-nearby-search-again").into())
 }
 
 fn explain(error: zbus::Error) -> String {
@@ -224,13 +233,16 @@ pub async fn pair(
     let connection = zbus::Connection::system()
         .await
         .map_err(|_| tr("shell-cannot-reach-the-system-bus"))?;
+    let managed = objects(&connection).await?;
+    let device_path = device_path(&managed, address)
+        .ok_or_else(|| tr("shell-that-device-is-no-longer-nearby-search-again"))?;
     connection
         .object_server()
         .at(
             AGENT_PATH,
             Agent {
                 ask: Box::new(ask),
-                local: addresses(&objects(&connection).await?, "org.bluez.Adapter1")
+                local: addresses(&managed, "org.bluez.Adapter1")
                     .into_iter()
                     .map(|(_, a)| a)
                     .collect(),
@@ -255,7 +267,6 @@ pub async fn pair(
         .call::<_, _, ()>("RequestDefaultAgent", &(&path,))
         .await;
     let result = async {
-        let device_path = device_path(&connection, address).await?;
         let device = zbus::Proxy::new(
             &connection,
             "org.bluez",
@@ -412,4 +423,64 @@ pub fn prompt_view<'a, Message: Clone + 'a>(
             ..Default::default()
         })
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pairing_uses_only_the_adapter_shown_in_settings() {
+        let address = "01:02:03:04:05:06";
+        let mut objects = Objects::new();
+        for adapter in ["hci0", "hci1"] {
+            objects.insert(
+                OwnedObjectPath::try_from(format!("/org/bluez/{adapter}")).unwrap(),
+                [(
+                    zbus::names::OwnedInterfaceName::try_from("org.bluez.Adapter1").unwrap(),
+                    Default::default(),
+                )]
+                .into(),
+            );
+        }
+        for adapter in ["hci1", "hci0"] {
+            let path =
+                OwnedObjectPath::try_from(format!("/org/bluez/{adapter}/dev_01_02_03_04_05_06"))
+                    .unwrap();
+            objects.insert(
+                path.clone(),
+                [(
+                    zbus::names::OwnedInterfaceName::try_from("org.bluez.Device1").unwrap(),
+                    [(
+                        "Address".into(),
+                        zbus::zvariant::OwnedValue::from(zbus::zvariant::Str::from(address)),
+                    )]
+                    .into(),
+                )]
+                .into(),
+            );
+            assert_eq!(
+                device_path(&objects, address),
+                (adapter == "hci0").then_some(path)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn passkeys_are_at_most_six_decimal_digits() {
+        let device = ObjectPath::try_from("/peer").unwrap();
+        for (input, expected) in [
+            ("000123", Some(123)),
+            ("999999", Some(999999)),
+            ("1000000", None),
+            ("+12", None),
+            ("", None),
+        ] {
+            let agent = Agent {
+                ask: Box::new(move |prompt| prompt.answer(Answer::Pin(input.to_owned()))),
+                local: Vec::new(),
+            };
+            assert_eq!(agent.request_passkey(device.clone()).await.ok(), expected);
+        }
+    }
 }

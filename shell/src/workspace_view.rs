@@ -1,16 +1,16 @@
 use crate::{Message, Shell};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::{clickable::enz_clickable, text::enz_text};
 use iced::{
     Element, Length,
-    widget::{column, container, mouse_area, row, scrollable},
+    widget::{column, container, mouse_area, row},
 };
 
 pub(crate) fn indicator(shell: &Shell) -> Element<'_, Message> {
     let p = shell.window_tokens(shell.overview).palette;
     let marks: Element<'_, Message> = if let Some(desktops) = &shell.desktops {
-        enzui_shell::presentation::desktop_marks(
+        enzimos_shell::presentation::desktop_marks(
             desktops
                 .entries
                 .iter()
@@ -37,7 +37,7 @@ pub(crate) fn indicator(shell: &Shell) -> Element<'_, Message> {
             let count = d.entries.iter().filter(|e| !e.placeholder || e.id == d.active).count();
             tr!("shell-desktops-of-active", "arg0" => format!("{:}", d.active_index() + 1), "arg1" => format!("{:}", count.max(1)))
         });
-    let trigger = enzui_shell::bar_item::trigger(
+    let trigger = enzimos_shell::bar_item::trigger(
         enz_clickable(marks, Message::ToggleOverview),
         shell.metrics,
     )
@@ -48,14 +48,14 @@ pub(crate) fn indicator(shell: &Shell) -> Element<'_, Message> {
     mouse_area(enzui_widgets::tooltip::enz_tooltip(
         trigger,
         label,
-        if shell.bar == enzui_shell::settings::BarEdge::Bottom {
+        if shell.bar == enzimos_shell::settings::BarEdge::Bottom {
             iced::widget::tooltip::Position::Top
         } else {
             iced::widget::tooltip::Position::Bottom
         },
     ))
     .on_scroll(Message::DesktopWheel)
-    .on_right_press(Message::Command(enzui_shell::commands::Command::ShowActivities))
+    .on_right_press(Message::Command(enzimos_shell::commands::Command::ShowActivities))
     .into()
 }
 
@@ -168,16 +168,16 @@ pub(crate) fn overview(shell: &Shell) -> Element<'_, Message> {
     }
     let island = matches!(
         shell.overview_attachment,
-        enzui_shell::reveal::Attachment::Island { .. }
+        enzimos_shell::reveal::Attachment::Island { .. }
     );
     let join = shell
         .overview_attachment
         .join(f32::from(shell.metrics.radius));
     let body = mouse_area(
         container(
-            scrollable(container(cards).center_x(Length::Fill))
-                .direction(scrollable::Direction::Horizontal(
-                    scrollable::Scrollbar::new().width(4).scroller_width(4),
+            enzui_widgets::scrollable(container(cards).center_x(Length::Fill))
+                .direction(iced::widget::scrollable::Direction::Horizontal(
+                    enzui_widgets::overlay_scrollbar(),
                 ))
                 .width(Length::Fill)
                 .height(if island { Length::Shrink } else { Length::Fill }),
@@ -188,7 +188,7 @@ pub(crate) fn overview(shell: &Shell) -> Element<'_, Message> {
         .height((shell.overview_size.height - join).max(1.0)),
     )
     .on_press(Message::RegionInterior);
-    let bottom = shell.bar == enzui_shell::settings::BarEdge::Bottom;
+    let bottom = shell.bar == enzimos_shell::settings::BarEdge::Bottom;
     if join == 0.0 {
         return body.into();
     }

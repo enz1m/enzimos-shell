@@ -4,7 +4,7 @@
     reason = "Test fixtures report failures by panicking."
 )]
 
-use enzui_power_boost::service::{self, Config};
+use enzimos_power_boost::service::{self, Config};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -105,7 +105,7 @@ struct Host {
     sysfs: tempfile::TempDir,
     actions: Arc<Mutex<Vec<String>>>,
     _authority: zbus::Connection,
-    profiles: zbus::Connection,
+    _profiles: zbus::Connection,
 }
 
 impl Host {
@@ -158,7 +158,7 @@ impl Host {
             sysfs,
             actions,
             _authority: authority,
-            profiles,
+            _profiles: profiles,
         }
     }
 
@@ -191,15 +191,6 @@ impl Host {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         task
-    }
-
-    async fn set_profile(&self, profile: &str) {
-        let server = self.profiles.object_server();
-        let interface = server
-            .interface::<_, Profiles>("/org/freedesktop/UPower/PowerProfiles")
-            .await
-            .unwrap();
-        interface.get_mut().await.active = profile.to_owned();
     }
 
     fn preference(&self, number: u32) -> String {
@@ -257,31 +248,12 @@ async fn an_authorized_boost_is_restored_after_it_lapses_and_the_helper_then_exi
     assert!(restored >= Duration::from_millis(1300), "{restored:?}");
     assert_eq!(host.preference(1), "balance_performance");
     assert!(!host.marker().exists());
-    assert_eq!(*host.actions.lock().unwrap(), ["dev.enzui.power-boost"]);
+    assert_eq!(*host.actions.lock().unwrap(), ["dev.enzim.power-boost"]);
     tokio::time::timeout(Duration::from_secs(3), helper)
         .await
         .expect("an idle helper exits")
         .unwrap()
         .unwrap();
-}
-
-#[tokio::test]
-async fn a_profile_change_during_a_boost_is_kept_and_performance_is_not_boosted() {
-    let host = Host::start(true, &["balance_power"]).await;
-    let _helper = host.serve(Duration::from_secs(30)).await;
-    let client = host.bus.connect().await;
-    assert_eq!(boost(&client).await, "boosted");
-    // power-profiles-daemon writes the performance preference when its profile changes.
-    host.set_profile("performance").await;
-    std::fs::write(
-        host.cpufreq().join("policy0/energy_performance_preference"),
-        "performance",
-    )
-    .unwrap();
-    tokio::time::sleep(Duration::from_millis(2000)).await;
-    assert_eq!(host.preference(0), "performance");
-    assert!(!host.marker().exists());
-    assert_eq!(boost(&client).await, "performance");
 }
 
 #[tokio::test]

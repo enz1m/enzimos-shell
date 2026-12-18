@@ -22,8 +22,8 @@ use tokio::{
 };
 
 const FRAME: usize = 4096;
-const INSTALLED_BIN: &str = "/usr/lib/enzui/bin";
-const INSTALLED_LIB: &str = "/usr/lib/enzui/compositor/prefix/lib";
+const INSTALLED_BIN: &str = "/usr/lib/enzimos-desktop/bin";
+const INSTALLED_LIB: &str = "/usr/lib/enzimos-desktop/compositor/prefix/lib";
 type Failure = (&'static str, &'static str);
 
 fn report((stage, reason): Failure) {
@@ -57,7 +57,7 @@ pub async fn settings_tool(
 ) -> std::result::Result<Value, &'static str> {
     let exchange = async {
         let path = socket_path()?;
-        let shell = executable("enzui-shell").ok()?;
+        let shell = executable("enzimos-shell").ok()?;
         let stream = UnixStream::connect(path).await.ok()?;
         let peer = Peer::new(&stream, &[&shell]).ok()?;
         let mut stream = BufReader::new(stream);
@@ -103,7 +103,7 @@ pub async fn request(session: &str, action: Request) -> Result<()> {
     };
     let exchange = async {
         let path = socket_path().ok_or(("broker connection", "missing runtime directory"))?;
-        let shell = executable("enzui-shell")
+        let shell = executable("enzimos-shell")
             .map_err(|_| ("broker peer check", "cannot locate the expected Shell"))?;
         let stream = UnixStream::connect(&path)
             .await
@@ -292,7 +292,7 @@ mod tests {
         use crate::desktop_session::Mode;
         use std::ffi::OsStr;
 
-        let installed = b"LD_LIBRARY_PATH=/usr/lib/enzui/compositor/prefix/lib\0";
+        let installed = b"LD_LIBRARY_PATH=/usr/lib/enzimos-desktop/compositor/prefix/lib\0";
         let foreign = b"LD_LIBRARY_PATH=/tmp/foreign-library\0";
         assert!(clean_loader_environment(
             installed,

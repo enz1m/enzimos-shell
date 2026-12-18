@@ -2,7 +2,7 @@
 //! Mutation follows approval on the same bus connection and never opens a second interactive
 //! prompt.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::collections::HashMap;
 use zbus::zvariant::Value;
 

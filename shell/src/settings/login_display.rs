@@ -3,7 +3,7 @@ use std::time::Duration;
 use zbus::{Connection, Proxy, zvariant::OwnedObjectPath};
 
 /// AccountsService interface holding the selected connector for a local account.
-pub const LOGIN_DISPLAY_INTERFACE: &str = "dev.enzui.LoginDisplay";
+pub const LOGIN_DISPLAY_INTERFACE: &str = "dev.enzim.LoginDisplay";
 
 /// Copies the persisted primary-display choice to the signed-in account's login metadata.
 pub async fn publish_login_display(store: Store) -> Result<(), String> {

@@ -1,7 +1,7 @@
 //! Explicitly enables the account's local rootless Podman socket for Dev Monitor.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;

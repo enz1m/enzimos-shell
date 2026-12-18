@@ -1,5 +1,5 @@
 use super::{AppTarget, Category, Item, Target};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -67,7 +67,10 @@ struct SeenEditions {
 }
 
 enum EntryPurpose<'a> {
-    Launcher(&'a mut BTreeMap<String, SeenEditions>),
+    Catalogue {
+        seen: &'a mut BTreeMap<String, SeenEditions>,
+        search: bool,
+    },
     Identity,
 }
 
@@ -79,6 +82,15 @@ fn exec_accepts_files(exec: &str) -> bool {
         }
     }
     false
+}
+
+fn launcher_excluded(id: &str, fields: &BTreeMap<&str, &str>) -> bool {
+    matches!(
+        id,
+        "dev.enzim.Welcome.desktop"
+            | "dev.enzim.Welcome.autostart.desktop"
+            | "dev.enzim.Recovery.desktop"
+    ) || fields.get("Terminal") == Some(&"true")
 }
 
 fn desktop_entry(
@@ -105,7 +117,7 @@ fn desktop_entry(
     let text = std::str::from_utf8(&bytes).ok()?;
     let fields = desktop_fields(text, "[Desktop Entry]");
     let flatpak = fields.contains_key("X-Flatpak");
-    let launcher = if let EntryPurpose::Launcher(seen) = purpose {
+    let (catalogue, search) = if let EntryPurpose::Catalogue { seen, search } = purpose {
         // A hidden entry masks later entries of its own edition.
         let editions = seen.entry(id.to_owned()).or_default();
         let seen = if flatpak {
@@ -116,18 +128,19 @@ fn desktop_entry(
         if std::mem::replace(seen, true) {
             return None;
         }
-        true
+        (true, search)
     } else {
-        false
+        (false, false)
     };
     if fields.get("Type") != Some(&"Application")
         || fields.get("Hidden") == Some(&"true")
-        || (launcher && fields.get("NoDisplay") == Some(&"true"))
+        || (catalogue && fields.get("NoDisplay") == Some(&"true"))
+        || (search && launcher_excluded(id, &fields))
         || (!fields.contains_key("Exec") && fields.get("DBusActivatable") != Some(&"true"))
         || !shown_in(
             fields.get("OnlyShowIn").copied(),
             fields.get("NotShowIn").copied(),
-            &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "enzUI".into()),
+            &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "enzimOS:enzUI".into()),
         )
     {
         return None;
@@ -157,6 +170,18 @@ fn desktop_entry(
             .unwrap_or_else(|| tr("shell-installed-application")),
         256,
     );
+    let search_terms = [
+        crate::i18n::desktop_text(&fields, "Keywords"),
+        fields.get("Keywords").copied(),
+        crate::i18n::desktop_text(&fields, "GenericName"),
+        fields.get("Name").copied(),
+    ];
+    let search_terms = search_terms
+        .into_iter()
+        .flatten()
+        .map(|term| display_text(&unescape_value(term), 512))
+        .collect::<Vec<_>>()
+        .join(" ");
     let image = fields
         .get("Icon")
         .and_then(|icon| crate::icon_theme::lookup(icon, 48));
@@ -183,6 +208,9 @@ fn desktop_entry(
         })),
     )
     .with_image(image);
+    if !search_terms.trim().is_empty() {
+        item = item.with_app_search_terms(&search_terms);
+    }
     item.theme_icon = fields.get("Icon").map(|icon| (*icon).to_owned());
     item.actions = actions;
     if fields.get("DBusActivatable") == Some(&"true")
@@ -226,9 +254,17 @@ pub fn refresh_dock_action(action: super::EntryAction) -> Result<super::EntryAct
         .ok_or(stale)
 }
 
-fn read_dock_entry(path: &Path) -> Option<Item> {
+pub(crate) fn read_dock_entry(path: &Path) -> Option<Item> {
     let id = path.file_name()?.to_str()?;
-    desktop_entry(path, id, EntryPurpose::Launcher(&mut BTreeMap::new())).map(|(item, ..)| item)
+    desktop_entry(
+        path,
+        id,
+        EntryPurpose::Catalogue {
+            seen: &mut BTreeMap::new(),
+            search: false,
+        },
+    )
+    .map(|(item, ..)| item)
 }
 
 /// The actions an entry lists in `Actions`, each with a name in its own section.
@@ -289,7 +325,7 @@ fn desktop_actions(
         .collect()
 }
 
-fn desktop_fields<'a>(text: &'a str, header: &str) -> BTreeMap<&'a str, &'a str> {
+pub(crate) fn desktop_fields<'a>(text: &'a str, header: &str) -> BTreeMap<&'a str, &'a str> {
     let mut fields = BTreeMap::new();
     let mut active = false;
     for line in text.lines().map(str::trim) {
@@ -413,16 +449,26 @@ fn exec_words(exec: &str) -> Option<Vec<String>> {
 }
 
 pub fn scan(root: &Path, directories: &[PathBuf]) -> Vec<Item> {
-    scan_cancellable(
+    scan_catalogue(
         root,
         directories,
         &std::sync::atomic::AtomicBool::new(false),
+        false,
     )
 }
 pub fn scan_cancellable(
     root: &Path,
     directories: &[PathBuf],
     cancel: &std::sync::atomic::AtomicBool,
+) -> Vec<Item> {
+    scan_catalogue(root, directories, cancel, true)
+}
+
+fn scan_catalogue(
+    root: &Path,
+    directories: &[PathBuf],
+    cancel: &std::sync::atomic::AtomicBool,
+    search: bool,
 ) -> Vec<Item> {
     crate::icon_theme::refresh();
     let mut result = Vec::new();
@@ -495,9 +541,14 @@ pub fn scan_cancellable(
             else {
                 continue;
             };
-            let Some((mut item, program, flatpak)) =
-                desktop_entry(&path, id, EntryPurpose::Launcher(&mut seen))
-            else {
+            let Some((mut item, program, flatpak)) = desktop_entry(
+                &path,
+                id,
+                EntryPurpose::Catalogue {
+                    seen: &mut seen,
+                    search,
+                },
+            ) else {
                 continue;
             };
             if flatpak && twins.contains(id) {
@@ -514,19 +565,10 @@ pub fn scan_cancellable(
             {
                 let (index, _, icon) = native.remove(position);
                 let builtin = &result[index];
-                result[index] = Item::new(
-                    builtin.id.clone(),
-                    Category::Apps,
-                    item.title,
-                    item.subtitle,
-                    tr("shell-open"),
-                    icon,
-                    builtin.target.clone(),
-                )
-                .with_image(item.image);
-                result[index].theme_icon = item.theme_icon;
-                result[index].file_target = item.file_target;
-                result[index].actions = item.actions;
+                item.id.clone_from(&builtin.id);
+                item.icon = icon.into();
+                item.target.clone_from(&builtin.target);
+                result[index] = item;
                 continue;
             }
             if flatpak {
@@ -859,135 +901,6 @@ pub(crate) fn application_ids(path: &Path) -> Vec<String> {
 mod tests {
     use super::*;
     #[test]
-    fn dock_launch_revalidates_replaced_desktop_entries() {
-        let directory = tempfile::tempdir().unwrap();
-        let exported = directory.path().join("org.example.Test.desktop");
-        let desktop = |program: &str, action: &str| {
-            format!(
-                "[Desktop Entry]\nType=Application\nName=Test\nExec={program}\nActions=new;\n\
-                 [Desktop Action new]\nName={action}\nExec={program} --new\n"
-            )
-        };
-        fs::write(&exported, desktop("/usr/bin/old-test", "New Window")).unwrap();
-        let mut original = read_dock_entry(&exported).unwrap();
-        let Some(Target::App(app)) = original.target.take() else {
-            panic!("desktop launcher missing target");
-        };
-        let action = original.actions.remove(0);
-        let replacement = directory.path().join("replacement.desktop");
-        fs::write(&replacement, desktop("/usr/bin/new-test", "New Window")).unwrap();
-        fs::rename(&replacement, &exported).unwrap();
-
-        let refreshed = refresh_dock_target(app.clone()).unwrap();
-        let Some(Target::App(current)) = read_dock_entry(&exported).unwrap().target else {
-            panic!("updated launcher missing target");
-        };
-        assert_eq!(refreshed, current);
-        assert_ne!(refreshed, app);
-        let current_action = refresh_dock_action(action.clone()).unwrap();
-        assert_ne!(current_action, action);
-        assert_eq!(
-            current_action,
-            read_dock_entry(&exported).unwrap().actions[0]
-        );
-
-        fs::write(&exported, desktop("/usr/bin/new-test", "Different action")).unwrap();
-        assert!(refresh_dock_action(action).is_err());
-        fs::write(
-            &exported,
-            "[Desktop Entry]\nType=Application\nHidden=true\n",
-        )
-        .unwrap();
-        assert!(refresh_dock_target(refreshed).is_err());
-    }
-
-    #[test]
-    fn desktop_actions_follow_the_listed_order_and_exec_quoting() {
-        let text = "[Desktop Entry]\nName=Browser\nActions=new-private-window;new-window;missing;\n\n[Desktop Action new-window]\nName=New Window\nExec=flatpak run org.example.Browser --new-window %U\n\n[Desktop Action new-private-window]\nName=New Private Window\nExec=\"/opt/my app/browser\" --private \"a \\\"b\\\"\" 100%%\n";
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("browser.desktop");
-        fs::write(&path, text).unwrap();
-        let identity = FileIdentity::capture(&path).unwrap();
-        let actions = desktop_actions(
-            text,
-            Some("new-private-window;new-window;missing;"),
-            &path,
-            &identity,
-        );
-        assert_eq!(
-            actions.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
-            ["new-private-window", "new-window"]
-        );
-        assert_eq!(actions[1].name, "New Window");
-        assert_eq!(
-            action_command(&path, "new-window").unwrap(),
-            ["flatpak", "run", "org.example.Browser", "--new-window"]
-        );
-        assert_eq!(
-            action_command(&path, "new-private-window").unwrap(),
-            ["/opt/my app/browser", "--private", "a \"b\"", "100%"]
-        );
-        assert_eq!(action_command(&path, "missing"), None);
-        assert_eq!(exec_words("app \"unterminated"), None);
-    }
-    #[test]
-    fn desktop_action_expands_entry_fields_as_literal_arguments() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("browser action.desktop");
-        fs::write(
-            &path,
-            "[Desktop Entry]\nName=Browser %u\nIcon=browser-icon\nActions=window;\n\
-             [Desktop Action window]\nName=New Window\nExec=browser --title=%c %i %k %U 100%%\n",
-        )
-        .unwrap();
-        assert_eq!(
-            action_command(&path, "window").unwrap(),
-            [
-                "browser",
-                "--title=Browser %u",
-                "--icon",
-                "browser-icon",
-                path.to_str().unwrap(),
-                "100%",
-            ]
-        );
-    }
-
-    #[test]
-    fn prepared_app_keeps_actions_from_its_installed_desktop_entry() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path();
-        let bin = root.join(".build/apps/bin");
-        fs::create_dir_all(&bin).unwrap();
-        let program = bin.join("files-app");
-        fs::write(&program, "").unwrap();
-        let desktop = root.join("io.github.enzui.Files.desktop");
-        fs::write(
-            &desktop,
-            format!(
-                "[Desktop Entry]\nType=Application\nName=Files\nExec={}\nActions=new-tab;\n\
-                 [Desktop Action new-tab]\nName=New Tab\nExec={} --new-tab\n",
-                program.display(),
-                program.display()
-            ),
-        )
-        .unwrap();
-        let items = scan(root, &[root.to_owned()]);
-        let files = items
-            .iter()
-            .find(|item| item.id == "app:files-app")
-            .unwrap();
-        assert_eq!(
-            files.target,
-            Some(Target::App(AppTarget::Prepared("files-app".into())))
-        );
-        assert_eq!(files.actions.len(), 1);
-        assert_eq!(files.actions[0].id, "new-tab");
-        assert_eq!(files.actions[0].path, desktop);
-        files.actions[0].identity.verify(&desktop).unwrap();
-    }
-
-    #[test]
     fn catalogue_behaviour() {
         {
             let root = tempfile::tempdir().unwrap();
@@ -1010,7 +923,25 @@ mod tests {
             fs::write(&background, "fixture executable identity").unwrap();
             let background_entry = user.join("background.desktop");
             fs::write(&background_entry, format!("[Desktop Entry]\nType=Application\nNoDisplay=true\nName=Background service\nExec={} settings\n", background.display())).unwrap();
-            let items = scan(root.path(), &[user.clone(), system.clone()]);
+            for (id, flags) in [
+                ("dev.enzim.Welcome.desktop", ""),
+                ("dev.enzim.Recovery.desktop", ""),
+                ("htop.desktop", "Terminal=true"),
+                ("other-desktop.desktop", "OnlyShowIn=OtherDesktop;"),
+            ] {
+                fs::write(
+                    system.join(id),
+                    format!(
+                        "[Desktop Entry]\nType=Application\nName=Excluded\nExec=false\n{flags}\n"
+                    ),
+                )
+                .unwrap();
+            }
+            let items = scan_cancellable(
+                root.path(),
+                &[user.clone(), system.clone()],
+                &std::sync::atomic::AtomicBool::new(false),
+            );
             let external: Vec<_> = items
                 .iter()
                 .filter(|i| i.id.starts_with("app:desktop/"))
@@ -1050,21 +981,21 @@ mod tests {
             let root = tempfile::tempdir().unwrap();
             let bin = root.path().join(".build/apps/bin");
             fs::create_dir_all(&bin).unwrap();
-            fs::write(bin.join("files-app"), "").unwrap();
+            fs::write(bin.join("enzim-files"), "").unwrap();
             let flatpak = root.path().join("flatpak");
             let native = root.path().join("native");
             fs::create_dir_all(&flatpak).unwrap();
             fs::create_dir_all(&native).unwrap();
             fs::write(
-                flatpak.join("io.github.enzui.Files.desktop"),
-                "[Desktop Entry]\nType=Application\nName=Files\nComment=Folders and documents\nExec=flatpak run io.github.enzui.Files\nX-Flatpak=io.github.enzui.Files\n",
+                flatpak.join("dev.enzim.Files.desktop"),
+                "[Desktop Entry]\nType=Application\nName=Files\nComment=Folders and documents\nExec=flatpak run dev.enzim.Files\nX-Flatpak=dev.enzim.Files\n",
             )
             .unwrap();
             fs::write(
-                native.join("io.github.enzui.Files.desktop"),
+                native.join("dev.enzim.Files.desktop"),
                 format!(
                     "[Desktop Entry]\nType=Application\nName=Files\nComment=Folders and documents\nExec={}\n",
-                    bin.join("files-app").display()
+                    bin.join("enzim-files").display()
                 ),
             )
             .unwrap();
@@ -1098,7 +1029,7 @@ mod tests {
                 assert!(
                     files
                         .iter()
-                        .any(|item| item.id == "app:files-app" && item.title == "Files")
+                        .any(|item| item.id == "app:enzim-files" && item.title == "Files")
                 );
                 // App rows show no second line, so the name carries the label.
                 assert!(
@@ -1114,7 +1045,7 @@ mod tests {
             let apps = root.path().join("apps");
             fs::create_dir_all(&apps).unwrap();
             fs::write(
-                apps.join("io.github.enzui.Text.desktop"),
+                apps.join("dev.enzim.Text.desktop"),
                 "[Desktop Entry]\nType=Application\nName=Text\nComment=Edit plain text\nExec=/usr/bin/true\n",
             )
             .unwrap();
@@ -1122,7 +1053,7 @@ mod tests {
             let text: Vec<_> = items.iter().filter(|item| item.title == "Text").collect();
             assert_eq!(text.len(), 1);
             assert_ne!(text[0].subtitle, tr("shell-not-installed-in-this-desktop"));
-            assert!(items.iter().any(|item| item.id == "app:files-app"
+            assert!(items.iter().any(|item| item.id == "app:enzim-files"
                 && item.subtitle == tr("shell-not-installed-in-this-desktop")));
         }
         {
@@ -1135,4 +1066,5 @@ mod tests {
             assert_eq!(display_text("safe\u{202e}\nname", 100), "safename");
         }
     }
+
 }

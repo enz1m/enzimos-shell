@@ -4,8 +4,8 @@ use crate::{
     system_controls::SystemSnapshot,
 };
 use enzui_core::semantics::{Role, Semantics, Toggle};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     focus_button::{FocusStatus, focus_button_maybe},
@@ -54,6 +54,13 @@ impl Info {
     ) -> Self {
         use QuickAction::*;
         let (icon, detail, toggle, enabled, disclosure) = match action {
+            Network if system.network.service_unavailable => (
+                "wifi-off",
+                tr("shell-not-running").into(),
+                None,
+                true,
+                true,
+            ),
             Network if system.network.wifi_present => (
                 if system.network.wifi_enabled == Some(false) {
                     "wifi-off"
@@ -84,6 +91,13 @@ impl Info {
                 .into(),
                 None,
                 system.network.ethernet_present,
+                true,
+            ),
+            Bluetooth if system.bluetooth_service_unavailable => (
+                "bluetooth-off",
+                tr("shell-not-running").into(),
+                None,
+                true,
                 true,
             ),
             Bluetooth => (
@@ -206,7 +220,7 @@ impl Info {
                     },
                     |presence| {
                         if presence.connected > 0 {
-                            let connected = enzui_shell::i18n::count(
+                            let connected = enzimos_shell::i18n::count(
                                 "amount-phones-connected",
                                 presence.connected,
                             );
@@ -284,7 +298,7 @@ impl Info {
                             if mode.requested {
                                 tr("shell-desktop-request-click-to-release").into()
                             } else if mode.active() {
-                                enzui_shell::i18n::count("amount-game-clients", mode.clients)
+                                enzimos_shell::i18n::count("amount-game-clients", mode.clients)
                             } else {
                                 tr("shell-off-click-to-request").into()
                             }
@@ -344,6 +358,10 @@ impl Info {
             },
         };
         let medium = match action {
+            Network if system.network.service_unavailable => tr("shell-service-not-running").into(),
+            Bluetooth if system.bluetooth_service_unavailable => {
+                tr("shell-service-not-running").into()
+            }
             NightLight if settings.night_light.enabled => {
                 let night = &settings.night_light;
                 if !night.scheduled || night.active_at(crate::night_light::local_minutes()) {
@@ -355,6 +373,12 @@ impl Info {
             _ => String::new(),
         };
         let extra = match action {
+            Network if system.network.service_unavailable => {
+                tr("shell-network-service-not-running").into()
+            }
+            Bluetooth if system.bluetooth_service_unavailable => {
+                tr("shell-bluetooth-service-not-running").into()
+            }
             NightLight => night_light_extra(settings.night_light),
             PowerMode => system
                 .power_mode
@@ -466,7 +490,7 @@ pub fn detail_preview<'a, Message: Clone + 'a>(
                 .single_line_elided()
                 .width(Length::Fill)
                 .into_element(),
-            enz_text(enzui_shell::i18n::tr("shell-example"))
+            enz_text(enzimos_shell::i18n::tr("shell-example"))
                 .size_px(enzui_theme::text_scale::effective().apply_px(11.0))
                 .muted_on(p.surface_alt)
                 .into_element()
@@ -573,6 +597,7 @@ pub fn action_tile<'a, Message: Clone + 'a>(
         enabled,
         16.0.into(),
         iced::Padding::from([8.0, 8.0]),
+        false,
     )
 }
 
@@ -590,11 +615,13 @@ fn button<'a, Message: Clone + 'a>(
     enabled: bool,
     radius: iced::border::Radius,
     padding: iced::Padding,
+    focusable: bool,
 ) -> Element<'a, Message> {
     let p = theme.palette.clone();
     let bg = tile_background(theme, active);
     let ink = if enabled { p.text } else { p.text_muted_on(bg) };
     focus_button_maybe(content, enabled.then_some(message))
+        .focusable_without_activation(focusable)
         .id(id.into())
         .semantics(semantics)
         .width(Length::Fill)
@@ -780,8 +807,8 @@ pub fn view<'a, Message: Clone + 'a>(
             icon,
             column![
                 enz_text(match info.action {
-                    QuickAction::Volume => enzui_shell::i18n::tr("shell-volume"),
-                    QuickAction::PowerMode if narrow => enzui_shell::i18n::tr("shell-power"),
+                    QuickAction::Volume => enzimos_shell::i18n::tr("shell-volume"),
+                    QuickAction::PowerMode if narrow => enzimos_shell::i18n::tr("shell-power"),
                     _ => info.title,
                 })
                 .size_px(if narrow && info.title.chars().count() > 10 {
@@ -840,6 +867,8 @@ pub fn view<'a, Message: Clone + 'a>(
         } else {
             iced::Padding::from([5.0, 12.0])
         },
+        // Keeps details without a chevron reachable from the keyboard while the toggle is unavailable.
+        !preview && info.enabled && info.disclosure && disclosure.is_none(),
     );
     let main = if compact {
         enzui_widgets::tooltip::enz_tooltip(

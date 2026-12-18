@@ -1,9 +1,9 @@
 use super::{Message, SettingsApp};
-use enzui_shell::i18n::tr;
-use enzui_shell::theme_palette::{self, PRESETS, Scheme, Seed, Style};
-use enzui_shell::theme_presets::{Choices, Corners, Density, Scrollbars, Shadows};
-use enzui_shell::theme_store::Load;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::theme_palette::{self, PRESETS, Scheme, Seed, Style};
+use enzimos_shell::theme_presets::{Choices, Corners, Density, Scrollbars, Shadows};
+use enzimos_shell::theme_store::Load;
+use enzimos_shell::tr;
 use enzui_theme::EnzThemeMode;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
@@ -193,7 +193,7 @@ impl SettingsApp {
         self.mark_setting(
             "appearance/style",
             column![
-                crate::settings_app::settings_row(enzui_shell::i18n::tr("shell-style"))
+                crate::settings_app::settings_row(enzimos_shell::i18n::tr("shell-style"))
                     .icon("swatch-book")
                     .into_element(),
                 container(body).padding(under_row_title()),
@@ -270,7 +270,7 @@ impl SettingsApp {
                     .enabled(live && self.wallpaper.supported)
                     .into_element(),
                 enz_button(
-                    enzui_shell::i18n::tr("shell-custom-2"),
+                    enzimos_shell::i18n::tr("shell-custom-2"),
                     edit(Edit::Custom(true))
                 )
                 .kind(ButtonKind::Secondary)
@@ -282,7 +282,7 @@ impl SettingsApp {
             .spacing(8),
         );
         let body = column![
-            crate::settings_app::settings_row(enzui_shell::i18n::tr("shell-color"))
+            crate::settings_app::settings_row(enzimos_shell::i18n::tr("shell-color"))
                 .icon("palette")
                 .into_element(),
             container(swatches.wrap().vertical_spacing(10)).padding(under_row_title()),
@@ -348,7 +348,7 @@ impl SettingsApp {
                 .hex_error(if parsed.is_some() || custom.hex.is_empty() {
                     String::new()
                 } else {
-                    enzui_shell::i18n::tr("shell-use-rrggbb").into()
+                    enzimos_shell::i18n::tr("shell-use-rrggbb").into()
                 })
                 .on_hex_input(|text| edit(Edit::Hex(text)))
                 .id_prefix("appearance-custom-color")
@@ -360,7 +360,7 @@ impl SettingsApp {
             row![
                 iced::widget::space::horizontal(),
                 enz_button(
-                    enzui_shell::i18n::tr("shell-cancel"),
+                    enzimos_shell::i18n::tr("shell-cancel"),
                     edit(Edit::Custom(false))
                 )
                 .kind(ButtonKind::Plain)
@@ -470,7 +470,7 @@ impl SettingsApp {
 
     fn focus_ring_setting(&self) -> Element<'_, Message> {
         let current = self.tokens().stroke.focus_ring;
-        let label = |width: f32| format!("{} px", enzui_shell::i18n::number(format!("{width:.0}")));
+        let label = |width: f32| format!("{} px", enzimos_shell::i18n::number(format!("{width:.0}")));
         self.choice_setting(
             "appearance/focus_ring",
             label(current),
@@ -496,13 +496,13 @@ impl SettingsApp {
                 if studio == 0 {
                     tr("shell-shared-with-every-enzui-app-edited-here-and-in-theme-studio").into()
                 } else {
-                    enzui_shell::i18n::count("theme-studio-kept", studio)
+                    enzimos_shell::i18n::count("theme-studio-kept", studio)
                 }
             }
         };
 
         let row = crate::settings_app::settings_row(tr("shell-theme-file"))
-            .icon(enzui_shell::settings_catalog::icon("appearance/theme_file").unwrap_or(""))
+            .icon(enzimos_shell::settings_catalog::icon("appearance/theme_file").unwrap_or(""))
             .id_prefix("control-appearance/theme_file")
             .subtitle(status)
             .enabled(self.controls_live())
@@ -525,7 +525,7 @@ impl SettingsApp {
                 ]
                 .spacing(12),
             )
-            .title(enzui_shell::i18n::tr("shell-style-color"))
+            .title(enzimos_shell::i18n::tr("shell-style-color"))
             .description(tr("shell-one-colour-makes-the-whole-palette-in-light-and-dark-for-the-shell-and-every"))
             .into_element();
 
@@ -638,18 +638,18 @@ impl SettingsApp {
             Edit::UseCustom => {
                 if let Some(custom) = self.theme_custom.take() {
                     if custom.target == Target::Chrome {
-                        use enzui_shell::chrome_style::{Change as ChromeChange, ChromeColor};
+                        use enzimos_shell::chrome_style::{Change as ChromeChange, ChromeColor};
                         let [r, g, b, _] = custom.value.to_color().into_rgba8();
                         let rgb = u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b);
                         return self.update(Message::Change(
-                            enzui_shell::settings::Change::Chrome(ChromeChange::Color(
+                            enzimos_shell::settings::Change::Chrome(ChromeChange::Color(
                                 ChromeColor::Custom(rgb),
                             )),
                         ));
                     }
                     if custom.target == Target::Border {
-                        use enzui_shell::desktop_preferences::{BorderColor, OptionKey};
-                        use enzui_shell::settings::Change;
+                        use enzimos_shell::desktop_preferences::{BorderColor, OptionKey};
+                        use enzimos_shell::settings::Change;
                         let [r, g, b, _] = custom.value.to_color().into_rgba8();
                         let rgb = i32::from(r) << 16 | i32::from(g) << 8 | i32::from(b);
                         let chosen = self.update(Message::Change(Change::Compositor(
@@ -740,7 +740,7 @@ impl SettingsApp {
 }
 
 pub(super) fn update(
-    store: &mut enzui_shell::theme_store::Store,
+    store: &mut enzimos_shell::theme_store::Store,
     action: Action,
 ) -> Result<(), String> {
     match action {

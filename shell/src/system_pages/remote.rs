@@ -4,11 +4,11 @@ mod keys;
 mod view;
 
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::remote_access::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::remote_access::{
     self as remote, Change, Credentials, Endpoint, Overview, Review, SharingRequest, SshRequest,
 };
-use enzui_shell::tr;
+use enzimos_shell::tr;
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use enzui_widgets::text_field::enz_text_field;
 use iced::widget::{container, row};
@@ -67,13 +67,33 @@ impl Remote {
     fn busy(&self) -> bool {
         self.reviewing.is_some() || self.applying.is_some() || self.key_work.is_some()
     }
+    /// Listen addresses of approved SSH and of running desktop sharing.
+    pub(super) fn listeners(&self) -> Option<(Vec<String>, Vec<String>)> {
+        let overview = self.overview.as_ref()?.as_ref()?;
+        let ssh = overview
+            .ssh
+            .as_ref()
+            .ok()
+            .and_then(|ssh| ssh.setup.as_ref())
+            .filter(|setup| setup.enabled)
+            .map(|setup| setup.addresses.clone())
+            .unwrap_or_default();
+        let sharing = overview
+            .sharing
+            .as_ref()
+            .ok()
+            .and_then(|sharing| sharing.setup.as_ref())
+            .map(|setup| vec![setup.endpoint.address.clone()])
+            .unwrap_or_default();
+        Some((ssh, sharing))
+    }
 }
 
 #[derive(Clone, Debug)]
 pub(in crate::settings_app) enum RemoteMessage {
     Read(u64, Option<Box<Overview>>, Option<Credentials>),
     Invalidated(bool),
-    SessionActivity(enzui_shell::session_activity::State),
+    SessionActivity(enzimos_shell::session_activity::State),
     Edit(Kind),
     Address(String),
     ListenAddress(String, bool),
@@ -177,8 +197,9 @@ impl SettingsApp {
             iced::Subscription::batch([
                 remote::subscription()
                     .map(|unavailable| message(RemoteMessage::Invalidated(unavailable))),
-                enzui_shell::session_activity::subscription()
+                enzimos_shell::session_activity::subscription()
                     .map(|state| message(RemoteMessage::SessionActivity(state))),
+                self.mesh_subscription(),
             ])
         } else {
             iced::Subscription::none()
@@ -333,7 +354,7 @@ impl SettingsApp {
         let state = &mut self.system.remote;
         match msg {
             RemoteMessage::SessionActivity(activity) => {
-                if activity != enzui_shell::session_activity::State::Active {
+                if activity != enzimos_shell::session_activity::State::Active {
                     return Task::none();
                 }
                 if state.loading {

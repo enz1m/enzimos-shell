@@ -1,11 +1,11 @@
 mod parent;
 
 use super::{Message, window};
-use enzui_shell::arm_delay::ArmGate;
-use enzui_shell::desktop_portal::print_portal::{
+use enzimos_shell::arm_delay::ArmGate;
+use enzimos_shell::desktop_portal::print_portal::{
     DialogAnswer, DialogRequest, Duplex, Orientation, Pages,
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
     combo_box::enz_combo_box,
@@ -33,6 +33,7 @@ pub(super) enum Edit {
     Range(String),
     Orientation(Orientation),
     Paper(usize),
+    Scaling(usize),
     Duplex(Duplex),
     Color(bool),
 }
@@ -151,6 +152,13 @@ impl Dialog {
             Edit::Range(value) => choice.page_ranges = value.chars().take(256).collect(),
             Edit::Orientation(value) => choice.orientation = value,
             Edit::Paper(index) => choice.paper = index,
+            Edit::Scaling(index) => {
+                choice.fit = match index {
+                    1 => Some(true),
+                    2 => Some(false),
+                    _ => None,
+                }
+            }
             Edit::Duplex(value) => choice.duplex = Some(value),
             Edit::Color(value) => choice.color = Some(value),
         }
@@ -263,7 +271,7 @@ impl Dialog {
             copies
         } else {
             copies
-                .error(enzui_shell::tr!("shell-print-copies-error", "max" => printer.max_copies()))
+                .error(enzimos_shell::tr!("shell-print-copies-error", "max" => printer.max_copies()))
         };
         let mut fields = column![
             field(
@@ -292,19 +300,6 @@ impl Dialog {
             .spacing(12),
         ]
         .spacing(12);
-        if choice.pages == Pages::Range {
-            let range = enz_text_field("", "1-3, 5", &choice.page_ranges, move |value| {
-                Message::PrintEdit(window, Edit::Range(value))
-            })
-            .aria_label(tr("shell-print-page-range"))
-            .id("print-range".into());
-            let range = if choice.page_ranges.is_empty() || choice.valid_range() {
-                range
-            } else {
-                range.error(tr("shell-print-range-error"))
-            };
-            fields = fields.push(field("shell-print-page-range", range.into_element()));
-        }
         let orientations = Orientation::ALL;
         let orientation = orientations
             .iter()
@@ -384,6 +379,45 @@ impl Dialog {
         }
         if duplex.len() > 1 || color.len() > 1 {
             fields = fields.push(output);
+        }
+        let scaling = field(
+            "shell-scale",
+            combo(
+                window,
+                "shell-scale",
+                vec![
+                    tr("shell-automatic").into(),
+                    tr("shell-fit").into(),
+                    "100%".into(),
+                ],
+                Some(match choice.fit {
+                    None => 0,
+                    Some(true) => 1,
+                    Some(false) => 2,
+                }),
+                Edit::Scaling,
+            ),
+        );
+        if choice.pages == Pages::Range {
+            let range = enz_text_field("", "1-3, 5", &choice.page_ranges, move |value| {
+                Message::PrintEdit(window, Edit::Range(value))
+            })
+            .aria_label(tr("shell-print-page-range"))
+            .id("print-range".into());
+            let range = if choice.page_ranges.is_empty() || choice.valid_range() {
+                range
+            } else {
+                range.error(tr("shell-print-range-error"))
+            };
+            fields = fields.push(
+                row![
+                    field("shell-print-page-range", range.into_element()),
+                    scaling
+                ]
+                .spacing(12),
+            );
+        } else {
+            fields = fields.push(scaling);
         }
         fields.into()
     }

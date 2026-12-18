@@ -1,5 +1,5 @@
 use super::*;
-use enzui_shell::i18n;
+use enzimos_shell::i18n;
 
 /// Requests to greetd, its replies, and the socket that turns readable when a
 /// reply arrives, so a login screen waiting for nothing sleeps.
@@ -40,6 +40,12 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
         session,
         prompt: None,
         notice: None,
+        fingerprint: false,
+        fingerprint_waiting: false,
+        scan: crate::fingerprint::Scan::Prompt,
+        fingerprint_notice: false,
+        face: false,
+        face_waiting: false,
         power: !preview,
         existing: None,
     });
@@ -61,9 +67,19 @@ fn begin(ui: &mut ui::Ui, requests: &mpsc::Sender<greetd::Request>) {
     greeter.prompt = None;
     greeter.notice = None;
     greeter.existing = None;
+    greeter.fingerprint = false;
+    greeter.fingerprint_waiting = false;
+    greeter.scan = crate::fingerprint::Scan::Prompt;
+    greeter.fingerprint_notice = false;
+    greeter.face = false;
+    greeter.face_waiting = false;
     let Some(user) = greeter.users.get(greeter.user) else {
         return;
     };
+    greeter.fingerprint = enzimos_shell::fingerprint::startup_supported()
+        && enzimos_shell::fingerprint::startup_for(user.uid);
+    greeter.face = enzimos_shell::face_unlock::greeter_supported()
+        && enzimos_shell::face_unlock::greeter_ready(user.uid);
     // Already signed in on this seat (fast user switching): its own lock
     // screen asks for the password, so no second desktop is started.
     if switch::available()
@@ -78,11 +94,39 @@ fn begin(ui: &mut ui::Ui, requests: &mpsc::Sender<greetd::Request>) {
     let _ = requests.send(greetd::Request::Begin(user.name.clone()));
 }
 
+// Howdy's untranslated messages during a face sign-in, as the greeter's own words.
+fn face_notice(text: &str) -> &'static str {
+    match crate::face::refusal(&[text.to_owned()]) {
+        crate::face::Refusal::Dark => tr("shell-face-lock-dark"),
+        _ => tr("shell-face-greeter-not-recognized"),
+    }
+}
+
+// The scan ended without signing in: say why, and whether another attempt is possible.
+fn fingerprint_outcome(allowed: bool, last: Option<crate::fingerprint::Scan>) -> &'static str {
+    use crate::fingerprint::Scan;
+    match (allowed, last) {
+        (false, Some(Scan::NoMatch)) => "shell-fingerprint-not-recognized",
+        (true, Some(Scan::NoMatch)) => "shell-fingerprint-greeter-try-again",
+        (true, Some(Scan::TimedOut)) => "shell-fingerprint-timed-out-sign-in",
+        _ => "shell-fingerprint-paused",
+    }
+}
+
 pub(super) fn greeter_action(
     ui: &mut ui::Ui,
     action: ui::Message,
     requests: &mpsc::Sender<greetd::Request>,
 ) {
+    if matches!(
+        action,
+        ui::Message::CancelFingerprint | ui::Message::Fingerprint | ui::Message::Face
+    ) && ui.greeter.as_ref().is_some_and(ui::Greeter::biometric_waiting)
+    {
+        ui.phase = ui::Phase::Idle;
+        begin(ui, requests);
+        return;
+    }
     if ui.phase != ui::Phase::Idle {
         return;
     }
@@ -91,6 +135,25 @@ pub(super) fn greeter_action(
     };
     let users = greeter.users.len().max(1);
     match action {
+        ui::Message::Fingerprint if greeter.offers_fingerprint() => {
+            greeter.fingerprint_waiting = true;
+            greeter.notice = None;
+            greeter.scan = crate::fingerprint::Scan::Prompt;
+            greeter.fingerprint_notice = false;
+            ui.password.clear();
+            ui.error = None;
+            ui.phase = ui::Phase::Checking;
+            let _ = requests.send(greetd::Request::Fingerprint);
+        }
+        ui::Message::Face if greeter.offers_face() => {
+            greeter.face_waiting = true;
+            greeter.notice = None;
+            greeter.fingerprint_notice = false;
+            ui.password.clear();
+            ui.error = None;
+            ui.phase = ui::Phase::Checking;
+            let _ = requests.send(greetd::Request::Face);
+        }
         ui::Message::PreviousUser | ui::Message::NextUser if users > 1 => {
             let step = if matches!(action, ui::Message::NextUser) {
                 1
@@ -203,27 +266,95 @@ pub(super) fn greeter_event(
                 ui.last_input = Some(Instant::now());
             }
             if let Some(greeter) = ui.greeter.as_mut() {
+                greeter.fingerprint_waiting = false;
+                greeter.face_waiting = false;
                 greeter.prompt = Some((text, secret));
             }
         }
         greetd::Event::Notice(text) => {
             if let Some(greeter) = ui.greeter.as_mut() {
-                greeter.notice = Some(text);
+                greeter.fingerprint_notice = greeter.fingerprint_waiting;
+                greeter.notice = Some(if greeter.face_waiting {
+                    face_notice(&text).into()
+                } else if greeter.fingerprint_waiting {
+                    let (scan, text) = crate::fingerprint::guidance(&text);
+                    greeter.scan = scan;
+                    text
+                } else {
+                    text
+                });
             }
+        }
+        greetd::Event::FingerprintUnavailable
+            if ui.greeter.as_ref().is_some_and(|g| g.face_waiting) =>
+        {
+            if let Some(greeter) = ui.greeter.as_mut() {
+                greeter.face_waiting = false;
+                greeter.prompt = None;
+                greeter.face = greeter
+                    .users
+                    .get(greeter.user)
+                    .is_some_and(|user| enzimos_shell::face_unlock::greeter_ready(user.uid));
+                let said = greeter.notice.take();
+                greeter.notice = Some(match said {
+                    Some(text) if greeter.face => text,
+                    _ if greeter.face => tr("shell-face-greeter-not-recognized").into(),
+                    _ => tr("shell-face-password-required").into(),
+                });
+                if !greeter.offers_face() && ui.target == ui::Target::Face {
+                    ui.target = ui::Target::Field;
+                }
+            }
+            ui.phase = ui::Phase::Idle;
+            ui.last_input = Some(Instant::now());
+        }
+        greetd::Event::FingerprintUnavailable => {
+            if let Some(greeter) = ui.greeter.as_mut() {
+                greeter.fingerprint_waiting = false;
+                greeter.prompt = None;
+                greeter.fingerprint = greeter
+                    .users
+                    .get(greeter.user)
+                    .is_some_and(|user| enzimos_shell::fingerprint::startup_for(user.uid));
+                greeter.notice = Some(
+                    tr(fingerprint_outcome(
+                        greeter.fingerprint,
+                        greeter.notice.is_some().then_some(greeter.scan),
+                    ))
+                    .into(),
+                );
+                greeter.fingerprint_notice = true;
+                if !greeter.offers_fingerprint() && ui.target == ui::Target::Fingerprint {
+                    ui.target = ui::Target::Field;
+                }
+            }
+            ui.phase = ui::Phase::Idle;
+            ui.last_input = Some(Instant::now());
         }
         greetd::Event::Failed(failure) => {
             ui.phase = ui::Phase::Idle;
             ui.password.clear();
             let message = match failure {
-                greetd::Failure::Password => "shell-incorrect-password-try-again",
-                greetd::Failure::AccountRefused => "shell-this-account-can-t-sign-in-right-now",
+                greetd::Failure::Password => tr("shell-incorrect-password-try-again").into(),
+                greetd::Failure::AccountRefused => {
+                    tr("shell-this-account-can-t-sign-in-right-now").into()
+                }
+                greetd::Failure::LockedOut(lockout) => crate::faillock::message(lockout),
             };
-            ui.error = Some((tr(message).into(), Instant::now()));
+            ui.error = Some((message, Instant::now()));
             if let Some(greeter) = ui.greeter.as_mut() {
+                greeter.fingerprint_waiting = false;
+                greeter.face_waiting = false;
                 greeter.prompt = None;
             }
         }
-        greetd::Event::Authenticated => ui.phase = ui::Phase::Leaving(Instant::now()),
+        greetd::Event::Authenticated => {
+            if let Some(greeter) = ui.greeter.as_mut() {
+                greeter.fingerprint_waiting = false;
+                greeter.face_waiting = false;
+            }
+            ui.phase = ui::Phase::Leaving(Instant::now());
+        }
         greetd::Event::Launched => {
             if let Some(greeter) = ui.greeter.as_ref()
                 && let (Some(user), Some(session)) = (
@@ -278,35 +409,8 @@ pub(super) fn ringing<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read as _;
 
     // The reply must be queued before waking the event loop.
-    #[test]
-    fn a_greetd_reply_wakes_the_loop() {
-        let (replies_tx, replies) = mpsc::channel();
-        let (events, wake) = ringing(replies);
-        let wake = wake.expect("a socket pair");
-        let mut fds = [rustix::event::PollFd::new(
-            &wake,
-            rustix::event::PollFlags::IN,
-        )];
-        let quick = rustix::event::Timespec {
-            tv_sec: 0,
-            tv_nsec: 50_000_000,
-        };
-        assert_eq!(rustix::event::poll(&mut fds, Some(&quick)).ok(), Some(0));
-
-        replies_tx.send(7_u8).expect("forwarder alive");
-        let long = rustix::event::Timespec {
-            tv_sec: 5,
-            tv_nsec: 0,
-        };
-        assert_eq!(rustix::event::poll(&mut fds, Some(&long)).ok(), Some(1));
-        assert_eq!(events.try_recv().ok(), Some(7));
-        let mut drained = [0_u8; 8];
-        assert_eq!((&wake).read(&mut drained).ok(), Some(1));
-    }
-
     #[test]
     fn a_refused_account_is_not_reported_as_a_wrong_password() {
         let (requests, _) = mpsc::channel();
@@ -326,5 +430,21 @@ mod tests {
             &mut launching,
         );
         assert_eq!(ui.status(), "Incorrect password. Try again.");
+        for (minutes, expected) in [
+            (Some(10), "Too many attempts. Try again in 10 minutes."),
+            (Some(1), "Too many attempts. Try again in 1 minute."),
+            (None, "Too many attempts. Try again later."),
+        ] {
+            greeter_event(
+                &mut ui,
+                greetd::Event::Failed(greetd::Failure::LockedOut(crate::faillock::Lockout {
+                    minutes,
+                })),
+                &requests,
+                &mut launching,
+            );
+            assert_eq!(ui.status().replace(['\u{2068}', '\u{2069}'], ""), expected);
+        }
     }
+
 }

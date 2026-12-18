@@ -4,8 +4,8 @@
 //! service-owner replacement withdraws pending questions.
 
 use enzui_security::secret::SecretText;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 const AGENT_PATH: &str = "/org/freedesktop/NetworkManager/SecretAgent";
-const IDENTIFIER: &str = "dev.enzui.network-secrets";
+const IDENTIFIER: &str = "dev.enzim.network-secrets";
 // NetworkManager gives up on an agent after two minutes.
 const DEADLINE: Duration = Duration::from_secs(110);
 
@@ -235,11 +235,24 @@ pub fn fields(
                 vec![field(key, tr("shell-wi-fi-password"), true)],
             ))
         }
-        "802-1x" => Ok((
-            Kind::Enterprise,
-            message,
-            vec![field("password", "Password", true)],
-        )),
+        "802-1x" => {
+            let tls = named.iter().any(|key| key == "private-key-password")
+                || settings
+                    .get(setting)
+                    .and_then(|section| section.get("eap"))
+                    .and_then(|value| Vec::<String>::try_from(value.try_clone().ok()?).ok())
+                    .is_some_and(|methods| methods == ["tls"]);
+            let credential = if tls {
+                field(
+                    "private-key-password",
+                    tr("shell-wired-private-key-password"),
+                    true,
+                )
+            } else {
+                field("password", tr("shell-password"), true)
+            };
+            Ok((Kind::Enterprise, message, vec![credential]))
+        }
         "wireguard" => Ok((
             Kind::Vpn,
             message,
@@ -662,7 +675,7 @@ mod tests {
 
     use crate::test_bus::Bus;
 
-    const AGENT_NAME: &str = "dev.enzui.TestSecretAgent";
+    const AGENT_NAME: &str = "dev.enzim.TestSecretAgent";
     type Answer = (Settings,);
 
     fn wifi_request() -> (Settings, OwnedObjectPath, String, Vec<String>, u32) {
@@ -844,6 +857,10 @@ mod tests {
                 .unwrap();
                 assert_eq!(message.as_deref(), Some("Enter your token"));
                 assert_eq!(asked.len(), 1);
+                for (method, key) in [("tls", "private-key-password"), ("ttls", "password")] {
+                    let profile = settings(&[("802-1x", "eap", Value::from(vec![method]))]);
+                    assert_eq!(fields(&profile, "802-1x", &[]).unwrap().2[0].key, key);
+                }
                 let openconnect = settings(&[(
                     "vpn",
                     "service-type",

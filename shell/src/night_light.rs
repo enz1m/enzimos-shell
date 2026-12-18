@@ -1,7 +1,7 @@
 //! Scheduled compositor night-light transform without geolocation.
 //! Releases the transform while off and waits when another client owns it.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc;
 use std::time::Duration;

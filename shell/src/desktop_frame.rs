@@ -1,5 +1,5 @@
 use crate::settings::{Metric, Metrics, SidebarEdge};
-use enzui_shell::{i18n::tr, surface_scale::Scale};
+use enzimos_shell::{i18n::tr, surface_scale::Scale};
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::{io::AsyncWriteExt, process::Command, sync::watch};
 

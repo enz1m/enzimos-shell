@@ -2,7 +2,7 @@
 
 With `ENZUI_PRIVILEGED_CLIENTS=enforce`, the compositor filters screen-capture,
 virtual-input, input-method and input-capture globals, restricts compositor
-control requests and reserves `dev.enzui.*` application ids. The compositor also
+control requests and reserves the Shell's own application ids. The compositor also
 filters the text-commit global in every session. The implementation lives in the [Hyprland fork](https://github.com/enz1m/enzim-hyprland).
 
 ## Threat model
@@ -64,8 +64,11 @@ In-process requests from plugins carry no socket peer and are not filtered.
 
 ## Shell application ids
 
-Window rules, hit testing and first-configure placement single out
-`dev.enzui.*` application ids. The compositor keeps such an id only for the
+Window rules, hit testing and first-configure placement single out the
+Shell's own application ids, such as `dev.enzim.Desktop`, `dev.enzim.Settings`
+and `dev.enzim.PortalAccess`. Project apps share the `dev.enzim.` prefix, so the
+compositor reserves an explicit list of names (`enzuiShellAppId` in the fork)
+rather than the prefix. It keeps such an id only for the
 registered shell or an uninjected executable installed in the same directory
 as `ENZUI_SHELL_EXE`, and otherwise leaves the window without an application
 id. X11 windows never keep one.

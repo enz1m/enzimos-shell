@@ -18,20 +18,20 @@ environment variables, settings files or public JSON status.
 
 | Consumer | Service or source | Code |
 | --- | --- | --- |
-| Backups, recovery and memory policy | `org.enzimos.System1` | [System backend](../shell/src/system_settings/enzimos.rs) |
-| Developer setup | `org.enzimos.Developer1` | [Developer client](../shell/src/developer_tools.rs) |
-| Ports, processes and containers | `org.enzimos.DevMonitor1`, version 2 | [Dev Monitor](../shell/src/dev_monitor.rs) |
-| Background app policy | `org.enzimos.Background1` | [Background client](../shell/src/background_apps/client.rs) |
+| Backups, recovery and memory policy | `dev.enzim.System1` | [System backend](../shell/src/system_settings/enzimos.rs) |
+| Developer setup | `dev.enzim.Developer1` | [Developer client](../shell/src/developer_tools.rs) |
+| Ports, processes and containers | `dev.enzim.DevMonitor1`, version 2 | [Dev Monitor](../shell/src/dev_monitor.rs) |
+| Background app policy | `dev.enzim.Background1` | [Background client](../shell/src/background_apps/client.rs) |
 | Flatpak overrides | Shared permissions worker | [Sandbox policy](../shell/src/sandbox_policy.rs) |
 | Account administration | AccountsService and polkit | [Account client](../shell/src/user_accounts.rs) |
 | Controller testing | Seat-authorized kernel event nodes | [Controller reader](../shell/src/controllers.rs) |
 | Desktop game request | `com.feralinteractive.GameMode` | [GameMode client](../shell/src/game_mode.rs) |
-| Animation power boost | `dev.enzui.PowerBoost1` (`enzui-power-boost`) | [Boost client](../shell/src/power_boost.rs), [helper](../power-boost/src/lib.rs) |
+| Animation power boost | `dev.enzim.PowerBoost1` (`enzimos-power-boost`) | [Boost client](../shell/src/power_boost.rs), [helper](../power-boost/src/lib.rs) |
 | Device firmware | fwupd (`org.freedesktop.fwupd`, `fwupdmgr`) | [Firmware client](../shell/src/firmware.rs) |
-| Location | GeoClue agent and `dev.enzui.Location` | [Location agent](../shell/src/location.rs) |
+| Location | GeoClue agent and `dev.enzim.Location` | [Location agent](../shell/src/location.rs) |
 | Thunderbolt approval | bolt (`org.freedesktop.bolt`) | [Thunderbolt client](../shell/src/thunderbolt.rs) |
 | Disks and partitions | UDisks2 | [Disks client](../shell/src/disks.rs) |
-| Fingerprints | fprintd (`net.reactivated.Fprint`); lock screen PAM `enzui-fingerprint` | [Fingerprint client](../shell/src/fingerprint.rs) |
+| Fingerprints | fprintd (`net.reactivated.Fprint`); lock screen PAM `enzimos-fingerprint` | [Fingerprint client](../shell/src/fingerprint.rs) |
 | VPNs added by hand | NetworkManager settings service | [VPN forms](../shell/src/vpn_manual.rs) |
 
 ## Backups and recovery
@@ -121,7 +121,7 @@ only selected general keys, preserving unrelated options and scripts.
 
 ### Animation power boost
 
-The Shell and lock ask `dev.enzui.PowerBoost1` for a boost when motion starts:
+The Shell and lock ask `dev.enzim.PowerBoost1` for a boost when motion starts:
 panels, launcher, overview and window switching, compositor window and desktop
 changes, lock start, waking the lock prompt, typing and unlocking. The
 bus-activated root helper sets every cpufreq policy's energy-performance
@@ -129,7 +129,7 @@ preference (EPP) to `performance` for 1.5 s after the latest request, then
 writes the previous value back. Clients send at most one request per 500 ms.
 The helper exits after a minute without requests.
 
-polkit grants `dev.enzui.power-boost` only to active local sessions, so any
+polkit grants `dev.enzim.power-boost` only to active local sessions, so any
 process there, including a Flatpak with system-bus access, can keep the boost
 alive by repeating requests, as power-profiles-daemon already lets it switch to
 the performance profile. The helper
@@ -139,7 +139,7 @@ amd-pstate), under a `performance` or `power-saver` profile, with a
 `auto-epp` runs. It never bus-activates power-profiles-daemon. A value is
 restored only if it is still `performance`, the governor is unchanged and the
 profile is unchanged; otherwise the newer choice stays and boosts pause for a
-minute. A marker under `/run/enzui-power-boost` lets a restarted helper end a
+minute. A marker under `/run/enzimos-power-boost` lets a restarted helper end a
 boost its crashed predecessor began, under the same rule. One-shot managers
 such as TLP keep working: a value they write during a boost wins.
 
@@ -159,13 +159,13 @@ and [compositor admission](privileged-clients.md).
   from fwupd's D-Bus interface; "Check now" runs `fwupdmgr refresh` and Install
   runs `fwupdmgr update <device>`, which download, verify and ask polkit.
   Nothing is checked automatically.
-- **Location** (Settings > Apps > Location): `enzui-location-agent`, supervised
+- **Location** (Settings > Apps > Location): `enzimos-location-agent`, supervised
   by the shell like the polkit agent, is the only GeoClue agent the enzimOS
   policy accepts. It registers only once GeoClue runs (it never starts it) and
   caps apps at city level (Approximate) or allows nearby Wi-Fi (Precise); Off
   keeps it unregistered, so GeoClue refuses every app. Settings changes the
-  choice through `dev.enzui.Location` on the session bus, or saves it in
-  `enzui-shell/location.json` when the agent is not running.
+  choice through `dev.enzim.Location` on the session bus, or saves it in
+  `enzimos-shell/location.json` when the agent is not running.
 - **Thunderbolt** (Settings > Thunderbolt, only with a Thunderbolt controller):
   bolt's devices and security level; Allow enrolls a device (remembered), Forget
   removes it; bolt asks polkit.
@@ -174,20 +174,39 @@ and [compositor admission](privileged-clients.md).
   on the target themselves, because UDisks' `tear-down` option also edits
   fstab/crypttab and always needs an administrator. Disks holding the running
   system are read-only here; internal disks ask polkit for an administrator.
-- **Fingerprints** (Settings > Users): enrollment through fprintd (polkit asks
-  for the user's own password). The lock screen runs the `enzui-fingerprint` PAM
-  service (pam_fprintd only) in a thread beside the password and shows the
-  reader's messages; three wrong fingers end it until the next lock. An attempt
-  that a sleep or an overheated reader ends starts again. A finger never
-  unlocks saved credentials: while the Secret Service's default collection is
-  locked, the lock asks for the password, which oo7's PAM hook passes on. If that
-  password leaves the collection locked, fingerprints return while it stays
-  locked. Sign-in at the greeter, sudo and administrator approval keep the
-  password.
+- **Fingerprints** (Settings > Users): fprintd reports the reader and stores
+  the enrolled fingers. Polkit requires the user's password for enrollment and
+  deletion. The lock screen runs the `enzimos-fingerprint` PAM service in a
+  separate thread from password authentication. A password sign-in or unlock
+  opens a 48-hour window in root-owned boot state. Three unsuccessful matches
+  across the lock and greeter close the window until the next password.
+  When the Secret Service's default collection is locked, the lock gives the
+  password to oo7 first. The enzimOS greeter only offers fingerprint sign-in
+  to an opted-in account with a fresh receipt. Its explicit fingerprint
+  request uses a separate PAM service and records mismatches with faillock.
+  The password field uses the distribution password stack. The first sign-in after a
+  reboot and the first sign-in after a password change require a password.
+  A password change also requires fresh authorization for fingerprint sign-in.
+  An additional preference authorizes automatic keyring unlock. At the next
+  password sign-in, oo7 derives the encryption key of the existing Login
+  collection and the TPM protects that key. The login password remains the
+  normal way to open the collection. After fingerprint authentication, the
+  registered local graphical seat0 session passes only the collection key
+  to oo7 over a private descriptor. Secret Service remains shared by
+  sessions of the same UID. Changes to the account password or account
+  identity revoke consent. Changes to the collection password or Secure Boot
+  policy, TPM clear and disabling the preference invalidate the credential.
+  The user can always open the keyring with its password.
+  The feature covers fingerprint sign-in. TPM disk unlock leaves desktop
+  authentication to the greeter. UEFI protection binds to the Secure Boot
+  policy in PCR 7. NV-based unlock lacks a boot-policy binding and is off on
+  boards that ship with an unlocked bootloader.
+  Administrator approval requires the password because an unbound touch
+  cannot confirm the action being authorized.
 - **Saved passwords**: oo7 provides the Secret Service. In an enzUI session
   it sends every graphical password prompt, whether to unlock a keyring,
-  create one or change its password, to `enzui-keyring-prompt` over
-  `dev.enzui.SecretPrompter1`. The dialog names the asking app from its
+  create one or change its password, to `enzimos-keyring-prompt` over
+  `dev.enzim.SecretPrompter1`. The dialog names the asking app from its
   systemd unit and accepts requests only from the owner of
   `org.freedesktop.secrets`. The GNOME prompter is not used in enzUI.
 - **VPNs**: hand-added L2TP/IPsec, IKEv2, Cisco IPsec, PPTP and OpenConnect
@@ -202,7 +221,7 @@ and [compositor admission](privileged-clients.md).
   folders, a person's exclusions, removals still waiting for the backup drive)
   and "Space" (backup drive use and limit, earlier versions and system
   snapshots on this computer, the free-space floor, where the home's space
-  goes and what is not backed up). It reads `org.enzimos.History1`
+  goes and what is not backed up). It reads `dev.enzim.History1`
   (`history_client`) and the System1 `backups` query; a drive that is not
   connected shows "Connect … to back up" instead of a failure.
 - The shell checks the backup status two minutes after login and every half

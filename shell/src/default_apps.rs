@@ -1,11 +1,11 @@
 //! XDG MIME defaults from installed desktop entries; terminal choice uses compositor
 //! preferences.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-pub const RETIRED_ASSISTANT_DESKTOP_ID: &str = "dev.enzui.Assistant.desktop";
+pub const RETIRED_ASSISTANT_DESKTOP_ID: &str = "dev.enzim.Assistant.desktop";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
@@ -68,7 +68,7 @@ impl Kind {
                 "audio/x-wav",
                 "audio/mp4",
             ],
-            Self::Video => &["video/mp4", "video/webm", "video/x-matroska", "video/ogg"],
+            Self::Video => VIDEO_TYPES,
             Self::Photos => &["image/jpeg", "image/png", "image/gif", "image/webp"],
             Self::Files => &["inode/directory"],
             Self::Text => &["text/plain", "text/markdown"],
@@ -77,6 +77,28 @@ impl Kind {
         }
     }
 }
+
+// Every video type the shipped system list defaults to Video, the most common first.
+const VIDEO_TYPES: &[&str] = &[
+    "video/mp4",
+    "video/webm",
+    "video/x-matroska",
+    "video/ogg",
+    "video/3gpp",
+    "video/3gpp2",
+    "video/matroska",
+    "video/mp2t",
+    "video/mpeg",
+    "video/quicktime",
+    "video/vnd.avi",
+    "video/x-flv",
+    "video/x-m4v",
+    "video/x-ms-wmv",
+    "video/x-msvideo",
+];
+
+// Older Settings releases wrote a video player choice for these types only.
+const EARLIER_VIDEO_TYPES: [&str; 4] = ["video/mp4", "video/webm", "video/x-matroska", "video/ogg"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct App {
@@ -287,7 +309,7 @@ pub(crate) fn desktop_file(id: &str) -> Option<(PathBuf, Option<String>)> {
 }
 
 /// An installed app's localized name and icon, for a desktop entry ID such
-/// as `io.github.enzui.Music.desktop`. Hidden entries still name their app.
+/// as `dev.enzim.Music.desktop`. Hidden entries still name their app.
 pub fn app_identity(id: &str) -> Option<(String, Option<PathBuf>)> {
     let (path, _) = desktop_file(id)?;
     let text = std::fs::read_to_string(path)
@@ -302,7 +324,7 @@ pub fn app_identity(id: &str) -> Option<(String, Option<PathBuf>)> {
             fields.entry(key.trim()).or_insert_with(|| value.trim());
         }
     }
-    let name: String = enzui_shell::i18n::desktop_text(&fields, "Name")?
+    let name: String = enzimos_shell::i18n::desktop_text(&fields, "Name")?
         .chars()
         .filter(|c| !c.is_control())
         .take(64)
@@ -517,7 +539,7 @@ fn query_now(mime: &str) -> Option<String> {
     (!id.is_empty() && id != RETIRED_ASSISTANT_DESKTOP_ID).then_some(id)
 }
 
-const INSTALLED_TERMINAL: &str = "/usr/lib/enzui/apps/terminal-emulator";
+const INSTALLED_TERMINAL: &str = "/usr/lib/enzimos-desktop/apps/enzim-terminal";
 
 /// The installed candidates and current choices (blocking); `terminal` is
 /// the chosen program, empty for the installed one.
@@ -583,9 +605,9 @@ pub fn demo() -> Choices {
         program: program.map(str::to_owned),
         icon: crate::icon_theme::lookup(icon, 32),
     };
-    let browser = app("org.enzim.Browser", "Browser", "org.enzim.Browser", None);
+    let browser = app("dev.enzim.Browser", "Browser", "dev.enzim.Browser", None);
     let firefox = app("firefox", "Firefox", "firefox", None);
-    let mail = app("io.github.enzui.Mail", "Mail", "io.github.enzui.Mail", None);
+    let mail = app("dev.enzim.Mail", "Mail", "dev.enzim.Mail", None);
     let thunderbird = app(
         "org.mozilla.Thunderbird",
         "Thunderbird",
@@ -593,38 +615,38 @@ pub fn demo() -> Choices {
         None,
     );
     let calendar = app(
-        "io.github.enzui.Calendar",
+        "dev.enzim.Calendar",
         "Calendar",
-        "io.github.enzui.Calendar",
+        "dev.enzim.Calendar",
         None,
     );
     let music = app(
-        "io.github.enzui.Music",
+        "dev.enzim.Music",
         "Music",
-        "io.github.enzui.Music",
+        "dev.enzim.Music",
         None,
     );
     let video = app(
-        "io.github.enzui.Video",
+        "dev.enzim.Video",
         "Video",
-        "io.github.enzui.Video",
+        "dev.enzim.Video",
         None,
     );
     let mpv = app("mpv", "mpv Media Player", "mpv", None);
     let vlc = app("vlc", "VLC media player", "vlc", None);
-    let photos = app("org.enzimos.Photos", "Photos", "org.enzimos.Photos", None);
+    let photos = app("dev.enzim.Photos", "Photos", "dev.enzim.Photos", None);
     let files = app(
-        "io.github.enzui.Files",
+        "dev.enzim.Files",
         "Files",
-        "io.github.enzui.Files",
+        "dev.enzim.Files",
         None,
     );
-    let text = app("io.github.enzui.Text", "Text", "io.github.enzui.Text", None);
+    let text = app("dev.enzim.Text", "Text", "dev.enzim.Text", None);
     let zed = app("dev.zed.Zed", "Zed", "zed", None);
     let terminal = app(
-        "io.github.enzui.Terminal",
+        "dev.enzim.Terminal",
         "Terminal",
-        "io.github.enzui.Terminal",
+        "dev.enzim.Terminal",
         Some("enzui-terminal"),
     );
     let foot = app("foot", "Foot", "foot", Some("foot"));
@@ -764,6 +786,73 @@ fn retired_association(id: &str) -> bool {
     id.trim() == RETIRED_ASSISTANT_DESKTOP_ID
 }
 
+/// Extends a video player chosen in Settings for only the four common video
+/// types to every other video type (blocking), so the system list cannot open
+/// those in Video instead. Types the user set elsewhere stay as they are.
+pub fn widen_video_choice() -> std::io::Result<()> {
+    own_list().map_or(Ok(()), |path| {
+        let user = path.with_file_name("mimeapps.list");
+        widen_video_choice_in(&path, &user)
+    })
+}
+
+fn widen_video_choice_in(path: &std::path::Path, user: &std::path::Path) -> std::io::Result<()> {
+    use enzui_core::atomic_state::{StateLock, save_atomic_raw};
+    use std::{fs, io::ErrorKind};
+
+    match fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() => return Ok(()),
+        Ok(_) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    }
+    let _lock = StateLock::try_acquire(path)?.ok_or(ErrorKind::WouldBlock)?;
+    let current = fs::read_to_string(path)?;
+    let chosen = default_entries(&current);
+    let mut earlier = EARLIER_VIDEO_TYPES.iter().map(|mime| chosen.get(*mime));
+    let Some(Some(id)) = earlier.next() else {
+        return Ok(());
+    };
+    if id.is_empty() || !earlier.all(|other| other == Some(id)) {
+        return Ok(());
+    }
+    let elsewhere = match fs::read_to_string(user) {
+        Ok(text) => default_entries(&text),
+        Err(error) if error.kind() == ErrorKind::NotFound => BTreeMap::new(),
+        Err(error) => return Err(error),
+    };
+    let missing: Vec<&str> = VIDEO_TYPES
+        .iter()
+        .copied()
+        .filter(|mime| !chosen.contains_key(*mime) && !elsewhere.contains_key(*mime))
+        .collect();
+    if !missing.is_empty() {
+        save_atomic_raw(path, with_defaults(&current, &missing, id).as_bytes())?;
+    }
+    Ok(())
+}
+
+// The `[Default Applications]` entries of an association list, each with
+// its first-listed application.
+fn default_entries(text: &str) -> BTreeMap<String, String> {
+    let mut entries = BTreeMap::new();
+    let mut defaults = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            defaults = line == "[Default Applications]";
+        } else if defaults
+            && !line.starts_with('#')
+            && let Some((mime, ids)) = line.split_once('=')
+        {
+            let first = ids.split(';').map(str::trim).find(|id| !id.is_empty());
+            entries
+                .entry(mime.trim().to_owned())
+                .or_insert_with(|| first.unwrap_or_default().to_owned());
+        }
+    }
+    entries
+}
+
 fn write_defaults(types: &[&str], id: &str) -> std::io::Result<()> {
     let path = own_list().ok_or_else(|| std::io::Error::other("no configuration folder"))?;
     update_defaults(&path, types, id)
@@ -842,20 +931,20 @@ mod tests {
         let path = folder.path().join("enzui-mimeapps.list");
         let existing = concat!(
             "[Default Applications]\r\n",
-            "text/plain=dev.enzui.Assistant.desktop;io.github.enzui.Text.desktop;\r\n",
-            "text/markdown=dev.enzui.Assistant.desktop\r\n",
+            "text/plain=dev.enzim.Assistant.desktop;dev.enzim.Text.desktop;\r\n",
+            "text/markdown=dev.enzim.Assistant.desktop\r\n",
             "[Added Associations]\n",
-            "text/plain=io.github.enzui.Text.desktop;dev.enzui.Assistant.desktop;\n",
+            "text/plain=dev.enzim.Text.desktop;dev.enzim.Assistant.desktop;\n",
             "[Custom]\n",
-            "text/plain=dev.enzui.Assistant.desktop",
+            "text/plain=dev.enzim.Assistant.desktop",
         );
         let expected = concat!(
             "[Default Applications]\r\n",
-            "text/plain=io.github.enzui.Text.desktop;\r\n",
+            "text/plain=dev.enzim.Text.desktop;\r\n",
             "[Added Associations]\n",
-            "text/plain=io.github.enzui.Text.desktop;\n",
+            "text/plain=dev.enzim.Text.desktop;\n",
             "[Custom]\n",
-            "text/plain=dev.enzui.Assistant.desktop",
+            "text/plain=dev.enzim.Assistant.desktop",
         );
         std::fs::write(&path, existing).unwrap();
         retire_assistant_from(&path).unwrap();
@@ -870,7 +959,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("enzui-mimeapps.list");
         let types = &["text/plain"];
-        let app = "io.github.enzui.Text.desktop";
+        let app = "dev.enzim.Text.desktop";
 
         std::fs::write(&path, [0xff]).unwrap();
         let error = update_defaults(&path, types, app).unwrap_err();
@@ -887,7 +976,7 @@ mod tests {
         update_defaults(&path, types, app).unwrap();
         assert_eq!(
             std::fs::read_to_string(path).unwrap(),
-            "[Default Applications]\ntext/plain=io.github.enzui.Text.desktop\n"
+            "[Default Applications]\ntext/plain=dev.enzim.Text.desktop\n"
         );
     }
 }

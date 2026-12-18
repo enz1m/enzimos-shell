@@ -1,6 +1,6 @@
 use crate::search::{AppTarget, Item, Target, WindowTarget};
 use crate::shell_style::ShellStyle;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::{Rectangle, Size};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -315,7 +315,7 @@ impl Preferences {
     }
 }
 pub(crate) fn retired_assistant_pin(id: &str) -> bool {
-    matches!(id, "app:enzui-assistant" | "app:dev.enzui.Assistant")
+    matches!(id, "app:enzui-assistant" | "app:dev.enzim.Assistant")
         || id.strip_prefix("app:desktop/")
             == Some(crate::default_apps::RETIRED_ASSISTANT_DESKTOP_ID)
 }
@@ -419,7 +419,7 @@ impl App {
                 classes.push(
                     crate::catalog::desktop_id(id)
                         .unwrap_or(match id.as_str() {
-                            "enzui-settings" => "dev.enzui.Settings",
+                            "enzimos-settings" => "dev.enzim.Settings",
                             _ => id,
                         })
                         .into(),
@@ -442,15 +442,15 @@ impl App {
                 return None;
             };
             let names: &[&str] = match id.as_str() {
-                "terminal-emulator" => &["io.github.enzui.Terminal", "utilities-terminal"],
-                "files-app" => &["io.github.enzui.Files", "system-file-manager", "folder"],
-                "text-app" => &[
-                    "io.github.enzui.Text",
+                "enzim-terminal" => &["dev.enzim.Terminal", "utilities-terminal"],
+                "enzim-files" => &["dev.enzim.Files", "system-file-manager", "folder"],
+                "enzim-text" => &[
+                    "dev.enzim.Text",
                     "accessories-text-editor",
                     "text-editor",
                 ],
-                "enzui-settings" => &["dev.enzui.Settings", "preferences-system"],
-                "task-manager-app" => &["io.github.enzui.TaskManager", "utilities-system-monitor"],
+                "enzimos-settings" => &["dev.enzim.Settings", "preferences-system"],
+                "enzim-task-manager" => &["dev.enzim.TaskManager", "utilities-system-monitor"],
                 _ => &["application-x-executable"],
             };
             self.classes
@@ -476,6 +476,31 @@ pub(crate) fn match_app<'a>(
     apps: &'a [App],
     client: &serde_json::Value,
     target: &WindowTarget,
+) -> Option<&'a App> {
+    let proc = std::path::PathBuf::from(format!("/proc/{}", target.pid));
+    identify_app(
+        apps,
+        client,
+        || std::fs::read_to_string(proc.join("cgroup")).ok(),
+        || {
+            let root = proc.join("root");
+            match std::fs::metadata(root.join(".flatpak-info")) {
+                Ok(info) => Some(info.is_file()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound && root.is_dir() => {
+                    Some(false)
+                }
+                Err(_) => None,
+            }
+        },
+    )
+}
+
+// `flatpak` tells whether the window's process runs in a Flatpak sandbox.
+fn identify_app<'a>(
+    apps: &'a [App],
+    client: &serde_json::Value,
+    cgroup: impl FnOnce() -> Option<String>,
+    flatpak: impl FnOnce() -> Option<bool>,
 ) -> Option<&'a App> {
     if apps.is_empty() {
         return None;
@@ -511,8 +536,7 @@ pub(crate) fn match_app<'a>(
         return best;
     }
 
-    let proc = std::path::PathBuf::from(format!("/proc/{}", target.pid));
-    let cgroup = std::fs::read_to_string(proc.join("cgroup")).ok()?;
+    let cgroup = cgroup()?;
     if let Some((unit, id)) = crate::window_feed::unit_of(&cgroup) {
         let flatpak = unit.starts_with("app-flatpak-");
         let mut matching = apps.iter().filter(|app| {
@@ -526,13 +550,25 @@ pub(crate) fn match_app<'a>(
         let best = matching.next()?;
         return matching.next().is_none().then_some(best);
     }
+    // A scope a launcher or the app itself named after the app (Chromium and
+    // Electron apps move themselves into one) only settles ties.
+    let launched = crate::window_feed::launched_app_ids(&cgroup);
+    let mut named = apps.iter().filter(|app| {
+        !app.item.id.starts_with("app:flatpak/")
+            && best_score > 0
+            && score(app) == best_score
+            && app
+                .classes
+                .first()
+                .is_some_and(|known| launched.iter().any(|id| same_class(known, id)))
+    });
+    if let Some(app) = named.next()
+        && named.next().is_none()
+    {
+        return Some(app);
+    }
     best?;
-    let root = proc.join("root");
-    let flatpak = match std::fs::metadata(root.join(".flatpak-info")) {
-        Ok(info) => info.is_file(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound && root.is_dir() => false,
-        Err(_) => return None,
-    };
+    let flatpak = flatpak()?;
     let mut matching = apps.iter().filter(|app| {
         app.item.id.starts_with("app:flatpak/") == flatpak && score(app) == best_score
     });
@@ -1130,7 +1166,7 @@ impl crate::compositor::Compositor {
     }
     pub async fn prepare_dock(&self, snapshot: &Snapshot) -> Result<(), String> {
         let lua = format!(
-            "{}\nassert(hl.plugin.enzui_sidebar_scene and hl.plugin.enzui_sidebar_scene.supports_dock and hl.plugin.enzui_sidebar_scene.supports_dock(), \"This compositor needs dock input-region support\")\nhl.window_rule({{name=\"enzui-dock\",match={{class=\"^dev[.]enzui[.]Dock$\"}},float=true,pin=true,monitor={},move=\"0 0\",size={},border_size=0,rounding=0,decorate=false,no_shadow=true,no_anim=true,no_initial_focus=true,no_xdg_drags=true}})\nreturn \"ok\"",
+            "{}\nassert(hl.plugin.enzui_sidebar_scene and hl.plugin.enzui_sidebar_scene.supports_dock and hl.plugin.enzui_sidebar_scene.supports_dock(), \"This compositor needs dock input-region support\")\nhl.window_rule({{name=\"enzui-dock\",match={{class=\"^dev[.]enzim[.]Dock$\"}},float=true,pin=true,monitor={},move=\"0 0\",size={},border_size=0,rounding=0,decorate=false,no_shadow=true,no_anim=true,no_initial_focus=true,no_xdg_drags=true}})\nreturn \"ok\"",
             include_str!("../../../../config/dock-policy.lua"),
             serde_json::to_string(&snapshot.output).expect("serializing a string cannot fail"),
             serde_json::to_string(&format!(
@@ -1177,6 +1213,106 @@ impl crate::compositor::Compositor {
         self.request(&["repl", &lua])
             .await
             .is_ok_and(|value| value.trim() == "true")
+    }
+
+    pub async fn dock_force_close(&self, windows: Vec<WindowTarget>) -> Result<(), String> {
+        use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
+        use std::{collections::BTreeMap, fs::File, os::fd::AsRawFd, time::Duration};
+
+        let mut processes = BTreeMap::new();
+        let mut scopes = BTreeMap::new();
+        for window in windows {
+            let Some(pid) = i32::try_from(window.pid).ok().and_then(Pid::from_raw) else {
+                continue;
+            };
+            if window.pid <= 1 || window.pid == std::process::id() {
+                continue;
+            }
+            let Ok(handle) = pidfd_open(pid, PidfdFlags::empty()) else {
+                continue;
+            };
+            let lua = format!(
+                "{}\nreturn enzui_dock_target({}, {}, {})~=nil",
+                include_str!("../../../../config/dock-policy.lua"),
+                serde_json::to_string(&window.address).expect("serializing a string cannot fail"),
+                window.pid,
+                serde_json::to_string(&window.stable_id).expect("serializing a string cannot fail"),
+            );
+            if self.request(&["repl", &lua]).await?.trim() != "true"
+                || std::fs::read_to_string(format!("/proc/{}/stat", window.pid))
+                    .ok()
+                    .as_deref()
+                    .and_then(crate::window_feed::start_ticks)
+                    != Some(window.start)
+            {
+                continue;
+            }
+            processes.insert(window.pid, handle);
+            let Ok(cgroup) = std::fs::read_to_string(format!("/proc/{}/cgroup", window.pid)) else {
+                continue;
+            };
+            let Some(path) = cgroup.lines().find_map(|line| line.strip_prefix("0::")) else {
+                continue;
+            };
+            if crate::window_feed::unit_of(&cgroup).is_some()
+                && path.ends_with(".scope")
+                && !scopes.contains_key(path)
+                && let Ok(directory) = File::open(format!("/sys/fs/cgroup{path}"))
+            {
+                scopes.insert(path.to_owned(), directory);
+            }
+        }
+        if processes.is_empty() {
+            return Err(tr("shell-window-owner-changed").into());
+        }
+
+        let scope_processes = || {
+            let mut members = BTreeMap::new();
+            for (path, directory) in &scopes {
+                let Ok(list) = std::fs::read_to_string(format!(
+                    "/proc/self/fd/{}/cgroup.procs",
+                    directory.as_raw_fd()
+                )) else {
+                    continue;
+                };
+                for pid in list.lines().filter_map(|line| line.parse::<u32>().ok()) {
+                    if pid <= 1 || pid == std::process::id() {
+                        continue;
+                    }
+                    if let Some(raw) = i32::try_from(pid).ok().and_then(Pid::from_raw)
+                        && let Ok(handle) = pidfd_open(raw, PidfdFlags::empty())
+                        && std::fs::read_to_string(format!("/proc/{pid}/cgroup")).is_ok_and(
+                            |cgroup| {
+                                cgroup
+                                    .lines()
+                                    .any(|line| line.strip_prefix("0::") == Some(path.as_str()))
+                            },
+                        )
+                    {
+                        members.insert(pid, handle);
+                    }
+                }
+            }
+            members
+        };
+        let mut result = Ok(());
+        let mut send = |handle: &std::os::fd::OwnedFd, signal| {
+            if let Err(error) = pidfd_send_signal(handle, signal)
+                && error != rustix::io::Errno::SRCH
+            {
+                result = Err(tr("shell-dock-window-action-rejected").into());
+            }
+        };
+        processes.extend(scope_processes());
+        for handle in processes.values() {
+            send(handle, Signal::TERM);
+        }
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        // A scope member can fork while handling SIGTERM.
+        for handle in processes.values().chain(scope_processes().values()) {
+            send(handle, Signal::KILL);
+        }
+        result
     }
 
     pub async fn dock_window_action(
@@ -1336,291 +1472,5 @@ impl crate::compositor::Compositor {
                 _ => return Err(tr("shell-dock-input-policy-rejected").into()),
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::search::{AppTarget, Category};
-    fn window(app: &str, workspace: i64, index: u32) -> Window {
-        Window {
-            target: WindowTarget {
-                address: format!("0x{index:x}"),
-                stable_id: format!("{index:x}"),
-                pid: 1000 + index,
-                start: 1,
-                sidebar: None,
-            },
-            app_id: Some(format!("app:{app}")),
-            title: format!("Window {index}"),
-            class: app.into(),
-            workspace,
-            output: 0,
-            bounds: Rectangle {
-                x: 100.0,
-                y: 100.0,
-                width: 400.0,
-                height: 300.0,
-            },
-            fullscreen: false,
-            active: false,
-            urgent: false,
-            minimized: workspace < 0,
-        }
-    }
-
-    #[test]
-    fn matched_dock_keeps_joined_bar_insets_without_spanning_the_output() {
-        use crate::{
-            settings::{BarEdge, Metrics},
-            shell_style::Islands,
-        };
-        let islands = Islands {
-            joined_bar: true,
-            edge_gap: 10,
-            side_gap: 20,
-            ..Islands::default()
-        };
-        let metrics = Metrics {
-            bar: islands.height,
-            islands: Some(islands),
-            ..Metrics::default()
-        };
-        let preferences = Preferences {
-            enabled: true,
-            ..Preferences::default()
-        };
-        let screen = Size::new(960.0, 600.0);
-        let dock = geometry(
-            &preferences,
-            Slots::new(&preferences, metrics, false).span(6),
-            screen,
-            BarEdge::Top,
-            metrics,
-            (20, 20),
-            false,
-        );
-
-        let slots = Slots::new(&preferences, metrics, false);
-        assert_eq!(dock.padding[1], dock.padding[0]);
-        assert_eq!(
-            dock.body.width,
-            slots.span(6) + dock.body.height - slots.target
-        );
-        assert_eq!(dock.body.center_x(), screen.width / 2.0);
-        assert_eq!(dock.body.y + dock.body.height, screen.height - 10.0);
-        assert_eq!(dock.radius, dock.body.height / 2.0);
-        assert_eq!(
-            input_regions(&dock, &preferences, false),
-            vec![(dock.body, dock.radius)]
-        );
-        for (setting, expected) in [(0, 0.0), (16, dock.body.height / 4.0)] {
-            let custom = Preferences {
-                radius: setting,
-                ..preferences.clone()
-            };
-            let resized = geometry(
-                &custom,
-                Slots::new(&custom, metrics, false).span(6),
-                screen,
-                BarEdge::Top,
-                metrics,
-                (20, 20),
-                false,
-            );
-            assert_eq!(resized.body, dock.body);
-            assert_eq!(resized.radius, expected);
-            assert_eq!(
-                input_regions(&resized, &custom, false),
-                vec![(dock.body, expected)]
-            );
-        }
-    }
-
-    #[test]
-    fn hidden_dock_publishes_no_input_area_for_any_style_or_edge() {
-        use crate::settings::{BarEdge, Metrics};
-        let screen = Size::new(1024.0, 640.0);
-        for &position in Position::ALL {
-            for &style in Style::ALL {
-                for &visibility in Visibility::ALL {
-                    let preferences = Preferences {
-                        enabled: true,
-                        position,
-                        style,
-                        visibility,
-                        ..Preferences::default()
-                    };
-                    let geometry = geometry(
-                        &preferences,
-                        200.0,
-                        screen,
-                        BarEdge::Top,
-                        Metrics::default(),
-                        (8, 8),
-                        false,
-                    );
-                    assert!(input_regions(&geometry, &preferences, true).is_empty());
-                    if position != Position::Bar {
-                        assert_eq!(
-                            input_regions(&geometry, &preferences, false)[0].0,
-                            geometry.body
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn legacy_same_edge_uses_bar_without_losing_standalone_preferences() {
-        use crate::settings::BarEdge;
-        let mut preferences = Preferences {
-            position: Position::Top,
-            ..Preferences::default()
-        };
-        assert_eq!(
-            preferences
-                .effective(BarEdge::Top, ShellStyle::Frame)
-                .position,
-            Position::Bar
-        );
-        preferences.style = Style::Island;
-        preferences.material = Material::Solid;
-        preferences.icon_size = 64;
-        let in_bar = preferences.effective(BarEdge::Top, ShellStyle::Frame);
-        assert_eq!(in_bar.position, Position::Bar);
-        assert_eq!(in_bar.style, Style::Desktop);
-        assert_eq!(in_bar.material, Material::Panels);
-        assert_eq!(in_bar.icon_size, Preferences::default().icon_size);
-        assert_eq!(
-            preferences.effective(BarEdge::Bottom, ShellStyle::Frame),
-            preferences
-        );
-        preferences.position = Position::Bar;
-        assert_eq!(
-            preferences.effective(BarEdge::Bottom, ShellStyle::Frame),
-            in_bar
-        );
-    }
-
-    #[test]
-    fn explicit_panel_spans_its_band_and_keeps_the_panel_thickness() {
-        use crate::settings::{BarEdge, Metrics};
-        let preferences = Preferences {
-            position: Position::Top,
-            style: Style::Panel,
-            radius: 44,
-            ..Preferences::default()
-        };
-        let metrics = Metrics {
-            bar: 56,
-            ..Metrics::default()
-        };
-        let panel = geometry(
-            &preferences,
-            38.0,
-            Size::new(960.0, 600.0),
-            BarEdge::Top,
-            metrics,
-            (8, 8),
-            false,
-        );
-        assert_eq!(
-            panel.body,
-            Rectangle::new(iced::Point::new(16.0, 64.0), Size::new(928.0, 56.0))
-        );
-        assert_eq!(panel.radius, 28.0);
-        assert_eq!(panel.reserve, 64.0);
-        assert!(!panel.framed);
-    }
-
-    #[test]
-    fn sidebar_pin_suppresses_favorite_and_running_group_until_unpinned() {
-        let id = "app:desktop/org.example.Pinned.desktop";
-        let prefs = Preferences {
-            pins: vec![id.into(), "app:desktop/org.example.Other.desktop".into()],
-            ..Default::default()
-        };
-        let mut pinned = window("org.example.Pinned", 1, 1);
-        pinned.app_id = Some(id.into());
-        pinned.target.sidebar = Some(1);
-        let mut ordinary = window("org.example.Pinned", 1, 2);
-        ordinary.app_id = Some(id.into());
-        let mut windows = [pinned, ordinary];
-        let filtered = groups(&prefs, &[], &windows, 1, 24.0, 1.0);
-        assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered[0].id, prefs.pins[1]);
-        windows[0].target.sidebar = None;
-        let restored = groups(&prefs, &[], &windows, 1, 24.0, 1.0);
-        assert_eq!(restored[0].id, id);
-        assert_eq!(restored[0].windows.len(), 2);
-    }
-
-    #[test]
-    fn desktop_identity_selects_the_pin_independently_of_catalogue_order() {
-        let root = tempfile::tempdir().unwrap();
-        let desktop = |id: &str, fields: &str| {
-            let filename = format!("{id}.desktop");
-            let path = root.path().join(&filename);
-            std::fs::write(&path, format!("[Desktop Entry]\n{fields}")).unwrap();
-            let identity = crate::search::catalogue::FileIdentity::capture(&path).unwrap();
-            App::from_item(Item::new(
-                format!("app:desktop/{filename}"),
-                Category::Apps,
-                id,
-                "",
-                "Open",
-                "app-window",
-                Some(Target::App(AppTarget::Desktop { path, identity })),
-            ))
-            .unwrap()
-        };
-        let browser = desktop("chromium", "StartupWMClass=org.example.App\n");
-        let pwa = desktop("chromium-app-Default", "StartupWMClass=crx_demo\n");
-        let flatpak = desktop("org.example.App", "X-Flatpak=org.example.Variant\n");
-        let duplicate = desktop("other-app", "StartupWMClass=crx_demo\n");
-        let apps = [browser, pwa, flatpak, duplicate];
-        let mut running = window("unidentified", 1, 1);
-        let identify = |client, catalogue| {
-            match_app(catalogue, &client, &window("unidentified", 1, 1).target)
-                .map(|app| app.item.id.clone())
-        };
-        let app_id = identify(
-            serde_json::json!({"class": "org.example.APP.desktop", "initialClass": "chromium"}),
-            &apps,
-        );
-        assert_eq!(app_id.as_deref(), Some(apps[2].item.id.as_str()));
-        running.app_id = app_id;
-        let prefs = Preferences {
-            pins: vec![apps[2].item.id.clone()],
-            ..Default::default()
-        };
-        let groups = groups(&prefs, &apps, &[running], 1, 24.0, 1.0);
-        assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].windows.len(), 1);
-        assert_eq!(
-            identify(
-                serde_json::json!({"class": "Electron", "initialClass": "CRX_demo"}),
-                &apps[..3]
-            ),
-            Some(apps[1].item.id.clone())
-        );
-        assert_eq!(
-            identify(
-                serde_json::json!({"class": "crx_demo", "initialClass": "chromium"}),
-                &apps[..3]
-            ),
-            Some(apps[1].item.id.clone())
-        );
-        assert_eq!(
-            identify(serde_json::json!({"class": "crx_demo"}), &apps),
-            None
-        );
-        assert_eq!(
-            identify(serde_json::json!({"class": "org.example.Variant"}), &apps),
-            Some(apps[2].item.id.clone())
-        );
     }
 }

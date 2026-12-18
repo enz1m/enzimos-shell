@@ -1,17 +1,17 @@
 enzui_workspaces = enzui_workspaces or {}
 
 local shell_classes = {
-    ["dev.enzui.Dock"] = true, ["dev.enzui.Desktop"] = true, ["dev.enzui.Launcher"] = true, ["dev.enzui.QuickSearch"] = true,
-    ["dev.enzui.ControlCenter"] = true, ["dev.enzui.WorkspaceOverview"] = true,
-    ["dev.enzui.Sidebar"] = true, ["dev.enzui.SidebarPane"] = true, ["dev.enzui.SidebarBacking"] = true,
-    ["dev.enzui.PluginPanel"] = true, ["dev.enzui.WindowSpread"] = true,
-    ["dev.enzui.Shortcuts"] = true,
-    ["dev.enzui.AssistantPanel"] = true, ["dev.enzui.AssistantTrigger"] = true,
+    ["dev.enzim.Dock"] = true, ["dev.enzim.Desktop"] = true, ["dev.enzim.Launcher"] = true, ["dev.enzim.QuickSearch"] = true,
+    ["dev.enzim.ControlCenter"] = true, ["dev.enzim.WorkspaceOverview"] = true,
+    ["dev.enzim.Sidebar"] = true, ["dev.enzim.SidebarPane"] = true, ["dev.enzim.SidebarBacking"] = true,
+    ["dev.enzim.PluginPanel"] = true, ["dev.enzim.WindowSpread"] = true,
+    ["dev.enzim.Shortcuts"] = true,
+    ["dev.enzim.AssistantPanel"] = true, ["dev.enzim.AssistantTrigger"] = true,
 }
 local function shell_class(class)
     class=class or ""
-    return shell_classes[class] or class:match("^dev%.enzui%.SecondaryBar%-%d+$")
-        or class:match("^dev%.enzui%.Capture%-%d+$")
+    return shell_classes[class] or class:match("^dev%.enzim%.SecondaryBar%-%d+$")
+        or class:match("^dev%.enzim%.Capture%-%d+$")
 end
 local function valid_id(id)
     return type(id) == "number" and id % 1 == 0 and id > 0 and id < 2147483000

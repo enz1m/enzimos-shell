@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+[ "$#" -eq 1 ]
+[ "$(/usr/bin/id -u)" -eq 0 ]
+uid=${PKEXEC_UID:-}
+case "$uid" in
+    ''|0*|*[!0-9]*) exit 1 ;;
+esac
+helper=/usr/lib/enzimos-native/enzimos-keyring-unlock
+case "$1" in
+    on) exec "$helper" enable --uid "$uid" ;;
+    off) exec "$helper" disable --uid "$uid" ;;
+    *) exit 1 ;;
+esac

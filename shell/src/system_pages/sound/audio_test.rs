@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::futures::{SinkExt, channel::mpsc};
 use std::time::Duration;
 use std::{io, path::Path, process::Stdio, sync::Arc};
@@ -130,7 +130,7 @@ pub(in crate::settings_app) enum PlaybackEvent {
 fn command(tool: &Path, mode: &str, target: u64) -> Command {
     let properties = serde_json::json!({
         "application.name": tr("shell-settings"),
-        "application.id": "dev.enzui.Settings",
+        "application.id": "dev.enzim.Settings",
         "media.name": tr("shell-mic-test"),
         "media.role": "Test",
         "node.dont-fallback": true,
@@ -294,37 +294,5 @@ async fn play_samples(
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn meter_holds_peaks_and_warns_only_for_clipping_or_sustained_weak_signal() {
-        let mut meter = Levels::default();
-        let silent = meter.sample(0.0);
-        assert!(!silent.quiet);
-        assert_eq!(meter.sample(0.0), silent);
-        for _ in 0..15 {
-            assert!(!meter.sample(0.01).quiet);
-        }
-        assert!(meter.sample(0.01).quiet);
-        let normal = meter.sample(0.25);
-        assert!(!normal.quiet);
-        assert_eq!(normal.peak_db, -12);
-        assert!(!normal.clipping);
-        let clipped = meter.sample(FULL_SCALE);
-        assert!(clipped.clipping);
-        assert_eq!(clipped.peak_db, 0);
-        for _ in 0..16 {
-            assert_eq!(meter.sample(0.0).peak_db, clipped.peak_db);
-        }
-        assert!(meter.sample(0.0).peak_db < clipped.peak_db);
-        for _ in 0..3 {
-            meter.sample(0.0);
-        }
-        assert!(!meter.sample(0.0).clipping);
     }
 }

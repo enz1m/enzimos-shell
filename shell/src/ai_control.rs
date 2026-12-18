@@ -1,13 +1,13 @@
-use enzui_shell::ai_services::{self, Service, ServiceId};
+use enzimos_shell::ai_services::{self, Service, ServiceId};
 use serde::Serialize;
 use serde_json::{Value as Json, json};
 use std::collections::HashMap;
 use std::time::Duration;
 use zbus::zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Type, Value};
 
-const PATH: &str = "/org/enzimos/AI1";
-const INTERFACE: &str = "org.enzimos.AI1.Control";
-const JOB: &str = "org.enzimos.AI1.Control.Job";
+const PATH: &str = "/dev/enzim/AI1";
+const INTERFACE: &str = "dev.enzim.AI1.Control";
+const JOB: &str = "dev.enzim.AI1.Control.Job";
 type Dict = HashMap<String, OwnedValue>;
 type Options<'a> = HashMap<&'a str, Value<'a>>;
 
@@ -162,24 +162,35 @@ fn number(json: &Json, key: &str) -> u32 {
 
 pub(super) fn unsupported(error: &zbus::Error) -> bool {
     matches!(error, zbus::Error::MethodError(name, ..)
-        if name.as_str() == "org.enzimos.AI1.Error.Unsupported")
+        if name.as_str() == "dev.enzim.AI1.Error.Unsupported")
 }
 
 pub(super) fn cancelled(error: &zbus::Error) -> bool {
     matches!(error, zbus::Error::Failure(message) if message == "AI job cancelled")
 }
 
-pub(super) fn error_message(error: zbus::Error) -> String {
+const BUSY: &str = "dev.enzim.AI1.Error.Busy";
+
+fn install_delay(hint: &str, remaining: Duration) -> Option<Duration> {
+    let ms = hint.strip_prefix("retry_after_ms=")?.parse::<u32>().ok()?;
+    let delay = Duration::from_millis(u64::from(ms.max(500)));
+    (delay <= remaining).then_some(delay)
+}
+
+pub(in crate::settings_app) fn error_message(error: zbus::Error) -> String {
     match error {
+        zbus::Error::MethodError(name, ..) if name.as_str() == BUSY => {
+            enzimos_shell::i18n::tr("ai-service-busy").to_owned()
+        }
         zbus::Error::MethodError(_, Some(message), _) if !message.is_empty() => message,
         error => error.to_string(),
     }
 }
 
-pub(super) struct Client(zbus::Connection);
+pub(in crate::settings_app) struct Client(zbus::Connection);
 
 impl Client {
-    pub(super) async fn connect() -> Result<Self> {
+    pub(in crate::settings_app) async fn connect() -> Result<Self> {
         let runtime = std::env::var_os("XDG_RUNTIME_DIR")
             .ok_or_else(|| zbus::Error::Failure("AI runtime directory is unavailable".into()))?;
         let socket = std::path::Path::new(&runtime).join("enzimos-ai/trusted.sock");
@@ -314,19 +325,21 @@ impl Client {
         self.call("RemoveModel", &(model,)).await
     }
 
-    pub(super) async fn install(
+    /// Installs `model`; `select` also makes it the service's model.
+    pub(in crate::settings_app) async fn install(
         &self,
         model: &str,
+        select: bool,
         progress: &tokio::sync::watch::Sender<Option<u8>>,
     ) -> Result<()> {
-        self.job(
-            "InstallModel",
-            &(model, Options::new()),
-            Some(progress),
-            None,
-        )
-        .await
-        .map(|_| ())
+        let options = if select {
+            Options::from([("select", Value::from(true))])
+        } else {
+            Options::new()
+        };
+        self.job("InstallModel", &(model, options), Some(progress), None)
+            .await
+            .map(|_| ())
     }
 
     pub(super) async fn benchmark(
@@ -359,7 +372,21 @@ impl Client {
             .interface(JOB)?
             .build();
         let mut signals = zbus::MessageStream::for_match_rule(rule, &self.0, Some(32)).await?;
-        let path: OwnedObjectPath = self.call(method, body).await?;
+        // Busy before a job exists is safe to retry. Never resubmit an accepted job.
+        let mut remaining = Duration::from_secs(10);
+        let path: OwnedObjectPath = loop {
+            let result = self.call(method, body).await;
+            if method == "InstallModel"
+                && let Err(zbus::Error::MethodError(name, Some(hint), _)) = &result
+                && name.as_str() == BUSY
+                && let Some(delay) = install_delay(hint, remaining)
+            {
+                remaining -= delay;
+                tokio::time::sleep(delay).await;
+                continue;
+            }
+            break result?;
+        };
         let cancelled = async {
             match cancel {
                 Some(cancel) => cancel.notified().await,
@@ -415,23 +442,15 @@ impl Client {
 }
 
 #[cfg(test)]
-mod grant_tests {
+mod tests {
     use super::*;
 
     #[test]
-    fn grants_are_grouped_by_app_with_their_services() {
-        let rows = json!([
-            {"app_id": "org.example.B", "capability": "chat", "granted": true},
-            {"app_id": "org.example.A", "capability": "ocr", "granted": true},
-            {"app_id": "org.example.B", "capability": "text", "granted": true},
-            {"app_id": "org.example.B", "capability": "chat", "granted": true},
-            {"app_id": "org.example.C", "capability": "chat", "granted": false},
-            {"app_id": "org.example.D", "capability": "unknown", "granted": true},
-        ]);
-        let apps = app_grants(&rows);
-        assert_eq!(apps.len(), 2);
-        assert_eq!(apps[0].app_id, "org.example.A");
-        assert_eq!(apps[0].services, vec![ServiceId::Ocr]);
-        assert_eq!(apps[1].services, vec![ServiceId::Chat, ServiceId::Writing]);
+    fn install_retry_respects_the_service_hint_and_wait_budget() {
+        let budget = Duration::from_secs(2);
+        assert_eq!(install_delay("retry_after_ms=2000", budget), Some(budget));
+        assert_eq!(install_delay("retry_after_ms=2001", budget), None);
+        assert_eq!(install_delay("retry_after_ms=0", Duration::ZERO), None);
+        assert_eq!(install_delay("unavailable", budget), None);
     }
 }

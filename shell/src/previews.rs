@@ -1,5 +1,5 @@
 use crate::{compositor::Compositor, workspaces::Desktops};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::widget::image::Handle;
 use raster::{
     RgbaImage,
@@ -46,16 +46,16 @@ fn candidate(value: &serde_json::Value, monitor: i64) -> Option<Candidate> {
     if matches!(
         value["class"].as_str(),
         Some(
-            "dev.enzui.Desktop"
-                | "dev.enzui.ControlCenter"
-                | "dev.enzui.Launcher"
-                | "dev.enzui.QuickSearch"
-                | "dev.enzui.WorkspaceOverview"
-                | "dev.enzui.WindowSpread"
-                | "dev.enzui.Shortcuts"
-                | "dev.enzui.Sidebar"
-                | "dev.enzui.SidebarPane"
-                | "dev.enzui.SidebarBacking"
+            "dev.enzim.Desktop"
+                | "dev.enzim.ControlCenter"
+                | "dev.enzim.Launcher"
+                | "dev.enzim.QuickSearch"
+                | "dev.enzim.WorkspaceOverview"
+                | "dev.enzim.WindowSpread"
+                | "dev.enzim.Shortcuts"
+                | "dev.enzim.Sidebar"
+                | "dev.enzim.SidebarPane"
+                | "dev.enzim.SidebarBacking"
         )
     ) {
         return None;
@@ -108,7 +108,7 @@ fn cache_root() -> Result<PathBuf, String> {
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache")))
         .filter(|p| p.is_absolute())
-        .map(|p| p.join("enzui-shell/previews"))
+        .map(|p| p.join("enzimos-shell/previews"))
         .ok_or_else(|| tr("shell-no-preview-cache-directory-is-configured").into())
 }
 fn read_image(path: &Path) -> Result<RgbaImage, String> {
@@ -312,7 +312,7 @@ fn live_thumbnail(
         return Some(image.clone());
     }
     let out = directory.join("wallpaper.png");
-    if !enzui_shell::wallpaper_snapshot::render(
+    if !enzimos_shell::wallpaper_snapshot::render(
         &scenes.join(scene),
         &out,
         (width, height),

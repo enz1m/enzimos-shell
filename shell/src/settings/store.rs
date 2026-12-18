@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{
     fs::{File, OpenOptions},
     io::{Read, Write},
@@ -35,7 +35,7 @@ impl Store {
                     .map(PathBuf::from)
                     .filter(|p| p.is_absolute())
                     .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
-                    .map(|p| p.join("enzui-shell/settings.json"))
+                    .map(|p| p.join("enzimos-shell/settings.json"))
             })
             .and_then(|path| Self::at(path).ok())
     }
@@ -168,6 +168,14 @@ impl Store {
                         .into();
                 }
                 Change::AssistantEnabled(enabled) => value["assistant_enabled"] = enabled.into(),
+                Change::AssistantEntry(entry) => {
+                    let bar = entry == super::AssistantEntry::Bar;
+                    value["assistant_corner_hover"] = (!bar).into();
+                    let layout = parse(value)?.layout;
+                    if bar && !layout.shows_assistant() {
+                        write_bar_layout(value, &(*layout).clone().with_assistant_shown(true));
+                    }
+                }
                 Change::AssistantCloseOnBlur(enabled) => {
                     value["assistant_close_on_blur"] = enabled.into();
                 }
@@ -247,6 +255,13 @@ impl Store {
                 }
                 Change::Capture(ref change) => {
                     crate::capture::Preferences::update_json(value, change.clone())?;
+                }
+                Change::LightBar(change) => {
+                    let mut preferences =
+                        crate::googlebook_light_bar::Preferences::from_json(value.get("light_bar"));
+                    preferences.apply(change);
+                    value["light_bar"] =
+                        serde_json::to_value(preferences).map_err(|err| err.to_string())?;
                 }
                 Change::Displays(ref layout) => {
                     let mut saved =
@@ -334,10 +349,14 @@ impl Store {
                         .into();
                 }
                 Change::InputMethod(on) => value["input_method"] = on.into(),
+                Change::InputMethodEngine(ref engine) => {
+                    value["input_method_engine"] = engine.as_str().into();
+                }
                 Change::OskButton(on) => value["osk_button"] = on.into(),
                 Change::AccessibilityMenu(on) => value["accessibility_menu"] = on.into(),
                 Change::SharingIndicator(on) => value["sharing_indicator"] = on.into(),
                 Change::RestoreApps(on) => value["restore_apps"] = on.into(),
+                Change::MeteredUpdates(on) => value["metered_updates"] = on.into(),
                 Change::DisplayMirror(on) => value["display_mirror"] = on.into(),
                 Change::PrimaryDisplay(ref output) => {
                     if output
@@ -400,7 +419,7 @@ impl Store {
                             tr("shell-bar-layout-changed-elsewhere-reload-and-retry").into()
                         );
                     }
-                    value["bar_layout"] = layout.to_json();
+                    write_bar_layout(value, &layout);
                 }
                 Change::ResetSizing => {
                     for metric in Metric::ALL {
@@ -509,7 +528,7 @@ impl Store {
             let current = parse(value)?.layout;
             let layout = transform(&current)?;
             if layout != *current {
-                value["bar_layout"] = layout.to_json();
+                write_bar_layout(value, &layout);
             }
             Ok(())
         })
@@ -574,4 +593,11 @@ impl Store {
             .map_err(|_| tr("shell-cannot-sync-shell-settings"))?;
         Ok(settings)
     }
+}
+
+/// A stored layout already carries the Assistant item's one-time addition, so a
+/// later removal is never undone.
+fn write_bar_layout(value: &mut serde_json::Value, layout: &crate::bar_layout::BarLayout) {
+    value["bar_layout"] = layout.to_json();
+    value[crate::bar_layout::ASSISTANT_ADDED] = true.into();
 }

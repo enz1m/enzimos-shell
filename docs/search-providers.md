@@ -22,16 +22,16 @@ $XDG_DATA_DIRS/enzui/search-providers/<desktop-id-without-.desktop>.ini
 
 ```ini
 [enzUI Search Provider]
-DesktopId=io.github.enzui.Mail.desktop
-BusName=io.github.enzui.Mail
-ObjectPath=/io/github/enzui/Mail/SearchProvider
+DesktopId=dev.enzim.Mail.desktop
+BusName=dev.enzim.Mail
+ObjectPath=/dev/enzim/Mail/SearchProvider
 Version=1
 # Optional:
 MinQueryLength=2
 ```
 
 - `DesktopId` names the app. Search shows the app's own name and icon from its desktop entry, and drops the provider when that entry is missing, hidden, `NoDisplay`, or not allowed for the account by parental controls.
-- `BusName` must belong to the app: for an enzUI provider it is **exactly** the desktop ID without `.desktop` (`io.github.enzui.Mail`); for a GNOME one, that ID or a name under it (`org.gnome.Epiphany.SearchProvider`). A declaration whose bus name names another app is ignored.
+- `BusName` must belong to the app: for an enzUI provider it is **exactly** the desktop ID without `.desktop` (`dev.enzim.Mail`); for a GNOME one, that ID or a name under it (`org.gnome.Epiphany.SearchProvider`). A declaration whose bus name names another app is ignored.
 - A Flatpak app may only own names under its own ID. That is what ties a sandboxed provider to its app.
 - Files under `$XDG_DATA_HOME` override system ones with the same name. Unknown keys are ignored. Files larger than 4 KiB, or with an invalid bus name or object path, are ignored.
 
@@ -45,7 +45,7 @@ allowed in Settings › Apps › Background apps. Without that capability or
 permission it is queried only while running. GNOME providers are always
 queried only while running. Enabling a provider is not a user-launch or MCP grant.
 
-## 2. The interface: `dev.enzui.SearchProvider1`
+## 2. The interface: `dev.enzim.SearchProvider1`
 
 All calls go to `BusName` at `ObjectPath`.
 
@@ -119,11 +119,11 @@ markup.
 
 ## 5. Writing a provider in an enzUI app
 
-The app side uses the pinned framework's search-provider helper. It serves `dev.enzui.SearchProvider1` from the app's existing session-bus connection. It turns `Activate` and `LaunchSearch` into app messages through the same wake/drain route as the app's other runtime events. It also writes the `.ini` file at packaging time. The app supplies a function from a query to results over its own index, for example a mail store's full-text index. Searching must be cheap: Search calls it on every pause in typing.
+The app side uses the pinned framework's search-provider helper. It serves `dev.enzim.SearchProvider1` from the app's existing session-bus connection. It turns `Activate` and `LaunchSearch` into app messages through the same wake/drain route as the app's other runtime events. It also writes the `.ini` file at packaging time. The app supplies a function from a query to results over its own index, for example a mail store's full-text index. Searching must be cheap: Search calls it on every pause in typing.
 
 ## 6. Testing a provider
 
-`enzui-search-probe <declaration.ini> [query…]` (a shell binary) does the following against the running session bus:
+`enzimos-search-probe <declaration.ini> [query…]` (a shell binary) does the following against the running session bus:
 
 - reads the declaration and names the app it belongs to;
 - checks that the bus name is running or activatable (Search itself only asks running apps, so start the app before probing);

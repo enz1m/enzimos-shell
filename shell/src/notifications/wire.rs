@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{
     io,
     os::fd::{BorrowedFd, OwnedFd},

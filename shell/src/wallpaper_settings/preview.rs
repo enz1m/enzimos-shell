@@ -1,9 +1,9 @@
 use super::super::Message as AppMessage;
 use super::gallery::{Gallery, GalleryEntry, LiveScene};
-use enzui_shell::desktop_preferences::{
+use enzimos_shell::desktop_preferences::{
     DEFAULT_SCENE, Wallpaper as WallpaperPreference, WallpaperFit, WallpaperKind, valid_scene_id,
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use enzui_widgets::{
     color_picker::Hsva,
     image::{EnzImageFit, enz_image_handle},
@@ -88,7 +88,7 @@ impl LivePreviewKey {
             .tempdir()
         {
             let out = directory.path().join("snapshot.png");
-            if enzui_shell::wallpaper_snapshot::render(
+            if enzimos_shell::wallpaper_snapshot::render(
                 &self.scene,
                 &out,
                 PREVIEW_SIZE,
@@ -397,7 +397,7 @@ impl State {
     pub(crate) fn for_environment() -> Self {
         let supported = (|| {
             use std::io::Read;
-            if !enzui_shell::desktop_session::mode().managed()
+            if !enzimos_shell::desktop_session::mode().managed()
                 || !PathBuf::from(std::env::var_os("ENZUI_DESKTOP_ROOT")?).is_absolute()
             {
                 return None;
@@ -466,7 +466,7 @@ pub(crate) enum Message {
     RefreshGallery,
     SelectGallery(u64, String),
     SelectLive(String),
-    Motion(enzui_shell::desktop_preferences::WallpaperMotion),
+    Motion(enzimos_shell::desktop_preferences::WallpaperMotion),
     PauseIdle(bool),
     HideClock(bool),
     HideDate(bool),
@@ -504,7 +504,7 @@ pub(crate) fn parse_color(text: &str) -> Option<Hsva> {
     )))
 }
 fn load_preview(path: &Path) -> Result<iced::widget::image::Handle, String> {
-    let image = enzui_shell::profile_image::decode(path)?;
+    let image = enzimos_shell::profile_image::decode(path)?;
     let (width, height) = PREVIEW_SIZE;
     let image = raster::DynamicImage::ImageRgba8(image)
         .resize_to_fill(width, height, raster::imageops::FilterType::Triangle)

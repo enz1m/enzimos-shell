@@ -1,8 +1,8 @@
 //! Revision-bound preferences and status for OS local-AI services.
 //! Conflicts and lost replies require a fresh read before another mutation.
 
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -255,6 +255,7 @@ pub struct InferencePreferences {
     pub default_model: String,
     /// The graphics device GPU runtimes use; `None` lets the runtime choose.
     pub gpu_device: Option<String>,
+    pub processing_unit: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -283,6 +284,9 @@ pub struct Inference {
     pub installed_runtimes: Vec<String>,
     /// Graphics devices the GPU runtimes can use.
     pub gpus: Vec<Gpu>,
+    pub processing_units: Vec<String>,
+    /// Native backend readiness by detected processing unit.
+    pub acceleration_hardware: std::collections::BTreeMap<String, String>,
 }
 
 /// One graphics device a GPU runtime reports.
@@ -492,9 +496,8 @@ pub fn parse_inference(preferences: &Value, status: &Value, models: &Value) -> O
                 Value::Null => String::new(),
                 value => text(value, 128)?,
             },
-            gpu_device: p
-                .get("gpu_device")
-                .and_then(|value| text(value, 32)),
+            gpu_device: p.get("gpu_device").and_then(|value| text(value, 32)),
+            processing_unit: p.get("processing_unit").and_then(|value| text(value, 8)),
         },
         models: models["data"]
             .as_array()
@@ -562,6 +565,22 @@ pub fn parse_inference(preferences: &Value, status: &Value, models: &Value) -> O
             .take(4)
             .map(str::to_owned)
             .collect(),
+        processing_units: status["processing_units"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|id| matches!(*id, "auto" | "cpu" | "gpu" | "npu"))
+            .take(4)
+            .map(str::to_owned)
+            .collect(),
+        acceleration_hardware: status["acceleration_hardware"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(3)
+            .filter_map(|row| Some((text(&row["unit"], 8)?, text(&row["state"], 24)?)))
+            .collect(),
         gpus: status["gpus"]
             .as_array()
             .into_iter()
@@ -610,6 +629,29 @@ pub fn parse_gateway(preferences: &Value, providers: &Value) -> Option<Gateway> 
     })
 }
 
+/// Whether the inference service reports the requested text model as resident.
+pub fn text_model_resident(model: &str) -> Option<bool> {
+    let (200, status) = exchange_with_timeout(
+        Service::Inference,
+        "GET",
+        "/status",
+        None,
+        Duration::from_millis(350),
+    )
+    .ok()?
+    else {
+        return None;
+    };
+    let loaded = status.get("loaded_model")?;
+    if loaded.is_null() {
+        Some(false)
+    } else {
+        loaded
+            .as_str()
+            .map(|loaded| model.is_empty() || loaded == model)
+    }
+}
+
 /// Reads one service's status and preferences.
 pub fn read_inference() -> Result<Inference, Failure> {
     let get = |path: &str| match exchange(Service::Inference, "GET", path, None)? {
@@ -643,6 +685,7 @@ pub enum Change {
     DefaultModel(String),
     DefaultProvider(String),
     GpuDevice(Option<String>),
+    ProcessingUnit(String),
 }
 
 impl Change {
@@ -681,9 +724,15 @@ impl Change {
             Self::DefaultProvider(name) if !name.is_empty() && name.len() <= 64 => {
                 json!({"default_provider": name})
             }
+            Self::ProcessingUnit(unit)
+                if matches!(unit.as_str(), "auto" | "cpu" | "gpu" | "npu") =>
+            {
+                json!({"processing_unit": unit})
+            }
             Self::GpuDevice(None) => json!({"gpu_device": null}),
             Self::GpuDevice(Some(id))
-                if (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric()) =>
+                if (1..=32).contains(&id.len())
+                    && id.bytes().all(|b| b.is_ascii_alphanumeric()) =>
             {
                 json!({"gpu_device": id})
             }
@@ -733,9 +782,9 @@ pub fn enabled() -> bool {
     disabled_path().is_none_or(|path| !path.exists())
 }
 
-fn write_disabled_marker(path: &std::path::Path, enabled: bool) -> std::io::Result<()> {
+fn set_marker(path: &std::path::Path, present: bool) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
-    if enabled {
+    if !present {
         match std::fs::remove_file(path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -843,43 +892,76 @@ pub fn streaming_speech_enabled() -> bool {
 pub fn set_streaming_speech_enabled(enabled: bool) -> Result<(), String> {
     let path = streaming_speech_marker()
         .ok_or_else(|| tr("shell-model-configuration-unavailable").to_owned())?;
-    write_disabled_marker(&path, enabled).map_err(|error| error.to_string())
+    set_marker(&path, !enabled).map_err(|error| error.to_string())
 }
 
 pub fn set_enabled(enabled: bool) -> Result<(), String> {
     let path =
         disabled_path().ok_or_else(|| tr("shell-model-configuration-unavailable").to_owned())?;
+    let opt_in = path.with_file_name("local-ai-enabled");
     let was_enabled = !path.exists();
-    write_disabled_marker(&path, enabled).map_err(|error| error.to_string())?;
+    let had_opted_in = opt_in.exists();
+    set_marker(&path, !enabled).map_err(|error| error.to_string())?;
+    if enabled && let Err(error) = set_marker(&opt_in, true) {
+        let _ = set_marker(&path, !was_enabled);
+        return Err(error.to_string());
+    }
+
     let units = [
+        "enzimos-ai-setup.service",
         "enzimos-inference.service",
         "enzimos-dictation.service",
         "enzimos-streaming-speech.service",
     ]
     .into_iter()
+    .chain(enabled.then_some("enzimos-ai-gateway.service"))
     .filter(|unit| {
         std::path::Path::new("/usr/lib/systemd/user")
             .join(unit)
             .is_file()
     })
     .collect::<Vec<_>>();
-    if units.is_empty() {
-        return Ok(());
+    if !units.is_empty() {
+        let result = std::process::Command::new("/usr/bin/systemctl")
+            .args([
+                "--user",
+                "--no-block",
+                if enabled { "start" } else { "stop" },
+            ])
+            .args(units)
+            .stdin(std::process::Stdio::null())
+            .output();
+        if !result.is_ok_and(|output| output.status.success()) {
+            let _ = set_marker(&path, !was_enabled);
+            if enabled && !had_opted_in {
+                let _ = set_marker(&opt_in, false);
+            }
+            return Err(tr("shell-model-service-change-failed").into());
+        }
     }
-    let result = std::process::Command::new("/usr/bin/systemctl")
-        .args([
-            "--user",
-            "--no-block",
-            if enabled { "start" } else { "stop" },
-        ])
-        .args(units)
-        .stdin(std::process::Stdio::null())
-        .output();
-    if result.as_ref().is_ok_and(|output| output.status.success()) {
-        return Ok(());
+
+    let session = crate::welcome::Session::from_environment();
+    let unit = crate::ai_components::HARDWARE_SETUP_UNIT;
+    if enabled
+        && session.installed
+        && !session.remote
+        && std::path::Path::new("/usr/lib/systemd/system")
+            .join(unit)
+            .is_file()
+    {
+        match std::process::Command::new("/usr/bin/systemctl")
+            .args(["--system", "--no-block", "--no-ask-password", "start", unit])
+            .output()
+        {
+            Ok(output) if output.status.success() => {}
+            Ok(output) => eprintln!(
+                "Could not queue AI hardware setup: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+            Err(error) => eprintln!("Could not queue AI hardware setup: {error}"),
+        }
     }
-    let _ = write_disabled_marker(&path, was_enabled);
-    Err(tr("shell-model-service-change-failed").into())
+    Ok(())
 }
 
 /// The gateway's provider configuration: `~/.config/enzimos/ai-providers.json`.
@@ -1116,17 +1198,16 @@ pub fn change_providers(edit: &ProviderEdit) -> Result<(), String> {
                 harness["default_provider"] = json!("local");
             }
             crate::agent_harness::save(&harness)?;
-            restart("enzimos-agent-harness.service");
+            user_service_action("try-restart", "enzimos-agent-harness.service");
         }
     }
-    restart("enzimos-ai-gateway.service");
+    user_service_action("restart", "enzimos-ai-gateway.service");
     Ok(())
 }
 
-/// Restarts a user service if it runs; a stopped one reads the change when it starts.
-fn restart(unit: &str) {
+fn user_service_action(action: &str, unit: &str) {
     let _ = std::process::Command::new("systemctl")
-        .args(["--user", "try-restart", unit])
+        .args(["--user", action, unit])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status();

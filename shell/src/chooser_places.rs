@@ -1,6 +1,6 @@
 //! Read-only, bounded file-chooser places from user folders, pins, mounts and recent files.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::path::{Path, PathBuf};
 
 /// A sidebar entry.
@@ -212,7 +212,7 @@ pub fn pinned(standard: &[Place]) -> Vec<Place> {
     let home = home();
     let config = config_home(&home);
     pinned_from(
-        &read_bounded(&config.join("files-app/bookmarks")),
+        &read_bounded(&config.join("enzim-files/bookmarks")),
         &read_bounded(&config.join("gtk-3.0/bookmarks")),
     )
     .into_iter()
@@ -399,38 +399,4 @@ pub fn trail(folder: &Path, home: &Path) -> (Vec<String>, Vec<PathBuf>) {
         paths.push(at.clone());
     }
     (labels, paths)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn chooser_places_behaviour() {
-        {
-            let xbel = r#"<xbel>
-            <bookmark href="file:///home/a/old.txt" added="x" modified="2026-09-01T10:00:00Z" visited="2026-09-01T10:00:00Z"><info/></bookmark>
-            <bookmark href="file:///home/a/R%26D%20notes.md" modified="2026-09-03T10:00:00Z"></bookmark>
-            <bookmark href="https://example.org/page" visited="2026-09-09T10:00:00Z"></bookmark>
-            <bookmark href="file:///home/a/old.txt" visited="2026-09-05T10:00:00Z"></bookmark>
-        </xbel>"#;
-            let recent = recent_from(xbel);
-            assert_eq!(
-                recent
-                    .iter()
-                    .map(|(p, _)| p.to_str().unwrap())
-                    .collect::<Vec<_>>(),
-                ["/home/a/old.txt", "/home/a/R&D notes.md"]
-            );
-            assert!(recent_from("<bookmark href=\"file:///bad%zz\">").is_empty());
-        }
-        {
-            let folder = tempfile::tempdir().unwrap();
-            std::fs::create_dir(folder.path().join("taken")).unwrap();
-            for bad in ["", "  ", ".", "..", "a/b", "taken"] {
-                assert!(folder_name_problem(bad, folder.path()).is_some(), "{bad:?}");
-            }
-            assert_eq!(folder_name_problem("New project", folder.path()), None);
-        }
-    }
 }

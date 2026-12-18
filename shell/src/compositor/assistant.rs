@@ -3,14 +3,22 @@ use super::{
     policy::{control_geometry, shadowed},
 };
 use crate::settings::{AssistantCorner, BarEdge, MAX_ASSISTANT_WIDTH, Metrics};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::{Rectangle, Size};
 
 const PANEL_HEIGHT: f32 = 720.0;
 /// The islands button's diameter.
-pub const ISLAND_BUTTON: f32 = 44.0;
+pub const ISLAND_BUTTON: f32 = 52.0;
 /// The frame tab's body, before its join into the frame.
-pub const FRAME_TAB: Size = Size::new(48.0, 34.0);
+pub const FRAME_TAB: Size = Size::new(56.0, 40.0);
+/// The radius, in logical pixels, of the quarter disc around the corner where a
+/// resting pointer reveals the trigger.
+pub(super) const CORNER_REACH: f32 = 32.0;
+/// The same reach for a touch, kept small so swipes from the corner still work.
+pub(super) const CORNER_TOUCH_REACH: f32 = 12.0;
+/// The pointer reach on the bar's own edge, where the bar's end item sits inside
+/// the wider reach and resting on it would reveal the trigger beside it.
+pub(super) const CORNER_BAR_REACH: f32 = 12.0;
 
 /// Where the corner trigger's window sits and what it holds, in the
 /// window's own coordinates.
@@ -213,6 +221,29 @@ pub fn panel_layout(
     Ok((rect, attachment))
 }
 
+/// The Lua call that arms the corner hover on `output`, or clears it.
+pub(super) fn corner_zone_call(
+    output: Option<&str>,
+    bar: BarEdge,
+    corner: AssistantCorner,
+) -> String {
+    let on_bar = bar_on_edge(bar, corner);
+    let reach = if on_bar {
+        CORNER_BAR_REACH
+    } else {
+        CORNER_REACH
+    };
+    match output {
+        Some(output) => format!(
+            "enzui_edge_assistant({}, {}, {}, {reach}, {CORNER_TOUCH_REACH}, {on_bar});",
+            serde_json::to_string(output).expect("serializing a string cannot fail"),
+            corner.right(),
+            corner.bottom(),
+        ),
+        None => "enzui_edge_assistant(nil);".to_owned(),
+    }
+}
+
 fn screen(output: &serde_json::Value) -> Result<(f32, f32, f64, f64), String> {
     let scale = output["scale"]
         .as_f64()
@@ -245,19 +276,21 @@ impl Compositor {
         bar: BarEdge,
         corner: AssistantCorner,
     ) -> Result<(String, TriggerLayout), String> {
-        self.place_assistant_trigger(metrics, bar, corner, false)
+        self.place_assistant_trigger(metrics, bar, corner, false, false)
             .await
     }
 
-    /// Moves the mapped tab to its corner; an error while it is not mapped
-    /// yet (a placement before mapping only sets up its rule).
+    /// Moves the mapped tab to its corner and arms the corner hover when
+    /// `hot_zone`; an error while it is not mapped yet (a placement before
+    /// mapping only sets up its rule).
     pub async fn move_assistant_trigger(
         &self,
         metrics: Metrics,
         bar: BarEdge,
         corner: AssistantCorner,
+        hot_zone: bool,
     ) -> Result<(), String> {
-        self.place_assistant_trigger(metrics, bar, corner, true)
+        self.place_assistant_trigger(metrics, bar, corner, true, hot_zone)
             .await
             .map(drop)
     }
@@ -268,6 +301,7 @@ impl Compositor {
         bar: BarEdge,
         corner: AssistantCorner,
         mapped: bool,
+        hot_zone: bool,
     ) -> Result<(String, TriggerLayout), String> {
         let output = self.desktop_output().await?;
         control_geometry(&output)?;
@@ -278,7 +312,7 @@ impl Compositor {
         let (width, height, origin_x, origin_y) = screen(&output)?;
         let layout = trigger_layout(Size::new(width, height), metrics, bar, corner);
         self.place(
-            "dev.enzui.AssistantTrigger",
+            "dev.enzim.AssistantTrigger",
             "desktop-assistant-trigger",
             &name,
             layout.window,
@@ -290,12 +324,10 @@ impl Compositor {
         .await?;
         if mapped {
             let lua = format!(
-                "{}\n{}\nenzui_edge_assistant({}, {}, {}); return \"ok\"",
+                "{}\n{}\n{} return \"ok\"",
                 include_str!("../../../config/output-size.lua"),
                 include_str!("../../../config/edge-reveal.lua"),
-                serde_json::to_string(&name).expect("serializing a string cannot fail"),
-                corner.right(),
-                corner.bottom(),
+                corner_zone_call(hot_zone.then_some(name.as_str()), bar, corner),
             );
             if self.request(&["eval", &lua]).await?.trim() != "ok" {
                 return Err(tr("shell-assistant-placement-was-rejected").into());
@@ -335,7 +367,7 @@ impl Compositor {
         );
         let window = Rectangle::new(iced::Point::new(x, y as f32), Size::new(w, h));
         self.place(
-            "dev.enzui.AssistantPanel",
+            "dev.enzim.AssistantPanel",
             "desktop-assistant-panel",
             &name,
             window,
@@ -376,7 +408,7 @@ impl Compositor {
         );
         let lua = format!(
             // A replacement trigger must stay above app windows after its first map.
-            "local found,sized=false,false;for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then found=true;if math.abs(w.size.x-{width})<1.5 and math.abs(w.size.y-{height})<1.5 then sized=true end;if {mapped} and not w.pinned then local result=hl.dispatch(hl.dsp.window.pin({{window=w,action=\"on\"}}));assert(result and result.ok) end;hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={},y={}}})) end end;if {mapped} and not sized then error('not mapped') end;if not found then hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,{focus}no_xdg_drags=true}}) end",
+            "local found,sized=false,false;for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then found=true;if math.abs(w.size.x-{width})<1.5 and math.abs(w.size.y-{height})<1.5 then sized=true end;if {mapped} and not w.pinned then local result=hl.dispatch(hl.dsp.window.pin({{window=w,action=\"on\"}}));assert(result and result.ok) end;hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={},y={}}})) end end;if {mapped} and not sized then error('not mapped') end;if not found then hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_blur=true,{focus}no_xdg_drags=true}}) end",
             std::process::id(),
             serde_json::to_string(class).expect("serializing a string cannot fail"),
             f64::from(x) + origin_x,

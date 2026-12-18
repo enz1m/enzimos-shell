@@ -1,7 +1,7 @@
 use super::{Message, Shell};
-use enzui_shell::commands::Command;
-use enzui_shell::i18n::tr;
-use enzui_shell::media::{self, Control, Player, Status};
+use enzimos_shell::commands::Command;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::media::{self, Control, Player, Status};
 use enzui_widgets::{icon::enz_icon, text::enz_text, toolbar_icon::enz_toolbar_icon};
 use iced::widget::{column, container, row};
 use iced::{Element, Length, Task};
@@ -129,9 +129,9 @@ impl Shell {
                     button(
                         if playing { "pause" } else { "play" },
                         if playing {
-                            enzui_shell::i18n::tr("shell-a11y-pause")
+                            enzimos_shell::i18n::tr("shell-a11y-pause")
                         } else {
-                            enzui_shell::i18n::tr("shell-key-play")
+                            enzimos_shell::i18n::tr("shell-key-play")
                         },
                         "media-play-pause",
                         Control::PlayPause,

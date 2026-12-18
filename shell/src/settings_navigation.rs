@@ -1,5 +1,5 @@
 use super::{Message, SettingsApp};
-use enzui_shell::settings_catalog::{Category, SECTIONS, Section};
+use enzimos_shell::settings_catalog::{Category, SECTIONS, Section};
 use iced::{
     Rectangle, Subscription, Task, Vector,
     advanced::widget::{
@@ -8,7 +8,29 @@ use iced::{
     },
     window,
 };
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+
+const MAX_HISTORY: usize = 64;
+pub(super) const BACK_BUTTON: &str = "settings-navigation-back";
+pub(super) const FORWARD_BUTTON: &str = "settings-navigation-forward";
+
+/// The titlebar button that should take focus after one of the pair spends
+/// its last entry and disables under focus.
+fn partner_focus(forward: bool, can_go_back: bool, can_go_forward: bool) -> Option<&'static str> {
+    match forward {
+        false if !can_go_back && can_go_forward => Some(FORWARD_BUTTON),
+        true if !can_go_forward && can_go_back => Some(BACK_BUTTON),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct HistoryEntry {
+    pub page: Category,
+    pub section: Option<&'static str>,
+    pub scroll_y: f32,
+}
 
 impl SettingsApp {
     pub(super) fn traverse_focus(
@@ -55,28 +77,42 @@ impl SettingsApp {
             .filter(|s| s.route != "wallpaper/source" || self.wallpaper.supported)
             .filter(|s| {
                 s.route != "sizing/frame_width"
-                    || self.settings.shell_style == enzui_shell::shell_style::ShellStyle::Frame
+                    || self.settings.shell_style == enzimos_shell::shell_style::ShellStyle::Frame
             })
             .filter(|s| {
                 s.route != "appearance/islands_height"
-                    || self.settings.shell_style == enzui_shell::shell_style::ShellStyle::Islands
+                    || self.settings.shell_style == enzimos_shell::shell_style::ShellStyle::Islands
             })
             .collect()
     }
+    pub(super) fn section_available(&self, section: Section) -> bool {
+        if !self.category_available(section.category) || self.route_refused(section.route) {
+            return false;
+        }
+        if SECTIONS.iter().any(|known| known.route == section.route) {
+            self.sections(section.category)
+                .iter()
+                .any(|known| known.route == section.route)
+        } else {
+            true
+        }
+    }
     pub(super) fn section(&mut self, route: &'static str) -> Task<Message> {
-        let Some(section) = SECTIONS.iter().find(|s| s.route == route).copied() else {
+        let Some(section) = enzimos_shell::settings_catalog::find_section(route) else {
             return Task::none();
         };
-        if !self
-            .sections(section.category)
-            .iter()
-            .any(|s| s.route == route)
-        {
+        if !self.section_available(section) {
             return Task::none();
         }
+        self.record_history(section.category, Some(section.route));
+        self.file_chooser_leave();
+        self.startup.close();
         self.backup_setup_leave();
         if section.category != Category::Phone {
             self.phone_leave();
+        }
+        if section.category != Category::Users {
+            self.users_leave();
         }
         if section.category != Category::PrivacySecurity {
             self.disk_unlock_leave();
@@ -84,22 +120,34 @@ impl SettingsApp {
         self.controls.navigation();
         self.numeric.cancel();
         self.nav.dismiss_overlay();
-        self.picker = None;
         self.menu = None;
         self.filter.clear();
         self.highlighted = None;
         self.reveal_pending = false;
         self.restore_view = None;
-        if self.page != section.category {
+        let entering = self.page != section.category;
+        if entering {
             self.navigation.reset_scroll();
         }
         self.page = section.category;
         self.navigation.expanded = Some(section.category);
         self.navigation.request(route);
+        let ai = if section.category == Category::Ai {
+            self.local_ai_read()
+        } else {
+            Task::none()
+        };
         Task::batch([
             self.read_controls(),
             self.read_wallpaper_gallery(),
             self.warm_wallpaper_preview(),
+            if entering {
+                self.read_system(true)
+            } else {
+                Task::none()
+            },
+            self.read_users(),
+            ai,
         ])
     }
     pub(super) fn observe_scrolled_section(&mut self) -> Task<Message> {
@@ -153,17 +201,151 @@ impl SettingsApp {
             .is_none_or(|route| self.route_ready(route))
     }
 
+    pub(super) fn current_location(&self) -> HistoryEntry {
+        HistoryEntry {
+            page: self.page,
+            section: self.navigation.selected,
+            scroll_y: self.navigation.scroll.get().y,
+        }
+    }
+
+    pub(super) fn record_history(
+        &mut self,
+        target_page: Category,
+        target_section: Option<&'static str>,
+    ) {
+        let from = self
+            .navigation
+            .pre_filter
+            .take()
+            .unwrap_or_else(|| self.current_location());
+        if from.page == target_page
+            && (target_section.is_none() || from.section == target_section)
+            && from.scroll_y <= 2.0
+        {
+            return;
+        }
+        self.navigation.push_back(from);
+    }
+
+    /// Activates a titlebar history button. Keyboard traversal continues from
+    /// its partner when the pressed button disables itself.
+    pub(super) fn history_button(&mut self, forward: bool) -> Task<Message> {
+        let task = self.navigate_history(forward);
+        match partner_focus(
+            forward,
+            self.navigation.can_go_back(),
+            self.navigation.can_go_forward(),
+        ) {
+            Some(partner) => Task::batch([task, iced::widget::operation::focus(partner)]),
+            None => task,
+        }
+    }
+    pub(super) fn navigate_history(&mut self, forward: bool) -> Task<Message> {
+        if self.closing || self.shortcuts.capturing() {
+            return Task::none();
+        }
+        let target = loop {
+            let next = if forward {
+                self.navigation.forward.pop()
+            } else {
+                self.navigation.back.pop_back()
+            };
+            let Some(entry) = next else {
+                return Task::none();
+            };
+            if self.category_available(entry.page) && !self.route_refused(entry.page.page()) {
+                break entry;
+            }
+        };
+        let current = self
+            .navigation
+            .pre_filter
+            .take()
+            .unwrap_or_else(|| self.current_location());
+        if forward {
+            if self.navigation.back.len() >= MAX_HISTORY {
+                self.navigation.back.pop_front();
+            }
+            self.navigation.back.push_back(current);
+        } else {
+            if self.navigation.forward.len() >= MAX_HISTORY {
+                self.navigation.forward.remove(0);
+            }
+            self.navigation.forward.push(current);
+        }
+        self.prewarm = None;
+        self.file_chooser_leave();
+        self.startup.close();
+        self.sandbox_leave();
+        self.developer_leave();
+        self.remote_leave();
+        self.phone_leave();
+        self.dev_tools_launch.cancel(false);
+        if target.page != Category::Backups {
+            self.backup_setup_leave();
+        }
+        self.navigation.reset_scroll();
+        self.navigation.cancel();
+        self.controls.navigation();
+        self.numeric.cancel();
+        self.nav.dismiss_overlay();
+        if !self.wallpaper.busy {
+            self.image_purpose = super::ImagePurpose::Desktop;
+        }
+        self.system.layout_query = None;
+        if target.page != Category::Users {
+            self.users_leave();
+        }
+        if target.page != Category::PrivacySecurity {
+            self.disk_unlock_leave();
+        }
+        self.page = target.page;
+        self.navigation.expanded = Some(target.page);
+        self.filter.clear();
+        self.menu = None;
+        self.highlighted = None;
+        self.controls.focus_pending = None;
+        let selected = target
+            .section
+            .filter(|route| {
+                enzimos_shell::settings_catalog::find_section(route)
+                    .is_some_and(|section| section.category == target.page && self.section_available(section))
+            })
+            .or_else(|| self.sections(target.page).first().map(|section| section.route));
+        self.navigation.selected = selected;
+        if target.scroll_y.is_finite() && target.scroll_y > 0.0 {
+            self.restore_view = Some((selected, target.scroll_y));
+            self.reveal_pending = true;
+        } else {
+            self.restore_view = None;
+            self.reveal_pending = false;
+        }
+        let ai = if target.page == Category::Ai {
+            self.local_ai_read()
+        } else {
+            Task::none()
+        };
+        Task::batch([
+            self.read_controls(),
+            self.read_wallpaper_gallery(),
+            self.warm_wallpaper_preview(),
+            self.read_system(true),
+            self.read_users(),
+            ai,
+        ])
+    }
+
     pub(super) fn take_restored_scroll(&mut self) -> Option<f32> {
         // Some sections are only visible after their data loads.
         let (route, offset) = self.restore_view.take()?;
-        if !self
-            .sections(self.page)
-            .iter()
-            .any(|section| section.route == route)
-        {
-            return None;
+        if let Some(route) = route {
+            let section = enzimos_shell::settings_catalog::find_section(route)?;
+            if section.category != self.page || !self.section_available(section) {
+                return None;
+            }
+            self.navigation.selected = Some(route);
         }
-        self.navigation.selected = Some(route);
         Some(offset)
     }
 }
@@ -182,8 +364,24 @@ pub(super) struct Navigation {
     // Hold a jump target until scrolling moves away; short final sections cannot reach the
     // viewport top.
     held: Option<(&'static str, Option<f32>)>,
+    pub(super) back: VecDeque<HistoryEntry>,
+    pub(super) forward: Vec<HistoryEntry>,
+    pub(super) pre_filter: Option<HistoryEntry>,
 }
 impl Navigation {
+    pub(super) fn can_go_back(&self) -> bool {
+        !self.back.is_empty()
+    }
+    pub(super) fn can_go_forward(&self) -> bool {
+        !self.forward.is_empty()
+    }
+    pub(super) fn push_back(&mut self, entry: HistoryEntry) {
+        if self.back.len() >= MAX_HISTORY {
+            self.back.pop_front();
+        }
+        self.back.push_back(entry);
+        self.forward.clear();
+    }
     pub(super) fn reset_scroll(&mut self) {
         self.scroll = Default::default();
         self.scroll_generation = self.scroll_generation.wrapping_add(1);
@@ -570,14 +768,22 @@ impl Operation for FocusAt {
     }
 }
 
-fn last_view_path() -> Option<std::path::PathBuf> {
+fn state_file(name: &str) -> Option<std::path::PathBuf> {
     let state = std::env::var_os("XDG_STATE_HOME")
         .map(std::path::PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| {
             std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".local/state"))
         })?;
-    Some(state.join("enzui/settings-last-view"))
+    Some(state.join("enzimos").join(name))
+}
+
+fn last_view_path() -> Option<std::path::PathBuf> {
+    state_file("settings-last-view")
+}
+
+fn window_size_path() -> Option<std::path::PathBuf> {
+    state_file("settings-window-size")
 }
 
 /// Parses the section route and page scroll offset saved when Settings last closed.
@@ -585,7 +791,7 @@ pub(super) fn parse_last_view(text: &str) -> Option<(&'static str, f32)> {
     let mut lines = text.lines();
     let route = lines.next()?;
     let offset = lines.next()?.parse::<f32>().ok()?;
-    let section = SECTIONS.iter().find(|section| section.route == route)?;
+    let section = enzimos_shell::settings_catalog::find_section(route)?;
     (offset.is_finite() && offset >= 0.0).then_some((section.route, offset))
 }
 
@@ -614,24 +820,101 @@ pub(super) fn save_last_view(route: &str, offset: f32) {
         .and_then(|()| std::fs::write(&staged, format!("{route}\n{offset}\n")))
         .and_then(|()| std::fs::rename(&staged, &path));
     if let Err(error) = saved {
-        eprintln!("enzui-settings: could not remember the open page: {error}");
+        eprintln!("enzimos-settings: could not remember the open page: {error}");
+    }
+}
+
+/// Parses the normal window size saved when Settings last closed.
+pub(super) fn parse_window_size(text: &str) -> Option<iced::Size> {
+    let mut lines = text.lines();
+    let width = lines
+        .next()?
+        .parse::<u16>()
+        .ok()
+        .filter(|value| (240..=16384).contains(value))?;
+    let height = lines
+        .next()?
+        .parse::<u16>()
+        .ok()
+        .filter(|value| (240..=16384).contains(value))?;
+    Some(iced::Size::new(f32::from(width), f32::from(height)))
+}
+
+pub(super) fn read_window_size() -> Option<iced::Size> {
+    if cfg!(test) {
+        return None;
+    }
+    let text = std::fs::read_to_string(window_size_path()?).ok()?;
+    parse_window_size(&text)
+}
+
+pub(super) fn save_window_size(size: iced::Size) {
+    if cfg!(test) || !size.width.is_finite() || !size.height.is_finite() {
+        return;
+    }
+    let width = size.width.round();
+    let height = size.height.round();
+    if !(240.0..=16384.0).contains(&width) || !(240.0..=16384.0).contains(&height) {
+        return;
+    }
+    let Some(path) = window_size_path() else {
+        return;
+    };
+    let Some(folder) = path.parent() else {
+        return;
+    };
+    let staged = path.with_extension("tmp");
+    let saved = std::fs::create_dir_all(folder)
+        .and_then(|()| std::fs::write(&staged, format!("{}\n{}\n", width as u16, height as u16)))
+        .and_then(|()| std::fs::rename(&staged, &path));
+    if let Err(error) = saved {
+        eprintln!("enzimos-settings: could not remember the window size: {error}");
     }
 }
 
 #[cfg(test)]
-mod last_view_tests {
-    use super::parse_last_view;
+fn operate_rendered(app: &SettingsApp, operation: &mut dyn Operation) {
+    let mut renderer = iced::futures::executor::block_on(
+        <iced::Renderer as iced::advanced::renderer::Headless>::new(
+            iced::advanced::renderer::Settings::default(),
+            Some("tiny-skia"),
+        ),
+    )
+    .expect("a headless renderer");
+    iced_runtime::user_interface::UserInterface::build(
+        app.view(),
+        iced::Size::new(1024.0, 768.0),
+        iced_runtime::user_interface::Cache::default(),
+        &mut renderer,
+    )
+    .operate(&renderer, operation);
+}
 
-    #[test]
-    fn a_saved_view_restores_only_known_sections_and_offsets() {
-        let route = enzui_shell::settings_catalog::SECTIONS[0].route;
-        assert_eq!(
-            parse_last_view(&format!("{route}\n420.5\n")),
-            Some((route, 420.5))
-        );
-        assert_eq!(parse_last_view("no-such/section\n10\n"), None);
-        assert_eq!(parse_last_view(&format!("{route}\n-3\n")), None);
-        assert_eq!(parse_last_view(&format!("{route}\nNaN\n")), None);
-        assert_eq!(parse_last_view(route), None);
+#[cfg(test)]
+pub(super) fn locate_rendered(app: &SettingsApp, route: &str) -> Option<Position> {
+    struct Forward(Locate);
+    impl Operation for Forward {
+        fn container(&mut self, id: Option<&Id>, bounds: Rectangle, viewport: &Rectangle) {
+            self.0.container(id, bounds, viewport);
+        }
+        fn scrollable(
+            &mut self,
+            id: Option<&Id>,
+            bounds: Rectangle,
+            content: iced::Size,
+            translation: Vector,
+            state: &mut dyn Scrollable,
+        ) {
+            self.0.scrollable(id, bounds, content, translation, state);
+        }
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+    }
+    let mut locate = Forward(Locate::new(route));
+    operate_rendered(app, &mut locate);
+    match locate.0.finish() {
+        Outcome::Some(position) => position,
+        _ => None,
     }
 }

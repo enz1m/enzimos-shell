@@ -1,0 +1,4 @@
+#%PAM-1.0
+# The lock runs this service alongside its password-only PAM service. Howdy's
+# setuid helper hands the lock only this user's root-owned face models.
+auth       required     pam_howdy.so

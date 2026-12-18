@@ -88,6 +88,25 @@ pub fn started(pid: u32) -> Option<u64> {
         .ok()
 }
 
+/// Every recorded model download.
+pub fn readings() -> Vec<Reading> {
+    let Some(dir) = runtime_path().and_then(|runtime| std::fs::read_dir(runtime).ok()) else {
+        return Vec::new();
+    };
+    dir.filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let id = name
+                .to_str()?
+                .strip_prefix(STATUS)?
+                .strip_prefix('-')?
+                .strip_suffix(".json")?
+                .to_owned();
+            reading(&id)
+        })
+        .collect()
+}
+
 pub fn reading(id: &str) -> Option<Reading> {
     let path = status_path(id)?;
     if path.metadata().ok()?.len() > 4096 {

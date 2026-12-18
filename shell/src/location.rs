@@ -9,10 +9,10 @@ use std::sync::{Arc, Mutex};
 use zbus::object_server::SignalEmitter;
 
 /// The agent's desktop identity, which GeoClue's configuration allows.
-pub const AGENT_ID: &str = "enzui-location-agent";
+pub const AGENT_ID: &str = "enzimos-location-agent";
 /// Session-bus name and object of the agent's control interface.
-pub const CONTROL_NAME: &str = "dev.enzui.Location";
-pub const CONTROL_PATH: &str = "/dev/enzui/Location";
+pub const CONTROL_NAME: &str = "dev.enzim.Location";
+pub const CONTROL_PATH: &str = "/dev/enzim/Location";
 const GEOCLUE: &str = "org.freedesktop.GeoClue2";
 const AGENT_PATH: &str = "/org/freedesktop/GeoClue2/Agent";
 
@@ -54,14 +54,14 @@ impl Mode {
     }
 }
 
-/// Where the choice is kept (`$XDG_CONFIG_HOME/enzui-shell/location.json`).
+/// Where the choice is kept (`$XDG_CONFIG_HOME/enzimos-shell/location.json`).
 #[must_use]
 pub fn path() -> Option<PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .map(|base| base.join("enzui-shell/location.json"))
+        .map(|base| base.join("enzimos-shell/location.json"))
 }
 
 /// The saved choice; anything unreadable means Off.
@@ -108,7 +108,7 @@ pub async fn set(mode: Mode) -> Result<(), String> {
     {
         return Ok(());
     }
-    save(mode).map_err(|_| enzui_shell::i18n::tr("shell-location-could-not-be-saved").to_owned())
+    save(mode).map_err(|_| enzimos_shell::i18n::tr("shell-location-could-not-be-saved").to_owned())
 }
 
 struct Agent {
@@ -136,7 +136,7 @@ struct Control {
     changed: tokio::sync::watch::Sender<Mode>,
 }
 
-#[zbus::interface(name = "dev.enzui.Location")]
+#[zbus::interface(name = "dev.enzim.Location")]
 impl Control {
     #[zbus(property)]
     fn mode(&self) -> String {

@@ -2,8 +2,8 @@
 mod controls;
 use controls::*;
 
-use enzui_shell::i18n::{self, tr};
-use enzui_shell::session_preferences::{LockLayout, LockMaterial};
+use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::session_preferences::{LockLayout, LockMaterial};
 use iced::{
     Alignment, Border, Color, Element, Length, Rectangle, Shadow, Vector,
     widget::{Space, button, column, container, image, row, stack, text},
@@ -14,6 +14,10 @@ use std::time::{Duration, Instant};
 pub(crate) enum Message {
     Noop,
     Submit,
+    Fingerprint,
+    CancelFingerprint,
+    /// Starts a face attempt, or retries one.
+    Face,
     PreviousUser,
     NextUser,
     NextSession,
@@ -24,6 +28,8 @@ pub(crate) enum Message {
     ToggleKeyboard,
     Osk(Osk),
     SwitchUser,
+    NextLayout,
+    Media(enzimos_shell::media::Control),
 }
 
 /// A key of the on-screen keyboard.
@@ -39,6 +45,9 @@ pub(crate) enum Osk {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
     Field,
+    Fingerprint,
+    Face,
+    Layout,
     PreviousUser,
     NextUser,
     Keyboard,
@@ -48,12 +57,18 @@ pub(crate) enum Target {
     Sleep,
     PowerMenu,
     SwitchUser,
+    MediaPrevious,
+    MediaPlayPause,
+    MediaNext,
 }
 
 impl Target {
     pub(crate) fn message(self) -> Message {
         match self {
             Self::Field => Message::Submit,
+            Self::Fingerprint => Message::Fingerprint,
+            Self::Face => Message::Face,
+            Self::Layout => Message::NextLayout,
             Self::PreviousUser => Message::PreviousUser,
             Self::NextUser => Message::NextUser,
             Self::Keyboard => Message::ToggleKeyboard,
@@ -63,8 +78,35 @@ impl Target {
             Self::PowerMenu => Message::TogglePower,
             Self::PowerOff => Message::PowerOff,
             Self::SwitchUser => Message::SwitchUser,
+            Self::MediaPrevious => Message::Media(enzimos_shell::media::Control::Previous),
+            Self::MediaPlayPause => Message::Media(enzimos_shell::media::Control::PlayPause),
+            Self::MediaNext => Message::Media(enzimos_shell::media::Control::Next),
         }
     }
+}
+
+/// The fingerprint reader's state, drawn as a glyph inside the password field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reader {
+    Ready,
+    Retry,
+    Mismatch,
+    /// Waiting for the password before fingerprints count again.
+    Off,
+    Matched,
+}
+
+/// Face unlock's state, drawn as a second glyph inside the password field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FaceGlyph {
+    /// Offered; the next key, click or the glyph starts an attempt.
+    Ready,
+    Looking,
+    /// The last attempt failed or the camera was dark; the glyph tries again.
+    Retry,
+    /// Waiting for the password before faces count again.
+    Off,
+    Matched,
 }
 
 /// What the greeter adds to the lock screen.
@@ -78,10 +120,32 @@ pub(crate) struct Greeter {
     /// while greetd has not asked yet.
     pub prompt: Option<(String, bool)>,
     pub notice: Option<String>,
+    pub fingerprint: bool,
+    pub fingerprint_waiting: bool,
+    /// What the reader last said during a fingerprint attempt.
+    pub scan: crate::fingerprint::Scan,
+    /// `notice` reports on the fingerprint attempt.
+    pub fingerprint_notice: bool,
+    /// Face sign-in is offered for the chosen account.
+    pub face: bool,
+    pub face_waiting: bool,
     pub power: bool,
     /// The chosen account is already signed in here: its locked session is
     /// brought back instead of a new sign-in.
     pub existing: Option<String>,
+}
+
+impl Greeter {
+    pub(crate) fn offers_fingerprint(&self) -> bool {
+        self.fingerprint && self.existing.is_none() && self.prompt.is_none()
+    }
+    pub(crate) fn offers_face(&self) -> bool {
+        self.face && self.existing.is_none() && self.prompt.is_none()
+    }
+    /// A fingerprint or face attempt holds the greetd conversation.
+    pub(crate) fn biometric_waiting(&self) -> bool {
+        self.fingerprint_waiting || self.face_waiting
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,11 +162,21 @@ pub(crate) struct Ui {
     pub error: Option<(String, Instant)>,
     /// What the fingerprint reader asks for, while it waits beside the password.
     pub fingerprint: Option<String>,
+    /// When the reader last rejected a finger; the prompt shakes as for a wrong password.
+    pub fingerprint_mismatch: Option<Instant>,
+    /// The lock's reader; `None` when fingerprint unlock is not offered.
+    pub reader: Option<Reader>,
+    /// The lock's face unlock; `None` when it is not offered.
+    pub face: Option<FaceGlyph>,
+    /// What face unlock says, while it works beside the password.
+    pub face_text: Option<String>,
     pub caps_lock: bool,
     focus: f32,
     pub last_input: Option<Instant>,
+    prompt_dismissed: bool,
     pub name: String,
     pub clock_24h: bool,
+    pub wake_glass: bool,
     pub reduced_motion: bool,
     /// The desktop's high-contrast palette is on: backdrop text is solid.
     pub high_contrast: bool,
@@ -118,11 +192,19 @@ pub(crate) struct Ui {
     power_reveal: f32,
     keyboard_reveal: f32,
     motion_targets: (f32, f32, f32),
-    pub clock: enzui_shell::session_preferences::LockClock,
+    pub clock: enzimos_shell::session_preferences::LockClock,
     pub shift: bool,
     pub symbols: bool,
+    /// The active keyboard layout's code and name, shown when there are several.
+    pub layout_badge: Option<(String, String)>,
+    /// The active layout's letter keys for the on-screen keyboard.
+    pub letters: Option<std::sync::Arc<enzimos_shell::osk_letters::OskLetters>>,
     /// The OS can open a greeter for another user (lock screen only).
     pub can_switch: bool,
+    /// The theme the glass takes over a light backdrop.
+    pub light_theme: iced::Theme,
+    /// What plays in the session, while the lock screen may show it.
+    pub media: Option<crate::media::NowPlaying>,
 }
 
 const INTRO: Duration = Duration::from_millis(520);
@@ -130,6 +212,10 @@ const INTRO: Duration = Duration::from_millis(520);
 pub(crate) const FOCUS_PULL: Duration = Duration::from_millis(1100);
 const OUTRO: Duration = Duration::from_millis(520);
 const SHAKE: Duration = Duration::from_millis(420);
+const STATUS_HEIGHT: f32 = 27.0;
+/// Room for the prompt column beside the clock, wide enough that the line under the field
+/// stays on one line in every language.
+const PROMPT_WIDTH: f32 = 440.0;
 pub(crate) const PROMPT_IDLE: Duration = Duration::from_secs(20);
 
 fn ease_out(t: f32) -> f32 {
@@ -160,16 +246,19 @@ pub(crate) struct Images {
     pub tone: std::sync::Arc<crate::legibility::Tone>,
 }
 
-/// Black for the dim: opaque, and as an alpha ramp from top to bottom.
-fn shade() -> &'static (image::Handle, image::Handle) {
-    static SHADE: std::sync::OnceLock<(image::Handle, image::Handle)> = std::sync::OnceLock::new();
-    SHADE.get_or_init(|| {
+/// The dim, black or for a light backdrop white: opaque, and as an alpha
+/// ramp from top to bottom.
+fn shade(white: bool) -> &'static (image::Handle, image::Handle) {
+    static SHADE: [std::sync::OnceLock<(image::Handle, image::Handle)>; 2] =
+        [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
+    SHADE[usize::from(white)].get_or_init(|| {
         const STEPS: u32 = 256;
+        let c = if white { 255 } else { 0 };
         let ramp = (0..STEPS)
-            .flat_map(|row| [0, 0, 0, (((row * 2 + 1) * 255 + STEPS) / (STEPS * 2)) as u8])
+            .flat_map(|row| [c, c, c, (((row * 2 + 1) * 255 + STEPS) / (STEPS * 2)) as u8])
             .collect::<Vec<_>>();
         (
-            image::Handle::from_rgba(1, 1, vec![0, 0, 0, 255]),
+            image::Handle::from_rgba(1, 1, vec![c, c, c, 255]),
             image::Handle::from_rgba(1, STEPS, ramp),
         )
     })
@@ -187,13 +276,19 @@ impl Ui {
             password: String::new(),
             error: None,
             fingerprint: None,
+            fingerprint_mismatch: None,
+            reader: None,
+            face: None,
+            face_text: None,
             caps_lock: false,
             focus: 0.0,
             last_input: None,
+            prompt_dismissed: false,
             name,
             clock_24h,
             reduced_motion: false,
             high_contrast: false,
+            wake_glass: false,
             greeter: None,
             xray: false,
             target: Target::Field,
@@ -206,7 +301,11 @@ impl Ui {
             clock: Default::default(),
             shift: false,
             symbols: false,
+            layout_badge: None,
+            letters: None,
             can_switch: false,
+            light_theme: enzui_theme::EnzTheme::light().iced_theme(),
+            media: None,
         }
     }
     pub(crate) fn targets(&self) -> Vec<Target> {
@@ -219,6 +318,31 @@ impl Ui {
             ];
         }
         let mut targets = vec![Target::Field];
+        if self
+            .greeter
+            .as_ref()
+            .is_some_and(Greeter::offers_fingerprint)
+        {
+            targets.push(Target::Fingerprint);
+        }
+        if self.offers_face_glyph() {
+            targets.push(Target::Face);
+        }
+        if self.layout_badge.is_some() {
+            targets.push(Target::Layout);
+        }
+        if let Some(now) = self.media.as_ref().filter(|_| self.greeter.is_none()) {
+            let player = &now.player;
+            for (target, enabled) in [
+                (Target::MediaPrevious, player.can_previous),
+                (Target::MediaPlayPause, player.can_play_pause),
+                (Target::MediaNext, player.can_next),
+            ] {
+                if enabled {
+                    targets.push(target);
+                }
+            }
+        }
         if self.greeter.as_ref().is_some_and(|g| g.users.len() > 1) {
             targets.extend([Target::PreviousUser, Target::NextUser]);
         }
@@ -289,14 +413,71 @@ impl Ui {
         self.last_input = Some(Instant::now());
         None
     }
+    fn shake_started(&self) -> Option<Instant> {
+        let error = self.error.as_ref().map(|(_, at)| *at);
+        error.max(self.fingerprint_mismatch)
+    }
     pub(crate) fn status(&self) -> String {
+        self.status_line()
+    }
+    /// The line under the field.
+    fn status_line(&self) -> String {
         let notice = self.greeter.as_ref().and_then(|g| g.notice.clone());
         match (&self.error, self.caps_lock, notice) {
             (Some((message, _)), _, _) => message.clone(),
             (None, _, Some(notice)) => notice,
             (None, true, None) => tr("shell-caps-lock-is-on").to_owned(),
-            _ => self.fingerprint.clone().unwrap_or_default(),
+            // A running face attempt says so; otherwise the reader's guidance comes first.
+            _ if self.face == Some(FaceGlyph::Looking) => self.face_text.clone().unwrap_or_default(),
+            _ => self
+                .fingerprint
+                .clone()
+                .or_else(|| self.face_text.clone())
+                .unwrap_or_default(),
         }
+    }
+    /// Whether the face glyph shows: on the lock while face unlock is offered, and on the
+    /// greeter for an account that signs in with its face.
+    pub(crate) fn offers_face_glyph(&self) -> bool {
+        match &self.greeter {
+            Some(greeter) => greeter.face_waiting || greeter.offers_face(),
+            None => self.face.is_some(),
+        }
+    }
+    /// The face glyph's state; on the greeter, whether a face attempt runs.
+    fn face_glyph(&self) -> Option<FaceGlyph> {
+        match &self.greeter {
+            Some(greeter) if greeter.face_waiting => Some(FaceGlyph::Looking),
+            Some(greeter) if greeter.offers_face() => Some(FaceGlyph::Ready),
+            Some(_) => None,
+            None => self.face,
+        }
+    }
+    /// Provides a reader hint to assistive technology while the icon is ready.
+    pub(crate) fn accessible_status(&self) -> String {
+        let status = self.status();
+        if status.is_empty() && self.reader == Some(Reader::Ready) {
+            tr("shell-fingerprint-use-sign-in-action").to_owned()
+        } else {
+            status
+        }
+    }
+    /// The glyph inside the field, and whether a greeter scan is running.
+    fn reader_glyph(&self) -> Option<(Reader, bool)> {
+        use crate::fingerprint::Scan;
+        let Some(greeter) = &self.greeter else {
+            return self.reader.map(|reader| (reader, false));
+        };
+        let waiting = greeter.fingerprint_waiting;
+        if !waiting && !greeter.offers_fingerprint() {
+            return None;
+        }
+        let reader = match greeter.scan {
+            Scan::Retry if waiting => Reader::Retry,
+            Scan::NoMatch if !waiting && greeter.fingerprint_notice => Reader::Mismatch,
+            _ => Reader::Ready,
+        };
+        Some((reader, waiting))
     }
     pub(crate) fn question(&self) -> (String, bool) {
         match &self.greeter {
@@ -306,6 +487,13 @@ impl Ui {
                 tr("shell-press-enter-to-return-to-this-session").to_owned(),
                 false,
             ),
+            Some(Greeter {
+                fingerprint_waiting: true,
+                ..
+            }) => (tr("shell-fingerprint-waiting").to_owned(), true),
+            Some(Greeter {
+                face_waiting: true, ..
+            }) => (tr("shell-face-looking").to_owned(), true),
             Some(Greeter {
                 prompt: Some((question, secret)),
                 ..
@@ -334,8 +522,24 @@ impl Ui {
             .and_then(|g| g.users.get(g.user))
             .map_or(self.name.as_str(), |u| u.display.as_str())
     }
+    pub(crate) fn reveal_prompt(&mut self, now: Instant) {
+        self.last_input = Some(now);
+        self.prompt_dismissed = false;
+    }
+
+    pub(crate) fn dismiss_prompt(&mut self) {
+        self.prompt_dismissed = true;
+        self.password.clear();
+        self.error = None;
+        self.last_input = None;
+        self.target = Target::Field;
+        self.focus_visible = false;
+        self.keyboard = false;
+    }
+
     pub(crate) fn prompt_wanted(&self, now: Instant) -> bool {
-        !self.password.is_empty()
+        (self.greeter.is_none() && !self.prompt_dismissed)
+            || !self.password.is_empty()
             || self.keyboard
             || self.power_menu
             || (self.focus_visible && self.target != Target::Field)
@@ -383,9 +587,8 @@ impl Ui {
             || (keyboard_target - self.keyboard_reveal).abs() > f32::EPSILON;
         let intro = now.saturating_duration_since(self.started) < FOCUS_PULL;
         let shaking = self
-            .error
-            .as_ref()
-            .is_some_and(|(_, at)| now.saturating_duration_since(*at) < SHAKE);
+            .shake_started()
+            .is_some_and(|at| now.saturating_duration_since(at) < SHAKE);
         let leaving = matches!(self.phase, Phase::Leaving(_));
         before != (self.focus, self.power_reveal, self.keyboard_reveal)
             || intro
@@ -466,12 +669,19 @@ impl Ui {
                 .content_fit(iced::ContentFit::Cover)
                 .opacity(soft_alpha),
         );
-        let dim = (0.12 * content + 0.18 * focus) * presence;
+        // A light backdrop takes a white veil under slate ink: a black dim
+        // would only muddy it and take contrast from the ink.
+        let light = images.light;
+        let glass = Glass::new(self.clock.material(), light.then_some(&self.light_theme));
+        let dim = if light {
+            0.07 * content + 0.09 * focus
+        } else {
+            0.12 * content + 0.18 * focus
+        } * presence;
         let content = content * if self.xray { presence } else { 1.0 };
         // Use stretched textures to reduce compositing work during the animation.
-        let (solid, ramp) = shade();
-        let bottom = 0.22 * content;
-        let bottom_shade = bottom;
+        let (solid, ramp) = shade(light);
+        let bottom = if light { 0.12 } else { 0.22 } * content;
         if dim > 0.001 {
             layers = layers.push(
                 image(solid.clone())
@@ -510,7 +720,7 @@ impl Ui {
             // Use the full clock face to choose the date and digit ink so their tone stays
             // consistent.
             let face = width
-                / enzui_shell::lock_fonts::aspect(
+                / enzimos_shell::lock_fonts::aspect(
                     self.clock.font_family(),
                     self.clock.weight,
                     stacked,
@@ -524,12 +734,13 @@ impl Ui {
                     iced::Size::new(width / size.width, face / size.height),
                 ),
                 dim + bottom * ((top + face * 0.5) / size.height).min(1.0),
+                light,
                 self.high_contrast,
                 1.0,
             );
             let clock = crate::clock_widgets::view(
                 &clock_prefs,
-                self.clock_24h,
+                self,
                 width,
                 focus,
                 alpha,
@@ -551,8 +762,14 @@ impl Ui {
                     .height(Length::Fill),
             );
         }
+        if primary
+            && !compact
+            && let Some(card) = self.media_card(&glass, size, focus, keyboard, content)
+        {
+            layers = layers.push(card);
+        }
         if primary {
-            let keys = OskSize::fitting(size);
+            let keys = OskSize::fitting(size, self.letters.as_deref());
             let bottom = if compact { 72.0 } else { size.height * 0.09 };
             let reveal = ease_out(((self.focus - 0.40) / 0.60).clamp(0.0, 1.0)) * (1.0 - outro);
             let side = size.width >= 680.0 && !compact;
@@ -561,10 +778,19 @@ impl Ui {
                 LockLayout::Corner if side => size.width * (0.5 + 0.22 * focus),
                 _ => size.width * 0.5,
             };
-            let prompt = container(self.prompt(reveal, content, now, compact, keys, images.light))
-                .center_x(if side { 340.0 } else { size.width });
+            // Near a screen edge the column narrows on both sides so the prompt stays
+            // centred on its layout's point.
+            let column = if side {
+                PROMPT_WIDTH
+                    .min(2.0 * center)
+                    .min(2.0 * (size.width - center))
+            } else {
+                size.width
+            };
+            let prompt = container(self.prompt(&glass, reveal, content, now, compact, keys))
+                .center_x(column);
             let prompt = container(prompt).padding(iced::Padding::ZERO.left(if side {
-                (center - 170.0).max(0.0)
+                (center - column * 0.5).max(0.0)
             } else {
                 0.0
             }));
@@ -583,44 +809,13 @@ impl Ui {
             if reveal > 0.001 {
                 layers = layers.push(ui);
             }
-            let hint = (1.0 - reveal * 2.0).clamp(0.0, 1.0) * content;
-            if self.greeter.is_none() && hint > 0.001 {
-                layers = layers.push(
-                    column![
-                        Space::new().height(Length::Fill),
-                        container({
-                            let y = 1.0 - (bottom + 8.0 + 22.0) / size.height.max(1.0);
-                            let etch = crate::legibility::Etch::over(
-                                &images.tone,
-                                Rectangle::new(
-                                    iced::Point::new(0.34, y),
-                                    iced::Size::new(0.32, 22.0 / size.height.max(1.0)),
-                                ),
-                                dim + bottom_shade * y,
-                                self.high_contrast,
-                                hint,
-                            );
-                            crate::legibility::etched(
-                                tr("shell-lock-press-any-key").to_owned(),
-                                14.0,
-                                1.3,
-                                iced::Font::default(),
-                                etch,
-                            )
-                        })
-                        .center_x(Length::Fill),
-                        Space::new().height(bottom + 8.0),
-                    ]
-                    .height(Length::Fill),
-                );
-            }
         }
-        if primary && let Some(corners) = self.corners(content) {
+        if primary && let Some(corners) = self.corners(&glass, content) {
             layers = layers.push(corners);
         }
 
         if primary && self.power_reveal > 0.001 {
-            layers = layers.push(self.power_popup(content, size));
+            layers = layers.push(self.power_popup(&glass, content, size));
         }
 
         // The desktop as it was at lock time: covers everything while the
@@ -641,30 +836,24 @@ impl Ui {
 
     fn prompt<'a>(
         &'a self,
+        glass: &Glass,
         focus: f32,
         _content: f32,
         now: Instant,
         compact: bool,
         keys: OskSize,
-        light: bool,
     ) -> Element<'a, Message> {
         let shake = if self.reduced_motion {
             0.0
         } else {
-            self.error.as_ref().map_or(0.0, |(_, at)| {
-                let t = fraction(*at, SHAKE, now);
+            self.shake_started().map_or(0.0, |at| {
+                let t = fraction(at, SHAKE, now);
                 (t * 34.0).sin() * 10.0 * (1.0 - t)
             })
         };
         let alpha = focus;
-        let white = |a: f32| Color::from_rgba(1.0, 1.0, 1.0, a);
-        let plain = |a| {
-            if light {
-                Color::from_rgba(0.025, 0.035, 0.05, a)
-            } else {
-                white(a)
-            }
-        };
+        let ink = glass.ink;
+        let white = move |a: f32| ink.text(a);
         let name = self.display_name();
         let avatar_side = if compact { 40.0 } else { 76.0 };
         let username = self
@@ -672,17 +861,35 @@ impl Ui {
             .as_ref()
             .and_then(|g| g.users.get(g.user))
             .map(|u| u.name.as_str());
-        let avatar = image(crate::avatars::get(username, name))
-            .width(avatar_side)
-            .height(avatar_side)
-            .content_fit(iced::ContentFit::Cover)
-            .border_radius(avatar_side * 0.5)
-            .opacity(alpha);
+        let picture = crate::avatars::view(username, name, ink.light, avatar_side, alpha);
+        // A pale rim parts the picture from a light backdrop.
+        let avatar: Element<'a, Message> = if ink.light {
+            stack![
+                picture,
+                container(Space::new())
+                    .width(avatar_side)
+                    .height(avatar_side)
+                    .style(move |_| container::Style {
+                        border: Border {
+                            radius: (avatar_side * 0.5).into(),
+                            width: if compact { 1.5 } else { 2.0 },
+                            color: Color::from_rgba(1.0, 1.0, 1.0, 0.85 * alpha),
+                        },
+                        ..Default::default()
+                    })
+            ]
+            .into()
+        } else {
+            picture
+        };
         let checking = self.phase == Phase::Checking;
         let (question, secret) = self.question();
         let ring = |target: Target| self.focus_visible && self.target == target;
         let field_text = if self.password.is_empty() {
-            text(question).size(15).color(white(0.62 * alpha))
+            text(question)
+                .size(15)
+                .color(white(0.62 * alpha))
+                .wrapping(iced::widget::text::Wrapping::None)
         } else if secret {
             let dots = "●".repeat(self.password.chars().count().min(24));
             text(dots).size(11).color(white(alpha))
@@ -702,10 +909,7 @@ impl Ui {
         .on_press_maybe((!checking && self.answer_ready()).then_some(Message::Submit))
         .style(move |_, status| button::Style {
             background: Some(
-                Color::from_rgba(
-                    1.0,
-                    1.0,
-                    1.0,
+                ink.wash(
                     match status {
                         button::Status::Hovered | button::Status::Pressed => 0.34,
                         _ => 0.22,
@@ -721,52 +925,170 @@ impl Ui {
             ..Default::default()
         });
         let field_ring = ring(Target::Field);
-        let pill = frosted(
-            self.clock.material(),
-            container(
-                row![
-                    container(field_text)
-                        .padding([0, 6])
-                        .width(Length::Fill)
-                        .center_y(Length::Fill),
-                    arrow
-                ]
-                .align_y(Alignment::Center)
-                .spacing(6),
-            )
-            .padding(iced::Padding::from([5, 5]).left(14.0))
-            .width(280)
-            .height(42)
-            .style(move |_| container::Style {
-                background: None,
-                border: if field_ring {
-                    Border {
-                        radius: 21.0.into(),
-                        width: 2.0,
-                        color: white(0.95 * alpha),
-                    }
+        let glyph = self.reader_glyph().map(|(reader, active)| {
+            let tint = match reader {
+                Reader::Ready => white(if active { 1.0 } else { 0.78 } * alpha),
+                Reader::Retry if ink.light => Color::from_rgba(0.62, 0.38, 0.0, alpha),
+                Reader::Retry => Color::from_rgba(1.0, 0.80, 0.40, alpha),
+                Reader::Mismatch if ink.light => Color::from_rgba(0.70, 0.13, 0.12, alpha),
+                Reader::Mismatch => Color::from_rgba(1.0, 0.58, 0.55, alpha),
+                Reader::Off => white(if ink.light { 0.40 } else { 0.32 } * alpha),
+                Reader::Matched if ink.light => Color::from_rgba(0.08, 0.46, 0.22, alpha),
+                Reader::Matched => Color::from_rgba(0.50, 0.88, 0.60, alpha),
+            };
+            let mark = container(
+                enzui_widgets::icon::enz_icon(if active {
+                    "key-round"
                 } else {
-                    Border {
-                        radius: 21.0.into(),
-                        width: 1.0,
-                        color: Color::from_rgba(1.0, 1.0, 1.0, 0.28 * alpha),
-                    }
-                },
-                shadow: Shadow {
-                    color: Color::from_rgba(0.0, 0.0, 0.0, 0.18 * alpha),
-                    offset: Vector::new(0.0, 6.0),
-                    blur_radius: 24.0,
-                },
-                ..Default::default()
-            }),
+                    "fingerprint-pattern"
+                })
+                .size(18.0)
+                .tint(tint)
+                .into_element::<Message>(),
+            )
+            .center_x(30)
+            .center_y(30);
+            if self.greeter.is_none() {
+                return Element::from(mark);
+            }
+            let focused = ring(Target::Fingerprint);
+            let message = if active {
+                Some(Message::CancelFingerprint)
+            } else {
+                (!checking).then_some(Message::Fingerprint)
+            };
+            button(mark)
+                .padding(0)
+                .on_press_maybe(message)
+                .style(move |_, status| button::Style {
+                    background: (active
+                        || matches!(status, button::Status::Hovered | button::Status::Pressed))
+                    .then(|| ink.wash(0.18 * alpha).into()),
+                    border: controls::ring(ink, focused, 15.0, alpha),
+                    ..Default::default()
+                })
+                .into()
+        });
+        let face = self.face_glyph().map(|state| {
+            let waiting = self.greeter.as_ref().is_some_and(|g| g.face_waiting);
+            let tint = match state {
+                FaceGlyph::Ready => white(0.78 * alpha),
+                FaceGlyph::Looking => white(alpha),
+                FaceGlyph::Retry if ink.light => Color::from_rgba(0.62, 0.38, 0.0, alpha),
+                FaceGlyph::Retry => Color::from_rgba(1.0, 0.80, 0.40, alpha),
+                FaceGlyph::Off => white(if ink.light { 0.40 } else { 0.32 } * alpha),
+                FaceGlyph::Matched if ink.light => Color::from_rgba(0.08, 0.46, 0.22, alpha),
+                FaceGlyph::Matched => Color::from_rgba(0.50, 0.88, 0.60, alpha),
+            };
+            let mark = container(
+                enzui_widgets::icon::enz_icon(if waiting { "key-round" } else { "scan-face" })
+                    .size(18.0)
+                    .tint(tint)
+                    .into_element::<Message>(),
+            )
+            .center_x(30)
+            .center_y(30);
+            let focused = ring(Target::Face);
+            let message = if waiting {
+                Some(Message::CancelFingerprint)
+            } else if self.greeter.is_some() {
+                (!checking).then_some(Message::Face)
+            } else {
+                matches!(state, FaceGlyph::Ready | FaceGlyph::Retry).then_some(Message::Face)
+            };
+            let active = state == FaceGlyph::Looking;
+            Element::from(
+                button(mark)
+                    .padding(0)
+                    .on_press_maybe(message)
+                    .style(move |_, status| button::Style {
+                        background: (active
+                            || matches!(status, button::Status::Hovered | button::Status::Pressed))
+                        .then(|| ink.wash(0.18 * alpha).into()),
+                        border: controls::ring(ink, focused, 15.0, alpha),
+                        ..Default::default()
+                    }),
+            )
+        });
+        let has_glyph = glyph.is_some() || face.is_some();
+        let mut field_row = row![].align_y(Alignment::Center).spacing(6);
+        if let Some(glyph) = glyph {
+            field_row = field_row.push(glyph);
+        }
+        if let Some(face) = face {
+            field_row = field_row.push(face);
+        }
+        field_row = field_row.push(
+            container(field_text)
+                .padding([0, if has_glyph { 0 } else { 6 }])
+                .width(Length::Fill)
+                .center_y(Length::Fill),
+        );
+        if let Some((code, _)) = &self.layout_badge {
+            field_row =
+                field_row.push(layout_badge(ink, code.clone(), ring(Target::Layout), alpha));
+        }
+        field_row = field_row.push(arrow);
+        let pill = frosted(
+            glass,
+            container(field_row)
+                .padding(iced::Padding::from([5, 5]).left(if has_glyph { 6.0 } else { 14.0 }))
+                .width(280)
+                .height(42)
+                .style(move |_| container::Style {
+                    background: None,
+                    border: if field_ring {
+                        Border {
+                            radius: 21.0.into(),
+                            width: 2.0,
+                            color: white(0.95 * alpha),
+                        }
+                    } else {
+                        Border {
+                            radius: 21.0.into(),
+                            width: 1.0,
+                            color: if ink.light {
+                                ink.text(0.14 * alpha)
+                            } else {
+                                Color::from_rgba(1.0, 1.0, 1.0, 0.28 * alpha)
+                            },
+                        }
+                    },
+                    shadow: Shadow {
+                        color: Color::from_rgba(
+                            0.0,
+                            0.0,
+                            0.0,
+                            if ink.light { 0.10 } else { 0.18 } * alpha,
+                        ),
+                        offset: Vector::new(0.0, 6.0),
+                        blur_radius: 24.0,
+                    },
+                    ..Default::default()
+                }),
             21.0,
             alpha,
         );
-        let status = self.status();
+        let status = self.status_line();
+        // A frosted backing keeps the line legible over any wallpaper tone.
+        let status: Element<'a, Message> = if status.is_empty() {
+            Space::new().height(STATUS_HEIGHT).into()
+        } else {
+            let content = text(status)
+                .size(13)
+                .color(white(0.92 * alpha))
+                .align_x(iced::alignment::Horizontal::Center);
+            frosted(
+                glass,
+                container(content).padding([5, 12]).center_y(Length::Shrink),
+                STATUS_HEIGHT * 0.5,
+                alpha,
+            )
+        };
         let many = self.greeter.as_ref().is_some_and(|g| g.users.len() > 1);
         let name_text = text(name.to_owned())
             .size(17)
-            .color(plain(alpha))
+            .color(white(alpha))
             .font(iced::Font {
                 weight: iced::font::Weight::Semibold,
                 ..Default::default()
@@ -774,7 +1096,7 @@ impl Ui {
         let name_row: Element<'a, Message> = if many {
             row![
                 chevron(
-                    self.clock.material(),
+                    glass,
                     "chevron-left",
                     Message::PreviousUser,
                     alpha,
@@ -782,7 +1104,7 @@ impl Ui {
                 ),
                 name_text,
                 chevron(
-                    self.clock.material(),
+                    glass,
                     "chevron-right",
                     Message::NextUser,
                     alpha,
@@ -818,7 +1140,7 @@ impl Ui {
                         Space::new().width((-shake).max(0.0))
                     ],
                     Space::new().height(10),
-                    text(status).size(13).color(white(0.85 * alpha)),
+                    status,
                 ]
                 .align_x(Alignment::Center),
             )
@@ -827,7 +1149,7 @@ impl Ui {
             let reveal = ease_in_out(self.keyboard_reveal);
             let height = (5.0 * keys.height + 44.0 * keys.width) * reveal;
             prompt = prompt.push(Space::new().height(8.0 * reveal)).push(
-                container(self.on_screen_keyboard(alpha * reveal, keys))
+                container(self.on_screen_keyboard(glass, alpha * reveal, keys))
                     .height(height)
                     .clip(true),
             );
@@ -835,11 +1157,15 @@ impl Ui {
         prompt.into()
     }
 
-    pub(crate) fn corners<'a>(&'a self, content: f32) -> Option<Element<'a, Message>> {
+    pub(crate) fn corners<'a>(
+        &'a self,
+        glass: &Glass,
+        content: f32,
+    ) -> Option<Element<'a, Message>> {
         let alpha = content;
         let ring = |target: Target| self.focus_visible && self.target == target;
         let keyboard = icon_chip(
-            self.clock.material(),
+            glass,
             "keyboard",
             if self.keyboard {
                 tr("shell-hide-keyboard")
@@ -856,7 +1182,7 @@ impl Ui {
         if let Some(greeter) = self.greeter.as_ref() {
             left = left.push(match greeter.sessions.get(greeter.session) {
                 Some(session) if greeter.sessions.len() > 1 => icon_chip(
-                    self.clock.material(),
+                    glass,
                     "chevron-down",
                     &session.name,
                     Message::NextSession,
@@ -864,15 +1190,9 @@ impl Ui {
                     ring(Target::Session),
                     true,
                 ),
-                Some(session) => chip(
-                    self.clock.material(),
-                    session.name.clone(),
-                    None,
-                    alpha,
-                    false,
-                ),
+                Some(session) => chip(glass, session.name.clone(), None, alpha, false),
                 None => chip(
-                    self.clock.material(),
+                    glass,
                     tr("shell-no-desktop-session-is-installed").to_owned(),
                     None,
                     alpha,
@@ -881,7 +1201,7 @@ impl Ui {
             });
             if greeter.power {
                 power = power.push(icon_button(
-                    self.clock.material(),
+                    glass,
                     "power",
                     Message::TogglePower,
                     alpha,
@@ -892,7 +1212,7 @@ impl Ui {
         left = left.push(keyboard);
         if self.greeter.is_none() && self.can_switch {
             power = power.push(chip(
-                self.clock.material(),
+                glass,
                 tr("shell-switch-user").to_owned(),
                 Some(Message::SwitchUser),
                 alpha,
@@ -908,6 +1228,141 @@ impl Ui {
             .height(Length::Fill)
             .align_bottom(Length::Fill)
             .into(),
+        )
+    }
+
+    // Under the clock face, so it moves with the clock as the prompt opens.
+    fn media_card<'a>(
+        &'a self,
+        glass: &Glass,
+        size: iced::Size,
+        focus: f32,
+        keyboard: f32,
+        alpha: f32,
+    ) -> Option<Element<'a, Message>> {
+        use enzimos_shell::media::Status;
+        const ART: f32 = 56.0;
+        const HEIGHT: f32 = ART + 20.0;
+        const RADIUS: f32 = 18.0;
+        const INSET: f32 = 10.0;
+        // Concentric with the card's corner.
+        const ART_RADIUS: f32 = RADIUS - INSET;
+        let now = self.media.as_ref()?;
+        if self.greeter.is_some() || !self.clock.show_media || alpha <= 0.001 {
+            return None;
+        }
+        let player = &now.player;
+        let ink = glass.ink;
+        let stacked = self.clock.stacked(size.width);
+        let (left, top, width) = crate::clock_widgets::geometry(size, &self.clock, focus, keyboard);
+        let digits = if self.clock.show_time {
+            width
+                / enzimos_shell::lock_fonts::aspect(
+                    self.clock.font_family(),
+                    self.clock.weight,
+                    stacked,
+                )
+        } else {
+            0.0
+        };
+        let date = if self.clock.show_date {
+            crate::clock_widgets::date_size(width, focus, stacked) * 1.2
+        } else {
+            0.0
+        };
+        let card_width = 360f32.min(size.width - 32.0);
+        let card_left = (left + width * 0.5 - card_width * 0.5)
+            .clamp(16.0, (size.width - card_width - 16.0).max(16.0));
+        let card_top = (top + digits + date + 24.0).min(size.height - HEIGHT - 24.0);
+        let art: Element<'a, Message> = match &now.art {
+            Some(handle) => image(handle.clone())
+                .width(ART)
+                .height(ART)
+                .border_radius(ART_RADIUS)
+                .opacity(alpha)
+                .into(),
+            None => container(icon(ink, "music", 24.0, 0.8 * alpha))
+                .center_x(ART)
+                .center_y(ART)
+                .style(move |_| container::Style {
+                    background: Some(ink.wash(0.12 * alpha).into()),
+                    border: Border {
+                        radius: ART_RADIUS.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+                .into(),
+        };
+        let line = |words: &str, size: f32, strength: f32, weight| {
+            text(words.to_owned())
+                .size(size)
+                .color(ink.text(strength * alpha))
+                .font(iced::Font {
+                    weight,
+                    ..Default::default()
+                })
+                .wrapping(iced::widget::text::Wrapping::None)
+                .ellipsis(iced::widget::text::Ellipsis::End)
+                .width(Length::Fill)
+        };
+        let (title, subtitle) = now.lines();
+        let playing = player.status == Status::Playing;
+        let control = |name: &'static str, target: Target, enabled: bool| -> Element<'a, Message> {
+            let focused = self.focus_visible && self.target == target;
+            let shown = if enabled { alpha } else { 0.35 * alpha };
+            button(
+                container(icon(ink, name, 20.0, shown))
+                    .center_x(36)
+                    .center_y(36),
+            )
+            .padding(0)
+            .on_press_maybe(enabled.then(|| target.message()))
+            .style(move |_, status| button::Style {
+                background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                    .then(|| ink.wash(0.10 * alpha).into()),
+                border: ring(ink, focused, 18.0, alpha),
+                ..Default::default()
+            })
+            .into()
+        };
+        let card = frosted(
+            glass,
+            container(
+                row![
+                    art,
+                    column![line(title, 15.0, 0.95, iced::font::Weight::Semibold)]
+                        .push(subtitle.map(|words| line(
+                            words,
+                            13.0,
+                            0.72,
+                            iced::font::Weight::Normal
+                        )))
+                        .spacing(2)
+                        .width(Length::Fill),
+                    control("skip-back", Target::MediaPrevious, player.can_previous),
+                    control(
+                        if playing { "pause" } else { "play" },
+                        Target::MediaPlayPause,
+                        player.can_play_pause
+                    ),
+                    control("skip-forward", Target::MediaNext, player.can_next),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            // The last control's own inset makes up the rest of the right edge.
+            .padding(iced::Padding::new(INSET).right(INSET - 4.0))
+            .width(card_width),
+            RADIUS,
+            alpha,
+        );
+        Some(
+            container(card)
+                .padding(iced::Padding::ZERO.left(card_left).top(card_top.max(0.0)))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into(),
         )
     }
 }

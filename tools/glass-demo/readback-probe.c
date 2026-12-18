@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
     xdg_surface_add_listener(xdg, &surface_listener, NULL);
     struct xdg_toplevel* top = xdg_surface_get_toplevel(xdg);
     xdg_toplevel_add_listener(top, &top_listener, NULL);
-    xdg_toplevel_set_app_id(top, "dev.enzui.ReadbackProbe");
+    xdg_toplevel_set_app_id(top, "dev.enzim.ReadbackProbe");
     xdg_toplevel_set_title(top, "Readback probe");
     wl_surface_commit(surface);
     while (!configured && wl_display_dispatch(display) != -1) {}

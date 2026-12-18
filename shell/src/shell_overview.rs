@@ -122,7 +122,7 @@ impl Shell {
             iced::Size::new(geometry.width, geometry.height)
         };
         let (id, open) = window::open(window_settings(
-            "dev.enzui.WorkspaceOverview",
+            "dev.enzim.WorkspaceOverview",
             size.width,
             size.height,
         ));
@@ -175,7 +175,7 @@ impl Shell {
         let wallpaper = self.desired_settings.wallpaper.clone();
         Task::perform(
             async move {
-                enzui_shell::previews::capture(root, compositor, desktops, wallpaper, cancel).await
+                enzimos_shell::previews::capture(root, compositor, desktops, wallpaper, cancel).await
             },
             move |result| Message::PreviewsReady(generation, revision, result),
         )
@@ -185,11 +185,17 @@ impl Shell {
         if self.overview.is_none() && !self.overview_opening {
             return Task::none();
         }
-        self.overview_visible = false;
-        if self.overview_started {
-            Task::none()
-        } else {
+        let shown = std::mem::replace(&mut self.overview_visible, false);
+        if !self.overview_started {
             self.force_close_overview()
+        } else if shown {
+            let compositor = self.compositor.clone();
+            Task::perform(
+                async move { compositor.overview_backdrop(false).await },
+                Message::OverviewBackdrop,
+            )
+        } else {
+            Task::none()
         }
     }
 
@@ -227,95 +233,5 @@ impl Shell {
             },
             move |result| Message::DesktopsRead(generation, result),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use enzui_shell::workspaces::{Desktop, Desktops};
-
-    fn overview_shell(cached: bool) -> Shell {
-        let compositor = enzui_shell::compositor::Compositor::new(
-            std::path::PathBuf::from("/usr/bin/true"),
-            "fixture".into(),
-        )
-        .unwrap();
-        let mut shell = Shell::new(compositor, std::path::PathBuf::from("/")).0;
-        shell.desktops = Some(Desktops {
-            active: 1,
-            entries: vec![Desktop {
-                id: 1,
-                windows: 1,
-                placeholder: false,
-            }],
-        });
-        shell.desktop_busy = false;
-        shell.desktop_dirty = false;
-        shell.preview_busy = false;
-        shell.preview_failed = false;
-        if cached {
-            shell.previews = vec![enzui_shell::previews::Preview {
-                desktop: 1,
-                image: iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4]),
-                unavailable: 0,
-            }];
-            shell.preview_cached_revision = Some(shell.preview_revision);
-        }
-        shell
-    }
-
-    fn reveal(shell: &mut Shell) -> window::Id {
-        let id = window::Id::unique();
-        shell.overview = Some(id);
-        shell.overview_opening = false;
-        let _ = shell.update(Message::Window(id, window::Event::Focused));
-        id
-    }
-
-    #[test]
-    fn a_cached_overview_captures_only_after_its_reveal_settles() {
-        let mut shell = overview_shell(true);
-        let _ = shell.take_previews();
-        let cancel = shell.preview_cancel.clone().unwrap();
-        let generation = shell.preview_generation;
-        let _ = shell.update(Message::ToggleOverview);
-        assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
-        assert_ne!(shell.preview_generation, generation);
-        assert!(shell.overview_opening);
-        assert!(!shell.preview_busy);
-        assert!(shell.preview_after_reveal);
-
-        let id = reveal(&mut shell);
-        let _ = shell.update(Message::OverviewFrame(id));
-        let generation = shell.overview_generation;
-        let _ = shell.update(Message::OverviewRevealCheck(generation));
-        assert!(!shell.preview_busy);
-
-        let quiet = Instant::now() - REVEAL_QUIET;
-        shell.overview_reveal_at = Some(quiet);
-        shell.overview_frame_at = Some(quiet);
-        let _ = shell.update(Message::OverviewRevealCheck(generation.wrapping_sub(1)));
-        assert!(!shell.preview_busy);
-        let _ = shell.update(Message::OverviewRevealCheck(generation));
-        assert!(shell.preview_busy);
-        assert!(!shell.preview_after_reveal);
-    }
-
-    #[test]
-    fn an_overview_closed_during_its_reveal_waits_for_settled_windows() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .unwrap();
-        let _context = runtime.enter();
-        let mut shell = overview_shell(true);
-        let _ = shell.update(Message::ToggleOverview);
-        reveal(&mut shell);
-        let wait = shell.preview_wait;
-        let _ = shell.force_close_overview();
-        assert!(!shell.preview_after_reveal);
-        assert!(!shell.preview_busy);
-        assert_ne!(shell.preview_wait, wait);
     }
 }

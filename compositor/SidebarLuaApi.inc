@@ -10,7 +10,7 @@ static void wakePanelFrame(PHLWINDOW w) {
 static int panelFrame(lua_State *L) {
     const auto w = find(L);
     if (lua_gettop(L) != 3 || !lua_isinteger(L, 2) || lua_tointeger(L, 2) != ownerPid ||
-        !lua_isboolean(L, 3) || !panelOwned(w) || w->backend().metadata().appID != "dev.enzui.ControlCenter")
+        !lua_isboolean(L, 3) || !panelOwned(w) || w->backend().metadata().appID != "dev.enzim.ControlCenter")
         return result(L, false);
     if (lua_toboolean(L, 3)) {
         panelFrameWake = PanelFrameWake{w, Time::steadyNow() + std::chrono::milliseconds(120)};
@@ -39,21 +39,21 @@ static int inputAt(lua_State* L) {
         lua_pushnil(L); return 1;
     }
     const auto& name = w->backend().metadata().appID;
-    if (name == "dev.enzui.Desktop" && barFullscreenSuppressed) return result(L, false);
+    if (name == "dev.enzim.Desktop" && barFullscreenSuppressed) return result(L, false);
 
-    if (name != "dev.enzui.Desktop" && name != "dev.enzui.ControlCenter" && name != "dev.enzui.PluginPanel" &&
-        name != "dev.enzui.NotificationCenter" && name != "dev.enzui.WorkspaceOverview" && name != "dev.enzui.QuickSearch" && name != "dev.enzui.Launcher" &&
-        name != "dev.enzui.AssistantTrigger" && name != "dev.enzui.Sidebar") {
+    if (name != "dev.enzim.Desktop" && name != "dev.enzim.ControlCenter" && name != "dev.enzim.PluginPanel" &&
+        name != "dev.enzim.NotificationCenter" && name != "dev.enzim.WorkspaceOverview" && name != "dev.enzim.QuickSearch" && name != "dev.enzim.Launcher" &&
+        name != "dev.enzim.AssistantTrigger" && name != "dev.enzim.Sidebar") {
         lua_pushnil(L); return 1;
     }
     const Vector2D point{lua_tonumber(L, 3), lua_tonumber(L, 4)};
     if (!std::isfinite(point.x) || !std::isfinite(point.y)) { lua_pushnil(L); return 1; }
-    if (name == "dev.enzui.Sidebar")
+    if (name == "dev.enzim.Sidebar")
         return result(L, railPoint(point));
     const auto surface = w->backend().surface();
-    if (name == "dev.enzui.AssistantTrigger" && (!surface || surface->m_current.inputIsInfinite))
+    if (name == "dev.enzim.AssistantTrigger" && (!surface || surface->m_current.inputIsInfinite))
         return result(L, false);
-    if (!barRegions.enabled && (name == "dev.enzui.Desktop" || !surface || surface->m_current.inputIsInfinite)) {
+    if (!barRegions.enabled && (name == "dev.enzim.Desktop" || !surface || surface->m_current.inputIsInfinite)) {
         lua_pushnil(L); return 1;
     }
     return result(L, surface && w->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL).containsPoint(point) &&
@@ -63,11 +63,11 @@ static void primeShellInput(PHLWINDOW w) {
     if (!w || w->backend().isX11())
         return;
     const auto& name = w->backend().metadata().appID;
-    const bool alwaysShaped = name == "dev.enzui.AssistantTrigger" || name == "dev.enzui.Dock";
+    const bool alwaysShaped = name == "dev.enzim.AssistantTrigger" || name == "dev.enzim.Dock";
     if (!alwaysShaped && (!ownerAlive() || w->backend().pid() != ownerPid ||
         !barRegions.enabled || w->m_monitor != output ||
-        (name != "dev.enzui.ControlCenter" && name != "dev.enzui.PluginPanel" && name != "dev.enzui.NotificationCenter" &&
-         name != "dev.enzui.WorkspaceOverview" && name != "dev.enzui.QuickSearch" && name != "dev.enzui.Launcher")))
+        (name != "dev.enzim.ControlCenter" && name != "dev.enzim.PluginPanel" && name != "dev.enzim.NotificationCenter" &&
+         name != "dev.enzim.WorkspaceOverview" && name != "dev.enzim.QuickSearch" && name != "dev.enzim.Launcher")))
         return;
     if (const auto surface = w->backend().surface(); surface && surface->m_current.inputIsInfinite) {
         surface->m_current.input.clear();
@@ -148,7 +148,7 @@ static int configure(lua_State *L) {
     PHLWINDOW found;
     for (auto &w : Desktop::windowState()->windows())
         if (w->mapped() && w->backend().pid() == pid &&
-            w->backend().metadata().appID == "dev.enzui.Desktop" && w->m_monitor &&
+            w->backend().metadata().appID == "dev.enzim.Desktop" && w->m_monitor &&
             w->m_monitor->m_name == lua_tostring(L, 2)) {
             if (found)
                 return result(L, false);
@@ -244,7 +244,7 @@ static int anchorPanel(lua_State *L) {
     const auto w = find(L);
     if ((lua_gettop(L) != 6 && lua_gettop(L) != 7) || !lua_isinteger(L, 2) || lua_tointeger(L, 2) != ownerPid || !panelOwned(w))
         return result(L, false);
-    const bool bar = w->backend().metadata().appID == "dev.enzui.Desktop";
+    const bool bar = w->backend().metadata().appID == "dev.enzim.Desktop";
     // A popover under a top bar names its fixed edge too: it keeps its top
     // while its height follows what it holds.
     if (lua_gettop(L) == 7 && !lua_isboolean(L, 7))

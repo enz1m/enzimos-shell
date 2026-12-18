@@ -1,7 +1,7 @@
 use super::model::Message;
 use crate::Message as ShellMessage;
-use enzui_shell::i18n::tr;
-use enzui_shell::search::Category;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::search::Category;
 use iced::Task;
 
 pub(super) const FIELD_SIZE: enzui_widgets::suggestion_list::SuggestionSize =
@@ -26,7 +26,7 @@ pub(super) fn perform<T: Send + 'static>(
 pub(super) fn clipboard_connection(epoch: u64) -> Task<ShellMessage> {
     perform(
         async move {
-            tokio::task::spawn_blocking(enzui_shell::clipboard::session::Target::from_environment)
+            tokio::task::spawn_blocking(enzimos_shell::clipboard::session::Target::from_environment)
                 .await
                 .map_err(|_| tr("shell-clipboard-scope-check-stopped").to_owned())
                 .and_then(|value| value)

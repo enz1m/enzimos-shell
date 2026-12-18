@@ -1,7 +1,7 @@
 //! Screenshot encoding and capture preferences.
 //! Window capture uses ext-foreign-toplevel; recording is delegated to wf-recorder.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -20,7 +20,7 @@ impl ImageFormat {
         match self {
             Self::Png => "PNG",
             Self::Jpeg => "JPEG",
-            Self::Webp => enzui_shell::i18n::tr("shell-webp-lossless"),
+            Self::Webp => enzimos_shell::i18n::tr("shell-webp-lossless"),
         }
     }
     #[must_use]
@@ -617,11 +617,15 @@ pub fn clipboard_tool(tools: &crate::system_controls::SystemControls) -> Option<
     tools.tool("wl-copy")
 }
 
-// wl-copy retains clipboard ownership after this function returns.
 fn copy_png(tool: &Path, bytes: &[u8]) -> Result<(), String> {
+    copy_bytes(tool, "image/png", bytes)
+}
+
+// wl-copy retains clipboard ownership after this function returns.
+pub(crate) fn copy_bytes(tool: &Path, kind: &str, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
     let mut child = std::process::Command::new(tool)
-        .args(["--type", "image/png"])
+        .args(["--type", kind])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

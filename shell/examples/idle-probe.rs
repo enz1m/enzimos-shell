@@ -3,7 +3,7 @@
     clippy::print_stdout,
     reason = "This command writes its result or probe protocol to stdout; diagnostics use stderr."
 )]
-use enzui_shell::idle::{Config, Event};
+use enzimos_shell::idle::{Config, Event};
 use std::{io::BufRead, os::unix::net::UnixStream, time::Duration};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("Idle probe requires an explicitly owned preview".into());
     }
-    drop(enzui_shell::clipboard::session::Target::from_environment()?.connect()?);
+    drop(enzimos_shell::clipboard::session::Target::from_environment()?.connect()?);
     let (stop, keepalive) = UnixStream::pair()?;
     let (events, mut receiver) = tokio::sync::mpsc::channel(4);
     std::thread::spawn(move || {
@@ -24,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         drop(keepalive);
     });
     let thread = std::thread::spawn(move || {
-        enzui_shell::idle::run(
+        enzimos_shell::idle::run(
             Config {
                 blank: Some(Duration::from_secs(2)),
                 lock: None,

@@ -2,14 +2,14 @@
 //! OS-owned.
 
 use base64::Engine;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
-const SERVICE: &str = "org.enzimos.Remote1";
-const PATH: &str = "/org/enzimos/Remote1";
+const SERVICE: &str = "dev.enzim.Remote1";
+const PATH: &str = "/dev/enzim/Remote1";
 const APPROVAL_MS: u64 = 120_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -302,7 +302,7 @@ async fn call(method: &str, body: Option<&Value>, patience: Duration) -> Result<
             .map_err(|_| tr("shell-invalid-reply-from-the-remote-access-service").into()),
         Ok(_) => Err(tr("shell-invalid-reply-from-the-remote-access-service").into()),
         Err(zbus::Error::MethodError(name, message, _))
-            if name.as_str() == "org.enzimos.Remote1.Refused" =>
+            if name.as_str() == "dev.enzim.Remote1.Refused" =>
         {
             Err(explain(message.as_deref().unwrap_or_default()))
         }

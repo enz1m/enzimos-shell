@@ -129,7 +129,7 @@ class Probe:
         assert len(lockdown) == 7 and lockdown["disable-location"] is True
         assert not any(value for key, value in lockdown.items() if key != "disable-location")
         changes, subscription = self.signal(BACKEND, PROPS, "PropertiesChanged")
-        write_json(Path(os.environ["XDG_CONFIG_HOME"]) / "enzui-shell/location.json", {"mode": "approximate"})
+        write_json(Path(os.environ["XDG_CONFIG_HOME"]) / "enzimos-shell/location.json", {"mode": "approximate"})
         self.until(lambda: any(iface == IMPL + "Lockdown" and values == {"disable-location": False}
                                for iface, values, _ in changes), "Lockdown.PropertiesChanged")
         self.bus.signal_unsubscribe(subscription)
@@ -187,7 +187,7 @@ class Probe:
 
     def notification(self, ready):
         self.call("org.freedesktop.host.portal.Registry", "Register",
-                  VAR("(sa{sv})", ("org.enzui.PortalServicesQA", {})))
+                  VAR("(sa{sv})", ("dev.enzim.PortalServicesQA", {})))
         assert self.call(PROPS, "Get", VAR("(ss)", (PUBLIC + "Notification", "version"))).unpack() == (2,)
         actions, _ = self.signal(FRONTEND, PUBLIC + "Notification", "ActionInvoked")
 

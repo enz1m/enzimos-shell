@@ -1,6 +1,6 @@
 #!/usr/bin/env lua
 local values, calls, fault, leaves = {}, 0, nil, {}
-local device={border_color=0,border_custom=0x0a84ff,border_active=80,border_inactive=20,scroll=100,repeat_delay=600,repeat_rate=25,zoom=100,cursor=24,accel=true,left_handed=false,tap=true,dwt=true,gestures=false,kb_options="caps:ctrl_modifier,grp:alt_shift_toggle",kb_variant="",kb_layout="",x11_sharp=false,terminal="/usr/bin/terminal-emulator"}
+local device={border_color=0,border_custom=0x0a84ff,border_active=80,border_inactive=20,scroll=100,repeat_delay=600,repeat_rate=25,zoom=100,cursor=24,accel=true,left_handed=false,tap=true,dwt=true,gestures=false,kb_options="caps:ctrl_modifier,grp:alt_shift_toggle",kb_variant="",kb_layout="",x11_sharp=false,terminal="/usr/bin/enzim-terminal"}
 local environment,gestures={},{}
 local dispatched,fullscreen={},false
 function enzui_fullscreen_focused() return fullscreen end
@@ -25,7 +25,7 @@ hl = {
         if key==fault then return -999 end
         if key=="input.enzui_sticky_keys" then return values.input and values.input.enzui_sticky_keys or false end
         if key=="decoration.screen_shader" then return "existing.frag" end
-        if key=="input.kb_options" and not values.input then return "compose:ralt,caps:escape,grp:ctrl_space_toggle" end
+        if key=="input.kb_options" and not values.input then return "compose:ralt,lv3:lwin_switch,caps:escape,grp:ctrl_space_toggle" end
         local value=values
         for part in key:gmatch("[^.]+") do value=value[part] end
         if key=="general.gaps_in" or key=="general.gaps_out" or key=="general.float_gaps" then
@@ -52,7 +52,14 @@ assert(values.input.follow_mouse==2 and values.input.float_switch_override_focus
 assert(enzui_apply_desktop_preferences(48,96,6,32,false,true,true,-100,200,device))
 assert(not values.animations.enabled and leaves.global.speed==1.5 and leaves.workspaces.speed==1.5)
 assert(values.input.follow_mouse==1 and values.input.float_switch_override_focus==0 and values.input.sensitivity==-1 and values.input.touchpad.natural_scroll)
-assert(values.input.kb_options=="compose:ralt,caps:ctrl_modifier,grp:alt_shift_toggle")
+assert(values.input.kb_options=="lv3:lwin_switch,caps:ctrl_modifier,grp:alt_shift_toggle")
+local defaults=device.kb_options
+for _,compose in ipairs({"compose:menu,", "compose:rctrl,", "", "compose:ralt,"}) do
+    device.kb_options=compose..defaults
+    assert(enzui_apply_desktop_preferences(6,12,2,12,true,false,false,0,100,device))
+    assert(values.input.kb_options=="lv3:lwin_switch,"..device.kb_options)
+end
+device.kb_options=defaults
 assert(environment.ENZUI_TERMINAL==device.terminal and environment.XCURSOR_SIZE=="24")
 assert(values.input.repeat_delay==600 and values.cursor.zoom_factor==1 and not values.xwayland.force_zero_scaling)
 assert(not values.input.enzui_sticky_keys and not values.input.enzui_slow_keys and not values.input.enzui_bounce_keys)

@@ -1,13 +1,19 @@
 use super::*;
-use enzui_shell::system_settings::{Discovered, Enterprise, ManualIpv4, Secret, ServerCheck};
+use enzimos_shell::system_settings::{
+    Discovered, Eap, Enterprise, InnerAuth, Ipv6, Ipv6Field, Ipv6Method, ManualIpv4, Secret,
+    ServerCheck, Wired8021x, WiredField,
+};
 
 #[derive(Default)]
 pub(super) struct Forms {
+    pub(super) scanners: super::scanners::Scanners,
     pub join: Option<Join>,
     pub details: Option<String>,
     pub dns: Option<(String, String)>,
     pub ipv4: Option<Ipv4Edit>,
-    pub proxy: Option<enzui_shell::network_proxy::Configuration>,
+    pub ipv6: Option<Ipv6Edit>,
+    pub wired: Option<WiredEdit>,
+    pub proxy: Option<enzimos_shell::network_proxy::Configuration>,
     pub hotspot: Option<HotspotEdit>,
     pub vpn_path: Option<String>,
     /// The VPN (by UUID) whose options are shown.
@@ -15,7 +21,7 @@ pub(super) struct Forms {
     /// The sign-in name being edited for that VPN.
     pub vpn_username: Option<(String, String)>,
     /// A VPN being added by hand.
-    pub vpn_manual: Option<enzui_shell::vpn_manual::Spec>,
+    pub vpn_manual: Option<enzimos_shell::vpn_manual::Spec>,
     pub vpn_manual_error: Option<&'static str>,
     /// The shared key is shown in clear.
     pub vpn_manual_reveal: bool,
@@ -29,9 +35,54 @@ pub(super) struct Forms {
     /// The search for a world clock's time zone, while adding one.
     pub clock_query: Option<String>,
     pub hostname: Option<String>,
+    pub clock: Option<ClockEdit>,
     // Questions from the pairing agent, oldest first.
-    pub pair_prompts: Vec<enzui_shell::system_settings::pairing::Prompt>,
+    pub pair_prompts: Vec<enzimos_shell::system_settings::pairing::Prompt>,
     pub pin: String,
+}
+
+/// The manual clock row's Change button.
+pub(super) const CLOCK_CHANGE: &str = "datetime-manual-change";
+
+/// A date and time being chosen for the system clock.
+pub(super) struct ClockEdit {
+    pub date: enzui_core::civil_date::Date,
+    pub picker: enzui_widgets::date_picker::DatePickerState,
+    pub time: enzui_core::time_of_day::TimeOfDay,
+    pub draft: String,
+    pub error: bool,
+}
+
+impl ClockEdit {
+    pub(super) fn new(
+        now: chrono::NaiveDateTime,
+        format: &enzui_core::time_of_day::TimeFormat,
+    ) -> Option<Self> {
+        use chrono::{Datelike, Timelike};
+        let date = enzui_core::civil_date::Date::new(now.year(), now.month(), now.day())?;
+        let time = enzui_core::time_of_day::TimeOfDay::hm(now.hour(), now.minute())?;
+        Some(Self {
+            date,
+            picker: enzui_widgets::date_picker::DatePickerState::new(
+                date,
+                enzui_core::localization::current()
+                    .locale_for(enzui_core::localization::LocaleCategory::Time)
+                    .first_weekday()
+                    .unwrap_or(enzui_core::civil_date::Weekday::Monday),
+                enzui_core::civil_date::DateBounds::unbounded(),
+            ),
+            time,
+            draft: format.format(time),
+            error: false,
+        })
+    }
+
+    /// The chosen local date and time, at the start of its minute.
+    pub(super) fn at(&self) -> Option<chrono::NaiveDateTime> {
+        let seconds = self.time.seconds_since_midnight();
+        chrono::NaiveDate::from_ymd_opt(self.date.year(), self.date.month(), self.date.day())?
+            .and_hms_opt(seconds / 3600, seconds / 60 % 60, 0)
+    }
 }
 
 pub(super) struct HotspotEdit {
@@ -46,8 +97,11 @@ pub(super) struct Join {
     pub revealed: bool,
     /// A network that does not broadcast its name; the SSID is typed in.
     pub hidden: bool,
-    /// WPA Enterprise: a username as well as a password.
-    pub enterprise: bool,
+    pub security: Security,
+    pub eap: Eap,
+    pub inner: InnerAuth,
+    pub client_cert: String,
+    pub private_key: String,
     pub identity: String,
     /// The domain the sign-in server's certificate names.
     pub domain: String,
@@ -58,7 +112,31 @@ pub(super) struct Join {
     pub error: Option<String>,
 }
 
+/// How a network checks who joins it. A scan shows this for visible
+/// networks; for a hidden one the user chooses it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Security {
+    Open,
+    #[default]
+    Personal,
+    Wpa3Personal,
+    /// WPA Enterprise: a username as well as a password.
+    Enterprise,
+}
+
+impl Security {
+    pub(super) const ALL: [Self; 4] = [
+        Self::Open,
+        Self::Personal,
+        Self::Wpa3Personal,
+        Self::Enterprise,
+    ];
+}
+
 impl Join {
+    pub(super) fn enterprise(&self) -> bool {
+        self.security == Security::Enterprise
+    }
     pub(super) fn server_check(&self) -> ServerCheck {
         if self.unchecked {
             ServerCheck::Unchecked
@@ -74,6 +152,24 @@ impl Join {
     pub(super) fn server_named(&self) -> bool {
         self.unchecked || !self.domain.trim().is_empty() || !self.authority.trim().is_empty()
     }
+    /// Whether the form can be sent. Connect and Enter both follow it.
+    pub(super) fn ready(&self) -> bool {
+        (1..=32).contains(&self.ssid.len())
+            && match self.security {
+                Security::Open => true,
+                Security::Enterprise => {
+                    !self.identity.trim().is_empty()
+                        && if self.eap == Eap::Tls {
+                            !self.client_cert.trim().is_empty()
+                                && !self.private_key.trim().is_empty()
+                        } else {
+                            !self.password.is_empty()
+                        }
+                        && self.server_named()
+                }
+                Security::Personal | Security::Wpa3Personal => self.password.chars().count() >= 8,
+            }
+    }
 }
 
 pub(super) struct Ipv4Edit {
@@ -82,6 +178,123 @@ pub(super) struct Ipv4Edit {
     pub address: String,
     pub gateway: String,
     pub error: Option<String>,
+}
+
+pub(super) struct Ipv6Edit {
+    pub connection: String,
+    pub method: Ipv6Method,
+    /// Addresses as typed, separated by commas or spaces.
+    pub addresses: String,
+    pub gateway: String,
+    pub dns: String,
+    pub error: Option<(Ipv6Field, String)>,
+}
+
+impl Ipv6Edit {
+    pub(super) fn config(&self) -> Ipv6 {
+        Ipv6 {
+            method: self.method,
+            addresses: enzimos_shell::system_settings::split_list(&self.addresses),
+            gateway: self.gateway.trim().to_owned(),
+            dns: enzimos_shell::system_settings::split_list(&self.dns),
+        }
+    }
+}
+
+/// The 802.1X form of a wired link.
+#[derive(Default)]
+pub(super) struct WiredEdit {
+    pub device: String,
+    /// The link's profile UUID; empty when Settings will create one.
+    pub connection: String,
+    pub enabled: bool,
+    pub eap: Eap,
+    pub inner: InnerAuth,
+    pub identity: String,
+    pub anonymous: String,
+    /// The account password, or the TLS private key's.
+    pub password: String,
+    pub revealed: bool,
+    pub domain: String,
+    pub authority: String,
+    pub unchecked: bool,
+    pub client_cert: String,
+    pub private_key: String,
+    /// The method the profile already stores a secret for; the password
+    /// can then be left empty.
+    pub stored: Option<Eap>,
+    pub error: Option<(Option<WiredField>, String)>,
+}
+
+impl WiredEdit {
+    pub(super) fn new(device: String, connection: String, stored: Option<&Wired8021x>) -> Self {
+        let mut edit = Self {
+            device,
+            connection,
+            enabled: true,
+            stored: stored.map(|s| s.eap),
+            ..Self::default()
+        };
+        if let Some(security) = stored {
+            edit.eap = security.eap;
+            edit.inner = security.inner;
+            edit.identity.clone_from(&security.identity);
+            edit.anonymous.clone_from(&security.anonymous_identity);
+            edit.client_cert.clone_from(&security.client_cert);
+            edit.private_key.clone_from(&security.private_key);
+            match &security.server {
+                ServerCheck::Domain(domain) => edit.domain.clone_from(domain),
+                ServerCheck::Authority { file, domain } => {
+                    edit.authority.clone_from(file);
+                    edit.domain.clone_from(domain);
+                }
+                ServerCheck::Unchecked => edit.unchecked = true,
+            }
+        }
+        edit
+    }
+    pub(super) fn server_check(&self) -> ServerCheck {
+        if self.unchecked {
+            ServerCheck::Unchecked
+        } else if self.authority.trim().is_empty() {
+            ServerCheck::Domain(self.domain.trim().to_owned())
+        } else {
+            ServerCheck::Authority {
+                file: self.authority.trim().to_owned(),
+                domain: self.domain.trim().to_owned(),
+            }
+        }
+    }
+    pub(super) fn security(&self) -> Wired8021x {
+        Wired8021x {
+            eap: self.eap,
+            inner: self.inner,
+            identity: self.identity.trim().to_owned(),
+            anonymous_identity: self.anonymous.trim().to_owned(),
+            server: self.server_check(),
+            client_cert: self.client_cert.trim().to_owned(),
+            private_key: self.private_key.trim().to_owned(),
+        }
+    }
+    /// The saved secret stays when the password field is left empty.
+    pub(super) fn keeps_secret(&self) -> bool {
+        self.stored == Some(self.eap)
+    }
+    pub(super) fn error_for(&self, field: WiredField) -> Option<String> {
+        self.error
+            .as_ref()
+            .filter(|(f, _)| *f == Some(field))
+            .map(|(_, e)| e.clone())
+    }
+}
+
+/// Which certificate field a file chosen in the portal fills.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CertificateFor {
+    /// An enterprise Wi-Fi certificate or key.
+    JoinFile(WiredField),
+    /// A wired 802.1X field: the authority, client certificate or key.
+    Wired(WiredField),
 }
 
 /// A field of the manual VPN form.
@@ -96,9 +309,14 @@ pub(crate) enum VpnField {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Form {
+    Scanner(super::scanners::Action),
     Join(Option<(String, bool)>),
     JoinSsid(String),
+    JoinSecurity(Security),
     JoinPassword(String),
+    JoinEap(Eap),
+    JoinInner(InnerAuth),
+    JoinFile(WiredField, String),
     JoinIdentity(String),
     JoinDomain(String),
     JoinAuthority(String),
@@ -114,8 +332,25 @@ pub(crate) enum Form {
     Ipv4Address(String),
     Ipv4Gateway(String),
     Ipv4Save,
+    Ipv6(Option<String>),
+    Ipv6Method(Ipv6Method),
+    Ipv6Addresses(String),
+    Ipv6Gateway(String),
+    Ipv6Dns(String),
+    Ipv6Save,
+    /// Opens the 802.1X form for a wired device and its profile UUID.
+    Wired(Option<(String, String)>),
+    WiredEnabled(bool),
+    WiredEap(Eap),
+    WiredInner(InnerAuth),
+    WiredText(WiredField, String),
+    WiredUnchecked(bool),
+    WiredReveal,
+    WiredSave,
+    ChooseCertificate(CertificateFor),
+    CertificateChosen(CertificateFor, String),
     ProxyEdit(bool),
-    ProxyMode(enzui_shell::network_proxy::Mode),
+    ProxyMode(enzimos_shell::network_proxy::Mode),
     ProxyHost(String),
     ProxyPort(String),
     ProxyBypass(String),
@@ -132,7 +367,7 @@ pub(crate) enum Form {
     VpnUsernameSave,
     /// Open (`true`) or close the form for adding a VPN by hand.
     VpnManual(bool),
-    VpnManualKind(enzui_shell::vpn_manual::Kind),
+    VpnManualKind(enzimos_shell::vpn_manual::Kind),
     VpnManualField(VpnField, String),
     VpnManualPsk(bool),
     VpnManualReveal,
@@ -140,7 +375,7 @@ pub(crate) enum Form {
     PortalDismiss,
     Trust(bool),
     SearchPrinters,
-    PrintersFound(Vec<Discovered>),
+    PrintersFound(Vec<Discovered>, Box<Reading>),
     ManualPrinter(bool),
     PrinterAddress(bool, String),
     AddManualPrinter,
@@ -149,6 +384,11 @@ pub(crate) enum Form {
     Hostname(Option<String>),
     HostnameSave,
     Pin(String),
+    /// Opens (`true`) or closes the manual date and time editor.
+    Clock(bool),
+    ClockDate(enzui_widgets::date_picker::DatePickerEvent),
+    ClockTime(enzui_widgets::time_field::TimeFieldEvent),
+    ClockSave,
 }
 
 impl SettingsApp {
@@ -158,8 +398,11 @@ impl SettingsApp {
             _ => None,
         };
         let network_writes = self.system_writes();
+        let joining = self.busy_with(|r| matches!(r, Request::WifiJoin { .. }));
+        let clock_format = self.clock_format();
         let forms = &mut self.system.forms;
         match form {
+            Form::Scanner(action) => return forms.scanners.update(action),
             Form::ProxyEdit(open) => {
                 forms.proxy = if open { network.and_then(|network| network.proxy) } else { None };
             }
@@ -194,7 +437,7 @@ impl SettingsApp {
                     && let Some(proxy) = forms
                         .proxy
                         .clone()
-                        .filter(enzui_shell::network_proxy::Configuration::valid)
+                        .filter(enzimos_shell::network_proxy::Configuration::valid)
                 {
                     return self.system_message(Message::Request(Request::Proxy(proxy)));
                 }
@@ -221,7 +464,7 @@ impl SettingsApp {
             Form::HotspotStart => {
                 if network_writes
                     && let Some(hotspot) = &forms.hotspot
-                    && enzui_shell::system_settings::hotspot::valid_credentials(&hotspot.ssid, &hotspot.password.0)
+                    && enzimos_shell::system_settings::hotspot::valid_credentials(&hotspot.ssid, &hotspot.password.0)
                 {
                     let request = Request::HotspotStart {
                         ssid: hotspot.ssid.clone(),
@@ -240,13 +483,17 @@ impl SettingsApp {
                     Join {
                         ssid,
                         hidden,
-                        enterprise,
+                        security: if enterprise {
+                            Security::Enterprise
+                        } else {
+                            Security::Personal
+                        },
                         ..Join::default()
                     }
                 });
                 let focus = match forms.join.as_ref() {
                     Some(j) if j.hidden => "network-join-ssid",
-                    Some(j) if j.enterprise => "network-join-identity",
+                    Some(j) if j.enterprise() => "network-join-identity",
                     _ => "network-join-password",
                 };
                 return if forms.join.is_some() {
@@ -258,6 +505,25 @@ impl SettingsApp {
             Form::JoinSsid(ssid) => {
                 if let Some(join) = forms.join.as_mut() {
                     join.ssid = ssid.chars().take(32).collect();
+                    join.error = None;
+                }
+            }
+            Form::JoinSecurity(security) => {
+                self.menu = None;
+                if let Some(join) = forms.join.as_mut().filter(|join| join.hidden) {
+                    if join.enterprise() && join.eap == Eap::Tls && security != Security::Enterprise
+                    {
+                        join.password.clear();
+                        join.revealed = false;
+                    }
+                    join.security = security;
+                    join.error = None;
+                    if !join.enterprise() {
+                        join.password = join.password.chars().take(63).collect();
+                    }
+                    if security == Security::Open {
+                        join.password.clear();
+                    }
                 }
             }
             Form::JoinPassword(password) => {
@@ -265,8 +531,39 @@ impl SettingsApp {
                     // WPA keys stop at 63 characters; account passwords may be longer.
                     join.password = password
                         .chars()
-                        .take(if join.enterprise { 256 } else { 63 })
+                        .take(if join.enterprise() { 256 } else { 63 })
                         .collect();
+                    join.error = None;
+                }
+            }
+            Form::JoinEap(eap) => {
+                self.menu = None;
+                if let Some(join) = forms.join.as_mut() {
+                    if (join.eap == Eap::Tls) != (eap == Eap::Tls) {
+                        join.password.clear();
+                        join.revealed = false;
+                    }
+                    join.eap = eap;
+                    join.inner = InnerAuth::Mschapv2;
+                    join.error = None;
+                }
+            }
+            Form::JoinInner(inner) => {
+                self.menu = None;
+                if let Some(join) = forms.join.as_mut() {
+                    join.inner = inner;
+                    join.error = None;
+                }
+            }
+            Form::JoinFile(field, path) => {
+                if let Some(join) = forms.join.as_mut() {
+                    let path = path.chars().take(4096).collect();
+                    match field {
+                        WiredField::ClientCert => join.client_cert = path,
+                        WiredField::PrivateKey => join.private_key = path,
+                        WiredField::Authority => join.authority = path,
+                        _ => return Task::none(),
+                    }
                     join.error = None;
                 }
             }
@@ -300,25 +597,38 @@ impl SettingsApp {
                 }
             }
             Form::JoinSubmit => {
-                let Some(join) = forms.join.as_ref() else {
+                let Some(join) = forms
+                    .join
+                    .as_ref()
+                    .filter(|join| network_writes && !joining && join.ready())
+                else {
                     return Task::none();
                 };
-                let password = (!join.password.is_empty()).then(|| Secret(join.password.clone()));
-                let enterprise = join.enterprise.then(|| Enterprise {
+                let password = (join.security != Security::Open && !join.password.is_empty())
+                    .then(|| Secret(join.password.clone()));
+                let enterprise = join.enterprise().then(|| Enterprise {
                     identity: join.identity.trim().to_owned(),
                     server: join.server_check(),
+                    eap: join.eap,
+                    inner: join.inner,
+                    client_cert: join.client_cert.clone(),
+                    private_key: join.private_key.clone(),
+                    ..Enterprise::default()
                 });
                 let request = Request::WifiJoin {
                     ssid: join.ssid.clone(),
                     password,
                     hidden: join.hidden,
                     enterprise,
+                    wpa3: join.security == Security::Wpa3Personal,
                 };
                 return self.system_message(Message::Request(request));
             }
             Form::Details(connection) => {
                 forms.dns = None;
                 forms.ipv4 = None;
+                forms.ipv6 = None;
+                forms.wired = None;
                 forms.details = if forms.details == connection {
                     None
                 } else {
@@ -435,6 +745,177 @@ impl SettingsApp {
                 let connection = edit.connection.clone();
                 return self.system_message(Message::Request(Request::Ipv4 { connection, manual }));
             }
+            Form::Ipv6(connection) => {
+                let profile = connection.as_ref().and_then(|c| {
+                    network
+                        .as_ref()?
+                        .interfaces
+                        .iter()
+                        .find(|i| i.connection == *c)?
+                        .profile
+                        .clone()
+                });
+                forms.ipv6 = connection.map(|connection| {
+                    let current = profile.map(|p| p.ipv6).unwrap_or_default();
+                    Ipv6Edit {
+                        connection,
+                        method: current.method,
+                        addresses: current.addresses.join(", "),
+                        gateway: current.gateway,
+                        dns: current.dns.join(", "),
+                        error: None,
+                    }
+                });
+            }
+            Form::Ipv6Method(method) => {
+                self.menu = None;
+                if let Some(edit) = forms.ipv6.as_mut() {
+                    edit.method = method;
+                    edit.error = None;
+                    if method == Ipv6Method::Manual {
+                        return iced::widget::operation::focus("network-ipv6-addresses");
+                    }
+                }
+            }
+            Form::Ipv6Addresses(text) => {
+                if let Some(edit) = forms.ipv6.as_mut() {
+                    edit.addresses = text.chars().take(400).collect();
+                    edit.error = None;
+                }
+            }
+            Form::Ipv6Gateway(text) => {
+                if let Some(edit) = forms.ipv6.as_mut() {
+                    edit.gateway = text.chars().take(64).collect();
+                    edit.error = None;
+                }
+            }
+            Form::Ipv6Dns(text) => {
+                if let Some(edit) = forms.ipv6.as_mut() {
+                    edit.dns = text.chars().take(200).collect();
+                    edit.error = None;
+                }
+            }
+            Form::Ipv6Save => {
+                let Some(edit) = forms.ipv6.as_mut() else {
+                    return Task::none();
+                };
+                let config = match edit.config().validated() {
+                    Ok(config) => config,
+                    Err(error) => {
+                        edit.error = Some(error);
+                        return Task::none();
+                    }
+                };
+                let connection = edit.connection.clone();
+                return self.system_message(Message::Request(Request::Ipv6 { connection, config }));
+            }
+            Form::Wired(target) => {
+                let stored = target.as_ref().and_then(|(device, _)| {
+                    network
+                        .as_ref()?
+                        .interfaces
+                        .iter()
+                        .find(|i| i.device == *device)?
+                        .profile
+                        .as_ref()?
+                        .wired_security
+                        .clone()
+                });
+                forms.wired = target.map(|(device, connection)| {
+                    WiredEdit::new(device, connection, stored.as_ref())
+                });
+                if forms.wired.is_some() {
+                    return iced::widget::operation::focus("network-wired-identity");
+                }
+            }
+            Form::WiredEnabled(on) => {
+                if let Some(edit) = forms.wired.as_mut() {
+                    edit.enabled = on;
+                    edit.error = None;
+                }
+            }
+            Form::WiredEap(eap) => {
+                self.menu = None;
+                if let Some(edit) = forms.wired.as_mut() {
+                    edit.eap = eap;
+                    if !InnerAuth::offered(eap).contains(&edit.inner) {
+                        edit.inner = InnerAuth::Mschapv2;
+                    }
+                    edit.error = None;
+                }
+            }
+            Form::WiredInner(inner) => {
+                self.menu = None;
+                if let Some(edit) = forms.wired.as_mut() {
+                    edit.inner = inner;
+                    edit.error = None;
+                }
+            }
+            Form::WiredText(field, text) => {
+                if let Some(edit) = forms.wired.as_mut() {
+                    let (value, limit) = match field {
+                        WiredField::Identity => (&mut edit.identity, 128),
+                        WiredField::AnonymousIdentity => (&mut edit.anonymous, 128),
+                        WiredField::Password => (&mut edit.password, 256),
+                        WiredField::Domain => (&mut edit.domain, 253),
+                        WiredField::Authority => (&mut edit.authority, 4096),
+                        WiredField::ClientCert => (&mut edit.client_cert, 4096),
+                        WiredField::PrivateKey => (&mut edit.private_key, 4096),
+                    };
+                    *value = text.chars().take(limit).collect();
+                    edit.error = None;
+                }
+            }
+            Form::WiredUnchecked(unchecked) => {
+                if let Some(edit) = forms.wired.as_mut() {
+                    edit.unchecked = unchecked;
+                    edit.error = None;
+                }
+            }
+            Form::WiredReveal => {
+                if let Some(edit) = forms.wired.as_mut() {
+                    edit.revealed = !edit.revealed;
+                }
+            }
+            Form::WiredSave => {
+                let busy = self.busy_with(|r| matches!(r, Request::Wired8021x { .. }));
+                let Some(edit) = self.system.forms.wired.as_mut().filter(|_| network_writes && !busy)
+                else {
+                    return Task::none();
+                };
+                let secret = (!edit.password.is_empty()).then(|| Secret(edit.password.clone()));
+                let security = if edit.enabled {
+                    let security = edit.security();
+                    // Checked here so each mistake shows beside its field.
+                    if let Err((field, error)) = security.settings(secret.as_ref(), edit.keeps_secret()) {
+                        edit.error = Some((Some(field), error));
+                        return Task::none();
+                    }
+                    Some(security)
+                } else {
+                    None
+                };
+                let request = Request::Wired8021x {
+                    device: edit.device.clone(),
+                    connection: edit.connection.clone(),
+                    security,
+                    secret,
+                };
+                return self.system_message(Message::Request(request));
+            }
+            Form::ChooseCertificate(target) => {
+                return Task::done(Parent::FileChooser(
+                    crate::settings_app::settings_file_chooser::Message::OpenCertificate(target),
+                ));
+            }
+            Form::CertificateChosen(target, path) => match target {
+                CertificateFor::JoinFile(field) => {
+                    return self.form_message(Form::JoinFile(field, path));
+                }
+                CertificateFor::Wired(field) => {
+                    return self.form_message(Form::WiredText(field, path));
+                }
+            },
             Form::VpnPath(path) => {
                 forms.vpn_path = path;
                 return if forms.vpn_path.is_some() {
@@ -459,7 +940,7 @@ impl SettingsApp {
                 return self.system_message(Message::Request(Request::VpnUsername { uuid, name }));
             }
             Form::VpnManual(open) => {
-                forms.vpn_manual = open.then(enzui_shell::vpn_manual::Spec::default);
+                forms.vpn_manual = open.then(enzimos_shell::vpn_manual::Spec::default);
                 forms.vpn_manual_error = None;
                 forms.vpn_manual_reveal = false;
                 return Task::none();
@@ -503,7 +984,7 @@ impl SettingsApp {
                 if spec.name.trim().is_empty() {
                     spec.gateway.trim().clone_into(&mut spec.name);
                 }
-                if let Err(problem) = enzui_shell::vpn_manual::validate(&spec) {
+                if let Err(problem) = enzimos_shell::vpn_manual::validate(&spec) {
                     forms.vpn_manual_error = Some(problem);
                     return Task::none();
                 }
@@ -525,17 +1006,18 @@ impl SettingsApp {
                     return Task::none();
                 };
                 // A new network starts untrusted, which requires no authorization.
-                let already = network.as_ref().and_then(|n| {
-                    n.interfaces
+                let active = network.as_ref().and_then(|n| {
+                    n.wifi
                         .iter()
-                        .find(|i| i.connection == connection)?
-                        .profile
-                        .as_ref()
-                        .map(|p| p.trusted)
+                        .find(|p| p.active && p.ssid.as_deref() == Some(&connection))
+                        .and_then(|p| n.interfaces.iter().find(|i| i.connection_uuid == p.uuid))
                 });
-                if already == Some(trusted) {
+                if active.and_then(|i| i.profile.as_ref()).map(|p| p.trusted) == Some(trusted) {
                     return Task::none();
                 }
+                let connection = active
+                    .map(|interface| interface.connection_uuid.clone())
+                    .unwrap_or(connection);
                 return self.system_message(Message::Request(Request::Trust {
                     connection,
                     trusted,
@@ -548,22 +1030,24 @@ impl SettingsApp {
                 forms.printer_search = true;
                 forms.printers_nearby.get_or_insert_default();
                 let backend = self.system.backend.clone();
-                let network = self.system.backend.clone();
-                // The network's trust decides whether printers can answer at
-                // all, so it is read alongside, for the empty result to offer.
-                return Task::batch([
-                    Task::perform(async move { backend.printers_nearby().await }, |found| {
-                        Parent::System(Message::Form(Form::PrintersFound(found)))
-                    }),
-                    Task::perform(
-                        async move { network.read(Panel::Network).await },
-                        |reading| Parent::System(Message::Loaded(Box::new(reading))),
-                    ),
-                ]);
+                return Task::perform(
+                    async move {
+                        let network = tokio::time::timeout(
+                            read_limit(Panel::Network),
+                            backend.read(Panel::Network),
+                        );
+                        tokio::join!(backend.printers_nearby(), network)
+                    },
+                    |(found, reading)| {
+                        let reading = reading.unwrap_or_else(|_| Reading::Network(Default::default()));
+                        Parent::System(Message::Form(Form::PrintersFound(found, Box::new(reading))))
+                    },
+                );
             }
-            Form::PrintersFound(found) => {
+            Form::PrintersFound(found, reading) => {
                 forms.printer_search = false;
                 forms.printers_nearby = Some(found);
+                self.store_system_reading(*reading);
             }
             Form::ManualPrinter(open) => {
                 forms.printer_address = open.then(|| (String::new(), String::new()));
@@ -582,8 +1066,8 @@ impl SettingsApp {
             }
             Form::AddManualPrinter => {
                 if let Some((name, address)) = &forms.printer_address
-                    && let Some(name) = enzui_shell::cups_admin::display_name(name)
-                    && let Some(uri) = enzui_shell::cups_admin::manual_uri(address)
+                    && let Some(name) = enzimos_shell::cups_admin::display_name(name)
+                    && let Some(uri) = enzimos_shell::cups_admin::manual_uri(address)
                 {
                     return self.system_message(Message::Request(Request::PrinterAdd(
                         Discovered {
@@ -632,6 +1116,67 @@ impl SettingsApp {
                 return self
                     .system_message(Message::Request(Request::Hostname(name.trim().to_owned())));
             }
+            Form::Clock(open) => {
+                forms.clock = open
+                    .then(|| ClockEdit::new(chrono::Local::now().naive_local(), &clock_format))
+                    .flatten();
+                // The Change button leaves with the editor, so keyboard focus
+                // moves into it and comes back when it closes.
+                let target = match forms.clock.as_ref() {
+                    Some(edit) => edit.picker.trigger_id(),
+                    None => iced::widget::Id::new(CLOCK_CHANGE),
+                };
+                return iced::widget::operation::focus(target);
+            }
+            Form::ClockDate(event) => {
+                use enzui_widgets::date_picker::DatePickerEvent;
+                let Some(edit) = forms.clock.as_mut() else {
+                    return Task::none();
+                };
+                let focus = match event {
+                    DatePickerEvent::TriggerPressed => edit
+                        .picker
+                        .toggle(Some(edit.date), Some(edit.picker.trigger_id())),
+                    DatePickerEvent::Calendar(event) => {
+                        let (selected, focus) = edit.picker.apply_calendar_event_and_close(event);
+                        if let Some(date) = selected {
+                            edit.date = date;
+                        }
+                        focus
+                    }
+                    DatePickerEvent::Dismissed => edit.picker.close(),
+                };
+                return focus.map_or_else(Task::none, iced::widget::operation::focus);
+            }
+            Form::ClockTime(event) => {
+                use enzui_widgets::time_field::TimeFieldEvent;
+                let Some(edit) = forms.clock.as_mut() else {
+                    return Task::none();
+                };
+                match event {
+                    TimeFieldEvent::Drafted(draft) => {
+                        edit.draft = draft;
+                        edit.error = false;
+                    }
+                    TimeFieldEvent::Committed(time) => {
+                        edit.time = time;
+                        edit.draft = clock_format.format(time);
+                        edit.error = false;
+                    }
+                    TimeFieldEvent::Refused(_) => edit.error = true,
+                }
+            }
+            Form::ClockSave => {
+                let Some(at) = forms
+                    .clock
+                    .as_ref()
+                    .filter(|edit| !edit.error)
+                    .and_then(ClockEdit::at)
+                else {
+                    return Task::none();
+                };
+                return self.system_message(Message::Request(Request::SetTime(at)));
+            }
         }
         Task::none()
     }
@@ -643,7 +1188,7 @@ impl SettingsApp {
             }
             _ => false,
         };
-        let trust = self.offers(enzui_shell::platform::Feature::NetworkTrust);
+        let trust = self.offers(enzimos_shell::platform::Feature::NetworkTrust);
         let forms = &mut self.system.forms;
         match (request, result) {
             (Request::Proxy(_), Ok(())) => {
@@ -669,7 +1214,7 @@ impl SettingsApp {
                 true
             }
             (Request::WifiJoin { ssid, .. }, Err(error))
-                if error.as_str() == enzui_shell::system_settings::wifi_address_error() =>
+                if error.as_str() == enzimos_shell::system_settings::wifi_address_error() =>
             {
                 if forms.join.as_ref().is_some_and(|join| join.ssid == *ssid) {
                     forms.join = None;
@@ -677,9 +1222,9 @@ impl SettingsApp {
                 false
             }
             (Request::WifiJoin { ssid, .. }, Err(error)) => match forms.join.as_mut() {
-                Some(join) if join.ssid.trim() == ssid => {
+                Some(join) if join.ssid == *ssid => {
                     join.error = Some(error.clone());
-                    join.password.clear();
+                    join.revealed = false;
                     true
                 }
                 // A saved or open network joins without a form, and a form open
@@ -694,6 +1239,29 @@ impl SettingsApp {
                 forms.ipv4 = None;
                 false
             }
+            (Request::Ipv6 { .. }, Ok(())) => {
+                forms.ipv6 = None;
+                false
+            }
+            (Request::Ipv6 { .. }, Err(error)) => match forms.ipv6.as_mut() {
+                Some(edit) => {
+                    edit.error = Some((Ipv6Field::Addresses, error.clone()));
+                    true
+                }
+                None => false,
+            },
+            (Request::Wired8021x { .. }, Ok(())) => {
+                forms.wired = None;
+                false
+            }
+            (Request::Wired8021x { device, .. }, Err(error)) => match forms.wired.as_mut() {
+                Some(edit) if edit.device == *device => {
+                    edit.error = Some((None, error.clone()));
+                    edit.password.clear();
+                    true
+                }
+                _ => false,
+            },
             (Request::Ipv4 { .. }, Err(error)) => match forms.ipv4.as_mut() {
                 Some(edit) => {
                     edit.error = Some(error.clone());
@@ -711,6 +1279,10 @@ impl SettingsApp {
             }
             (Request::Hostname(_), Ok(())) => {
                 forms.hostname = None;
+                false
+            }
+            (Request::SetTime(_), Ok(())) => {
+                forms.clock = None;
                 false
             }
             (Request::Timezone(_), Ok(())) => {
@@ -737,5 +1309,31 @@ impl SettingsApp {
     }
     pub(super) fn busy_with(&self, matches: impl Fn(&Request) -> bool) -> bool {
         self.system.current.as_ref().is_some_and(&matches) || self.system.queue.iter().any(matches)
+    }
+}
+
+impl SettingsApp {
+    /// The hint for a refused time, with an example in the chosen clock format.
+    pub(super) fn time_example_hint(&self) -> String {
+        let example = enzui_core::time_of_day::TimeOfDay::hm(20, 0)
+            .map(|time| self.clock_format().format(time))
+            .unwrap_or_default()
+            // "8:00 PM" stays on one line when the hint wraps.
+            .replace(' ', "\u{a0}");
+        enzimos_shell::tr!("shell-type-a-time-like", "arg0" => example)
+    }
+
+    pub(super) fn clock_format(&self) -> enzui_core::time_of_day::TimeFormat {
+        use enzui_core::time_of_day::{DayPeriodLabels, HourCycle, TimeFormat};
+        let localizer = enzimos_shell::i18n::current();
+        TimeFormat::new(if self.settings.session.clock_24h {
+            HourCycle::H23
+        } else {
+            HourCycle::H12
+        })
+        .with_day_period_labels(DayPeriodLabels::new(
+            localizer.text("enzui-time-am"),
+            localizer.text("enzui-time-pm"),
+        ))
     }
 }

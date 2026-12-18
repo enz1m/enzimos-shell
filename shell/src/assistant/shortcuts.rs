@@ -1,4 +1,4 @@
-use enzui_shell::{
+use enzimos_shell::{
     i18n::tr,
     settings::Change,
     shortcut_map::{self, AssistantShortcut, KeyLabels},
@@ -13,7 +13,7 @@ use iced::{
     Element, Event, Length, Subscription, Task,
     event::{Interest, Status},
     keyboard::{self, Key, Modifiers, key::Physical},
-    widget::{column, container, row, scrollable},
+    widget::{column, container, row},
     window,
 };
 use std::time::Duration;
@@ -300,6 +300,7 @@ impl Shell {
                     enz_button(tr("shell-shortcuts-reset"), event(Message::Reset(action)))
                         .kind(ButtonKind::Quiet)
                         .size(ButtonSize::Sm)
+                        .id(format!("assistant-shortcut-reset-{}", action.id()).into())
                         .into_element(),
                 );
             }
@@ -318,6 +319,7 @@ impl Shell {
             )
             .kind(ButtonKind::Secondary)
             .size(ButtonSize::Sm)
+            .id("assistant-narrow".into())
             .into_element(),
             enz_button(
                 tr("shell-assistant-widen"),
@@ -325,6 +327,7 @@ impl Shell {
             )
             .kind(ButtonKind::Secondary)
             .size(ButtonSize::Sm)
+            .id("assistant-widen".into())
             .into_element(),
         ]
         .spacing(6);
@@ -333,7 +336,7 @@ impl Shell {
                 .control(width_buttons)
                 .into_element(),
         );
-        scrollable(rows)
+        enzui_widgets::scrollable(rows)
             .width(Length::Fill)
             .height(Length::Fill)
             .into()

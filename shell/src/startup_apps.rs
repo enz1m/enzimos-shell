@@ -1,5 +1,5 @@
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
@@ -74,11 +74,11 @@ impl Store {
                 .into_iter()
                 .map(|p| p.join("autostart"))
                 .collect(),
-            applications: enzui_shell::search::catalogue::directories(),
+            applications: enzimos_shell::search::catalogue::directories(),
             desktops: std::env::var("XDG_CURRENT_DESKTOP")
                 .ok()
                 .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "enzUI:Hyprland".into())
+                .unwrap_or_else(|| "enzimOS:enzUI:Hyprland".into())
                 .split(':')
                 .map(str::to_owned)
                 .collect(),

@@ -2,7 +2,7 @@ use crate::{
     catalog,
     settings::{BarEdge, SidebarEdge},
 };
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug)]
@@ -289,9 +289,9 @@ impl Snapshot {
     }
     pub fn backing_class(&self) -> &'static str {
         if self.scene_version >= 2 {
-            "dev.enzui.SidebarBacking"
+            "dev.enzim.SidebarBacking"
         } else {
-            "dev.enzui.SidebarPane"
+            "dev.enzim.SidebarPane"
         }
     }
     pub fn visible(&self) -> bool {

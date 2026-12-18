@@ -1,4 +1,4 @@
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::path::PathBuf;
 
 use super::{
@@ -74,7 +74,7 @@ impl Compositor {
             .map(|path| path.join("hypr").join(&self.instance).join(".socket2.sock"))
     }
 
-    /// Serves `dev.enzui.Shell.Windows1` while held; see [`crate::window_feed`].
+    /// Serves `dev.enzim.Shell.Windows1` while held; see [`crate::window_feed`].
     pub fn windows_feed(&self) -> iced::Subscription<()> {
         iced::Subscription::run_with(
             (self.executable.clone(), self.instance.clone()),
@@ -210,7 +210,7 @@ impl Compositor {
     }
 
     pub async fn prepare_desktop_frame(&self) -> Result<String, String> {
-        let output = self.desktop_output().await?;
+        let output = self.starting_desktop_output().await?;
         let name = output["name"]
             .as_str()
             .filter(|name| crate::desktop_frame::valid_output(name))
@@ -226,7 +226,9 @@ impl Compositor {
             include_str!("../../../config/workspace-policy.lua"),
             include_str!("../../../config/output-rules.lua")
         );
-        let response = self.request(&["eval", &policy]).await?;
+        let response = self
+            .request_within(&["eval", &policy], super::core::STARTUP_REQUEST_LIMIT)
+            .await?;
         if response.trim() != "ok" {
             return Err(tr("shell-desktop-shell-policy-was-rejected").into());
         }

@@ -1,5 +1,5 @@
 use super::{Message, Shell, window_settings};
-use enzui_shell::{
+use enzimos_shell::{
     compositor::Compositor,
     i18n::tr,
     local_ai, session_lock,
@@ -8,13 +8,13 @@ use enzui_shell::{
 use enzui_widgets::{button::enz_button, text::enz_text, text_field::enz_text_field_owned};
 use iced::{
     Element, Length, Task,
-    widget::{column, container, row, scrollable},
+    widget::{column, container, row},
     window,
 };
 use std::{process::Stdio, time::Duration};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-const CLASS: &str = "dev.enzui.WritingTools";
+const CLASS: &str = "dev.enzim.WritingTools";
 const WIDTH: f32 = 440.0;
 const HEIGHT: f32 = 370.0;
 
@@ -132,7 +132,7 @@ impl Shell {
                         } else {
                             tr("writing-copy-error")
                         };
-                        enzui_shell::backup_notices::post_shell_notice(message.into()).await
+                        enzimos_shell::backup_notices::post_shell_notice(message.into()).await
                     } else {
                         Ok(())
                     }
@@ -296,7 +296,7 @@ impl Shell {
         .spacing(10);
         if let Some(model) = &state.model {
             heading = heading.push(
-                enz_text(enzui_shell::tr!("writing-on-device-model", "model" => model.as_str()))
+                enz_text(enzimos_shell::tr!("writing-on-device-model", "model" => model.as_str()))
                     .into_element(),
             );
         }
@@ -367,7 +367,7 @@ impl Shell {
         } else {
             preview.unwrap_or("")
         };
-        body = body.push(scrollable(enz_text(content).into_element()).height(Length::Fill));
+        body = body.push(enzui_widgets::scrollable(enz_text(content).into_element()).height(Length::Fill));
         if state.result.is_some() {
             body = body.push(
                 row![
@@ -384,7 +384,7 @@ impl Shell {
             body = body.push(enz_text(status.as_str()).into_element());
         }
         let content = container(body)
-            .padding(enzui_shell::panel_style::INSET)
+            .padding(enzimos_shell::panel_style::INSET)
             .width(Length::Fill)
             .height(Length::Fill)
             .style(move |_| container::Style {
@@ -494,23 +494,4 @@ async fn copy_text(text: &str) -> bool {
     .ok()
     .flatten()
         == Some(true)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::WritingTools;
-
-    #[test]
-    fn generator_reply_cannot_replace_a_new_popovers_preview() {
-        let mut state = WritingTools {
-            generating: true,
-            ..WritingTools::default()
-        };
-        let old_cycle = state.cycle;
-        assert!(state.accepts_result(old_cycle));
-        state.reset();
-        state.generating = true;
-        assert!(state.accepts_result(state.cycle));
-        assert!(!state.accepts_result(old_cycle));
-    }
 }

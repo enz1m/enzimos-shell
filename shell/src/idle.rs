@@ -1,7 +1,7 @@
 //! Inhibitor-aware idle timers; stopping restores only outputs this worker powered off.
 //! Previews require explicit opt-in.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::{
     collections::BTreeMap,
     os::{fd::AsFd, unix::net::UnixStream},

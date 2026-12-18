@@ -1,9 +1,9 @@
-use enzui_shell::{desktop_session, i18n::tr};
+use enzimos_shell::{desktop_session, i18n::tr};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::Command;
 
-const TOOL: &str = "/usr/lib/enzui/enzimos-automatic-login";
+const TOOL: &str = "/usr/lib/enzimos-desktop/enzimos-automatic-login";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum State {
@@ -13,6 +13,23 @@ pub(super) enum State {
     On,
     AnotherAccount,
     Encrypted,
+    /// The disk unlocks with the TPM alone, set up from this account.
+    TpmOn,
+    TpmOff,
+}
+
+impl State {
+    pub(super) fn enabled(self) -> bool {
+        matches!(self, Self::On | Self::AnotherAccount | Self::TpmOn)
+    }
+
+    /// Whether this account may switch to `enabled`. Only the owner turns TPM automatic login on.
+    pub(super) fn can_switch(self, enabled: bool) -> bool {
+        matches!(
+            (self, enabled),
+            (Self::Off | Self::TpmOff, true) | (Self::On | Self::AnotherAccount | Self::TpmOn, false)
+        )
+    }
 }
 
 pub(super) async fn state() -> State {
@@ -30,6 +47,8 @@ pub(super) async fn state() -> State {
             b"off\n" => State::Off,
             b"another-account\n" => State::AnotherAccount,
             b"encrypted\n" => State::Encrypted,
+            b"tpm-on\n" => State::TpmOn,
+            b"tpm-off\n" => State::TpmOff,
             _ => State::Unsupported,
         },
         _ => State::Unsupported,

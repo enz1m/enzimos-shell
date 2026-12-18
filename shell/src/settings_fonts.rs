@@ -1,7 +1,7 @@
 use super::{Message, SettingsApp};
-use enzui_shell::font_settings::{self, FontChange, Slot, Weight};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::font_settings::{self, FontChange, Slot, Weight};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_theme::FontRole;
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
@@ -14,14 +14,14 @@ use iced::{
 };
 
 fn font(change: FontChange) -> Message {
-    Message::Change(enzui_shell::settings::Change::Font(change))
+    Message::Change(enzimos_shell::settings::Change::Font(change))
 }
 
 // Installed icon themes, read once per Settings window.
-fn icon_themes() -> &'static [enzui_shell::icon_theme::Installed] {
-    static THEMES: std::sync::OnceLock<Vec<enzui_shell::icon_theme::Installed>> =
+fn icon_themes() -> &'static [enzimos_shell::icon_theme::Installed] {
+    static THEMES: std::sync::OnceLock<Vec<enzimos_shell::icon_theme::Installed>> =
         std::sync::OnceLock::new();
-    THEMES.get_or_init(enzui_shell::icon_theme::installed)
+    THEMES.get_or_init(enzimos_shell::icon_theme::installed)
 }
 
 impl SettingsApp {
@@ -34,19 +34,19 @@ impl SettingsApp {
                 .map_or_else(|| id.to_owned(), |t| t.name.clone())
         };
         static DEFAULT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        let follow = tr!("shell-follow-desktop", "arg0" => name(DEFAULT.get_or_init(enzui_shell::icon_theme::default_theme)));
+        let follow = tr!("shell-follow-desktop", "arg0" => name(DEFAULT.get_or_init(enzimos_shell::icon_theme::default_theme)));
         let current = match &self.settings.icon_theme {
             Some(id) => name(id),
             None => follow.clone(),
         };
         let mut choices = vec![(
             follow,
-            Message::Change(enzui_shell::settings::Change::IconTheme(None)),
+            Message::Change(enzimos_shell::settings::Change::IconTheme(None)),
         )];
         choices.extend(themes.iter().map(|theme| {
             (
                 theme.name.clone(),
-                Message::Change(enzui_shell::settings::Change::IconTheme(Some(
+                Message::Change(enzimos_shell::settings::Change::IconTheme(Some(
                     theme.id.clone(),
                 ))),
             )
@@ -130,7 +130,7 @@ impl SettingsApp {
             rows = rows.push(self.mark_setting(
                 "fonts/weight",
                 crate::settings_app::settings_row(tr("shell-font-weight"))
-                    .icon(enzui_shell::settings_catalog::icon("fonts/weight").unwrap_or(""))
+                    .icon(enzimos_shell::settings_catalog::icon("fonts/weight").unwrap_or(""))
                     .subtitle(tr("shell-this-interface-font-comes-in-one-weight-choose-another-font-for-lighter-or-h"))
                     .control(enz_text(fonts.weight.label()).into_element())
                     .into_element(),
@@ -187,7 +187,7 @@ impl SettingsApp {
                             if chosen {
                                 tr("shell-in-use")
                             } else {
-                                enzui_shell::i18n::tr("shell-use")
+                                enzimos_shell::i18n::tr("shell-use")
                             },
                             font(FontChange::Family(slot, Some(family.name.to_owned())))
                         )
@@ -232,12 +232,12 @@ impl SettingsApp {
                 ),
                 line(
                     FontRole::Document,
-                    enzui_shell::i18n::tr("shell-document"),
+                    enzimos_shell::i18n::tr("shell-document"),
                     tr("shell-the-quick-brown-fox-jumps-over-the-lazy-dog")
                 ),
                 line(
                     FontRole::Monospace,
-                    enzui_shell::i18n::tr("shell-monospace"),
+                    enzimos_shell::i18n::tr("shell-monospace"),
                     "fn main() { println!(\"0O 1lI\"); }"
                 ),
             ]

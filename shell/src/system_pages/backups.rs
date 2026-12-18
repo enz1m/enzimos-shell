@@ -2,15 +2,15 @@
 mod view;
 
 use super::*;
-use enzui_shell::i18n::{self, tr};
-use enzui_shell::tr;
+use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::tr;
 mod setup;
 mod share;
-use enzui_shell::system_settings::backups::{
+use enzimos_shell::system_settings::backups::{
     BackupPreset, BackupRetention, Cleanup, CleanupState, Place, Point, RestorePlan, Retention,
     Snapshot, SnapshotKind, restore_id,
 };
-use enzui_shell::system_settings::{Backed, LongJob, enzimos::Safety};
+use enzimos_shell::system_settings::{Backed, LongJob, enzimos::Safety};
 use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
 use enzui_widgets::text_field::enz_text_field;
 use enzui_widgets::toolbar_icon::enz_toolbar_icon;
@@ -35,7 +35,7 @@ pub(super) struct Backups {
     // The outcome belongs to the snapshots card, not to restoring.
     outcome_in_history: bool,
     recovery_busy: bool,
-    recovery_delivery: Option<enzui_shell::system_settings::backup_recovery::Delivered>,
+    recovery_delivery: Option<enzimos_shell::system_settings::backup_recovery::Delivered>,
     recovery_notice: Option<String>,
     setup: setup::Setup,
     share: share::Share,
@@ -92,8 +92,8 @@ pub(in crate::settings_app) enum BackupsMessage {
     ShowHome,
     OpenSystemRecovery,
     Dismiss,
-    RecoveryDeliver(enzui_shell::system_settings::backup_recovery::Delivery),
-    RecoveryDelivered(Result<enzui_shell::system_settings::backup_recovery::Delivered, String>),
+    RecoveryDeliver(enzimos_shell::system_settings::backup_recovery::Delivery),
+    RecoveryDelivered(Result<enzimos_shell::system_settings::backup_recovery::Delivered, String>),
     RecoveryConfirm,
     RecoveryConfirmed(Result<(), String>),
     Setup(setup::SetupMessage),
@@ -192,7 +192,7 @@ impl SettingsApp {
         state.running_checked = Some(std::time::Instant::now());
         Task::perform(
             async {
-                let backend = enzui_shell::system_settings::enzimos::Backend::connect().await?;
+                let backend = enzimos_shell::system_settings::enzimos::Backend::connect().await?;
                 backend.query("backups").await.ok()
             },
             |status| send(BackupsMessage::RunningChecked(status)),
@@ -205,7 +205,7 @@ impl SettingsApp {
                 let Some(status) = status else {
                     return Task::none();
                 };
-                let running = enzui_shell::backup_activity::Running::from_status(&status);
+                let running = enzimos_shell::backup_activity::Running::from_status(&status);
                 let ended = running.is_none();
                 if let Some(Reading::Safety(Backed::Ready(safety))) =
                     self.system.readings.get_mut(&Panel::Safety)
@@ -341,7 +341,7 @@ impl SettingsApp {
                     .map(std::path::PathBuf::from)
                     .unwrap_or_default();
                 if let Err(error) =
-                    enzui_shell::system_settings::backups::source_path(&home, &form.path)
+                    enzimos_shell::system_settings::backups::source_path(&home, &form.path)
                 {
                     form.error = Some(error.into());
                     return Task::none();

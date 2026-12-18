@@ -1,9 +1,9 @@
 //! One-connection-per-request harness client; a streamed turn retains its connection until
 //! completion.
 
-use enzui_shell::agent_harness::{self, ApprovalMode};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::agent_harness::{self, ApprovalMode};
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use iced::futures::SinkExt;
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
@@ -24,7 +24,7 @@ fn socket() -> Option<PathBuf> {
         .filter(|path| path.is_absolute())
         .or_else(|| {
             if mock() {
-                enzui_shell::agent_mock::socket_path()
+                enzimos_shell::agent_mock::socket_path()
             } else {
                 agent_harness::socket_path()
             }
@@ -45,7 +45,7 @@ pub(super) async fn open(
     mode: ApprovalMode,
     screenshots: Screenshots,
     choice: Option<Choice>,
-) -> Result<String, String> {
+) -> Result<(String, Option<String>), String> {
     let mut fields = if socket() == agent_harness::socket_path() {
         let choice = choice.clone();
         tokio::task::spawn_blocking(move || {
@@ -76,25 +76,27 @@ pub(super) async fn open(
     } else {
         json!({})
     };
-    fields["approval_mode"] = json!(if mode == ApprovalMode::FullSend {
+    fields["approval_mode"] = json!(if mode == ApprovalMode::AllowAll {
         ApprovalMode::Ask.wire()
     } else {
         mode.wire()
     });
     fields["screenshots"] = json!(screenshots.wire());
+    let local_model = (fields["provider"] == "local")
+        .then(|| fields["model"].as_str().unwrap_or_default().to_owned());
     let created = request("session.create", fields).await?;
     let id = created["session_id"]
         .as_str()
         .or_else(|| created["id"].as_str())
         .map(str::to_owned)
         .ok_or_else(|| tr("shell-a-new-chat-could-not-be-started").to_owned())?;
-    if mode == ApprovalMode::FullSend
+    if mode == ApprovalMode::AllowAll
         && let Err(error) = set_approval_mode(&id, mode).await
     {
         let _ = request("session.close", json!({"session_id": id})).await;
         return Err(error);
     }
-    Ok(id)
+    Ok((id, local_model))
 }
 
 pub(super) async fn set_approval_mode(id: &str, mode: ApprovalMode) -> Result<(), String> {
@@ -103,7 +105,7 @@ pub(super) async fn set_approval_mode(id: &str, mode: ApprovalMode) -> Result<()
         json!({
             "session_id": id,
             "approval_mode": mode.wire(),
-            "confirm_full_send": mode == ApprovalMode::FullSend,
+            "confirm_full_send": mode == ApprovalMode::AllowAll,
         }),
     )
     .await?;
@@ -175,18 +177,54 @@ fn frame(method: &str, fields: Value) -> Vec<u8> {
     raw
 }
 
-async fn line(reader: &mut (impl tokio::io::AsyncBufRead + Unpin)) -> Result<Value, String> {
+#[derive(Clone, Debug)]
+pub(crate) enum TurnError {
+    Disconnected(&'static str),
+    Rejected(String),
+    PromptTooLong,
+}
+
+impl From<&'static str> for TurnError {
+    fn from(error: &'static str) -> Self {
+        Self::Rejected(error.to_owned())
+    }
+}
+
+impl From<String> for TurnError {
+    fn from(error: String) -> Self {
+        Self::Rejected(error)
+    }
+}
+
+impl TurnError {
+    pub(super) fn text(self) -> String {
+        match self {
+            Self::Rejected(error) => error,
+            Self::Disconnected(error) => error.to_owned(),
+            Self::PromptTooLong => tr("shell-assistant-prompt-too-long").to_owned(),
+        }
+    }
+}
+
+async fn line(reader: &mut (impl tokio::io::AsyncBufRead + Unpin)) -> Result<Value, TurnError> {
     let mut line = Vec::new();
     reader
         .take(MAX_FRAME as u64 + 1)
         .read_until(b'\n', &mut line)
         .await
-        .map_err(|_| tr("shell-the-assistant-connection-was-lost"))?;
+        .map_err(|_| TurnError::Disconnected(tr("shell-the-assistant-connection-was-lost")))?;
     if line.is_empty() {
-        return Err(tr("shell-the-assistant-service-closed-the-connection").into());
+        return Err(TurnError::Disconnected(tr(
+            "shell-the-assistant-service-closed-the-connection",
+        )));
     }
-    if line.len() > MAX_FRAME || !line.ends_with(b"\n") {
+    if line.len() > MAX_FRAME {
         return Err(tr("shell-the-assistant-service-sent-too-much-at-once").into());
+    }
+    if !line.ends_with(b"\n") {
+        return Err(TurnError::Disconnected(tr(
+            "shell-the-assistant-connection-was-lost",
+        )));
     }
     serde_json::from_slice(&line)
         .map_err(|_| tr("shell-the-assistant-service-sent-an-unknown-frame").into())
@@ -201,10 +239,17 @@ pub(super) async fn request(method: &'static str, fields: Value) -> Result<Value
     let mut reader = tokio::io::BufReader::new(stream);
     let reply = tokio::time::timeout(std::time::Duration::from_secs(15), line(&mut reader))
         .await
-        .map_err(|_| tr("shell-the-assistant-service-did-not-answer"))??;
+        .map_err(|_| tr("shell-the-assistant-service-did-not-answer"))?
+        .map_err(TurnError::text)?;
     match reply["ok"].as_bool() {
         Some(true) => Ok(reply["result"].clone()),
-        _ => Err(reply["error"].as_str().map_or_else(|| tr("shell-the-assistant-refused-the-request").to_owned(), |error| tr!("shell-the-assistant-refused", "arg0" => error.chars().take(160).collect::<String>()))),
+        _ => Err(match reply["error"].as_str() {
+            Some("prompt-too-long") => TurnError::PromptTooLong.text(),
+            Some(error) => {
+                tr!("shell-the-assistant-refused", "arg0" => error.chars().take(160).collect::<String>())
+            }
+            None => tr("shell-the-assistant-refused-the-request").to_owned(),
+        }),
     }
 }
 
@@ -218,7 +263,9 @@ pub(super) async fn warmup(session: Option<String>) {
             .write_all(&frame("model.warmup", json!({"session_id": session})))
             .await
             .map_err(|error| error.to_string())?;
-        line(&mut tokio::io::BufReader::new(stream)).await
+        line(&mut tokio::io::BufReader::new(stream))
+            .await
+            .map_err(TurnError::text)
     };
     let _ = tokio::time::timeout(std::time::Duration::from_secs(45), exchange).await;
 }
@@ -226,19 +273,32 @@ pub(super) async fn warmup(session: Option<String>) {
 /// What a running turn reports.
 #[derive(Clone, Debug)]
 pub(crate) enum TurnEvent {
+    Resumed(ApprovalMode, Screenshots),
     Event(Value),
-    Finished(Result<String, String>),
+    Finished(Result<String, TurnError>),
 }
 
 pub(super) fn turn(
     method: &'static str,
-    payload: Value,
+    mut payload: Value,
     cancelled: tokio::sync::oneshot::Receiver<()>,
 ) -> impl iced::futures::Stream<Item = TurnEvent> {
     iced::stream::channel(
         64,
         async move |mut output: iced::futures::channel::mpsc::Sender<TurnEvent>| {
             let exchange = async {
+                if method == "turn.retry" {
+                    let resumed = request(
+                        "session.resume",
+                        json!({"session_id": payload["session_id"]}),
+                    )
+                    .await?;
+                    let approval = ApprovalMode::read(&resumed["approval_mode"]);
+                    let screenshots = Screenshots::read(&resumed["screenshots"]);
+                    payload["approval_mode"] = json!(approval.wire());
+                    payload["screenshots"] = json!(screenshots.wire());
+                    let _ = output.send(TurnEvent::Resumed(approval, screenshots)).await;
+                }
                 let mut stream = connect().await?;
                 stream
                     .write_all(&frame(method, payload))
@@ -284,10 +344,14 @@ pub(super) fn turn(
                             return Ok(frame["status"].as_str().unwrap_or("completed").to_owned());
                         }
                         let code = frame["error"].as_str().filter(|error| !error.is_empty());
-                        return Err(code.map_or_else(
-                            || tr("shell-the-turn-failed").to_owned(),
-                            |code| agent_harness::turn_error(code).unwrap_or(code).to_owned(),
-                        ));
+                        return Err(match code {
+                            Some("prompt-too-long") => TurnError::PromptTooLong,
+                            Some(code) => agent_harness::turn_error(code)
+                                .unwrap_or(code)
+                                .to_owned()
+                                .into(),
+                            None => tr("shell-the-turn-failed").into(),
+                        });
                     }
                     let read = line(&mut reader);
                     tokio::pin!(read);
@@ -368,7 +432,7 @@ pub(super) fn service() -> iced::Subscription<Service> {
                     if owns_mock() {
                         let binary = std::env::current_exe()
                             .ok()
-                            .and_then(|exe| exe.parent().map(|dir| dir.join("enzui-agent-mock")));
+                            .and_then(|exe| exe.parent().map(|dir| dir.join("enzimos-agent-mock")));
                         match binary.filter(|path| path.is_file()) {
                             Some(binary) => match tokio::process::Command::new(binary)
                                 .env("ENZUI_AGENT_MOCK_PARENT", "stdin")

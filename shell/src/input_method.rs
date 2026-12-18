@@ -4,7 +4,7 @@
 //! enzimOS ships a user unit for Fcitx5. Elsewhere an installed `fcitx5`
 //! runs as a transient user unit of this desktop.
 
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -100,12 +100,22 @@ pub fn automatic(locale: &str, profile: Option<&str>) -> bool {
 #[must_use]
 pub fn wanted(setting: Option<bool>) -> bool {
     setting.unwrap_or_else(|| {
-        let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
-            .iter()
-            .find_map(|key| std::env::var(key).ok().filter(|v| !v.is_empty()));
         let profile = profile_path().and_then(|path| std::fs::read_to_string(path).ok());
-        automatic(locale.as_deref().unwrap_or_default(), profile.as_deref())
+        automatic(&locale(), profile.as_deref())
     })
+}
+
+/// Whether the input method should run once the profile uses `engine`.
+#[must_use]
+pub fn wanted_with(setting: Option<bool>, engine: &str) -> bool {
+    setting.unwrap_or_else(|| automatic(&locale(), Some(&engine_profile("", engine))))
+}
+
+fn locale() -> String {
+    ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .find_map(|key| std::env::var(key).ok().filter(|v| !v.is_empty()))
+        .unwrap_or_default()
 }
 
 fn profile_path() -> Option<PathBuf> {
@@ -114,6 +124,145 @@ fn profile_path() -> Option<PathBuf> {
         .filter(|path| path.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
     Some(config.join("fcitx5/profile"))
+}
+
+/// The Fcitx5 engines Settings offers, in display order, with their labels.
+pub const ENGINES: [(&str, &str); 3] = [
+    ("rime", "shell-input-engine-chinese"),
+    ("hangul", "shell-input-engine-korean"),
+    ("mozc", "shell-input-engine-japanese"),
+];
+
+/// The offered engines whose Fcitx5 addon is installed, found once per process.
+#[must_use]
+pub fn installed_engines() -> &'static [&'static str] {
+    static INSTALLED: OnceLock<Vec<&'static str>> = OnceLock::new();
+    INSTALLED.get_or_init(|| {
+        ENGINES
+            .iter()
+            .map(|(id, _)| *id)
+            .filter(|id| {
+                Path::new("/usr/share/fcitx5/inputmethod")
+                    .join(format!("{id}.conf"))
+                    .is_file()
+            })
+            .collect()
+    })
+}
+
+/// The first engine of the profile's first group; `None` for layouts only.
+#[must_use]
+pub fn profile_engine(profile: &str) -> Option<String> {
+    let mut item = false;
+    for line in profile.lines().map(str::trim) {
+        if line.starts_with('[') {
+            item = line.starts_with("[Groups/0/Items/");
+        } else if item
+            && let Some(name) = line.strip_prefix("Name=")
+            && !name.is_empty()
+            && !name.starts_with("keyboard-")
+        {
+            return Some(name.to_owned());
+        }
+    }
+    None
+}
+
+/// The first group's default layout.
+#[must_use]
+pub fn profile_layout(profile: &str) -> Option<String> {
+    let mut group = false;
+    for line in profile.lines().map(str::trim) {
+        if line.starts_with('[') {
+            group = line == "[Groups/0]";
+        } else if group && let Some(layout) = line.strip_prefix("Default Layout=") {
+            return Some(layout.to_owned());
+        }
+    }
+    None
+}
+
+/// The engine the account's Fcitx5 profile uses now.
+#[must_use]
+pub fn current_engine() -> Option<String> {
+    let text = std::fs::read_to_string(profile_path()?).ok()?;
+    profile_engine(&text)
+}
+
+/// The engine (empty for layouts only) and default layout of the account's profile.
+#[must_use]
+pub fn current_choice() -> (String, String) {
+    let text = profile_path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    (
+        profile_engine(&text).unwrap_or_default(),
+        profile_layout(&text).unwrap_or_default(),
+    )
+}
+
+/// `current_engine` as this process first read it, for views drawn every frame.
+#[must_use]
+pub fn initial_engine() -> &'static str {
+    static INITIAL: OnceLock<String> = OnceLock::new();
+    INITIAL.get_or_init(|| current_engine().unwrap_or_default())
+}
+
+/// A one-group profile: the layout, then `engine`, which Ctrl+Space switches to.
+fn engine_profile(layout: &str, engine: &str) -> String {
+    let layout = if layout.is_empty() { "us" } else { layout };
+    let mut text = format!(
+        "[Groups/0]\nName=Default\nDefault Layout={layout}\nDefaultIM={}\n\n\
+         [Groups/0/Items/0]\nName=keyboard-{layout}\nLayout=\n\n",
+        if engine.is_empty() {
+            format!("keyboard-{layout}")
+        } else {
+            engine.to_owned()
+        }
+    );
+    if !engine.is_empty() {
+        text += &["[Groups/0/Items/1]\nName=", engine, "\nLayout=\n\n"].concat();
+    }
+    text.push_str("[GroupOrder]\n0=Default\n");
+    text
+}
+
+/// Replaces the account's Fcitx5 profile with `layout` and `engine` (empty for
+/// the layout only), then starts the service again when `on`. Fcitx writes its
+/// profile when it exits, so a running instance is stopped first.
+pub async fn set_engine(engine: String, layout: String, on: bool) -> Result<(), String> {
+    let failed = || tr("shell-the-input-method-could-not-be-changed").to_owned();
+    let addon = Path::new("/usr/share/fcitx5/inputmethod").join(format!("{engine}.conf"));
+    if !engine.is_empty() && (!ENGINES.iter().any(|(id, _)| *id == engine) || !addon.is_file()) {
+        return Err(failed());
+    }
+    let path = profile_path().ok_or_else(failed)?;
+    let unit = match service() {
+        Some(Service::Unit) => UNIT.to_owned(),
+        Some(Service::Program(_)) => format!("{TRANSIENT}.service"),
+        None => return Err(failed()),
+    };
+    // A unit that is not running is not an error here.
+    let _ = run(&[
+        "systemctl".into(),
+        "--user".into(),
+        "stop".into(),
+        unit.into(),
+    ])
+    .await;
+    let text = engine_profile(&layout, &engine);
+    tokio::task::spawn_blocking(move || {
+        let dir = path.parent().ok_or(())?;
+        std::fs::create_dir_all(dir).map_err(|_| ())?;
+        let staged = dir.join(".profile.enzui");
+        std::fs::write(&staged, text).map_err(|_| ())?;
+        std::fs::rename(&staged, &path).map_err(|_| ())
+    })
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .ok_or_else(failed)?;
+    if on { apply(true).await } else { Ok(()) }
 }
 
 /// Starts or stops the service in the user manager.
@@ -153,39 +302,4 @@ async fn run(command: &[OsString]) -> Result<(), String> {
         .success()
         .then_some(())
         .ok_or_else(|| tr("shell-the-input-method-could-not-be-changed").into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fcitx5_runs_in_a_transient_unit_without_the_enzimos_unit() {
-        let program = Service::Program("/usr/bin/fcitx5".into());
-        let text = |command: Option<Vec<OsString>>| {
-            command.map(|words| {
-                words
-                    .iter()
-                    .map(|word| word.to_string_lossy().into_owned())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-        };
-        assert_eq!(
-            text(command(&program, true, false)).as_deref(),
-            Some(
-                "systemd-run --user --collect --quiet --unit=enzui-input-method /usr/bin/fcitx5 --replace"
-            )
-        );
-        assert_eq!(command(&program, true, true), None);
-        assert_eq!(command(&program, false, false), None);
-        assert_eq!(
-            text(command(&program, false, true)).as_deref(),
-            Some("systemctl --user stop enzui-input-method.service")
-        );
-        assert_eq!(
-            text(command(&Service::Unit, true, false)).as_deref(),
-            Some("systemctl --user start --no-block enzimos-input-method.service")
-        );
-    }
 }

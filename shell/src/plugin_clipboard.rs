@@ -1,13 +1,16 @@
 use crate::{Message as ShellMessage, Shell, plugin_panel};
-use enzui_shell::i18n::tr;
-use enzui_shell::{
+use enzimos_shell::i18n::tr;
+use enzimos_shell::plugins::view::Visual;
+use enzimos_shell::{
     clipboard::{
+        content::Kind,
         history::History,
         session::Target,
         transport::{self, Authority, Command, CommandSender, Event},
     },
     plugins::service::{Command as PluginCommand, Owner},
 };
+use enzui_widgets::file_icon::FileIconQuery;
 use iced::{
     Subscription, Task,
     futures::{SinkExt, Stream},
@@ -34,7 +37,7 @@ pub(super) struct State {
     next_request: u64,
     phone: Option<crate::phone_clipboard::Handle>,
     phone_collecting: bool,
-    phone_pending: Option<Arc<enzui_shell::clipboard::content::Content>>,
+    phone_pending: Option<Arc<enzimos_shell::clipboard::content::Content>>,
 }
 #[derive(Clone)]
 pub(super) enum Message {
@@ -250,17 +253,42 @@ impl Shell {
         self.plugin_reply(owner, id, true, "");
         Task::none()
     }
-    pub(super) fn clipboard_image(
-        &self,
-        owner: &Owner,
-        handle: &str,
-    ) -> Option<iced::widget::image::Handle> {
-        self.plugin
+    /// How the bar and panel draw `owner`'s history entry `handle`.
+    pub(super) fn clipboard_visual(&self, owner: &Owner, handle: &str) -> Option<Visual> {
+        let content = self
+            .plugin
             .clipboard
             .history
-            .get(owner, handle, Instant::now())?
-            .image
-            .clone()
+            .get(owner, handle, Instant::now())?;
+        Some(match &content.kind {
+            Kind::Text => Visual::Glyph("type"),
+            Kind::Link => Visual::Glyph("link"),
+            Kind::Image => Visual::Image(content.image.clone()?),
+            Kind::Files {
+                name,
+                folder,
+                count,
+                ..
+            } if *count == 1 => Visual::File(if *folder {
+                FileIconQuery::directory()
+            } else {
+                FileIconQuery::file_name(name.clone())
+            }),
+            Kind::Files { count, folders, .. } => {
+                Visual::Glyph(if folders == count { "folders" } else { "files" })
+            }
+        })
+    }
+    /// The bar's picture or file icon for an entry; text needs none beside the clipboard glyph.
+    pub(super) fn clipboard_bar_visual(&self, owner: &Owner, handle: &str) -> Option<Visual> {
+        let content = self
+            .plugin
+            .clipboard
+            .history
+            .get(owner, handle, Instant::now())?;
+        matches!(content.kind, Kind::Image | Kind::Files { .. })
+            .then(|| self.clipboard_visual(owner, handle))
+            .flatten()
     }
     pub(super) fn clipboard_revoke(&mut self, owner: &Owner) {
         let state = &mut self.plugin.clipboard;
@@ -375,8 +403,8 @@ impl Shell {
                 state.error = None;
             }
             if let Some(text) = notice.text {
-                state.phone_pending = enzui_shell::clipboard::content::Content::decode(
-                    enzui_shell::clipboard::content::Mime::Text,
+                state.phone_pending = enzimos_shell::clipboard::content::Content::decode(
+                    enzimos_shell::clipboard::content::Mime::Text,
                     text.into_bytes(),
                 )
                 .ok()
@@ -450,9 +478,25 @@ impl Shell {
                     );
                 }
             }
+            Message::Event(_, Event::Withheld { started }) => {
+                let owners: Vec<_> = self
+                    .plugin
+                    .clipboard
+                    .watchers
+                    .values()
+                    .filter(|w| w.collecting && w.since <= started && w.authority.is_active())
+                    .map(|w| w.owner.clone())
+                    .collect();
+                for owner in owners {
+                    self.clipboard_provider(
+                        owner,
+                        serde_json::json!({"provider":"clipboard","event":"withheld"}),
+                    );
+                }
+            }
             Message::Event(_, Event::Copied { content, started }) => {
                 if self.plugin.clipboard.phone_collecting
-                    && matches!(content.mime, enzui_shell::clipboard::content::Mime::Text)
+                    && matches!(content.mime, enzimos_shell::clipboard::content::Mime::Text)
                     && content.bytes.len() <= 48 * 1024
                     && let Some(phone) = self
                         .plugin
@@ -503,7 +547,7 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use enzui_shell::clipboard::content::{Content, Mime};
+    use enzimos_shell::clipboard::content::{Content, Mime};
     use std::os::unix::fs::PermissionsExt;
     fn shell(root: &std::path::Path) -> (Shell, mpsc::Receiver<PluginCommand>) {
         std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -511,7 +555,7 @@ mod tests {
         std::fs::create_dir_all(&runtime).unwrap();
         std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
         let compositor =
-            enzui_shell::compositor::Compositor::new("/usr/bin/true".into(), "fixture".into())
+            enzimos_shell::compositor::Compositor::new("/usr/bin/true".into(), "fixture".into())
                 .unwrap();
         let (mut shell, _) = Shell::new(compositor, "/".into());
         let (tx, rx) = mpsc::channel(32);
@@ -607,6 +651,34 @@ mod tests {
                     .get(&owner(1), &stored.handle, now)
                     .is_none()
             );
+        }
+        // A copy the history leaves out reaches only watchers collecting since before it.
+        {
+            let root = tempfile::tempdir().unwrap();
+            let (mut shell, mut commands) = shell(root.path());
+            let started = Instant::now();
+            shell.plugin.clipboard.watchers.insert(
+                "fixture".into(),
+                Watcher {
+                    owner: owner(1),
+                    authority: Arc::new(Authority::new(true)),
+                    collecting: true,
+                    since: started,
+                },
+            );
+            let _ = shell.clipboard_message(Message::Event(1, Event::Withheld { started }));
+            let PluginCommand::Provider { owner: to, data } = commands.try_recv().unwrap() else {
+                panic!("Expected a provider event")
+            };
+            assert_eq!(to, owner(1));
+            assert_eq!(
+                data,
+                serde_json::json!({"provider":"clipboard","event":"withheld"})
+            );
+            let earlier = started - std::time::Duration::from_secs(1);
+            let _ =
+                shell.clipboard_message(Message::Event(1, Event::Withheld { started: earlier }));
+            assert!(commands.try_recv().is_err());
         }
     }
 }

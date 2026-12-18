@@ -1,8 +1,8 @@
 use super::*;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_core::form::SecretText;
-use enzui_shell::system_settings::backup_setup::{self, Job, Mode, Status};
+use enzimos_shell::system_settings::backup_setup::{self, Job, Mode, Status};
 use enzui_widgets::secure_field::enz_secure_field;
 use iced::widget::column;
 
@@ -473,17 +473,17 @@ impl SettingsApp {
                         send(SetupMessage::Reveal),
                     )
                     .label(if setup.mode == Some(Mode::Initialize) {
-                        enzui_shell::i18n::current().text("shell-new-repository-password")
+                        enzimos_shell::i18n::current().text("shell-new-repository-password")
                     } else {
-                        enzui_shell::i18n::current().text("shell-existing-repository-password")
+                        enzimos_shell::i18n::current().text("shell-existing-repository-password")
                     })
-                    .description(enzui_shell::i18n::current().text(
+                    .description(enzimos_shell::i18n::current().text(
                         "shell-one-line-up-to-4096-bytes-you-need-it-to-restore-from-this-drive",
                     ));
                 body = body.push(
                     if invalid {
                         field.error(
-                            enzui_shell::i18n::current()
+                            enzimos_shell::i18n::current()
                                 .text("shell-enter-a-single-line-password-of-1-4096-utf-8-bytes"),
                         )
                     } else {
@@ -501,14 +501,14 @@ impl SettingsApp {
                         setup.repeat_revealed,
                         send(SetupMessage::RevealRepeat),
                     )
-                    .label(enzui_shell::i18n::current().text("shell-repeat-the-new-password"))
+                    .label(enzimos_shell::i18n::current().text("shell-repeat-the-new-password"))
                     .description(
-                        enzui_shell::i18n::current().text("shell-type-the-same-password-again"),
+                        enzimos_shell::i18n::current().text("shell-type-the-same-password-again"),
                     );
                     body = body.push(
                         if mismatch {
                             field.error(
-                                enzui_shell::i18n::current()
+                                enzimos_shell::i18n::current()
                                     .text("shell-the-passwords-don-t-match"),
                             )
                         } else {

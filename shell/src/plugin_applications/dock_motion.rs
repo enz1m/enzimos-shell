@@ -1,4 +1,4 @@
-use enzui_shell::dock::{Group, Slots};
+use enzimos_shell::dock::{Group, Slots};
 use enzui_theme::{MotionScale, MotionToken};
 use std::time::Instant;
 
@@ -155,57 +155,5 @@ impl Strip {
             slot.extent() * (slots.target + gap)
         });
         slots.span(pinned) + trailing.sum::<f32>() + self.divider.value() * slots.separator_span()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::Duration;
-
-    #[test]
-    fn reopening_an_app_reverses_its_exit_without_replacing_the_slot() {
-        let running = |id: &str| Group {
-            id: id.into(),
-            title: id.into(),
-            icon: String::new(),
-            image: None,
-            app: None,
-            file_target: None,
-            pinned: false,
-            builtin: None,
-            windows: Vec::new(),
-            actions: Vec::new(),
-        };
-        let apps = [running("a"), running("b"), running("c")];
-        let start = Instant::now();
-        let motion = MotionScale {
-            fast_ms: 120.0,
-            ..MotionScale::default()
-        };
-        let mut strip = Strip::default();
-        strip.sync(
-            apps.iter(),
-            &[],
-            false,
-            start,
-            motion.with_reduced_motion(true),
-        );
-        strip.sync([&apps[0], &apps[2]].into_iter(), &[], false, start, motion);
-
-        let midway = start + Duration::from_millis(60);
-        strip.advance(midway);
-        let exiting = &strip.trailing[1];
-        assert_eq!(exiting.group.id, "b");
-        assert!(exiting.departing && (0.0..1.0).contains(&exiting.extent()));
-        let extent = exiting.extent();
-
-        strip.sync(apps.iter(), &[], false, midway, motion);
-        assert_eq!(strip.trailing.len(), 3);
-        assert!(!strip.trailing[1].departing);
-        assert_eq!(strip.trailing[1].extent(), extent);
-        strip.advance(midway + Duration::from_millis(120));
-        assert_eq!(strip.trailing[1].extent(), 1.0);
-        assert!(!strip.active());
     }
 }

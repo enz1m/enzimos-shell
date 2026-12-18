@@ -2,7 +2,7 @@
 //! logind Unlock never bypasses lock-screen authentication; previews hold no host inhibitors.
 
 use crate::session_preferences::LidAction;
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use iced::futures::StreamExt;
 use std::time::Duration;
 use zbus::zvariant::OwnedFd;
@@ -37,12 +37,81 @@ pub fn subscription(lid: LidAction) -> iced::Subscription<String> {
     ])
 }
 
+/// Moves the desktop off the built-in panel while the lid is closed and
+/// another display is on. logind already keeps a docked laptop awake
+/// (`HandleLidSwitchDocked=ignore`), so this needs no inhibitor of its own.
+pub fn dock_subscription() -> iced::Subscription<String> {
+    iced::Subscription::run(dock_stream)
+}
+
+fn dock_stream() -> impl iced::futures::Stream<Item = String> {
+    use iced::futures::SinkExt;
+    iced::stream::channel(1, async |mut output| {
+        if let Err(error) = run_dock().await {
+            let _ = output.send(error).await;
+        }
+    })
+}
+
+async fn run_dock() -> Result<(), String> {
+    use crate::system_settings::display::{DockEvent, dock_with_lid};
+    let connection = zbus::Connection::system()
+        .await
+        .map_err(|_| tr("shell-no-system-bus"))?;
+    let upower = zbus::Proxy::new(
+        &connection,
+        "org.freedesktop.UPower",
+        "/org/freedesktop/UPower",
+        "org.freedesktop.UPower",
+    )
+    .await
+    .map_err(|_| tr("shell-logind-is-not-available"))?;
+    if !upower
+        .get_property::<bool>("LidIsPresent")
+        .await
+        .unwrap_or(false)
+    {
+        return Ok(());
+    }
+    let mut changes = upower.receive_property_changed::<bool>("LidIsClosed").await;
+    let closed = upower
+        .get_property::<bool>("LidIsClosed")
+        .await
+        .unwrap_or(false);
+    let (sender, events) = std::sync::mpsc::channel();
+    let _ = sender.send(DockEvent::LidClosed(closed));
+    let outputs = sender.clone();
+    std::thread::spawn(move || dock_with_lid(events, outputs));
+    while let Some(change) = changes.next().await {
+        if let Ok(closed) = change.get().await
+            && sender.send(DockEvent::LidClosed(closed)).is_err()
+        {
+            break;
+        }
+    }
+    Ok(())
+}
+
+static COVER_CHECK: std::sync::LazyLock<tokio::sync::Notify> =
+    std::sync::LazyLock::new(tokio::sync::Notify::new);
+
+/// Checks sleep-cover recovery now, after an event that can leave the cover without a locker.
+pub(crate) fn check_cover_recovery() {
+    COVER_CHECK.notify_one();
+}
+
+// The poll is a safety net behind sleep, resume and locker-exit checks, so it backs off to 8 s.
+fn recovery_delay(quiet_checks: u32) -> Duration {
+    Duration::from_secs(1 << quiet_checks.min(3))
+}
+
 fn cover_recovery_stream() -> impl iced::futures::Stream<Item = String> {
     iced::stream::channel(1, async |output| {
         let _output = output;
         let Ok(compositor) = crate::compositor::Compositor::from_environment() else {
             return;
         };
+        let mut quiet_checks = 0;
         loop {
             if request_within(
                 &compositor,
@@ -54,8 +123,14 @@ fn cover_recovery_stream() -> impl iced::futures::Stream<Item = String> {
             {
                 set_displays(Some(&compositor), true).await;
                 attach_resume_locker().await;
+                quiet_checks = 0;
+            } else {
+                quiet_checks += 1;
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            tokio::select! {
+                () = tokio::time::sleep(recovery_delay(quiet_checks)) => {}
+                () = COVER_CHECK.notified() => quiet_checks = 0,
+            }
         }
     })
 }
@@ -283,7 +358,7 @@ async fn run_sleep() -> Result<(), String> {
                                 false
                             }
                             Err(error) => {
-                                eprintln!("enzui-shell: lock before sleep: {error}");
+                                eprintln!("enzimos-shell: lock before sleep: {error}");
                                 true
                             }
                         };
@@ -309,6 +384,7 @@ async fn run_sleep() -> Result<(), String> {
                     if needs_locker && covered {
                         tokio::spawn(attach_resume_locker());
                     }
+                    check_cover_recovery();
                 }
             }
             request = async {
@@ -331,7 +407,7 @@ async fn attach_resume_locker() {
     if let Err(error) =
         crate::session_lock::lock_for_sleep(crate::session_lock::SLEEP_LOCK_LIMIT).await
     {
-        eprintln!("enzui-shell: lock on resume: {error}");
+        eprintln!("enzimos-shell: lock on resume: {error}");
     }
 }
 
@@ -378,6 +454,14 @@ async fn run_lid(lid: LidAction) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cover_recovery_backs_off_to_eight_seconds() {
+        let delays = (0..6)
+            .map(|n| recovery_delay(n).as_secs())
+            .collect::<Vec<_>>();
+        assert_eq!(delays, [1, 2, 4, 8, 8, 8]);
+    }
 
     #[tokio::test]
     async fn sleep_requires_current_compositor_confirmation() {

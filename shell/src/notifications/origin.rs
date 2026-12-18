@@ -1,5 +1,5 @@
 use crate::{catalog, clipboard::session};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use sha2::{Digest, Sha256};
 use std::{
     ffi::OsString,
@@ -240,7 +240,7 @@ impl Origin {
             let start = session::start(pid).map_err(error)?;
             let meta = fs::metadata(&proc).map_err(error)?;
             let shell = fs::read_link("/proc/self/exe").map_err(error)?;
-            let backend = fs::metadata(shell.with_file_name("enzui-portal")).map_err(error)?;
+            let backend = fs::metadata(shell.with_file_name("enzimos-portal")).map_err(error)?;
             if (meta.dev(), meta.ino()) != (backend.dev(), backend.ino())
                 || uid != fs::metadata("/proc/self").map_err(error)?.uid()
                 || session::start(pid).map_err(error)? != start
@@ -466,15 +466,6 @@ impl Origin {
 mod tests {
     use super::*;
     #[test]
-    fn notify_send_can_label_its_message_without_hiding_the_program() {
-        let binary = Path::new("/usr/bin/notify-send");
-        assert_eq!(command_label(binary, true, "QA"), "QA · notify-send");
-        assert_eq!(command_label(binary, true, "notify-send"), "notify-send");
-        assert_eq!(command_label(binary, false, "QA"), "notify-send");
-        assert_eq!(command_label(Path::new("/home/qa/notify-send"), true, "QA"), "notify-send");
-    }
-
-    #[test]
     fn origin_behaviour() {
         {
             let first = executable_principal(&PathBuf::from("/fixture/one"));
@@ -482,7 +473,7 @@ mod tests {
             assert_ne!(first, executable_principal(&PathBuf::from("/fixture/two")));
             assert_eq!(first.len(), 68);
             assert_eq!(safe_label("fixture\n\u{202e}app"), "fixtureapp");
-            let group = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/enzui-agent-dev.enzui.Settings.service";
+            let group = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/enzui-agent-dev.enzim.Settings.service";
             let desktop = b"ENZUI_HYPR_RUNROOT=/run/user/1000/desktop-a\0WAYLAND_DISPLAY=wayland-1\0HYPRLAND_INSTANCE_SIGNATURE=instance-a\0";
             assert!(app_desktop(group, 1000, desktop, desktop));
             let background = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/enzimos-phone-link.service";

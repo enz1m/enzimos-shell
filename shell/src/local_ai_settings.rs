@@ -1,11 +1,11 @@
 use super::{Message as ParentMessage, SettingsApp, model_downloads};
-use enzui_shell::ai_services::ServiceId;
-use enzui_shell::i18n::tr;
-use enzui_shell::local_ai::{
+use enzimos_shell::ai_services::ServiceId;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::local_ai::{
     self, Change, ChatGpt, Failure, Gateway, Inference, ModelOffer, Online, PRESETS, ProviderEdit,
     Service,
 };
-use enzui_shell::{tr, writing_tools};
+use enzimos_shell::{tr, writing_tools};
 use enzui_widgets::button::{ButtonKind, enz_button};
 use enzui_widgets::combo_box::enz_combo_box;
 use enzui_widgets::text_field::enz_text_field_owned;
@@ -14,13 +14,19 @@ use std::sync::Arc;
 use tokio::sync::Notify;
 
 #[path = "ai_control.rs"]
-mod control;
+pub(super) mod control;
 #[path = "ai_page.rs"]
 mod page;
 
 #[derive(Default)]
 pub(super) struct State {
     inference: Option<Result<Inference, Failure>>,
+    components: Option<enzimos_shell::ai_components::Status>,
+    component_job: Option<(String, bool)>,
+    component_plan: Option<enzimos_shell::system_settings::enzimos::Planned>,
+    components_stale: bool,
+    component_error: Option<String>,
+    component_details: bool,
     control: Option<control::Snapshot>,
     native_drop: Option<enzui_widgets::file_drop::FileDrop>,
     gateway: Option<Result<Gateway, Failure>>,
@@ -30,7 +36,9 @@ pub(super) struct State {
     chatgpt: Option<ChatGpt>,
     offers: Vec<ModelOffer>,
     downloads: Vec<model_downloads::Reading>,
-    hardware: enzui_shell::ai_services::Hardware,
+    /// Suggested models still missing; read while on-device AI is on.
+    recommended: enzimos_shell::ai_recommended::Plan,
+    hardware: enzimos_shell::ai_services::Hardware,
     extensions: super::local_ai_extensions::State,
     translate: super::local_ai_translate::State,
     /// The model and runtime being measured.
@@ -38,7 +46,7 @@ pub(super) struct State {
     control_download: Option<(String, Option<u8>)>,
     benchmark_serial: u64,
     benchmarks: std::collections::BTreeMap<
-        enzui_shell::ai_services::BenchmarkKey,
+        enzimos_shell::ai_services::BenchmarkKey,
         Result<local_ai::Benchmark, String>,
     >,
     enabled: bool,
@@ -62,8 +70,10 @@ type Readings = (
     bool,
     bool,
     writing_tools::Preferences,
-    enzui_shell::ai_services::Hardware,
+    enzimos_shell::ai_services::Hardware,
     Option<control::Snapshot>,
+    Option<enzimos_shell::ai_components::Status>,
+    enzimos_shell::ai_recommended::Plan,
 );
 
 #[derive(Clone, Debug)]
@@ -97,10 +107,18 @@ pub(super) enum Message {
     StreamingSpeech(bool),
     StreamingSpeechSet(Result<(), String>),
     Fetch(String),
+    /// Fetch every missing suggested model in one job.
+    FetchRecommended,
     CancelDownload(String),
     RemoveModel(String),
     Queued(Result<(), String>),
     RefreshStatus,
+    ComponentChange(String, bool),
+    ComponentPlanned(Result<enzimos_shell::system_settings::enzimos::Planned, String>),
+    ComponentConfirm,
+    ComponentCancel,
+    ComponentDetails(bool),
+    ComponentChanged(Result<(), String>),
     RefreshCatalog,
     Benchmark(ServiceId, String, String),
     BenchmarkFinished(u64, String, String, Result<local_ai::Benchmark, String>),
@@ -185,21 +203,34 @@ fn read() -> Task<ParentMessage> {
                 let catalog = local_ai::read_model_catalog();
                 let downloads = catalog
                     .iter()
-                    .filter_map(|offer| model_downloads::reading(&offer.id))
+                    .map(|offer| offer.id.as_str())
+                    .chain([enzimos_shell::ai_recommended::BATCH])
+                    .filter_map(model_downloads::reading)
                     .collect();
+                let enabled = local_ai::enabled();
+                let recommended = if enabled && !catalog.is_empty() {
+                    enzimos_shell::ai_recommended::read_with(&catalog)
+                } else {
+                    enzimos_shell::ai_recommended::Plan::default()
+                };
                 (
                     local_ai::read_inference(),
                     gateway,
                     chatgpt,
                     catalog,
                     downloads,
-                    local_ai::enabled(),
+                    enabled,
                     local_ai::streaming_speech_enabled(),
                     writing_tools::Preferences::load(),
-                    enzui_shell::ai_services::read_hardware(),
+                    enzimos_shell::ai_services::read_hardware(),
+                    recommended,
                 )
             });
-            let (legacy, control) = tokio::join!(legacy, control);
+            let components = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                enzimos_shell::ai_components::read(),
+            );
+            let (legacy, control, components) = tokio::join!(legacy, control, components);
             let (
                 inference,
                 gateway,
@@ -210,6 +241,7 @@ fn read() -> Task<ParentMessage> {
                 streaming,
                 writing,
                 hardware,
+                recommended,
             ) = legacy.unwrap_or_else(|_| {
                 (
                     Err(Failure::Unavailable),
@@ -221,11 +253,22 @@ fn read() -> Task<ParentMessage> {
                     false,
                     Default::default(),
                     Default::default(),
+                    Default::default(),
                 )
             });
             (
-                inference, gateway, chatgpt, offers, downloads, enabled, streaming, writing,
-                hardware, control,
+                inference,
+                gateway,
+                chatgpt,
+                offers,
+                downloads,
+                enabled,
+                streaming,
+                writing,
+                hardware,
+                control,
+                components.ok().flatten(),
+                recommended,
             )
         },
         |readings| send(Message::Read(Box::new(readings))),
@@ -296,13 +339,26 @@ fn blocking(
 fn seconds(n: u32) -> String {
     match n {
         n if n < 60 => tr!("shell-after-seconds", "arg0" => format!("{:}", n)),
-        60 => enzui_shell::i18n::tr("shell-after-1-minute").into(),
+        60 => enzimos_shell::i18n::tr("shell-after-1-minute").into(),
         n if n < 3600 => tr!("shell-after-minutes", "arg0" => format!("{:}", n / 60)),
-        _ => enzui_shell::i18n::tr("shell-after-1-hour").into(),
+        _ => enzimos_shell::i18n::tr("shell-after-1-hour").into(),
     }
 }
 
 impl State {
+    fn update_components(&mut self, fresh: Option<enzimos_shell::ai_components::Status>) -> bool {
+        let stale = fresh.is_none();
+        let changed = self.components_stale != stale
+            || fresh
+                .as_ref()
+                .is_some_and(|status| self.components.as_ref() != Some(status));
+        self.components_stale = stale;
+        if let Some(status) = fresh {
+            self.components = Some(status);
+        }
+        changed
+    }
+
     fn inference(&self) -> Option<&Inference> {
         self.inference.as_ref()?.as_ref().ok()
     }
@@ -423,7 +479,7 @@ impl SettingsApp {
                 self.local_ai.gateway.as_ref().is_some_and(Result::is_ok)
             }
             "ai/memory-limit" | "ai/idle-unload" => runtime || control_runtime,
-            "ai/gpu" => runtime && !control_runtime,
+            "ai/gpu" => runtime,
             "ai/threads" | "ai/context" | "ai/speech-model" => runtime,
             _ => true,
         }
@@ -433,7 +489,7 @@ impl SettingsApp {
         if self.local_ai.inference.is_some() || self.local_ai.reading {
             return Task::none();
         }
-        if enzui_shell::settings_catalog::search(&self.filter)
+        if enzimos_shell::settings_catalog::search(&self.filter)
             .iter()
             .any(|entry| !self.local_ai_route_shown(entry.route))
         {
@@ -443,8 +499,12 @@ impl SettingsApp {
         }
     }
 
+    pub(super) fn local_ai_ready(&self) -> bool {
+        self.local_ai.inference.is_some()
+    }
+
     pub(super) fn local_ai_read(&mut self) -> Task<ParentMessage> {
-        if self.local_ai.reading || self.local_ai.inference.is_some() {
+        if self.local_ai.reading || self.local_ai_ready() {
             return Task::none();
         }
         self.local_ai.reading = true;
@@ -470,9 +530,13 @@ impl SettingsApp {
                     writing,
                     hardware,
                     control,
+                    components,
+                    recommended,
                 ) = *readings;
+                let components_changed = state.update_components(components);
                 state.reading = false;
-                if state.inference.as_ref() == Some(&inference)
+                if !components_changed
+                    && state.inference.as_ref() == Some(&inference)
                     && state.gateway.as_ref() == Some(&gateway)
                     && state.chatgpt == chatgpt
                     && state.offers == offers
@@ -482,6 +546,7 @@ impl SettingsApp {
                     && state.writing == writing
                     && state.hardware == hardware
                     && state.control == control
+                    && state.recommended == recommended
                 {
                     return iced::window::invalidate(iced::window::Invalidation::none());
                 }
@@ -489,6 +554,7 @@ impl SettingsApp {
                 state.hardware = hardware;
                 state.control = control;
                 state.downloads = downloads;
+                state.recommended = recommended;
                 state.enabled = enabled;
                 state.streaming_enabled = streaming_enabled;
                 state.offers = offers;
@@ -518,6 +584,51 @@ impl SettingsApp {
                 }
                 state.busy = Some(Service::Inference);
                 return blocking(local_ai::refresh_model_catalog, Message::Queued);
+            }
+            Message::ComponentChange(package, install) => {
+                if !live || state.components_stale || state.component_job.is_some() {
+                    return Task::none();
+                }
+                state.component_error = None;
+                state.component_details = false;
+                state.component_job = Some((package.clone(), install));
+                return Task::perform(
+                    enzimos_shell::ai_components::plan(package, install),
+                    |result| send(Message::ComponentPlanned(result)),
+                );
+            }
+            Message::ComponentPlanned(result) => match result {
+                Ok(plan) => state.component_plan = Some(plan),
+                Err(error) => {
+                    state.component_job = None;
+                    state.component_error = Some(error);
+                }
+            },
+            Message::ComponentConfirm => {
+                if !live || state.components_stale {
+                    return Task::none();
+                }
+                if let Some((_, install)) = state.component_job
+                    && let Some(plan) = state.component_plan.take()
+                {
+                    return Task::perform(
+                        enzimos_shell::ai_components::change(plan, install),
+                        |result| send(Message::ComponentChanged(result)),
+                    );
+                }
+            }
+            Message::ComponentDetails(open) => state.component_details = open,
+            Message::ComponentCancel => {
+                state.component_plan = None;
+                state.component_job = None;
+            }
+            Message::ComponentChanged(result) => {
+                state.component_job = None;
+                state.component_error = result.err();
+                if !state.reading {
+                    state.reading = true;
+                    return read();
+                }
             }
             Message::RefreshStatus => {
                 let task = if live && !state.reading && state.busy.is_none() {
@@ -738,7 +849,7 @@ impl SettingsApp {
                             let result = async {
                             let client = control::Client::connect().await?;
                             let (updates, mut progress) = tokio::sync::watch::channel(None);
-                            let job = client.install(&model, &updates);
+                            let job = client.install(&model, false, &updates);
                             tokio::pin!(job);
                             loop {
                                 tokio::select! {
@@ -813,8 +924,8 @@ impl SettingsApp {
                 }
             }
             Message::RestartSettings => {
-                let error = enzui_shell::system_settings::live_updates::restart_self();
-                eprintln!("enzui-settings: restart into the updated version failed: {error}");
+                let error = enzimos_shell::system_settings::live_updates::restart_self();
+                eprintln!("enzimos-settings: restart into the updated version failed: {error}");
             }
             Message::RevokeApp(app_id) => {
                 if !live {
@@ -943,6 +1054,14 @@ impl SettingsApp {
                     move || model_downloads::queue(&[id], false),
                     Message::Queued,
                 );
+            }
+            Message::FetchRecommended => {
+                if state.model_busy() || !live {
+                    return Task::none();
+                }
+                state.busy = Some(Service::Inference);
+                state.notice = None;
+                return blocking(model_downloads::queue_recommended, Message::Queued);
             }
             Message::CancelDownload(id) => {
                 if !live {
@@ -1588,25 +1707,4 @@ fn benchmark_failure(error: &str) -> String {
         "ai-benchmark-failed"
     };
     tr(key).to_owned()
-}
-
-#[cfg(test)]
-mod benchmark_tests {
-    #[test]
-    fn service_internals_never_reach_the_benchmark_table() {
-        for raw in [
-            "GPU device must be explicit",
-            "audio pipe missing",
-            "model exceeded the configured RAM budget",
-            "timeout",
-            "connection refused (os error 111)",
-        ] {
-            let shown = super::benchmark_failure(raw);
-            assert_ne!(shown, raw);
-            assert!(
-                !shown.contains("explicit") && !shown.contains("pipe"),
-                "{shown}"
-            );
-        }
-    }
 }

@@ -11,7 +11,7 @@ control=hyprctl
 launcher_pidfd=false
 extra_cmake=()
 case $variant in
-    desktop|remote-session) compositor=enz-hyprland; control=enz-hyprctl; launcher_pidfd=true ;;
+    desktop|remote-session) compositor=enzimos-hyprland; control=enzimos-hyprctl; launcher_pidfd=true ;;
     scoped-eis) hyprland=scoped-eis ;;
     shared-desktop) hyprland=shared-desktop; extra_cmake=(-DENZREMOTE_SOURCE_DIR="$ROOT/compositor") ;;
     *) echo "Unknown compositor variant: $variant" >&2; exit 2 ;;

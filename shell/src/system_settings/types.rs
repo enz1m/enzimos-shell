@@ -1,6 +1,6 @@
 use crate::audio_devices::Devices;
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Panel {
@@ -106,6 +106,8 @@ pub struct Details {
     pub ipv6: Option<String>,
     pub gateway: Option<String>,
     pub dns: Vec<String>,
+    /// Whether NetworkManager treats the link as metered right now, including its own guess.
+    pub metered: Option<bool>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Interface {
@@ -125,10 +127,20 @@ pub struct Interface {
 pub struct Profile {
     /// Trusted (home/work) networks get the firewall's local-network allowance.
     pub trusted: bool,
+    /// The Wi-Fi network name reported by NetworkManager.
+    pub ssid: Option<String>,
     /// Custom DNS servers; empty uses the ones the network provides.
     pub dns: Vec<String>,
     /// A fixed IPv4 address; `None` gets one from the network (DHCP).
     pub ipv4: Option<ManualIpv4>,
+    /// Apps and updates treat the link as data-capped.
+    pub metered: bool,
+    /// The profile leaves metering to NetworkManager's detection.
+    pub metered_automatic: bool,
+    /// The IPv6 method and, when manual, its addressing.
+    pub ipv6: super::ipv6::Ipv6,
+    /// A wired profile's 802.1X sign-in; `None` when it has none.
+    pub wired_security: Option<super::wired_security::Wired8021x>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ManualIpv4 {
@@ -183,7 +195,7 @@ pub struct AccessPoint {
     pub ssid: String,
     pub signal: u8,
     pub secure: bool,
-    /// WPA Enterprise (802.1X): signs in with a username and password.
+    /// WPA Enterprise (802.1X).
     pub enterprise: bool,
     pub active: bool,
     pub saved: bool,
@@ -222,11 +234,11 @@ impl VpnService {
         match self {
             Self::WireGuard => "WireGuard",
             Self::OpenVpn => "OpenVPN",
-            Self::OpenConnect => enzui_shell::i18n::tr("shell-cisco-compatible-openconnect"),
-            Self::Vpnc => enzui_shell::i18n::tr("shell-vpn-kind-vpnc"),
-            Self::L2tp => enzui_shell::i18n::tr("shell-vpn-kind-l2tp"),
-            Self::Ikev2 => enzui_shell::i18n::tr("shell-vpn-kind-ikev2"),
-            Self::Pptp => enzui_shell::i18n::tr("shell-vpn-kind-pptp"),
+            Self::OpenConnect => enzimos_shell::i18n::tr("shell-cisco-compatible-openconnect"),
+            Self::Vpnc => enzimos_shell::i18n::tr("shell-vpn-kind-vpnc"),
+            Self::L2tp => enzimos_shell::i18n::tr("shell-vpn-kind-l2tp"),
+            Self::Ikev2 => enzimos_shell::i18n::tr("shell-vpn-kind-ikev2"),
+            Self::Pptp => enzimos_shell::i18n::tr("shell-vpn-kind-pptp"),
             Self::Other => "VPN",
         }
     }
@@ -251,6 +263,7 @@ pub struct Network {
     /// `None` when NetworkManager is not available.
     pub networking: Option<bool>,
     pub firewall: Option<Firewall>,
+    pub vpn_lock: Option<bool>,
     pub wifi_radio: Option<bool>,
     pub interfaces: Vec<Interface>,
     pub access_points: Vec<AccessPoint>,
@@ -272,6 +285,35 @@ impl Network {
         self.interfaces
             .iter()
             .any(|i| i.kind == InterfaceKind::Wifi)
+    }
+    /// Returns the connected and saved networks plus up to `strongest` other
+    /// networks in signal order, along with the count of omitted networks.
+    pub fn visible_access_points<'a>(
+        &'a self,
+        strongest: usize,
+        pinned_ssid: Option<&str>,
+    ) -> (Vec<&'a AccessPoint>, usize) {
+        let pinned = |point: &AccessPoint| {
+            point.active || point.saved || pinned_ssid == Some(point.ssid.as_str())
+        };
+        let mut visible = Vec::new();
+        for point in &self.access_points {
+            if pinned(point) {
+                visible.push(point);
+            }
+        }
+        let mut extra = 0usize;
+        for point in &self.access_points {
+            if pinned(point) {
+                continue;
+            }
+            if extra < strongest {
+                visible.push(point);
+                extra += 1;
+            }
+        }
+        let hidden = self.access_points.len().saturating_sub(visible.len());
+        (visible, hidden)
     }
 }
 
@@ -313,11 +355,33 @@ pub struct BluetoothDevice {
     pub kind: DeviceKind,
     pub paired: bool,
     pub connected: bool,
+    /// Charge in percent, from BlueZ or UPower, when the device reports it.
+    pub battery: Option<u8>,
+    /// The audio profiles a connected headset or speaker offers.
+    pub audio: Option<crate::bluetooth_audio::Profiles>,
+}
+impl BluetoothDevice {
+    /// The connection state, with the charge when the device reports it.
+    pub fn status(&self) -> String {
+        let state = if self.connected {
+            tr("shell-connected")
+        } else {
+            tr("shell-not-connected")
+        };
+        match self.battery {
+            Some(percent) if self.connected => {
+                tr!("shell-bluetooth-connected-battery", "arg0" => state.to_owned(), "arg1" => percent.to_string())
+            }
+            _ => state.to_owned(),
+        }
+    }
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bluetooth {
-    /// `None` when no adapter is present.
+    /// `None` when no adapter is present or the Bluetooth service is not running.
     pub adapter: Option<Adapter>,
+    /// An adapter is present in sysfs, but BlueZ did not answer.
+    pub service_unavailable: bool,
     pub devices: Vec<BluetoothDevice>,
     /// Unpaired devices seen by the last search.
     pub nearby: Vec<BluetoothDevice>,
@@ -471,6 +535,7 @@ pub enum PrinterState {
 pub struct Printer {
     pub name: String,
     pub state: PrinterState,
+    pub alert: Option<crate::cups_admin::Alert>,
     pub default: bool,
 }
 /// What the MCP Center broker reports; `available` is false when this
@@ -524,12 +589,8 @@ pub struct About {
     pub crashes: Option<std::sync::Arc<Vec<crate::crash_reports::Report>>>,
 }
 
-/// The account and server check for joining a WPA Enterprise network.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Enterprise {
-    pub identity: String,
-    pub server: ServerCheck,
-}
+/// Enterprise Wi-Fi and wired profiles use the same 802.1X settings.
+pub type Enterprise = super::Wired8021x;
 
 /// How a WPA Enterprise join recognises the network's sign-in server.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -541,6 +602,11 @@ pub enum ServerCheck {
     Authority { file: String, domain: String },
     /// Any server; a look-alike network can collect the password.
     Unchecked,
+}
+impl Default for ServerCheck {
+    fn default() -> Self {
+        Self::Domain(String::new())
+    }
 }
 
 /// A password or key on its way to a system tool; never printed.

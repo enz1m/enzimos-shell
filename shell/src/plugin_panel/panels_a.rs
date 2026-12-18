@@ -3,7 +3,7 @@ use super::{
     state::{message, widget_id},
 };
 use crate::{Message as ShellMessage, Shell, region};
-use enzui_shell::{
+use enzimos_shell::{
     compositor::PopupPlacement,
     plugins::{
         protocol::Panel,
@@ -14,9 +14,28 @@ use enzui_shell::{
 };
 use iced::{Element, Length, Task, window};
 
+// The width a bar preview may use for its picture and text: the end section holds about half
+// the bar beside the centered clock and the status controls, so narrow bars keep a short excerpt.
+fn preview_width(bar: f32) -> f32 {
+    (bar / 2.0 - 338.0).clamp(56.0, 200.0)
+}
+
 impl Shell {
+    /// Whether the screen may be captured or seen remotely. A portal stream is known before its
+    /// app connects and the Shell's own recording from the request. Other capture clients,
+    /// desktop sharing viewers included, are known only from the compositor after their first
+    /// frame, which already leaves the preview's window out. Permission to share is not a viewer.
+    pub(crate) fn screen_may_be_seen(&self) -> bool {
+        self.privacy.screen_offered
+            || !self.privacy.screen.is_empty()
+            || self.compositor_capture
+            || self.recording.is_some()
+            || self.recording_start.is_some()
+            || enzimos_shell::desktop_session::remote()
+    }
+
     pub(crate) fn plugin_subscription(&self) -> iced::Subscription<ShellMessage> {
-        if !enzui_shell::desktop_session::mode().managed() {
+        if !enzimos_shell::desktop_session::mode().managed() {
             return iced::Subscription::none();
         }
         let service = self
@@ -40,20 +59,64 @@ impl Shell {
             self.plugin_notification_subscription(),
         ])
     }
-    pub(crate) fn plugin_bar(&self, qualified: &str) -> Option<Element<'_, ShellMessage>> {
+    /// The copied content the primary bar shows for a plugin element, unless the screen may be
+    /// seen: its text, picture or file icon, and the width it may take.
+    pub(crate) fn plugin_bar_preview(
+        &self,
+        qualified: &str,
+    ) -> Option<(&str, Option<view::Visual>, f32)> {
+        let (plugin, element) = qualified.strip_prefix("plugin:")?.split_once('/')?;
+        let live = self.plugin.live.get(plugin)?;
+        let view = live.snapshot.elements.iter().find(|e| e.id == element)?;
+        // Copied content stays out of the bar while the screen is captured or shared.
+        let preview = view
+            .preview
+            .as_ref()
+            .filter(|_| !self.screen_may_be_seen())?;
+        let visual = preview
+            .item
+            .as_deref()
+            .and_then(|item| self.clipboard_bar_visual(&live.owner, item));
+        Some((
+            preview.text.as_str(),
+            visual,
+            preview_width(self.bar_size.width),
+        ))
+    }
+    pub(crate) fn plugin_bar(
+        &self,
+        qualified: &str,
+        primary: bool,
+    ) -> Option<Element<'_, ShellMessage>> {
         let (plugin, element) = qualified.strip_prefix("plugin:")?.split_once('/')?;
         let live = self.plugin.live.get(plugin)?;
         let view = live.snapshot.elements.iter().find(|e| e.id == element)?;
         let label = match (plugin, element, view.label.as_str()) {
-            ("clipboard", "history", "Clipboard") => enzui_shell::i18n::tr("shell-clipboard"),
+            ("clipboard", "history", "Clipboard") => enzimos_shell::i18n::tr("shell-clipboard"),
             _ => &view.label,
         };
+        // The bar only reserves the preview's room; a surface that screen captures leave out
+        // draws it there. Other bars keep the label.
+        let preview =
+            self.plugin_bar_preview(qualified)
+                .filter(|_| primary)
+                .map(|(text, visual, budget)| {
+                    let owner = qualified.to_owned();
+                    let room = view::bar_preview(text, visual, budget, self.metrics, false);
+                    (
+                        text,
+                        enzimos_shell::bounds_probe::probe(room, move |bounds| {
+                            ShellMessage::PrivatePreviewSlot(owner.clone(), bounds)
+                        }),
+                    )
+                });
         Some(view::bar(
             view,
             label,
             &live.manifest.name,
             widget_id(qualified),
             self.metrics,
+            preview,
             message(Message::Toggle(qualified.to_owned())),
         ))
     }
@@ -91,7 +154,7 @@ impl Shell {
         let serial = self.plugin.serial;
         let id = widget_id(&format!("plugin:{}/{}", target.owner.id, target.element));
         self.plugin.preparing = Some((serial, target));
-        enzui_shell::widget_bounds::bounds(self.panel, id)
+        enzimos_shell::widget_bounds::bounds(self.panel, id)
             .map(move |anchor| message(Message::Anchor(serial, anchor)))
     }
     pub(super) fn reflow_plugin(&mut self) -> Task<ShellMessage> {
@@ -227,7 +290,7 @@ impl Shell {
                     interaction,
                 })
             },
-            move |handle| self.clipboard_image(&image_owner, handle),
+            move |handle| self.clipboard_visual(&image_owner, handle),
             view::ChromeActions {
                 close: message(Message::Close),
                 inspect: message(Message::Inspect(id)),
@@ -261,7 +324,7 @@ impl Shell {
         let bottom = self.bar == BarEdge::Bottom;
         let island = matches!(
             pane.geometry.attachment,
-            enzui_shell::reveal::Attachment::Island { .. }
+            enzimos_shell::reveal::Attachment::Island { .. }
         );
         let join = pane.geometry.attachment.join(radius);
         let content = iced::widget::container(content)
@@ -296,7 +359,7 @@ impl Shell {
                 attachment: pane.geometry.attachment,
                 radius,
                 color: self.tokens().palette.surface,
-                expressive: enzui_shell::motion::expressive(
+                expressive: enzimos_shell::motion::expressive(
                     self.desired_settings.compositor.animation_style,
                 ),
                 input: self.surface_inputs.get(&id).cloned(),

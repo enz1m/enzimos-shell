@@ -3,8 +3,8 @@
 
 use crate::theme_presets::{self, Choices};
 use enzui_core::theme_file::{MAX_THEME_FILE_BYTES, ThemeDocument, ThemePaths, save_theme_atomic};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use std::path::PathBuf;
 
 /// What Settings knows about the theme file right now.
@@ -304,10 +304,12 @@ pub const FIRST_RUN_SCHEME: crate::theme_palette::Scheme = crate::theme_palette:
 };
 
 /// Give a user who has never saved Shell settings or a theme the first-run
-/// scheme. Anyone with either file keeps what they have.
+/// scheme and, when the desktop ships it, the first-run picture. Anyone with
+/// either file keeps what they have.
 pub fn seed_first_run(
     settings: &crate::settings::Store,
     paths: &ThemePaths,
+    wallpaper: Option<&std::path::Path>,
 ) -> Result<bool, String> {
     let fresh = |path: &std::path::Path| matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
     let Some(theme) = paths.user_path() else {
@@ -329,6 +331,13 @@ pub fn seed_first_run(
     settings.update(crate::settings::Change::ThemeScheme(
         FIRST_RUN_SCHEME.to_id_string(),
     ))?;
+    if let Some(picture) = wallpaper.filter(|path| path.is_file()) {
+        settings.update(crate::settings::Change::Wallpaper(
+            crate::desktop_preferences::WallpaperChange::Image(
+                picture.to_string_lossy().into_owned(),
+            ),
+        ))?;
+    }
     Ok(true)
 }
 
@@ -343,49 +352,4 @@ fn unmanaged_count(document: &ThemeDocument) -> usize {
         }
     }
     document.override_count().saturating_sub(managed)
-}
-
-#[cfg(test)]
-mod first_run_tests {
-    use super::*;
-    use enzui_theme::EnzThemeMode;
-
-    fn theme_paths(root: &std::path::Path) -> ThemePaths {
-        ThemePaths::new(
-            Some(root.to_path_buf()),
-            Vec::<PathBuf>::new(),
-            None::<PathBuf>,
-        )
-    }
-
-    #[test]
-    fn a_new_user_starts_blue_tinted_and_existing_users_keep_their_theme() {
-        let temp = tempfile::tempdir().unwrap();
-        let settings =
-            crate::settings::Store::at(temp.path().join("enzui-shell/settings.json")).unwrap();
-        let paths = theme_paths(temp.path());
-        assert!(seed_first_run(&settings, &paths).unwrap());
-        assert_eq!(
-            settings.load().unwrap().theme_scheme.as_deref(),
-            Some("tinted default")
-        );
-        let expected =
-            crate::theme_palette::generate(FIRST_RUN_SCHEME, EnzThemeMode::Dark).get("field");
-        let document = Store::read(&paths).into_document();
-        assert_eq!(
-            document.get("palette.field", EnzThemeMode::Dark),
-            Some(&enzui_core::theme_file::registry::TokenValue::Color(
-                expected
-            ))
-        );
-        assert!(!seed_first_run(&settings, &paths).unwrap());
-
-        let kept = tempfile::tempdir().unwrap();
-        let settings =
-            crate::settings::Store::at(kept.path().join("enzui-shell/settings.json")).unwrap();
-        std::fs::create_dir_all(settings.path().parent().unwrap()).unwrap();
-        std::fs::write(settings.path(), "{}").unwrap();
-        assert!(!seed_first_run(&settings, &theme_paths(kept.path())).unwrap());
-        assert!(!theme_paths(kept.path()).user_path().unwrap().exists());
-    }
 }

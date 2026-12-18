@@ -6,8 +6,8 @@ private configuration and runtime roots; they must not change host services.
 
 ## Startup and identity
 
-greetd selects `/usr/share/wayland-sessions/enzui.desktop`, whose `enzui-session`
-entry runs `/usr/share/enzui/scripts/start-shell-platform --installed`.
+greetd selects `/usr/share/wayland-sessions/enzimos.desktop`, whose `enzimos-session`
+entry runs `/usr/share/enzimos-desktop/scripts/start-shell-platform --installed`.
 The launcher refuses an inherited Wayland desktop or missing logind session.
 Installed component paths come from the exported `installed.json`.
 
@@ -21,18 +21,18 @@ Startup proceeds in this order:
 
 1. Start the selected compositor and its ABI-matched pointer/scene plugin.
 2. Publish the Wayland display and compositor identity to D-Bus activation and
-   the systemd user manager, using `XDG_CURRENT_DESKTOP=enzUI:Hyprland`.
-3. Start `enzui-session.target`, which also starts the oo7 credential service
+   the systemd user manager, using `XDG_CURRENT_DESKTOP=enzimOS:enzUI:Hyprland`.
+3. Start `enzimos-session.target`, which also starts the oo7 credential service
    while the password from a password login is still waiting for it, and
    apply the account's input method policy. Optional services remain
    unavailable when not installed.
 4. Start wallpaper and shell. The shell owns notifications, clipboard services,
    plugin workers and the session's authorization dialogs.
 5. Publish `ready.json` after the shell frame covers its selected output, then
-   start `enzui-session-ready.target`. The stock `graphical-session.target`
+   start `enzimos-session-ready.target`. The stock `graphical-session.target`
    and `xdg-desktop-autostart.target` refuse manual starts; the ready target
    binds the first and wants the second, so generated autostart units start
-   only after the frame is ready. Logout stops it with `enzui-session.target`,
+   only after the frame is ready. Logout stops it with `enzimos-session.target`,
    and both stock targets stop once no desktop needs them.
 
 Private receipts include compositor PID/start identity, instance, display,
@@ -68,11 +68,16 @@ The launcher removes the per-login runtime directory when the desktop ends and
 retires the dead compositor's verified instance directory after collecting
 diagnostics. `$XDG_STATE_HOME/enzui/last-desktop.log` keeps the startup log tail.
 After a compositor crash, an abnormal Shell exit or a startup failure, the
-launcher saves a bundle under `$XDG_STATE_HOME/enzui/desktop-failures/` with
+launcher saves a bundle under `$XDG_STATE_HOME/enzimos/desktop-failures/` with
 bounded log excerpts, the latest abnormal Shell exit status and the head of
 any compositor crash report available for that session. Bundles are owner-only,
 stay on the device and only the newest five are kept. A full state volume can
 prevent diagnostics from being saved. Runtime cleanup still runs.
+When a compositor failure or a Shell crash loop ends the login, the launcher
+also leaves an owner-only `$XDG_STATE_HOME/enzui/session-ended.json` naming only
+the kind of ending. The next login's Shell shows one notification explaining
+that the session ended unexpectedly and that unsaved work may be lost, then
+removes the file.
 Normal previews preserve apps after shell exit; a review started with
 `--exit-with-shell` closes its own apps with the shell.
 
@@ -91,8 +96,21 @@ placement and wallpaper.
 Other desktop outputs receive a static backdrop without shell reservations.
 The live wallpaper renderer follows the primary output.
 
-Startup uses conservative pixel-based scaling rather than physical-size/PPI
-metadata. Saved settings apply afterwards. Logical geometry accounts for scale
+When the main wallpaper is a picture or solid color, the optional top-level
+`wallpaper_outputs` map in `settings.json` overrides individual connectors.
+For example, `"wallpaper_outputs": {"DP-1": {"kind": "color", "color": "#285374"}}`
+leaves every other display on the main wallpaper. A picture entry takes
+`"kind": "image"`, the same imported or bundled `image` path as the main
+wallpaper, and an optional `fit`. Remove the entry to follow the main
+wallpaper again. The renderer looks up each connector when its surface
+is configured, including displays attached after login.
+
+Display Settings keeps separate layouts for each connected set, including
+disabled panels. It matches connectors and available monitor identities in
+any order. If no set matches, the Shell can still reuse individual display
+preferences. History holds up to 32 output records and evicts the oldest
+layout as a unit. Startup applies matching mode, scale and rotation rules
+before the Shell restores the arrangement. Logical geometry accounts for scale
 and rotation. Output-management changes are persisted as monitor rules so they
 survive client disconnect and later rule refreshes.
 
@@ -121,9 +139,9 @@ not extend the blank compositor handoff.
 ## Settings and agent activation
 
 Settings is a single-instance app with a windowless mode. D-Bus activation starts
-`enzui-settings --agent-background` through
-`enzui-agent-dev.enzui.Settings.service`; it is on demand, not enabled at login.
-Desktop launches wake the same model using `enzui-settings:ROUTE[?plugin=ID]`.
+`enzimos-settings --agent-background` through
+`enzui-agent-dev.enzim.Settings.service`; it is on demand, not enabled at login.
+Desktop launches wake the same model using `enzimos-settings:ROUTE[?plugin=ID]`.
 An idle background instance exits when it has no retained work.
 Opening the window starts a fresh versioned settings read. A late snapshot from
 the windowless start cannot replace it or clear its pending state, so navigation
@@ -156,9 +174,9 @@ isolated development.
 
 ## First-login Welcome
 
-`enzui-welcome` sets the desktop layout, appearance and optional AI once per
-account. `/etc/xdg/autostart/dev.enzui.Welcome.desktop` starts it with
-`--first-login` through `enzui-session-ready.target`. It opens only in a local
+`enzimos-welcome` sets the desktop layout, appearance and optional AI once per
+account. `/etc/xdg/autostart/dev.enzim.Welcome.desktop` starts it with
+`--first-login` through `enzimos-session-ready.target`. It opens only in a local
 installed session and only while `$XDG_CONFIG_HOME/enzimos/welcome.json` is
 absent. systemd's generator ignores the entry's `X-GNOME-Autostart-Condition`,
 so the app's own check decides. Finishing or
@@ -170,13 +188,13 @@ theme file. A scale change uses the display path from Settings and returns to
 the previous layout after 15 seconds unless kept. On-device AI defaults to
 off when completing setup for the first time. Cancelling preserves the
 current AI preference. Providers use the gateway configuration that Settings writes.
-Chosen models are passed to `enzui-settings --queue-models ID...`. Settings
+Chosen models are passed to `enzimos-settings --queue-models ID...`. Settings
 owns those downloads and their bar progress. Welcome records completion only
 after Settings accepts the job.
 
 ## Portals and remote control
 
-`config/portal/enzui-portals.conf` selects the installed routing:
+`config/portal/enzimos-portals.conf` selects the installed routing:
 
 | Interface | Preferred backend |
 | --- | --- |
@@ -236,14 +254,14 @@ permissions, controller tests and GameMode, follow the contracts in
 set. Compilation, installation and receipt generation share that set; development
 probes are built separately. The enzUI apps are not part of this export: each is
 built from its own repository and installed by its own OS package into
-`/usr/lib/enzui/apps/`, which `installed.json` names for the shell's catalog.
+`/usr/lib/enzimos-desktop/apps/`, which `installed.json` names for the shell's catalog.
 The export sets desktop defaults for folders, text, images and video.
 
 `scripts/export-desktop` writes an empty DESTDIR from prepared components. Exported
 paths must not point into the checkout. ELF library paths are relocatable, and
 exported symlinks must be relative, contained and resolvable.
 
-`PREFIX/share/enzui/manifest.json` is the package ownership interface:
+`PREFIX/share/enzimos-desktop/manifest.json` is the package ownership interface:
 
 - `files`, `generated.path` and `owned_directories` describe the complete owned
   tree, including modes, hashes and symlink targets. The OS marks greetd/PAM files
@@ -297,7 +315,7 @@ Use `-Dsun.java2d.uiScale=VALUE` per Java app if its X11 scaling needs adjustmen
 ## Desktop fonts
 
 Settings stores UI, document and monospace font choices and the weight preset
-in `enzui-shell/settings.json`, separately from themes. The Settings portal
+in `enzimos-shell/settings.json`, separately from themes. The Settings portal
 publishes these choices as Pango descriptions under
 `org.gnome.desktop.interface` (`font-name`, `document-font-name`,
 `monospace-font-name`) and emits `SettingChanged` after a saved change.

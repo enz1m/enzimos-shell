@@ -5,8 +5,8 @@ use accesskit::{
     Action, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Node, NodeId,
     Role, TreeId, TreeInfo, TreeUpdate,
 };
-use enzui_shell::i18n::{self, tr};
-use enzui_shell::tr;
+use enzimos_shell::i18n::{self, tr};
+use enzimos_shell::tr;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -18,10 +18,14 @@ const CLOCK: NodeId = NodeId(2);
 const NAME: NodeId = NodeId(3);
 const FIELD: NodeId = NodeId(4);
 const STATUS: NodeId = NodeId(5);
+const MEDIA: NodeId = NodeId(24);
 
 fn node_of(target: Target) -> NodeId {
     match target {
         Target::Field => FIELD,
+        Target::Fingerprint => NodeId(19),
+        Target::Face => NodeId(25),
+        Target::Layout => NodeId(20),
         Target::PreviousUser => NodeId(10),
         Target::NextUser => NodeId(11),
         Target::Keyboard => NodeId(12),
@@ -31,6 +35,9 @@ fn node_of(target: Target) -> NodeId {
         Target::SwitchUser => NodeId(16),
         Target::Sleep => NodeId(17),
         Target::PowerMenu => NodeId(18),
+        Target::MediaPrevious => NodeId(21),
+        Target::MediaPlayPause => NodeId(22),
+        Target::MediaNext => NodeId(23),
     }
 }
 
@@ -44,6 +51,8 @@ struct Snapshot {
     status: String,
     focus: Target,
     controls: Vec<(Target, String)>,
+    /// The media card's track when no play button carries it.
+    media: String,
 }
 
 impl Snapshot {
@@ -56,6 +65,12 @@ impl Snapshot {
             .map(|target| {
                 let label = match target {
                     Target::PreviousUser => tr("shell-previous-account").to_owned(),
+                    Target::Fingerprint if ui.greeter.as_ref().is_some_and(|g| g.fingerprint_waiting) => tr("shell-fingerprint-use-password").to_owned(),
+                    Target::Fingerprint => tr("shell-fingerprint-use-sign-in-action").to_owned(),
+                    Target::Face if ui.greeter.as_ref().is_some_and(|g| g.face_waiting) => tr("shell-fingerprint-use-password").to_owned(),
+                    Target::Face if ui.greeter.is_some() => tr("shell-face-use-sign-in-action").to_owned(),
+                    Target::Face => tr("shell-face-try").to_owned(),
+                    Target::Layout => tr!("shell-keyboard-layout-press-to-switch", "layout" => ui.layout_badge.as_ref().map_or_else(String::new, |(_, name)| enzimos_shell::osk_letters::layout_name_translator()(name).to_owned())),
                     Target::NextUser => tr("shell-next-account").to_owned(),
                     Target::Keyboard if ui.keyboard => tr("shell-hide-on-screen-keyboard").to_owned(),
                     Target::Keyboard => tr("shell-show-on-screen-keyboard").to_owned(),
@@ -65,11 +80,35 @@ impl Snapshot {
                     Target::PowerMenu => if ui.power_menu { tr("shell-cancel-power-options") } else { tr("shell-power-options") }.to_owned(),
                     Target::PowerOff => tr("shell-shut-down-2").to_owned(),
                     Target::SwitchUser => tr("shell-switch-user").to_owned(),
+                    Target::MediaPrevious => tr("shell-previous-track").to_owned(),
+                    // The track rides on the play button, the card's one stop for most readers.
+                    Target::MediaPlayPause => ui.media.as_ref().map_or_else(String::new, |now| {
+                        let action = if now.player.status == enzimos_shell::media::Status::Playing { tr("shell-a11y-pause") } else { tr("shell-key-play") };
+                        let (title, subtitle) = now.lines();
+                        [action, title].into_iter().chain(subtitle).filter(|words| !words.is_empty()).collect::<Vec<_>>().join(", ")
+                    }),
+                    Target::MediaNext => tr("shell-next-track").to_owned(),
                     Target::Field => String::new(),
                 };
                 (target, label)
             })
             .collect();
+        // A player that can neither play nor pause has no play button, so
+        // the card names its track on its own.
+        let media = ui
+            .media
+            .as_ref()
+            .filter(|now| ui.greeter.is_none() && !now.player.can_play_pause)
+            .map(|now| {
+                let (title, subtitle) = now.lines();
+                [tr("shell-a11y-now-playing"), title]
+                    .into_iter()
+                    .chain(subtitle)
+                    .filter(|words| !words.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
         let now = chrono::Local::now();
         Self {
             greeter: ui.greeter.is_some(),
@@ -86,9 +125,10 @@ impl Snapshot {
             name: ui.display_name().to_owned(),
             question,
             secret,
-            status: ui.status(),
+            status: ui.accessible_status(),
             focus: ui.target,
             controls,
+            media,
         }
     }
 
@@ -133,6 +173,12 @@ impl Snapshot {
             (FIELD, field),
             (STATUS, status),
         ];
+        if !self.media.is_empty() {
+            let mut media = Node::new(Role::Label);
+            media.set_value(self.media.clone());
+            children.push(MEDIA);
+            nodes.push((MEDIA, media));
+        }
         for (target, label) in &self.controls {
             let mut button = Node::new(Role::Button);
             button.set_label(label.clone());

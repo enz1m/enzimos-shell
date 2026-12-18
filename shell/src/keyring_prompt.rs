@@ -1,6 +1,6 @@
 //! Native password prompts for the oo7 Secret Service daemon.
 //!
-//! `dev.enzui.SecretPrompter1.Begin` delivers each password through a separate file descriptor.
+//! `dev.enzim.SecretPrompter1.Begin` delivers each password through a separate file descriptor.
 //! The legacy KDE interface remains available.
 
 use enzui_security::secret::SecretText;
@@ -19,7 +19,7 @@ use zbus::{
     zvariant::{OwnedFd, OwnedObjectPath, OwnedValue},
 };
 
-pub const BUS_NAME: &str = "dev.enzui.SecretPrompter";
+pub const BUS_NAME: &str = "dev.enzim.SecretPrompter";
 const INTERFACE: &str = "org.kde.secretprompter.request";
 const MAX_PENDING: usize = 8;
 const MAX_SECRET: usize = 4096;
@@ -96,8 +96,8 @@ struct Prompt<'a> {
 }
 
 /// The app ID in a systemd unit name that the desktop or Flatpak started an
-/// app in, such as `app-flatpak-io.github.enzui.Music-4356.scope` or
-/// `app-enzui-io.github.enzui.Files@3.service`. `installed` says whether a
+/// app in, such as `app-flatpak-dev.enzim.Music-4356.scope` or
+/// `app-enzui-dev.enzim.Files@3.service`. `installed` says whether a
 /// candidate ID has a desktop entry; launcher prefixes are dropped until one
 /// does.
 pub fn app_id_from_unit(unit: &str, installed: impl Fn(&str) -> bool) -> Option<String> {
@@ -252,7 +252,7 @@ impl Prompter {
 
 struct Current(Arc<Prompter>);
 
-#[zbus::interface(name = "dev.enzui.SecretPrompter1")]
+#[zbus::interface(name = "dev.enzim.SecretPrompter1")]
 impl Current {
     /// Starts a prompt. `kind` is `unlock`, `create` or `change`. `options`
     /// may hold `collection` (the keyring's label), `unit` (the systemd unit
@@ -310,7 +310,7 @@ impl Current {
     }
 }
 
-/// The interface oo7 used before `dev.enzui.SecretPrompter1`.
+/// The interface oo7 used before `dev.enzim.SecretPrompter1`.
 struct Legacy(Arc<Prompter>);
 
 #[zbus::interface(name = "org.kde.secretprompter")]
@@ -671,7 +671,7 @@ mod tests {
             &daemon,
             BUS_NAME,
             "/SecretPrompter",
-            "dev.enzui.SecretPrompter1",
+            "dev.enzim.SecretPrompter1",
         )
         .await
         .unwrap();
@@ -685,7 +685,7 @@ mod tests {
             &client,
             BUS_NAME,
             "/SecretPrompter",
-            "dev.enzui.SecretPrompter1",
+            "dev.enzim.SecretPrompter1",
         )
         .await
         .unwrap();
@@ -755,14 +755,14 @@ mod tests {
 
     #[test]
     fn the_asking_app_is_named_from_its_unit() {
-        let installed = |id: &str| matches!(id, "io.github.enzui.Music" | "org.example.Two-Words");
+        let installed = |id: &str| matches!(id, "dev.enzim.Music" | "org.example.Two-Words");
         assert_eq!(
-            app_id_from_unit("app-flatpak-io.github.enzui.Music-4356.scope", installed).as_deref(),
-            Some("io.github.enzui.Music")
+            app_id_from_unit("app-flatpak-dev.enzim.Music-4356.scope", installed).as_deref(),
+            Some("dev.enzim.Music")
         );
         assert_eq!(
-            app_id_from_unit("app-enzui-io.github.enzui.Music@3a.service", installed).as_deref(),
-            Some("io.github.enzui.Music")
+            app_id_from_unit("app-enzui-dev.enzim.Music@3a.service", installed).as_deref(),
+            Some("dev.enzim.Music")
         );
         assert_eq!(
             app_id_from_unit("app-enzui-org.example.Two\\x2dWords-9f2c.scope", installed)

@@ -6,12 +6,12 @@
 use crate::settings::{BarEdge, Change, Metric, Settings, SidebarEdge};
 use crate::shell_style::ShellStyle;
 use crate::system_settings::{Clock, Request};
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use serde_json::{Value, json};
 
 /// The app id Settings registers and is enrolled under.
-pub const APP_ID: &str = "dev.enzui.Settings";
+pub const APP_ID: &str = "dev.enzim.Settings";
 /// The most entries one listing returns.
 pub const PAGE_LIMIT: usize = 50;
 // A choice list longer than this is left out of listings; reading the one
@@ -589,6 +589,7 @@ fn entry_schema() -> Value {
 pub fn schemas() -> [(Value, Value); 4] {
     let categories: Vec<&str> = {
         let mut all: Vec<&str> = ENTRIES.iter().map(|e| e.category).collect();
+        all.sort_unstable();
         all.dedup();
         all
     };
@@ -632,4 +633,24 @@ pub fn schemas() -> [(Value, Value); 4] {
         (set_in(Scope::User), set_out.clone()),
         (set_in(Scope::System), set_out),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn list_categories_are_unique_across_scopes() {
+        let schemas = super::schemas();
+        let categories = schemas[0].0["properties"]["category"]["enum"]
+            .as_array()
+            .unwrap();
+        for entry in &super::ENTRIES {
+            assert_eq!(
+                categories
+                    .iter()
+                    .filter(|value| *value == entry.category)
+                    .count(),
+                1
+            );
+        }
+    }
 }

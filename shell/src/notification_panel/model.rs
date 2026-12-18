@@ -1,4 +1,4 @@
-use enzui_shell::{
+use enzimos_shell::{
     compositor::ControlGeometry,
     notifications::{
         model::Key,
@@ -38,7 +38,7 @@ pub(super) enum Content {
 pub(crate) struct State {
     pub(super) run: u64,
     pub(super) epoch: Option<u64>,
-    pub(super) channel: Option<tokio::sync::mpsc::Sender<Command>>,
+    pub(crate) channel: Option<tokio::sync::mpsc::Sender<Command>>,
     pub(super) authority: Option<Arc<AtomicBool>>,
     pub(super) snapshot: Option<Arc<Snapshot>>,
     pub(super) arrivals: Arrivals,
@@ -56,7 +56,7 @@ pub(crate) struct State {
     pub(super) toast_count: usize,
     // Retain outgoing toast rows until their slide and collapse finish before shrinking the
     // window.
-    pub(super) toast_shown: Vec<Arc<enzui_shell::notifications::model::Notification>>,
+    pub(super) toast_shown: Vec<Arc<enzimos_shell::notifications::model::Notification>>,
     pub(super) toast_leaving: BTreeMap<(u64, u32), std::time::Instant>,
     pub(super) toast_requested: usize,
     pub(super) toast_overshoot: f32,
@@ -84,9 +84,11 @@ pub(crate) struct State {
     pub(super) expanded_history: Option<u64>,
     pub(super) focus_reply: bool,
     pub(super) preferences: Option<Arc<Preferences>>,
-    pub(super) effective_policy: Option<enzui_shell::notifications::model::Policy>,
+    pub(super) effective_policy: Option<enzimos_shell::notifications::model::Policy>,
     pub(super) content: Content,
     pub(super) activity: ActivityPreview,
+    pub(super) setup_watched: bool,
+    pub(super) drivers_watched: bool,
 }
 #[derive(Default)]
 pub(super) struct ActivityPreview {
@@ -115,7 +117,13 @@ impl Drop for State {
 #[derive(Clone)]
 pub(crate) enum Message {
     Runtime(runtime::Event),
-    Shortcut(enzui_shell::shortcuts::Event),
+    AiComponent(Option<enzimos_shell::ai_components::Component>),
+    Memory(enzimos_shell::notifications::memory::Notice),
+    Maintenance(enzimos_shell::notifications::maintenance::Change),
+    Drivers(Option<enzimos_shell::hardware_drivers::Notice>),
+    Mesh(Option<enzimos_shell::mesh::Notice>),
+    SetupWork(Option<enzimos_shell::system_settings::SetupWork>),
+    Shortcut(enzimos_shell::shortcuts::Event),
     ShortcutBound(Result<(), String>),
     CenterFocused(u64, u8, Result<(), String>),
     RetryActivityFocus(u64, u8),

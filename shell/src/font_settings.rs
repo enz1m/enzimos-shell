@@ -1,7 +1,7 @@
 //! Desktop font choices persisted with shell settings and published by the Settings portal.
 
 use enzui_core::theme_file::{ThemeDocument, registry::TokenValue};
-use enzui_shell::i18n::tr;
+use enzimos_shell::i18n::tr;
 use enzui_theme::EnzThemeMode;
 use std::sync::OnceLock;
 

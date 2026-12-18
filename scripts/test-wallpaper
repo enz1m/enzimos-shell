@@ -48,6 +48,22 @@ class WallpaperTests(unittest.TestCase):
     def run_import(self, source):
         return importer.import_image({"source": str(source), "cache": str(self.cache)})
 
+    def test_output_wallpapers_share_the_import_and_fit_rules(self):
+        image = self.run_import(self.picture())["path"]
+        document = {"wallpaper_outputs": {"DP-1": {"kind": "image", "image": image, "fit": "fit"},
+                                          "DP-2": {"kind": "color", "color": "#223344"}}}
+        value = worker.preferences({"kind": "color"})
+        value["outputs"] = worker.output_preferences(document)
+        images = []
+        args = worker.static_arguments(value, "renderer", self.root / "settings.json",
+                                       self.root / "runtime", False, images)
+        self.assertEqual(len(images), 1)
+        self.assertEqual(images[0].read_bytes(), Path(image).read_bytes())
+        self.assertEqual(args[5:], ["DP-1", "172b40", "fit", str(images[0]), "immediate",
+                                    "DP-2", "223344", "fill", "-", "immediate"])
+        with self.assertRaises(ValueError):
+            worker.output_preferences({"wallpaper_outputs": {"DP-1": {"kind": "default"}}})
+
     def test_decoded_local_images_are_copied_into_private_pngs(self):
         for format, suffix in [("PNG", "png"), ("JPEG", "jpg"), ("WEBP", "webp")]:
             with self.subTest(format=format):
@@ -128,7 +144,7 @@ class WallpaperTests(unittest.TestCase):
     def test_typical_config_parent_keeps_imported_media_private(self):
         source = self.picture()
         original_cache = self.cache
-        self.cache = self.root / "fresh-config" / "enzui-shell" / "wallpapers"
+        self.cache = self.root / "fresh-config" / "enzimos-shell" / "wallpapers"
         fresh = self.run_import(source)
         self.assertEqual(self.cache.parent.stat().st_mode & 0o777, 0o700)
         self.assertTrue(Path(fresh["path"]).is_file())
@@ -156,7 +172,7 @@ class WallpaperTests(unittest.TestCase):
 
     def test_renderer_arguments_are_literal_and_transition_only_when_replacing(self):
         value = worker.preferences({"kind": "image", "image": "/owned/image with ' quotes.png", "fit": "fit"})
-        binary = ROOT / "target/debug/enzui-wallpaper"
+        binary = ROOT / "target/debug/enzimos-wallpaper"
         args = worker.arguments(value, ROOT / "assets/wallpaper.png", binary, Path("/private/snapshot.png"), True)
         self.assertEqual(args, [str(binary), "172b40", "fit", "/private/snapshot.png", "fade"])
         self.assertEqual(worker.arguments(worker.preferences({"kind": "color"}), "default", binary)[3:], ["-", "immediate"])
@@ -217,7 +233,7 @@ class WallpaperTests(unittest.TestCase):
             (binaries / "enzwall").unlink()
             shown = worker.shown(picture(retired), config)
             self.assertEqual(shown["kind"], "default")
-            self.assertEqual(worker.arguments(shown, ROOT / "assets/wallpaper.png", binaries / "enzui-wallpaper")[3],
+            self.assertEqual(worker.arguments(shown, ROOT / "assets/wallpaper.png", binaries / "enzimos-wallpaper")[3],
                              str(ROOT / "assets/wallpaper.png"))
 
     def test_retired_pictures_match_the_shell(self):
@@ -232,7 +248,7 @@ class WallpaperTests(unittest.TestCase):
         for directory in (runtime, profile, binaries):
             directory.mkdir(mode=0o700)
         started = self.root / "started"
-        renderer = binaries / "enzui-wallpaper"
+        renderer = binaries / "enzimos-wallpaper"
         renderer.write_text(f"#!/bin/sh\necho \"$$ $1\" >> {started}\necho ready\nexec sleep 30\n")
         renderer.chmod(0o700)
         settings = profile / "settings.json"
@@ -310,7 +326,7 @@ class WallpaperTests(unittest.TestCase):
             directory.mkdir(mode=0o700, parents=True)
         (scenes / "scene/scene.toml").touch()
         started = self.root / "started"
-        for name, output in (("enzui-wallpaper", "backdrop"), ("enzwall", "$4")):
+        for name, output in (("enzimos-wallpaper", "backdrop"), ("enzwall", "$4")):
             renderer = binaries / name
             renderer.write_text(f'#!/bin/sh\nprintf "%s %s\\n" "$$" "{output}" >> "{started}"\necho ready\nexec sleep 30\n')
             renderer.chmod(0o700)

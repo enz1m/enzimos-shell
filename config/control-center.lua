@@ -15,16 +15,16 @@ if enzui_control_dismiss_version ~= 8 then
         local windows = hl.get_windows()
         local spread = {}
         for _, window in ipairs(windows) do
-            if window.mapped and window.class == "dev.enzui.Desktop" and inside(window,point) then return end
-            if window.mapped and window.class == "dev.enzui.WindowSpread" then spread[window.pid] = true end
+            if window.mapped and window.class == "dev.enzim.Desktop" and inside(window,point) then return end
+            if window.mapped and window.class == "dev.enzim.WindowSpread" then spread[window.pid] = true end
         end
         for _, window in ipairs(windows) do
             local api=hl.plugin and hl.plugin.enzui_sidebar_scene
-            local shaped_popup=(window.class=="dev.enzui.QuickSearch" or window.class=="dev.enzui.Launcher") and window.workspace and type(window.workspace.id)=="number"
+            local shaped_popup=(window.class=="dev.enzim.QuickSearch" or window.class=="dev.enzim.Launcher") and window.workspace and type(window.workspace.id)=="number"
                 and api and type(api.input_at)=="function" and type(api.input_at(window.address,window.pid,point.x,point.y))=="boolean"
             -- The overview's spread handles presses around its Search itself.
-            if shaped_popup and window.class == "dev.enzui.QuickSearch" and spread[window.pid] then shaped_popup = false end
-            if window.mapped and (shaped_popup or window.class == "dev.enzui.ControlCenter" or window.class == "dev.enzui.WorkspaceOverview" or window.class == "dev.enzui.PluginPanel" or window.class == "dev.enzui.NotificationCenter") then
+            if shaped_popup and window.class == "dev.enzim.QuickSearch" and spread[window.pid] then shaped_popup = false end
+            if window.mapped and (shaped_popup or window.class == "dev.enzim.ControlCenter" or window.class == "dev.enzim.WorkspaceOverview" or window.class == "dev.enzim.PluginPanel" or window.class == "dev.enzim.NotificationCenter") then
                 if not inside(window,point) then hl.dispatch(hl.dsp.window.close({window=window})) end
             end
         end
@@ -39,7 +39,7 @@ end
 function enzui_control_center_cache(owner,visible)
     local target
     for _,w in ipairs(hl.get_windows()) do
-        if w.mapped and w.pid==owner and w.class=="dev.enzui.ControlCenter" then
+        if w.mapped and w.pid==owner and w.class=="dev.enzim.ControlCenter" then
             if target then return false end
             target=w
         end

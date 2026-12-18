@@ -1,11 +1,11 @@
 use super::super::{Message as AppMessage, SettingsApp};
 use super::gallery::GalleryEntry;
 use super::preview::{Message, PreviewVisual, message, parse_color, preview_element};
-use enzui_shell::desktop_preferences::{
+use enzimos_shell::desktop_preferences::{
     DEFAULT_SCENE, WallpaperFit, WallpaperKind, bundled_counterpart, bundled_light,
 };
-use enzui_shell::i18n::tr;
-use enzui_shell::tr;
+use enzimos_shell::i18n::tr;
+use enzimos_shell::tr;
 use enzui_widgets::{
     button::{ButtonKind, ButtonSize, enz_button},
     clickable::{ClickableTokens, enz_clickable},
@@ -30,7 +30,7 @@ impl SettingsApp {
             .into_element();
         }
         let p = &self.settings.wallpaper;
-        let enabled = !self.closing && !self.wallpaper.busy && self.picker_read.is_none();
+        let enabled = !self.closing && !self.wallpaper.busy && !self.file_chooser.pending();
         let palette = self.tokens().palette;
         let kind = self
             .wallpaper
@@ -169,7 +169,7 @@ impl SettingsApp {
                                 row![
                                     Space::new().width(Length::Fill),
                                     enz_button(
-                                        enzui_shell::i18n::tr("shell-cancel"),
+                                        enzimos_shell::i18n::tr("shell-cancel"),
                                         message(Message::CancelColor)
                                     )
                                     .id("wallpaper-color-cancel".into())
@@ -200,7 +200,7 @@ impl SettingsApp {
                 self.choice_setting(
                     "wallpaper/motion",
                     p.motion.label(),
-                    enzui_shell::desktop_preferences::WallpaperMotion::ALL
+                    enzimos_shell::desktop_preferences::WallpaperMotion::ALL
                         .into_iter()
                         .map(|m| (m.label().into(), message(Message::Motion(m))))
                         .collect(),
@@ -345,7 +345,7 @@ impl SettingsApp {
                 .border_width(2.0)
                 .width(Length::Fill)
                 // Keep tiles in Tab order during import; generation guards reject stale choices.
-                .enabled(!self.closing && self.picker_read.is_none())
+                .enabled(!self.closing && !self.file_chooser.pending())
                 .into_element()
             }) as CellFn<'a, AppMessage>,
         )
@@ -413,7 +413,7 @@ impl SettingsApp {
         }
         let choosable = self
             .wallpaper
-            .can_choose_source(self.closing, self.picker_read.is_some());
+            .can_choose_source(self.closing, self.file_chooser.pending());
         let header = row![
             container(
                 self.section_heading(tr("shell-your-pictures"), tr("shell-pictures-wallpapers"),)
@@ -495,8 +495,8 @@ impl SettingsApp {
                     row![
                         enz_button(
                             tr("shell-desktop"),
-                            AppMessage::Change(enzui_shell::settings::Change::Session(
-                                enzui_shell::session_preferences::SessionChange::LockBackground(
+                            AppMessage::Change(enzimos_shell::settings::Change::Session(
+                                enzimos_shell::session_preferences::SessionChange::LockBackground(
                                     None
                                 ),
                             ))
@@ -546,7 +546,7 @@ impl SettingsApp {
                     ..ClickableTokens::from_palette(&palette)
                 };
                 let traits = match (scene.animated, scene.parallax) {
-                    (true, true) => enzui_shell::i18n::tr("shell-animated-parallax"),
+                    (true, true) => enzimos_shell::i18n::tr("shell-animated-parallax"),
                     (true, false) => tr("shell-animated"),
                     (false, true) => tr("shell-no-motion-parallax"),
                     (false, false) => tr("shell-no-motion"),

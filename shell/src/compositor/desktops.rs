@@ -6,6 +6,15 @@ use super::{
     types::{Compositor, ControlGeometry},
 };
 
+// The scene enables input when the committed bar matches the whole-pixel
+// layout from enzui_output_w. The supplied output is already oriented.
+pub(super) fn bar_width(output: &serde_json::Value) -> Result<f64, String> {
+    control_geometry(output)?;
+    Ok((output["width"].as_f64().expect("validated width")
+        / output["scale"].as_f64().expect("validated scale"))
+    .round())
+}
+
 impl Compositor {
     /// Shell input raised by compositor bindings.
     pub fn commands(&self) -> iced::Subscription<crate::commands::Event> {
@@ -357,7 +366,6 @@ impl Compositor {
         epoch: u64,
     ) -> Result<ControlGeometry, String> {
         let output = self.desktop_output().await?;
-        control_geometry(&output)?;
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;
@@ -369,12 +377,7 @@ impl Compositor {
             return Err(tr("shell-invalid-bar-generation").into());
         }
         let islands = metrics.islands.is_some();
-        let width = output["width"]
-            .as_f64()
-            .expect("control_geometry validated finite output dimensions and scale")
-            / output["scale"]
-                .as_f64()
-                .expect("control_geometry validated finite output dimensions and scale");
+        let width = bar_width(&output)?;
         let owner = std::process::id();
         let quoted_output = serde_json::to_string(name).expect("serializing a string cannot fail");
         let native = format!(
@@ -407,13 +410,7 @@ impl Compositor {
         }
         super::core::record_reflow(&output);
         Ok(ControlGeometry {
-            width: (output["width"]
-                .as_f64()
-                .expect("control_geometry validated finite output dimensions and scale")
-                / output["scale"]
-                    .as_f64()
-                    .expect("control_geometry validated finite output dimensions and scale"))
-                as f32,
+            width: width as f32,
             height: f32::from(metrics.bar),
             output: name.into(),
             attachment: Default::default(),

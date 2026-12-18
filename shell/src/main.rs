@@ -1426,7 +1426,10 @@ fn main() -> iced::Result {
             .map(|dir| dir.join("enzimos-agent-consent"))
             .filter(|path| path.is_file())
     {
-        enzimos_shell::polkit_agent::supervise(consent);
+        enzimos_shell::polkit_agent::supervise_when(
+            consent,
+            Some(enzimos_shell::agent_center::wait_for_consent),
+        );
     }
     enzimos_shell::desktop_control::start(compositor.clone(), root.clone());
     // A shell that died while recording left its encoder and sound mix behind.

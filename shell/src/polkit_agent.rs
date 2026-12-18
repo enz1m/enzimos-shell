@@ -678,9 +678,16 @@ pub fn exit_with_parent() {
 }
 
 pub fn supervise(binary: std::path::PathBuf) {
+    supervise_when(binary, None);
+}
+
+pub fn supervise_when(binary: std::path::PathBuf, demand: Option<fn()>) {
     std::thread::spawn(move || {
         let mut failures = 0u32;
         loop {
+            if let Some(wait) = demand {
+                wait();
+            }
             let started = std::time::Instant::now();
             if !crate::native_helper::available(&binary) {
                 eprintln!("enzimos-shell: {} is unavailable", binary.display());
@@ -698,6 +705,10 @@ pub fn supervise(binary: std::path::PathBuf) {
                 });
             if status.is_err() {
                 return;
+            }
+            if demand.is_some() && status.is_ok_and(|s| s.success()) {
+                failures = 0;
+                continue;
             }
             failures = if started.elapsed() > std::time::Duration::from_secs(60) {
                 0

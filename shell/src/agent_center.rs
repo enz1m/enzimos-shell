@@ -342,6 +342,28 @@ fn optional(value: &Value, key: &str) -> Option<String> {
     value[key].as_str().map(|_| text(value, key))
 }
 
+pub fn wait_for_consent() {
+    let mut version = None;
+    loop {
+        if available() {
+            match wait_pending(version) {
+                Ok((requests, next)) if requests.is_empty() => {
+                    version = Some(next);
+                    continue;
+                }
+                Ok(_) => return,
+                Err(_) => {
+                    version = None;
+                    if pending().is_ok_and(|requests| !requests.is_empty()) {
+                        return;
+                    }
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
 pub fn pending() -> Result<Vec<Pending>, String> {
     Ok(pending_from(&request(
         json!({"operation": "list_pending"}),

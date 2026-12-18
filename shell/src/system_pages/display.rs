@@ -574,6 +574,7 @@ impl SettingsApp {
             return self.mark_control_anchor("display/color", Space::new());
         };
         let gamut = match support.gamut.as_deref() {
+            None if support.applied_profile().is_none() => tr("shell-unknown").to_owned(),
             None => tr("shell-gamut-unknown").to_owned(),
             Some("sRGB") => tr("shell-gamut-standard").to_owned(),
             Some("wide") => tr("shell-wide-colour").to_owned(),
@@ -591,12 +592,13 @@ impl SettingsApp {
         } else {
             format!("{gamut} · {hdr}")
         };
-        if self
-            .settings
-            .compositor
-            .color_modes
-            .values()
-            .any(|mode| matches!(mode.as_str(), "wide" | "hdr"))
+        if support.natural.is_some()
+            && self
+                .settings
+                .compositor
+                .color_modes
+                .values()
+                .any(|mode| matches!(mode.as_str(), "wide" | "hdr"))
         {
             note.push_str(" · ");
             note.push_str(tr("shell-profile-legacy"));
@@ -611,7 +613,13 @@ impl SettingsApp {
                 "shell-profile-estimate"
             }));
         }
-        if support.natural.is_none() {
+        if support.natural.is_none() || support.mode == "icc" || support.mode.is_empty() {
+            if support.mode == "icc" {
+                note.push_str(" · ICC")
+            } else if support.mode.is_empty() && !support.failed {
+                note.push_str(" · ");
+                note.push_str(tr("shell-unknown"));
+            }
             return self.mark_setting(
                 "display/color",
                 crate::settings_app::settings_row(tr("shell-colour"))
@@ -621,16 +629,17 @@ impl SettingsApp {
                     .into_element(),
             );
         }
-        let profile = if Some(support.mode.as_str()) == support.natural.as_deref() {
-            "natural"
-        } else {
-            "vibrant"
-        };
+        let profile = support.applied_profile();
         let choices = [
             ("natural", tr("shell-profile-natural")),
             ("vibrant", tr("shell-profile-vibrant")),
         ];
-        let current = choices[usize::from(profile == "vibrant")].1;
+        let current = match profile {
+            Some("natural") => choices[0].1,
+            Some("vibrant") => choices[1].1,
+            _ if support.mode == "icc" => "ICC",
+            _ => tr("shell-unknown"),
+        };
         let actions = choices
             .into_iter()
             .map(|(mode, label)| {

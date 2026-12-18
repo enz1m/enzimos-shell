@@ -460,40 +460,92 @@ fn overlaps(a: &Change, b: &Change) -> bool {
     ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah
 }
 
-// Only repack invalid arrangements. A continuous desktop can have offsets
-// and several displays can share one edge. A corner alone isn't traversable.
-fn repair_layout(layout: &mut [Change]) -> bool {
-    let mut pending: Vec<_> = layout.iter().filter(|c| c.enabled).collect();
-    let Some(first) = pending.pop() else {
-        return false;
-    };
-    let mut reached = vec![first];
-    let adjacent = |a: &Change, b: &Change| {
-        let (aw, ah) = a.logical_size();
-        let (bw, bh) = b.logical_size();
-        let (ax, ay) = (a.position.0 as f64, a.position.1 as f64);
-        let (bx, by) = (b.position.0 as f64, b.position.1 as f64);
-        let dx = (ax + aw).min(bx + bw) - ax.max(bx);
-        let dy = (ay + ah).min(by + bh) - ay.max(by);
-        (dx == 0. && dy > 0.) || (dy == 0. && dx > 0.)
-    };
-    while let Some(i) = pending
-        .iter()
-        .position(|c| reached.iter().any(|r| adjacent(c, r)))
-    {
-        reached.push(pending.swap_remove(i));
-    }
-    if pending.is_empty()
-        && !reached
+// A mirror and an intentional overlap both pin the participating outputs.
+// Move whole edge-connected groups so enumeration order cannot reorder a stack.
+fn pinned(layout: &[Change], i: usize) -> bool {
+    layout[i].enabled
+        && layout
             .iter()
             .enumerate()
-            .any(|(i, a)| reached[..i].iter().any(|b| overlaps(a, b)))
-    {
-        return false;
+            .any(|(j, b)| j != i && b.enabled && overlaps(&layout[i], b))
+}
+
+fn repair_layout(layout: &mut [Change]) -> bool {
+    let mut groups: Vec<Vec<usize>> = layout
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.enabled)
+        .map(|(i, _)| vec![i])
+        .collect();
+    let mut moved = false;
+    while groups.len() > 1 {
+        let mut best = None;
+        for (i, left) in groups.iter().enumerate() {
+            for (j, right) in groups.iter().enumerate() {
+                if i == j {
+                    continue;
+                }
+                for &a in left {
+                    for &b in right {
+                        let (x, y) = layout[a].position;
+                        let (u, v) = layout[b].position;
+                        let (w, h) = layout[a].logical_size();
+                        let (bw, bh) = layout[b].logical_size();
+                        let dx = u - x - w as i32;
+                        let dy = v - y - h as i32;
+                        let shift = if dx >= 0 && dy < 0 && y < v + bh as i32 {
+                            (dx, 0)
+                        } else if dy >= 0 && dx < 0 && x < u + bw as i32 {
+                            (0, dy)
+                        } else {
+                            continue;
+                        };
+                        let distance = shift.0 + shift.1;
+                        if best.as_ref().is_some_and(|&(d, _, _, _)| d <= distance) {
+                            continue;
+                        }
+                        let mut delta = (-shift.0, -shift.1);
+                        let (fixed, moving) =
+                            if distance > 0 && right.iter().any(|&k| pinned(layout, k)) {
+                                delta = shift;
+                                (j, i)
+                            } else {
+                                (i, j)
+                            };
+                        if distance > 0
+                            && groups[moving].iter().any(|&k| {
+                                if pinned(layout, k) {
+                                    return true;
+                                }
+                                let mut candidate = layout[k].clone();
+                                candidate.position.0 += delta.0;
+                                candidate.position.1 += delta.1;
+                                layout.iter().enumerate().any(|(l, o)| {
+                                    o.enabled
+                                        && !groups[moving].contains(&l)
+                                        && overlaps(&candidate, o)
+                                })
+                            })
+                        {
+                            continue;
+                        }
+                        best = Some((distance, fixed, moving, delta));
+                    }
+                }
+            }
+        }
+        let Some((distance, fixed, moving, delta)) = best else {
+            break;
+        };
+        moved |= distance > 0;
+        for k in std::mem::take(&mut groups[moving]) {
+            layout[k].position.0 += delta.0;
+            layout[k].position.1 += delta.1;
+            groups[fixed].push(k);
+        }
+        groups.remove(moving);
     }
-    let directions = sides(layout);
-    pack(layout, &directions);
-    true
+    moved
 }
 
 /// Restores connected-output layouts without switching off the last display.
@@ -501,9 +553,10 @@ pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
     let current = layout(displays);
     let monitors = monitor_set(displays);
     let mut next = current.clone();
-    let mut remembered = Vec::new();
-    let mut unknown = Vec::new();
     for (index, change) in next.iter_mut().enumerate() {
+        if pinned(&current, index) {
+            continue;
+        }
         let entry = displays
             .outputs
             .iter()
@@ -518,7 +571,6 @@ pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
                 Some((entry, *mode))
             });
         let Some((entry, mode)) = entry else {
-            unknown.push(index);
             continue;
         };
         *change = Change {
@@ -529,35 +581,11 @@ pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
             rotation: entry.rotation,
             position: (entry.x, entry.y),
         };
-        remembered.push(index);
     }
     if !next.iter().any(|c| c.enabled) {
         return None;
     }
 
-    // Separately saved layouts can both have an origin at (0, 0). Prefer the
-    // remembered positions and extend the desktop for every collision.
-    let mut placed: Vec<usize> = Vec::new();
-    for index in remembered.into_iter().chain(unknown) {
-        if !next[index].enabled {
-            continue;
-        }
-        if placed
-            .iter()
-            .any(|&other| overlaps(&next[index], &next[other]))
-        {
-            let right = placed
-                .iter()
-                .map(|&other| {
-                    let previous = &next[other];
-                    previous.position.0 + previous.logical_size().0 as i32
-                })
-                .max()
-                .unwrap_or(0);
-            next[index].position = (right, 0);
-        }
-        placed.push(index);
-    }
     repair_layout(&mut next);
     (next != current).then_some(next)
 }
@@ -579,6 +607,7 @@ pub fn supports_scale(mode: Mode, scale: f64) -> bool {
 
 #[derive(Default)]
 struct State {
+    transforms: HashMap<ObjectId, Transform>,
     manager: Option<ZwlrOutputManagerV1>,
     serial: Option<u32>,
     heads: Vec<(ZwlrOutputHeadV1, Output, Vec<ZwlrOutputModeV1>)>,
@@ -708,6 +737,7 @@ impl Dispatch<ZwlrOutputHeadV1, ()> for State {
             zwlr_output_head_v1::Event::Transform {
                 transform: WEnum::Value(transform),
             } => {
+                state.transforms.insert(head.id(), transform);
                 state.heads[index].1.rotation = Rotation::from_transform(transform);
             }
             zwlr_output_head_v1::Event::SerialNumber { serial_number } => {
@@ -897,6 +927,12 @@ pub fn changes_geometry(displays: &Displays, layout: &[Change]) -> bool {
     })
 }
 
+fn preserve_transform(rotation: Rotation, current: Option<Transform>) -> Transform {
+    current
+        .filter(|&t| Rotation::from_transform(t) == rotation)
+        .unwrap_or_else(|| rotation.transform())
+}
+
 /// Applies a whole layout. Outputs it does not name keep their state.
 pub fn apply(layout: &[Change]) -> Result<(), String> {
     if layout.iter().any(|c| !(0.5..=4.0).contains(&c.scale)) {
@@ -956,7 +992,10 @@ pub fn apply(layout: &[Change]) -> Result<(), String> {
             }
         };
         config.set_scale(change.scale);
-        config.set_transform(change.rotation.transform());
+        config.set_transform(preserve_transform(
+            change.rotation,
+            state.transforms.get(&head.id()).copied(),
+        ));
         config.set_position(change.position.0, change.position.1);
     }
     configuration.apply();
@@ -978,8 +1017,8 @@ pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restor
         return;
     };
     let mut connected: Option<Vec<String>> = None;
-    // A connection kept open hears every output change as output
-    // management's `done`; without one, the outputs are read every 2 s.
+    // Listen for head events as well as manager events. Without a live
+    // connection, fall back to reading the layout every two seconds.
     let mut watch = connect().ok();
     loop {
         loop {
@@ -1010,19 +1049,23 @@ pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restor
             }
         }
         let changed = watch.as_mut().is_some_and(|(_, queue, state)| {
-            let before = state.serial;
-            while state.serial == before {
-                if queue.blocking_dispatch(state).is_err() {
-                    return false;
-                }
-            }
-            true
+            wait_for_output_event(|| queue.blocking_dispatch(state).is_ok())
         });
         if !changed {
             watch = None;
             std::thread::sleep(Duration::from_secs(2));
         }
     }
+}
+
+// Existing heads can emit geometry without a new manager serial. Debounce
+// one batch, then take a fresh snapshot instead of waiting for another done.
+fn wait_for_output_event(dispatch: impl FnOnce() -> bool) -> bool {
+    if !dispatch() {
+        return false;
+    }
+    std::thread::sleep(Duration::from_millis(120));
+    true
 }
 
 /// What closing or opening the lid does to the displays.
@@ -1471,15 +1514,58 @@ mod tests {
         assert!(!repair_layout(&mut l));
         l[1].mode.width = 1280;
         assert!(repair_layout(&mut l));
-        assert_eq!(l[2].position, (2280, 0));
+        assert_eq!(l[2].position, (2280, 300));
         l[1].enabled = false;
         assert!(repair_layout(&mut l));
-        assert_eq!(l[2].position, (1000, 0));
+        assert_eq!(l[2].position, (1000, 300));
         l[2].position = (1000, 500);
-        assert!(repair_layout(&mut l));
-        l[2].position = (995, 0);
-        assert!(repair_layout(&mut l));
         assert!(!repair_layout(&mut l));
+        l[2].position = (995, 0);
+        assert!(!repair_layout(&mut l));
+    }
+
+    #[test]
+    fn delayed_scale_without_manager_done_wakes_restore() {
+        let mut d = two();
+        d.outputs[0].modes[0].width = 2880;
+        d.outputs[0].scale = 1.5;
+        d.outputs[1].position = (1920, 0);
+        let mut active = layout(&d);
+        assert!(wait_for_output_event(|| {
+            active[0].scale = 1.75;
+            true
+        }));
+        assert!(repair_layout(&mut active));
+        assert_eq!(active[1].position, (1646, 0));
+    }
+
+    #[test]
+    fn preserve_order_clones_overlaps_and_reflections() {
+        let a = layout(&two())[0].clone();
+        let mut l = vec![a.clone(), a.clone(), a.clone()];
+        l[1].output = "C".into();
+        l[2].output = "B".into();
+        l[1].position = (2100, 130);
+        l[2].position = (1000, 100);
+        assert!(repair_layout(&mut l));
+        assert_eq!(l[1].position, (2000, 130));
+        assert_eq!(l[2].position, (1000, 100));
+        l[1].position = (40, 1110);
+        l[2].position = (30, 500);
+        assert!(repair_layout(&mut l));
+        assert_eq!(l[1].position, (40, 1000));
+        for x in [0, 20] {
+            l[1].position = (x, 0);
+            l[2].position = (1646, 0);
+            assert!(repair_layout(&mut l));
+            assert_eq!(l[0].position, (0, 0));
+            assert_eq!(l[1].position, (x, 0));
+            assert_eq!(l[2].position, (1000 + x, 0));
+        }
+        assert_eq!(
+            preserve_transform(Rotation::Right, Some(Transform::Flipped90)),
+            Transform::Flipped90
+        );
     }
 
     fn two() -> Displays {

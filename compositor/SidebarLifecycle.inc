@@ -16,7 +16,7 @@ static void init(HANDLE handle) {
     if (!launched)
         throw std::runtime_error("Native sidebar requires an enzUI desktop launcher (ENZUI_DESKTOP_SESSION)");
     for (auto [name, fn] :
-         {std::pair{"version", version}, std::pair{"configure", configure},
+         {std::pair{"version", version}, std::pair{"colour_state", colourState}, std::pair{"configure", configure},
           std::pair{"search_dim", setSearchDim}, std::pair{"overview_backdrop", setOverviewBackdrop}, std::pair{"motion", motion}, std::pair{"motion_state", motionState},
           std::pair{"supports_islands", islandsSupportedApi}, std::pair{"supports_dock", dockSupportedApi}, std::pair{"bar_mode", barMode},
           std::pair{"bar_regions", setBarRegions}, std::pair{"bar_regions_state", barRegionsState}, std::pair{"input_at", inputAt}, std::pair{"panel_frame", panelFrame}, std::pair{"rail_frames", railFrames}, std::pair{"chrome_accent", setChromeAccent},

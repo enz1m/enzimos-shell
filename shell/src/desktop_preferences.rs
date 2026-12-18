@@ -1379,9 +1379,24 @@ impl crate::compositor::Compositor {
                 .await?,
         )
         .map_err(|_| tr("shell-invalid-output-list"))?;
-        tokio::task::spawn_blocking(move || color_support(&monitors))
+        let query = concat!(
+            "repl local p=hl.plugin.enzui_sidebar_scene local rows={} ",
+            "if p and p.colour_state then for name,value in pairs(p.colour_state()) do ",
+            r#"table.insert(rows,name.."="..value) end end return table.concat(rows,",")"#,
+        );
+        let policy = self
+            .request_within(&["--batch", query], std::time::Duration::from_secs(8))
             .await
-            .map_err(|_| tr("shell-invalid-output-list").to_owned())
+            .unwrap_or_default();
+        tokio::task::spawn_blocking(move || {
+            let mut outputs = color_support(&monitors);
+            for output in &mut outputs {
+                output.read_policy(&policy);
+            }
+            outputs
+        })
+        .await
+        .map_err(|_| tr("shell-invalid-output-list").to_owned())
     }
     pub async fn apply_desktop_preferences(
         &self,
@@ -1576,6 +1591,7 @@ pub struct ColorSupport {
     pub wide_signal: bool,
     pub deep_color: bool,
     pub failed: bool,
+    pub wide_override: Option<i32>,
     pub disabled: bool,
 }
 
@@ -1597,7 +1613,7 @@ impl ColorSupport {
 
 #[must_use]
 pub fn color_support(monitors: &serde_json::Value) -> Vec<ColorSupport> {
-    monitors
+    let mut outputs: Vec<_> = monitors
         .as_array()
         .into_iter()
         .flatten()
@@ -1611,7 +1627,7 @@ pub fn color_support(monitors: &serde_json::Value) -> Vec<ColorSupport> {
             };
             let mut output = describe_color(
                 name,
-                m["colorManagementPreset"].as_str().unwrap_or("srgb"),
+                m["colorManagementPreset"].as_str().unwrap_or_default(),
                 details["chroma"] == true,
                 panel,
                 driver_hdr,
@@ -1619,7 +1635,14 @@ pub fn color_support(monitors: &serde_json::Value) -> Vec<ColorSupport> {
             output.disabled = m["disabled"] == true;
             Some(output)
         })
-        .collect()
+        .collect();
+    if let Some(store) = crate::settings::Store::from_environment() {
+        profiles::disambiguate(
+            &mut outputs,
+            &store.path().with_file_name("duplicate-displays"),
+        );
+    }
+    outputs
 }
 
 fn describe_color(
@@ -1645,6 +1668,7 @@ fn describe_color(
         name: name.to_owned(),
         key,
         failed: false,
+        wide_override: Some(if mode == "edid" { -1 } else { 0 }),
         disabled: false,
         mode: mode.chars().take(16).collect(),
         gamut: panel.gamut.map(str::to_owned),
@@ -1664,7 +1688,7 @@ mod color_tests;
 pub fn color_lua(preferences: &CompositorPreferences, support: &[ColorSupport]) -> String {
     let mut lua = String::new();
     for output in support {
-        if output.disabled || !valid_output_name(&output.name) {
+        if !output.manageable() || !valid_output_name(&output.name) {
             continue;
         }
         let wanted = output.target(preferences);

@@ -173,9 +173,12 @@ pub(super) fn parse(data: &[u8]) -> Panel {
     if let Some(p) = native.or_else(|| valid(&base).then_some(base)) {
         panel.serial = !matches!(
             &data[12..16],
-            [0, 0, 0, 0] | [255, 255, 255, 255] | [1, 0, 0, 0]
+            [0, 0, 0, 0] | [255, 255, 255, 255] | [1, 0, 0, 0] | [1, 1, 1, 1]
         ) || data[54..126].chunks_exact(18).any(|d| {
             d.starts_with(&[0, 0, 0, 255, 0])
+                && !String::from_utf8_lossy(&d[5..])
+                    .trim()
+                    .eq_ignore_ascii_case("unknown")
                 && d[5..]
                     .iter()
                     .any(|b| b.is_ascii_alphanumeric() && *b != b'0')

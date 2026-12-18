@@ -3,8 +3,8 @@
 Six original designs at 3840×2160: Deep Field, Veil, Swatches, Drafting,
 Glass Folds and Graphite & Paper. Each has a dark and a light file
 (`enzimos-<design>-dark.webp`, `enzimos-<design>-light.webp`). Veil exists
-only as a dark file. Every design carries the enzimOS mark in a bottom corner
-with the release label “ALPHA” beside it, set in Archivo at width 125.
+only as a dark file. Every design carries the enzimOS mark in a bottom corner.
+The bundled set omits the release label so it can stay in use across releases.
 
 `aspects/` holds the same pictures drawn for other screen shapes:
 `<name>-16x10.webp`, `-3x2`, `-4x3`, `-21x9` and the portrait `-9x16`. The
@@ -17,14 +17,14 @@ where nothing else is available, is Graphite (dark) at 1920×1080.
 
 They are rendered by `tools/wallpapers/make-wallpapers.py` with Pillow and
 numpy from fixed seeds. No photographs or downloaded artwork are included.
-The Drafting label is set in JetBrains Mono and the release label in Archivo
-(both SIL Open Font License, see `tools/wallpapers/fonts/`).
+The Drafting label uses JetBrains Mono. Optional labels use Archivo. Both
+fonts use the SIL Open Font License (see `tools/wallpapers/fonts/`).
 
 These original assets use the [MIT license](LICENSE), matching the workspace's
 declared license. To regenerate, give the generator an output directory:
 
 ```sh
-tools/wallpapers/make-wallpapers.py /path/to/output --label Alpha
+tools/wallpapers/make-wallpapers.py /path/to/output
 ```
 
 Settings › Wallpaper › Still lists these pictures before the user's own. A

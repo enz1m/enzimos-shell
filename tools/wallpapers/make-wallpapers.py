@@ -5,7 +5,7 @@
 
 Writes enzimos-<design>[-dark|-light].webp at 3840x2160, the variants for other
 screen shapes under aspects/, and, from Graphite (dark), the 1920x1080 fallback
-picture assets/wallpaper.png. The shipped set is rendered with --label Alpha. Deterministic:
+picture assets/wallpaper.png. The shipped set omits --label. Deterministic:
 fixed seeds, no network. Needs Pillow, numpy and rsvg-convert (for the vector
 mark). The drafting label uses JetBrains Mono from ./fonts (SIL OFL).
 """

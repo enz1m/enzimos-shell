@@ -472,7 +472,6 @@ fn file_uri(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn saved(directory: &Path, name: &str, bytes: &[u8]) -> SavedFile {
         let path = directory.join(name);
@@ -488,15 +487,14 @@ mod tests {
         std::fs::create_dir(&tools).unwrap();
         let wl_copy = tools.join("wl-copy");
         let clipboard = temp.path().join("clipboard");
-        std::fs::write(
+        crate::test_files::write_executable(
             &wl_copy,
             format!(
                 "#!/bin/sh\nprintf '%s\\n' \"$2\" > '{0}.type'\ncat > '{0}'\n",
                 clipboard.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&wl_copy, std::fs::Permissions::from_mode(0o700)).unwrap();
+            0o700,
+        );
         let pictures = temp.path().join("Screenshot folder");
         std::fs::create_dir(&pictures).unwrap();
 

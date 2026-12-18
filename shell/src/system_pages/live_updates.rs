@@ -1,5 +1,6 @@
 use super::*;
 use enzimos_shell::i18n::tr;
+use enzimos_shell::system_settings::enzimos::PendingInstall;
 use enzimos_shell::system_settings::live_updates::{
     Activation, Installed, Outcome, Overview, Point, PointState, Provider, Repair, Review, Stage,
     Switching, failure_message,
@@ -22,6 +23,10 @@ pub(super) struct LiveUpdates {
     check_error: Option<String>,
     install: Option<UpdateJobPhase>,
     outcome: Option<Result<Installed, String>>,
+    /// The install whose result is unknown; only its own receipt settles it.
+    pending: Option<PendingInstall>,
+    /// Failed reads in a row while an install is pending, for the back-off.
+    failed_reads: u32,
     show_packages: bool,
     expanded: Option<String>,
     confirm_keep: Option<String>,
@@ -49,7 +54,7 @@ pub(in crate::settings_app) enum LiveMessage {
     RetryCheck,
     Install(String),
     Phase(UpdateJobPhase),
-    Installed(Result<Installed, String>),
+    Installed(Result<Installed, String>, Option<PendingInstall>),
     ShowPackages(bool),
     Expand(Option<String>),
     Try(String),
@@ -146,11 +151,14 @@ impl SettingsApp {
     }
 
     fn live_poll(&self) -> Task<Parent> {
+        self.live_poll_after(std::time::Duration::from_secs(2))
+    }
+
+    fn live_poll_after(&self, delay: std::time::Duration) -> Task<Parent> {
         let epoch = self.system.live.epoch;
-        Task::perform(
-            tokio::time::sleep(std::time::Duration::from_secs(2)),
-            move |()| wrap(LiveMessage::Poll(epoch)),
-        )
+        Task::perform(tokio::time::sleep(delay), move |()| {
+            wrap(LiveMessage::Poll(epoch))
+        })
     }
 
     pub(super) fn live_message(&mut self, message: LiveMessage) -> Task<Parent> {
@@ -194,12 +202,28 @@ impl SettingsApp {
                     && !matches!(&overview, Some(Ok(_)))
                 {
                     // The running update may replace its own service. Keep the last
-                    // good view until the operation observer reconciles the receipt.
-                    return if state.install.is_some() {
-                        self.live_poll()
-                    } else {
-                        Task::none()
-                    };
+                    // good view and keep reading, less often over time, until the
+                    // restarted service answers. A system with no provider left
+                    // has nothing more to report.
+                    if state.install.is_some() {
+                        return self.live_poll();
+                    }
+                    if state.pending.is_some() && overview.is_some() {
+                        state.failed_reads = state.failed_reads.saturating_add(1);
+                        let delay = pending_read_delay(state.failed_reads);
+                        return self.live_poll_after(delay);
+                    }
+                    // With no provider left there is nothing to poll, but the
+                    // pending request stays: only its own receipt settles it.
+                    return Task::none();
+                }
+                state.failed_reads = 0;
+                if let Some(Ok(view)) = &overview
+                    && let Some(pending) = &state.pending
+                    && let Some(settled) = view.receipt_result(pending)
+                {
+                    state.outcome = Some(settled);
+                    state.pending = None;
                 }
                 state.session_started = session;
                 let poll = overview
@@ -296,12 +320,18 @@ impl SettingsApp {
                 let run = Task::run(
                     iced::stream::channel(4, async move |mut events| {
                         use iced::futures::SinkExt as _;
+                        let mut pending = None;
                         let result = backend
-                            .live_install(provider, &review, |phase| {
-                                let _ = events.try_send(LiveMessage::Phase(phase));
-                            })
+                            .live_install(
+                                provider,
+                                &review,
+                                |phase| {
+                                    let _ = events.try_send(LiveMessage::Phase(phase));
+                                },
+                                &mut pending,
+                            )
                             .await;
-                        let _ = events.send(LiveMessage::Installed(result)).await;
+                        let _ = events.send(LiveMessage::Installed(result, pending)).await;
                     }),
                     wrap,
                 );
@@ -313,8 +343,15 @@ impl SettingsApp {
                 }
                 Task::none()
             }
-            LiveMessage::Installed(result) => {
+            LiveMessage::Installed(result, pending) => {
                 state.install = None;
+                // An unconfirmed install stays pending until its own receipt
+                // arrives or a newer unconfirmed install replaces it; an attempt
+                // that ends without one leaves it in place.
+                if pending.is_some() {
+                    state.pending = pending;
+                }
+                state.failed_reads = 0;
                 // Discard any read begun before the terminal response.
                 state.epoch = state.epoch.saturating_add(1);
                 state.loading = false;
@@ -641,7 +678,10 @@ impl SettingsApp {
                         writes,
                     )),
                 )
-            } else if overview.last == Some(Outcome::Interrupted) && state.outcome.is_none() {
+            } else if overview.last == Some(Outcome::Interrupted)
+                && state.outcome.is_none()
+                && state.pending.is_none()
+            {
                 let host = overview.provider == Provider::Host;
                 (
                     tr(if host {
@@ -723,6 +763,7 @@ impl SettingsApp {
                     Some(action),
                 )
             } else if let Some(Outcome::Failed(raw)) = &overview.last
+                && state.pending.is_none()
                 && available.is_some()
                 && state.outcome.is_none()
             {
@@ -831,7 +872,7 @@ impl SettingsApp {
                     )),
                 )
             } else if matches!(state.outcome, Some(Ok(Installed::Applied)))
-                || overview.last == Some(Outcome::Applied)
+                || (overview.last == Some(Outcome::Applied) && state.pending.is_none())
             {
                 (
                     tr("shell-live-applied-title").into(),
@@ -1504,7 +1545,7 @@ mod tests {
         view.stage = Some(Stage::Downloading);
         app.system.live.overview = Some(Ok(Some(view.clone())));
         let old = app.system.live.epoch;
-        let _ = app.live_message(LiveMessage::Installed(Ok(Installed::AppliedRestart)));
+        let _ = app.live_message(LiveMessage::Installed(Ok(Installed::AppliedRestart), None));
         let _ = app.live_message(LiveMessage::Read(old, Box::new((Some(Ok(view)), None))));
         let Some(Ok(Some(current))) = &app.system.live.overview else {
             panic!()
@@ -1521,6 +1562,82 @@ mod tests {
                 .iter()
                 .any(|label| label.contains(tr("shell-live-stage-downloading")))
         );
+    }
+
+    #[test]
+    fn an_earlier_success_is_not_shown_while_an_install_is_unconfirmed() {
+        let (mut app, _directory) = app();
+        let mut view = unchecked();
+        view.last = Some(Outcome::Applied);
+        app.system.live.overview = Some(Ok(Some(view.clone())));
+        let pending = PendingInstall::new("request-b", &"a".repeat(64), 100);
+        let uncertain = enzimos_shell::system_settings::enzimos::Refusal::Uncertain.message();
+        let _ = app.live_message(LiveMessage::Installed(Err(uncertain), Some(pending)));
+        let read = |app: &mut SettingsApp, overview: Option<Result<Overview, String>>| {
+            let epoch = app.system.live.epoch;
+            let _ = app.live_message(LiveMessage::Read(epoch, Box::new((overview, None))));
+        };
+        let applied = |app: &SettingsApp, view: &Overview| {
+            labels(app.live_status_row(view))
+                .iter()
+                .any(|label| label.contains(tr("shell-live-applied-title")))
+        };
+        read(&mut app, None);
+        let _ = app.live_message(LiveMessage::Check);
+        let _ = app.live_message(LiveMessage::Checked(Ok(())));
+        assert!(!applied(&app, &view));
+        let receipt = |id: &str| {
+            json!({"request_id":id,"review_sha256":"a".repeat(64),"phase":"complete",
+                "result":"applied","utc_seconds":200})
+        };
+        let mut earlier = view.clone();
+        earlier.receipt = receipt("request-a");
+        read(&mut app, Some(Ok(earlier.clone())));
+        assert!(!applied(&app, &earlier));
+        let mut own = view;
+        own.receipt = receipt("request-b");
+        read(&mut app, Some(Ok(own.clone())));
+        assert!(applied(&app, &own));
+    }
+
+    #[test]
+    fn a_failed_retry_keeps_the_earlier_install_pending() {
+        let (mut app, _directory) = app();
+        let mut view = unchecked();
+        view.last = Some(Outcome::Applied);
+        view.review = Review::UpToDate;
+        app.system.live.overview = Some(Ok(Some(view.clone())));
+        let pending = PendingInstall::new("request-b", &"a".repeat(64), 100);
+        let uncertain = enzimos_shell::system_settings::enzimos::Refusal::Uncertain.message();
+        let _ = app.live_message(LiveMessage::Installed(Err(uncertain), Some(pending)));
+        let _ = app.live_message(LiveMessage::Installed(Err("not planned".into()), None));
+        let _ = app.live_message(LiveMessage::Check);
+        let _ = app.live_message(LiveMessage::Checked(Ok(())));
+        let receipt = |id: &str| {
+            json!({"request_id":id,"review_sha256":"a".repeat(64),"phase":"complete",
+                "result":"applied","utc_seconds":200})
+        };
+        let applied = |app: &SettingsApp, view: &Overview| {
+            labels(app.live_status_row(view))
+                .iter()
+                .any(|label| label.contains(tr("shell-live-applied-title")))
+        };
+        let mut earlier = view.clone();
+        earlier.receipt = receipt("request-a");
+        let epoch = app.system.live.epoch;
+        let _ = app.live_message(LiveMessage::Read(
+            epoch,
+            Box::new((Some(Ok(earlier.clone())), None)),
+        ));
+        assert!(!applied(&app, &earlier));
+        let mut own = view;
+        own.receipt = receipt("request-b");
+        let epoch = app.system.live.epoch;
+        let _ = app.live_message(LiveMessage::Read(
+            epoch,
+            Box::new((Some(Ok(own.clone())), None)),
+        ));
+        assert!(applied(&app, &own));
     }
 
     #[test]
@@ -1580,4 +1697,19 @@ mod tests {
             "{checking:?}"
         );
     }
+}
+
+/// How long to wait before reading again after `failed` reads in a row while
+/// an install's result is unknown: from 2 s, doubling, at most a minute.
+fn pending_read_delay(failed: u32) -> std::time::Duration {
+    std::time::Duration::from_secs((2u64 << failed.min(5)).min(60))
+}
+
+#[cfg(test)]
+#[test]
+fn pending_reads_back_off_to_a_minute() {
+    let delays = (0..8)
+        .map(|n| pending_read_delay(n).as_secs())
+        .collect::<Vec<_>>();
+    assert_eq!(delays, [2, 4, 8, 16, 32, 60, 60, 60]);
 }

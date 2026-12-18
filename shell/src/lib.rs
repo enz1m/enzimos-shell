@@ -154,6 +154,8 @@ pub mod system_dialog;
 pub mod system_settings;
 #[cfg(test)]
 mod test_bus;
+#[cfg(test)]
+mod test_files;
 pub mod theme_palette;
 pub mod theme_presets;
 pub mod theme_store;

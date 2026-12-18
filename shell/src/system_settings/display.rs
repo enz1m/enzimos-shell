@@ -460,14 +460,13 @@ fn overlaps(a: &Change, b: &Change) -> bool {
     ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah
 }
 
-// A mirror and an intentional overlap both pin the participating outputs.
-// Move whole edge-connected groups so enumeration order cannot reorder a stack.
-fn pinned(layout: &[Change], i: usize) -> bool {
-    layout[i].enabled
-        && layout
-            .iter()
-            .enumerate()
-            .any(|(j, b)| j != i && b.enabled && overlaps(&layout[i], b))
+// An existing overlap may be intentional. Never combine part of a saved
+// arrangement with the live coordinates of an overlapping group.
+fn has_overlap(layout: &[Change]) -> bool {
+    layout
+        .iter()
+        .enumerate()
+        .any(|(i, a)| a.enabled && layout[..i].iter().any(|b| b.enabled && overlaps(a, b)))
 }
 
 fn repair_layout(layout: &mut [Change]) -> bool {
@@ -475,9 +474,11 @@ fn repair_layout(layout: &mut [Change]) -> bool {
 }
 
 fn close_gaps(layout: &mut [Change], mirrors: &HashMap<String, String>) -> bool {
-    let fixed_output = |layout: &[Change], i: usize| {
-        pinned(layout, i) || mirrors.values().any(|name| name == &layout[i].output)
-    };
+    if has_overlap(layout) {
+        return false;
+    }
+    let fixed_output =
+        |layout: &[Change], i: usize| mirrors.values().any(|name| name == &layout[i].output);
     let mut groups: Vec<Vec<usize>> = layout
         .iter()
         .enumerate()
@@ -563,7 +564,9 @@ fn automatic_layout(
     mirrors: &HashMap<String, String>,
 ) -> Option<Vec<Change>> {
     if mirrors.is_empty() {
-        return restored(displays, saved);
+        // Even a complete saved arrangement must not introduce a collision
+        // when it is applied automatically.
+        return restored(displays, saved).filter(|next| !has_overlap(next));
     }
     let mut next = layout(displays);
     let mut independent: Vec<_> = next
@@ -571,7 +574,7 @@ fn automatic_layout(
         .filter(|o| !mirrors.contains_key(&o.output))
         .cloned()
         .collect();
-    if !close_gaps(&mut independent, mirrors) {
+    if !close_gaps(&mut independent, mirrors) || has_overlap(&independent) {
         return None;
     }
     for change in &mut next {
@@ -600,9 +603,6 @@ fn extend_edges(current: &[Change], next: &mut [Change]) {
             .collect();
         order.sort_by_key(|&i| rect(&current[i]).0);
         for (slot, &i) in order.iter().enumerate() {
-            if pinned(current, i) {
-                continue;
-            }
             let (x, y, _, h) = rect(&current[i]);
             for &j in &order[..slot] {
                 let (u, v, w, k) = rect(&current[j]);
@@ -624,13 +624,13 @@ fn extend_edges(current: &[Change], next: &mut [Change]) {
 /// Restores connected-output layouts without switching off the last display.
 pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
     let current = layout(displays);
+    if has_overlap(&current) {
+        return None;
+    }
     let monitors = monitor_set(displays);
     let mut next = current.clone();
     let mut joint = true;
-    for (index, change) in next.iter_mut().enumerate() {
-        if pinned(&current, index) {
-            continue;
-        }
+    for change in &mut next {
         let entry = displays
             .outputs
             .iter()
@@ -667,18 +667,8 @@ pub fn restored(displays: &Displays, saved: &[Saved]) -> Option<Vec<Change>> {
             new.position = old.position;
         }
         extend_edges(&current, &mut next);
-        // Ambiguous diagonal growth or a pinned neighbour: retain the known
-        // working configuration instead of creating a new permanent overlap.
-        for (i, a) in next.iter().enumerate().filter(|(_, o)| o.enabled) {
-            if next[..i].iter().enumerate().any(|(j, b)| {
-                b.enabled
-                    && overlaps(a, b)
-                    && !(current[i].enabled
-                        && current[j].enabled
-                        && overlaps(&current[i], &current[j]))
-            }) {
-                return None;
-            }
+        if has_overlap(&next) {
+            return None;
         }
     }
     repair_layout(&mut next);
@@ -1640,6 +1630,33 @@ mod tests {
     }
 
     #[test]
+    fn overlapping_pair_never_absorbs_a_third_desktop() {
+        let mut d = two();
+        let panel = d.outputs[0].clone();
+        d.outputs = [("DP-1", 0), ("DP-2", 900), ("DP-3", 1900)]
+            .into_iter()
+            .map(|(name, x)| Output {
+                name: name.into(),
+                position: (x, 0),
+                ..panel.clone()
+            })
+            .collect();
+        let current = layout(&d);
+        let mut previous = current.clone();
+        for (output, x) in previous.iter_mut().zip([1000, 2000, 0]) {
+            output.position = (x, 0);
+        }
+        let history = saved(&d, &previous);
+        let mirrors = HashMap::new();
+        assert_eq!(automatic_layout(&d, &history, &mirrors), None);
+        assert_eq!(automatic_layout(&d, &[], &mirrors), None);
+        // A disjoint live layout must also reject a proposed collision.
+        d.outputs[1].position = (1000, 0);
+        d.outputs[2].position = (2000, 0);
+        assert_eq!(automatic_layout(&d, &saved(&d, &current), &mirrors), None);
+    }
+
+    #[test]
     fn a_larger_mirror_has_no_desktop_edge() {
         for x in [1300, 1800] {
             let mut d = two();
@@ -1740,10 +1757,9 @@ mod tests {
         for x in [0, 20] {
             l[1].position = (x, 0);
             l[2].position = (1646, 0);
-            assert!(repair_layout(&mut l));
-            assert_eq!(l[0].position, (0, 0));
-            assert_eq!(l[1].position, (x, 0));
-            assert_eq!(l[2].position, (1000 + x, 0));
+            let original = l.clone();
+            assert!(!repair_layout(&mut l));
+            assert_eq!(l, original);
         }
         assert_eq!(
             preserve_transform(Rotation::Right, Some(Transform::Flipped90)),

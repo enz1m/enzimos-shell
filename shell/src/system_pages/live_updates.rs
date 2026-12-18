@@ -345,7 +345,11 @@ impl SettingsApp {
             }
             LiveMessage::Installed(result, pending) => {
                 state.install = None;
-                state.pending = pending;
+                // An earlier unconfirmed install stays pending until its own
+                // receipt arrives, also when a later attempt ends without one.
+                if pending.is_some() {
+                    state.pending = pending;
+                }
                 state.failed_reads = 0;
                 // Discard any read begun before the terminal response.
                 state.epoch = state.epoch.saturating_add(1);
@@ -1592,6 +1596,46 @@ mod tests {
         let mut own = view.clone();
         own.receipt = receipt("request-b");
         read(&mut app, Some(Ok(own.clone())));
+        assert!(applied(&app, &own));
+    }
+
+    #[test]
+    fn a_failed_retry_keeps_the_earlier_install_pending() {
+        let (mut app, _directory) = app();
+        let mut view = unchecked();
+        view.last = Some(Outcome::Applied);
+        view.review = Review::UpToDate;
+        app.system.live.overview = Some(Ok(Some(view.clone())));
+        let pending = PendingInstall::new("request-b", &"a".repeat(64), 100);
+        let uncertain = enzimos_shell::system_settings::enzimos::Refusal::Uncertain.message();
+        let _ = app.live_message(LiveMessage::Installed(Err(uncertain), Some(pending)));
+        let _ = app.live_message(LiveMessage::Installed(Err("not planned".into()), None));
+        let _ = app.live_message(LiveMessage::Check);
+        let _ = app.live_message(LiveMessage::Checked(Ok(())));
+        let receipt = |id: &str| {
+            json!({"request_id":id,"review_sha256":"a".repeat(64),"phase":"complete",
+                "result":"applied","utc_seconds":200})
+        };
+        let applied = |app: &SettingsApp, view: &Overview| {
+            labels(app.live_status_row(view))
+                .iter()
+                .any(|label| label.contains(tr("shell-live-applied-title")))
+        };
+        let mut earlier = view.clone();
+        earlier.receipt = receipt("request-a");
+        let epoch = app.system.live.epoch;
+        let _ = app.live_message(LiveMessage::Read(
+            epoch,
+            Box::new((Some(Ok(earlier.clone())), None)),
+        ));
+        assert!(!applied(&app, &earlier));
+        let mut own = view.clone();
+        own.receipt = receipt("request-b");
+        let epoch = app.system.live.epoch;
+        let _ = app.live_message(LiveMessage::Read(
+            epoch,
+            Box::new((Some(Ok(own.clone())), None)),
+        ));
         assert!(applied(&app, &own));
     }
 

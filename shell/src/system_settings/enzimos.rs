@@ -443,9 +443,6 @@ impl Backend {
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|elapsed| elapsed.as_secs())
             .ok();
-        let mut state = self
-            .call("Operation", Some(step("submit", Some(&planned.digest))))
-            .await?;
         let deadline = Instant::now() + patience;
         let live_review = planned
             .selection
@@ -453,6 +450,23 @@ impl Backend {
             .and_then(|selection| selection["review_sha256"].as_str())
             .filter(|_| planned.operation == "live-update-apply")
             .zip(submitted_at);
+        let mut state = match self
+            .call("Operation", Some(step("submit", Some(&planned.digest))))
+            .await
+        {
+            Ok(state) => state,
+            // A refusal means nothing was queued. Any other failure can follow a
+            // queued update whose reply was lost: observe it, never resubmit.
+            Err(Refusal::Code(code)) => return Err(Refusal::Code(code)),
+            Err(other) => match live_review {
+                Some((review, submitted_at)) => {
+                    return self
+                        .follow_live_update(planned, review, submitted_at, deadline)
+                        .await;
+                }
+                None => return Err(other),
+            },
+        };
         let mut wait = Duration::from_secs(1);
         let mut admitted = false;
         loop {
@@ -485,7 +499,16 @@ impl Backend {
                 _ => return Err(Refusal::Invalid),
             }
             if Instant::now() >= deadline {
-                return Err(Refusal::StillRunning);
+                return Err(match live_review {
+                    Some((review, submitted_at)) => {
+                        Refusal::UncertainUpdate(Box::new(PendingInstall {
+                            id: planned.id.clone(),
+                            review: review.to_owned(),
+                            submitted_at,
+                        }))
+                    }
+                    None => Refusal::StillRunning,
+                });
             }
             tokio::time::sleep(wait).await;
             // Treat a timed-out status as unknown.

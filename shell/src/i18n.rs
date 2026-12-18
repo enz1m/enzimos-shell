@@ -1,6 +1,4 @@
-use enzui_core::localization::{
-    self, Arguments, Catalog, CatalogBuilder, DateStyle, Locale, Localizer,
-};
+use enzui_core::localization::{self, Arguments, Catalog, DateStyle, Locale, Localizer};
 use std::{collections::BTreeMap, sync::OnceLock};
 
 const ENGLISH: &str = include_str!("locales/en-US.ftl");
@@ -232,24 +230,25 @@ pub(crate) fn catalog() -> Catalog {
     static CATALOG: OnceLock<Catalog> = OnceLock::new();
     CATALOG
         .get_or_init(|| {
-            let mut builder = CatalogBuilder::new();
-            builder
-                .add_resource("en-US", ENGLISH)
-                .expect("valid embedded English messages");
-            builder
-                .add_resource("en-US", WELCOME_ENGLISH)
-                .expect("valid embedded English Welcome messages");
-            for (tag, shell, welcome) in TRANSLATIONS {
-                builder
-                    .add_resource(tag, shell)
-                    .expect("valid embedded translated messages");
-                builder
-                    .add_resource(tag, welcome)
-                    .expect("valid embedded translated Welcome messages");
-            }
-            builder.build()
+            Catalog::from_embedded(
+                [("en-US", ENGLISH), ("en-US", WELCOME_ENGLISH)]
+                    .into_iter()
+                    .chain(TRANSLATIONS.into_iter().flat_map(|(tag, shell, welcome)| {
+                        [(tag, shell), (tag, welcome)]
+                    })),
+            )
+            .expect("valid embedded language tags")
         })
         .clone()
+}
+
+#[test]
+fn embedded_languages_resolve_without_resource_errors() {
+    for tag in LABEL_LOCALES {
+        let localizer = Localizer::new(catalog(), vec![tag.parse().unwrap()], Locale::default());
+        let message = localizer.resolve("shell-authentication-required", None);
+        assert!(message.errors.is_empty(), "{tag}: {:?}", message.errors);
+    }
 }
 
 pub fn localizer() -> &'static Localizer {

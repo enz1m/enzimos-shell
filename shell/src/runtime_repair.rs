@@ -161,9 +161,19 @@ async fn apply(expected: String) -> Result<String, String> {
     if current.digest != expected {
         return Err(tr("shell-live-changed-title").into());
     }
-    let installed = settings
-        .live_install(Provider::Managed, &expected, |_| {})
-        .await?;
+    let mut pending = None;
+    let result = settings
+        .live_install(Provider::Managed, &expected, |_| {}, &mut pending)
+        .await;
+    let installed = if let Some(request) = pending {
+        read(&settings)
+            .await
+            .ok()
+            .and_then(|view| view.receipt_result(&request))
+            .unwrap_or(result)?
+    } else {
+        result?
+    };
     Ok(tr(match installed {
         Installed::AppliedRestart => "shell-runtime-restart",
         Installed::Applied if current.sign_out => {

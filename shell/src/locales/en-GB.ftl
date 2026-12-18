@@ -287,6 +287,11 @@ shell-recovery-environment-publication-failed = The recovery environment could n
 shell-recovery-environment-may-be-unavailable-at-startup = The recovery environment may be unavailable from the boot menu
 shell-recovery-environment-not-updated-no-space = The recovery environment couldn't be updated: there isn't enough space on the startup partition
 
+shell-light-bar-segments = Segment colours
+shell-light-bar-segment = Segment
+shell-light-bar-music-note = Bass turns the lid red, mids violet and treble cyan. Volume fills the bar.
+shell-light-bar-start = Starting colour
+shell-light-bar-sweep = Sweep colour
 shell-light-bar-static = Static colour
 
 ai-component-intel-cpu = Intel processor acceleration

@@ -23,6 +23,7 @@ impl Message {
             Self::Media(..) => "Media",
             Self::LightBarTick
             | Self::LightBarRetry
+            | Self::LightBarPower(..)
             | Self::LightBarPeak(..)
             | Self::LightBarDone(..) => "LightBar",
             Self::Switcher(..) => "Switcher",

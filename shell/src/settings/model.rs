@@ -474,6 +474,13 @@ impl Change {
     }
     pub fn same_key(&self, other: &Self) -> bool {
         match (self, other) {
+            (Self::LightBar(a), Self::LightBar(b)) => {
+                use crate::googlebook_light_bar::Change::Segment;
+                match (a, b) {
+                    (Segment(left, _), Segment(right, _)) => left == right,
+                    _ => std::mem::discriminant(a) == std::mem::discriminant(b),
+                }
+            }
             (Self::Font(a), Self::Font(b)) => match (a, b) {
                 (
                     crate::font_settings::FontChange::Family(a, _),

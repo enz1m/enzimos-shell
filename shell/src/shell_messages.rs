@@ -40,9 +40,11 @@ pub(super) enum Message {
     GlassBackdrop(bool),
     Media(shell_media::MediaMessage),
     LightBarTick,
-    LightBarPeak(u64, u8),
+    LightBarPower(shell_light_bar::power::Event),
+    LightBarPeak(u64, (u8, [u8; 3])),
     LightBarRetry,
     LightBarDone(
+        u64,
         enzimos_shell::googlebook_light_bar::Command,
         Result<enzimos_shell::googlebook_light_bar::Outcome, String>,
     ),

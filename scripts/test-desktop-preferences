@@ -36,6 +36,15 @@ hl = {
 }
 dofile(arg[0]:match("^(.*)/").."/../config/desktop-preferences.lua")
 assert(enzui_apply_desktop_preferences(6,12,2,12,true,false,false,0,100,device))
+assert(values.decoration.screen_corners==0)
+device.rounded_screen_corners=true
+assert(enzui_apply_desktop_preferences(6,12,2,12,true,false,false,0,100,device))
+assert(values.decoration.screen_corners==1)
+device.external_screen_corners=true
+assert(enzui_apply_desktop_preferences(6,12,2,12,true,false,false,0,100,device))
+assert(values.decoration.screen_corners==3)
+device.external_screen_corners=false
+device.rounded_screen_corners=false
 assert(leaves.global.speed==3 and leaves.workspaces.speed==3 and leaves.workspaces.style=="slide")
 assert(values.general.col.active_border=="rgba(92969dcc)" and values.general.col.inactive_border=="rgba(55585d33)","Default borders")
 enzui_drag_maximize_accent="3b82f6";device.border_color=1;device.border_active=50;device.border_inactive=0

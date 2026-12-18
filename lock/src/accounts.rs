@@ -140,7 +140,7 @@ fn locked(users: &[User]) -> Vec<String> {
         .unwrap_or_default()
 }
 
-pub(crate) fn preferences(name: &str) -> (i18n::Language, Option<String>) {
+pub(crate) fn preferences(name: &str) -> (i18n::Language, Option<String>, Option<u32>) {
     use enzimos_shell::settings::{LOGIN_DISPLAY_INTERFACE, valid_primary_display};
     use zbus::zvariant::OwnedObjectPath;
     const SERVICE: &str = "org.freedesktop.Accounts";
@@ -167,18 +167,20 @@ pub(crate) fn preferences(name: &str) -> (i18n::Language, Option<String>) {
                     .or_else(|| i18n::Language::from_key(locale.split_once('-')?.0))
             })
             .unwrap_or_default();
-        let display = if let Ok(profile) =
+        let (display, corners) = if let Ok(profile) =
             zbus::Proxy::new(&connection, SERVICE, path, LOGIN_DISPLAY_INTERFACE).await
         {
-            profile
+            let display = profile
                 .get_property::<String>("PrimaryDisplay")
                 .await
                 .ok()
-                .filter(|name| valid_primary_display(name))
+                .filter(|name| valid_primary_display(name));
+            let corners = profile.get_property::<u32>("ScreenCorners").await.ok().filter(|v| *v <= 3);
+            (display, corners)
         } else {
-            None
+            (None, None)
         };
-        Some((language, display))
+        Some((language, display, corners))
     };
     tokio::runtime::Builder::new_current_thread()
         .enable_all()

@@ -6889,3 +6889,9 @@ shell-metered-updates-note = Als dit uit staat, vraagt Instellingen eerst toeste
 shell-metered-updates-search-keywords = datalimiet mobiele data hotspot downloaden databundel bandbreedte
 shell-live-metered-detail = Uw verbinding heeft een datalimiet
 shell-live-download = Downloaden
+
+shell-rounded-screen-corners = Afgeronde schermhoeken
+shell-screen-corner-description = Rond de schermhoeken af. Apps op volledig scherm en schermafbeeldingen blijven ongewijzigd.
+shell-corners-internal = Ingebouwd scherm
+shell-corners-external = Externe schermen
+shell-welcome-screen-corners = Rond de hoeken van het ingebouwde scherm af. Apps op volledig scherm en schermafbeeldingen blijven ongewijzigd.

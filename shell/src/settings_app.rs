@@ -505,7 +505,8 @@ impl SettingsApp {
     pub(super) fn write(&mut self, change: Change) -> Task<Message> {
         self.busy = true;
         let store = self.store.clone();
-        let login_display = (matches!(&change, Change::PrimaryDisplay(_))
+        use enzimos_shell::desktop_preferences::DisplayChange;
+        let login_display = (matches!(&change, Change::PrimaryDisplay(_) | Change::Display(DisplayChange::RoundedCorners(_) | DisplayChange::ExternalCorners(_)))
             && enzimos_shell::desktop_session::mode()
                 == enzimos_shell::desktop_session::Mode::Installed)
             .then(|| store.clone());

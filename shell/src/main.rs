@@ -667,6 +667,7 @@ impl Shell {
             message,
             Message::LightBarTick
                 | Message::LightBarRetry
+                | Message::LightBarPower(..)
                 | Message::LightBarPeak(..)
                 | Message::LightBarDone(..)
         ) {
@@ -887,6 +888,7 @@ impl Shell {
             Message::Media(message) => self.media_message(message),
             Message::LightBarTick
             | Message::LightBarRetry
+            | Message::LightBarPower(..)
             | Message::LightBarPeak(..)
             | Message::LightBarDone(..) => Task::none(),
             Message::Switcher(message) => self.switcher_message(message),

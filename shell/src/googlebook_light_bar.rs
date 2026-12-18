@@ -1,29 +1,76 @@
 //! Googlebook light bar preferences and four-segment effects.
 
 use serde::{Deserialize, Serialize};
+use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
 
-fn googlebook_at(dmi: &Path) -> bool {
-    let field = |name| std::fs::read_to_string(dmi.join(name)).unwrap_or_default();
-    field("product_name")
-        .to_ascii_lowercase()
-        .contains("googlebook")
-        || (field("sys_vendor").trim() == "Google"
-            && matches!(field("board_name").trim(), "Lapis" | "Moonstone"))
+fn verified_board(sys: &Path) -> Option<String> {
+    let dmi = sys.join("class/dmi/id");
+    let field = |name| {
+        fs::read_to_string(dmi.join(name))
+            .ok()
+            .map(|s| s.trim().to_owned())
+    };
+    let board = field("board_name")?;
+    let prefix = format!("Google_{board}.");
+    let firmware = |value: &str| {
+        value.trim().strip_prefix(&prefix).is_some_and(|version| {
+            version
+                .split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        })
+    };
+    if sys.join("firmware/efi").try_exists().ok()?
+        || !sys.join("bus/acpi/devices/GOOG0005:00").is_dir()
+        || !matches!(board.as_str(), "Lapis" | "Moonstone" | "Ruby")
+        || field("sys_vendor")? != "Google"
+        || field("product_name")? != board
+        || !firmware(&field("bios_version")?)
+    {
+        return None;
+    }
+    for entry in fs::read_dir(sys.join("bus/platform/devices")).ok()? {
+        let device = entry.ok()?;
+        let name = device.file_name();
+        let name = name.to_str()?;
+        if !name.starts_with("GOOG0016:") && !name.starts_with("GGL0001:") {
+            continue;
+        }
+        for id in ["fwid", "frid", "hwid"] {
+            let value = match fs::read_to_string(device.path().join(id)) {
+                Ok(value) => value,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            if id == "hwid" {
+                if value.trim().split(' ').next()? != board.to_ascii_uppercase() {
+                    return None;
+                }
+            } else if !firmware(&value) {
+                return None;
+            }
+        }
+    }
+    Some(board)
+}
+
+fn has_bar(ec: &Path) -> bool {
+    fs::read_to_string(ec.join("num_segments")).is_ok_and(|value| value.trim() == "4")
+        && ["userspace_control", "brightness", "led_rgb"]
+            .iter()
+            .all(|name| ec.join(name).is_file())
 }
 
 /// Detect the hardware identity independently of build or preview mode.
 pub(crate) fn googlebook() -> bool {
     static DETECTED: OnceLock<bool> = OnceLock::new();
-    *DETECTED.get_or_init(|| googlebook_at(Path::new("/sys/class/dmi/id")))
+    *DETECTED.get_or_init(|| verified_board(Path::new("/sys")).is_some())
 }
 
 /// Whether this Googlebook exposes a supported light bar.
 pub fn available() -> bool {
-    googlebook()
-        && std::fs::read_to_string("/sys/class/chromeos/cros_ec/lightbar/num_segments")
-            .is_ok_and(|value| value.trim() == "4")
+    googlebook() && has_bar(Path::new("/sys/class/chromeos/cros_ec/lightbar"))
 }
 
 /// What the light bar shows between optional overlays.
@@ -37,6 +84,8 @@ pub enum Mode {
     Off,
     /// Show a single steady colour.
     Static,
+    /// Set each segment independently.
+    Custom,
     /// Fill the bar in proportion to the battery charge.
     Battery,
     /// Fill the bar in proportion to the playback level.
@@ -45,10 +94,11 @@ pub enum Mode {
 
 impl Mode {
     /// Choices shown in Settings.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Firmware,
         Self::Off,
         Self::Static,
+        Self::Custom,
         Self::Battery,
         Self::Music,
     ];
@@ -58,6 +108,7 @@ impl Mode {
         crate::i18n::tr(match self {
             Self::Firmware => "shell-light-bar-firmware",
             Self::Off => "shell-light-bar-off",
+            Self::Custom => "shell-light-bar-segments",
             Self::Static => "shell-light-bar-static",
             Self::Battery => "shell-light-bar-battery",
             Self::Music => "shell-light-bar-music",
@@ -73,6 +124,10 @@ pub struct Preferences {
     pub mode: Mode,
     /// Effect colour as RGB bytes.
     pub color: [u8; 3],
+    /// Independent colours, retained when switching effects.
+    pub segments: [[u8; 3]; 4],
+    /// An independent override for the external power sweep.
+    pub sweep: Option<[u8; 3]>,
     /// Brightness percentage.
     pub brightness: u8,
     /// Sweep the bar when external power is connected.
@@ -86,6 +141,8 @@ impl Default for Preferences {
         Self {
             mode: Mode::Firmware,
             color: [255; 3],
+            segments: [[40, 110, 255], [0, 200, 220], [170, 60, 255], [255, 120, 0]],
+            sweep: None,
             brightness: 100,
             charging: false,
             notifications: false,
@@ -100,8 +157,12 @@ pub enum Change {
     Mode(Mode),
     /// Change the effect colour.
     Color([u8; 3]),
+    /// Edit one segment or apply a colour to all four.
+    Segment(Option<usize>, [u8; 3]),
     /// Change the brightness to a percentage.
     Brightness(u8),
+    /// Set the external power colour.
+    Sweep([u8; 3]),
     /// Toggle the charging sweep.
     Charging(bool),
     /// Toggle the unread indicator.
@@ -135,7 +196,14 @@ impl Preferences {
     pub(crate) fn apply(&mut self, change: Change) {
         match change {
             Change::Mode(mode) => self.mode = mode,
+            Change::Sweep(color) => self.sweep = Some(color),
             Change::Color(color) => self.color = color,
+            Change::Segment(None, color) => self.segments.fill(color),
+            Change::Segment(Some(index), color) => {
+                if let Some(segment) = self.segments.get_mut(index) {
+                    *segment = color;
+                }
+            }
             Change::Brightness(value) => self.brightness = value.min(100),
             Change::Charging(enabled) => self.charging = enabled,
             Change::Notifications(enabled) => self.notifications = enabled,
@@ -148,7 +216,7 @@ impl Preferences {
         battery: Option<u8>,
         plugged: bool,
         unread: bool,
-        peak: u8,
+        music: (u8, [u8; 3]),
         phase: u8,
     ) -> Option<Frame> {
         if self.mode == Mode::Off {
@@ -165,15 +233,17 @@ impl Preferences {
         let mut segments = if charging {
             let mut segments = [[0; 3]; 4];
             let phase = usize::from(phase % 4);
-            segments[phase] = self.color;
-            segments[(phase + 3) % 4] = self.color.map(|channel| channel / 4);
+            let sweep = self.sweep.unwrap_or(self.color);
+            segments[phase] = sweep;
+            segments[(phase + 3) % 4] = sweep.map(|channel| channel / 4);
             segments
         } else {
             match self.mode {
                 Mode::Firmware => WHITE.segments,
+                Mode::Custom => self.segments,
                 Mode::Static => [self.color; 4],
                 Mode::Battery => fill(self.color, battery.unwrap_or(0)),
-                Mode::Music => fill(self.color, peak),
+                Mode::Music => fill(music.1, music.0),
                 Mode::Off => unreachable!(),
             }
         };
@@ -203,6 +273,8 @@ pub enum Command {
     Restore,
     /// Keep the LEDs dark for this session without renewing a lease.
     Dark,
+    /// Update the session-bound music stream.
+    Music(Frame),
     /// Apply a frame and renew its lease.
     Frame(Frame),
 }
@@ -225,6 +297,7 @@ pub enum Outcome {
 /// Returns an error when the system backend refuses the update or cannot be reached.
 pub async fn send(command: Command) -> Result<Outcome, String> {
     let request = match command {
+        Command::Music(frame) => serde_json::json!({"music":frame}),
         Command::Frame(frame) => serde_json::json!({"frame":frame}),
         Command::Dark => serde_json::json!("dark"),
         Command::Restore => serde_json::json!("restore"),
@@ -260,5 +333,79 @@ pub async fn send(command: Command) -> Result<Outcome, String> {
         Some("paused") => Ok(Outcome::Paused),
         Some("busy") => Ok(Outcome::Busy),
         _ => Err("Invalid light bar response".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn light_bar_requires_one_consistent_board() {
+        let temp = tempfile::tempdir().unwrap();
+        let sys = temp.path();
+        let dmi = sys.join("class/dmi/id");
+        let gsc = sys.join("bus/acpi/devices/GOOG0005:00");
+        let acpi = sys.join("bus/platform/devices/GOOG0016:00");
+        for path in [&dmi, &gsc, &acpi] {
+            fs::create_dir_all(path).unwrap();
+        }
+        fs::write(dmi.join("sys_vendor"), "Google").unwrap();
+        for model in ["Lapis", "Moonstone", "Ruby"] {
+            fs::write(dmi.join("product_name"), model).unwrap();
+            fs::write(dmi.join("board_name"), model).unwrap();
+            fs::write(dmi.join("bios_version"), format!("Google_{model}.1")).unwrap();
+            fs::write(acpi.join("hwid"), model.to_ascii_uppercase()).unwrap();
+            assert_eq!(verified_board(sys).as_deref(), Some(model));
+        }
+        fs::write(acpi.join("fwid"), "Google_Lapis.1").unwrap();
+        assert_eq!(verified_board(sys), None);
+        fs::write(acpi.join("fwid"), "Google_Ruby.1").unwrap();
+        fs::write(dmi.join("product_name"), "Vendor Googlebook").unwrap();
+        assert_eq!(verified_board(sys), None);
+        fs::write(dmi.join("product_name"), "Ruby").unwrap();
+        fs::write(dmi.join("bios_version"), "Google_Moonstone.1").unwrap();
+        assert_eq!(verified_board(sys), None);
+        fs::write(dmi.join("bios_version"), "Google_Ruby.1").unwrap();
+        fs::remove_dir(gsc).unwrap();
+        assert_eq!(verified_board(sys), None);
+    }
+
+    #[test]
+    fn queued_edits_only_replace_the_same_target() {
+        use crate::settings::Change::LightBar;
+        let edit = |target| LightBar(Change::Segment(target, [1, 2, 3]));
+        assert!(edit(Some(0)).same_key(&edit(Some(0))));
+        assert!(!edit(Some(0)).same_key(&edit(Some(1))));
+        assert!(!edit(Some(0)).same_key(&edit(None)));
+        assert!(!edit(None).same_key(&LightBar(Change::Brightness(80))));
+        assert!(!edit(None).same_key(&LightBar(Change::Mode(Mode::Custom))));
+    }
+
+    #[test]
+    fn individual_edits_survive_overlays_and_reload() {
+        let mut prefs =
+            Preferences::from_json(Some(&serde_json::json!({"mode":"static","color":[3,4,5]})));
+        assert_eq!(
+            prefs
+                .frame(None, false, false, (0, [0; 3]), 0)
+                .unwrap()
+                .segments,
+            [[3, 4, 5]; 4]
+        );
+        prefs.apply(Change::Mode(Mode::Custom));
+        prefs.apply(Change::Segment(None, [1, 2, 3]));
+        prefs.apply(Change::Segment(Some(3), [7, 8, 9]));
+        prefs.apply(Change::Notifications(true));
+        let saved = serde_json::to_value(prefs).unwrap();
+        let prefs = Preferences::from_json(Some(&saved));
+        let render = |unread| {
+            prefs
+                .frame(None, false, unread, (0, [0; 3]), 0)
+                .unwrap()
+                .segments
+        };
+        assert_eq!(render(true)[3], [255, 112, 0]);
+        assert_eq!(render(false), [[1, 2, 3], [1, 2, 3], [1, 2, 3], [7, 8, 9]]);
     }
 }

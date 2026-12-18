@@ -891,15 +891,26 @@ impl SettingsApp {
             Message::Window(command) => self.chrome.run_command(command),
             Message::WindowState(event) => self.chrome.update(event).map(Message::WindowState),
             Message::LockFontOpen(open) => self.lock_font_open(open),
-            Message::LightBarCustom(open) => {
-                self.light_bar_custom = open;
+            Message::LightBarTarget(target) => {
+                self.light_bar_target = target;
+                self.light_bar_editor.open = None;
                 Task::none()
             }
-            Message::LightBarPreset(color) => {
-                self.light_bar_custom = false;
-                Task::done(Message::Change(enzimos_shell::settings::Change::LightBar(
-                    enzimos_shell::googlebook_light_bar::Change::Color(color),
-                )))
+            Message::LightBarCustom(target) => {
+                self.light_bar_editor.toggle(target);
+                Task::none()
+            }
+            Message::LightBarPreset(target, rgb) => {
+                self.light_bar_editor.reset(target);
+                self.update(Message::Change(Change::LightBar(target.change(rgb))))
+            }
+            Message::LightBarPick(target, color) => {
+                let rgb = self.light_bar_editor.pick(target, color);
+                if target.rgb(self.settings.light_bar) == rgb {
+                    Task::none()
+                } else {
+                    self.update(Message::Change(Change::LightBar(target.change(rgb))))
+                }
             }
             Message::LockFontMove(movement) => self.lock_font_move(movement),
             Message::LockFontSelect(family) => {

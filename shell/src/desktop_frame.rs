@@ -1,5 +1,5 @@
 use crate::settings::{Metric, Metrics, SidebarEdge};
-use enzimos_shell::{i18n::tr, surface_scale::Scale};
+use enzimos_shell::{i18n::diagnostic as tr, surface_scale::Scale};
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::{io::AsyncWriteExt, process::Command, sync::watch};
 
@@ -695,4 +695,35 @@ pub async fn run(
             }
         }
     }
+}
+
+#[test]
+fn shared_diagnostics_follow_language_changes() {
+    const CHILD: &str = "ENZIM_FRAME_LANGUAGE_TEST";
+    if let Some(path) = std::env::var_os(CHILD) {
+        for language in ["de", "fr"] {
+            std::fs::write(&path, format!(r#"{{"language":"{language}"}}"#)).unwrap();
+            let error = Piece::Top
+                .pixels_for_bar(0, 1, Scale::Integer(1), Appearance::default())
+                .unwrap_err();
+            assert_eq!(
+                error,
+                crate::i18n::tr_at(
+                    crate::i18n::label_index(language),
+                    "shell-unsupported-frame-geometry"
+                )
+            );
+        }
+        return;
+    }
+    let file = tempfile::NamedTempFile::new().unwrap();
+    assert!(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .env(CHILD, file.path())
+            .env("ENZUI_SHELL_SETTINGS", file.path())
+            .arg("shared_diagnostics_follow_language_changes")
+            .status()
+            .unwrap()
+            .success()
+    );
 }

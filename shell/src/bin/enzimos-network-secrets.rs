@@ -1,10 +1,10 @@
 //! NetworkManager secret-agent dialog; see enzimos_shell::network_secrets.
 
-use enzui_security::secret::SecretText;
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::network_secrets::{Ask, Command, Event, Kind};
 use enzimos_shell::system_dialog::{self, Note};
 use enzimos_shell::tr;
+use enzui_security::secret::SecretText;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
@@ -28,6 +28,7 @@ fn send(command: Command) {
 #[derive(Clone, Debug)]
 enum Message {
     Agent(Event),
+    SettingsChanged,
     Value(usize, SecretText),
     Reveal,
     Submit,
@@ -45,6 +46,7 @@ struct Dialog {
     sent: bool,
     // The first field is focused once; later window focus keeps the user's field.
     focused: bool,
+    settings: Option<enzui_core::file_tree_watch::DirectoryWatchService>,
 }
 
 struct App {
@@ -79,6 +81,13 @@ impl App {
         }
     }
     fn open(&mut self, ask: Ask) -> Task<Message> {
+        let settings = enzimos_shell::settings::Store::from_environment().and_then(|store| {
+            use enzui_core::file_tree_watch::{DirectoryWatchService, linux::LinuxInotifyBackend};
+            let watch = DirectoryWatchService::new(LinuxInotifyBackend::new().ok()?);
+            watch.watch(store.path().parent()?).ok()?;
+            Some(watch)
+        });
+        i18n::initialize();
         let count = ask.fields.len();
         let mut dialog = Dialog {
             ask,
@@ -87,6 +96,7 @@ impl App {
             revealed: false,
             sent: false,
             focused: false,
+            settings,
         };
         let height = system_dialog::height(self.measured(&dialog), 320.0);
         let (window, open) = window::open(system_dialog::window_settings(
@@ -100,6 +110,7 @@ impl App {
     }
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::SettingsChanged => i18n::initialize(),
             Message::Agent(Event::Ask(ask)) => {
                 if self.current.is_some() {
                     self.waiting.push_back(ask);
@@ -230,7 +241,7 @@ impl App {
         let mut sections = vec![system_dialog::header(icon, title), explanation];
         if let Some(message) = &ask.message {
             sections.push(
-                enz_text(message.clone())
+                enz_text(message.text())
                     .size(TextSize::Footnote)
                     .width(Length::Fill)
                     .into_element(),
@@ -250,7 +261,7 @@ impl App {
                 input
             };
             sections.push(system_dialog::field(
-                &field.label,
+                &i18n::current().text(&field.label),
                 Note::None,
                 input,
                 &palette,
@@ -297,6 +308,12 @@ impl App {
     }
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
+            self.current
+                .as_ref()
+                .and_then(|dialog| dialog.settings.as_ref())
+                .map_or_else(Subscription::none, |watch| {
+                    watch.subscription().map(|_| Message::SettingsChanged)
+                }),
             Subscription::run(agent).map(Message::Agent),
             window::close_requests().map(Message::Closed),
             window::events().filter_map(|(id, event)| {
@@ -328,20 +345,27 @@ fn agent() -> impl iced::futures::Stream<Item = Event> {
                 }
             }
         };
-        let serve = enzimos_shell::network_secrets::run(events.clone(), receiver);
+        let serve = enzimos_shell::dialog_process::connect(events, receiver);
         tokio::select! {
             result = serve => {
                 if let Err(error) = result {
+                    if error.kind() == std::io::ErrorKind::UnexpectedEof {
+                        std::process::exit(0);
+                    }
                     eprintln!("enzimos-network-secrets: {error}");
                     std::process::exit(1);
                 }
             }
-            () = forward => {}
+            () = forward => std::process::exit(0),
         }
     })
 }
 
 fn main() -> iced::Result {
+    if let Err(error) = enzimos_shell::dialog_process::prepare::<Event>() {
+        eprintln!("Credential dialog unavailable: {error}");
+        std::process::exit(1);
+    }
     i18n::initialize();
     enzimos_shell::polkit_agent::exit_with_parent();
     enzui_widgets::app_setup::run_with_services(
@@ -352,4 +376,51 @@ fn main() -> iced::Result {
         enzui_widgets::app_setup::AppServices::default()
             .localizer(enzimos_shell::i18n::localizer().clone()),
     )
+}
+
+#[test]
+fn queued_sign_in_follows_language_changes() {
+    const CHILD: &str = "ENZIM_SIGN_IN_LANGUAGE_TEST";
+    let Some(path) = std::env::var_os(CHILD) else {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        assert!(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .env(CHILD, file.path())
+                .env("ENZUI_SHELL_SETTINGS", file.path())
+                .arg("queued_sign_in_follows_language_changes")
+                .status()
+                .unwrap()
+                .success()
+        );
+        return;
+    };
+    let (mut app, _) = App::new();
+    let (kind, message, fields) = enzimos_shell::network_secrets::fields(
+        &Default::default(),
+        "802-11-wireless-security",
+        &[],
+    )
+    .unwrap();
+    let ask = |id| {
+        Message::Agent(Event::Ask(Ask {
+            id,
+            connection: "Example".into(),
+            kind,
+            message: message.clone(),
+            retry: false,
+            fields: fields.clone(),
+        }))
+    };
+    std::fs::write(&path, r#"{"language":"de"}"#).unwrap();
+    let _ = app.update(ask(1));
+    let _ = app.update(ask(2));
+    assert_eq!(tr("shell-connect"), "Verbinden");
+    std::fs::write(&path, r#"{"language":"fr"}"#).unwrap();
+    let _ = app.update(Message::Agent(Event::Done { id: 1 }));
+    let label = app.current.as_ref().unwrap().ask.fields[0].label.clone();
+    assert_eq!(i18n::current().text(&label), "Mot de passe Wi-Fi");
+    assert_eq!(tr("shell-connect"), "Connecter");
+    std::fs::write(&path, r#"{"language":"de"}"#).unwrap();
+    let _ = app.update(Message::SettingsChanged);
+    assert_eq!(i18n::current().text(&label), "Wi‑Fi-Passwort");
 }

@@ -782,7 +782,7 @@ pub fn enabled() -> bool {
     disabled_path().is_none_or(|path| !path.exists())
 }
 
-fn set_marker(path: &std::path::Path, present: bool) -> std::io::Result<()> {
+pub(crate) fn set_marker(path: &std::path::Path, present: bool) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     if !present {
         match std::fs::remove_file(path) {
@@ -895,6 +895,29 @@ pub fn set_streaming_speech_enabled(enabled: bool) -> Result<(), String> {
     set_marker(&path, !enabled).map_err(|error| error.to_string())
 }
 
+fn local_ai_units(enabled: bool) -> impl Iterator<Item = &'static str> {
+    [
+        "enzimos-ai-broker.socket",
+        "enzimos-ai-setup.service",
+        "enzimos-inference.service",
+        "enzimos-dictation.service",
+        "enzimos-streaming-speech.service",
+    ]
+    .into_iter()
+    .chain(enabled.then_some("enzimos-ai-gateway.service"))
+    .chain((!enabled).then_some("enzimos-ai-broker.service"))
+}
+
+#[test]
+fn explicit_stop_includes_the_listener_and_its_owner() {
+    let stop = local_ai_units(false).collect::<Vec<_>>();
+    assert!(stop.contains(&"enzimos-ai-broker.socket"));
+    assert!(stop.contains(&"enzimos-ai-broker.service"));
+    let start = local_ai_units(true).collect::<Vec<_>>();
+    assert!(start.contains(&"enzimos-ai-broker.socket"));
+    assert!(!start.contains(&"enzimos-ai-broker.service"));
+}
+
 pub fn set_enabled(enabled: bool) -> Result<(), String> {
     let path =
         disabled_path().ok_or_else(|| tr("shell-model-configuration-unavailable").to_owned())?;
@@ -907,20 +930,13 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
         return Err(error.to_string());
     }
 
-    let units = [
-        "enzimos-ai-setup.service",
-        "enzimos-inference.service",
-        "enzimos-dictation.service",
-        "enzimos-streaming-speech.service",
-    ]
-    .into_iter()
-    .chain(enabled.then_some("enzimos-ai-gateway.service"))
-    .filter(|unit| {
-        std::path::Path::new("/usr/lib/systemd/user")
-            .join(unit)
-            .is_file()
-    })
-    .collect::<Vec<_>>();
+    let units = local_ai_units(enabled)
+        .filter(|unit| {
+            std::path::Path::new("/usr/lib/systemd/user")
+                .join(unit)
+                .is_file()
+        })
+        .collect::<Vec<_>>();
     if !units.is_empty() {
         let result = std::process::Command::new("/usr/bin/systemctl")
             .args([

@@ -1,4 +1,4 @@
-use enzimos_shell::i18n::tr;
+use enzimos_shell::i18n::diagnostic as tr;
 use iced::futures::{SinkExt, StreamExt};
 use std::{
     collections::BTreeMap,

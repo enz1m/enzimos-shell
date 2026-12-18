@@ -25,6 +25,7 @@ enum Message {
     Shown(window::Id),
     Focused(window::Id),
     Armed,
+    Idle,
 }
 
 struct Dialog {
@@ -145,6 +146,9 @@ impl App {
     }
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            // Waiting for the blocking broker poll at shutdown would delay the next prompt.
+            Message::Idle if self.current.is_none() && self.queue.is_empty() => std::process::exit(0),
+            Message::Idle => Task::none(),
             Message::Pending(mut list) => {
                 debug(|| {
                     format!(
@@ -437,6 +441,11 @@ impl App {
     }
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
+            if self.current.is_none() && self.queue.is_empty() {
+                iced::time::every(Duration::from_secs(10)).map(|_| Message::Idle)
+            } else {
+                Subscription::none()
+            },
             Subscription::run(poll).map(Message::Pending),
             window::close_requests().map(Message::Closed),
             window::events().filter_map(|(id, event)| {

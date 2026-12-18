@@ -7,7 +7,7 @@ use tokio::sync::{mpsc, oneshot};
 use zbus::zvariant::{ObjectPath, Value};
 
 /// An application offered by the portal frontend, with desktop entry metadata.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct ApplicationChoice {
     pub id: String,
     pub name: String,

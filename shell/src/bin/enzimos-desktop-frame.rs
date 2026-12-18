@@ -2,7 +2,7 @@
 use enzimos_shell::desktop_frame::{Appearance, HORIZONTAL_BAND, Piece, SIDE_BAND, valid_output};
 use enzimos_shell::{
     delegate_surface_scale,
-    i18n::{self, tr},
+    i18n::diagnostic as tr,
     surface_scale::{ScaleHandler, ScaleProtocols, SurfaceScale},
 };
 use smithay_client_toolkit::{
@@ -522,7 +522,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 fn main() {
-    i18n::initialize();
     if let Err(error) = run() {
         eprintln!("enzimos-desktop-frame: {error}");
         std::process::exit(1);

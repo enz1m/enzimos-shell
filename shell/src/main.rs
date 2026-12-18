@@ -1400,7 +1400,7 @@ fn main() -> iced::Result {
         && let Some(agent) = std::env::var_os("ENZUI_SHELL_BIN_DIR")
             .map(PathBuf::from)
             .or_else(|| std::env::current_exe().ok()?.parent().map(PathBuf::from))
-            .map(|dir| dir.join("enzimos-polkit-agent"))
+            .map(|dir| dir.join("enzimos-polkit-agent-service"))
             .filter(|path| path.is_file())
     {
         enzimos_shell::polkit_agent::supervise(agent);
@@ -1410,7 +1410,7 @@ fn main() -> iced::Result {
         && let Some(secrets) = std::env::var_os("ENZUI_SHELL_BIN_DIR")
             .map(PathBuf::from)
             .or_else(|| std::env::current_exe().ok()?.parent().map(PathBuf::from))
-            .map(|dir| dir.join("enzimos-network-secrets"))
+            .map(|dir| dir.join("enzimos-network-secrets-service"))
             .filter(|path| path.is_file())
     {
         enzimos_shell::polkit_agent::supervise(secrets);
@@ -1432,7 +1432,10 @@ fn main() -> iced::Result {
             .map(|dir| dir.join("enzimos-agent-consent"))
             .filter(|path| path.is_file())
     {
-        enzimos_shell::polkit_agent::supervise(consent);
+        enzimos_shell::polkit_agent::supervise_when(
+            consent,
+            Some(enzimos_shell::agent_center::wait_for_consent),
+        );
     }
     enzimos_shell::desktop_control::start(compositor.clone(), root.clone());
     // A shell that died while recording left its encoder and sound mix behind.

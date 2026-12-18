@@ -1,7 +1,7 @@
 //! Renders image or colour wallpaper surfaces for the desktop.
 use enzimos_shell::{
     delegate_surface_scale,
-    i18n::{self, tr},
+    i18n::diagnostic as tr,
     surface_scale::{ScaleHandler, ScaleProtocols, SurfaceScale},
 };
 use std::env;
@@ -514,7 +514,6 @@ impl Dispatch<wl_region::WlRegion, ()> for Wallpaper {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    i18n::initialize();
     let mut args = env::args().skip(1);
     let settings = Preferences::parse(&mut args)?;
     let mut overrides = std::collections::HashMap::new();

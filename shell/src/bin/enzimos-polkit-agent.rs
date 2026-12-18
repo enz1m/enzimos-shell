@@ -1,11 +1,11 @@
 //! The enzUI polkit authentication agent: registers for this login session
 //! and shows a password dialog whenever an action needs an administrator.
 
-use enzui_security::secret::SecretText;
 use enzimos_shell::arm_delay::ArmGate;
 use enzimos_shell::i18n::{self, tr};
 use enzimos_shell::polkit_agent::{AuthRequest, Command, Event};
 use enzimos_shell::system_dialog::{self, Note, Refit};
+use enzui_security::secret::SecretText;
 use enzui_theme::EnzTheme;
 use enzui_widgets::{
     button::{ButtonKind, enz_button},
@@ -37,6 +37,7 @@ enum Message {
     Focused(window::Id),
     Shown(window::Id),
     Armed,
+    Appearance,
 }
 
 const APP_ID: &str = "dev.enzim.Authentication";
@@ -56,7 +57,7 @@ struct Dialog {
 struct App {
     current: Option<Dialog>,
     waiting: VecDeque<AuthRequest>,
-    light: bool,
+    theme: EnzTheme,
 }
 
 impl App {
@@ -65,26 +66,31 @@ impl App {
             Self {
                 current: None,
                 waiting: VecDeque::new(),
-                light: Self::appearance(),
+                theme: EnzTheme::dark(),
             },
             Task::none(),
         )
     }
-    fn appearance() -> bool {
-        enzimos_shell::settings::Store::from_environment()
+    fn appearance() -> EnzTheme {
+        use enzui_core::theme_file::ThemePaths;
+        use enzui_theme::EnzThemeMode;
+
+        let light = enzimos_shell::settings::Store::from_environment()
             .and_then(|s| s.load().ok())
-            .is_some_and(|s| s.light)
-    }
-    fn tokens(&self) -> EnzTheme {
-        if self.light {
-            EnzTheme::light()
+            .is_some_and(|s| s.light);
+        let (mut theme, mode) = if light {
+            (EnzTheme::light(), EnzThemeMode::Light)
         } else {
-            EnzTheme::dark()
-        }
+            (EnzTheme::dark(), EnzThemeMode::Dark)
+        };
+        enzimos_shell::theme_store::Store::read(&ThemePaths::from_env())
+            .document()
+            .apply(&mut theme, mode);
+        theme
     }
     fn open(&mut self, request: AuthRequest) -> Task<Message> {
         i18n::initialize();
-        self.light = Self::appearance();
+        self.theme = Self::appearance();
         let mut dialog = Dialog {
             uid: request.preferred,
             request,
@@ -151,6 +157,11 @@ impl App {
                 }
             }
             Message::Armed => {}
+            Message::Appearance => {
+                if self.current.is_some() {
+                    self.theme = Self::appearance();
+                }
+            }
             Message::Agent(Event::Begin(request)) => {
                 if self.current.is_some() {
                     self.waiting.push_back(request);
@@ -164,6 +175,14 @@ impl App {
                     dialog.checking = false;
                     return iced::widget::operation::focus(PASSWORD).chain(self.refit());
                 }
+            }
+            Message::Agent(Event::Retry { id }) => {
+                i18n::initialize();
+                return self.update(Message::Agent(Event::Notice {
+                    id,
+                    text: tr("shell-that-password-is-not-correct-try-again").into(),
+                    error: true,
+                }));
             }
             Message::Agent(Event::Notice { id, text, error }) => {
                 if let Some(dialog) = self.current.as_mut().filter(|d| d.request.id == id) {
@@ -254,10 +273,10 @@ impl App {
         let Some(dialog) = self.current.as_ref().filter(|d| d.window == window) else {
             return Space::new().into();
         };
-        system_dialog::surface(self.measured(dialog), &self.tokens().palette)
+        system_dialog::surface(self.measured(dialog), &self.theme.palette)
     }
     fn body<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
-        let palette = self.tokens().palette;
+        let palette = &self.theme.palette;
         let person = dialog
             .request
             .identities
@@ -370,6 +389,12 @@ impl App {
     }
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
+            if self.current.is_some() {
+                iced::time::every(std::time::Duration::from_millis(500))
+                    .map(|_| Message::Appearance)
+            } else {
+                Subscription::none()
+            },
             Subscription::run(agent).map(Message::Agent),
             window::close_requests().map(Message::Closed),
             window::events().filter_map(|(id, event)| {
@@ -413,26 +438,33 @@ fn agent() -> impl iced::futures::Stream<Item = Event> {
                 }
             }
         };
-        let serve = enzimos_shell::polkit_agent::run(events.clone(), receiver);
+        let serve = enzimos_shell::dialog_process::connect(events, receiver);
         tokio::select! {
             result = serve => {
                 if let Err(error) = result {
+                    if error.kind() == std::io::ErrorKind::UnexpectedEof {
+                        std::process::exit(0);
+                    }
                     eprintln!("enzimos-polkit-agent: {error}");
                     std::process::exit(1);
                 }
             }
-            () = forward => {}
+            () = forward => std::process::exit(0),
         }
     })
 }
 
 fn main() -> iced::Result {
+    if let Err(error) = enzimos_shell::dialog_process::prepare::<Event>() {
+        eprintln!("Credential dialog unavailable: {error}");
+        std::process::exit(1);
+    }
     i18n::initialize();
     enzimos_shell::polkit_agent::exit_with_parent();
     enzui_widgets::app_setup::run_with_services(
         iced::daemon(App::new, App::update, App::view)
             .title(|_: &App, _| tr("shell-authentication-required").to_owned())
-            .theme(|app: &App, _| app.tokens().iced_theme())
+            .theme(|app: &App, _| app.theme.iced_theme())
             .subscription(App::subscription),
         enzui_widgets::app_setup::AppServices::default()
             .localizer(enzimos_shell::i18n::localizer().clone()),
@@ -450,7 +482,7 @@ mod tests {
         let mut app = App {
             current: None,
             waiting: VecDeque::new(),
-            light: false,
+            theme: EnzTheme::dark(),
         };
         let _ = app.open(AuthRequest {
             id: 7,
@@ -474,6 +506,47 @@ mod tests {
             text: text.map(Into::into),
             repeat: false,
         })
+    }
+
+    #[test]
+    fn retry_uses_current_language() {
+        let Some(path) = std::env::var_os("ENZUI_RETRY_SETTINGS") else {
+            let file = tempfile::NamedTempFile::new().unwrap();
+            assert!(
+                std::process::Command::new(std::env::current_exe().unwrap())
+                    .env("ENZUI_RETRY_SETTINGS", file.path())
+                    .env("ENZUI_SHELL_SETTINGS", file.path())
+                    .arg("retry_uses_current_language")
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            return;
+        };
+        let mut app = prompting();
+        for lang in ["fr", "de"] {
+            std::fs::write(&path, format!(r#"{{"language":"{lang}"}}"#)).unwrap();
+            let _ = app.update(Message::Agent(Event::Retry { id: 7 }));
+            assert_eq!(
+                app.current.as_ref().unwrap().notice.as_ref().unwrap().0,
+                tr("shell-that-password-is-not-correct-try-again")
+            );
+            assert!(i18n::current().locale().to_string().starts_with(lang));
+        }
+    }
+
+    #[test]
+    fn appearance_refresh_preserves_prompt_and_input() {
+        let mut app = prompting();
+        let dialog = app.current.as_mut().unwrap();
+        dialog.password = SecretText::new("example".into());
+        let window = dialog.window;
+        let _ = app.update(Message::Appearance);
+        let dialog = app.current.as_ref().unwrap();
+        assert_eq!(dialog.window, window);
+        assert_eq!(dialog.request.id, 7);
+        assert!(dialog.password.expose_secret() == "example");
+        assert!(dialog.prompt.is_some());
     }
 
     #[test]

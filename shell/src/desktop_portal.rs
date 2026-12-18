@@ -10,12 +10,13 @@ use tokio::sync::{mpsc, oneshot};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
 mod access_peer;
+pub mod renderer;
 pub mod scan;
 
 pub const BUS_NAME: &str = "org.freedesktop.impl.portal.desktop.enzui";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Open,
     Save,
@@ -24,13 +25,13 @@ pub enum Kind {
 
 /// One pattern of a filter: a shell glob such as `*.png`, or a MIME type
 /// such as `image/png` or `image/*`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Pattern {
     Glob(String),
     Mime(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Filter {
     pub name: String,
     pub patterns: Vec<Pattern>,
@@ -120,7 +121,7 @@ fn glob_matches(glob: &str, name: &str) -> bool {
     glob[g..].iter().all(|c| *c == '*')
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     pub id: u64,
     pub kind: Kind,
@@ -134,14 +135,16 @@ pub struct Request {
     pub filters: Vec<Filter>,
     pub current_filter: Option<usize>,
     pub current_name: Option<String>,
+    #[serde(with = "renderer::optional_path")]
     pub current_folder: Option<PathBuf>,
+    #[serde(with = "renderer::optional_path")]
     pub current_file: Option<PathBuf>,
     /// SaveFiles: the names to save.
     pub files: Vec<String>,
     pub choices: Vec<FileChoice>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct FileChoice {
     pub id: String,
     pub label: String,
@@ -149,9 +152,10 @@ pub struct FileChoice {
     pub value: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Chosen {
+        #[serde(with = "renderer::paths")]
         paths: Vec<PathBuf>,
         filter: Option<usize>,
         choices: Vec<(String, String)>,
@@ -160,23 +164,42 @@ pub enum Outcome {
 }
 
 /// The frontend asking whether an app may do something.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum AccessText {
+    Caller(String),
+    Label(String),
+    Background(String),
+}
+
+impl AccessText {
+    pub fn text(&self) -> String {
+        match self {
+            Self::Caller(text) => text.clone(),
+            Self::Label(key) => crate::i18n::current().text(key),
+            Self::Background(name) => {
+                tr!("shell-is-running-in-the-background", "arg0" => name.clone())
+            }
+        }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AccessRequest {
     pub id: u64,
     pub app_id: String,
     pub parent: String,
     pub modal: bool,
-    pub title: String,
-    pub subtitle: String,
-    pub body: String,
-    pub grant_label: String,
-    pub deny_label: String,
+    pub title: AccessText,
+    pub subtitle: AccessText,
+    pub body: AccessText,
+    pub grant_label: AccessText,
+    pub deny_label: AccessText,
     /// Checkboxes the caller offers beside the decision.
     pub choices: Vec<AccessChoice>,
 }
 
 /// A yes/no option of an access request, such as remembering the decision.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AccessChoice {
     pub id: String,
     pub label: String,
@@ -184,7 +207,7 @@ pub struct AccessChoice {
 }
 
 /// The person's decision on an access request.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct AccessAnswer {
     pub granted: bool,
     /// The final state of each offered choice.
@@ -202,7 +225,11 @@ impl From<bool> for AccessAnswer {
 
 #[derive(Debug)]
 pub enum Event {
-    Scan(String, Option<(String, oneshot::Sender<scan::Answer>)>),
+    Scan(
+        String,
+        Option<(String, oneshot::Sender<scan::Answer>)>,
+        Option<oneshot::Sender<()>>,
+    ),
     Begin(Request, oneshot::Sender<Outcome>),
     Access(AccessRequest, oneshot::Sender<AccessAnswer>),
     Print(
@@ -625,16 +652,16 @@ impl Access {
                 .get("modal")
                 .and_then(|v| bool::try_from(v).ok())
                 .unwrap_or(true),
-            title: bounded(title, 200),
-            subtitle: bounded(subtitle, 400),
-            body: bounded(body, 1000),
+            title: AccessText::Caller(bounded(title, 200)),
+            subtitle: AccessText::Caller(bounded(subtitle, 400)),
+            body: AccessText::Caller(bounded(body, 1000)),
             grant_label: text(&options, "grant_label").map_or_else(
-                || tr("shell-allow").into(),
-                |l| bounded(&l.replace('_', ""), 40),
+                || AccessText::Label("shell-allow".into()),
+                |l| AccessText::Caller(bounded(&l.replace('_', ""), 40)),
             ),
             deny_label: text(&options, "deny_label").map_or_else(
-                || tr("shell-deny").into(),
-                |l| bounded(&l.replace('_', ""), 40),
+                || AccessText::Label("shell-deny".into()),
+                |l| AccessText::Caller(bounded(&l.replace('_', ""), 40)),
             ),
             choices: access_choices(&options),
         };
@@ -904,12 +931,13 @@ impl Background {
             app_id: app_id.chars().take(255).collect(),
             parent: String::new(),
             modal: false,
-            title: tr!("shell-is-running-in-the-background", "arg0" => shown.clone()),
-            subtitle: tr("shell-it-has-no-open-windows").into(),
-            body: tr("shell-allow-it-to-keep-running-if-you-close-it-any-work-it-is-doing-stops")
-                .into(),
-            grant_label: tr("shell-allow").into(),
-            deny_label: tr("shell-close-it").into(),
+            title: AccessText::Background(shown),
+            subtitle: AccessText::Label("shell-it-has-no-open-windows".into()),
+            body: AccessText::Label(
+                "shell-allow-it-to-keep-running-if-you-close-it-any-work-it-is-doing-stops".into(),
+            ),
+            grant_label: AccessText::Label("shell-allow".into()),
+            deny_label: AccessText::Label("shell-close-it".into()),
             choices: Vec::new(),
         };
         let handle: OwnedObjectPath = handle.into();
@@ -1137,7 +1165,52 @@ pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<(), String> {
             None
         }
     };
-    settings_portal::follow(&connection, events).await
+    let update = async {
+        const SERVICE: &str = "enzimos-portal";
+        crate::dialog_process::replacement(SERVICE).await;
+        loop {
+            if tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                connection.monitor_activity(),
+            )
+            .await
+            .is_ok()
+            {
+                continue;
+            }
+            // A frontend keeps settings and background signal subscriptions
+            // across requests. Its disappearance is the handover boundary.
+            let Ok(bus) = zbus::fdo::DBusProxy::new(&connection).await else {
+                continue;
+            };
+            if !matches!(
+                bus.name_has_owner(
+                    zbus::names::BusName::try_from("org.freedesktop.portal.Desktop").unwrap()
+                )
+                .await,
+                Ok(false)
+            ) {
+                continue;
+            }
+            let server = connection.object_server();
+            let Ok(inhibit) = server.interface::<_, portal_inhibit::Inhibit>(PATH).await else {
+                continue;
+            };
+            let Ok(print) = server.interface::<_, print_portal::Print>(PATH).await else {
+                continue;
+            };
+            if inhibit.get().await.active() || print.get().await.prepared() || renderer::busy() {
+                continue;
+            }
+            if crate::dialog_process::stale(SERVICE) {
+                return crate::dialog_process::restart(SERVICE);
+            }
+        }
+    };
+    tokio::select! {
+        result=settings_portal::follow(&connection,events)=>result,
+        result=update=>result,
+    }
 }
 
 #[cfg(test)]
@@ -1354,9 +1427,9 @@ mod tests {
         assert_eq!(request.parent, "wayland:exported-handle");
         assert!(!request.modal);
         assert_eq!(request.app_id, "org.example.App");
-        assert_eq!(request.title, "Allow access?");
-        assert_eq!(request.subtitle, "Subtitle");
-        assert_eq!(request.body, "Body");
+        assert_eq!(request.title.text(), "Allow access?");
+        assert_eq!(request.subtitle.text(), "Subtitle");
+        assert_eq!(request.body.text(), "Body");
 
         access_denied(close(unrelated).await);
         let duplicate = ask(frontend.clone()).await;
@@ -1418,11 +1491,20 @@ mod tests {
         else {
             panic!("expected Access event");
         };
-        assert_eq!(request.title, "Allow the Assistant to control this computer?");
+        assert_eq!(
+            request.title.text(),
+            "Allow the Assistant to control this computer?"
+        );
 
         // A session that ends while its prompt is open withdraws the prompt.
         remote
-            .call_method(Some(BUS_NAME), handle, Some("org.freedesktop.impl.portal.Request"), "Close", &())
+            .call_method(
+                Some(BUS_NAME),
+                handle,
+                Some("org.freedesktop.impl.portal.Request"),
+                "Close",
+                &(),
+            )
             .await
             .unwrap();
         let answer = tokio::time::timeout(Duration::from_secs(5), pending)
@@ -1430,7 +1512,8 @@ mod tests {
             .unwrap()
             .unwrap()
             .unwrap();
-        let (response, _): (u32, HashMap<String, OwnedValue>) = answer.body().deserialize().unwrap();
+        let (response, _): (u32, HashMap<String, OwnedValue>) =
+            answer.body().deserialize().unwrap();
         assert_eq!(response, 1);
         assert!(matches!(events_rx.try_recv(), Ok(Event::Close(id)) if id == request.id));
     }

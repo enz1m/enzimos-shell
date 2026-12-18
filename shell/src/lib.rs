@@ -57,6 +57,8 @@ pub mod desktop_glass;
 pub mod desktop_portal;
 pub mod desktop_preferences;
 pub mod desktop_session;
+mod dialog_launcher;
+pub mod dialog_process;
 pub mod dev_monitor;
 pub mod developer_tools;
 pub mod disks;

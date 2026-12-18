@@ -1051,6 +1051,7 @@ impl App {
         request: AccessRequest,
         reply: oneshot::Sender<AccessAnswer>,
     ) -> Task<Message> {
+        i18n::initialize();
         let parent = request.parent.clone();
         let modal = request.modal;
         let consent = Consent {
@@ -1104,7 +1105,7 @@ impl App {
         }
         match (self.dialogs.get(&window), self.consents.get(&window)) {
             (Some(dialog), _) => dialog.title(),
-            (None, Some(consent)) => consent.request.title.clone(),
+            (None, Some(consent)) => consent.request.title.text(),
             _ => tr("shell-files").to_owned(),
         }
     }
@@ -1378,15 +1379,15 @@ impl App {
             Message::Portal(Incoming(event)) => {
                 match event.lock().ok().and_then(|mut e| e.take()) {
                     Some(Event::Appearance { light }) => {
+                        i18n::initialize();
                         self.themes.set_mode_override(Some(theme_mode(light)));
                     }
                     Some(Event::Begin(request, reply)) => {
+                        i18n::initialize();
                         if self.closed.remove(&request.id) {
                             let _ = reply.send(Outcome::Cancelled);
                             return Task::none();
                         }
-                        // The portal stays running across changes to the desktop language.
-                        i18n::initialize();
                         let (window, open) = window::open(window::Settings {
                             size: self.chooser_size,
                             position: window::Position::Centered,
@@ -1420,7 +1421,8 @@ impl App {
                         }
                         return self.show_access(request, reply);
                     }
-                    Some(Event::Scan(preferred, reply)) => {
+                    Some(Event::Scan(preferred, reply, lifetime)) => {
+                        i18n::initialize();
                         if !self.scans.is_empty() {
                             return Task::none();
                         }
@@ -1430,11 +1432,13 @@ impl App {
                             ..chrome_settings("dev.enzim.PortalDialog", ShellLayout::TitlebarContent)
                         });
                         let mut dialog = scan::Dialog::new(preferred, reply);
+                        dialog._lifetime = lifetime;
                         let find = dialog.update(window, scan::Action::Search);
                         self.scans.insert(window, dialog);
                         return Task::batch([open.map(Message::Shown), find]);
                     }
                     Some(Event::Print(request, reply)) => {
+                        i18n::initialize();
                         if self.closed.remove(&request.id) {
                             return Task::none();
                         }
@@ -1453,6 +1457,7 @@ impl App {
                         return open.map(Message::Shown);
                     }
                     Some(Event::Dialog(request, reply)) => {
+                        i18n::initialize();
                         if self.closed.remove(&request.id) {
                             return Task::none();
                         }
@@ -2036,15 +2041,16 @@ impl App {
     ) -> (Element<'a, Message>, Element<'a, Message>) {
         let palette = self.tokens().palette.clone();
         let request = &consent.request;
+        let title = request.title.text();
         let mut content = column![
             row![
                 enzui_widgets::icon::enz_icon(CONSENT_ICON)
                     .size(22.0)
                     .into_element(),
-                enz_text(if request.title.is_empty() {
-                    format!("Allow {}?", request.app_id)
+                enz_text(if title.is_empty() {
+                    format!("{} · {}", tr("shell-allow"), request.app_id)
                 } else {
-                    request.title.clone()
+                    title
                 })
                 .size(TextSize::Title3)
                 .weight_rung(enzui_theme::WeightRung::Semibold)
@@ -2054,7 +2060,7 @@ impl App {
             .align_y(Alignment::Center),
         ]
         .spacing(10);
-        for line in [&request.subtitle, &request.body] {
+        for line in [request.subtitle.text(), request.body.text()] {
             if !line.is_empty() {
                 content = content.push(
                     enz_text(line.clone())
@@ -2084,11 +2090,11 @@ impl App {
         }
         let buttons = row![
             Space::new().width(Length::Fill),
-            enz_button(request.deny_label.clone(), Message::Grant(window, false))
+            enz_button(request.deny_label.text(), Message::Grant(window, false))
                 .kind(ButtonKind::Secondary)
                 .id("access-deny".into())
                 .into_element(),
-            enz_button(request.grant_label.clone(), Message::Grant(window, true))
+            enz_button(request.grant_label.text(), Message::Grant(window, true))
                 .id("access-grant".into())
                 .enabled(consent.gate.armed())
                 .into_element(),
@@ -2912,7 +2918,7 @@ fn portal() -> impl iced::futures::Stream<Item = Incoming> {
             }
         };
         tokio::select! {
-            result = desktop_portal::run(events) => {
+            result = desktop_portal::renderer::connect(events) => {
                 if let Err(error) = result {
                     eprintln!("enzimos-portal: {error}");
                     std::process::exit(1);
@@ -2924,6 +2930,18 @@ fn portal() -> impl iced::futures::Stream<Item = Incoming> {
 }
 
 fn main() -> iced::Result {
+    if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--dialog")) {
+        if let Err(error) = desktop_portal::renderer::serve() {
+            eprintln!("enzimos-portal: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Err(error)=desktop_portal::renderer::prepare() {
+        eprintln!("Portal renderer unavailable: {error}");
+        std::process::exit(1);
+    }
+    enzimos_shell::polkit_agent::exit_with_parent();
     i18n::initialize();
     enzui_widgets::app_setup::run_with_services(
         iced::daemon(App::new, App::update, App::view)

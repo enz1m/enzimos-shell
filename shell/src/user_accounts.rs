@@ -124,21 +124,7 @@ async fn user(c: &Connection, uid: u32) -> Result<Proxy<'_>, String> {
 }
 /// Persist the desktop language for the installed login screen.
 pub async fn set_language(language: enzimos_shell::i18n::Language) -> Result<(), String> {
-    use enzimos_shell::i18n::Language;
-    let locale = match language {
-        Language::Automatic => "",
-        Language::English => "en_US.UTF-8",
-        Language::BritishEnglish => "en_GB.UTF-8",
-        Language::German => "de_DE.UTF-8",
-        Language::Spanish => "es_ES.UTF-8",
-        Language::French => "fr_FR.UTF-8",
-        Language::Italian => "it_IT.UTF-8",
-        Language::Hungarian => "hu_HU.UTF-8",
-        Language::Dutch => "nl_NL.UTF-8",
-        Language::Polish => "pl_PL.UTF-8",
-        Language::BrazilianPortuguese => "pt_BR.UTF-8",
-        Language::Swedish => "sv_SE.UTF-8",
-    };
+    let locale = language.posix_locale();
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         let connection = connection().await?;
         let profile = user(&connection, rustix::process::getuid().as_raw()).await?;

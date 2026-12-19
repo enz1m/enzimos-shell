@@ -50,3 +50,7 @@ posix = "sv_SE.UTF-8"
 [zh-Hans]
 label = "简体中文"
 posix = "zh_CN.UTF-8"
+
+[hi]
+label = "हिन्दी"
+posix = "hi_IN.UTF-8"

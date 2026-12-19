@@ -26,6 +26,7 @@ pub mod background_apps;
 pub mod ai_calibration_activity;
 pub mod backup_activity;
 pub mod backup_notices;
+pub mod live_update_activity;
 pub mod bar_geometry;
 pub mod bounds_probe;
 pub mod bar_item;

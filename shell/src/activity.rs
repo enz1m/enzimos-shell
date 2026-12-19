@@ -7,12 +7,23 @@
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
 use serde::Deserialize;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 pub const PROTOCOL_VERSION: u32 = 1;
 const MAX_JOBS: usize = 64;
 const MAX_LINE: usize = 256 * 1024;
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
+
+/// Minimum elapsed time before a [`Visibility::WhenUnfocused`] job may appear in the Shell bar.
+pub const MIN_REVEAL_ELAPSED: Duration = Duration::from_millis(2500);
+/// Minimum estimated remaining time required at reveal for jobs with progress or ETA.
+pub const MIN_REVEAL_REMAINING: Duration = Duration::from_millis(1500);
+/// Maximum additional hold past [`MIN_REVEAL_ELAPSED`] before any still-unfinished job must show.
+pub const MAX_REVEAL_HOLD: Duration = Duration::from_millis(5000);
+/// Total elapsed time (`MIN_REVEAL_ELAPSED + MAX_REVEAL_HOLD`, 7.5 s) after which any
+/// still-unfinished job reveals unconditionally regardless of ETA or progress.
+pub const FORCE_REVEAL_ELAPSED: Duration = Duration::from_millis(7500);
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -188,6 +199,134 @@ impl Windows {
             Some(token) => *pid == job.peer_pid && tag.as_deref() == Some(token.as_str()),
             None => *pid == job.peer_pid,
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct SeenJob {
+    first_seen: Instant,
+    revealed: bool,
+}
+
+/// Central anti-noise reveal gate for the Shell bar.
+///
+/// [`Visibility::Always`] jobs (timers, dictation, active recording, OS jobs) reveal
+/// immediately. [`Visibility::WhenUnfocused`] jobs — including third-party LauncherEntry
+/// jobs — stay hidden until they have run for at least [`MIN_REVEAL_ELAPSED`] (2.5 s) and,
+/// when progress or an ETA is present, have at least [`MIN_REVEAL_REMAINING`] (1.5 s)
+/// estimated remaining. Once revealed, a job stays visible through its completion linger.
+#[derive(Clone, Debug, Default)]
+pub struct RevealGate {
+    seen: HashMap<String, SeenJob>,
+}
+
+impl RevealGate {
+    pub fn clear(&mut self) {
+        self.seen.clear();
+    }
+
+    /// Synchronises tracked jobs with `snapshot` and latches any job eligible at `now`.
+    pub fn sync(&mut self, snapshot: &Snapshot, now: Instant) -> bool {
+        let live: HashSet<&str> = snapshot.jobs.iter().map(|job| job.id.as_str()).collect();
+        self.seen.retain(|id, _| live.contains(id.as_str()));
+        let mut newly_revealed = false;
+        for job in &snapshot.jobs {
+            let entry = self.seen.entry(job.id.clone()).or_insert(SeenJob {
+                first_seen: now,
+                revealed: job.work.visibility == Visibility::Always,
+            });
+            if !entry.revealed && Self::qualifies(job, entry.first_seen, snapshot.received, now) {
+                entry.revealed = true;
+                newly_revealed = true;
+            }
+        }
+        newly_revealed
+    }
+
+    /// Re-evaluates unrevealed jobs at `now` (e.g. when a reveal timer fires).
+    pub fn evaluate(&mut self, snapshot: &Snapshot, now: Instant) -> bool {
+        let mut newly_revealed = false;
+        for job in &snapshot.jobs {
+            if let Some(entry) = self.seen.get_mut(&job.id)
+                && !entry.revealed
+                && Self::qualifies(job, entry.first_seen, snapshot.received, now)
+            {
+                entry.revealed = true;
+                newly_revealed = true;
+            }
+        }
+        newly_revealed
+    }
+
+    /// Whether `job` has passed the reveal gate and may be shown in the bar or dock.
+    #[must_use]
+    pub fn is_revealed(&self, job: &Job) -> bool {
+        job.work.visibility == Visibility::Always
+            || self.seen.get(&job.id).is_some_and(|entry| entry.revealed)
+    }
+
+    /// Earliest instant at which an unrevealed unfinished job should be re-evaluated:
+    /// first at [`MIN_REVEAL_ELAPSED`] (2.5 s), and if still held by ETA/progress, again at
+    /// [`FORCE_REVEAL_ELAPSED`] (7.5 s) so a stalled or finalizing job is never hidden forever.
+    #[must_use]
+    pub fn next_deadline(&self, snapshot: &Snapshot, now: Instant) -> Option<Instant> {
+        snapshot
+            .jobs
+            .iter()
+            .filter(|job| job.work.visibility == Visibility::WhenUnfocused && job.outcome.is_none())
+            .filter_map(|job| self.seen.get(&job.id))
+            .filter(|entry| !entry.revealed)
+            .filter_map(|entry| {
+                let first = entry.first_seen.checked_add(MIN_REVEAL_ELAPSED)?;
+                if first > now {
+                    return Some(first);
+                }
+                let force = entry.first_seen.checked_add(FORCE_REVEAL_ELAPSED)?;
+                (force > now).then_some(force)
+            })
+            .min()
+    }
+
+    fn qualifies(job: &Job, first_seen: Instant, received: Instant, now: Instant) -> bool {
+        if job.work.visibility == Visibility::Always {
+            return true;
+        }
+        if job.outcome.is_some() {
+            return false;
+        }
+        let elapsed = now.saturating_duration_since(first_seen);
+        if elapsed < MIN_REVEAL_ELAPSED {
+            return false;
+        }
+        // Any job still unfinished past the max hold must show regardless of ETA or progress
+        // (covers progress jumps, stalled 100% finalizing, and underestimated/stale ETAs).
+        if elapsed >= FORCE_REVEAL_ELAPSED {
+            return true;
+        }
+        if let Some(eta_ms) = job.work.eta_ms {
+            if job.work.state == State::Running {
+                let since_update =
+                    Duration::from_millis(job.age_ms) + now.saturating_duration_since(received);
+                let remaining = Duration::from_millis(eta_ms).saturating_sub(since_update);
+                return remaining >= MIN_REVEAL_REMAINING;
+            }
+            return true;
+        }
+        if let Some(progress) = job.work.progress {
+            if progress.done >= progress.total {
+                // Finalizing at 100%: hold past 2.5 s so instant completions stay quiet,
+                // while FORCE_REVEAL_ELAPSED guarantees long finalization still reveals.
+                return false;
+            }
+            if progress.done == 0 {
+                return true;
+            }
+            let remaining_units = progress.total - progress.done;
+            let remaining_secs =
+                elapsed.as_secs_f64() * (remaining_units as f64 / progress.done as f64);
+            return remaining_secs >= MIN_REVEAL_REMAINING.as_secs_f64();
+        }
+        true
     }
 }
 
@@ -384,5 +523,405 @@ async fn follow(
             .send(Event::Snapshot(Box::new(snapshot)))
             .await
             .map_err(|_| ())?;
+    }
+}
+
+#[cfg(test)]
+mod reveal_gate_tests {
+    use super::*;
+
+    fn snapshot_at(jobs: Vec<Job>, at: Instant) -> Snapshot {
+        Snapshot {
+            generation: "gen-1".into(),
+            revision: 1,
+            jobs,
+            received: at,
+        }
+    }
+
+    fn job(
+        id: &str,
+        app_id: &str,
+        visibility: Visibility,
+        progress: Option<Progress>,
+        eta_ms: Option<u64>,
+        outcome: Option<Outcome>,
+    ) -> Job {
+        Job {
+            id: id.into(),
+            app_id: app_id.into(),
+            peer_pid: 42,
+            work: Work {
+                visibility,
+                job: id.into(),
+                label: "Work".into(),
+                detail: String::new(),
+                state: State::Running,
+                progress,
+                eta_ms,
+                window_token: None,
+            },
+            outcome,
+            age_ms: 0,
+        }
+    }
+
+    #[test]
+    fn short_1200ms_job_never_shows() {
+        let t0 = Instant::now();
+        let mut gate = RevealGate::default();
+        let running = job(
+            "1:copy-short",
+            "dev.enzim.Files",
+            Visibility::WhenUnfocused,
+            Some(Progress {
+                done: 1,
+                total: 10,
+                unit: Unit::Items,
+            }),
+            None,
+            None,
+        );
+        let snap0 = snapshot_at(vec![running.clone()], t0);
+        gate.sync(&snap0, t0);
+        assert!(!gate.is_revealed(&snap0.jobs[0]));
+        assert_eq!(gate.next_deadline(&snap0, t0), Some(t0 + MIN_REVEAL_ELAPSED));
+
+        let t_mid = t0 + Duration::from_millis(800);
+        let mid = job(
+            "1:copy-short",
+            "dev.enzim.Files",
+            Visibility::WhenUnfocused,
+            Some(Progress {
+                done: 7,
+                total: 10,
+                unit: Unit::Items,
+            }),
+            None,
+            None,
+        );
+        let snap_mid = snapshot_at(vec![mid], t_mid);
+        gate.sync(&snap_mid, t_mid);
+        assert!(!gate.is_revealed(&snap_mid.jobs[0]));
+
+        let t_end = t0 + Duration::from_millis(1200);
+        let finished = job(
+            "1:copy-short",
+            "dev.enzim.Files",
+            Visibility::WhenUnfocused,
+            Some(Progress {
+                done: 10,
+                total: 10,
+                unit: Unit::Items,
+            }),
+            None,
+            Some(Outcome::Succeeded),
+        );
+        let snap_end = snapshot_at(vec![finished], t_end);
+        gate.sync(&snap_end, t_end);
+        assert!(
+            !gate.is_revealed(&snap_end.jobs[0]),
+            "a 1.2 s job must never reveal, including on completion"
+        );
+    }
+
+    #[test]
+    fn small_photo_import_never_shows() {
+        let t0 = Instant::now();
+        let mut gate = RevealGate::default();
+        // 4-photo import: at 2.5 s, 3 of 4 photos are done -> ~0.83 s remaining (< 1.5 s).
+        let snap0 = snapshot_at(
+            vec![job(
+                "2:import-small",
+                "dev.enzim.Photos",
+                Visibility::WhenUnfocused,
+                Some(Progress {
+                    done: 0,
+                    total: 4,
+                    unit: Unit::Items,
+                }),
+                None,
+                None,
+            )],
+            t0,
+        );
+        gate.sync(&snap0, t0);
+        assert!(!gate.is_revealed(&snap0.jobs[0]));
+
+        let t_2500 = t0 + MIN_REVEAL_ELAPSED;
+        let snap_2500 = snapshot_at(
+            vec![job(
+                "2:import-small",
+                "dev.enzim.Photos",
+                Visibility::WhenUnfocused,
+                Some(Progress {
+                    done: 3,
+                    total: 4,
+                    unit: Unit::Items,
+                }),
+                None,
+                None,
+            )],
+            t_2500,
+        );
+        gate.sync(&snap_2500, t_2500);
+        assert!(
+            !gate.is_revealed(&snap_2500.jobs[0]),
+            "a 4-photo import nearly finished at 2.5 s must stay hidden"
+        );
+
+        let t_done = t0 + Duration::from_millis(3300);
+        let snap_done = snapshot_at(
+            vec![job(
+                "2:import-small",
+                "dev.enzim.Photos",
+                Visibility::WhenUnfocused,
+                Some(Progress {
+                    done: 4,
+                    total: 4,
+                    unit: Unit::Items,
+                }),
+                None,
+                Some(Outcome::Succeeded),
+            )],
+            t_done,
+        );
+        gate.sync(&snap_done, t_done);
+        assert!(!gate.is_revealed(&snap_done.jobs[0]));
+    }
+
+    #[test]
+    fn ten_second_copy_shows_after_2500ms() {
+        let t0 = Instant::now();
+        let mut gate = RevealGate::default();
+        let snap0 = snapshot_at(
+            vec![job(
+                "3:copy-10s",
+                "dev.enzim.Files",
+                Visibility::WhenUnfocused,
+                Some(Progress {
+                    done: 0,
+                    total: 100,
+                    unit: Unit::Bytes,
+                }),
+                None,
+                None,
+            )],
+            t0,
+        );
+        gate.sync(&snap0, t0);
+        assert!(!gate.is_revealed(&snap0.jobs[0]));
+
+        let t_2400 = t0 + Duration::from_millis(2400);
+        let snap_2400 = snapshot_at(
+            vec![job(
+                "3:copy-10s",
+                "dev.enzim.Files",
+                Visibility::WhenUnfocused,
+                Some(Progress {
+                    done: 24,
+                    total: 100,
+                    unit: Unit::Bytes,
+                }),
+                None,
+                None,
+            )],
+            t_2400,
+        );
+        gate.sync(&snap_2400, t_2400);
+        assert!(!gate.is_revealed(&snap_2400.jobs[0]));
+
+        // At 2.5 s, 25% is done -> 7.5 s estimated remaining (>= 1.5 s) -> reveals.
+        let t_2500 = t0 + MIN_REVEAL_ELAPSED;
+        let snap_2500 = snapshot_at(
+            vec![job(
+                "3:copy-10s",
+                "dev.enzim.Files",
+                Visibility::WhenUnfocused,
+                Some(Progress {
+                    done: 25,
+                    total: 100,
+                    unit: Unit::Bytes,
+                }),
+                None,
+                None,
+            )],
+            t_2500,
+        );
+        assert!(gate.sync(&snap_2500, t_2500));
+        assert!(gate.is_revealed(&snap_2500.jobs[0]));
+
+        // Once revealed, stays visible near completion and during completion linger.
+        let t_9500 = t0 + Duration::from_millis(9500);
+        let snap_9500 = snapshot_at(
+            vec![job(
+                "3:copy-10s",
+                "dev.enzim.Files",
+                Visibility::WhenUnfocused,
+                Some(Progress {
+                    done: 95,
+                    total: 100,
+                    unit: Unit::Bytes,
+                }),
+                None,
+                None,
+            )],
+            t_9500,
+        );
+        gate.sync(&snap_9500, t_9500);
+        assert!(gate.is_revealed(&snap_9500.jobs[0]));
+
+        let t_done = t0 + Duration::from_secs(10);
+        let snap_done = snapshot_at(
+            vec![job(
+                "3:copy-10s",
+                "dev.enzim.Files",
+                Visibility::WhenUnfocused,
+                Some(Progress {
+                    done: 100,
+                    total: 100,
+                    unit: Unit::Bytes,
+                }),
+                None,
+                Some(Outcome::Succeeded),
+            )],
+            t_done,
+        );
+        gate.sync(&snap_done, t_done);
+        assert!(gate.is_revealed(&snap_done.jobs[0]));
+    }
+
+    #[test]
+    fn visibility_always_and_eta_gate_behave_as_specified() {
+        let t0 = Instant::now();
+        let mut gate = RevealGate::default();
+        let timer = job(
+            "4:timer",
+            "dev.enzim.Clock",
+            Visibility::Always,
+            None,
+            Some(60_000),
+            None,
+        );
+        let short_eta = job(
+            "5:short-eta",
+            "org.mozilla.firefox",
+            Visibility::WhenUnfocused,
+            None,
+            Some(3500),
+            None,
+        );
+        let snap0 = snapshot_at(vec![timer, short_eta], t0);
+        gate.sync(&snap0, t0);
+        assert!(
+            gate.is_revealed(&snap0.jobs[0]),
+            "Visibility::Always must show immediately"
+        );
+        assert!(!gate.is_revealed(&snap0.jobs[1]));
+
+        // At 2.5 s, short_eta has only 1.0 s left (< 1.5 s) -> stays hidden,
+        // and next_deadline schedules the FORCE_REVEAL_ELAPSED fallback timer.
+        let t_2500 = t0 + MIN_REVEAL_ELAPSED;
+        assert!(!gate.evaluate(&snap0, t_2500));
+        assert!(!gate.is_revealed(&snap0.jobs[1]));
+        assert_eq!(
+            gate.next_deadline(&snap0, t_2500),
+            Some(t0 + FORCE_REVEAL_ELAPSED)
+        );
+    }
+
+    #[test]
+    fn progress_jump_then_stall_reveals_at_max_hold() {
+        let t0 = Instant::now();
+        let mut gate = RevealGate::default();
+        // 9 of 10 items done quickly, then 10th item stalls with no new snapshots.
+        let snap = snapshot_at(
+            vec![job(
+                "6:jump-stall",
+                "dev.enzim.Photos",
+                Visibility::WhenUnfocused,
+                Some(Progress {
+                    done: 9,
+                    total: 10,
+                    unit: Unit::Items,
+                }),
+                None,
+                None,
+            )],
+            t0,
+        );
+        gate.sync(&snap, t0);
+        let t_2500 = t0 + MIN_REVEAL_ELAPSED;
+        assert!(!gate.evaluate(&snap, t_2500));
+        assert!(!gate.is_revealed(&snap.jobs[0]));
+        assert_eq!(
+            gate.next_deadline(&snap, t_2500),
+            Some(t0 + FORCE_REVEAL_ELAPSED)
+        );
+
+        let t_force = t0 + FORCE_REVEAL_ELAPSED;
+        assert!(gate.evaluate(&snap, t_force));
+        assert!(gate.is_revealed(&snap.jobs[0]));
+        assert_eq!(gate.next_deadline(&snap, t_force), None);
+    }
+
+    #[test]
+    fn done_equals_total_while_finalizing_reveals_at_max_hold() {
+        let t0 = Instant::now();
+        let mut gate = RevealGate::default();
+        let snap = snapshot_at(
+            vec![job(
+                "7:finalizing",
+                "dev.enzim.Files",
+                Visibility::WhenUnfocused,
+                Some(Progress {
+                    done: 100,
+                    total: 100,
+                    unit: Unit::Bytes,
+                }),
+                None,
+                None,
+            )],
+            t0,
+        );
+        gate.sync(&snap, t0);
+        let t_2500 = t0 + MIN_REVEAL_ELAPSED;
+        assert!(!gate.evaluate(&snap, t_2500));
+        assert_eq!(
+            gate.next_deadline(&snap, t_2500),
+            Some(t0 + FORCE_REVEAL_ELAPSED)
+        );
+
+        let t_force = t0 + FORCE_REVEAL_ELAPSED;
+        assert!(gate.evaluate(&snap, t_force));
+        assert!(gate.is_revealed(&snap.jobs[0]));
+    }
+
+    #[test]
+    fn underestimated_or_stalled_eta_reveals_at_max_hold() {
+        let t0 = Instant::now();
+        let mut gate = RevealGate::default();
+        let snap = snapshot_at(
+            vec![job(
+                "8:stalled-eta",
+                "org.mozilla.firefox",
+                Visibility::WhenUnfocused,
+                None,
+                Some(3000),
+                None,
+            )],
+            t0,
+        );
+        gate.sync(&snap, t0);
+        let t_2500 = t0 + MIN_REVEAL_ELAPSED;
+        assert!(!gate.evaluate(&snap, t_2500));
+        assert_eq!(
+            gate.next_deadline(&snap, t_2500),
+            Some(t0 + FORCE_REVEAL_ELAPSED)
+        );
+
+        let t_force = t0 + FORCE_REVEAL_ELAPSED;
+        assert!(gate.evaluate(&snap, t_force));
+        assert!(gate.is_revealed(&snap.jobs[0]));
     }
 }

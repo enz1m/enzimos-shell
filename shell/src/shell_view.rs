@@ -58,6 +58,7 @@ impl Shell {
             enzimos_shell::backup_notices::subscription().map(|()| Message::BackupCheck),
             enzimos_shell::backup_activity::subscription().map(|()| Message::BackupCheck),
             enzimos_shell::ai_calibration_activity::subscription().map(|()| Message::BackupCheck),
+            enzimos_shell::live_update_activity::subscription().map(|()| Message::BackupCheck),
             enzimos_shell::desktop_glass::luminance_changes().map(|()| Message::GlassBackdrop(false)),
             window::events().map(|(id, event)| Message::Window(id, event)),
             iced::event::listen_with_interest(

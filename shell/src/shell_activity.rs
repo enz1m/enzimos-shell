@@ -14,6 +14,8 @@ use std::time::Instant;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Activity {
     snapshot: Option<Snapshot>,
+    gate: activity::RevealGate,
+    reveal_generation: u64,
     windows: Windows,
     icons: HashMap<String, Option<PathBuf>>,
     read_for: Vec<(u32, Option<String>)>,
@@ -32,7 +34,8 @@ impl Activity {
         activity::visible(snapshot, &self.windows)
             .into_iter()
             .filter(|job| {
-                self.windows_current || job.work.visibility == activity::Visibility::Always
+                self.gate.is_revealed(job)
+                    && (self.windows_current || job.work.visibility == activity::Visibility::Always)
             })
             .collect()
     }
@@ -43,6 +46,7 @@ pub(crate) enum ActivityMessage {
     Service(Event),
     Focus,
     Windows(u64, Result<Windows, String>),
+    RevealCheck(u64),
     Tick,
 }
 
@@ -67,6 +71,7 @@ impl Shell {
             return launcher_entry;
         };
         if jobs.next().is_some()
+            || !self.activity.gate.is_revealed(job)
             || job.work.state == activity::State::Paused
             || (job.work.visibility != activity::Visibility::Always
                 && (!self.activity.windows_current || self.activity.windows.is_origin(job)))
@@ -128,6 +133,8 @@ impl Shell {
                             enzimos_shell::search::catalogue::icon_for_app_id(&job.app_id)
                         });
                 }
+                let now = Instant::now();
+                self.activity.gate.sync(&snapshot, now);
                 let owners: Vec<(u32, Option<String>)> = snapshot
                     .jobs
                     .iter()
@@ -135,6 +142,7 @@ impl Shell {
                     .map(|job| (job.peer_pid, job.work.window_token.clone()))
                     .collect();
                 self.activity.snapshot = Some(*snapshot);
+                let reveal = self.schedule_activity_reveal(now);
                 if !owners.is_empty()
                     && (!self.activity.windows_current
                         || owners
@@ -143,13 +151,15 @@ impl Shell {
                 {
                     self.activity.read_for = owners;
                     self.activity.invalidate_windows();
-                    return self.read_activity_windows();
+                    return Task::batch([reveal, self.read_activity_windows()]);
                 }
-                self.sync_activity_panel()
+                Task::batch([reveal, self.sync_activity_panel()])
             }
             ActivityMessage::Service(Event::Cleared) => {
                 self.quiet = self.activity.snapshot.is_none();
                 self.activity.snapshot = None;
+                self.activity.gate.clear();
+                self.activity.reveal_generation = self.activity.reveal_generation.wrapping_add(1);
                 self.activity.read_for.clear();
                 self.activity.invalidate_windows();
                 self.sync_activity_panel()
@@ -173,6 +183,25 @@ impl Shell {
                 }
                 self.sync_activity_panel()
             }
+            ActivityMessage::RevealCheck(generation) => {
+                if generation != self.activity.reveal_generation {
+                    self.quiet = true;
+                    return Task::none();
+                }
+                let now = Instant::now();
+                let revealed = self
+                    .activity
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| self.activity.gate.evaluate(snapshot, now));
+                let next = self.schedule_activity_reveal(now);
+                if !revealed {
+                    self.quiet = true;
+                    return next;
+                }
+                self.quiet = false;
+                Task::batch([next, self.sync_activity_panel()])
+            }
             ActivityMessage::Tick => {
                 self.redraw_only = self.activity_panel_window();
                 self.quiet = self.redraw_only.is_none();
@@ -193,9 +222,29 @@ impl Shell {
         )
     }
 
+    fn schedule_activity_reveal(&mut self, now: Instant) -> Task<Message> {
+        let Some(deadline) = self
+            .activity
+            .snapshot
+            .as_ref()
+            .and_then(|snapshot| self.activity.gate.next_deadline(snapshot, now))
+        else {
+            return Task::none();
+        };
+        self.activity.reveal_generation = self.activity.reveal_generation.wrapping_add(1);
+        let generation = self.activity.reveal_generation;
+        let wait = deadline.saturating_duration_since(now);
+        Task::perform(
+            async move { tokio::time::sleep(wait).await },
+            move |()| Message::Activity(ActivityMessage::RevealCheck(generation)),
+        )
+    }
+
     pub(crate) fn activity_settings_changed(&mut self) {
         if !self.activity_enabled() {
             self.activity.snapshot = None;
+            self.activity.gate.clear();
+            self.activity.reveal_generation = self.activity.reveal_generation.wrapping_add(1);
             self.activity.read_for.clear();
             self.activity.icons.clear();
             self.activity.invalidate_windows();
@@ -215,8 +264,10 @@ impl Shell {
         self.activity.snapshot.as_ref().is_some_and(|snapshot| {
             self.activity_enabled()
                 && snapshot.jobs.iter().any(|job| {
-                    job.work.visibility == activity::Visibility::Always
-                        || (self.activity.windows_current && !self.activity.windows.is_origin(job))
+                    self.activity.gate.is_revealed(job)
+                        && (job.work.visibility == activity::Visibility::Always
+                            || (self.activity.windows_current
+                                && !self.activity.windows.is_origin(job)))
                 })
         })
     }

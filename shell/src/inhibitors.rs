@@ -28,7 +28,7 @@ pub fn relevant(all: &[Inhibitor], logout: bool) -> Vec<Inhibitor> {
         .filter(|lock| lock.mode == "block")
         .filter(|lock| {
             if logout {
-                lock.uid == uid
+                lock.uid == uid && !lock.what.split(':').all(|what| what == "idle")
             } else {
                 lock.blocks_shutdown()
             }

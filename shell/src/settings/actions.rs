@@ -19,9 +19,10 @@ pub enum QuickAction {
     GameMode,
     Dictation,
     Phone,
+    StayAwake,
 }
 impl QuickAction {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Network,
         Self::Bluetooth,
         Self::Phone,
@@ -33,6 +34,7 @@ impl QuickAction {
         Self::Screenshot,
         Self::Lock,
         Self::Power,
+        Self::StayAwake,
         Self::NightLight,
         Self::PowerMode,
         Self::Keyboard,
@@ -59,6 +61,7 @@ impl QuickAction {
             Self::GameMode => "game_mode",
             Self::Dictation => "dictation",
             Self::Phone => "phone",
+            Self::StayAwake => "stay_awake",
         }
     }
     pub fn label(self) -> &'static str {
@@ -80,6 +83,7 @@ impl QuickAction {
             Self::GameMode => tr("shell-game-mode"),
             Self::Dictation => tr("shell-dictation"),
             Self::Phone => tr("shell-phone-link"),
+            Self::StayAwake => tr("shell-stay-awake"),
         }
     }
     pub(super) fn bit(self) -> u32 {

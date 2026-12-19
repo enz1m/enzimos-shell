@@ -1074,6 +1074,14 @@ impl Shell {
                 }
                 Task::none()
             }
+            Message::StayAwake(enabled) => {
+                let next = enabled
+                    && self
+                        .desired_settings
+                        .shows(enzimos_shell::settings::QuickAction::StayAwake);
+                self.set_stay_awake(next);
+                Task::none()
+            }
             Message::IdleInhibited(result) => {
                 self.idle_inhibition_ready = true;
                 match result {
@@ -1097,7 +1105,9 @@ impl Shell {
                     event: enzimos_shell::idle::Event::Lock,
                     ..
                 },
-            ) if !self.idle_inhibited => self.enqueue_system(Action::Lock),
+            ) if !self.idle_inhibited && !self.stay_awake_active() => {
+                self.enqueue_system(Action::Lock)
+            }
             Message::Idle(
                 _,
                 enzimos_shell::idle::Notice {
@@ -1112,7 +1122,7 @@ impl Shell {
                     ..
                 },
             ) => {
-                if self.controls.allow_power && !self.idle_inhibited {
+                if self.controls.allow_power && !self.idle_inhibited && !self.stay_awake_active() {
                     self.enqueue_system(Action::Suspend)
                 } else {
                     Task::none()

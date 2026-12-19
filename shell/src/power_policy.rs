@@ -428,8 +428,26 @@ async fn run_lid(lid: LidAction) -> Result<(), String> {
     let connection = zbus::Connection::system()
         .await
         .map_err(|_| tr("shell-no-system-bus"))?;
+    run_lid_on(&connection, lid, || async {
+        let _ = crate::session_lock::lock().await;
+    })
+    .await
+}
+
+pub(crate) async fn run_lid_on<F, Fut>(
+    connection: &zbus::Connection,
+    lid: LidAction,
+    mut on_lock: F,
+) -> Result<(), String>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    if lid == LidAction::LockSuspend {
+        return Ok(());
+    }
     let manager = zbus::Proxy::new(
-        &connection,
+        connection,
         "org.freedesktop.login1",
         "/org/freedesktop/login1",
         "org.freedesktop.login1.Manager",
@@ -437,7 +455,7 @@ async fn run_lid(lid: LidAction) -> Result<(), String> {
     .await
     .map_err(|_| tr("shell-logind-is-not-available"))?;
     let upower = zbus::Proxy::new(
-        &connection,
+        connection,
         "org.freedesktop.UPower",
         "/org/freedesktop/UPower",
         "org.freedesktop.UPower",
@@ -455,7 +473,7 @@ async fn run_lid(lid: LidAction) -> Result<(), String> {
     .ok_or_else(|| tr("shell-logind-is-not-available"))?;
     while let Some(change) = changes.next().await {
         if lid == LidAction::Lock && change.get().await.unwrap_or(false) {
-            let _ = crate::session_lock::lock().await;
+            on_lock().await;
         }
     }
     Ok(())

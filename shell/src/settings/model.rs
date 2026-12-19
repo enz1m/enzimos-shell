@@ -147,7 +147,12 @@ impl Default for Settings {
             metrics: Metrics::default(),
             quick_actions: QuickAction::ALL
                 .into_iter()
-                .filter(|action| !matches!(action, QuickAction::Lock | QuickAction::Power))
+                .filter(|action| {
+                    !matches!(
+                        action,
+                        QuickAction::Lock | QuickAction::Power | QuickAction::NightLight
+                    )
+                })
                 .fold(0, |mask, action| mask | action.bit()),
             controls: Arc::default(),
             layout: Arc::new(

@@ -613,6 +613,13 @@ pub static ENTRIES: &[Entry] = &[
     ),
     entry!(
         Shell,
+        "controls/stay_awake",
+        "shell-stay-awake-quick-control",
+        "shell-quick-controls",
+        "shell-stay-awake-keep-screen-on-caffeine-quick-action"
+    ),
+    entry!(
+        Shell,
         "controls/night_light",
         "shell-night-light-quick-control",
         "shell-quick-controls",

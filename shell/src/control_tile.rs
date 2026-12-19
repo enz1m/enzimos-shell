@@ -33,6 +33,8 @@ pub struct Info {
     pub medium: String,
     /// Detail for the full-width size; empty uses `medium`.
     pub extra: String,
+    /// Optional accessible label overriding `title` on the live tile.
+    pub aria_label: Option<&'static str>,
 }
 // A connection's state for its tile: connected, or connected but held at
 // a sign-in page or without the internet.
@@ -51,6 +53,7 @@ impl Info {
         system: &SystemSnapshot,
         tiled: bool,
         notifications_ready: bool,
+        stay_awake: bool,
     ) -> Self {
         use QuickAction::*;
         let (icon, detail, toggle, enabled, disclosure) = match action {
@@ -273,6 +276,18 @@ impl Info {
                 system.power,
                 true,
             ),
+            StayAwake => (
+                "coffee",
+                if stay_awake {
+                    tr("shell-on")
+                } else {
+                    tr("shell-off")
+                }
+                .into(),
+                Some(stay_awake),
+                true,
+                false,
+            ),
             NightLight => {
                 let night = &settings.night_light;
                 (
@@ -362,6 +377,7 @@ impl Info {
             Bluetooth if system.bluetooth_service_unavailable => {
                 tr("shell-service-not-running").into()
             }
+            StayAwake if stay_awake => tr("shell-screen-stays-on").into(),
             NightLight if settings.night_light.enabled => {
                 let night = &settings.night_light;
                 if !night.scheduled || night.active_at(crate::night_light::local_minutes()) {
@@ -379,6 +395,7 @@ impl Info {
             Bluetooth if system.bluetooth_service_unavailable => {
                 tr("shell-bluetooth-service-not-running").into()
             }
+            StayAwake if stay_awake => tr("shell-screen-stays-on").into(),
             NightLight => night_light_extra(settings.night_light),
             PowerMode => system
                 .power_mode
@@ -419,6 +436,8 @@ impl Info {
             disclosure,
             medium,
             extra,
+            aria_label: (action == StayAwake)
+                .then(|| tr("shell-stay-awake-accessible-label")),
         }
     }
 
@@ -773,7 +792,7 @@ pub fn view<'a, Message: Clone + 'a>(
     .label(if preview {
         tr!("shell-select-layout", "arg0" => info.title.to_owned())
     } else {
-        info.title.to_owned()
+        info.aria_label.unwrap_or(info.title).to_owned()
     })
     .description(info.detail_for(shape).to_owned());
     if !preview && let Some(active) = info.toggle {

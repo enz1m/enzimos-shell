@@ -144,12 +144,23 @@ impl Shell {
     }
 
     fn session_subscription(&self) -> Subscription<Message> {
+        self.session_subscription_for(
+            enzimos_shell::desktop_session::mode(),
+            enzimos_shell::desktop_session::remote(),
+        )
+    }
+
+    pub(crate) fn session_subscription_for(
+        &self,
+        mode: enzimos_shell::desktop_session::Mode,
+        remote: bool,
+    ) -> Subscription<Message> {
         let session = &self.desired_settings.session;
         let idle = enzimos_shell::idle::subscription(self.idle_config())
             .map(|(config, event)| Message::Idle(config, event));
         // Previews require idle opt-in to avoid host inhibitors; remote sessions have no idle
         // seat.
-        if enzimos_shell::desktop_session::mode().nested() || enzimos_shell::desktop_session::remote() {
+        if mode.nested() || remote {
             let idle = if std::env::var("ENZUI_PREVIEW_IDLE").as_deref() == Ok("1") {
                 idle
             } else {
@@ -161,27 +172,33 @@ impl Shell {
             } else {
                 Subscription::none()
             };
-            return Subscription::batch([idle, dock]);
+            let stay_awake =
+                if std::env::var("ENZUI_PREVIEW_STAY_AWAKE_INHIBIT").as_deref() == Ok("1") {
+                    enzimos_shell::stay_awake::subscription(self.stay_awake_active())
+                        .map(Message::PowerPolicy)
+                } else {
+                    Subscription::none()
+                };
+            return Subscription::batch([idle, dock, stay_awake]);
         }
         // Plugged-in drives belong to the person at the computer: only an
         // installed login mounts them.
-        let drives = if enzimos_shell::desktop_session::mode()
-            == enzimos_shell::desktop_session::Mode::Installed
-        {
+        let drives = if mode == enzimos_shell::desktop_session::Mode::Installed {
             enzimos_shell::drives::subscription().map(Message::Drive)
         } else {
             Subscription::none()
         };
         Subscription::batch([
             idle,
-            if enzimos_shell::desktop_session::mode() == enzimos_shell::desktop_session::Mode::Installed
-            {
+            if mode == enzimos_shell::desktop_session::Mode::Installed {
                 enzimos_shell::idle_inhibit::subscription().map(Message::IdleInhibited)
             } else {
                 Subscription::none()
             },
             enzimos_shell::power_policy::subscription(session.lid).map(Message::PowerPolicy),
             enzimos_shell::power_policy::dock_subscription().map(Message::PowerPolicy),
+            enzimos_shell::stay_awake::subscription(self.stay_awake_active())
+                .map(Message::PowerPolicy),
             enzimos_shell::thermal::subscription().map(Message::ThermalWarningFailed),
             drives,
             enzimos_shell::privacy::subscription().map(Message::Privacy),
@@ -193,8 +210,107 @@ impl Shell {
         ])
     }
 
+    pub(crate) fn init_stay_awake(
+        store: Option<&enzimos_shell::settings::Store>,
+        path: Option<&std::path::Path>,
+    ) -> (bool, bool, bool, Option<String>) {
+        match store.and_then(|store| store.load().ok()) {
+            Some(settings)
+                if settings.shows(enzimos_shell::settings::QuickAction::StayAwake) =>
+            {
+                let active = path.is_some_and(|p| {
+                    enzimos_shell::stay_awake::load_for_boot(
+                        p,
+                        enzimos_shell::stay_awake::boot_id().as_deref(),
+                    )
+                });
+                (active, false, false, None)
+            }
+            Some(_) => {
+                if let Some(p) = path
+                    && let Err(error) = enzimos_shell::stay_awake::save_for_boot(p, false, None)
+                {
+                    eprintln!("enzimos-shell: stay awake state: {error}");
+                    return (false, false, true, Some(error));
+                }
+                (false, false, false, None)
+            }
+            // Defer restoring any same-boot marker until settings confirm visibility.
+            None => (false, true, false, None),
+        }
+    }
+
+    pub(crate) fn stay_awake_active(&self) -> bool {
+        self.stay_awake
+            && self
+                .desired_settings
+                .shows(enzimos_shell::settings::QuickAction::StayAwake)
+    }
+
+    pub(crate) fn set_stay_awake(&mut self, enabled: bool) {
+        self.stay_awake = enabled;
+        if enabled {
+            self.stay_awake_deferred = false;
+            self.stay_awake_cleanup_pending = false;
+        }
+        if let Some(path) = self.stay_awake_path.as_deref() {
+            match enzimos_shell::stay_awake::save_for_boot(
+                path,
+                enabled,
+                enzimos_shell::stay_awake::boot_id().as_deref(),
+            ) {
+                Ok(()) => {
+                    if !enabled {
+                        self.stay_awake_cleanup_pending = false;
+                    }
+                }
+                Err(error) => {
+                    eprintln!("enzimos-shell: stay awake state: {error}");
+                    if !enabled {
+                        self.stay_awake_cleanup_pending = true;
+                        self.notice = Some(error);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn reconcile_stay_awake(&mut self) {
+        let visible = self
+            .desired_settings
+            .shows(enzimos_shell::settings::QuickAction::StayAwake);
+        if !visible {
+            self.stay_awake_deferred = false;
+            if self.stay_awake
+                || self.stay_awake_cleanup_pending
+                || self
+                    .stay_awake_path
+                    .as_deref()
+                    .is_some_and(std::path::Path::exists)
+            {
+                self.set_stay_awake(false);
+            }
+            return;
+        }
+        if self.stay_awake_cleanup_pending {
+            self.set_stay_awake(false);
+            if self.stay_awake_cleanup_pending {
+                return;
+            }
+        }
+        if self.stay_awake_deferred {
+            self.stay_awake_deferred = false;
+            self.stay_awake = self.stay_awake_path.as_deref().is_some_and(|p| {
+                enzimos_shell::stay_awake::load_for_boot(
+                    p,
+                    enzimos_shell::stay_awake::boot_id().as_deref(),
+                )
+            });
+        }
+    }
+
     pub(crate) fn idle_config(&self) -> enzimos_shell::idle::Config {
-        if !self.idle_inhibition_ready || self.idle_inhibited {
+        if !self.idle_inhibition_ready || self.idle_inhibited || self.stay_awake_active() {
             enzimos_shell::idle::Config::default()
         } else {
             enzimos_shell::idle::Config::from_preferences(

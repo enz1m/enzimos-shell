@@ -192,6 +192,7 @@ fn primary(shell: &Shell, action: QuickAction) -> Message {
         QuickAction::Phone => Message::SettingsPage("phone"),
         QuickAction::Lock => Message::SystemAction(Action::Lock),
         QuickAction::Power => Message::ShowPower,
+        QuickAction::StayAwake => Message::StayAwake(!shell.stay_awake),
         QuickAction::NightLight => Message::QuickSetting(
             enzimos_shell::settings::Change::NightLight(enzimos_shell::night_light::Change::Enabled(
                 !shell.desired_settings.night_light.enabled,
@@ -278,6 +279,7 @@ pub(super) fn info(shell: &Shell, action: QuickAction) -> Info {
         &shell.system,
         shell.snapshot.as_ref().is_some_and(|v| v.tiling),
         shell.notification.ready(),
+        shell.stay_awake,
     );
     if action == QuickAction::Dictation && shell.system.dictation && shell.dictation.downloaded {
         info.detail = tr("shell-dictation-ready").into();

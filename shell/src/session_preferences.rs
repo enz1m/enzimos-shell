@@ -185,10 +185,10 @@ impl Default for SessionPreferences {
         Self {
             clock_24h: true,
             lock_clock: Default::default(),
-            blank_minutes: 5,
+            blank_minutes: 10,
             lock_delay_minutes: Some(0),
             suspend_battery_minutes: 15,
-            suspend_ac_minutes: 0,
+            suspend_ac_minutes: 15,
             lid: LidAction::LockSuspend,
         }
     }
@@ -302,16 +302,13 @@ impl SessionPreferences {
         *self = next;
         Ok(())
     }
-    /// Minutes of idleness before locking, if the session locks itself.
+    /// Minutes of idleness before locking, if the session blanks and locks itself.
     pub fn lock_after_minutes(&self) -> Option<u16> {
+        if self.blank_minutes == 0 {
+            return None;
+        }
         let delay = self.lock_delay_minutes?;
-        // A screen that never blanks still locks after five idle minutes.
-        let base = if self.blank_minutes == 0 {
-            5
-        } else {
-            self.blank_minutes
-        };
-        Some(base + delay)
+        Some(self.blank_minutes + delay)
     }
     pub fn clock_format(&self) -> &'static str {
         if self.clock_24h { "%H:%M" } else { "%-I:%M %p" }
@@ -325,5 +322,73 @@ impl SessionPreferences {
         value["session"] = serde_json::to_value(next)
             .map_err(|_| tr("shell-cannot-encode-session-preferences"))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn default_idle_and_sleep_timeouts() {
+        let prefs = SessionPreferences::default();
+        assert_eq!(prefs.blank_minutes, 10);
+        assert_eq!(prefs.lock_delay_minutes, Some(0));
+        assert_eq!(prefs.lock_after_minutes(), Some(10));
+        assert_eq!(prefs.suspend_battery_minutes, 15);
+        assert_eq!(prefs.suspend_ac_minutes, 15);
+        assert_eq!(prefs.lid, LidAction::LockSuspend);
+
+        let battery = crate::idle::Config::from_preferences(&prefs, true);
+        assert_eq!(battery.blank, Some(Duration::from_secs(10 * 60)));
+        assert_eq!(battery.lock, Some(Duration::from_secs(10 * 60)));
+        assert_eq!(battery.suspend, Some(Duration::from_secs(15 * 60)));
+
+        let ac = crate::idle::Config::from_preferences(&prefs, false);
+        assert_eq!(ac.blank, Some(Duration::from_secs(10 * 60)));
+        assert_eq!(ac.lock, Some(Duration::from_secs(10 * 60)));
+        assert_eq!(ac.suspend, Some(Duration::from_secs(15 * 60)));
+    }
+
+    #[test]
+    fn blank_never_disables_automatic_lock() {
+        let never = SessionPreferences {
+            blank_minutes: 0,
+            lock_delay_minutes: Some(0),
+            suspend_battery_minutes: 0,
+            suspend_ac_minutes: 0,
+            ..Default::default()
+        };
+        assert_eq!(never.lock_after_minutes(), None);
+        assert_eq!(
+            crate::idle::Config::from_preferences(&never, false),
+            crate::idle::Config::default()
+        );
+        assert_eq!(
+            crate::idle::Config::from_preferences(&never, true),
+            crate::idle::Config::default()
+        );
+
+        let never_with_delay = SessionPreferences {
+            blank_minutes: 0,
+            lock_delay_minutes: Some(5),
+            ..never
+        };
+        assert_eq!(never_with_delay.lock_after_minutes(), None);
+
+        let ten_plus_five = SessionPreferences {
+            blank_minutes: 10,
+            lock_delay_minutes: Some(5),
+            ..Default::default()
+        };
+        assert_eq!(ten_plus_five.lock_after_minutes(), Some(15));
+
+        let lock_never = SessionPreferences {
+            blank_minutes: 10,
+            lock_delay_minutes: None,
+            ..Default::default()
+        };
+        assert_eq!(lock_never.lock_after_minutes(), None);
     }
 }

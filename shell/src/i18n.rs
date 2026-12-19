@@ -230,7 +230,12 @@ pub(crate) fn application_environment() -> Option<(&'static str, &'static str)> 
 }
 
 pub fn select(language: Language) -> bool {
-    localizer().select(language.preferred())
+    let changed = localizer().select(language.preferred());
+    let locale = localizer().locale().to_string();
+    if let Ok(mut fonts) = iced::advanced::graphics::text::font_system().write() {
+        fonts.set_locale(&locale);
+    }
+    changed
 }
 
 // Installed declarations must remain identical to the packaged metadata in every UI language.

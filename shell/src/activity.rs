@@ -582,7 +582,7 @@ mod reveal_gate_tests {
             None,
             None,
         );
-        let snap0 = snapshot_at(vec![running.clone()], t0);
+        let snap0 = snapshot_at(vec![running], t0);
         gate.sync(&snap0, t0);
         assert!(!gate.is_revealed(&snap0.jobs[0]));
         assert_eq!(gate.next_deadline(&snap0, t0), Some(t0 + MIN_REVEAL_ELAPSED));

@@ -54,3 +54,7 @@ posix = "zh_CN.UTF-8"
 [hi]
 label = "हिन्दी"
 posix = "hi_IN.UTF-8"
+
+[bn]
+label = "বাংলা"
+posix = "bn_IN.UTF-8"

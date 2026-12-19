@@ -95,6 +95,14 @@ impl Notice {
         !matches!(self.event, Event::Lock | Event::Suspend)
             || self.generation == self.epoch.load(std::sync::atomic::Ordering::SeqCst)
     }
+    #[doc(hidden)]
+    pub fn fresh(event: Event) -> Self {
+        Self {
+            event,
+            generation: 0,
+            epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        }
+    }
 }
 
 #[derive(Default)]

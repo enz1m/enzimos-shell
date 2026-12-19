@@ -232,6 +232,10 @@ struct Shell {
     audio_watched: bool,
     idle_inhibited: bool,
     idle_inhibition_ready: bool,
+    stay_awake: bool,
+    stay_awake_deferred: bool,
+    stay_awake_cleanup_pending: bool,
+    stay_awake_path: Option<PathBuf>,
     settings_store: Option<SettingsStore>,
     settings_watch: Option<enzui_core::file_tree_watch::DirectoryWatchService>,
     settings_read_at: Option<Instant>,
@@ -345,16 +349,28 @@ struct Shell {
 
 impl Shell {
     fn new(compositor: Compositor, root: PathBuf) -> (Self, Task<Message>) {
+        let settings_store = SettingsStore::from_environment();
+        let stay_awake_path = enzimos_shell::stay_awake::state_path();
+        Self::new_with_storage(compositor, root, settings_store, stay_awake_path)
+    }
+
+    fn new_with_storage(
+        compositor: Compositor,
+        root: PathBuf,
+        settings_store: Option<SettingsStore>,
+        stay_awake_path: Option<PathBuf>,
+    ) -> (Self, Task<Message>) {
         let bar_width = std::env::var("ENZUI_SHELL_BAR_WIDTH")
             .ok()
             .and_then(|value| value.parse::<u16>().ok())
             .filter(|width| (240..=16384).contains(width))
             .map_or(1440.0, f32::from);
         let (panel, open) = window::open(window_settings("dev.enzim.Desktop", bar_width, 36.0));
-        let settings_store = SettingsStore::from_environment();
         if let Err(error) = seed_first_run(settings_store.as_ref(), &root) {
             eprintln!("enzimos-shell: first-run theme: {error}");
         }
+        let (stay_awake, stay_awake_deferred, stay_awake_cleanup_pending, stay_awake_error) =
+            Self::init_stay_awake(settings_store.as_ref(), stay_awake_path.as_deref());
         let light = false;
         let (frame_appearance, appearance) =
             tokio::sync::watch::channel(desktop_frame::Appearance {
@@ -512,7 +528,7 @@ impl Shell {
             control_menu: None,
             desktop_modes_sent: None,
             control_details_open: false,
-            notice: None,
+            notice: stay_awake_error,
             setup_errors: SetupErrors::default(),
             settings_shortcut_busy: false,
             settings_shortcut_retry_at: None,
@@ -531,6 +547,10 @@ impl Shell {
             idle_inhibition_ready: enzimos_shell::desktop_session::mode()
                 != enzimos_shell::desktop_session::Mode::Installed
                 || enzimos_shell::desktop_session::remote(),
+            stay_awake,
+            stay_awake_deferred,
+            stay_awake_cleanup_pending,
+            stay_awake_path,
             settings_watch: shell_settings_io::watch(settings_store.as_ref()),
             settings_read_at: None,
             settings_store,
@@ -1281,6 +1301,7 @@ impl Shell {
             | Message::SystemAction(..)
             | Message::Idle(..)
             | Message::IdleInhibited(..)
+            | Message::StayAwake(..)
             | Message::PowerPolicy(..)
             | Message::ControlSettings
             | Message::ControlDetails(..)

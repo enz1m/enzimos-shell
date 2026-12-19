@@ -109,6 +109,7 @@ impl SystemSnapshot {
             QuickAction::Appearance
             | QuickAction::Tiling
             | QuickAction::Dnd
+            | QuickAction::StayAwake
             | QuickAction::NightLight
             | QuickAction::Keyboard => true,
         }

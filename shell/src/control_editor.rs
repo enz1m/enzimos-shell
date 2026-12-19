@@ -286,6 +286,7 @@ impl SettingsApp {
                     system,
                     self.settings.tiling.unwrap_or(false),
                     true,
+                    false,
                 );
                 let expanded_value = action == QuickAction::Brightness
                     && control_tile::inline_value(self.settings.controls.shape(action));
@@ -326,7 +327,7 @@ impl SettingsApp {
                 items.push((action, disclosure, self.mark_control_anchor(route, tile)));
             } else {
                 let available = system.available(action);
-                let info = Info::read(action, &self.settings, system, false, true);
+                let info = Info::read(action, &self.settings, system, false, true, false);
                 let design: Element<'_, Parent> = if action == QuickAction::Bluetooth {
                     enz_toolbar_icon("eye", Parent::Controls(Message::Details(Some(action))))
                         .id("control-bluetooth-design".into())
@@ -417,6 +418,7 @@ impl SettingsApp {
                     system,
                     self.settings.tiling.unwrap_or(false),
                     true,
+                    false,
                 )
                 .active
                 {

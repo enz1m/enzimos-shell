@@ -132,6 +132,7 @@ impl Message {
             Self::SystemAction(..) => "SystemAction",
             Self::Idle(..) => "Idle",
             Self::IdleInhibited(..) => "IdleInhibited",
+            Self::StayAwake(..) => "StayAwake",
             Self::PowerPolicy(..) => "PowerPolicy",
             Self::ActionFinished(..) => "ActionFinished",
             Self::SystemRefreshed(..) => "SystemRefreshed",

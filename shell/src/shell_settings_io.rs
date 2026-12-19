@@ -226,6 +226,7 @@ impl Shell {
         } else {
             Task::none()
         };
+        self.reconcile_stay_awake();
         Task::batch([
             primary,
             secondary,

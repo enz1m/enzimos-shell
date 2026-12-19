@@ -174,6 +174,7 @@ pub(super) enum Message {
     SystemAction(Action),
     Idle(enzimos_shell::idle::Config, enzimos_shell::idle::Notice),
     IdleInhibited(Result<bool, String>),
+    StayAwake(bool),
     PowerPolicy(String),
     ActionFinished(Action, Result<(), String>),
     SystemRefreshed(u64, u64, u64, Option<Action>, Option<SystemSnapshot>),

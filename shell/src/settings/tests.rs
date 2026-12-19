@@ -216,7 +216,7 @@ fn settings_behaviour() {
             store.path(),
             r#"{"control_center_layout":{"version":1,"columns":6,
                 "order":["network","bluetooth","appearance","phone","tiling","volume","brightness",
-                         "dnd","screenshot","lock","power","night_light","power_mode","keyboard",
+                         "dnd","screenshot","lock","power","stay_awake","night_light","power_mode","keyboard",
                          "drives","game_mode","dictation"]}}"#,
         )
         .unwrap();
@@ -234,11 +234,21 @@ fn settings_behaviour() {
             selected(&defaults),
             [
                 Network, Bluetooth, Appearance, Phone, Tiling, Volume, Brightness, Dnd, Screenshot,
-                NightLight, PowerMode, Keyboard, Drives, GameMode, Dictation,
+                StayAwake, PowerMode, Keyboard, Drives, GameMode, Dictation,
             ]
         );
+        assert!(defaults.shows(StayAwake));
+        assert!(!defaults.shows(NightLight));
+        store
+            .update(Change::QuickAction(NightLight, true))
+            .unwrap();
+        let with_night_light = store.load().unwrap();
+        assert!(with_night_light.shows(NightLight));
         store
             .update(Change::QuickAction(NightLight, false))
+            .unwrap();
+        store
+            .update(Change::QuickAction(StayAwake, false))
             .unwrap();
         let saved = store.load().unwrap();
         assert_eq!(saved.controls, defaults.controls);
@@ -246,7 +256,7 @@ fn settings_behaviour() {
             selected(&saved),
             selected(&defaults)
                 .into_iter()
-                .filter(|&action| action != NightLight)
+                .filter(|&action| action != StayAwake)
                 .collect::<Vec<_>>()
         );
         std::fs::write(store.path(), r#"{"quick_actions":["network"]}"#).unwrap();

@@ -523,3 +523,183 @@ async fn reconcile_mixed_audio_and_delayed_brightness() {
     assert_eq!(shell.system.brightness.unwrap().percent, 60);
     assert!(shell.reconcile.is_empty());
 }
+
+#[test]
+fn stay_awake_hiding_restart_readd_and_policy() {
+    use enzimos_shell::{
+        idle::{Config as IdleConfig, Event as IdleEvent, Notice as IdleNotice},
+        session_preferences::LidAction,
+        settings::{Change, QuickAction, Settings},
+        stay_awake,
+        system_controls::{Action, Lane},
+    };
+    use std::time::Duration;
+
+    let temp = tempfile::tempdir().unwrap();
+    let marker = temp.path().join("enzimos-shell").join("stay-awake");
+    let boot = stay_awake::boot_id();
+    let recipe_ids = |sub: iced::Subscription<Message>| -> Vec<u64> {
+        use std::hash::Hasher as _;
+        iced::advanced::subscription::into_recipes(sub)
+            .into_iter()
+            .map(|recipe| {
+                let mut hasher = iced::advanced::subscription::Hasher::default();
+                recipe.hash(&mut hasher);
+                hasher.finish()
+            })
+            .collect()
+    };
+    let stay_awake_recipe =
+        recipe_ids(stay_awake::subscription(true).map(Message::PowerPolicy))[0];
+    let has_stay_awake_subscription = |shell: &Shell| -> bool {
+        let installed = recipe_ids(
+            shell.session_subscription_for(enzimos_shell::desktop_session::Mode::Installed, false),
+        )
+        .contains(&stay_awake_recipe);
+        let top_level = recipe_ids(shell.subscription()).contains(&stay_awake_recipe);
+        assert_eq!(installed, top_level);
+        installed
+    };
+
+    let isolated_shell = |store: Option<SettingsStore>, marker_path: PathBuf| -> Shell {
+        let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
+        let (mut shell, _) =
+            Shell::new_with_storage(compositor, PathBuf::from("/"), store, Some(marker_path));
+        shell.idle_inhibition_ready = true;
+        shell.controls.allow_power = true;
+        shell
+    };
+
+    let mut shell = isolated_shell(None, marker.clone());
+    assert!(!has_stay_awake_subscription(&shell));
+
+    let armed = shell.idle_config();
+    assert_eq!(armed.blank, Some(Duration::from_secs(10 * 60)));
+    assert_eq!(armed.lock, Some(Duration::from_secs(10 * 60)));
+    assert_eq!(armed.suspend, Some(Duration::from_secs(15 * 60)));
+
+    // Enable Stay awake: timers disarm, marker is written, and Shell::subscription includes it.
+    let _ = shell.update(Message::StayAwake(true));
+    assert!(shell.stay_awake_active());
+    assert!(marker.exists());
+    assert_eq!(shell.idle_config(), IdleConfig::default());
+    assert!(has_stay_awake_subscription(&shell));
+
+    // Stale idle Lock and Suspend notices are ignored while Stay awake is on.
+    let [blank_lock_part, suspend_part] = armed.parts();
+    let _ = shell.update(Message::Idle(
+        blank_lock_part,
+        IdleNotice::fresh(IdleEvent::Lock),
+    ));
+    let _ = shell.update(Message::Idle(
+        suspend_part,
+        IdleNotice::fresh(IdleEvent::Suspend),
+    ));
+    assert!(!shell.system_queue.busy(Lane::Lock));
+    assert!(!shell.system_queue.busy(Lane::Power));
+
+    // Manual lock and lid-close suspend remain unblocked while Stay awake is on.
+    assert_eq!(shell.desired_settings.session.lid, LidAction::LockSuspend);
+    let _ = shell.update(Message::SystemAction(Action::Lock));
+    assert!(shell.system_queue.busy(Lane::Lock));
+    shell.system_queue.finish(Lane::Lock);
+
+    // Hide Stay awake in the Control Center editor: clears active state, marker, subscription, and re-arms idle.
+    let mut hidden = Settings::default();
+    hidden
+        .preview(Change::QuickAction(QuickAction::StayAwake, false))
+        .unwrap();
+    let _ = shell.accept_settings(Ok(hidden.clone()));
+    assert!(!shell.stay_awake);
+    assert!(!shell.stay_awake_active());
+    assert!(!marker.exists());
+    assert_eq!(shell.idle_config(), armed);
+    assert!(!has_stay_awake_subscription(&shell));
+
+    // Restart with readable settings hiding Stay awake: constructor immediately clears stale marker.
+    stay_awake::save_for_boot(&marker, true, boot.as_deref()).unwrap();
+    assert!(marker.exists());
+    let settings_file = temp.path().join("settings.json");
+    let store = SettingsStore::at(settings_file.clone()).unwrap();
+    store
+        .update(Change::QuickAction(QuickAction::StayAwake, false))
+        .unwrap();
+    let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
+    let (mut restarted, _) =
+        Shell::new_with_storage(compositor, PathBuf::from("/"), Some(store), Some(marker.clone()));
+    restarted.idle_inhibition_ready = true;
+    assert!(!restarted.stay_awake);
+    assert!(!restarted.stay_awake_deferred);
+    assert!(!marker.exists());
+    assert_eq!(restarted.idle_config(), armed);
+
+    // Re-adding Stay awake does not resurrect it; it stays off until explicitly enabled.
+    let mut readded = hidden.clone();
+    readded
+        .preview(Change::QuickAction(QuickAction::StayAwake, true))
+        .unwrap();
+    let _ = restarted.accept_settings(Ok(hidden.clone()));
+    let _ = restarted.accept_settings(Ok(readded));
+    assert!(!restarted.stay_awake);
+    assert!(!restarted.stay_awake_active());
+    assert_eq!(restarted.idle_config(), armed);
+
+    // Startup with an unreadable settings file defers restoration until visibility is confirmed.
+    stay_awake::save_for_boot(&marker, true, boot.as_deref()).unwrap();
+    let bad_file = temp.path().join("corrupt-settings.json");
+    std::fs::write(&bad_file, "{not-json").unwrap();
+    let bad_store = SettingsStore::at(bad_file).unwrap();
+    let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
+    let (mut deferred, _) = Shell::new_with_storage(
+        compositor,
+        PathBuf::from("/"),
+        Some(bad_store.clone()),
+        Some(marker.clone()),
+    );
+    deferred.idle_inhibition_ready = true;
+    assert!(!deferred.stay_awake);
+    assert!(deferred.stay_awake_deferred);
+    assert_eq!(deferred.idle_config(), armed);
+    let _ = deferred.accept_settings(Err("corrupt settings".into()));
+    assert!(!deferred.stay_awake);
+    assert!(deferred.stay_awake_deferred);
+    let _ = deferred.accept_settings(Ok(Settings::default()));
+    assert!(deferred.stay_awake);
+    assert!(!deferred.stay_awake_deferred);
+    assert_eq!(deferred.idle_config(), IdleConfig::default());
+
+    // Failed marker cleanup surfaces the error and retries before re-add so stale state cannot return.
+    let blocker = temp.path().join("blocked-marker");
+    std::fs::create_dir_all(blocker.join("child")).unwrap();
+    let mut cleanup = isolated_shell(None, blocker.clone());
+    cleanup.stay_awake = true;
+    let _ = cleanup.accept_settings(Ok(hidden.clone()));
+    assert!(!cleanup.stay_awake);
+    assert!(cleanup.stay_awake_cleanup_pending);
+    assert!(cleanup.notice.is_some());
+    // Replace the blocking directory with a stale marker file, then re-add Stay awake.
+    std::fs::remove_dir_all(&blocker).unwrap();
+    stay_awake::save_for_boot(&blocker, true, boot.as_deref()).unwrap();
+    assert!(blocker.exists());
+    let _ = cleanup.accept_settings(Ok(Settings::default()));
+    assert!(!cleanup.stay_awake);
+    assert!(!cleanup.stay_awake_cleanup_pending);
+    assert!(!blocker.exists());
+
+    // ScreenSaver inhibitor overlap: turning Stay awake off while another inhibitor is active
+    // keeps idle timers disarmed until that inhibitor clears.
+    let _ = restarted.update(Message::StayAwake(true));
+    assert!(has_stay_awake_subscription(&restarted));
+    let _ = restarted.update(Message::IdleInhibited(Ok(true)));
+    assert_eq!(restarted.idle_config(), IdleConfig::default());
+
+    let _ = restarted.update(Message::StayAwake(false));
+    assert!(!restarted.stay_awake);
+    assert!(!has_stay_awake_subscription(&restarted));
+    assert!(restarted.idle_inhibited);
+    assert_eq!(restarted.idle_config(), IdleConfig::default());
+
+    let _ = restarted.update(Message::IdleInhibited(Ok(false)));
+    assert!(!restarted.idle_inhibited);
+    assert_eq!(restarted.idle_config(), armed);
+}

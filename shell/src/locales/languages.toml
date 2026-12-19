@@ -62,3 +62,7 @@ posix = "bn_IN.UTF-8"
 [ru]
 label = "Русский"
 posix = "ru_RU.UTF-8"
+
+[id]
+label = "Bahasa Indonesia"
+posix = "id_ID.UTF-8"

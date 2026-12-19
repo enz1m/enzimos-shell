@@ -287,6 +287,14 @@ pub struct Inference {
     pub processing_units: Vec<String>,
     /// Native backend readiness by detected processing unit.
     pub acceleration_hardware: std::collections::BTreeMap<String, String>,
+    /// Whether OpenVINO worker and a compatible bundle are available for speed testing.
+    pub calibration_available: bool,
+    /// Whether background AI calibration is currently running.
+    pub calibration_running: bool,
+    /// Whether a manual/first-enable calibration is queued waiting for active AI work to finish.
+    pub calibration_queued: bool,
+    /// Whether saved calibration results no longer match current hardware/runtime/models.
+    pub calibration_stale: bool,
 }
 
 /// One graphics device a GPU runtime reports.
@@ -581,6 +589,10 @@ pub fn parse_inference(preferences: &Value, status: &Value, models: &Value) -> O
             .take(3)
             .filter_map(|row| Some((text(&row["unit"], 8)?, text(&row["state"], 24)?)))
             .collect(),
+        calibration_available: status["calibration_available"].as_bool().unwrap_or(false),
+        calibration_running: status["calibration"].is_object(),
+        calibration_queued: status["calibration_queued"].as_bool().unwrap_or(false),
+        calibration_stale: status["calibration_stale"].as_bool().unwrap_or(false),
         gpus: status["gpus"]
             .as_array()
             .into_iter()
@@ -747,6 +759,19 @@ impl Change {
 pub fn apply(change: &Change, revision: &str, persistent: bool) -> Result<String, Failure> {
     let socket = change.service().socket().ok_or(Failure::Unavailable)?;
     apply_at(&socket, change, revision, persistent)
+}
+
+/// Requests a manual processing-unit speed test from `enzimos-inference`.
+pub fn request_calibration() -> Result<(), Failure> {
+    let socket = Service::Inference.socket().ok_or(Failure::Unavailable)?;
+    match exchange_at(&socket, "POST", "/v1/calibration/run", Some(&json!({})))? {
+        (200 | 202, _) => Ok(()),
+        (409, _) => Err(Failure::Conflict),
+        (_, value) => Err(Failure::Refused(value["error"].as_str().map_or_else(
+            || tr("shell-it-gave-no-reason").to_owned(),
+            |e| e.chars().take(200).collect(),
+        ))),
+    }
 }
 
 fn apply_at(

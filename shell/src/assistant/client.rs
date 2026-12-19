@@ -40,12 +40,15 @@ fn owns_harness() -> bool {
     !mock() && std::env::var_os("ENZUI_AGENT_SOCKET").is_none()
 }
 
+/// A new session's id, its provider, and its model when that runs locally.
+pub(super) type Opened = (String, Option<String>, Option<String>);
+
 /// Open a session in the first folder configured in Settings › Agents.
 pub(super) async fn open(
     mode: ApprovalMode,
     screenshots: Screenshots,
     choice: Option<Choice>,
-) -> Result<(String, Option<String>), String> {
+) -> Result<Opened, String> {
     if owns_harness() {
         ensure_harness().await?;
     }
@@ -85,6 +88,7 @@ pub(super) async fn open(
         mode.wire()
     });
     fields["screenshots"] = json!(screenshots.wire());
+    let provider = fields["provider"].as_str().map(str::to_owned);
     let local_model = (fields["provider"] == "local")
         .then(|| fields["model"].as_str().unwrap_or_default().to_owned());
     let created = request("session.create", fields).await?;
@@ -99,7 +103,7 @@ pub(super) async fn open(
         let _ = request("session.close", json!({"session_id": id})).await;
         return Err(error);
     }
-    Ok((id, local_model))
+    Ok((id, provider, local_model))
 }
 
 pub(super) async fn set_approval_mode(id: &str, mode: ApprovalMode) -> Result<(), String> {

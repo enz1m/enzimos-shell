@@ -9,6 +9,9 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, ExitCode, Stdio};
 
 const UNIT: &str = "enzui-settings-model-downloads.service";
+/// Optional acceleration work runs in its own unit, so a retry of the models
+/// never waits for it.
+const ACCELERATION_UNIT: &str = "enzui-settings-ai-acceleration.service";
 fn verify_choices(ids: &[String]) -> Result<Vec<local_ai::ModelOffer>, String> {
     check_choices(ids, local_ai::read_model_catalog())
 }
@@ -58,37 +61,67 @@ pub(super) fn queue_recommended() -> Result<(), String> {
     start(&["--recommended".to_owned()], &[BATCH.to_owned()])
 }
 
-/// Starts the worker unit with `args` and waits until it records `ids`.
-fn start(args: &[String], ids: &[String]) -> Result<(), String> {
-    let prior: Vec<_> = ids
-        .iter()
-        .map(|id| reading(id).map(|state| (state.worker, state.start)))
-        .collect();
+/// Runs this program with `args` as the transient user unit `unit`.
+fn run_unit(unit: &str, args: &[String]) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let mut command = Command::new("/usr/bin/systemd-run");
-    command
+    let output = Command::new("/usr/bin/systemd-run")
         .args([
             "--user",
             "--quiet",
             "--collect",
             "--unit",
-            UNIT,
+            unit,
             "--property=Type=exec",
             "--property=KillMode=control-group",
             "--",
         ])
         .arg(exe)
-        .arg("--model-download-worker");
-    let output = command
         .args(args)
         .stdin(Stdio::null())
         .output()
         .map_err(|error| error.to_string())?;
-    if !output.status.success() {
-        let error = String::from_utf8_lossy(&output.stderr);
-        return Err(error.trim().chars().take(300).collect());
+    if output.status.success() {
+        return Ok(());
     }
-    for _ in 0..40 {
+    let error = String::from_utf8_lossy(&output.stderr);
+    Err(error.trim().chars().take(300).collect())
+}
+
+fn unit_active(unit: &str) -> bool {
+    Command::new("/usr/bin/systemctl")
+        .args(["--user", "--quiet", "is-active", unit])
+        .stdin(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Starts the worker unit with `args` and waits until it records `ids`. A
+/// worker that has finished its downloads can still be showing its outcome in
+/// the bar for a few seconds; a new start waits for it.
+fn start(args: &[String], ids: &[String]) -> Result<(), String> {
+    const ENDING: std::time::Duration = std::time::Duration::from_secs(20);
+    let prior: Vec<_> = ids
+        .iter()
+        .map(|id| reading(id).map(|state| (state.worker, state.start)))
+        .collect();
+    let args: Vec<String> = std::iter::once("--model-download-worker".to_owned())
+        .chain(args.iter().cloned())
+        .collect();
+    let waiting = std::time::Instant::now();
+    let mut started = run_unit(UNIT, &args);
+    while started.is_err()
+        && waiting.elapsed() < ENDING
+        && !local_ai::download::readings().iter().any(Reading::pending)
+        && unit_active(UNIT)
+    {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        if !unit_active(UNIT) {
+            started = run_unit(UNIT, &args);
+        }
+    }
+    started?;
+    // The worker records its job before it reads the catalog.
+    for _ in 0..200 {
         if ids.iter().zip(&prior).all(|(id, prior)| {
             reading(id).is_some_and(|state| Some((state.worker, state.start)) != *prior)
         }) {
@@ -225,7 +258,7 @@ fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
         .map_err(|_| tr("shell-model-download-active").to_owned())?;
     let worker = std::process::id();
     let start = started(worker).ok_or_else(unavailable)?;
-    let publisher = Publisher::new("dev.enzim.Settings").ok();
+    let activity = Activity::connect();
     let mut pending: Vec<Reading> = ids
         .iter()
         .map(|id| Reading {
@@ -242,14 +275,7 @@ fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
     for (model, state) in choices.iter().zip(&mut pending) {
         state.phase = Phase::Downloading { done: 0, total: 0 };
         let _ = state.persist();
-        let job = publisher.as_ref().and_then(|publisher| {
-            publisher
-                .start_with_visibility(
-                    status(tr("shell-model-downloading"), &model.title),
-                    Visibility::Always,
-                )
-                .ok()
-        });
+        let job = activity.start(status(tr("shell-model-downloading"), &model.title));
         let result = fetch(model, make_default, state, &mut |phase| {
             track(phase, job.as_ref(), &model.title);
         });
@@ -261,15 +287,70 @@ fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
             }
         };
         let _ = state.persist();
-        if let Some(job) = job {
-            let _ = job.finish(if state.phase == Phase::Installed {
+        activity.finish(
+            job,
+            if state.phase == Phase::Installed {
                 Outcome::Succeeded
             } else {
                 Outcome::Failed
-            });
-        }
+            },
+        );
     }
     failure.map_or(Ok(()), Err)
+}
+
+/// The worker's activity connection. A job shows only while its publisher
+/// lives, so the worker keeps one for its whole run and, before it exits,
+/// waits until the bar has shown every outcome it finished.
+struct Activity {
+    publisher: Option<Publisher>,
+    shown: std::cell::RefCell<Vec<std::thread::JoinHandle<()>>>,
+}
+
+impl Activity {
+    /// How long the worker waits for the bar to take and show one outcome:
+    /// a broker that restarts gets a moment to come back.
+    const SHOW_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+    fn connect() -> Self {
+        Self::with(Publisher::new("dev.enzim.Settings").ok())
+    }
+
+    fn with(publisher: Option<Publisher>) -> Self {
+        Self {
+            publisher,
+            shown: std::cell::RefCell::default(),
+        }
+    }
+
+    fn start(&self, status: Status) -> Option<Job> {
+        self.publisher
+            .as_ref()?
+            .start_with_visibility(status, Visibility::Always)
+            .ok()
+    }
+
+    fn finish(&self, job: Option<Job>, outcome: Outcome) {
+        if let Some(job) = job {
+            self.shown.borrow_mut().push(std::thread::spawn(move || {
+                let _ = job.finish_and_wait(outcome, Self::SHOW_LIMIT);
+            }));
+        }
+    }
+
+    /// Publishes a failure on its own, with the reason as its detail.
+    fn fail(&self, label: &str, reason: &str) {
+        let job = self.start(status(label, reason));
+        self.finish(job, Outcome::Failed);
+    }
+}
+
+impl Drop for Activity {
+    fn drop(&mut self) {
+        for shown in self.shown.take() {
+            let _ = shown.join();
+        }
+    }
 }
 
 /// Installs one model through the AI service, reporting percent done. The
@@ -277,6 +358,7 @@ fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
 /// waits for it; `reached` stays false when it never answered.
 fn install_service_model(
     id: &str,
+    select: bool,
     patient: bool,
     reached: &mut bool,
     observe: &mut dyn FnMut(u8),
@@ -302,7 +384,7 @@ fn install_service_model(
         };
         *reached = true;
         let (updates, mut progress) = tokio::sync::watch::channel(None);
-        let job = client.install(id, true, &updates);
+        let job = client.install(id, select, &updates);
         tokio::pin!(job);
         loop {
             tokio::select! {
@@ -322,8 +404,6 @@ fn install_service_model(
 /// first, as one job whose progress covers them all. A failed model does
 /// not stop the others.
 fn recommended_worker() -> Result<(), String> {
-    let plan =
-        ai_recommended::read().ok_or_else(|| tr("shell-model-catalog-network").to_owned())?;
     let unavailable = || tr("shell-model-download-interrupted").to_owned();
     let runtime = runtime_path().ok_or_else(unavailable)?;
     let lock = std::fs::File::create(runtime.join("enzui-settings-model-download.lock"))
@@ -338,48 +418,49 @@ fn recommended_worker() -> Result<(), String> {
         worker,
         start,
     };
-    let total = plan.bytes().max(1);
+    // Shown from the start: reading the plan can fetch the catalog first.
     let mut batch = reading(BATCH);
+    let _ = batch.persist();
+    let activity = Activity::connect();
+    let job = activity.start(Status::running(tr("shell-model-preparing-downloads")));
+    let Some(plan) = ai_recommended::read() else {
+        let error = tr("shell-model-catalog-network").to_owned();
+        batch.phase = Phase::Failed(error.clone());
+        let _ = batch.persist();
+        activity.finish(job, Outcome::Failed);
+        return Err(error);
+    };
+    let mut total = plan.bytes().max(1);
     batch.phase = Phase::Downloading { done: 0, total };
     let _ = batch.persist();
     let mut pending: Vec<Reading> = plan.items.iter().map(|item| reading(&item.id)).collect();
     for state in &pending {
         let _ = state.persist();
     }
-    let job = Publisher::new("dev.enzim.Settings")
-        .ok()
-        .and_then(|publisher| {
-            publisher
-                .start_with_visibility(
-                    status(tr("shell-model-downloading-all"), ""),
-                    Visibility::Always,
-                )
-                .ok()
-        });
     let catalog = local_ai::read_model_catalog();
     let mut finished = 0u64;
     let mut failure = None;
     let mut reached = false;
     let mut waited = false;
+    let mut show = |done: u64, total: u64| {
+        batch.phase = Phase::Downloading { done, total };
+        let _ = batch.persist();
+        if let Some(job) = &job {
+            let _ = job.set_progress(
+                Some(Progress {
+                    done,
+                    total,
+                    unit: Unit::Bytes,
+                }),
+                None,
+            );
+        }
+    };
     for (item, state) in plan.items.iter().zip(&mut pending) {
         if let Some(job) = &job {
             let _ = job.update(status(tr("shell-model-downloading-all"), &item.title));
         }
-        let mut advance = |done: u64| {
-            let done = (finished + done.min(item.bytes)).min(total);
-            batch.phase = Phase::Downloading { done, total };
-            let _ = batch.persist();
-            if let Some(job) = &job {
-                let _ = job.set_progress(
-                    Some(Progress {
-                        done,
-                        total,
-                        unit: Unit::Bytes,
-                    }),
-                    None,
-                );
-            }
-        };
+        let mut advance = |done: u64| show((finished + done.min(item.bytes)).min(total), total);
         state.phase = Phase::Downloading { done: 0, total: 0 };
         let _ = state.persist();
         let result = match item.source {
@@ -397,13 +478,13 @@ fn recommended_worker() -> Result<(), String> {
                 }),
             ai_recommended::Source::Service => {
                 let patient = !std::mem::replace(&mut waited, true) || reached;
-                install_service_model(&item.id, patient, &mut reached, &mut |percent| {
+                install_service_model(&item.id, true, patient, &mut reached, &mut |percent| {
                     advance(item.bytes * u64::from(percent) / 100);
                 })
             }
         };
-        advance(item.bytes);
-        finished += item.bytes;
+        credit(&mut finished, &mut total, item.bytes, result.is_ok());
+        show(finished, total);
         state.phase = match result {
             Ok(()) => Phase::Installed,
             Err(error) => {
@@ -415,14 +496,324 @@ fn recommended_worker() -> Result<(), String> {
     }
     batch.phase = failure.clone().map_or(Phase::Installed, Phase::Failed);
     let _ = batch.persist();
-    if let Some(job) = job {
-        let _ = job.finish(if failure.is_none() {
+    let installed =
+        plan.items.is_empty() || pending.iter().any(|state| state.phase == Phase::Installed);
+    activity.finish(
+        job,
+        if failure.is_none() {
             Outcome::Succeeded
         } else {
             Outcome::Failed
-        });
+        },
+    );
+    if installed && local_ai::enabled() {
+        // Already running from an earlier download is as good as started.
+        let _ = run_unit(
+            ACCELERATION_UNIT,
+            &[
+                "--model-download-worker".to_owned(),
+                "--accelerate".to_owned(),
+            ],
+        );
     }
+    // The models are done: a retry may start while the outcome is shown.
+    drop(lock);
     failure.map_or(Ok(()), Err)
+}
+
+fn acceleration_worker() -> Result<(), String> {
+    let runtime =
+        runtime_path().ok_or_else(|| tr("shell-model-download-interrupted").to_owned())?;
+    let lock = std::fs::File::create(runtime.join("enzui-settings-ai-acceleration.lock"))
+        .map_err(|error| error.to_string())?;
+    if lock.try_lock().is_err() {
+        return Ok(());
+    }
+    accelerate(&Activity::connect());
+    Ok(())
+}
+
+/// Counts a finished item's bytes as received. A failed item's bytes never
+/// arrived, so it leaves the total instead.
+fn credit(finished: &mut u64, total: &mut u64, bytes: u64, received: bool) {
+    if received {
+        *finished = (*finished + bytes).min(*total);
+    } else {
+        *total = total.saturating_sub(bytes).max(*finished).max(1);
+    }
+}
+
+/// Whether this device's OpenVINO runtime can accelerate AI, from the AI
+/// service's per-unit acceleration states.
+#[derive(Debug, PartialEq, Eq)]
+enum Capability {
+    /// The runtime probed a GPU or NPU and supports it.
+    Ready,
+    /// The probe has not run yet, or the hardware is still being listed.
+    Settling,
+    /// No GPU or NPU, or the runtime cannot use the ones present.
+    Unavailable,
+}
+
+fn capability(hardware: &std::collections::BTreeMap<String, String>) -> Capability {
+    let accelerators: Vec<&str> = hardware
+        .iter()
+        .filter(|(unit, _)| matches!(unit.as_str(), "gpu" | "npu"))
+        .map(|(_, state)| state.as_str())
+        .collect();
+    if accelerators.contains(&"ready") {
+        Capability::Ready
+    } else if accelerators.is_empty() || accelerators.contains(&"undetected-by-runtime") {
+        Capability::Settling
+    } else {
+        Capability::Unavailable
+    }
+}
+
+/// After the models: once the AI component install has ended, and only when
+/// the runtime reports a usable GPU or NPU, fetches this device's
+/// acceleration bundles as their own job and starts the first speed test.
+/// Without capable hardware nothing is downloaded and the models stay as
+/// they are.
+fn accelerate(activity: &Activity) {
+    use enzimos_shell::ai_components::Setup;
+    const SETUP_LIMIT: std::time::Duration = std::time::Duration::from_secs(31 * 60);
+    const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(3 * 60);
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return;
+    };
+    // The Shell shows the component install itself; this only waits for it.
+    let waiting = std::time::Instant::now();
+    let mut unknown = 0;
+    loop {
+        let setup = runtime.block_on(async {
+            match zbus::Connection::system().await {
+                Ok(system) => enzimos_shell::ai_components::hardware_setup(&system).await,
+                Err(_) => Setup::Unknown,
+            }
+        });
+        match setup {
+            Setup::Failed => return,
+            Setup::Succeeded => break,
+            Setup::Unknown if unknown >= 5 => break,
+            _ if waiting.elapsed() >= SETUP_LIMIT => return,
+            Setup::Unknown => unknown += 1,
+            Setup::Running => unknown = 0,
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+    let settling = std::time::Instant::now();
+    loop {
+        let reading = local_ai::read_inference().map_or(Capability::Settling, |inference| {
+            capability(&inference.acceleration_hardware)
+        });
+        match reading {
+            Capability::Ready => break,
+            Capability::Settling if settling.elapsed() < SETTLE_LIMIT => {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+            }
+            Capability::Settling | Capability::Unavailable => return,
+        }
+    }
+    let offers = runtime
+        .block_on(async {
+            use super::local_ai_settings::control::Client;
+            Client::connect().await?.acceleration_offers().await
+        })
+        .unwrap_or_default();
+    if offers.is_empty() {
+        return;
+    }
+    let job = activity.start(Status::running(tr("shell-model-downloading-acceleration")));
+    let mut total = offers.iter().map(|(_, _, bytes)| bytes).sum::<u64>().max(1);
+    let mut finished = 0u64;
+    let mut installed = false;
+    let mut failed = None;
+    let mut reached = true;
+    for (id, title, bytes) in offers {
+        if let Some(job) = &job {
+            let _ = job.update(status(tr("shell-model-downloading-acceleration"), &title));
+        }
+        let result = install_service_model(&id, false, true, &mut reached, &mut |percent| {
+            if let Some(job) = &job {
+                let _ = job.set_progress(
+                    Some(Progress {
+                        done: (finished + bytes * u64::from(percent) / 100).min(total),
+                        total,
+                        unit: Unit::Bytes,
+                    }),
+                    None,
+                );
+            }
+        });
+        credit(&mut finished, &mut total, bytes, result.is_ok());
+        match result {
+            Ok(()) => installed = true,
+            Err(error) => {
+                failed.get_or_insert(error);
+            }
+        }
+    }
+    if let (Some(job), Some(reason)) = (&job, &failed) {
+        let _ = job.update(status(tr("shell-ai-acceleration-failed"), reason));
+    }
+    activity.finish(
+        job,
+        if failed.is_none() {
+            Outcome::Succeeded
+        } else {
+            Outcome::Failed
+        },
+    );
+    if installed && let Err(reason) = start_calibration() {
+        activity.fail(tr("shell-ai-calibration-start-failed"), &reason);
+    }
+}
+
+/// Asks the AI service for its first speed test. It may still be loading
+/// the new bundles, so a refusal is retried briefly; a test already running
+/// or queued counts as started.
+fn start_calibration() -> Result<(), String> {
+    let mut last = local_ai::Failure::Unavailable;
+    for _ in 0..10 {
+        match local_ai::request_calibration() {
+            Ok(()) | Err(local_ai::Failure::Conflict) => return Ok(()),
+            Err(failure) => last = failure,
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+    Err(last.message(local_ai::Service::Inference))
+}
+
+#[cfg(test)]
+mod activity_tests {
+    use super::{Activity, Outcome, Publisher, Status};
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+    use std::sync::{Arc, Mutex};
+
+    /// Answers like the broker, `ready` late, and records every command it
+    /// receives.
+    fn broker(socket: &std::path::Path, ready: std::time::Duration) -> Arc<Mutex<Vec<String>>> {
+        let listener = UnixListener::bind(socket).unwrap();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&log);
+        std::thread::spawn(move || {
+            let Ok((stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut writer = stream.try_clone().unwrap();
+            for (revision, line) in BufReader::new(stream)
+                .lines()
+                .map_while(Result::ok)
+                .enumerate()
+            {
+                let reply = if line.contains(r#""op":"publish""#) {
+                    std::thread::sleep(ready);
+                    r#"{"op":"ready","version":1,"lease_ms":90000,"heartbeat_ms":30000,"rate_per_second":4,"burst":8}"#.to_owned()
+                } else {
+                    format!(r#"{{"op":"ack","revision":{revision},"changed":true}}"#)
+                };
+                seen.lock().unwrap().push(line);
+                if writer.write_all(format!("{reply}\n").as_bytes()).is_err() {
+                    return;
+                }
+            }
+        });
+        log
+    }
+
+    #[test]
+    fn a_failure_before_the_broker_is_ready_still_reaches_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("service.sock");
+        let log = broker(&socket, std::time::Duration::from_millis(500));
+        {
+            let activity = Activity::with(Publisher::at_socket("dev.enzim.Settings", socket).ok());
+            let job = activity.start(Status::running("Preparing AI downloads…"));
+            assert!(job.is_some());
+            activity.finish(job, Outcome::Failed);
+            // Dropping the activity here is the end of the worker.
+        }
+        let log = log.lock().unwrap();
+        assert!(
+            log.iter()
+                .any(|line| line.contains("Preparing AI downloads")),
+            "{log:?}"
+        );
+        assert!(
+            log.iter()
+                .any(|line| line.contains(r#""op":"finish""#) && line.contains("failed")),
+            "{log:?}"
+        );
+    }
+
+    #[test]
+    fn without_a_broker_the_worker_still_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let started = std::time::Instant::now();
+        {
+            let activity = Activity::with(
+                Publisher::at_socket("dev.enzim.Settings", dir.path().join("none.sock")).ok(),
+            );
+            let job = activity.start(Status::running("Downloading AI models…"));
+            activity.finish(job, Outcome::Failed);
+        }
+        assert!(started.elapsed() <= Activity::SHOW_LIMIT + std::time::Duration::from_secs(2));
+    }
+}
+
+#[cfg(test)]
+mod acceleration_tests {
+    use super::{Capability, capability, credit};
+
+    #[test]
+    fn a_failed_item_leaves_the_total_instead_of_counting_as_received() {
+        let (mut finished, mut total) = (0, 300);
+        credit(&mut finished, &mut total, 100, true);
+        assert_eq!((finished, total), (100, 300));
+        credit(&mut finished, &mut total, 150, false);
+        assert_eq!((finished, total), (100, 150));
+        credit(&mut finished, &mut total, 50, true);
+        assert_eq!((finished, total), (150, 150));
+    }
+
+    fn states(rows: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
+        rows.iter()
+            .map(|(unit, state)| ((*unit).to_owned(), (*state).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn acceleration_needs_a_gpu_or_npu_the_runtime_supports() {
+        assert_eq!(capability(&states(&[("gpu", "ready")])), Capability::Ready);
+        assert_eq!(
+            capability(&states(&[("gpu", "runtime-unavailable"), ("npu", "ready")])),
+            Capability::Ready
+        );
+        // A runtime that is installed but cannot use the hardware.
+        assert_eq!(
+            capability(&states(&[("gpu", "runtime-unavailable")])),
+            Capability::Unavailable
+        );
+        assert_eq!(
+            capability(&states(&[("npu", "compiler-unavailable")])),
+            Capability::Unavailable
+        );
+        // A processor alone never qualifies.
+        assert_eq!(
+            capability(&states(&[("cpu", "ready")])),
+            Capability::Settling
+        );
+        assert_eq!(
+            capability(&states(&[("gpu", "undetected-by-runtime")])),
+            Capability::Settling
+        );
+        assert_eq!(capability(&states(&[])), Capability::Settling);
+    }
 }
 
 pub(super) fn cli(args: &[OsString]) -> Option<ExitCode> {
@@ -432,6 +823,9 @@ pub(super) fn cli(args: &[OsString]) -> Option<ExitCode> {
         ("--queue-recommended", []) => return Some(report_exit(queue_recommended())),
         ("--model-download-worker", [flag]) if flag == "--recommended" => {
             return Some(report_exit(recommended_worker()));
+        }
+        ("--model-download-worker", [flag]) if flag == "--accelerate" => {
+            return Some(report_exit(acceleration_worker()));
         }
         _ => {}
     }

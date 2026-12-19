@@ -4,6 +4,7 @@ use super::{
     transcript::{Body, Call, Decision, Row, ToolStatus, summarize},
 };
 use crate::{Message as ShellMessage, Shell, region};
+use enzimos_shell::ai_readiness::Readiness;
 use enzimos_shell::tr;
 use enzimos_shell::{agent_harness::ApprovalMode, i18n::tr};
 use enzui_theme::Palette;
@@ -534,7 +535,9 @@ impl Shell {
 
     fn assistant_empty(&self, palette: &Palette) -> Element<'_, ShellMessage> {
         let muted = palette.text_muted;
+        // While on-device AI is set up, the composer says so instead.
         let service = match &self.assistant.service {
+            _ if self.assistant.waiting_for_ai().is_some() => None,
             None => Some(tr("shell-starting-the-assistant").to_owned()),
             Some(Err(error)) => Some(error.clone()),
             Some(Ok(())) => None,
@@ -921,8 +924,10 @@ impl Shell {
         let too_long = super::prompt_too_long(&draft);
         let empty = bytes == 0;
         let muted = palette.text_muted;
+        let waiting = state.composer_waiting();
         let can_send = (!empty
             || (!state.files.is_empty() && state.revision.is_none() && !running))
+            && !waiting
             && !too_long
             && !state.approval_busy
             && !state.confirming_allow_all
@@ -1025,11 +1030,14 @@ impl Shell {
         }
         let choices = &self.desired_settings.assistant_shortcuts;
         let input = enz_text_area(&state.composer, |action| message(Message::Edit(action)))
-            .placeholder(tr(if running {
+            .placeholder(tr(if waiting {
+                "shell-assistant-getting-ready-placeholder"
+            } else if running {
                 "shell-steer-the-reply"
             } else {
                 "shell-ask-anything"
             }))
+            .enabled(!waiting)
             .variant(TextAreaVariant::Plain)
             .auto_grow(1, 6)
             .id(COMPOSER)
@@ -1089,6 +1097,9 @@ impl Shell {
             }
         });
         let mut content = column![].spacing(6);
+        if let Some(readiness) = state.waiting_for_ai() {
+            content = content.push(assistant_readiness(readiness, palette));
+        }
         if state.revision.is_some() {
             content = content.push(
                 row![
@@ -2021,4 +2032,84 @@ fn assistant_row<'a>(
         }
     };
     container(element).width(Length::Fill).into()
+}
+
+/// A calm line above the composer while on-device AI is set up, with its
+/// progress; a failure offers to try again or open AI settings.
+fn assistant_readiness<'a>(readiness: &Readiness, palette: &Palette) -> Element<'a, ShellMessage> {
+    let muted = palette.text_muted;
+    let line = |text: String| {
+        enz_text(text)
+            .size_px(SMALL)
+            .color(muted)
+            .wrap(true)
+            .into_element()
+    };
+    let (text, fraction) = match readiness {
+        Readiness::Failed(reason) => {
+            return column![
+                row![
+                    enz_icon("cloud-off").size(14.0).tint(muted).into_element(),
+                    line(tr("shell-assistant-setup-failed").to_owned()),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+                enz_text(reason.clone())
+                    .size_px(SMALL)
+                    .color(palette.text_subtle)
+                    .wrap(true)
+                    .into_element(),
+                row![
+                    enz_button(
+                        tr("shell-assistant-retry-download"),
+                        message(Message::RetryDownloads)
+                    )
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .id("assistant-retry-download".into())
+                    .into_element(),
+                    enz_button(
+                        tr("shell-assistant-open-ai-settings"),
+                        message(Message::OpenSettings("ai/chat")),
+                    )
+                    .kind(ButtonKind::Quiet)
+                    .size(ButtonSize::Sm)
+                    .id("assistant-open-ai-settings".into())
+                    .into_element(),
+                ]
+                .spacing(6),
+            ]
+            .spacing(6)
+            .into();
+        }
+        Readiness::Downloading { percent } => (
+            tr!("shell-assistant-getting-ready-download", "percent" => percent.to_string()),
+            Some(f32::from(*percent) / 100.0),
+        ),
+        Readiness::Optimizing { step, total } => (
+            tr("shell-assistant-getting-ready-optimize").to_owned(),
+            Some(*step as f32 / (*total).max(1) as f32),
+        ),
+        Readiness::Preparing | Readiness::Ready => {
+            (tr("shell-assistant-getting-ready").to_owned(), None)
+        }
+    };
+    let bar = match fraction {
+        Some(fraction) => enzui_widgets::progress_bar::enz_progress_bar(fraction),
+        None => enzui_widgets::progress_bar::enz_progress_bar(0.0).busy(true),
+    };
+    column![
+        row![
+            enz_icon("ai.assistant")
+                .size(14.0)
+                .tint(muted)
+                .into_element(),
+            line(text),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+        bar.bar_height(3.0).into_element(),
+    ]
+    .spacing(6)
+    .into()
 }

@@ -13,6 +13,7 @@ mod transcript;
 mod view;
 
 use crate::{Message as ShellMessage, Shell};
+use enzimos_shell::ai_readiness::Readiness;
 use enzimos_shell::compositor::{ControlGeometry, TriggerLayout};
 use enzimos_shell::settings::{AssistantCorner, BarEdge, Change, Metrics};
 use iced::{Task, widget::text_editor, window};
@@ -41,6 +42,10 @@ pub(crate) struct SessionRow {
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     Service(client::Service),
+    CheckReadiness,
+    Readiness(ReadinessKey, Readiness),
+    RetryDownloads,
+    RetryQueued(Result<(), String>),
     Attachments(attachments::Message),
     Resize(resize::Message),
     Models(models::Message),
@@ -68,7 +73,7 @@ pub(crate) enum Message {
     Close,
     Sessions(Result<Vec<SessionRow>, String>),
     Loaded(String, Result<Value, String>),
-    Created(String, Result<(String, Option<String>), String>),
+    Created(String, Result<client::Opened, String>),
     ModelResident(u64, Option<bool>),
     Turn(u64, client::TurnEvent),
     Answered(String, Result<Value, String>),
@@ -178,6 +183,14 @@ pub(crate) struct State {
     drag: Option<resize::Drag>,
     model_picker: models::State,
     pub service: Option<Result<(), String>>,
+    /// On-device AI setup as last read, and the chat it was read for.
+    readiness: Option<(ReadinessKey, Readiness)>,
+    readiness_checking: Option<ReadinessKey>,
+    /// Try again was pressed and its downloads are not queued yet: the old
+    /// record still says Failed meanwhile.
+    retrying: bool,
+    /// The provider the open session talks to, once the service has said.
+    session_provider: Option<String>,
     /// The model the service answers with, for the composer.
     pub model: String,
     pub sessions: Vec<SessionRow>,
@@ -217,6 +230,48 @@ pub(crate) struct State {
 }
 
 impl State {
+    /// The setup a chat with the local model waits for, if any.
+    pub(crate) fn waiting_for_ai(&self) -> Option<&Readiness> {
+        let key = self.readiness_key();
+        if key.1.as_deref().is_some_and(|provider| provider != "local") {
+            return None;
+        }
+        self.readiness
+            .as_ref()
+            .filter(|(read_for, readiness)| *read_for == key && *readiness != Readiness::Ready)
+            .map(|(_, readiness)| readiness)
+    }
+
+    /// Whether the composer waits: for setup under way, or, for a chat that
+    /// may use the local model, until its first reading when the last one did
+    /// not find the AI ready.
+    pub(crate) fn composer_waiting(&self) -> bool {
+        if self.waiting_for_ai().is_some() {
+            return true;
+        }
+        let key = self.readiness_key();
+        let online = key.1.as_deref().is_some_and(|provider| provider != "local");
+        !online
+            && self.readiness.as_ref().is_none_or(|(read_for, readiness)| {
+                *read_for != key && *readiness != Readiness::Ready
+            })
+    }
+
+    /// The chat the composer sends to, and its provider when known: the open
+    /// session's own, else the picker's choice for a new chat. None leaves the
+    /// harness default.
+    fn readiness_key(&self) -> ReadinessKey {
+        let provider = if self.session.is_some() {
+            self.session_provider.clone()
+        } else {
+            self.model_picker
+                .selected
+                .as_ref()
+                .map(|choice| choice.provider.clone())
+        };
+        (self.session.clone(), provider)
+    }
+
     fn new_approval(&mut self, preferred: ApprovalMode) {
         self.screenshots = Screenshots::Off;
         self.confirming_allow_all = preferred == ApprovalMode::AllowAll;
@@ -243,6 +298,7 @@ impl State {
         self.last_files.clear();
         self.session = next;
         self.local_model = None;
+        self.session_provider = None;
     }
 
     fn cancel_edit(&mut self) {
@@ -345,6 +401,38 @@ fn list() -> Task<ShellMessage> {
     })
 }
 
+/// Session and provider a readiness result was read for.
+type ReadinessKey = (Option<String>, Option<String>);
+
+/// Reads whether on-device AI is still being set up. Only chats that use the
+/// local model wait for it: the given provider, else the harness default.
+fn readiness(key: ReadinessKey) -> Task<ShellMessage> {
+    perform(async move {
+        let provider = key.1.clone();
+        let ready = tokio::task::spawn_blocking(move || {
+            let local = provider.map_or_else(
+                || {
+                    enzimos_shell::agent_harness::load()
+                        .ok()
+                        .flatten()
+                        .is_none_or(|config| {
+                            enzimos_shell::agent_harness::summary(&config).provider == "local"
+                        })
+                },
+                |provider| provider == "local",
+            );
+            if local {
+                enzimos_shell::ai_readiness::read()
+            } else {
+                Readiness::Ready
+            }
+        })
+        .await
+        .unwrap_or(Readiness::Ready);
+        Message::Readiness(key, ready)
+    })
+}
+
 fn warmup(session: Option<String>) -> Task<ShellMessage> {
     Task::future(client::warmup(session)).discard()
 }
@@ -410,6 +498,11 @@ impl Shell {
             },
             if self.assistant.drag.is_some() {
                 resize::subscription()
+            } else {
+                iced::Subscription::none()
+            },
+            if self.assistant.panel_opening || self.assistant.panel.is_some() {
+                iced::time::every(Duration::from_secs(2)).map(|_| message(Message::CheckReadiness))
             } else {
                 iced::Subscription::none()
             },
@@ -508,6 +601,30 @@ impl Shell {
     }
 
     pub(crate) fn assistant_message(&mut self, msg: Message) -> Task<ShellMessage> {
+        let before = self.assistant.readiness_key();
+        let task = self.assistant_update(msg);
+        if self.assistant.readiness_key() == before {
+            return task;
+        }
+        Task::batch([task, self.check_readiness()])
+    }
+
+    /// Reads AI readiness for the chat the composer sends to now. An online
+    /// chat never waits, so it needs no read.
+    fn check_readiness(&mut self) -> Task<ShellMessage> {
+        let key = self.assistant.readiness_key();
+        let visible = self.assistant.panel_opening || self.assistant.panel.is_some();
+        if !visible
+            || key.1.as_deref().is_some_and(|provider| provider != "local")
+            || self.assistant.readiness_checking.as_ref() == Some(&key)
+        {
+            return Task::none();
+        }
+        self.assistant.readiness_checking = Some(key.clone());
+        readiness(key)
+    }
+
+    fn assistant_update(&mut self, msg: Message) -> Task<ShellMessage> {
         match msg {
             Message::Attachments(event) => self.assistant_attachments(event),
             Message::Resize(event) => self.assistant_resize(event),
@@ -598,6 +715,49 @@ impl Shell {
             }
             Message::ModelSettings => Task::done(ShellMessage::SettingsPage("agents/assistant")),
             Message::OpenSettings(page) => Task::done(ShellMessage::SettingsPage(page)),
+            Message::CheckReadiness => self.check_readiness(),
+            Message::Readiness(key, readiness) => {
+                if self.assistant.readiness_checking.as_ref() == Some(&key) {
+                    self.assistant.readiness_checking = None;
+                }
+                if key == self.assistant.readiness_key() {
+                    // Until Try again has queued, the old failure is stale.
+                    let readiness = match readiness {
+                        Readiness::Failed(_) if self.assistant.retrying => Readiness::Preparing,
+                        readiness => readiness,
+                    };
+                    self.assistant.readiness = Some((key, readiness));
+                    Task::none()
+                } else {
+                    self.check_readiness()
+                }
+            }
+            Message::RetryDownloads if self.assistant.retrying => Task::none(),
+            Message::RetryDownloads => {
+                self.assistant.retrying = true;
+                self.assistant.readiness =
+                    Some((self.assistant.readiness_key(), Readiness::Preparing));
+                perform(async {
+                    let queued = tokio::task::spawn_blocking(|| {
+                        enzimos_shell::welcome::queue_recommended(
+                            &enzimos_shell::welcome::settings_program(),
+                        )
+                    })
+                    .await
+                    .unwrap_or_else(|_| Err(tr("shell-model-download-interrupted").to_owned()));
+                    Message::RetryQueued(queued)
+                })
+            }
+            Message::RetryQueued(Ok(())) => {
+                self.assistant.retrying = false;
+                Task::none()
+            }
+            Message::RetryQueued(Err(error)) => {
+                self.assistant.retrying = false;
+                self.assistant.readiness =
+                    Some((self.assistant.readiness_key(), Readiness::Failed(error)));
+                Task::none()
+            }
             Message::Pin(pinned) => self.save_setting(Change::AssistantPinned(pinned)),
             Message::Regenerate => self.assistant_revise(None),
             Message::EditLast => {
@@ -845,6 +1005,8 @@ impl Shell {
                             .clone_into(&mut self.assistant.model);
                         self.assistant.local_model =
                             (value["provider"] == "local").then(|| self.assistant.model.clone());
+                        self.assistant.session_provider =
+                            value["provider"].as_str().map(str::to_owned);
                         self.assistant.completed = value["last_turn_revision"].as_u64();
                         self.assistant.interrupted = value["interrupted"] == true;
                         self.assistant
@@ -875,8 +1037,9 @@ impl Shell {
             Message::Created(prompt, result) => {
                 self.assistant.approval_busy = false;
                 match result {
-                    Ok((id, local_model)) => {
+                    Ok((id, provider, local_model)) => {
                         self.assistant.session = Some(id.clone());
+                        self.assistant.session_provider = provider;
                         self.assistant.local_model = local_model;
                         self.assistant.clear_sent_draft(&prompt);
                         let files = std::mem::take(&mut self.assistant.files);
@@ -1618,13 +1781,15 @@ impl Shell {
         self.assistant.hover = false;
         if let Some(pane) = self.assistant.panel.as_mut() {
             pane.visible = true;
+            let window = pane.window;
             return Task::batch([
+                self.check_readiness(),
                 if self.assistant.loaded && self.assistant.running.is_none() {
                     warmup(self.assistant.session.clone())
                 } else {
                     Task::none()
                 },
-                window::gain_focus(pane.window),
+                window::gain_focus(window),
                 iced::widget::operation::focus(COMPOSER),
             ]);
         }
@@ -1640,14 +1805,17 @@ impl Shell {
             self.bar,
             self.desired_settings.assistant_corner,
         );
-        perform(async move {
-            Message::PanelPrepared(
-                serial,
-                compositor
-                    .prepare_assistant_panel(metrics, bar, corner)
-                    .await,
-            )
-        })
+        Task::batch([
+            self.check_readiness(),
+            perform(async move {
+                Message::PanelPrepared(
+                    serial,
+                    compositor
+                        .prepare_assistant_panel(metrics, bar, corner)
+                        .await,
+                )
+            }),
+        ])
     }
 
     pub(crate) fn close_assistant(&mut self) -> Task<ShellMessage> {
@@ -1824,5 +1992,55 @@ mod approval_tests {
         chat.new_approval(ApprovalMode::WorkspaceEdits);
         assert_eq!(chat.approval_mode, ApprovalMode::WorkspaceEdits);
         assert!(!chat.confirming_allow_all && !chat.choosing_approval);
+    }
+}
+
+#[cfg(test)]
+mod readiness_tests {
+    use super::*;
+
+    fn failed() -> Readiness {
+        Readiness::Failed("no model".to_owned())
+    }
+
+    #[test]
+    fn an_online_session_never_waits_for_local_setup() {
+        let mut state = State {
+            session: Some("chat".to_owned()),
+            session_provider: Some("openai".to_owned()),
+            ..State::default()
+        };
+        state.readiness = Some(((Some("chat".to_owned()), None), failed()));
+        assert!(state.waiting_for_ai().is_none());
+    }
+
+    #[test]
+    fn a_local_chat_waits_for_its_first_reading_unless_the_ai_was_ready() {
+        let mut state = State {
+            session: Some("chat".to_owned()),
+            session_provider: Some("local".to_owned()),
+            ..State::default()
+        };
+        assert!(state.composer_waiting());
+        state.readiness = Some(((None, None), failed()));
+        assert!(state.composer_waiting());
+        state.readiness = Some(((None, None), Readiness::Ready));
+        assert!(!state.composer_waiting());
+        state.session_provider = Some("openai".to_owned());
+        state.readiness = None;
+        assert!(!state.composer_waiting());
+    }
+
+    #[test]
+    fn a_result_only_gates_the_chat_it_was_read_for() {
+        let mut state = State {
+            session: Some("chat".to_owned()),
+            session_provider: Some("local".to_owned()),
+            ..State::default()
+        };
+        state.readiness = Some(((None, Some("local".to_owned())), failed()));
+        assert!(state.waiting_for_ai().is_none());
+        state.readiness = Some((state.readiness_key(), failed()));
+        assert_eq!(state.waiting_for_ai(), Some(&failed()));
     }
 }

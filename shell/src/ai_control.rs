@@ -342,6 +342,28 @@ impl Client {
             .map(|_| ())
     }
 
+    /// The acceleration bundles the service can download for this device and
+    /// has not installed: id, title and size.
+    pub(in crate::settings_app) async fn acceleration_offers(
+        &self,
+    ) -> Result<Vec<(String, String, u64)>> {
+        let models: Vec<Dict> = self.call("ListModels", &(Options::new(),)).await?;
+        Ok(models
+            .into_iter()
+            .map(object)
+            .filter(|model| {
+                model["accelerator_bundle"] == true
+                    && model["installed"] != true
+                    && model["downloadable"] == true
+            })
+            .filter_map(|model| {
+                let id = model["id"].as_str()?.to_owned();
+                let title = model["title"].as_str().unwrap_or(&id).to_owned();
+                Some((id, title, model["bytes"].as_u64().unwrap_or(0)))
+            })
+            .collect())
+    }
+
     pub(super) async fn benchmark(
         &self,
         service: &str,

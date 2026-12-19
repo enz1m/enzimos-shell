@@ -118,6 +118,8 @@ pub(super) enum Message {
     ComponentConfirm,
     ComponentCancel,
     ComponentDetails(bool),
+    RunCalibration,
+    CalibrationRequested(Result<(), String>),
     ComponentChanged(Result<(), String>),
     RefreshCatalog,
     Benchmark(ServiceId, String, String),
@@ -944,6 +946,23 @@ impl SettingsApp {
                 state.control_download = None;
                 state.busy = None;
                 state.notice = result.err().map(|message| (Service::Inference, message));
+                state.reading = true;
+                return read();
+            }
+            Message::RunCalibration => {
+                if state.model_busy() || !live || !state.enabled {
+                    return Task::none();
+                }
+                state.notice = None;
+                return blocking(
+                    || local_ai::request_calibration().map_err(|e| e.message(Service::Inference)),
+                    Message::CalibrationRequested,
+                );
+            }
+            Message::CalibrationRequested(result) => {
+                if let Err(error) = result {
+                    state.notice = Some((Service::Inference, error));
+                }
                 state.reading = true;
                 return read();
             }

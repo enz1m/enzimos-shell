@@ -413,8 +413,40 @@ impl SettingsApp {
             && self.processing_unit_offered()
         {
             rows = rows.push(self.processing_unit_row(inference));
+            if inference.calibration_available {
+                rows = rows.push(self.calibration_row(inference));
+            }
         }
         self.component_rows(rows)
+    }
+
+    fn calibration_row<'a>(&self, inference: &Inference) -> Element<'a, ParentMessage> {
+        let subtitle = if inference.calibration_running {
+            tr("shell-ai-calibration-activity")
+        } else if inference.calibration_queued {
+            tr("ai-speed-test-queued")
+        } else if inference.calibration_stale {
+            tr("ai-speed-test-recommended")
+        } else {
+            tr("ai-speed-test-detail")
+        };
+        let button_label = if inference.calibration_queued && !inference.calibration_running {
+            tr("ai-speed-test-queued-button")
+        } else {
+            tr("ai-speed-test-button")
+        };
+        let can_run = !inference.calibration_running
+            && !inference.calibration_queued
+            && !self.local_ai.model_busy()
+            && self.controls_live();
+        let button = enz_button(button_label, send(Message::RunCalibration))
+            .kind(ButtonKind::Secondary)
+            .enabled(can_run);
+        settings_row(tr("ai-speed-test"))
+            .subtitle(subtitle)
+            .subtitle_wrap(true)
+            .control(button)
+            .into_element()
     }
 
     /// The processing units the service accepts, with the GPU runtime the

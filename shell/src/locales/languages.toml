@@ -58,3 +58,7 @@ posix = "hi_IN.UTF-8"
 [bn]
 label = "বাংলা"
 posix = "bn_IN.UTF-8"
+
+[ru]
+label = "Русский"
+posix = "ru_RU.UTF-8"

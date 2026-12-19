@@ -2,6 +2,8 @@ local mod = "SUPER"
 local directory = debug.getinfo(1, "S").source:sub(2):match("^(.*)/")
 dofile(directory .. "/shortcut-map.lua")
 dofile(directory .. "/shell-metrics.lua")
+dofile(directory .. "/output-size.lua")
+dofile(directory .. "/dock-policy.lua")
 dofile(directory .. "/desktop-policy.lua")
 dofile(directory .. "/panel-policy.lua")
 dofile(directory .. "/display-frame.lua")

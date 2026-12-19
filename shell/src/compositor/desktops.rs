@@ -258,7 +258,9 @@ impl Compositor {
             *primary = Some(super::core::OutputKey::of(&output));
         }
         let policy = format!(
-            "{}\n{}\n{}\n{}\n{}\nenzui_install_workspace_keys()\nenzui_install_output_pinning()\nenzui_desktop_policy_ready = {}",
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}\nenzui_install_workspace_keys()\nenzui_install_output_pinning()\nenzui_desktop_policy_ready = {}",
+            include_str!("../../../config/output-size.lua"),
+            include_str!("../../../config/dock-policy.lua"),
             include_str!("../../../config/desktop-policy.lua"),
             include_str!("../../../config/display-frame.lua"),
             include_str!("../../../config/panel-policy.lua"),

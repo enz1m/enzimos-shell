@@ -114,6 +114,7 @@ impl Message {
             Self::Launched(..) => "Launched",
             Self::ToggleTheme => "ToggleTheme",
             Self::ToggleControls => "ToggleControls",
+            Self::TogglePowerMenu => "TogglePowerMenu",
             Self::WarmControls => "WarmControls",
             Self::ControlsWarmed(..) => "ControlsWarmed",
             Self::ControlsFrame(..) => "ControlsFrame",

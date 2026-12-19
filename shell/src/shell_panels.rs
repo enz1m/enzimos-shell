@@ -272,8 +272,10 @@ impl Shell {
         if let Some(input) = self.surface_inputs.get(&id) {
             input.finish_hidden();
         }
-        let reflow =
-            self.control_details.is_some() || self.control_details_open || self.accessibility_menu;
+        let reflow = self.control_details.is_some()
+            || self.control_details_open
+            || self.accessibility_menu
+            || self.power_menu;
         self.accessibility_menu = false;
         self.confirm = None;
         self.power_menu = false;

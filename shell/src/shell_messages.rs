@@ -157,6 +157,7 @@ pub(super) enum Message {
     Launched(u64, Option<window::Id>, Result<(), String>),
     ToggleTheme,
     ToggleControls,
+    TogglePowerMenu,
     WarmControls,
     ControlsWarmed(window::Id),
     ControlsFrame(window::Id),

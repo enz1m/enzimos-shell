@@ -34,7 +34,7 @@ local function switch(key, direction, same_app)
 end
 switch("ALT + Tab", 1, false)
 switch("ALT + SHIFT + Tab", -1, false)
-switch("ALT + code:49", 1, true)
+switch("SUPER + code:49", 1, true)
 hl.bind("ALT + Escape", function()
     if enzui_switcher.active then return enzui_switcher_cancel() end
     return {ok=true, pass_event=true}
@@ -50,15 +50,15 @@ for mod, keys in pairs({
     end
 end
 hl.bind("SUPER + SPACE", command("search"))
-hl.bind("SUPER + A", command("launcher"))
-hl.bind("SUPER + SHIFT + A", command("assistant"))
+hl.bind("unbound:launcher", command("launcher"))
+hl.bind("SUPER + SHIFT + SPACE", command("assistant"))
 hl.bind("SUPER + code:61", command("shortcuts"))
 hl.bind("SUPER + C", command("controls"))
 hl.bind("SUPER + SHIFT + V", command("desktop-layout"))
 hl.bind("SUPER + N", command("notifications"))
-hl.bind("SUPER + SHIFT + D", command("dock"))
+hl.bind("SUPER + B", command("dock"))
 hl.bind("SUPER + ALT + D", command("focus-dock"))
-hl.bind("SUPER + D", command("overview"))
+hl.bind("unbound:overview", command("overview"))
 hl.bind("SUPER + ALT + K", command("keyboard"))
 hl.bind("SUPER + code:60", command("emoji-picker"))
 hl.bind("SUPER + SHIFT + code:25", command("writing-tools"))
@@ -100,6 +100,7 @@ hl.bind("SUPER + Super_L", super_released, { release = true })
 hl.bind("SUPER + Super_R", super_released, { release = true })
 -- Locking goes through the shell, which supervises the lock client.
 hl.bind("SUPER + L", command("lock"))
+hl.bind("CTRL + ALT + Delete", command("power-menu"))
 hl.bind("CTRL + ALT + SHIFT + R", command("record"))
 hl.bind("Print", command("capture"))
 hl.bind("SHIFT + Print", command("screenshot-screen"))

@@ -132,7 +132,7 @@ local function activate(output,id,keep_focus)
     return result
 end
 function enzui_install_workspace_keys()
-    if enzui_workspace_keys_version==3 then return end
+    if enzui_workspace_keys_version==4 then return end
     for index=1,9 do
         local key="SUPER + code:" .. (index + 9)
         hl.unbind(key)
@@ -143,14 +143,14 @@ function enzui_install_workspace_keys()
             if id then return activate(workspace.monitor.name,id) end
         end)
     end
-    for _, spec in ipairs({{"Prior",-1},{"Next",1}}) do
+    for _, spec in ipairs({{"A",-1},{"D",1}}) do
         local key = "SUPER + " .. spec[1]
         hl.bind(key, function()
             local workspace = hl.get_active_workspace()
             if workspace and workspace.monitor then return enzui_workspace_step(workspace.monitor.name, spec[2]) end
         end)
     end
-    enzui_workspace_keys_version=3
+    enzui_workspace_keys_version=4
 end
 function enzui_workspace_focus(output,id,keep_focus)
     local state=enzui_desktop_state(output)

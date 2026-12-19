@@ -43,6 +43,7 @@ pub enum Command {
     ScreenshotScreen,
     ScreenshotWindow,
     Lock,
+    PowerMenu,
     /// A left press anywhere (a non-consuming compositor bind); the click
     /// itself still reaches whatever is under the pointer.
     PointerPress,
@@ -61,7 +62,7 @@ pub enum Command {
 }
 
 impl Command {
-    const ALL: [(Self, &'static str); 47] = [
+    const ALL: [(Self, &'static str); 48] = [
         (Self::VolumeUp, "volume-up"),
         (Self::VolumeDown, "volume-down"),
         (Self::VolumeMute, "volume-mute"),
@@ -102,6 +103,7 @@ impl Command {
         (Self::ScreenshotScreen, "screenshot-screen"),
         (Self::ScreenshotWindow, "screenshot-window"),
         (Self::Lock, "lock"),
+        (Self::PowerMenu, "power-menu"),
         (Self::PointerPress, "pointer-press"),
         (Self::OutputRescaling, "output-rescaling"),
         (Self::OutputRescaled, "output-rescaled"),

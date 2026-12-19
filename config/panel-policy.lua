@@ -9,7 +9,7 @@ hl.window_rule({
     opacity = "0 override 0 override", no_focus = true,
 })
 
-if enzui_panel_policy_installed ~= 22 then
+if enzui_panel_policy_installed ~= 23 then
     local function consent_window(window)
         return window and (window.class == "dev.enzim.AssistantPanel" or window.class == "dev.enzim.PortalAccess")
     end
@@ -42,6 +42,9 @@ if enzui_panel_policy_installed ~= 22 then
     end
     hl.on("window.close", function(window)
         if consent_window(window) then refresh_consent(window) end
+        if enzui_snap_saved and window and window.address then
+            enzui_snap_saved[window.address] = nil
+        end
     end)
     refresh_consent()
 
@@ -115,6 +118,65 @@ if enzui_panel_policy_installed ~= 22 then
     bind("SUPER + V", focused(hl.dsp.window.float({action="toggle"})))
     bind("SUPER + F", focused(hl.dsp.window.fullscreen()))
     bind("SUPER + M", focused(hl.dsp.window.fullscreen({mode="maximized"})))
+    enzui_snap_saved = enzui_snap_saved or {}
+    bind("SUPER + Up", focused(function()
+        local window = hl.get_active_window()
+        if not window then return end
+        return hl.dispatch(hl.dsp.window.fullscreen({ window = window, mode = "maximized", action = "set" }))
+    end))
+    bind("SUPER + Down", focused(function()
+        local window = hl.get_active_window()
+        if not window then return end
+        if window.fullscreen == 1 then
+            return hl.dispatch(hl.dsp.window.fullscreen({ window = window, mode = "maximized", action = "unset" }))
+        elseif window.fullscreen and window.fullscreen > 1 then
+            return hl.dispatch(hl.dsp.window.fullscreen({ window = window, action = "unset" }))
+        end
+        local saved = enzui_snap_saved[window.address]
+        if saved and window.floating then
+            enzui_snap_saved[window.address] = nil
+            hl.dispatch(hl.dsp.window.resize({ window = window, x = saved.size.x, y = saved.size.y }))
+            return hl.dispatch(hl.dsp.window.move({ window = window, x = saved.at.x, y = saved.at.y }))
+        end
+    end))
+    local function snap_window(side)
+        return focused(function()
+            local window = hl.get_active_window()
+            local monitor = window and window.monitor
+            if not (window and monitor and monitor.reserved) then return end
+            local wx, wy, ww, wh = enzui_app_work_area(monitor, monitor.reserved)
+            if ww < 2 or wh < 1 then return end
+            local gap_in = hl.get_config and hl.get_config("general.gaps_in") or 6
+            if type(gap_in) == "table" then gap_in = gap_in.left or 6 end
+            gap_in = math.max(0, tonumber(gap_in) or 6)
+            local half_w = math.floor((ww - gap_in) / 2)
+            if half_w < 1 then return end
+            if window.fullscreen and window.fullscreen ~= 0 then
+                hl.dispatch(hl.dsp.window.fullscreen({ window = window, action = "unset" }))
+            end
+            if not window.floating then
+                hl.dispatch(hl.dsp.window.float({ window = window, action = "on" }))
+            elseif not enzui_snap_saved[window.address] and window.at and window.size then
+                enzui_snap_saved[window.address] = {
+                    at = { x = window.at.x, y = window.at.y },
+                    size = { x = window.size.x, y = window.size.y },
+                }
+            end
+            local x = side == "left" and wx or (wx + ww - half_w)
+            hl.dispatch(hl.dsp.window.resize({ window = window, x = half_w, y = wh }))
+            return hl.dispatch(hl.dsp.window.move({ window = window, x = x, y = wy }))
+        end)
+    end
+    bind("SUPER + Left", snap_window("left"))
+    bind("SUPER + Right", snap_window("right"))
+    bind("SUPER + SHIFT + M", focused(function()
+        local window = hl.get_active_window()
+        if not window or not window.workspace or type(window.workspace.id) ~= "number" or window.workspace.id <= 0 then return end
+        for _, tag in ipairs(window.tags or {}) do
+            if tag:match("^enzui%-sidebar%-") or tag:match("^enzremote%-guard%-") then return end
+        end
+        return enzui_dock_action(window.address, window.pid, window.stable_id, "minimize")
+    end))
     for i=1,9 do
         bind("SUPER + SHIFT + code:" .. (i + 9), focused(function()
             local window=hl.get_active_window()
@@ -126,7 +188,9 @@ if enzui_panel_policy_installed ~= 22 then
             if id then return hl.dispatch(hl.dsp.window.move({workspace=id})) end
         end))
     end
-    for _, spec in ipairs({{"Prior",-1},{"Next",1}}) do
+    hl.unbind("SUPER + SHIFT + Prior")
+    hl.unbind("SUPER + SHIFT + Next")
+    for _, spec in ipairs({{"A",-1},{"D",1}}) do
         bind("SUPER + SHIFT + " .. spec[1], focused(function()
             local window = hl.get_active_window()
             if not window.workspace or not window.monitor or not enzui_workspace_neighbor then return end
@@ -136,7 +200,7 @@ if enzui_panel_policy_installed ~= 22 then
     end
     bind("SUPER + mouse:272", mouse(hl.dsp.window.drag()), {mouse=true})
     bind("SUPER + mouse:273", mouse(hl.dsp.window.resize()), {mouse=true})
-    enzui_panel_policy_installed = 22
+    enzui_panel_policy_installed = 23
 end
 
 -- A system prompt closes the Shell's transient panels, so none of them covers it, and a

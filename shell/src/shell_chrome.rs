@@ -46,7 +46,10 @@ pub(crate) struct RescaleHold {
 impl Shell {
     pub(crate) fn update_chrome(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::ToggleOverview | Message::ToggleControls | Message::ToggleAccessibility
+            Message::ToggleOverview
+            | Message::ToggleControls
+            | Message::ToggleAccessibility
+            | Message::TogglePowerMenu
                 if self.bar_busy =>
             {
                 Task::none()
@@ -782,14 +785,21 @@ impl Shell {
                 }
                 Task::none()
             }
-            Message::ToggleControls if self.overview.is_some() || self.overview_opening => {
-                Task::batch([
-                    self.force_close_overview(),
-                    Task::done(Message::ToggleControls),
-                ])
+            message @ (Message::ToggleControls | Message::TogglePowerMenu)
+                if self.overview.is_some() || self.overview_opening =>
+            {
+                Task::batch([self.force_close_overview(), Task::done(message)])
             }
-            message @ (Message::ToggleControls | Message::ToggleAccessibility) => {
+            message
+            @ (Message::ToggleControls
+            | Message::ToggleAccessibility
+            | Message::TogglePowerMenu) => {
                 let accessibility = matches!(message, Message::ToggleAccessibility);
+                let power = matches!(message, Message::TogglePowerMenu);
+                let switching_to_power = power
+                    && !self.power_menu
+                    && self.control_center.is_some()
+                    && (self.control_visible || self.control_requested);
                 self.accessibility_menu = accessibility;
                 if accessibility {
                     self.screen_reader = crate::shell_accessibility::screen_reader();
@@ -800,25 +810,44 @@ impl Shell {
                     } else {
                         Task::none()
                     };
-                let panel = if self.control_opening
+                let panel = if switching_to_power {
+                    self.control_connections.clear_forms();
+                    self.notice = None;
+                    self.confirm = None;
+                    self.power_menu = true;
+                    Task::none()
+                } else if self.control_opening
                     || self.control_center.is_some_and(|_| !self.control_started)
                 {
                     self.control_requested = !self.control_requested;
                     self.control_reflow_pending |= self.control_requested;
+                    self.power_menu = power && self.control_requested;
                     Task::none()
                 } else if self.control_center.is_some() {
                     if self.control_visible || self.control_requested {
                         self.close_controls()
                     } else {
+                        self.power_menu = power;
+                        self.confirm = None;
                         self.control_requested = true;
                         // The warmed surface may be parked on a different display.
                         self.reflow_controls()
                     }
                 } else {
                     self.control_requested = true;
-                    Task::batch([self.force_close_launcher(), self.warm_controls()])
+                    let warm = self.warm_controls();
+                    self.power_menu = power;
+                    Task::batch([self.force_close_launcher(), warm])
                 };
-                Task::batch([panel, refresh])
+                let switch_user = if self.power_menu && self.system.power {
+                    Task::perform(
+                        enzimos_shell::user_switch::available(),
+                        Message::SwitchUserAvailable,
+                    )
+                } else {
+                    Task::none()
+                };
+                Task::batch([panel, refresh, switch_user])
             }
 
             Message::WarmControls => self.warm_controls(),

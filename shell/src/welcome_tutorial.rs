@@ -867,13 +867,13 @@ mod tests {
         Facts {
             entry: AssistantEntry::Corner,
             corner: AssistantCorner::BottomRight,
-            assistant: Some("SUPER + SHIFT + A"),
+            assistant: Some("SUPER + SHIFT + SPACE"),
             sidebar_shown: true,
             sidebar_right: false,
             gestures: true,
-            before: Some("SUPER + Prior"),
-            after: Some("SUPER + Next"),
-            overview: Some("SUPER + D"),
+            before: Some("SUPER + A"),
+            after: Some("SUPER + D"),
+            overview: None,
         }
     }
 
@@ -883,7 +883,7 @@ mod tests {
             copy(0, &facts()),
             (
                 "welcome-tour-assistant-bottom-right",
-                vec![("shortcut", "SUPER + SHIFT + A")]
+                vec![("shortcut", "SUPER + SHIFT + SPACE")]
             )
         );
         let bar = Facts {
@@ -940,6 +940,7 @@ mod tests {
         };
         assert_eq!(copy(2, &no_gestures).0, "welcome-tour-desktops-keys");
         let overview_only = Facts {
+            overview: Some("SUPER + O"),
             gestures: false,
             before: None,
             ..facts()
@@ -948,7 +949,7 @@ mod tests {
             copy(2, &overview_only),
             (
                 "welcome-tour-desktops-overview",
-                vec![("shortcut", "SUPER + D")]
+                vec![("shortcut", "SUPER + O")]
             )
         );
         let nothing = Facts {

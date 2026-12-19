@@ -760,6 +760,7 @@ impl Shell {
         let opens_surface = matches!(
             &message,
             Message::ToggleControls
+                | Message::TogglePowerMenu
                 | Message::ToggleOverview
                 | Message::ShowLauncher
                 | Message::QuickSearch(
@@ -788,7 +789,10 @@ impl Shell {
         let measured = matches!(&message, Message::ControlBodyMeasured(..));
         let plugin_close = if matches!(
             &message,
-            Message::ToggleControls | Message::ToggleOverview | Message::ShowLauncher
+            Message::ToggleControls
+                | Message::TogglePowerMenu
+                | Message::ToggleOverview
+                | Message::ShowLauncher
         ) {
             self.force_close_plugin()
         } else {
@@ -796,14 +800,19 @@ impl Shell {
         };
         let notification_close = if matches!(
             &message,
-            Message::ToggleControls | Message::ToggleOverview | Message::ShowLauncher
+            Message::ToggleControls
+                | Message::TogglePowerMenu
+                | Message::ToggleOverview
+                | Message::ShowLauncher
         ) {
             self.force_close_notifications()
         } else {
             Task::none()
         };
-        let search_close = if matches!(&message, Message::ToggleControls | Message::ToggleOverview)
-        {
+        let search_close = if matches!(
+            &message,
+            Message::ToggleControls | Message::TogglePowerMenu | Message::ToggleOverview
+        ) {
             self.close_search()
         } else {
             Task::none()
@@ -1249,6 +1258,7 @@ impl Shell {
             | Message::ControlsWarmHidden(..)
             | Message::WarmControls
             | Message::ToggleControls
+            | Message::TogglePowerMenu
             | Message::ToggleAccessibility
             | Message::ToggleOverview
             | Message::ShowLauncher

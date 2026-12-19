@@ -11,6 +11,8 @@ publish.workspace = true
 x11 = ["iced/x11", "enzui-widgets/x11", "dep:x11rb"]
 # Dev-only NDJSON frame timing: ENZUI_FRAME_REPORT or the runtime default, refreshed each second.
 frame-report = ["iced/performance-observer"]
+# Screenshot fixtures for Welcome: start page, tour card and sample AI downloads from WELCOME_CAPTURE_* variables.
+welcome-capture = []
 
 [[bin]]
 name = "enzimos-agent-consent"
@@ -125,7 +127,7 @@ enzui-core = { features = ["accesskit", "activation-native-iced"], git = "https:
 enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "ce3f10b6e14f32d191643ad8b5587cd9ef0ffce0" }
 enzui-clipboard = { git = "https://github.com/enz1m/enzui.git", rev = "ce3f10b6e14f32d191643ad8b5587cd9ef0ffce0" }
 enzui-icons = { git = "https://github.com/enz1m/enzui.git", rev = "ce3f10b6e14f32d191643ad8b5587cd9ef0ffce0" }
-enzui-widgets = { features = ["portal-dbus"], git = "https://github.com/enz1m/enzui.git", rev = "ce3f10b6e14f32d191643ad8b5587cd9ef0ffce0" }
+enzui-widgets = { features = ["portal-dbus", "animated-svg"], git = "https://github.com/enz1m/enzui.git", rev = "ce3f10b6e14f32d191643ad8b5587cd9ef0ffce0" }
 enzui-agent = { features = ["iced-consumer"], git = "https://github.com/enz1m/enzui.git", rev = "ce3f10b6e14f32d191643ad8b5587cd9ef0ffce0" }
 enzui-activity = { git = "https://github.com/enz1m/enzui.git", rev = "ce3f10b6e14f32d191643ad8b5587cd9ef0ffce0" }
 enzui-agent-app = { git = "https://github.com/enz1m/enzui.git", rev = "ce3f10b6e14f32d191643ad8b5587cd9ef0ffce0" }

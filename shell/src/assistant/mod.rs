@@ -2188,7 +2188,7 @@ impl Shell {
         }
     }
 
-    // Place mapped windows explicitly because window rules use the reserved work-area origin.
+    // Re-apply placement after mapping in case the compositor window list lagged or nudged it.
     pub(crate) fn assistant_mapped(&mut self, id: window::Id) -> Task<ShellMessage> {
         let compositor = self.compositor.clone();
         let (metrics, bar, corner, hot_zone) = (
@@ -2207,26 +2207,27 @@ impl Shell {
             let compositor = compositor.clone();
             perform(async move {
                 tokio::time::sleep(delay).await;
-                if trigger {
-                    // The compositor's window list can lag the map event.
-                    let mut result = Err(String::new());
-                    for _ in 0..20 {
-                        result = compositor
+                // The compositor's window list can lag the map event.
+                let mut result = Err(String::new());
+                for _ in 0..20 {
+                    result = if trigger {
+                        compositor
                             .move_assistant_trigger(metrics, bar, corner, hot_zone)
-                            .await;
-                        if result.is_ok() {
-                            break;
-                        }
-                        tokio::time::sleep(Duration::from_millis(8)).await;
+                            .await
+                    } else {
+                        compositor
+                            .move_assistant_panel(metrics, bar, corner)
+                            .await
+                    };
+                    if result.is_ok() {
+                        break;
                     }
+                    tokio::time::sleep(Duration::from_millis(8)).await;
+                }
+                if trigger {
                     Message::TriggerMoved(id, result)
                 } else {
-                    Message::Placed(
-                        compositor
-                            .prepare_assistant_panel(metrics, bar, corner)
-                            .await
-                            .map(drop),
-                    )
+                    Message::Placed(result)
                 }
             })
         }))

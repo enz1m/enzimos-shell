@@ -1260,7 +1260,13 @@ pub struct ChatGpt {
     pub signed_in: bool,
     pub email: Option<String>,
     pub waiting: bool,
+    pub authorize_url: Option<String>,
     pub error: Option<String>,
+}
+
+fn authorize_url(value: &Value) -> Option<String> {
+    text(&value["authorize_url"], MAX_REPLY as usize)
+        .filter(|url| url.starts_with("https://") || url.starts_with("http://127.0.0.1"))
 }
 
 pub fn chatgpt() -> Result<ChatGpt, Failure> {
@@ -1269,6 +1275,7 @@ pub fn chatgpt() -> Result<ChatGpt, Failure> {
             signed_in: value["signed_in"] == json!(true),
             email: text(&value["email"], 254),
             waiting: value["waiting"] == json!(true),
+            authorize_url: authorize_url(&value),
             error: text(&value["error"], 300),
         }),
         _ => Err(Failure::Invalid),
@@ -1283,11 +1290,7 @@ pub fn chatgpt_sign_in() -> Result<String, Failure> {
         "/v1/accounts/chatgpt/login",
         Some(&json!({"provider": "chatgpt"})),
     )? {
-        (200, value) => value["authorize_url"]
-            .as_str()
-            .filter(|url| url.starts_with("https://") || url.starts_with("http://127.0.0.1"))
-            .map(str::to_owned)
-            .ok_or(Failure::Invalid),
+        (200, value) => authorize_url(&value).ok_or(Failure::Invalid),
         (_, value) => Err(Failure::Refused(
             value["error"]
                 .as_str()

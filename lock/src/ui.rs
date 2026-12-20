@@ -397,11 +397,19 @@ impl Ui {
         self.greeter.as_ref().is_some_and(|g| g.choosing)
     }
 
+    pub(crate) fn discard_answer(&mut self) {
+        self.visible_until = None;
+        let mut bytes = std::mem::take(&mut self.password).into_bytes();
+        // Backspace can leave earlier characters beyond the current length.
+        bytes.resize(bytes.capacity(), 0);
+        bytes.fill(0);
+        std::hint::black_box(&bytes);
+    }
+
     pub(crate) fn fail(&mut self, message: String) {
         self.phase = Phase::Idle;
         self.power_menu = false;
-        self.password.clear();
-        self.visible_until = None;
+        self.discard_answer();
         self.target = Target::Field;
         let now = Instant::now();
         self.reveal_prompt(now);
@@ -411,6 +419,11 @@ impl Ui {
     pub(crate) fn local(&mut self, message: Message) -> Option<Message> {
         match message {
             Message::Noop => return None,
+            Message::SwitchUser => {
+                self.discard_answer();
+                self.target = Target::Field;
+                return Some(message);
+            }
             Message::MoveAccount(forward) => {
                 if let Some(g) = self.greeter.as_ref().filter(|g| g.choosing) {
                     let n = g.users.len();
@@ -453,8 +466,7 @@ impl Ui {
                 g.notice = None;
                 g.prompt = None;
                 g.existing = None;
-                self.visible_until = None;
-                self.password.clear();
+                self.discard_answer();
                 self.error = None;
                 self.keyboard = false;
                 self.shift = false;
@@ -481,6 +493,7 @@ impl Ui {
                 };
             }
             Message::PowerOff | Message::Restart | Message::Sleep => {
+                self.discard_answer();
                 self.power_menu = false;
                 self.target = Target::PowerMenu;
                 return Some(message);
@@ -628,9 +641,8 @@ impl Ui {
     }
 
     pub(crate) fn dismiss_prompt(&mut self) {
-        self.visible_until = None;
+        self.discard_answer();
         self.prompt_dismissed = true;
-        self.password.clear();
         self.error = None;
         self.last_input = None;
         self.target = Target::Field;
@@ -1564,5 +1576,34 @@ impl Ui {
                 .height(Length::Fill)
                 .into(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switching_users_or_hiding_the_lock_discards_unsubmitted_answers() {
+        let mut ui = Ui::new(String::new(), true);
+        ui.can_switch = true;
+        for visible in [false, true] {
+            for switch in [false, true] {
+                ui.password.push_str("őű");
+                if visible {
+                    ui.local(Message::Visibility);
+                }
+                if switch {
+                    ui.target = Target::SwitchUser;
+                    assert_eq!(ui.local(ui.target.message()), Some(Message::SwitchUser));
+                } else {
+                    ui.dismiss_prompt();
+                }
+                ui.reveal_prompt(Instant::now());
+                assert!(ui.password.is_empty());
+                assert!(ui.visible_until.is_none());
+                assert_eq!(ui.target, Target::Field);
+            }
+        }
     }
 }

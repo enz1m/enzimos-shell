@@ -1033,6 +1033,9 @@ pub fn run(mode: Mode) -> Result<(), String> {
             preferred,
         );
         if selected != primary {
+            if primary.is_some() {
+                ui.discard_answer();
+            }
             state.contact = None;
             for index in primary.into_iter().chain(selected) {
                 let surface: &mut Surface = &mut state.surfaces[index];
@@ -1288,7 +1291,8 @@ pub fn run(mode: Mode) -> Result<(), String> {
             changed = true;
         }
         if std::mem::take(&mut state.lost_focus) {
-            redraw |= ui.visible_until.take().is_some();
+            ui.discard_answer();
+            redraw = true;
         }
         if let Some(wake) = &auth_wake {
             let mut drained = [0_u8; 64];
@@ -1723,6 +1727,10 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 greeter_action(&mut ui, action, requests);
             }
         } else if forwarded.contains(&ui::Message::SwitchUser) {
+            state.held = None;
+            if let Some(keyboard) = &mut state.keyboard {
+                keyboard.reset_compose();
+            }
             std::thread::spawn(|| {
                 if let Err(error) = switch::open_greeter() {
                     eprintln!("enzimos-lock: {error}");

@@ -223,12 +223,7 @@ impl Preview {
         if key == keyboard::Key::Named(Named::F1) {
             self.checking = None;
             self.ui.phase = ui::Phase::Idle;
-            self.ui.password.clear();
-            self.ui.error = None;
-            self.ui.keyboard = false;
             self.ui.power_menu = false;
-            self.ui.last_input = None;
-            self.ui.focus_visible = false;
             self.ui.dismiss_prompt();
             if self.ui.choosing() {
                 self.ui.target = ui::Target::Account(0);
@@ -378,6 +373,10 @@ impl Preview {
                 ..
             })) => {
                 return Task::batch([actions, screenshot()]);
+            }
+            Message::Input(iced::Event::Window(iced::window::Event::Unfocused)) => {
+                self.ui.discard_answer();
+                self.animating = true;
             }
             Message::Input(iced::Event::Window(iced::window::Event::Resized(size))) => {
                 self.dimensions = (size.width.max(16.0) as u32, size.height.max(16.0) as u32);
@@ -598,7 +597,9 @@ impl Preview {
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             iced::event::listen_with(|event, _, _| match event {
-                iced::Event::Window(iced::window::Event::Resized(_))
+                iced::Event::Window(
+                    iced::window::Event::Resized(_) | iced::window::Event::Unfocused,
+                )
                 | iced::Event::Keyboard(keyboard::Event::KeyPressed { .. })
                 | iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => {
                     Some(Message::Input(event))

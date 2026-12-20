@@ -912,7 +912,7 @@ impl Shell {
         };
         let stop = if stop_shown { 31.0 } else { 0.0 };
         // Attach, model picker and send, with the spacing between them.
-        let fixed = 31.0 + 135.0 + 35.0 + camera + stop;
+        let fixed = 31.0 + 218.0 + 35.0 + camera + stop;
         label > toolbar - fixed
     }
 
@@ -927,6 +927,7 @@ impl Shell {
         let waiting = state.composer_waiting();
         let can_send = (!empty
             || (!state.files.is_empty() && state.revision.is_none() && !running))
+            && (state.session.is_some() || !state.model_picker.needs_choice())
             && !waiting
             && !too_long
             && !state.approval_busy
@@ -1038,6 +1039,7 @@ impl Shell {
                 "shell-ask-anything"
             }))
             .enabled(!waiting)
+            .read_only(state.model_picker.open)
             .variant(TextAreaVariant::Plain)
             .auto_grow(1, 6)
             .id(COMPOSER)

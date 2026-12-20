@@ -899,8 +899,8 @@ pub fn chat_providers(setup: &Summary) -> Result<Vec<(String, String)>, String> 
     let result = gateway_get(&setup.gateway, "/v1/providers")?;
     Ok(result["providers"]
         .as_array()
-        .into_iter()
-        .flatten()
+        .ok_or_else(|| tr("shell-the-ai-gateway-answered-in-an-unknown-form").to_owned())?
+        .iter()
         .filter_map(|provider| {
             let id = provider["id"].as_str()?;
             let kind = provider["kind"].as_str()?;
@@ -915,8 +915,88 @@ pub fn chat_providers(setup: &Summary) -> Result<Vec<(String, String)>, String> 
         .collect())
 }
 
+/// None means a confirmed logout. A locked keyring or a failed request is
+/// inconclusive. The opaque sign-in ID changes on login, not token rotation.
+pub fn plan_identity(gateway: &str) -> Result<Option<String>, String> {
+    let status = gateway_get(gateway, "/v1/accounts/chatgpt")?;
+    match status["signed_in"].as_bool() {
+        Some(true) => Ok(Some(
+            status["catalogue_id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+        )),
+        Some(false)
+            if status["account_known"] == true
+                || (status["account_known"].is_null() && status["error"].is_null()) =>
+        {
+            Ok(None)
+        }
+        _ => Err(tr("shell-the-ai-gateway-did-not-list-its-models").into()),
+    }
+}
+
 /// Lists the chat models offered by a gateway provider.
 pub fn models(gateway: &str, provider: &str) -> Result<Vec<String>, String> {
+    Ok(model_catalogue(gateway, provider)?
+        .into_iter()
+        .map(|m| m.id)
+        .collect())
+}
+
+/// Only expose levels explicitly advertised by this model. Compatible APIs
+/// commonly return IDs alone, which must not imply reasoning support.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ChatModel {
+    pub id: String,
+    pub name: Option<String>,
+    pub default: bool,
+    pub levels: Vec<String>,
+    pub default_level: Option<String>,
+}
+
+impl ChatModel {
+    fn parse(model: &Value) -> Option<Self> {
+        let id = model["id"].as_str()?;
+        if model["kind"] == "speech"
+            || !(1..=128).contains(&id.chars().count())
+            || id.chars().any(char::is_control)
+        {
+            return None;
+        }
+        let mut levels = Vec::new();
+        for entry in model["supported_reasoning_levels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            if let Some(level) = entry.as_str().or_else(|| entry["effort"].as_str())
+                && (1..=32).contains(&level.len())
+                && level.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+                && !levels.iter().any(|v| v == level)
+            {
+                levels.push(level.to_owned());
+            }
+        }
+        let default_level = model["default_reasoning_level"]
+            .as_str()
+            .filter(|v| levels.iter().any(|l| l == v))
+            .map(str::to_owned);
+        Some(Self {
+            id: id.to_owned(),
+            name: model["display_name"]
+                .as_str()
+                .or_else(|| model["name"].as_str())
+                .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
+                .map(str::to_owned),
+            default: model["default"] == true,
+            levels,
+            default_level,
+        })
+    }
+}
+
+pub fn model_catalogue(gateway: &str, provider: &str) -> Result<Vec<ChatModel>, String> {
     use std::fmt::Write as _;
     let mut query = String::new();
     for byte in provider.bytes() {
@@ -927,20 +1007,25 @@ pub fn models(gateway: &str, provider: &str) -> Result<Vec<String>, String> {
         }
     }
     let value = gateway_get(gateway, &format!("/v1/models?provider={query}"))?;
-    Ok(value["data"]
+    let rows = value["data"]
         .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|model| model["kind"] != "speech")
-        .filter_map(|model| model["id"].as_str())
-        .filter(|id| (1..=128).contains(&id.chars().count()) && !id.chars().any(char::is_control))
-        .map(str::to_owned)
-        .collect())
+        .ok_or_else(|| tr("shell-the-ai-gateway-answered-in-an-unknown-form").to_owned())?;
+    Ok(rows.iter().filter_map(ChatModel::parse).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effort_requires_valid_advertised_levels() {
+        let plain = ChatModel::parse(&json!({"id":"gpt-5"})).unwrap();
+        assert!(plain.levels.is_empty());
+        let m=ChatModel::parse(&json!({"id":"m","supported_reasoning_levels":["low",{"effort":"high"},"low","bad level"],"default_reasoning_level":"medium"})).unwrap();
+        assert_eq!(m.levels, ["low", "high"]);
+        assert!(m.default_level.is_none());
+        assert!(ChatModel::parse(&json!({"kind":"speech","id":"asr"})).is_none());
+    }
 
     #[tokio::test]
     async fn manual_stop_blocks_panel_restarts() {

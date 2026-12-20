@@ -7041,3 +7041,6 @@ shell-consent-add = Add “{ $title }”
 shell-consent-add-effect = This adds a { $minutes }-minute event to your default calendar.
 shell-consent-hide = Hide request details
 shell-consent-confirm = { $decision } · { $action } in { $app }
+shell-assistant-effort = Reasoning effort
+shell-assistant-effort-low = Low
+shell-assistant-effort-high = High

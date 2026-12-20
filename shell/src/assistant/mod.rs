@@ -299,6 +299,7 @@ impl State {
         self.session = next;
         self.local_model = None;
         self.session_provider = None;
+        self.model_picker.session_level = None;
     }
 
     fn cancel_edit(&mut self) {
@@ -440,11 +441,12 @@ fn warmup(session: Option<String>) -> Task<ShellMessage> {
 fn model_residency(serial: u64, model: String, delay: Duration) -> Task<ShellMessage> {
     perform(async move {
         tokio::time::sleep(delay).await;
-        let resident =
-            tokio::task::spawn_blocking(move || enzimos_shell::local_ai::text_model_resident(&model))
-                .await
-                .ok()
-                .flatten();
+        let resident = tokio::task::spawn_blocking(move || {
+            enzimos_shell::local_ai::text_model_resident(&model)
+        })
+        .await
+        .ok()
+        .flatten();
         Message::ModelResident(serial, resident)
     })
 }
@@ -785,7 +787,7 @@ impl Shell {
                 let before = (self.assistant.service.clone(), self.assistant.model.clone());
                 self.assistant.service = Some(match state {
                     client::Service::Ready(model) => {
-                        if !model.is_empty() {
+                        if self.assistant.session.is_none() && !model.is_empty() {
                             self.assistant.model = model;
                         }
                         Ok(())
@@ -946,7 +948,11 @@ impl Shell {
                         } else {
                             Task::none()
                         };
-                        Task::batch([open.map(ShellMessage::Opened), load])
+                        Task::batch([
+                            open.map(ShellMessage::Opened),
+                            load,
+                            self.assistant.model_picker.refresh(),
+                        ])
                     }
                 }
             }
@@ -1007,6 +1013,8 @@ impl Shell {
                             (value["provider"] == "local").then(|| self.assistant.model.clone());
                         self.assistant.session_provider =
                             value["provider"].as_str().map(str::to_owned);
+                        self.assistant.model_picker.session_level =
+                            value["reasoning_effort"].as_str().map(str::to_owned);
                         self.assistant.completed = value["last_turn_revision"].as_u64();
                         self.assistant.interrupted = value["interrupted"] == true;
                         self.assistant
@@ -1037,7 +1045,10 @@ impl Shell {
             Message::Created(prompt, result) => {
                 self.assistant.approval_busy = false;
                 match result {
-                    Ok((id, provider, local_model)) => {
+                    Ok((id, provider, model, level)) => {
+                        self.assistant.model_picker.session_level = level;
+                        self.assistant.model = model.clone();
+                        let local_model = (provider.as_deref() == Some("local")).then_some(model);
                         self.assistant.session = Some(id.clone());
                         self.assistant.session_provider = provider;
                         self.assistant.local_model = local_model;
@@ -1061,7 +1072,10 @@ impl Shell {
                     return Task::none();
                 };
                 if run.loading_model && resident == Some(true) {
-                    eprintln!("assistant model_ready_ms={}", run.since.elapsed().as_millis());
+                    eprintln!(
+                        "assistant model_ready_ms={}",
+                        run.since.elapsed().as_millis()
+                    );
                 }
                 run.loading_model = resident == Some(false);
                 run.checking_model = run.loading_model;
@@ -1104,6 +1118,10 @@ impl Shell {
                             run.checking_model = false;
                         }
 
+                        if event["type"] == "session.effort_cleared" {
+                            self.assistant.model_picker.session_level = None;
+                            return self.assistant.model_picker.refresh();
+                        }
                         if event["type"] == "turn.started" {
                             if let Some(model) = event["model"].as_str() {
                                 model.clone_into(&mut self.assistant.model);
@@ -1555,7 +1573,8 @@ impl Shell {
                     if reading.pending() {
                         picker.progress = Some(reading);
                     } else {
-                        if let enzimos_shell::local_ai::download::Phase::Failed(error) = reading.phase
+                        if let enzimos_shell::local_ai::download::Phase::Failed(error) =
+                            reading.phase
                         {
                             self.assistant.error = Some(error);
                         }
@@ -1645,16 +1664,17 @@ impl Shell {
                 self.assistant_start(session, text, files, TurnRequest::New)
             }
             None => {
+                let Some(choice) = self.assistant.model_picker.send_choice() else {
+                    return self.assistant_models(models::Message::Open);
+                };
                 self.assistant.transcript.clear();
                 self.assistant.approval_busy = true;
                 let mode = self.assistant.approval_mode;
                 let screenshots = self.assistant.screenshots;
-                let choice = self.assistant.model_picker.selected.clone();
-                if let Some(choice) = &choice {
-                    self.assistant.model.clone_from(&choice.model);
-                }
+                let effort = self.assistant.model_picker.draft_effort();
+                self.assistant.model.clone_from(&choice.model);
                 perform(async move {
-                    Message::Created(text, client::open(mode, screenshots, choice).await)
+                    Message::Created(text, client::open(mode, screenshots, choice, effort).await)
                 })
             }
         }

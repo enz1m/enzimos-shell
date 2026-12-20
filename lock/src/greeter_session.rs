@@ -67,7 +67,6 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
         face: false,
         face_waiting: false,
         power: !preview,
-        existing: None,
     });
     if empty {
         ui.error = Some((
@@ -80,38 +79,34 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
     (requests, events, wake)
 }
 
-fn begin(ui: &mut ui::Ui, requests: &mpsc::Sender<greetd::Request>) {
-    let Some(greeter) = ui.greeter.as_mut() else {
-        return;
-    };
+// Recheck on selection because a session can end while the picker is open.
+// Only an explicit choice may activate the returned session.
+fn begin(ui: &mut ui::Ui, requests: &mpsc::Sender<greetd::Request>) -> Option<String> {
+    let greeter = ui.greeter.as_mut()?;
     greeter.prompt = None;
     greeter.notice = None;
-    greeter.existing = None;
     greeter.fingerprint = false;
     greeter.fingerprint_waiting = false;
     greeter.scan = crate::fingerprint::Scan::Prompt;
     greeter.fingerprint_notice = false;
     greeter.face = false;
     greeter.face_waiting = false;
-    let Some(user) = greeter.users.get(greeter.user) else {
-        return;
-    };
-    greeter.fingerprint = enzimos_shell::fingerprint::startup_supported()
-        && enzimos_shell::fingerprint::startup_for(user.uid);
-    greeter.face = enzimos_shell::face_unlock::greeter_supported()
-        && enzimos_shell::face_unlock::greeter_ready(user.uid);
+    let user = greeter.users.get(greeter.user)?;
     // Already signed in on this seat (fast user switching): its own lock
     // screen asks for the password, so no second desktop is started.
     if switch::available()
         && let Some(id) = switch::existing_session(&user.name)
     {
-        greeter.existing = Some(id);
-        greeter.notice =
-            Some(tr("shell-already-signed-in-its-lock-screen-asks-for-the-password").into());
+        ui.local(ui::Message::Accounts);
         let _ = requests.send(greetd::Request::Cancel);
-        return;
+        return Some(id);
     }
+    greeter.fingerprint = enzimos_shell::fingerprint::startup_supported()
+        && enzimos_shell::fingerprint::startup_for(user.uid);
+    greeter.face = enzimos_shell::face_unlock::greeter_supported()
+        && enzimos_shell::face_unlock::greeter_ready(user.uid);
     let _ = requests.send(greetd::Request::Begin(user.name.clone()));
+    None
 }
 
 // Howdy's untranslated messages during a face sign-in, as the greeter's own words.
@@ -180,7 +175,7 @@ pub(super) fn greeter_action(
         ui::Message::Accounts => {
             let _ = requests.send(greetd::Request::Cancel);
         }
-        ui::Message::Account(_) if greeter.users.len() > 1 => {
+        ui::Message::Account(_) => {
             if greeter.power {
                 let (language, display, corners) =
                     accounts::preferences(&greeter.users[greeter.user].name);
@@ -194,7 +189,16 @@ pub(super) fn greeter_action(
                         .unwrap_or(0);
                 }
             }
-            begin(ui, requests);
+            if let Some(id) = begin(ui, requests) {
+                std::thread::spawn(move || {
+                    if let Err(error) = switch::activate_existing(&id) {
+                        eprintln!("enzimos-greeter: {error}");
+                        *SWITCH_FAILED
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
+                    }
+                });
+            }
         }
         ui::Message::NextSession if !greeter.sessions.is_empty() => {
             greeter.session = (greeter.session + 1) % greeter.sessions.len();
@@ -424,9 +428,9 @@ pub(super) fn ringing<T: Send + 'static>(
 mod tests {
     use super::*;
 
-    #[test]
-    fn choosing_an_account_never_carries_over_an_answer_or_visibility() {
-        use ui::{Message, Target};
+    use ui::{Message, Target};
+
+    fn picker() -> ui::Ui {
         let mut ui = ui::Ui::new(String::new(), true);
         ui.greeter = Some(ui::Greeter {
             users: accounts::parse_users(
@@ -447,9 +451,29 @@ mod tests {
             face: false,
             face_waiting: false,
             power: false,
-            existing: None,
         });
         ui.target = Target::Account(0);
+        ui
+    }
+
+    #[test]
+    fn a_single_locked_account_has_only_a_selectable_tile() {
+        let mut ui = picker();
+        ui.greeter.as_mut().unwrap().users.truncate(1);
+        for _ in 0..2 {
+            assert_eq!(ui.local(Message::Accounts), Some(Message::Accounts));
+            assert_eq!(ui.targets(), [Target::Account(0)]);
+            assert!(!ui.answer_ready());
+            assert_eq!(ui.local(Message::Submit), None);
+            assert_eq!(ui.local(Message::ToggleKeyboard), None);
+            assert_eq!(ui.local(ui.target.message()), Some(Message::Account(0)));
+            assert_eq!(ui.target, Target::Field);
+        }
+    }
+
+    #[test]
+    fn choosing_an_account_never_carries_over_an_answer_or_visibility() {
+        let mut ui = picker();
         assert_eq!(ui.targets(), [Target::Account(0), Target::Account(1)]);
         ui.local(Message::MoveAccount(true));
         assert_eq!(ui.local(ui.target.message()), Some(Message::Account(1)));

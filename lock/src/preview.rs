@@ -713,7 +713,6 @@ fn fixture() -> ui::Ui {
         face: false,
         face_waiting: false,
         power: true,
-        existing: None,
     });
     if std::env::var("ENZUI_GREETER_PREVIEW_MODE").as_deref() == Ok("lock") {
         ui.greeter = None;

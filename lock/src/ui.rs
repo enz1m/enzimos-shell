@@ -135,17 +135,14 @@ pub(crate) struct Greeter {
     pub face: bool,
     pub face_waiting: bool,
     pub power: bool,
-    /// The chosen account is already signed in here: its locked session is
-    /// brought back instead of a new sign-in.
-    pub existing: Option<String>,
 }
 
 impl Greeter {
     pub(crate) fn offers_fingerprint(&self) -> bool {
-        self.fingerprint && self.existing.is_none() && self.prompt.is_none()
+        self.fingerprint && !self.choosing && self.prompt.is_none()
     }
     pub(crate) fn offers_face(&self) -> bool {
-        self.face && self.existing.is_none() && self.prompt.is_none()
+        self.face && !self.choosing && self.prompt.is_none()
     }
     /// A fingerprint or face attempt holds the greetd conversation.
     pub(crate) fn biometric_waiting(&self) -> bool {
@@ -367,9 +364,7 @@ impl Ui {
         if self.greeter.as_ref().is_some_and(|g| g.users.len() > 1) {
             targets.push(Target::Accounts);
         }
-        if !self.greeter.as_ref().is_some_and(|g| g.existing.is_some()) {
-            targets.push(Target::Keyboard);
-        }
+        targets.push(Target::Keyboard);
         if let Some(greeter) = &self.greeter {
             if greeter.sessions.len() > 1 {
                 targets.push(Target::Session);
@@ -421,6 +416,7 @@ impl Ui {
             Message::Noop => return None,
             Message::SwitchUser => {
                 self.discard_answer();
+                self.reveal_prompt(Instant::now());
                 self.target = Target::Field;
                 return Some(message);
             }
@@ -449,7 +445,7 @@ impl Ui {
                     return None;
                 }
                 let g = self.greeter.as_mut()?;
-                if g.users.len() < 2 {
+                if g.users.is_empty() {
                     return None;
                 }
                 if let Message::Account(index) = message {
@@ -465,7 +461,6 @@ impl Ui {
                 }
                 g.notice = None;
                 g.prompt = None;
-                g.existing = None;
                 self.discard_answer();
                 self.error = None;
                 self.keyboard = false;
@@ -474,11 +469,6 @@ impl Ui {
                 self.focus_visible = true;
                 self.reveal_prompt(Instant::now());
                 return Some(message);
-            }
-            Message::ToggleKeyboard | Message::Osk(_)
-                if self.greeter.as_ref().is_some_and(|g| g.existing.is_some()) =>
-            {
-                return None;
             }
             Message::ToggleKeyboard | Message::Osk(_) | Message::Submit if self.choosing() => {
                 return None;
@@ -595,12 +585,6 @@ impl Ui {
     }
     pub(crate) fn question(&self) -> (String, bool) {
         match &self.greeter {
-            Some(Greeter {
-                existing: Some(_), ..
-            }) => (
-                tr("shell-press-enter-to-return-to-this-session").to_owned(),
-                false,
-            ),
             Some(Greeter {
                 fingerprint_waiting: true,
                 ..
@@ -1036,6 +1020,9 @@ impl Ui {
                     .spacing(12),
                 );
             }
+            if let Some((message, _)) = &self.error {
+                list = list.push(chip(glass, message.clone(), None, alpha, false));
+            }
             return list.into();
         }
         let name = self.display_name();
@@ -1419,7 +1406,7 @@ impl Ui {
                 ));
             }
         }
-        if !self.choosing() && !self.greeter.as_ref().is_some_and(|g| g.existing.is_some()) {
+        if !self.choosing() {
             left = left.push(keyboard);
         }
         if self.greeter.is_none() && self.can_switch {

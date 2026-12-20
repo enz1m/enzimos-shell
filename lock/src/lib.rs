@@ -1411,9 +1411,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     actions.push(ui.target.message());
                 }
                 keys::Key::Text(_) | keys::Key::Backspace | keys::Key::DeleteWord
-                    if ui.power_menu
-                        || ui.choosing()
-                        || ui.greeter.as_ref().is_some_and(|g| g.existing.is_some()) => {}
+                    if ui.power_menu || ui.choosing() => {}
                 keys::Key::Text(text) if ui.password.chars().count() < 256 => {
                     ui.target = ui::Target::Field;
                     ui.password.push_str(&text);
@@ -1428,7 +1426,11 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     ui.target = ui::Target::PowerMenu;
                 }
                 keys::Key::Escape => {
-                    if ui.greeter.as_ref().is_some_and(|g| g.users.len() > 1) {
+                    if ui
+                        .greeter
+                        .as_ref()
+                        .is_some_and(|g| g.choosing || g.users.len() > 1)
+                    {
                         actions.push(ui::Message::Accounts);
                     } else {
                         ui.dismiss_prompt();
@@ -1752,17 +1754,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         if submit || ui.phase != ui::Phase::Idle {
             ui.visible_until = None;
         }
-        let returning = ui.greeter.as_ref().and_then(|g| g.existing.clone());
-        if let (Some(id), true) = (returning, submit && ui.phase == ui::Phase::Idle) {
-            std::thread::spawn(move || {
-                if let Err(error) = switch::activate_existing(&id) {
-                    eprintln!("enzimos-greeter: {error}");
-                    *SWITCH_FAILED
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
-                }
-            });
-        } else if let (Some((requests, ..)), true) = (
+        if let (Some((requests, ..)), true) = (
             &greeter,
             submit && ui.phase == ui::Phase::Idle && ui.answer_ready(),
         ) {

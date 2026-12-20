@@ -484,8 +484,8 @@ impl Shell {
                 .size_px(BODY + 1.0)
                 .weight(Weight::Semibold)
                 .ellipsis(iced::widget::text::Ellipsis::End)
+                .width(Length::Fill)
                 .into_element(),
-            space().width(Length::Fill),
             progress,
             if !state.history && state.approval_mode == ApprovalMode::AllowAll {
                 enz_text(ApprovalMode::AllowAll.label())

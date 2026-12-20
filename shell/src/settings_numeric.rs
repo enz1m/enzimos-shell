@@ -378,7 +378,9 @@ impl SettingsApp {
         };
         let palette = self.tokens().palette;
         let backdrop = if self.highlighted == Some(spec.key.as_str()) {
-            palette.accent_soft
+            palette
+                .background
+                .mix(palette.accent_soft, self.highlight.opacity())
         } else {
             palette.background
         };

@@ -165,6 +165,7 @@ impl SettingsApp {
             ),
             numeric::subscription(),
             navigation::interrupt_subscription(),
+            self.highlight.subscription(),
             self.agent.subscription(),
             self.file_chooser.subscription(),
             self.process_subscription(),

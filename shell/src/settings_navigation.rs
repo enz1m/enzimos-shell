@@ -11,6 +11,61 @@ use iced::{
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+// The route also keeps conditional controls visible after the decoration disappears.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Highlight {
+    Pending,
+    Holding(Instant),
+    Fading(Instant, f32),
+    Hidden,
+}
+
+impl Highlight {
+    pub(super) fn start(&mut self, now: Instant, reduced: bool) {
+        if matches!(self, Self::Pending) {
+            let hold = if reduced { 1500 } else { 1000 };
+            *self = Self::Holding(now + Duration::from_millis(hold));
+        }
+    }
+
+    pub(super) fn advance(&mut self, now: Instant, reduced: bool) {
+        let (Self::Holding(until) | Self::Fading(until, _)) = *self else {
+            return;
+        };
+        let Some(elapsed) = now.checked_duration_since(until) else {
+            return;
+        };
+        let fade = Duration::from_millis(400);
+        *self = if reduced || elapsed >= fade {
+            Self::Hidden
+        } else {
+            Self::Fading(until, 1.0 - elapsed.div_duration_f32(fade))
+        };
+    }
+
+    pub(super) fn opacity(self) -> f32 {
+        match self {
+            Self::Pending | Self::Holding(_) => 1.0,
+            Self::Fading(_, opacity) => opacity,
+            Self::Hidden => 0.0,
+        }
+    }
+
+    pub(super) fn subscription(self) -> Subscription<Message> {
+        match self {
+            Self::Holding(until) => Subscription::run_with(until, |until| {
+                let deadline = *until;
+                iced::futures::stream::once(async move {
+                    tokio::time::sleep_until(deadline.into()).await;
+                    Message::HighlightFrame
+                })
+            }),
+            Self::Fading(..) => window::frames().map(|_| Message::HighlightFrame),
+            Self::Pending | Self::Hidden => Subscription::none(),
+        }
+    }
+}
+
 const MAX_HISTORY: usize = 64;
 pub(super) const BACK_BUTTON: &str = "settings-navigation-back";
 pub(super) const FORWARD_BUTTON: &str = "settings-navigation-forward";

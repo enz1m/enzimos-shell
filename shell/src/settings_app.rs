@@ -151,6 +151,7 @@ enum Message {
     Filter(String),
     Reveal(&'static str),
     RevealFrame,
+    HighlightFrame,
     Opened(window::Id),
     WindowResized(window::Id, iced::Size),
     Menu(String, bool),
@@ -263,6 +264,7 @@ struct SettingsApp {
     menu: Option<String>,
     background: background_settings::State,
     highlighted: Option<&'static str>,
+    highlight: navigation::Highlight,
     reveal_pending: bool,
     // The page offset to restore once the reopened page has its content.
     restore_view: Option<(Option<&'static str>, f32)>,
@@ -369,6 +371,7 @@ impl SettingsApp {
             filter: String::new(),
             expanded_search_groups: Default::default(),
             menu: None,
+            highlight: navigation::Highlight::Pending,
             highlighted: target.map(|entry| entry.route),
             reveal_pending: target.is_some() || restored.is_some(),
             restore_view: restored.map(|(route, offset)| (Some(route), offset)),

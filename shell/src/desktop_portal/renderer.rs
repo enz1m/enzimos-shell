@@ -185,11 +185,12 @@ impl Withdrawn {
     fn discard(&mut self, display: &Display) -> bool {
         match display {
             Display::Close(id) => {
-                if self.0.len() >= 256 {
-                    if let Some(first) = self.0.iter().min().copied() {
-                        self.0.remove(&first);
-                    }
+                if self.0.len() >= 256
+                    && let Some(first) = self.0.iter().min().copied()
+                {
+                    self.0.remove(&first);
                 }
+
                 self.0.insert(*id);
                 false
             }
@@ -226,7 +227,7 @@ async fn render(mut incoming: mpsc::UnboundedReceiver<Event>) {
                     continue
                 }
                 event=incoming.recv()=>event,
-                _=tokio::time::sleep_until(idle),if active.pending.is_empty()=>{
+                ()=tokio::time::sleep_until(idle),if active.pending.is_empty()=>{
                     // Reap here, even when there will never be another spawn.
                     let _=active.child.kill().await;
                     renderer=None;
@@ -373,6 +374,10 @@ pub async fn connect(events: mpsc::UnboundedSender<Event>) -> zbus::Result<()> {
 // File chooser paths can contain arbitrary Unix bytes.
 pub(super) mod optional_path {
     use super::*;
+    #[expect(
+        clippy::ref_option,
+        reason = "Serde passes a reference to the complete field"
+    )]
     pub(crate) fn serialize<S: serde::Serializer>(
         path: &Option<PathBuf>,
         s: S,
@@ -472,17 +477,17 @@ mod tests {
                 choices: vec![],
             };
             if dismiss {
-                drop(answer)
+                drop(answer);
             } else {
-                answer.send(chosen.clone()).unwrap()
+                answer.send(chosen.clone()).unwrap();
             }
             let (serial, bytes, fds) = input.recv().await.unwrap();
             assert_eq!(serial, 1);
             pending.unwrap().resolve(&bytes, fds);
             if dismiss {
-                assert!(rx.await.is_err())
+                assert!(rx.await.is_err());
             } else {
-                assert_eq!(rx.await.unwrap(), chosen)
+                assert_eq!(rx.await.unwrap(), chosen);
             }
         }
     }

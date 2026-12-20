@@ -1071,7 +1071,8 @@ impl Welcome {
             let switch = enzimos_shell::desktop_preferences::LayoutSwitch::from_value(
                 self.settings.compositor.layout_switch.into(),
             );
-            names.push_str(&format!("  ({})", switch.label()));
+            use std::fmt::Write as _;
+            write!(names, "  ({})", switch.label()).expect("write layout shortcut");
         }
         let Some(query) = &self.keyboard_search else {
             return enz_preferences_row(tr("shell-layouts"))

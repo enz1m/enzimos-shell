@@ -508,6 +508,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             return Err(tr("shell-requested-desktop-output-is-unavailable").into());
         }
         frame.paint(&qh)?;
+        #[allow(
+            clippy::print_stdout,
+            reason = "The parent reads the frame readiness signal on stdout"
+        )]
         if !ready
             && frame.strips.len() == 4
             && frame

@@ -443,12 +443,12 @@ pub(super) fn service() -> iced::Subscription<Service> {
             async move |mut output: iced::futures::channel::mpsc::Sender<Service>| {
                 loop {
                     let mut child = None;
-                    if owns_harness() {
-                        if let Err(error) = ensure_harness().await {
-                            let _ = output.send(Service::Failed(error)).await;
-                            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-                            continue;
-                        }
+                    if owns_harness()
+                        && let Err(error) = ensure_harness().await
+                    {
+                        let _ = output.send(Service::Failed(error)).await;
+                        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                        continue;
                     }
                     if owns_mock() {
                         let binary = std::env::current_exe()

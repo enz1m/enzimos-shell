@@ -462,22 +462,22 @@ impl Agent {
                     crate::i18n::service_label("shell-authentication-was-cancelled").into(),
                 ));
             }
-            if std::mem::take(&mut delay) {
-                if let Err(outcome) = machine(
+            if std::mem::take(&mut delay)
+                && let Err(outcome) = machine(
                     tokio::time::sleep(std::time::Duration::from_millis(750)),
                     &mut commands,
                 )
                 .await
-                {
-                    if let Outcome::Switch(next) = outcome {
-                        uid = next;
-                        continue;
-                    }
-                    break Err(AgentError::Cancelled(
-                        crate::i18n::service_label("shell-authentication-was-cancelled").into(),
-                    ));
+            {
+                if let Outcome::Switch(next) = outcome {
+                    uid = next;
+                    continue;
                 }
+                break Err(AgentError::Cancelled(
+                    crate::i18n::service_label("shell-authentication-was-cancelled").into(),
+                ));
             }
+
             match converse(&user, &cookie, id, &self.events, &mut commands).await {
                 Outcome::Success => break Ok(()),
                 Outcome::Failed => {
@@ -837,7 +837,7 @@ mod tests {
             assert!(matches!(shown.recv().await, Some(Event::Prompt { .. })));
             tx.send(Command::Answer {
                 id: 1,
-                text: SecretText::new("example".to_string()),
+                text: SecretText::new("example".to_owned()),
             })
             .unwrap();
         };

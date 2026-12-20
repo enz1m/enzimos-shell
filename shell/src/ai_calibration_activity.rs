@@ -488,7 +488,7 @@ mod tests {
         };
         assert_eq!(
             state.step(Reading::Status(json!({"calibration": {"step": 1, "total": 6}}))),
-            Action::Start(step1.clone())
+            Action::Start(step1)
         );
         // Simulate publication failure: confirm_started is NOT called.
         assert!(state.active());

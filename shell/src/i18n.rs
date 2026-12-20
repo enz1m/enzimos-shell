@@ -15,7 +15,10 @@ include!(concat!(env!("OUT_DIR"), "/embedded_locales.rs"));
 pub struct Language(u16);
 
 impl Language {
-    #[allow(non_upper_case_globals)]
+    #[allow(
+        non_upper_case_globals,
+        reason = "Preserve the former enum variant spelling"
+    )]
     pub const Automatic: Self = Self(0);
 
     pub const ALL: [Self; LANGUAGE_COUNT] = {
@@ -166,10 +169,10 @@ fn build_catalog(translations: &[(&str, &str, Option<&str>)]) -> Catalog {
             eprintln!("warning: skipping invalid shell translation {tag:?}: {error}");
             continue;
         }
-        if let Some(welcome) = welcome {
-            if let Err(error) = builder.add_resource(tag, welcome) {
-                eprintln!("warning: skipping invalid welcome translation {tag:?}: {error}");
-            }
+        if let Some(welcome) = welcome
+            && let Err(error) = builder.add_resource(tag, welcome)
+        {
+            eprintln!("warning: skipping invalid welcome translation {tag:?}: {error}");
         }
     }
     builder.build()

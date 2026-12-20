@@ -1482,7 +1482,7 @@ impl Shell {
                             if ok {
                                 ShellMessage::RegionInterior
                             } else {
-                                message(Message::LinkFailed(session.clone()))
+                                message(Message::LinkFailed(session))
                             }
                         },
                     )

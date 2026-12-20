@@ -399,7 +399,7 @@ impl Shell {
                 .await
                 .ok()
             },
-            move |snapshot| Message::SystemRefreshed(generation, a, n, action.clone(), snapshot),
+            move |snapshot| Message::SystemRefreshed(generation, a, n, action, snapshot),
         )
         .abortable();
         self.system_read = Some(handle);
@@ -425,7 +425,7 @@ impl Shell {
                     .await
                     .unwrap_or_else(|_| Err(tr("shell-the-service-did-not-answer").into()))
             },
-            move |result| Message::ActionFinished(action.clone(), result),
+            move |result| Message::ActionFinished(action, result),
         )
     }
 

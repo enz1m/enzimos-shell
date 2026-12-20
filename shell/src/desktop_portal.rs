@@ -1183,13 +1183,10 @@ pub async fn run(events: mpsc::UnboundedSender<Event>) -> Result<(), String> {
             let Ok(bus) = zbus::fdo::DBusProxy::new(&connection).await else {
                 continue;
             };
-            if !matches!(
-                bus.name_has_owner(
-                    zbus::names::BusName::try_from("org.freedesktop.portal.Desktop").unwrap()
-                )
-                .await,
-                Ok(false)
-            ) {
+            let Ok(name) = zbus::names::BusName::try_from("org.freedesktop.portal.Desktop") else {
+                continue;
+            };
+            if !matches!(bus.name_has_owner(name).await, Ok(false)) {
                 continue;
             }
             let server = connection.object_server();

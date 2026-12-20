@@ -333,9 +333,9 @@ mod tests {
             assert!(result[0].failed);
             assert_eq!(result[0].applied_profile(), None);
             if observed.manageable() {
-                assert!(writes[1].contains("edid"))
+                assert!(writes[1].contains("edid"));
             } else {
-                assert_eq!(writes.len(), 1)
+                assert_eq!(writes.len(), 1);
             }
         }
         let mut replacement = initial.clone();
@@ -365,7 +365,14 @@ mod tests {
         let mut commands = 0;
         let result = sync(
             &p,
-            || ready(first.take().map(|o| vec![o]).ok_or("timeout".into())),
+            || {
+                ready(
+                    first
+                        .take()
+                        .map(|o| vec![o])
+                        .ok_or_else(|| "timeout".into()),
+                )
+            },
             |_| {
                 commands += 1;
                 ready(false)

@@ -1,7 +1,9 @@
 //! Builds sandboxed native helpers, embeds discovered locales, and publishes paths to desktop binaries.
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs,
+    env,
+    fmt::Write as _,
+    fs,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -37,17 +39,19 @@ fn strip_toml_comment(line: &str) -> &str {
         } else if ch == '"' {
             in_quotes = true;
         } else if ch == '#' {
-            return &line[..idx];
+            return line
+                .get(..idx)
+                .expect("char_indices yields UTF-8 boundaries");
         }
     }
     line
 }
 
-fn parse_languages_toml(
-    path: &Path,
-) -> (Vec<String>, BTreeMap<String, (Option<String>, Option<String>)>) {
+type LanguageRegistry = BTreeMap<String, (Option<String>, Option<String>)>;
+
+fn parse_languages_toml(path: &Path) -> (Vec<String>, LanguageRegistry) {
     let mut order = Vec::new();
-    let mut map: BTreeMap<String, (Option<String>, Option<String>)> = BTreeMap::new();
+    let mut map = LanguageRegistry::new();
     let Ok(content) = fs::read_to_string(path) else {
         return (order, map);
     };
@@ -84,12 +88,13 @@ fn parse_languages_toml(
 fn native_name_from_ftl(path: &Path) -> Option<String> {
     let content = fs::read_to_string(path).ok()?;
     for line in content.lines() {
-        if let Some(rest) = line.strip_prefix("language-native-name") {
-            if let Some((_, val)) = rest.split_once('=') {
-                let name = val.trim();
-                if !name.is_empty() {
-                    return Some(name.to_owned());
-                }
+        if let Some((_, val)) = line
+            .strip_prefix("language-native-name")
+            .and_then(|rest| rest.split_once('='))
+        {
+            let name = val.trim();
+            if !name.is_empty() {
+                return Some(name.to_owned());
             }
         }
     }
@@ -151,10 +156,12 @@ fn generate_embedded_locales() {
     ordered_translations.extend(discovered);
 
     let mut out = String::new();
-    out.push_str(&format!(
-        "pub(crate) const TRANSLATIONS: [(&str, &str, Option<&str>); {}] = [\n",
+    writeln!(
+        out,
+        "pub(crate) const TRANSLATIONS: [(&str, &str, Option<&str>); {}] = [",
         ordered_translations.len()
-    ));
+    )
+    .expect("write locale source");
     for (tag, shell_path) in &ordered_translations {
         let shell_str = shell_path.to_str().expect("UTF-8 locale path");
         let welcome_path = welcome_dir.join(format!("{tag}.ftl"));
@@ -165,20 +172,25 @@ fn generate_embedded_locales() {
         } else {
             "None".to_owned()
         };
-        out.push_str(&format!(
-            "    ({tag:?}, include_str!({shell_str:?}), {welcome_expr}),\n"
-        ));
+        writeln!(
+            out,
+            "    ({tag:?}, include_str!({shell_str:?}), {welcome_expr}),"
+        )
+        .expect("write locale source");
     }
     out.push_str("];\n\n");
 
     let total = ordered_translations.len() + 2; // Automatic + en-US + translations
-    out.push_str(&format!("pub(crate) const LANGUAGE_COUNT: usize = {total};\n"));
+    writeln!(out, "pub(crate) const LANGUAGE_COUNT: usize = {total};")
+        .expect("write locale source");
 
-    out.push_str(&format!(
-        "pub(crate) const LANGUAGE_KEYS: [&str; {total}] = [\n    \"auto\",\n    \"en-US\",\n"
-    ));
+    writeln!(
+        out,
+        "pub(crate) const LANGUAGE_KEYS: [&str; {total}] = [\n    \"auto\",\n    \"en-US\","
+    )
+    .expect("write locale source");
     for (tag, _) in &ordered_translations {
-        out.push_str(&format!("    {tag:?},\n"));
+        writeln!(out, "    {tag:?},").expect("write locale source");
     }
     out.push_str("];\n\n");
 
@@ -191,28 +203,32 @@ fn generate_embedded_locales() {
         .and_then(|(_, p)| p.clone())
         .unwrap_or_else(|| "en_US.UTF-8".to_owned());
 
-    out.push_str(&format!(
-        "pub(crate) const LANGUAGE_LABELS: [&str; {total}] = [\n    \"\",\n    {en_label:?},\n"
-    ));
+    writeln!(
+        out,
+        "pub(crate) const LANGUAGE_LABELS: [&str; {total}] = [\n    \"\",\n    {en_label:?},"
+    )
+    .expect("write locale source");
     for (tag, shell_path) in &ordered_translations {
         let label = registry
             .get(tag)
             .and_then(|(l, _)| l.clone())
             .or_else(|| native_name_from_ftl(shell_path))
             .unwrap_or_else(|| tag.clone());
-        out.push_str(&format!("    {label:?},\n"));
+        writeln!(out, "    {label:?},").expect("write locale source");
     }
     out.push_str("];\n\n");
 
-    out.push_str(&format!(
-        "pub(crate) const LANGUAGE_POSIX: [&str; {total}] = [\n    \"\",\n    {en_posix:?},\n"
-    ));
+    writeln!(
+        out,
+        "pub(crate) const LANGUAGE_POSIX: [&str; {total}] = [\n    \"\",\n    {en_posix:?},"
+    )
+    .expect("write locale source");
     for (tag, _) in &ordered_translations {
         let posix = registry
             .get(tag)
             .and_then(|(_, p)| p.clone())
             .unwrap_or_else(|| default_posix_locale(tag));
-        out.push_str(&format!("    {posix:?},\n"));
+        writeln!(out, "    {posix:?},").expect("write locale source");
     }
     out.push_str("];\n");
 

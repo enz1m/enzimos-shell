@@ -11,6 +11,7 @@ export ENZUI_BUILD_CAPPED=1
 cpus=$(nproc)
 export CARGO_BUILD_JOBS=${ENZUI_BUILD_JOBS:-$(( cpus > 1 ? cpus / 2 : 1 ))}
 if [[ -n ${ENZUI_BUILD_MEMORY_MAX:-} ]]; then
-    exec systemd-run --user --scope --quiet -p "MemoryMax=$ENZUI_BUILD_MEMORY_MAX" -p MemorySwapMax=0 "$@"
+    set -- systemd-run --user --scope --quiet -p "MemoryMax=$ENZUI_BUILD_MEMORY_MAX" -p MemorySwapMax=0 "$@"
 fi
-exec "$@"
+# Keep the lock in this wrapper so subprocess fixtures inherit no extra descriptor.
+"$@" 8>&-

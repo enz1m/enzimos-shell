@@ -620,7 +620,7 @@ fn stay_awake_hiding_restart_readd_and_policy() {
     stay_awake::save_for_boot(&marker, true, boot.as_deref()).unwrap();
     assert!(marker.exists());
     let settings_file = temp.path().join("settings.json");
-    let store = SettingsStore::at(settings_file.clone()).unwrap();
+    let store = SettingsStore::at(settings_file).unwrap();
     store
         .update(Change::QuickAction(QuickAction::StayAwake, false))
         .unwrap();
@@ -653,8 +653,8 @@ fn stay_awake_hiding_restart_readd_and_policy() {
     let (mut deferred, _) = Shell::new_with_storage(
         compositor,
         PathBuf::from("/"),
-        Some(bad_store.clone()),
-        Some(marker.clone()),
+        Some(bad_store),
+        Some(marker),
     );
     deferred.idle_inhibition_ready = true;
     assert!(!deferred.stay_awake);

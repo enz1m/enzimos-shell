@@ -244,7 +244,10 @@ fn inventory() -> BTreeMap<u32, String> {
     groups
 }
 
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "Register the owned inotify descriptor with Tokio"
+)]
 fn watch(dir: &Path, flags: inotify::WatchFlags) -> io::Result<AsyncFd<OwnedFd>> {
     let fd = inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC)?;
     inotify::add_watch(&fd, dir, flags)?;

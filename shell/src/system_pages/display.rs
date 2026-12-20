@@ -645,7 +645,7 @@ impl SettingsApp {
             note.push_str(tr("shell-profile-legacy"));
         }
         if support.failed {
-            note = tr("shell-colour-modes-were-rejected").to_owned();
+            tr("shell-colour-modes-were-rejected").clone_into(&mut note);
         } else if support.natural.is_some() && !support.active_pq {
             note.push_str(" · ");
             note.push_str(tr(if support.natural.as_deref() == Some("edid") {
@@ -655,7 +655,7 @@ impl SettingsApp {
             }));
         }
         if let Some(message) = support.hdr_message() {
-            note = tr(message).to_owned();
+            tr(message).clone_into(&mut note);
         }
         if support.natural.is_none()
             || support.mode == "icc"
@@ -663,7 +663,7 @@ impl SettingsApp {
             || (support.pq && self.settings.compositor.wants_hdr(&support.key))
         {
             if support.mode == "icc" {
-                note.push_str(" · ICC")
+                note.push_str(" · ICC");
             } else if support.mode.is_empty() && !support.failed {
                 note.push_str(" · ");
                 note.push_str(tr("shell-unknown"));

@@ -715,8 +715,10 @@ impl CompositorPreferences {
         match change {
             DisplayChange::TryHdr(t) => self.hdr_trial = Some(t.clone()),
             DisplayChange::KeepHdr(t) => {
-                if self.hdr_trial.as_ref() == Some(t) {
-                    self.hdr_trial.as_mut().unwrap().keep = true;
+                if let Some(trial) = &mut self.hdr_trial
+                    && trial == t
+                {
+                    trial.keep = true;
                 }
             }
             DisplayChange::FinishHdr(t, keep) => {

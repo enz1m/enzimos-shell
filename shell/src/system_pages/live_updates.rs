@@ -236,17 +236,17 @@ impl SettingsApp {
                 let poll = overview
                     .as_ref()
                     .is_some_and(|o| o.as_ref().is_ok_and(Overview::needs_poll));
-                if let Some(Ok(view)) = &overview {
-                    if matches!(
+                if let Some(Ok(view)) = &overview
+                    && matches!(
                         view.review,
                         Review::UpToDate
                             | Review::Available { .. }
                             | Review::Metered { .. }
                             | Review::Postponed
                             | Review::InsufficientEfiSpace
-                    ) {
-                        state.successful = view.checked.or(state.successful);
-                    }
+                    )
+                {
+                    state.successful = view.checked.or(state.successful);
                 }
                 state.overview = Some(overview.transpose());
                 if poll || state.install.is_some() {

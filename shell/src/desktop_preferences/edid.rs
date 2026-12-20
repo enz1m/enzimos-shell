@@ -54,7 +54,7 @@ fn gamut(p: &Primaries) -> (&'static str, Option<&'static str>) {
             .sum::<f64>()
             .sqrt();
         if distance < best.1 {
-            best = (name, distance)
+            best = (name, distance);
         }
     }
     let nearest = match best.0 {
@@ -101,12 +101,12 @@ fn cta(mut data: &[u8], panel: &mut Panel) {
                 if let Some(&peak @ 1..) = rest.first() {
                     let max = luminance(peak);
                     if panel.peak == 0 {
-                        panel.peak = max
+                        panel.peak = max;
                     }
                     if panel.average == 0
                         && let Some(&avg @ 1..) = rest.get(1)
                     {
-                        panel.average = luminance(avg)
+                        panel.average = luminance(avg);
                     }
                     if let Some(&min) = rest.get(2)
                         && panel.minimum == 0
@@ -143,7 +143,7 @@ fn display_id(block: &[u8], panel: &mut Panel) -> Option<Primaries> {
                     .first()
                     .is_some_and(|n| n & 0x70 == 0x30 && n & 15 != 0) =>
             {
-                native = packed(&value[1..], rev & 0x80 != 0)
+                native = packed(&value[1..], rev & 0x80 != 0);
             }
             0x21 if block[1] >> 4 == 2 && rev & 7 <= 1 && value.len() == 29 => {
                 native = packed(&value[9..], value[8] & 0x40 != 0);
@@ -201,9 +201,11 @@ pub(super) fn parse(data: &[u8]) -> Panel {
     });
     let mut native = None;
     for block in data[128..]
-        .chunks_exact(128)
+        .as_chunks::<128>()
+        .0
+        .iter()
         .take(usize::from(data[126]))
-        .filter(|b| checksum(b))
+        .filter(|b| checksum(*b))
     {
         match block[0] {
             2 if (4..=127).contains(&block[2]) => cta(&block[4..usize::from(block[2])], &mut panel),
@@ -216,8 +218,8 @@ pub(super) fn parse(data: &[u8]) -> Panel {
     if primaries.is_some() || panel.pq {
         panel.serial = !matches!(
             &data[12..16],
-            [0, 0, 0, 0] | [255, 255, 255, 255] | [1, 0, 0, 0] | [1, 1, 1, 1]
-        ) || data[54..126].chunks_exact(18).any(|d| {
+            [0 | 1, 0, 0, 0] | [255, 255, 255, 255] | [1, 1, 1, 1]
+        ) || data[54..126].as_chunks::<18>().0.iter().any(|d| {
             d.starts_with(&[0, 0, 0, 255, 0])
                 && !String::from_utf8_lossy(&d[5..])
                     .trim()
@@ -238,7 +240,7 @@ pub(super) fn parse(data: &[u8]) -> Panel {
                 .zip(base.iter().flatten())
                 .all(|(a, b)| (a - b).abs() < 0.015)
         {
-            panel.native = Some("edid")
+            panel.native = Some("edid");
         }
     }
     panel

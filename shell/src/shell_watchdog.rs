@@ -1,4 +1,4 @@
-use std::sync::{Condvar, Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 const LIMIT: Duration = Duration::from_millis(500);
@@ -18,7 +18,7 @@ pub(super) fn enter(operation: &'static str) -> Guard {
             .name("ui-watchdog".into())
             .spawn(watch);
     });
-    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     *state = Some((operation, Instant::now()));
     if IDLE.swap(false, std::sync::atomic::Ordering::Relaxed) {
         WAKE.notify_one();
@@ -28,30 +28,30 @@ pub(super) fn enter(operation: &'static str) -> Guard {
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *STATE.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 }
 
 fn watch() {
     let mut reported = None;
-    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     loop {
         let Some((operation, start)) = state.filter(|(_, start)| reported != Some(*start)) else {
             IDLE.store(true, std::sync::atomic::Ordering::Relaxed);
-            state = WAKE.wait(state).unwrap_or_else(|e| e.into_inner());
+            state = WAKE.wait(state).unwrap_or_else(PoisonError::into_inner);
             // A short callback may already have returned. No newer one can
             // reach its deadline during the next interval.
             if state.is_none() {
                 drop(state);
                 std::thread::sleep(LIMIT);
-                state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+                state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
             }
             continue;
         };
         if let Some(left) = LIMIT.checked_sub(start.elapsed()) {
             state = WAKE
                 .wait_timeout(state, left)
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap_or_else(PoisonError::into_inner)
                 .0;
             continue;
         }
@@ -62,8 +62,8 @@ fn watch() {
                 .ok()
                 .and_then(|line| line.split_whitespace().next().map(str::to_owned))
                 .unwrap_or_default();
-        if *STATE.lock().unwrap_or_else(|e| e.into_inner()) != Some((operation, start)) {
-            state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        if *STATE.lock().unwrap_or_else(PoisonError::into_inner) != Some((operation, start)) {
+            state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
             continue;
         }
         let message = format!(
@@ -74,6 +74,6 @@ fn watch() {
             let _ = socket.set_nonblocking(true);
             let _ = socket.send_to(message.as_bytes(), "/run/systemd/journal/socket");
         }
-        state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     }
 }

@@ -404,7 +404,7 @@ async fn vpn_request(
     let failure = tokio::select! {
         biased;
         _=commands.recv()=>"shell-the-sign-in-was-cancelled",
-        _=tokio::time::sleep_until(deadline)=>"shell-nobody-answered-in-time",
+        ()=tokio::time::sleep_until(deadline)=>"shell-nobody-answered-in-time",
         result=exchange_vpn(&mut child,connection)=>return result,
     };
     let _ = tokio::time::timeout(Duration::from_secs(1), child.kill()).await;
@@ -765,7 +765,7 @@ mod tests {
                     tx.send(Command::Cancel { id: 1 }).unwrap();
                 }
             };
-            let (answer, _) = tokio::time::timeout(Duration::from_secs(2), async {
+            let (answer, ()) = tokio::time::timeout(Duration::from_secs(2), async {
                 tokio::join!(request, stop)
             })
             .await

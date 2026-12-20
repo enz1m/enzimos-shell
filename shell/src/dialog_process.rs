@@ -121,7 +121,7 @@ async fn show<P: Prompt>(
     let (_lifetime, parent) = tokio::select! {
         biased;
         _=&mut done=>return Ok(()),
-        _=tokio::time::sleep_until(deadline)=>return Err(io::ErrorKind::TimedOut.into()),
+        ()=tokio::time::sleep_until(deadline)=>return Err(io::ErrorKind::TimedOut.into()),
         result=launcher.open()=>result?,
     };
     parent.set_nonblocking(true)?;
@@ -143,7 +143,7 @@ async fn show<P: Prompt>(
     tokio::select! {
         biased;
         _=done=>Ok(()),
-        _=tokio::time::sleep_until(deadline)=>Err(io::ErrorKind::TimedOut.into()),
+        ()=tokio::time::sleep_until(deadline)=>Err(io::ErrorKind::TimedOut.into()),
         result=write=>result,
         result=read=>result,
     }
@@ -164,8 +164,8 @@ async fn supervise<P: Prompt>(
                 let _ = tx.send(event);
                 pending.insert(id, (tx, stop));
                 let commands = commands.clone();
-                let gate = gate.clone();
-                let launcher = launcher.clone();
+                let gate = Arc::clone(&gate);
+                let launcher = Arc::clone(&launcher);
                 tokio::spawn(async move {
                     // The deadline includes time queued behind another prompt.
                     // NetworkManager also withdraws requests at 110 seconds.
@@ -173,7 +173,7 @@ async fn supervise<P: Prompt>(
                     let result = tokio::select! {
                         biased;
                         _=&mut done=>return,
-                        _=tokio::time::sleep_until(deadline)=>Err(io::Error::from(io::ErrorKind::TimedOut)),
+                        ()=tokio::time::sleep_until(deadline)=>Err(io::Error::from(io::ErrorKind::TimedOut)),
                         permit=gate.acquire()=>{
                             let _permit=permit.expect("prompt gate stays open");
                             show(id,rx,done,&launcher,deadline,&commands).await
@@ -219,7 +219,7 @@ pub fn register<P: Prompt, F: Future<Output = Result<(), String>>>(
         tokio::select! {
             result=run(events,receiver)=>result,
             _=launcher.disconnected()=>Err("dialog launcher stopped".into()),
-            ()=supervise(launcher.clone(),incoming,commands)=>Err("dialog service stopped".into()),
+            ()=supervise(Arc::clone(&launcher),incoming,commands)=>Err("dialog service stopped".into()),
         }
     });
     drop(runtime);
@@ -280,13 +280,13 @@ pub(crate) async fn replacement(binary: &str) {
             .watch(
                 installed(binary).ok()?.parent()?,
                 WatchToken::standalone(),
-                changes.clone(),
+                Arc::<Changes>::clone(&changes),
             )
             .ok()
     });
     while !stale(binary) {
         if watch.is_some() {
-            changes.0.notified().await
+            changes.0.notified().await;
         } else {
             tokio::time::sleep(Duration::from_secs(30)).await;
         }
@@ -318,6 +318,10 @@ fn protect() -> io::Result<()> {
 
 static CHANNEL: std::sync::Mutex<Option<UnixStream>> = std::sync::Mutex::new(None);
 
+fn channel() -> std::sync::MutexGuard<'static, Option<UnixStream>> {
+    CHANNEL.lock().expect("dialog channel")
+}
+
 pub fn prepare<P: Prompt>() -> io::Result<()> {
     protect()?;
     use std::os::fd::{AsRawFd, IntoRawFd};
@@ -331,7 +335,7 @@ pub fn prepare<P: Prompt>() -> io::Result<()> {
     }
     socket.set_read_timeout(None)?;
     socket.set_nonblocking(true)?;
-    *CHANNEL.lock().expect("single threaded startup") = Some(socket);
+    *channel() = Some(socket);
     // Connection::connect_to_env takes ownership of WAYLAND_SOCKET.
     let _ = display.into_raw_fd();
     Ok(())
@@ -340,16 +344,12 @@ pub fn prepare<P: Prompt>() -> io::Result<()> {
 pub(crate) fn prepare_channel(binary: &str) -> io::Result<()> {
     let socket = parent_socket(binary)?;
     socket.set_nonblocking(true)?;
-    *CHANNEL.lock().expect("single threaded startup") = Some(socket);
+    *channel() = Some(socket);
     Ok(())
 }
 
 pub(crate) fn take_socket() -> io::Result<tokio::net::UnixStream> {
-    let socket = CHANNEL
-        .lock()
-        .expect("dialog channel")
-        .take()
-        .ok_or(io::ErrorKind::NotConnected)?;
+    let socket = channel().take().ok_or(io::ErrorKind::NotConnected)?;
     tokio::net::UnixStream::from_std(socket)
 }
 

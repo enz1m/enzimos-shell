@@ -354,6 +354,7 @@ fn conversation_worker(
         }
         // A refused biometric attempt leaves the password to the user, without a delay.
         let fingerprint_attempt = matches!(request, Request::Fingerprint | Request::Face);
+        let started = Instant::now();
         let mut first_answer = None;
         let reply = match request {
             Request::Begin(name) => {
@@ -459,7 +460,10 @@ fn conversation_worker(
                         let _ = events.send(Event::FingerprintUnavailable);
                         break;
                     }
-                    std::thread::sleep(Duration::from_millis(800));
+                    // PAM may already have imposed the minimum retry delay.
+                    std::thread::sleep(
+                        Duration::from_millis(800).saturating_sub(started.elapsed()),
+                    );
                     if epoch != epoch_now() {
                         backend.invalidate();
                         active = false;

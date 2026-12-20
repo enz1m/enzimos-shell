@@ -330,6 +330,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
                     state.wl_keyboard = Some(seat.get_keyboard(qh, ()));
                 }
             } else if let Some(keyboard) = state.wl_keyboard.take() {
+                state.lost_focus = true;
                 keyboard.release();
                 state.held = None;
                 if let Some(keyboard) = &mut state.keyboard {
@@ -528,6 +529,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
             }
             wl_keyboard::Event::RepeatInfo { rate, delay } => state.repeat = (rate, delay),
             wl_keyboard::Event::Leave { .. } => {
+                state.lost_focus = true;
                 state.held = None;
                 if let Some(keyboard) = &mut state.keyboard {
                     keyboard.reset_compose();

@@ -12,7 +12,8 @@ pub(super) type GreeterLink = (
 fn apply_corners(choice: Option<u32>) {
     let policy = choice.unwrap_or(1);
     let command = format!("hl.config({{decoration={{screen_corners={policy}}}}})");
-    let program = std::env::var_os("ENZUI_HYPR_CONTROL_BIN").unwrap_or_else(|| "enzimos-hyprctl".into());
+    let program =
+        std::env::var_os("ENZUI_HYPR_CONTROL_BIN").unwrap_or_else(|| "enzimos-hyprctl".into());
     if !std::process::Command::new(program)
         .args(["eval", &command])
         .status()
@@ -46,7 +47,12 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
     std::thread::spawn(move || greetd::run(receiver, sender));
     let (events, wake) = ringing(replies);
     let empty = users.is_empty();
+    let choosing = users.len() > 1;
+    if choosing {
+        ui.target = ui::Target::Account(user);
+    }
     ui.greeter = Some(ui::Greeter {
+        choosing,
         users,
         user,
         primary_display,
@@ -68,7 +74,7 @@ pub(super) fn start_greeter(ui: &mut ui::Ui) -> GreeterLink {
             tr("shell-no-user-account-can-sign-in-here").into(),
             Instant::now(),
         ));
-    } else {
+    } else if !choosing {
         begin(ui, &requests);
     }
     (requests, events, wake)
@@ -135,7 +141,10 @@ pub(super) fn greeter_action(
     if matches!(
         action,
         ui::Message::CancelFingerprint | ui::Message::Fingerprint | ui::Message::Face
-    ) && ui.greeter.as_ref().is_some_and(ui::Greeter::biometric_waiting)
+    ) && ui
+        .greeter
+        .as_ref()
+        .is_some_and(ui::Greeter::biometric_waiting)
     {
         ui.phase = ui::Phase::Idle;
         begin(ui, requests);
@@ -147,7 +156,7 @@ pub(super) fn greeter_action(
     let Some(greeter) = ui.greeter.as_mut() else {
         return;
     };
-    let users = greeter.users.len().max(1);
+
     match action {
         ui::Message::Fingerprint if greeter.offers_fingerprint() => {
             greeter.fingerprint_waiting = true;
@@ -168,15 +177,13 @@ pub(super) fn greeter_action(
             ui.phase = ui::Phase::Checking;
             let _ = requests.send(greetd::Request::Face);
         }
-        ui::Message::PreviousUser | ui::Message::NextUser if users > 1 => {
-            let step = if matches!(action, ui::Message::NextUser) {
-                1
-            } else {
-                users - 1
-            };
-            greeter.user = (greeter.user + step) % users;
+        ui::Message::Accounts => {
+            let _ = requests.send(greetd::Request::Cancel);
+        }
+        ui::Message::Account(_) if greeter.users.len() > 1 => {
             if greeter.power {
-                let (language, display, corners) = accounts::preferences(&greeter.users[greeter.user].name);
+                let (language, display, corners) =
+                    accounts::preferences(&greeter.users[greeter.user].name);
                 apply_corners(corners);
                 greeter.primary_display = display;
                 if i18n::select(language) {
@@ -187,9 +194,6 @@ pub(super) fn greeter_action(
                         .unwrap_or(0);
                 }
             }
-            ui.password.clear();
-            ui.error = None;
-            ui.last_input = Some(Instant::now());
             begin(ui, requests);
         }
         ui::Message::NextSession if !greeter.sessions.is_empty() => {
@@ -259,10 +263,7 @@ fn greetd_failure(
     if matches!(ui.phase, ui::Phase::Leaving(_)) {
         ui.started = Instant::now();
     }
-    ui.phase = ui::Phase::Idle;
-    ui.password.clear();
-    ui.error = Some((message, Instant::now()));
-    ui.last_input = Some(Instant::now());
+    ui.fail(message);
     begin(ui, requests);
     false
 }
@@ -347,8 +348,6 @@ pub(super) fn greeter_event(
             ui.last_input = Some(Instant::now());
         }
         greetd::Event::Failed(failure) => {
-            ui.phase = ui::Phase::Idle;
-            ui.password.clear();
             let message = match failure {
                 greetd::Failure::Password => tr("shell-incorrect-password-try-again").into(),
                 greetd::Failure::AccountRefused => {
@@ -356,7 +355,7 @@ pub(super) fn greeter_event(
                 }
                 greetd::Failure::LockedOut(lockout) => crate::faillock::message(lockout),
             };
-            ui.error = Some((message, Instant::now()));
+            ui.fail(message);
             if let Some(greeter) = ui.greeter.as_mut() {
                 greeter.fingerprint_waiting = false;
                 greeter.face_waiting = false;
@@ -425,7 +424,49 @@ pub(super) fn ringing<T: Send + 'static>(
 mod tests {
     use super::*;
 
-    // The reply must be queued before waking the event loop.
+    #[test]
+    fn choosing_an_account_never_carries_over_an_answer_or_visibility() {
+        use ui::{Message, Target};
+        let mut ui = ui::Ui::new(String::new(), true);
+        ui.greeter = Some(ui::Greeter {
+            users: accounts::parse_users(
+                "one:x:1000:1000:One::/bin/sh\ntwo:x:1001:1001:Two::/bin/sh",
+                "",
+            ),
+            choosing: true,
+            user: 0,
+            primary_display: None,
+            sessions: vec![],
+            session: 0,
+            prompt: None,
+            notice: None,
+            fingerprint: false,
+            fingerprint_waiting: false,
+            scan: crate::fingerprint::Scan::Prompt,
+            fingerprint_notice: false,
+            face: false,
+            face_waiting: false,
+            power: false,
+            existing: None,
+        });
+        ui.target = Target::Account(0);
+        assert_eq!(ui.targets(), [Target::Account(0), Target::Account(1)]);
+        ui.local(Message::MoveAccount(true));
+        assert_eq!(ui.local(ui.target.message()), Some(Message::Account(1)));
+        assert_eq!(ui.display_name(), "Two");
+        assert_eq!(ui.target, Target::Field);
+        ui.password.push('ő');
+        ui.local(Message::Visibility);
+        let deadline = ui.visible_until.unwrap();
+        assert!(ui.tick(deadline, 0.0));
+        assert!(ui.visible_until.is_none());
+        ui.local(Message::Visibility);
+        assert_eq!(ui.local(Message::Accounts), Some(Message::Accounts));
+        assert!(ui.password.is_empty() && ui.visible_until.is_none());
+        assert_eq!(ui.target, Target::Account(1));
+        assert_eq!(ui.local(Message::Submit), None);
+    }
+
     #[test]
     fn a_refused_account_is_not_reported_as_a_wrong_password() {
         let (requests, _) = mpsc::channel();
@@ -438,6 +479,10 @@ mod tests {
             &mut launching,
         );
         assert_eq!(ui.status(), "This account can't sign in right now.");
+        ui.dismiss_prompt();
+        ui.password.push('ű');
+        ui.target = ui::Target::Keyboard;
+        ui.phase = ui::Phase::Checking;
         greeter_event(
             &mut ui,
             greetd::Event::Failed(greetd::Failure::Password),
@@ -445,6 +490,10 @@ mod tests {
             &mut launching,
         );
         assert_eq!(ui.status(), "Incorrect password. Try again.");
+        assert_eq!(ui.target, ui::Target::Field);
+        assert!(ui.password.is_empty());
+        assert!(ui.prompt_wanted(Instant::now()));
+        assert!(ui.tick(Instant::now(), 0.0));
         for (minutes, expected) in [
             (Some(10), "Too many attempts. Try again in 10 minutes."),
             (Some(1), "Too many attempts. Try again in 1 minute."),
@@ -461,5 +510,4 @@ mod tests {
             assert_eq!(ui.status().replace(['\u{2068}', '\u{2069}'], ""), expected);
         }
     }
-
 }

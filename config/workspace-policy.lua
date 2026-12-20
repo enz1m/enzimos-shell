@@ -105,7 +105,7 @@ local function activate(output,id,keep_focus)
     local at=hl.get_cursor_pos and hl.get_cursor_pos()
     local result=hl.dispatch(hl.dsp.focus({workspace=id}))
     if not result or result.ok~=true then return result end
-    if not keep_focus then
+    if not keep_focus and not (enzui_desktop and enzui_desktop.spread_output == output) then
         local target
         for _,window in ipairs(hl.get_windows()) do
             if window.mapped and not window.hidden and window.workspace and window.workspace.id==id

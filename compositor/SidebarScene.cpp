@@ -12,6 +12,7 @@
 #include "src/desktop/view/Popup.hpp"
 #include "src/desktop/view/LayerSurface.hpp"
 #include "src/desktop/view/window/Window.hpp"
+#include "src/desktop/view/window/WindowPresentation.hpp"
 #include "src/desktop/view/window/WindowEffectsController.hpp"
 #include "src/layout/LayoutManager.hpp"
 #include "src/layout/space/Space.hpp"

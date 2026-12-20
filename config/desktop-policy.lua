@@ -151,16 +151,18 @@ function enzui_desktop_window_moved(window, workspace)
     if tile ~= enzui_desktop_tiling_at(from) then convert(window, tile) end
 end
 
--- Restore hidden windows if the spread overlay disappears or its desktop changes.
+-- Keep the originals in place under their pictures until the overlay disappears.
 enzui_desktop.spread = enzui_desktop.spread or {}
 enzui_desktop.spread_closing = enzui_desktop.spread_closing or {}
 
 local function set_opacity(window, value)
     hl.dispatch(hl.dsp.window.set_prop({ prop = "opacity", value = value, window = window }))
     hl.dispatch(hl.dsp.window.set_prop({ prop = "opacity_inactive", value = value, window = window }))
+    local scene = hl.plugin and hl.plugin.enzui_sidebar_scene
+    if scene and scene.settle_spread_opacity then scene.settle_spread_opacity(window.address) end
 end
 
-function enzui_spread_hide(addresses)
+function enzui_spread_hide(addresses, output)
     assert(type(addresses) == "table", "Invalid window list")
     local wanted = {}
     for _, address in ipairs(addresses) do
@@ -168,10 +170,13 @@ function enzui_spread_hide(addresses)
         wanted[address] = true
     end
     local desktop = active_id()
+    enzui_desktop.spread_output = output
     -- Floating and tiled desktops alike: windows are only made transparent
     -- while their pictures stand in for them, so tiles keep their places.
     for _, window in ipairs(hl.get_windows()) do
-        if wanted[window.address] and regular(window) and workspace_of(window) == desktop then
+        local on_output = output and window.monitor and window.monitor.name == output
+            and (workspace_of(window) or 0) > 0
+        if wanted[window.address] and regular(window) and (on_output or (not output and workspace_of(window) == desktop)) then
             enzui_desktop.spread[window.address] = window
             -- Hide windows immediately so their fade does not overlap the spread animation.
             hl.dispatch(hl.dsp.window.set_prop({ prop = "no_anim", value = "1", window = window }))
@@ -182,6 +187,10 @@ function enzui_spread_hide(addresses)
         if window.mapped and (window.class == "dev.enzim.Desktop" or window.class == "dev.enzim.AssistantTrigger") then
             hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = window }))
         end
+    end
+    local search = enzui_search_presented
+    if output and search and search.mapped and search.pinned then
+        hl.dispatch(hl.dsp.window.alter_zorder({mode="top", window=search}))
     end
     if enzui_raise_private_preview then enzui_raise_private_preview() end
     return "ok"
@@ -223,9 +232,15 @@ function enzui_spread_move(id, source, destination)
                         window = window, workspace = destination, follow = false,
                     }))
                     if result and result.ok and workspace_of(window) == destination then
-                        hl.dispatch(hl.dsp.window.set_prop({prop="no_anim", value="unset", window=window}))
-                        set_opacity(window, "1")
-                        enzui_desktop.spread[address] = nil
+                        -- Parking Search must not follow the previously focused window to its new desktop.
+                        if enzui_search_return and enzui_search_return.stable_id == id then
+                            enzui_search_return = nil
+                        end
+                        if not enzui_desktop.spread_output then
+                            set_opacity(window, "1")
+                            hl.dispatch(hl.dsp.window.set_prop({prop="no_anim", value="unset", window=window}))
+                            enzui_desktop.spread[address] = nil
+                        end
                         pcall(enzui_search_refocus_spread)
                         return {ok=true}
                     end
@@ -256,11 +271,12 @@ function enzui_spread_restore(focus)
     for address, window in pairs(enzui_desktop.spread) do
         -- A retained weak window handle: a reused address is another client.
         if window.mapped and window.address == address then
-            hl.dispatch(hl.dsp.window.set_prop({ prop = "no_anim", value = "unset", window = window }))
             set_opacity(window, "1")
+            hl.dispatch(hl.dsp.window.set_prop({prop="no_anim", value="unset", window=window}))
         end
     end
     enzui_desktop.spread = {}
+    enzui_desktop.spread_output = nil
     enzui_desktop.spread_closing = {}
     enzui_desktop.spread_prompt = nil
     local target
@@ -281,7 +297,7 @@ function enzui_spread_restore(focus)
 end
 
 local function spread_gone()
-    if next(enzui_desktop.spread) then enzui_spread_restore(nil) end
+    if enzui_desktop.spread_output or next(enzui_desktop.spread) then enzui_spread_restore(nil) end
 end
 
 if hl.on and not enzui_desktop.spread_bindings then
@@ -297,6 +313,13 @@ if hl.on and not enzui_desktop.spread_bindings then
             -- The scene plugin loads after this policy. Subscribe once it is available.
             if not pointer and window and window.class == "dev.enzim.WindowSpread"
                 and hl.plugin and hl.plugin.enzui_pointer_events then
+                if hl.plugin.enzui_pointer_events.workspace_position then
+                    enzui_desktop.position_binding = hl.on("enzui.workspace_position", function(output, active, other, offset)
+                        if enzui_desktop.spread_output == output then
+                            hl.dispatch(hl.dsp.event(string.format("enzui-spread:%d:%d:%d",active,other,offset)))
+                        end
+                    end)
+                end
                 pointer = hl.on("enzui.pointer_button", function(button, state)
                     if button ~= 272 then return end
                     held = state == 1
@@ -315,14 +338,9 @@ if hl.on and not enzui_desktop.spread_bindings then
             local search = enzui_search_presented
             if not (search and search.mapped and search.pinned) then return spread_gone() end
             if not workspace or workspace.monitor ~= search.monitor then return end
-            spread_gone()
-            -- Search is pinned, but the spread must stay below pinned pointer targets.
-            for _, window in ipairs(hl.get_windows()) do
-                if window.mapped and window.pid == search.pid and window.class == "dev.enzim.WindowSpread"
-                    and window.monitor == search.monitor and workspace_of(window) ~= workspace.id then
-                    hl.dispatch(hl.dsp.window.move({window=window, workspace=workspace.id, follow=false}))
-                end
-            end
+            -- The pinned surface follows natively. Keep both desktops hidden
+            -- during travel, including a swipe that turns back before release.
+            if not enzui_desktop.spread_output then spread_gone() end
             if enzui_search_epoch then
                 pcall(enzui_search_follow, search.pid, enzui_search_epoch.value)
             end

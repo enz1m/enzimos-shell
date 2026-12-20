@@ -280,7 +280,11 @@ impl State {
         serial == self.focus_serial
             && !matches!(
                 class,
-                Some("dev.enzim.AgentConsent" | "dev.enzim.AssistantPanel")
+                Some(
+                    "dev.enzim.AgentConsent"
+                        | "dev.enzim.PortalAccess"
+                        | "dev.enzim.AssistantPanel"
+                )
             )
     }
 
@@ -2258,6 +2262,7 @@ mod approval_tests {
         let mut state = State::default();
         let serial = state.focus_serial;
         assert!(!state.dismiss_after_blur(serial, Some("dev.enzim.AgentConsent")));
+        assert!(!state.dismiss_after_blur(serial, Some("dev.enzim.PortalAccess")));
         assert!(state.dismiss_after_blur(serial, Some("dev.enzim.Calendar")));
         assert!(state.dismiss_after_blur(serial, None));
         state.focus_serial += 1;

@@ -17,7 +17,6 @@ welcome-capture = []
 [[bin]]
 name = "enzimos-agent-consent"
 path = "src/bin/enzimos-agent-consent.rs"
-test = false
 
 [[bin]]
 name = "enzimos-agent-mock"

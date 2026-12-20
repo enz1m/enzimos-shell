@@ -13,13 +13,15 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Message {
     Noop,
+    MoveAccount(bool),
     Submit,
     Fingerprint,
     CancelFingerprint,
     /// Starts a face attempt, or retries one.
     Face,
-    PreviousUser,
-    NextUser,
+    Account(usize),
+    Accounts,
+    Visibility,
     NextSession,
     PowerOff,
     Restart,
@@ -48,8 +50,9 @@ pub(crate) enum Target {
     Fingerprint,
     Face,
     Layout,
-    PreviousUser,
-    NextUser,
+    Account(usize),
+    Accounts,
+    Visibility,
     Keyboard,
     Session,
     Restart,
@@ -69,8 +72,9 @@ impl Target {
             Self::Fingerprint => Message::Fingerprint,
             Self::Face => Message::Face,
             Self::Layout => Message::NextLayout,
-            Self::PreviousUser => Message::PreviousUser,
-            Self::NextUser => Message::NextUser,
+            Self::Account(index) => Message::Account(index),
+            Self::Accounts => Message::Accounts,
+            Self::Visibility => Message::Visibility,
             Self::Keyboard => Message::ToggleKeyboard,
             Self::Session => Message::NextSession,
             Self::Restart => Message::Restart,
@@ -111,6 +115,7 @@ pub(crate) enum FaceGlyph {
 
 /// What the greeter adds to the lock screen.
 pub(crate) struct Greeter {
+    pub choosing: bool,
     pub users: Vec<crate::accounts::User>,
     pub user: usize,
     pub primary_display: Option<String>,
@@ -130,17 +135,14 @@ pub(crate) struct Greeter {
     pub face: bool,
     pub face_waiting: bool,
     pub power: bool,
-    /// The chosen account is already signed in here: its locked session is
-    /// brought back instead of a new sign-in.
-    pub existing: Option<String>,
 }
 
 impl Greeter {
     pub(crate) fn offers_fingerprint(&self) -> bool {
-        self.fingerprint && self.existing.is_none() && self.prompt.is_none()
+        self.fingerprint && !self.choosing && self.prompt.is_none()
     }
     pub(crate) fn offers_face(&self) -> bool {
-        self.face && self.existing.is_none() && self.prompt.is_none()
+        self.face && !self.choosing && self.prompt.is_none()
     }
     /// A fingerprint or face attempt holds the greetd conversation.
     pub(crate) fn biometric_waiting(&self) -> bool {
@@ -158,6 +160,7 @@ pub(crate) enum Phase {
 pub(crate) struct Ui {
     pub started: Instant,
     pub phase: Phase,
+    pub visible_until: Option<Instant>,
     pub password: String,
     pub error: Option<(String, Instant)>,
     /// What the fingerprint reader asks for, while it waits beside the password.
@@ -195,7 +198,7 @@ pub(crate) struct Ui {
     pub clock: enzimos_shell::session_preferences::LockClock,
     pub shift: bool,
     pub symbols: bool,
-    /// The active keyboard layout's code and name, shown when there are several.
+    pub can_switch_layout: bool,
     pub layout_badge: Option<(String, String)>,
     /// The active layout's letter keys for the on-screen keyboard.
     pub letters: Option<std::sync::Arc<enzimos_shell::osk_letters::OskLetters>>,
@@ -273,6 +276,7 @@ impl Ui {
         Self {
             started: Instant::now(),
             phase: Phase::Idle,
+            visible_until: None,
             password: String::new(),
             error: None,
             fingerprint: None,
@@ -301,6 +305,7 @@ impl Ui {
             clock: Default::default(),
             shift: false,
             symbols: false,
+            can_switch_layout: false,
             layout_badge: None,
             letters: None,
             can_switch: false,
@@ -317,7 +322,20 @@ impl Ui {
                 Target::PowerOff,
             ];
         }
+        if let Some(g) = self.greeter.as_ref().filter(|g| g.choosing) {
+            let mut targets: Vec<_> = (0..g.users.len()).map(Target::Account).collect();
+            if g.sessions.len() > 1 {
+                targets.push(Target::Session);
+            }
+            if g.power {
+                targets.push(Target::PowerMenu);
+            }
+            return targets;
+        }
         let mut targets = vec![Target::Field];
+        if self.question().1 && self.phase == Phase::Idle {
+            targets.push(Target::Visibility);
+        }
         if self
             .greeter
             .as_ref()
@@ -328,7 +346,7 @@ impl Ui {
         if self.offers_face_glyph() {
             targets.push(Target::Face);
         }
-        if self.layout_badge.is_some() {
+        if self.can_switch_layout && self.layout_badge.is_some() {
             targets.push(Target::Layout);
         }
         if let Some(now) = self.media.as_ref().filter(|_| self.greeter.is_none()) {
@@ -344,7 +362,7 @@ impl Ui {
             }
         }
         if self.greeter.as_ref().is_some_and(|g| g.users.len() > 1) {
-            targets.extend([Target::PreviousUser, Target::NextUser]);
+            targets.push(Target::Accounts);
         }
         targets.push(Target::Keyboard);
         if let Some(greeter) = &self.greeter {
@@ -370,10 +388,93 @@ impl Ui {
         self.target = targets[next];
         self.focus_visible = true;
     }
+    pub(crate) fn choosing(&self) -> bool {
+        self.greeter.as_ref().is_some_and(|g| g.choosing)
+    }
+
+    pub(crate) fn discard_answer(&mut self) {
+        self.visible_until = None;
+        let mut bytes = std::mem::take(&mut self.password).into_bytes();
+        // Backspace can leave earlier characters beyond the current length.
+        bytes.resize(bytes.capacity(), 0);
+        bytes.fill(0);
+        std::hint::black_box(&bytes);
+    }
+
+    pub(crate) fn fail(&mut self, message: String) {
+        self.phase = Phase::Idle;
+        self.power_menu = false;
+        self.discard_answer();
+        self.target = Target::Field;
+        let now = Instant::now();
+        self.reveal_prompt(now);
+        self.error = Some((message, now));
+    }
+
     pub(crate) fn local(&mut self, message: Message) -> Option<Message> {
         match message {
             Message::Noop => return None,
+            Message::SwitchUser => {
+                self.discard_answer();
+                self.reveal_prompt(Instant::now());
+                self.target = Target::Field;
+                return Some(message);
+            }
+            Message::MoveAccount(forward) => {
+                if let Some(g) = self.greeter.as_ref().filter(|g| g.choosing) {
+                    let n = g.users.len();
+                    let at = match self.target {
+                        Target::Account(i) => i,
+                        _ => g.user,
+                    };
+                    self.target = Target::Account((at + if forward { 1 } else { n - 1 }) % n);
+                    self.focus_visible = true;
+                }
+            }
+            Message::Visibility => {
+                if self.phase == Phase::Idle && !self.choosing() && self.question().1 {
+                    self.visible_until = self
+                        .visible_until
+                        .is_none()
+                        .then(|| Instant::now() + Duration::from_secs(8));
+                    self.target = Target::Field;
+                }
+            }
+            Message::Accounts | Message::Account(_) => {
+                if self.phase != Phase::Idle {
+                    return None;
+                }
+                let g = self.greeter.as_mut()?;
+                if g.users.is_empty() {
+                    return None;
+                }
+                if let Message::Account(index) = message {
+                    if !g.choosing || index >= g.users.len() {
+                        return None;
+                    }
+                    g.user = index;
+                    g.choosing = false;
+                    self.target = Target::Field;
+                } else {
+                    g.choosing = true;
+                    self.target = Target::Account(g.user);
+                }
+                g.notice = None;
+                g.prompt = None;
+                self.discard_answer();
+                self.error = None;
+                self.keyboard = false;
+                self.shift = false;
+                self.symbols = false;
+                self.focus_visible = true;
+                self.reveal_prompt(Instant::now());
+                return Some(message);
+            }
+            Message::ToggleKeyboard | Message::Osk(_) | Message::Submit if self.choosing() => {
+                return None;
+            }
             Message::TogglePower => {
+                self.visible_until = None;
                 self.power_menu = !self.power_menu;
                 self.target = if self.power_menu {
                     Target::Sleep
@@ -382,6 +483,7 @@ impl Ui {
                 };
             }
             Message::PowerOff | Message::Restart | Message::Sleep => {
+                self.discard_answer();
                 self.power_menu = false;
                 self.target = Target::PowerMenu;
                 return Some(message);
@@ -428,7 +530,9 @@ impl Ui {
             (None, _, Some(notice)) => notice,
             (None, true, None) => tr("shell-caps-lock-is-on").to_owned(),
             // A running face attempt says so; otherwise the reader's guidance comes first.
-            _ if self.face == Some(FaceGlyph::Looking) => self.face_text.clone().unwrap_or_default(),
+            _ if self.face == Some(FaceGlyph::Looking) => {
+                self.face_text.clone().unwrap_or_default()
+            }
             _ => self
                 .fingerprint
                 .clone()
@@ -482,12 +586,6 @@ impl Ui {
     pub(crate) fn question(&self) -> (String, bool) {
         match &self.greeter {
             Some(Greeter {
-                existing: Some(_), ..
-            }) => (
-                tr("shell-press-enter-to-return-to-this-session").to_owned(),
-                false,
-            ),
-            Some(Greeter {
                 fingerprint_waiting: true,
                 ..
             }) => (tr("shell-fingerprint-waiting").to_owned(), true),
@@ -503,11 +601,10 @@ impl Ui {
         }
     }
     pub(crate) fn answer_ready(&self) -> bool {
-        !self.password.is_empty()
-            || self
-                .greeter
-                .as_ref()
-                .is_some_and(|g| g.users.get(g.user).is_some() || g.existing.is_some())
+        match &self.greeter {
+            Some(g) => !g.choosing && g.users.get(g.user).is_some(),
+            None => !self.password.is_empty(),
+        }
     }
     pub(crate) fn session_name(&self) -> Option<&str> {
         let greeter = self.greeter.as_ref()?;
@@ -528,8 +625,8 @@ impl Ui {
     }
 
     pub(crate) fn dismiss_prompt(&mut self) {
+        self.discard_answer();
         self.prompt_dismissed = true;
-        self.password.clear();
         self.error = None;
         self.last_input = None;
         self.target = Target::Field;
@@ -538,7 +635,8 @@ impl Ui {
     }
 
     pub(crate) fn prompt_wanted(&self, now: Instant) -> bool {
-        (self.greeter.is_none() && !self.prompt_dismissed)
+        !self.prompt_dismissed
+            || self.greeter.is_some()
             || !self.password.is_empty()
             || self.keyboard
             || self.power_menu
@@ -549,6 +647,10 @@ impl Ui {
                 .is_some_and(|t| now.saturating_duration_since(t) < PROMPT_IDLE)
     }
     pub(crate) fn tick(&mut self, now: Instant, dt: f32) -> bool {
+        let mask = self.visible_until.is_some_and(|until| now >= until);
+        if mask {
+            self.visible_until = None;
+        }
         let before = (self.focus, self.power_reveal, self.keyboard_reveal);
         let target = if self.prompt_wanted(now) { 1.0 } else { 0.0 };
         let step = if target != self.motion_targets.0 {
@@ -590,7 +692,7 @@ impl Ui {
             .shake_started()
             .is_some_and(|at| now.saturating_duration_since(at) < SHAKE);
         let leaving = matches!(self.phase, Phase::Leaving(_));
-        before != (self.focus, self.power_reveal, self.keyboard_reveal)
+        mask || before != (self.focus, self.power_reveal, self.keyboard_reveal)
             || intro
             || controls_moving
             || shaking
@@ -854,6 +956,75 @@ impl Ui {
         let alpha = focus;
         let ink = glass.ink;
         let white = move |a: f32| ink.text(a);
+        if let Some(g) = self.greeter.as_ref().filter(|g| g.choosing) {
+            let current = match self.target {
+                Target::Account(i) => i,
+                _ => g.user,
+            };
+            let first = current
+                .saturating_sub(1)
+                .min(g.users.len().saturating_sub(3));
+            let mut list = column![].spacing(8).align_x(Alignment::Center);
+            for (index, user) in g.users.iter().enumerate().skip(first).take(3) {
+                let active = index == current;
+                let label = if g
+                    .users
+                    .iter()
+                    .any(|u| u.name != user.name && u.display == user.display)
+                {
+                    format!("{} ({})", user.display, user.name)
+                } else {
+                    user.display.clone()
+                };
+                let item = row![
+                    crate::avatars::view(Some(&user.name), &user.display, ink.light, 40.0, alpha),
+                    text(label)
+                        .size(16)
+                        .color(white(alpha))
+                        .wrapping(iced::widget::text::Wrapping::None)
+                        .ellipsis(iced::widget::text::Ellipsis::End)
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center);
+                let pick = button(item)
+                    .width(300)
+                    .padding([8, 14])
+                    .on_press(Message::Account(index))
+                    .style(move |_, status| button::Style {
+                        border: controls::ring(ink, active, 20.0, alpha),
+                        background: (active
+                            || matches!(status, button::Status::Hovered | button::Status::Pressed))
+                        .then(|| ink.wash(0.18 * alpha).into()),
+                        ..Default::default()
+                    });
+                list = list.push(frosted(glass, pick, 20.0, alpha));
+            }
+            if g.users.len() > 3 {
+                list = list.push(
+                    row![
+                        chevron(
+                            glass,
+                            "chevron-up",
+                            Message::MoveAccount(false),
+                            alpha,
+                            false
+                        ),
+                        chevron(
+                            glass,
+                            "chevron-down",
+                            Message::MoveAccount(true),
+                            alpha,
+                            false
+                        )
+                    ]
+                    .spacing(12),
+                );
+            }
+            if let Some((message, _)) = &self.error {
+                list = list.push(chip(glass, message.clone(), None, alpha, false));
+            }
+            return list.into();
+        }
         let name = self.display_name();
         let avatar_side = if compact { 40.0 } else { 76.0 };
         let username = self
@@ -886,16 +1057,20 @@ impl Ui {
         let (question, secret) = self.question();
         let ring = |target: Target| self.focus_visible && self.target == target;
         let field_text = if self.password.is_empty() {
-            text(question)
-                .size(15)
-                .color(white(0.62 * alpha))
-                .wrapping(iced::widget::text::Wrapping::None)
-        } else if secret {
-            let dots = "●".repeat(self.password.chars().count().min(24));
+            text(question).size(15).color(white(0.72 * alpha))
+        } else if secret && self.visible_until.is_none() {
+            let dots = "●".repeat(self.password.chars().count().min(32));
             text(dots).size(11).color(white(alpha))
         } else {
             text(self.password.clone()).size(15).color(white(alpha))
         };
+        let field_text = field_text
+            .wrapping(iced::widget::text::Wrapping::None)
+            .ellipsis(if self.password.is_empty() {
+                iced::widget::text::Ellipsis::End
+            } else {
+                iced::widget::text::Ellipsis::Start
+            });
         let arrow = button(
             container(
                 text(if checking { "…" } else { "→" })
@@ -997,18 +1172,17 @@ impl Ui {
                 matches!(state, FaceGlyph::Ready | FaceGlyph::Retry).then_some(Message::Face)
             };
             let active = state == FaceGlyph::Looking;
-            Element::from(
-                button(mark)
-                    .padding(0)
-                    .on_press_maybe(message)
-                    .style(move |_, status| button::Style {
+            Element::from(button(mark).padding(0).on_press_maybe(message).style(
+                move |_, status| {
+                    button::Style {
                         background: (active
                             || matches!(status, button::Status::Hovered | button::Status::Pressed))
                         .then(|| ink.wash(0.18 * alpha).into()),
                         border: controls::ring(ink, focused, 15.0, alpha),
                         ..Default::default()
-                    }),
-            )
+                    }
+                },
+            ))
         });
         let has_glyph = glyph.is_some() || face.is_some();
         let mut field_row = row![].align_y(Alignment::Center).spacing(6);
@@ -1020,20 +1194,50 @@ impl Ui {
         }
         field_row = field_row.push(
             container(field_text)
+                .clip(true)
                 .padding([0, if has_glyph { 0 } else { 6 }])
                 .width(Length::Fill)
                 .center_y(Length::Fill),
         );
         if let Some((code, _)) = &self.layout_badge {
-            field_row =
-                field_row.push(layout_badge(ink, code.clone(), ring(Target::Layout), alpha));
+            field_row = field_row.push(if self.can_switch_layout {
+                layout_badge(ink, code.clone(), ring(Target::Layout), alpha)
+            } else {
+                container(text(code.clone()).size(13).color(white(0.82 * alpha)))
+                    .center_y(30)
+                    .padding([0, 5])
+                    .into()
+            });
+        }
+        if secret {
+            let focused = ring(Target::Visibility);
+            let name = if self.visible_until.is_some() {
+                "eye-off"
+            } else {
+                "eye"
+            };
+            field_row = field_row.push(
+                button(
+                    container(icon(ink, name, 17.0, alpha))
+                        .center_x(30)
+                        .center_y(30),
+                )
+                .padding(0)
+                .on_press_maybe((!checking).then_some(Message::Visibility))
+                .style(move |_, status| button::Style {
+                    border: controls::ring(ink, focused, 15.0, alpha),
+                    background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+                        .then(|| ink.wash(0.18 * alpha).into()),
+                    ..Default::default()
+                }),
+            );
         }
         field_row = field_row.push(arrow);
         let pill = frosted(
             glass,
             container(field_row)
                 .padding(iced::Padding::from([5, 5]).left(if has_glyph { 6.0 } else { 14.0 }))
-                .width(280)
+                .width(350)
                 .height(42)
                 .style(move |_| container::Style {
                     background: None,
@@ -1098,18 +1302,11 @@ impl Ui {
                 chevron(
                     glass,
                     "chevron-left",
-                    Message::PreviousUser,
+                    Message::Accounts,
                     alpha,
-                    ring(Target::PreviousUser)
+                    ring(Target::Accounts)
                 ),
-                name_text,
-                chevron(
-                    glass,
-                    "chevron-right",
-                    Message::NextUser,
-                    alpha,
-                    ring(Target::NextUser)
-                )
+                name_text
             ]
             .spacing(10)
             .align_y(Alignment::Center)
@@ -1209,7 +1406,9 @@ impl Ui {
                 ));
             }
         }
-        left = left.push(keyboard);
+        if !self.choosing() {
+            left = left.push(keyboard);
+        }
         if self.greeter.is_none() && self.can_switch {
             power = power.push(chip(
                 glass,
@@ -1364,5 +1563,34 @@ impl Ui {
                 .height(Length::Fill)
                 .into(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switching_users_or_hiding_the_lock_discards_unsubmitted_answers() {
+        let mut ui = Ui::new(String::new(), true);
+        ui.can_switch = true;
+        for visible in [false, true] {
+            for switch in [false, true] {
+                ui.password.push_str("őű");
+                if visible {
+                    ui.local(Message::Visibility);
+                }
+                if switch {
+                    ui.target = Target::SwitchUser;
+                    assert_eq!(ui.local(ui.target.message()), Some(Message::SwitchUser));
+                } else {
+                    ui.dismiss_prompt();
+                }
+                ui.reveal_prompt(Instant::now());
+                assert!(ui.password.is_empty());
+                assert!(ui.visible_until.is_none());
+                assert_eq!(ui.target, Target::Field);
+            }
+        }
     }
 }

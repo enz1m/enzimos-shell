@@ -15,8 +15,8 @@ mod avatars;
 mod background;
 mod clock_widgets;
 mod exec;
-mod faillock;
 mod face;
+mod faillock;
 mod fingerprint;
 mod gpu;
 mod greetd;
@@ -283,6 +283,7 @@ struct State {
     pointer_origin: Option<(f64, f64)>,
     repeat: (i32, i32),
     held: Option<(u32, Instant)>,
+    lost_focus: bool,
     keys: Vec<keys::Key>,
     input: bool,
 }
@@ -363,17 +364,11 @@ fn rest(ui: &ui::Ui, now: Instant) -> Duration {
     minute.min(prompt).max(Duration::from_millis(5))
 }
 
-/// The lock consumes its wake key. Sign-in allows type-through except for Space.
-fn take_wake_key(mode: Mode, resting: bool, keys: &mut Vec<keys::Key>) -> bool {
-    if !resting {
-        return false;
-    }
-    let consume = match keys.first() {
-        None => false,
-        Some(_) if mode == Mode::Lock => true,
-        Some(keys::Key::Text(text)) => text == " ",
-        Some(_) => false,
-    };
+/// Space or Enter can wake a dismissed prompt without submitting an empty answer.
+fn take_wake_key(resting: bool, keys: &mut Vec<keys::Key>) -> bool {
+    let consume = resting
+        && (matches!(keys.first(), Some(keys::Key::Enter))
+            || matches!(keys.first(), Some(keys::Key::Text(text)) if text == " "));
     if consume {
         keys.remove(0);
     }
@@ -629,6 +624,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         pointer_origin: None,
         repeat: (25, 600),
         held: None,
+        lost_focus: false,
         keys: Vec::new(),
         input: false,
     };
@@ -883,6 +879,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
         reveal_from + Duration::from_secs(3600)
     };
     let (auth_tx, auth_rx) = mpsc::channel::<auth::Check>();
+    let (auth_rx, auth_wake) = greeter_session::ringing(auth_rx);
     let (finger_tx, finger_rx) = mpsc::channel::<fingerprint::Report>();
     let waiting_for_password = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut finger_wake = (mode == Mode::Lock
@@ -908,27 +905,26 @@ pub fn run(mode: Mode) -> Result<(), String> {
     });
     let (face_tx, face_rx) = mpsc::channel::<face::Report>();
     let (face_trigger, face_triggers) = mpsc::channel::<()>();
-    let mut face_wake = (mode == Mode::Lock
-        && auth::face_offered()
-        && enzimos_shell::face_unlock::uses().lock)
-    .then(|| {
-        rustix::pipe::pipe_with(
-            rustix::pipe::PipeFlags::NONBLOCK | rustix::pipe::PipeFlags::CLOEXEC,
-        )
-        .ok()
-    })
-    .flatten()
-    .map(|(read, write)| {
-        let waiting = Arc::clone(&waiting_for_password);
-        std::thread::spawn(move || {
-            let report = |event: face::Report| {
-                let _ = face_tx.send(event);
-                let _ = rustix::io::write(&write, &[1]);
-            };
-            face::run(&report, &face_triggers, &waiting);
-        });
-        read
-    });
+    let mut face_wake =
+        (mode == Mode::Lock && auth::face_offered() && enzimos_shell::face_unlock::uses().lock)
+            .then(|| {
+                rustix::pipe::pipe_with(
+                    rustix::pipe::PipeFlags::NONBLOCK | rustix::pipe::PipeFlags::CLOEXEC,
+                )
+                .ok()
+            })
+            .flatten()
+            .map(|(read, write)| {
+                let waiting = Arc::clone(&waiting_for_password);
+                std::thread::spawn(move || {
+                    let report = |event: face::Report| {
+                        let _ = face_tx.send(event);
+                        let _ = rustix::io::write(&write, &[1]);
+                    };
+                    face::run(&report, &face_triggers, &waiting);
+                });
+                read
+            });
     if face_wake.is_some() {
         ui.face = Some(ui::FaceGlyph::Ready);
     }
@@ -1037,6 +1033,9 @@ pub fn run(mode: Mode) -> Result<(), String> {
             preferred,
         );
         if selected != primary {
+            if primary.is_some() {
+                ui.discard_answer();
+            }
             state.contact = None;
             for index in primary.into_iter().chain(selected) {
                 let surface: &mut Surface = &mut state.surfaces[index];
@@ -1291,6 +1290,14 @@ pub fn run(mode: Mode) -> Result<(), String> {
             }
             changed = true;
         }
+        if std::mem::take(&mut state.lost_focus) {
+            ui.discard_answer();
+            redraw = true;
+        }
+        if let Some(wake) = &auth_wake {
+            let mut drained = [0_u8; 64];
+            while (&*wake).read(&mut drained).is_ok_and(|n| n > 0) {}
+        }
         let answered = auth_rx.try_recv();
         if let Ok(checked) = answered {
             if checked == auth::Check::Accepted {
@@ -1300,13 +1307,11 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 enzimos_shell::power_boost::request();
                 ui.phase = ui::Phase::Leaving(Instant::now());
             } else if !matches!(ui.phase, ui::Phase::Leaving(_)) {
-                ui.phase = ui::Phase::Idle;
-                ui.password.clear();
                 let message = match checked {
                     auth::Check::LockedOut(lockout) => faillock::message(lockout),
                     _ => tr("shell-incorrect-password-try-again").into(),
                 };
-                ui.error = Some((message, Instant::now()));
+                ui.fail(message);
             }
         }
         let now = Instant::now();
@@ -1333,7 +1338,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 if resting || !state.keys.is_empty() {
                     enzimos_shell::power_boost::request();
                 }
-                if take_wake_key(mode, resting, &mut state.keys) && state.keys.is_empty() {
+                if take_wake_key(resting, &mut state.keys) && state.keys.is_empty() {
                     state.held = None;
                     if let Some(keyboard) = &mut state.keyboard {
                         keyboard.reset_compose();
@@ -1342,10 +1347,21 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 ui.reveal_prompt(now);
             }
         }
-        ui.caps_lock = state
+        let caps_lock = state
             .keyboard
             .as_ref()
             .is_some_and(keys::Keyboard::caps_lock);
+        redraw |= caps_lock != ui.caps_lock;
+        ui.caps_lock = caps_lock;
+        let can_switch_layout = state
+            .keyboard
+            .as_ref()
+            .is_some_and(keys::Keyboard::can_switch_layout);
+        redraw |= can_switch_layout != ui.can_switch_layout;
+        ui.can_switch_layout = can_switch_layout;
+        if !can_switch_layout && ui.target == ui::Target::Layout {
+            ui.target = ui::Target::Field;
+        }
         if let Some(keyboard) = state.keyboard.as_ref()
             && ui
                 .layout_badge
@@ -1360,14 +1376,17 @@ pub fn run(mode: Mode) -> Result<(), String> {
         }
         ui.letters = state.keyboard.as_ref().and_then(keys::Keyboard::letters);
         let mut submit = false;
-        let mut dirty = !state.keys.is_empty() || std::mem::take(&mut redraw);
+        let mut dirty = std::mem::take(&mut redraw) || !state.keys.is_empty();
         for key in std::mem::take(&mut state.keys) {
             if ui.phase != ui::Phase::Idle {
                 let toggles = matches!(ui.target, ui::Target::Fingerprint | ui::Target::Face)
                     && (matches!(&key, keys::Key::Enter)
                         || matches!(&key, keys::Key::Text(text) if text == " "));
                 if (matches!(key, keys::Key::Escape) || toggles)
-                    && ui.greeter.as_ref().is_some_and(ui::Greeter::biometric_waiting)
+                    && ui
+                        .greeter
+                        .as_ref()
+                        .is_some_and(ui::Greeter::biometric_waiting)
                 {
                     actions.push(ui::Message::CancelFingerprint);
                 }
@@ -1379,12 +1398,20 @@ pub fn run(mode: Mode) -> Result<(), String> {
             match key {
                 keys::Key::Tab => ui.move_focus(true),
                 keys::Key::BackTab => ui.move_focus(false),
+                keys::Key::Enter if matches!(ui.target, ui::Target::Account(_)) => {
+                    // Later keys in this dispatch already belong to the selected account.
+                    if let Some(action) = ui.local(ui.target.message())
+                        && let Some((requests, ..)) = &greeter
+                    {
+                        greeter_action(&mut ui, action, requests);
+                    }
+                }
                 keys::Key::Enter if !on_field => actions.push(ui.target.message()),
                 keys::Key::Text(text) if !on_field && text == " " => {
                     actions.push(ui.target.message());
                 }
                 keys::Key::Text(_) | keys::Key::Backspace | keys::Key::DeleteWord
-                    if ui.power_menu => {}
+                    if ui.power_menu || ui.choosing() => {}
                 keys::Key::Text(text) if ui.password.chars().count() < 256 => {
                     ui.target = ui::Target::Field;
                     ui.password.push_str(&text);
@@ -1399,7 +1426,15 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     ui.target = ui::Target::PowerMenu;
                 }
                 keys::Key::Escape => {
-                    ui.dismiss_prompt();
+                    if ui
+                        .greeter
+                        .as_ref()
+                        .is_some_and(|g| g.choosing || g.users.len() > 1)
+                    {
+                        actions.push(ui::Message::Accounts);
+                    } else {
+                        ui.dismiss_prompt();
+                    }
                     state.pointer_origin = state
                         .pointer_surface
                         .and_then(|index| state.surfaces.get(index))
@@ -1413,8 +1448,12 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 keys::Key::Enter => submit = true,
                 keys::Key::Up | keys::Key::Left if ui.power_menu => ui.move_focus(false),
                 keys::Key::Down | keys::Key::Right if ui.power_menu => ui.move_focus(true),
-                keys::Key::Up if ui.password.is_empty() => actions.push(ui::Message::PreviousUser),
-                keys::Key::Down if ui.password.is_empty() => actions.push(ui::Message::NextUser),
+                keys::Key::Up | keys::Key::Left if ui.choosing() => {
+                    ui.local(ui::Message::MoveAccount(false));
+                }
+                keys::Key::Down | keys::Key::Right if ui.choosing() => {
+                    ui.local(ui::Message::MoveAccount(true));
+                }
                 _ => {}
             }
         }
@@ -1666,7 +1705,8 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     else {
                         return;
                     };
-                    if let Err(error) = runtime.block_on(enzimos_shell::media::control(bus, control))
+                    if let Err(error) =
+                        runtime.block_on(enzimos_shell::media::control(bus, control))
                     {
                         eprintln!("enzimos-lock: {error}");
                     }
@@ -1689,6 +1729,10 @@ pub fn run(mode: Mode) -> Result<(), String> {
                 greeter_action(&mut ui, action, requests);
             }
         } else if forwarded.contains(&ui::Message::SwitchUser) {
+            state.held = None;
+            if let Some(keyboard) = &mut state.keyboard {
+                keyboard.reset_compose();
+            }
             std::thread::spawn(|| {
                 if let Err(error) = switch::open_greeter() {
                     eprintln!("enzimos-lock: {error}");
@@ -1706,20 +1750,21 @@ pub fn run(mode: Mode) -> Result<(), String> {
             ui.error = Some((error, Instant::now()));
             redraw = true;
         }
-        let returning = ui.greeter.as_ref().and_then(|g| g.existing.clone());
-        if let (Some(id), true) = (returning, submit && ui.phase == ui::Phase::Idle) {
-            std::thread::spawn(move || {
-                if let Err(error) = switch::activate_existing(&id) {
-                    eprintln!("enzimos-greeter: {error}");
-                }
-            });
-        } else if let (Some((requests, ..)), true) = (
+        submit &= !ui.choosing();
+        if submit || ui.phase != ui::Phase::Idle {
+            ui.visible_until = None;
+        }
+        if let (Some((requests, ..)), true) = (
             &greeter,
             submit && ui.phase == ui::Phase::Idle && ui.answer_ready(),
         ) {
             ui.phase = ui::Phase::Checking;
             let _ = requests.send(greetd::Request::Answer(std::mem::take(&mut ui.password)));
-        } else if submit && ui.phase == ui::Phase::Idle && !ui.password.is_empty() {
+        } else if greeter.is_none()
+            && submit
+            && ui.phase == ui::Phase::Idle
+            && !ui.password.is_empty()
+        {
             ui.phase = ui::Phase::Checking;
             let password = std::mem::take(&mut ui.password);
             let tx = auth_tx.clone();
@@ -1801,6 +1846,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
                     .and_then(|(_, _, wake)| wake.as_ref().map(AsFd::as_fd)),
             )
             .chain(gpu_wake.as_ref().filter(|_| reported).map(AsFd::as_fd))
+            .chain(auth_wake.as_ref().map(AsFd::as_fd))
             .chain(finger_wake.as_ref().map(AsFd::as_fd))
             .chain(face_wake.as_ref().map(AsFd::as_fd))
             .chain(media_wake.as_ref().map(AsFd::as_fd))
@@ -1814,6 +1860,9 @@ pub fn run(mode: Mode) -> Result<(), String> {
             .as_ref()
             .and_then(primary_display::Preference::timeout)
             .map_or(frame, |retry| frame.min(retry));
+        let frame = ui.visible_until.map_or(frame, |until| {
+            frame.min(until.saturating_duration_since(Instant::now()))
+        });
         pump(&connection, &mut queue, &mut state, frame, wakes)?;
     }
 }
@@ -1856,29 +1905,15 @@ fn hyprland_xray() -> bool {
 mod wake_tests {
 
     #[test]
-    fn resting_lock_consumes_the_wake_key_and_greeter_allows_type_through() {
-        use super::{Mode, keys::Key, take_wake_key};
-
-        let mut keys = vec![Key::Text(" ".into()), Key::Text("a".into())];
-        assert!(!take_wake_key(Mode::Lock, false, &mut keys));
-        assert!(take_wake_key(Mode::Lock, true, &mut keys));
-        assert!(matches!(keys.as_slice(), [Key::Text(text)] if text == "a"));
-
-        let mut keys = vec![Key::Text(" ".into()), Key::Text("a".into())];
-        assert!(!take_wake_key(Mode::Greeter, false, &mut keys));
-        assert!(take_wake_key(Mode::Greeter, true, &mut keys));
-        assert!(!take_wake_key(Mode::Greeter, true, &mut keys));
-        assert!(matches!(keys.as_slice(), [Key::Text(text)] if text == "a"));
-
-        let mut prompt = super::ui::Ui::new("Fixture".into(), true);
-        prompt.password.push('a');
-        let mut space = vec![Key::Text(" ".into())];
-        assert!(!take_wake_key(
-            Mode::Greeter,
-            !prompt.prompt_wanted(std::time::Instant::now()),
-            &mut space,
-        ));
-        assert!(matches!(space.as_slice(), [Key::Text(text)] if text == " "));
+    fn dismissed_prompt_keeps_the_first_character_and_consumes_only_wake_actions() {
+        use super::{keys::Key, take_wake_key};
+        for wake in [Key::Enter, Key::Text(" ".into())] {
+            let mut keys = vec![wake, Key::Text("ő".into())];
+            assert!(!take_wake_key(false, &mut keys));
+            assert!(take_wake_key(true, &mut keys));
+            assert!(!take_wake_key(true, &mut keys));
+            assert_eq!(keys, [Key::Text("ő".into())]);
+        }
     }
 
     #[test]
@@ -1899,7 +1934,6 @@ mod wake_tests {
         assert!(lock_can_report(true, elapsed, [(true, true)]));
         assert!(lock_can_report(false, elapsed, [(true, false)]));
     }
-
 }
 
 #[cfg(test)]

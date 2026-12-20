@@ -417,3 +417,5 @@ ai-speed-test-recommended = Hardware or models changed. Re-test recommended.
 ai-speed-test-button = Run test
 ai-speed-test-queued = Queued — will start once current AI work finishes.
 ai-speed-test-queued-button = Queued
+
+shell-assistant-getting-ready-optimize = Getting the AI ready… optimising for this device

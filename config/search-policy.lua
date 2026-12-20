@@ -138,7 +138,7 @@ function enzui_search_present(owner,output,width,height,epoch,island,fade)
             dispatch(hl.dsp.window.pin({window=w,action=pinned and "on" or "off"}))
         end
         dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"}))
-        local dim=island==nil or island.dim==true
+        local dim=island==nil or island.overview~=true
         enzui_search_background_fade=fade~=false
         search_dim(owner,w,epoch,dim,enzui_search_background_fade)
         dispatch(hl.dsp.focus({window=w}))
@@ -177,13 +177,14 @@ function enzui_search_follow(owner,epoch)
     local ws=hl.get_active_workspace(w.monitor.name)
     assert(ws and type(ws.id)=="number","No desktop for search")
     enzui_search_return=nil
-    if w.workspace.id~=ws.id then
-        preserve_pointer(function()
+    preserve_pointer(function()
+        if w.workspace.id~=ws.id then
             dispatch(hl.dsp.window.move({window=w,workspace=ws.id,follow=false}))
-            dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"}))
-            dispatch(hl.dsp.focus({window=w}))
-        end)
-    end
+        end
+        -- A pinned card follows the workspace automatically but may lose the keyboard.
+        dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"}))
+        dispatch(hl.dsp.focus({window=w}))
+    end)
     return {ok=true}
 end
 function enzui_search_refocus_spread()
@@ -207,7 +208,7 @@ function enzui_search_park(owner,epoch)
         local saved=enzui_search_return
         if saved and saved.owner==owner then
             local ok,valid=pcall(function() return local_window(saved.window) and saved.window.stable_id==saved.stable_id and saved.window.pid==saved.pid and saved.window.workspace and type(saved.window.workspace.id)=="number" end)
-            if ok and valid then target=saved.window end
+            if ok and valid and (not w.pinned or saved.window.workspace.id==w.workspace.id) then target=saved.window end
         end
         for _,candidate in ipairs(hl.get_windows()) do
             if local_window(candidate) and candidate.workspace and type(candidate.workspace.id)=="number" then

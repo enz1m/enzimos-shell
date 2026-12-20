@@ -33,8 +33,7 @@ pub struct Pending {
     /// The scopes the broker allows for this request (`once`, `session`, `always`).
     pub allowed: Vec<String>,
     pub created_unix_ms: u64,
-    /// The call's arguments as pretty JSON (bounded by the broker), shown so
-    /// the person sees what they allow; `None` when the call has none.
+    /// Original broker preview for matching. Escape controls before displaying it.
     pub arguments: Option<String>,
 }
 
@@ -383,7 +382,8 @@ pub fn wait_pending(since: Option<u64>) -> Result<(Vec<Pending>, u64), String> {
     Ok((pending_from(&payload), version))
 }
 
-fn pending_from(payload: &Value) -> Vec<Pending> {
+/// Decode a pending list without changing the arguments that identify the target.
+pub fn pending_from(payload: &Value) -> Vec<Pending> {
     payload["requests"]
         .as_array()
         .into_iter()
@@ -406,25 +406,8 @@ fn pending_from(payload: &Value) -> Vec<Pending> {
                 .filter_map(|s| s.as_str().map(str::to_owned))
                 .collect(),
             created_unix_ms: r["created_unix_ms"].as_u64().unwrap_or(0),
-            arguments: r["arguments_preview"].as_str().map(shown_arguments),
+            arguments: r["arguments_preview"].as_str().map(str::to_owned),
         })
-        .collect()
-}
-
-/// Agent-supplied text for display: line breaks kept, other control and
-/// bidirectional-override characters dropped (they could disguise a value),
-/// bounded.
-fn shown_arguments(raw: &str) -> String {
-    raw.chars()
-        .filter(|c| {
-            *c == '\n'
-                || !(c.is_control()
-                    || ('\u{202A}'..='\u{202E}').contains(c)
-                    || ('\u{2066}'..='\u{2069}').contains(c)
-                    || *c == '\u{200E}'
-                    || *c == '\u{200F}')
-        })
-        .take(4096)
         .collect()
 }
 

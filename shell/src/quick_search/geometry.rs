@@ -404,7 +404,6 @@ impl Shell {
     pub(super) fn set_search_geometry(&mut self, geometry: SearchGeometry) -> iced::Size {
         self.search.geometry = Some((geometry.body_max, geometry.output));
         self.search.island = geometry.island.map(|island| IslandPlacement {
-            dim: island.dim && !self.search.overview,
             overview: self.search.overview,
             ..island
         });
@@ -454,7 +453,8 @@ impl Shell {
         ])
     }
     pub(crate) fn discard_search_surface(&mut self) -> Task<ShellMessage> {
-        let _ = self.close_search();
+        let close = self.overview_search_closing();
+        let _ = self.close_search_card();
         self.search.overview = false;
         self.search.started = false;
         self.search.presented = false;
@@ -465,10 +465,12 @@ impl Shell {
         self.search.height_hold = None;
         self.search.height_due = None;
         self.search.pending_browse_collapse = false;
-        self.search
+        let discard = self
+            .search
             .window
             .take()
-            .map_or_else(Task::none, |id| self.finish_panel_close(id))
+            .map_or_else(Task::none, |id| self.finish_panel_close(id));
+        Task::batch([close, discard])
     }
     pub(crate) fn close_search(&mut self) -> Task<ShellMessage> {
         let overview = self.overview_search_closing();

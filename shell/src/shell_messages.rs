@@ -72,6 +72,7 @@ pub(super) enum Message {
     PrivatePreviewPrepared(Result<iced::Rectangle, String>),
     PrivatePreviewCheckFullscreen,
     PrivatePreviewFullscreen(bool),
+    PrivatePreviewPressed(iced::window::Id),
     RecordingTick,
     DiskChecked(std::time::Instant, bool),
     RecordOutput(Result<String, String>),
@@ -113,6 +114,7 @@ pub(super) enum Message {
         u64,
         u64,
         Result<Vec<enzimos_shell::previews::Preview>, String>,
+        Vec<iced::widget::image::Allocation>,
     ),
     /// The windows settled since previews were last wanted (see
     /// `start_previews`); carries the wait it ends.
@@ -155,6 +157,7 @@ pub(super) enum Message {
     Launched(u64, Option<window::Id>, Result<(), String>),
     ToggleTheme,
     ToggleControls,
+    TogglePowerMenu,
     WarmControls,
     ControlsWarmed(window::Id),
     ControlsFrame(window::Id),

@@ -881,7 +881,7 @@ impl Prompt {
                 }
 
                 let (act_icon, act_tint) = match plan.predicted {
-                    Some(Activation::Restart(_)) | Some(Activation::SignOut(_)) => {
+                    Some(Activation::Restart(_) | Activation::SignOut(_)) => {
                         ("refresh-cw", palette.accent)
                     }
                     None => ("check", palette.tone_success_fg),
@@ -1169,6 +1169,7 @@ fn format_cli_apply_result(result: Result<Outcome, ApplyStop>) -> Result<String,
     }
 }
 
+#[allow(clippy::print_stdout, reason = "The repair CLI prints its plan and result to stdout")]
 async fn cli() -> Result<(), String> {
     let mut outcome = check(false).await;
     if let PlanOutcome::Step(Step::Download(metered)) = outcome {

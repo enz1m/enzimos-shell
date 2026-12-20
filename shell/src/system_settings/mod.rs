@@ -1508,7 +1508,7 @@ mod tests {
                 layout: "us,ru".into(),
                 variant: ",phonetic_YAZHERTY".into(),
                 model: "chromebook".into(),
-                options: vec!["grp:alt_shift_toggle".into()],
+                options: vec!["grp:ctrl_space_toggle".into()],
             };
             let mut account = CompositorPreferences::default();
             let entries = system.entries();

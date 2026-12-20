@@ -440,7 +440,7 @@ impl SettingsApp {
             ),
         };
         if let Some(target) = &state.target {
-            rows = rows.push(self.info_row("hard-drive", &target.name, &size_text(target.size)));
+            rows = rows.push(self.info_row("hard-drive", &target.name, size_text(target.size)));
         }
         rows = rows.push(self.info_row("triangle-alert", &title, &warning));
         if matches!(form, Form::Format { .. } | Form::Create { .. }) {

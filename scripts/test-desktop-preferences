@@ -115,6 +115,20 @@ assert(enzui_apply_desktop_preferences(table.unpack(good)))
 assert(enzui_apply_desktop_preferences(table.unpack(good)))
 assert(next(gestures)==nil)
 assert(dispatched[9]=="enzui-overview-swipe:cancel")
+local samples={}
+hl.plugin={enzui_sidebar_scene={workspace_swipe=function(...) samples[#samples+1]={...} end}}
+device.gestures=true
+assert(enzui_apply_desktop_preferences(table.unpack(good)))
+gestures.horizontal.start({time_ms=30})
+gestures.horizontal.update({time_ms=43,delta={x=-7.25}})
+gestures.horizontal.finish({time_ms=51,cancelled=true})
+assert(samples[1][1]=="begin" and samples[1][2]==30)
+assert(samples[2][1]=="move" and samples[2][2]==43 and samples[2][3]==-7.25)
+assert(samples[3][1]=="end" and samples[3][2]==51 and samples[3][3])
+device.gestures=false
+assert(enzui_apply_desktop_preferences(table.unpack(good)))
+assert(samples[4][1]=="cancel")
+hl.plugin=nil
 for _,bad in ipairs({{1,-1},{1,49},{2,97},{3,7},{4,33},{5,1},{6,"true"},{7,0},{8,101},{8,.1},{9,24},{9,201},{9,100.1}}) do
     local arguments={table.unpack(good)}
     arguments[bad[1]]=bad[2]

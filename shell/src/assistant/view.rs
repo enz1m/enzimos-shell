@@ -1,21 +1,26 @@
+#[path = "permissions.rs"]
+mod permissions;
 use super::{
     COMPOSER, HistoryAction, Message, Screenshots, TRANSCRIPT, attachments, message, resize,
     shortcuts,
     transcript::{Body, Call, Decision, Row, ToolStatus, summarize},
 };
 use crate::{Message as ShellMessage, Shell, region};
+use enzimos_shell::ai_readiness::Readiness;
 use enzimos_shell::tr;
 use enzimos_shell::{agent_harness::ApprovalMode, i18n::tr};
 use enzui_theme::Palette;
 use enzui_widgets::{
     button::{ButtonIconPosition, ButtonKind, ButtonSize, ButtonSizeTokens, enz_button},
     code_block::enz_code_block,
+    context_menu_host::enz_optional_point_context_menu_host,
     file_drop::enz_file_drop_target_with_receipt,
     frame_clock::{enz_frame_clock, frame_clock_phase},
     icon::enz_icon,
     markdown::{self, enz_markdown_blocks},
     motion::{MotionEffect, SlideDirection, motion},
     pressable::{PressableStyle, enz_pressable},
+    selection_scope::{enz_selection_row, enz_selection_scope, selection_row_key},
     spinner::enz_spinner,
     tail_follow::enz_tail_follow,
     text::enz_text,
@@ -374,9 +379,6 @@ impl Shell {
                     );
                 }
             } else {
-                if state.choosing_approval {
-                    content = content.push(self.assistant_approvals(&palette));
-                }
                 content = content.push(self.assistant_composer(&palette));
             }
         }
@@ -482,8 +484,8 @@ impl Shell {
                 .size_px(BODY + 1.0)
                 .weight(Weight::Semibold)
                 .ellipsis(iced::widget::text::Ellipsis::End)
+                .width(Length::Fill)
                 .into_element(),
-            space().width(Length::Fill),
             progress,
             if !state.history && state.approval_mode == ApprovalMode::AllowAll {
                 enz_text(ApprovalMode::AllowAll.label())
@@ -534,7 +536,9 @@ impl Shell {
 
     fn assistant_empty(&self, palette: &Palette) -> Element<'_, ShellMessage> {
         let muted = palette.text_muted;
+        // While on-device AI is set up, the composer says so instead.
         let service = match &self.assistant.service {
+            _ if self.assistant.waiting_for_ai().is_some() => None,
             None => Some(tr("shell-starting-the-assistant").to_owned()),
             Some(Err(error)) => Some(error.clone()),
             Some(Ok(())) => None,
@@ -752,9 +756,13 @@ impl Shell {
         } else {
             (geometry.total_height() - viewport).max(0.0)
         };
+        let render = move |index: u64, row: &Row| {
+            assistant_row(row, &palette, running, index + 1 == last, can_revise)
+        };
+        let mounted = render.clone();
         let list =
             enz_virtual_list_with_geometry(&state.transcript, geometry, move |index, row: &Row| {
-                assistant_row(row, &palette, running, index + 1 == last, can_revise)
+                enz_selection_row(selection_row_key(&row.key), mounted(index, row))
             })
             .scroll_offset(offset)
             .viewport_height(viewport)
@@ -768,7 +776,33 @@ impl Shell {
             .id(TRANSCRIPT.into())
             .overscan(4)
             .into_element();
-        let list = container(enz_tail_follow(list)).height(Length::Fill);
+        let rows = &state.transcript.rows;
+        let list = enz_selection_scope(enz_tail_follow(list))
+            .id(super::SELECTION)
+            .context_id(super::SELECTION)
+            .document_key(&state.session)
+            .rendered_rows(
+                rows.iter().map(|row| selection_row_key(&row.key)),
+                move |index| render(index as u64, &rows[index]),
+            )
+            .on_context_invocation(|request| {
+                message(Message::OpenSelectionMenu(
+                    request.invocation,
+                    request.selection.text,
+                ))
+            })
+            .into_element();
+        let list = enz_optional_point_context_menu_host(
+            list,
+            state
+                .selection_menu
+                .as_ref()
+                .map(|menu| (&menu.model, &menu.state)),
+            |event| message(Message::SelectionMenu(event)),
+        )
+        .label(tr("shell-copy"))
+        .into_element();
+        let list = container(list).height(Length::Fill);
         let mut content = column![list].spacing(4);
         if state.away {
             let label = tr("shell-jump-to-the-latest-message");
@@ -806,95 +840,17 @@ impl Shell {
         content.width(Length::Fill).height(Length::Fill).into()
     }
 
-    fn assistant_approvals(&self, palette: &Palette) -> Element<'_, ShellMessage> {
-        let state = &self.assistant;
-        if state.confirming_allow_all {
-            return column![
-                enz_text(tr("shell-agent-allow-all-warning"))
-                    .size_px(SMALL)
-                    .wrap(true)
-                    .color(palette.danger)
-                    .into_element(),
-                row![
-                    enz_button(tr("shell-cancel"), message(Message::ShowApprovals(false)))
-                        .id("assistant-approval-cancel".into())
-                        .kind(ButtonKind::Secondary)
-                        .size(ButtonSize::Sm)
-                        .into_element(),
-                    enz_button(
-                        tr("shell-agent-confirm-allow-all"),
-                        message(Message::ConfirmAllowAll)
-                    )
-                    .id("assistant-confirm-allow-all".into())
-                    .kind(ButtonKind::Accent)
-                    .size(ButtonSize::Sm)
-                    .into_element(),
-                ]
-                .spacing(6),
-            ]
-            .spacing(6)
-            .into();
-        }
-        let mut options = column![].spacing(4);
-        for mode in ApprovalMode::ALL {
-            options = options.push(
-                enz_button(mode.label(), message(Message::ChooseApproval(mode)))
-                    .id(format!("assistant-approval-{}", mode.wire()).into())
-                    .kind(if mode == state.approval_mode {
-                        ButtonKind::Secondary
-                    } else {
-                        ButtonKind::Quiet
-                    })
-                    .size(ButtonSize::Sm)
-                    .enabled(!state.approval_busy)
-                    .into_element(),
-            );
-        }
-        let mut screenshots = column![
-            enz_text(tr("shell-agent-screenshots-caption"))
-                .size_px(SMALL)
-                .color(palette.text_muted)
-                .wrap(true)
-                .into_element()
-        ]
-        .spacing(4);
-        for access in Screenshots::ALL {
-            screenshots = screenshots.push(
-                enz_button(access.label(), message(Message::ChooseScreenshots(access)))
-                    .id(format!("assistant-screenshot-policy-{}", access.wire()).into())
-                    .kind(if state.screenshots == access {
-                        ButtonKind::Secondary
-                    } else {
-                        ButtonKind::Quiet
-                    })
-                    .size(ButtonSize::Sm)
-                    .enabled(!state.approval_busy)
-                    .into_element(),
-            );
-        }
-        let mut permissions = column![options, screenshots].spacing(8);
-        if state.session.is_some() && enzimos_shell::desktop_session::mode().managed() {
-            permissions = permissions.push(
-                enz_button(
-                    tr("shell-assistant-control-allow"),
-                    message(Message::AllowDesktopControl),
-                )
-                .id("assistant-desktop-control".into())
-                .kind(ButtonKind::Secondary)
-                .size(ButtonSize::Sm)
-                .enabled(!state.desktop_control_pending)
-                .into_element(),
-            );
-        }
-        permissions.into()
-    }
-
     // The approval label is the composer's only long translated text, so it takes
     // its own line rather than being cut short beside the fixed-width controls.
     fn assistant_approval_needs_row(&self, stop_shown: bool) -> bool {
         let state = &self.assistant;
         let size = enzui_theme::text_scale::effective().apply_px(12.0);
-        let label = state.approval_mode.label().chars().count() as f32 * size * 0.62 + 24.0;
+        let label = permissions::short_label(state.approval_mode)
+            .chars()
+            .count() as f32
+            * size
+            * 0.62
+            + 55.0;
         let (left, right) = state
             .panel
             .as_ref()
@@ -909,7 +865,7 @@ impl Shell {
         };
         let stop = if stop_shown { 31.0 } else { 0.0 };
         // Attach, model picker and send, with the spacing between them.
-        let fixed = 31.0 + 135.0 + 35.0 + camera + stop;
+        let fixed = 31.0 + 218.0 + 35.0 + camera + stop;
         label > toolbar - fixed
     }
 
@@ -921,11 +877,14 @@ impl Shell {
         let too_long = super::prompt_too_long(&draft);
         let empty = bytes == 0;
         let muted = palette.text_muted;
+        let waiting = state.composer_waiting();
         let can_send = (!empty
             || (!state.files.is_empty() && state.revision.is_none() && !running))
+            && (state.session.is_some() || !state.model_picker.needs_choice())
+            && !waiting
             && !too_long
             && !state.approval_busy
-            && !state.confirming_allow_all
+            && !state.confirming()
             && !state.steering
             && !state.attachment_loader.busy();
         let stop = running && empty;
@@ -953,43 +912,11 @@ impl Shell {
         .enabled(stop || can_send)
         .into_element();
 
-        let allow_all = state.approval_mode == ApprovalMode::AllowAll;
-        let approval_label = state.approval_mode.label();
-        let approval_message = message(Message::ShowApprovals(!state.choosing_approval));
-        let approval_enabled = !running && !state.approval_busy;
+        let approval = self.permission_trigger(palette);
         let (approval_row, approval) = if self.assistant_approval_needs_row(running && !stop) {
-            let label = container(
-                enz_text(approval_label)
-                    .size_px(12.0)
-                    .weight(Weight::Semibold)
-                    .wrap(true)
-                    .into_element(),
-            )
-            .padding([4, 8]);
-            let wrapped = enz_pressable(label.into(), approval_message)
-                .width(Length::Shrink)
-                .id("assistant-approval-policy".into())
-                .aria_label(approval_label)
-                .style(if allow_all {
-                    PressableStyle::Chip
-                } else {
-                    PressableStyle::Plain
-                })
-                .enabled(approval_enabled)
-                .into_element();
-            (Some(wrapped), None)
+            (Some(approval), None)
         } else {
-            let button = enz_button(approval_label, approval_message)
-                .id("assistant-approval-policy".into())
-                .kind(if allow_all {
-                    ButtonKind::Secondary
-                } else {
-                    ButtonKind::Quiet
-                })
-                .size(ButtonSize::Sm)
-                .enabled(approval_enabled)
-                .into_element();
-            (None, Some(button))
+            (None, Some(approval))
         };
         let mut options = row![]
             .push(approval)
@@ -1025,11 +952,15 @@ impl Shell {
         }
         let choices = &self.desired_settings.assistant_shortcuts;
         let input = enz_text_area(&state.composer, |action| message(Message::Edit(action)))
-            .placeholder(tr(if running {
+            .placeholder(tr(if waiting {
+                "shell-assistant-getting-ready-placeholder"
+            } else if running {
                 "shell-steer-the-reply"
             } else {
                 "shell-ask-anything"
             }))
+            .enabled(!waiting)
+            .read_only(state.model_picker.open || state.choosing_approval)
             .variant(TextAreaVariant::Plain)
             .auto_grow(1, 6)
             .id(COMPOSER)
@@ -1089,6 +1020,9 @@ impl Shell {
             }
         });
         let mut content = column![].spacing(6);
+        if let Some(readiness) = state.waiting_for_ai() {
+            content = content.push(assistant_readiness(readiness, palette));
+        }
         if state.revision.is_some() {
             content = content.push(
                 row![
@@ -2021,4 +1955,84 @@ fn assistant_row<'a>(
         }
     };
     container(element).width(Length::Fill).into()
+}
+
+/// A calm line above the composer while on-device AI is set up, with its
+/// progress; a failure offers to try again or open AI settings.
+fn assistant_readiness<'a>(readiness: &Readiness, palette: &Palette) -> Element<'a, ShellMessage> {
+    let muted = palette.text_muted;
+    let line = |text: String| {
+        enz_text(text)
+            .size_px(SMALL)
+            .color(muted)
+            .wrap(true)
+            .into_element()
+    };
+    let (text, fraction) = match readiness {
+        Readiness::Failed(reason) => {
+            return column![
+                row![
+                    enz_icon("cloud-off").size(14.0).tint(muted).into_element(),
+                    line(tr("shell-assistant-setup-failed").to_owned()),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+                enz_text(reason.clone())
+                    .size_px(SMALL)
+                    .color(palette.text_subtle)
+                    .wrap(true)
+                    .into_element(),
+                row![
+                    enz_button(
+                        tr("shell-assistant-retry-download"),
+                        message(Message::RetryDownloads)
+                    )
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .id("assistant-retry-download".into())
+                    .into_element(),
+                    enz_button(
+                        tr("shell-assistant-open-ai-settings"),
+                        message(Message::OpenSettings("ai/chat")),
+                    )
+                    .kind(ButtonKind::Quiet)
+                    .size(ButtonSize::Sm)
+                    .id("assistant-open-ai-settings".into())
+                    .into_element(),
+                ]
+                .spacing(6),
+            ]
+            .spacing(6)
+            .into();
+        }
+        Readiness::Downloading { percent } => (
+            tr!("shell-assistant-getting-ready-download", "percent" => percent.to_string()),
+            Some(f32::from(*percent) / 100.0),
+        ),
+        Readiness::Optimizing { step, total } => (
+            tr("shell-assistant-getting-ready-optimize").to_owned(),
+            Some(*step as f32 / (*total).max(1) as f32),
+        ),
+        Readiness::Preparing | Readiness::Ready => {
+            (tr("shell-assistant-getting-ready").to_owned(), None)
+        }
+    };
+    let bar = match fraction {
+        Some(fraction) => enzui_widgets::progress_bar::enz_progress_bar(fraction),
+        None => enzui_widgets::progress_bar::enz_progress_bar(0.0).busy(true),
+    };
+    column![
+        row![
+            enz_icon("ai.assistant")
+                .size(14.0)
+                .tint(muted)
+                .into_element(),
+            line(text),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+        bar.bar_height(3.0).into_element(),
+    ]
+    .spacing(6)
+    .into()
 }

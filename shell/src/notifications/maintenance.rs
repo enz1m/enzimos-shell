@@ -42,10 +42,8 @@ pub fn update(view: &Overview) -> Option<Update> {
         || matches!(view.last, Some(Outcome::Interrupted))
     {
         Some(Update::Attention)
-    } else if let Some(damage) = view.damage {
-        Some(Update::Damaged(damage))
     } else {
-        None
+        view.damage.map(Update::Damaged)
     }
 }
 

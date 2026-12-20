@@ -40,44 +40,44 @@ fn owns_harness() -> bool {
     !mock() && std::env::var_os("ENZUI_AGENT_SOCKET").is_none()
 }
 
+/// The created chat and the exact settings used for its first request.
+pub(super) type Opened = (String, Option<String>, String, Option<String>);
+
 /// Open a session in the first folder configured in Settings › Agents.
 pub(super) async fn open(
     mode: ApprovalMode,
     screenshots: Screenshots,
-    choice: Option<Choice>,
-) -> Result<(String, Option<String>), String> {
+    choice: Choice,
+    effort: Option<String>,
+) -> Result<Opened, String> {
     if owns_harness() {
         ensure_harness().await?;
     }
     let mut fields = if socket() == agent_harness::socket_path() {
-        let choice = choice.clone();
         tokio::task::spawn_blocking(move || {
             let config = agent_harness::load()?.unwrap_or_else(agent_harness::starter);
             let setup = agent_harness::summary(&config);
             let unset =
                 || tr("shell-choose-a-workspace-folder-in-settings-agents-first").to_owned();
             let workspace = setup.roots.first().cloned().ok_or_else(unset)?;
-            if let Some(choice) = choice {
-                return Ok(json!({"workspace": workspace, "model": choice.model, "provider": choice.provider}));
-            }
-            let model = if setup.model.is_empty() && setup.provider != "local" {
-                agent_harness::models(&setup.gateway, &setup.provider)?
+            // Resolve an automatic remote model only inside the provider the
+            // composer displayed, even if Settings changed before this worker ran.
+            let model = if choice.model.is_empty() && choice.provider != "local" {
+                agent_harness::models(&setup.gateway, &choice.provider)?
                     .into_iter()
                     .next()
                     .ok_or_else(|| tr("shell-the-gateway-lists-no-models").to_owned())?
             } else {
-                setup.model
+                choice.model
             };
             Ok::<_, String>(
-                json!({"workspace": workspace, "model": model, "provider": setup.provider}),
+                json!({"workspace": workspace, "model": model, "provider": choice.provider}),
             )
         })
         .await
         .map_err(|_| tr("shell-a-new-chat-could-not-be-started").to_owned())??
-    } else if let Some(choice) = choice {
-        json!({"provider": choice.provider, "model": choice.model})
     } else {
-        json!({})
+        json!({"provider": choice.provider, "model": choice.model})
     };
     fields["approval_mode"] = json!(if mode == ApprovalMode::AllowAll {
         ApprovalMode::Ask.wire()
@@ -85,8 +85,11 @@ pub(super) async fn open(
         mode.wire()
     });
     fields["screenshots"] = json!(screenshots.wire());
-    let local_model = (fields["provider"] == "local")
-        .then(|| fields["model"].as_str().unwrap_or_default().to_owned());
+    let provider = fields["provider"].as_str().map(str::to_owned);
+    let model = fields["model"].as_str().unwrap_or_default().to_owned();
+    if let Some(level) = &effort {
+        fields["reasoning_effort"] = json!(level);
+    }
     let created = request("session.create", fields).await?;
     let id = created["session_id"]
         .as_str()
@@ -99,7 +102,7 @@ pub(super) async fn open(
         let _ = request("session.close", json!({"session_id": id})).await;
         return Err(error);
     }
-    Ok((id, local_model))
+    Ok((id, provider, model, effort))
 }
 
 pub(super) async fn set_approval_mode(id: &str, mode: ApprovalMode) -> Result<(), String> {
@@ -153,7 +156,7 @@ fn first_configuration() -> Result<(), String> {
             )?;
         }
     }
-    agent_harness::save(&config)
+    agent_harness::save(&config, None)
 }
 
 async fn connect() -> Result<tokio::net::UnixStream, String> {
@@ -439,12 +442,12 @@ pub(super) fn service() -> iced::Subscription<Service> {
             async move |mut output: iced::futures::channel::mpsc::Sender<Service>| {
                 loop {
                     let mut child = None;
-                    if owns_harness() {
-                        if let Err(error) = ensure_harness().await {
-                            let _ = output.send(Service::Failed(error)).await;
-                            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-                            continue;
-                        }
+                    if owns_harness()
+                        && let Err(error) = ensure_harness().await
+                    {
+                        let _ = output.send(Service::Failed(error)).await;
+                        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                        continue;
                     }
                     if owns_mock() {
                         let binary = std::env::current_exe()

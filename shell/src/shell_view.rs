@@ -58,6 +58,7 @@ impl Shell {
             enzimos_shell::backup_notices::subscription().map(|()| Message::BackupCheck),
             enzimos_shell::backup_activity::subscription().map(|()| Message::BackupCheck),
             enzimos_shell::ai_calibration_activity::subscription().map(|()| Message::BackupCheck),
+            enzimos_shell::live_update_activity::subscription().map(|()| Message::BackupCheck),
             enzimos_shell::desktop_glass::luminance_changes().map(|()| Message::GlassBackdrop(false)),
             window::events().map(|(id, event)| Message::Window(id, event)),
             iced::event::listen_with_interest(
@@ -1283,7 +1284,9 @@ impl Shell {
         primary: bool,
     ) -> Option<Element<'_, Message>> {
         let middle = section == enzimos_shell::bar_layout::Section::Middle;
-        let activity = middle
+        let end = section == enzimos_shell::bar_layout::Section::End;
+        // First in the end section, beside the bell: a centred clock never moves.
+        let activity = end
             .then(|| self.activity_item())
             .flatten()
             .map(|view| ("builtin.activity", view));
@@ -1295,23 +1298,26 @@ impl Shell {
             .then(|| self.capture_status())
             .flatten()
             .map(|view| ("builtin.capture-status", view));
-        let items: Vec<_> = self
-            .desired_settings
-            .layout
-            .items(section)
-            .iter()
-            .filter(|i| self.bar_item_shown(i.id(), i.enabled()))
-            .flat_map(|i| {
-                let menu = (i.id() == "builtin.controls"
-                    && self.desired_settings.accessibility_menu)
-                    .then(|| ("builtin.accessibility", self.accessibility_item()));
-                let keyboard = (i.id() == "builtin.controls" && self.desired_settings.osk_button)
-                    .then(|| ("builtin.osk", self.osk_item()));
-                menu.into_iter()
-                    .chain(keyboard)
-                    .chain(self.bar_item(i.id(), primary).map(|view| (i.id(), view)))
-            })
-            .chain(activity)
+        let items: Vec<_> = activity
+            .into_iter()
+            .chain(
+                self.desired_settings
+                    .layout
+                    .items(section)
+                    .iter()
+                    .filter(|i| self.bar_item_shown(i.id(), i.enabled()))
+                    .flat_map(|i| {
+                        let menu = (i.id() == "builtin.controls"
+                            && self.desired_settings.accessibility_menu)
+                            .then(|| ("builtin.accessibility", self.accessibility_item()));
+                        let keyboard = (i.id() == "builtin.controls"
+                            && self.desired_settings.osk_button)
+                            .then(|| ("builtin.osk", self.osk_item()));
+                        menu.into_iter()
+                            .chain(keyboard)
+                            .chain(self.bar_item(i.id(), primary).map(|view| (i.id(), view)))
+                    }),
+            )
             .chain(sharing)
             .chain(capture)
             .map(|(id, view)| {

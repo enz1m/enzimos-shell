@@ -32,7 +32,7 @@ static void init(HANDLE handle) {
           std::pair{"prepare", prepare}, std::pair{"restore", restore},
           std::pair{"relocated", relocated}, std::pair{"show", show}, std::pair{"hide", hide},
           std::pair{"status", status}, std::pair{"client_resize_disabled", clientResizeDisabled},
-          std::pair{"wallpaper_transition_state", wallpaperTransitionState}, std::pair{"finish", finish}, std::pair{"counters", counters},
+          std::pair{"workspace_swipe", workspaceSwipe}, std::pair{"settle_spread_opacity", settleSpreadOpacity}, std::pair{"wallpaper_transition_state", wallpaperTransitionState}, std::pair{"finish", finish}, std::pair{"counters", counters},
           std::pair{"surface_state", surfaceState}})
         if (!HyprlandAPI::addLuaFunction(handle, "enzui_sidebar_scene", name, fn))
             throw std::runtime_error("Cannot register native sidebar provider");
@@ -43,6 +43,7 @@ static void init(HANDLE handle) {
         if (w->mapped())
             watch(w);
     monitorRemovedListener = Event::bus()->m_events.monitor.removed.listen([](PHLMONITOR monitor) {
+        if (swipe.monitor == monitor) finishSwipe();
         forgetColourRule(monitor->m_name);
         if (monitor != output)
             return;
@@ -51,7 +52,7 @@ static void init(HANDLE handle) {
         resetBarRegions();
         clearRail();
         pocket = {};
-        searchDim = {};
+        resetPanelDim();
         panelAnchors.clear();
         panelFrameWake.reset();
         railFramesUntil.reset();
@@ -64,7 +65,6 @@ static void init(HANDLE handle) {
         if (wallpaperCurrent && wallpaperCurrent != workspace) {
             ++wallpaperSwitches;
             wallpaperPrevious = wallpaperCurrent.lock();
-            wallpaperSwitchAt = Time::steadyNow();
             damage();
         }
         wallpaperCurrent = workspace;
@@ -154,6 +154,7 @@ static void init(HANDLE handle) {
                 info.cancelled = true;
         });
     frameListener = Event::bus()->m_events.render.preChecks.listen([](PHLMONITOR m) {
+        sampleWorkspacePosition(m);
         if (m != output)
             return;
         if (!wallpaperCurrent && output->m_activeWorkspace)
@@ -174,8 +175,7 @@ static void init(HANDLE handle) {
         alignResizeBacking();
         updateChromeCursor();
         workspaceFullscreenPainted = false;
-        tickSearchDim();
-        tickOverviewBackdrop();
+        tickPanelDim();
         tickPocket(Time::steadyNow());
         hideParkingWorkspace();
         const auto focused = Desktop::focusState()->window();
@@ -250,8 +250,7 @@ static void init(HANDLE handle) {
                 Fullscreen::controller()->isFullscreen(window.lock()))
                 workspaceFullscreenPainted = true;
         }
-        paintOverviewBackdrop(stage);
-        paintSearchDim(stage);
+        paintPanelDim(stage);
         if (stage == RENDER_POST_WALLPAPER)
             paintWorkspaceTransition();
         if (stage == RENDER_POST_WINDOWS && g_pHyprRenderer->m_renderData.pMonitor == output && !redirect) {
@@ -350,7 +349,8 @@ static void init(HANDLE handle) {
     });
 }
 static void exit(HANDLE handle) {
-    searchDim = {};
+    finishSwipe();
+    resetPanelDim();
     damage();
     renderListener.reset();
     frameListener.reset();
@@ -392,7 +392,7 @@ static void exit(HANDLE handle) {
     g_pHyprRenderer->currentPass().removeAllOfType("EnzControlShape");
     for (const auto *name :
          {"version", "configure", "search_dim", "overview_backdrop", "motion", "motion_state", "supports_islands", "supports_dock", "bar_mode", "bar_regions", "bar_regions_state", "input_at", "panel_frame", "rail", "rail_state", "icon_drop", "cancel_icon_drop", "icon_feedback", "drag_active", "drag_drop", "drag_state", "tiling_mode", "place_tile", "fullscreen_area", "rail_context", "anchor_panel", "panel_state", "pocket", "pocket_state", "hold_pocket", "repin", "supports", "owner_alive", "prepare", "restore", "relocated",
-          "show", "hide", "status", "size_limits", "window_conflict", "client_resize_disabled", "wallpaper_transition_state", "finish", "counters", "surface_state", "chrome_accent"})
+          "show", "hide", "status", "size_limits", "window_conflict", "client_resize_disabled", "workspace_swipe", "settle_spread_opacity", "wallpaper_transition_state", "finish", "counters", "surface_state", "chrome_accent"})
         HyprlandAPI::removeLuaFunction(handle, "enzui_sidebar_scene", name);
     bar.reset();
     backing.reset();

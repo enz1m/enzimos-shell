@@ -29,17 +29,18 @@ macro_rules! actions {
 
 pub const ACTIONS: &[Action] = actions![
     "search", "Open Quick Search", "Apps", "SUPER + SPACE";
-    "launcher", "Open Applications", "Apps", "SUPER + A";
+    "launcher", "Open Applications", "Apps", "";
     "terminal", "Open Terminal", "Apps", "SUPER + Return";
     "terminal-alias", "Open Terminal (second shortcut)", "Apps", "SUPER + T";
     "shortcuts", "Show keyboard shortcuts", "System", "SUPER + code:61";
     "controls", "Open Control Center", "System", "SUPER + C";
-    "dock", "Turn the dock on or off", "System", "SUPER + SHIFT + D";
+    "dock", "Turn the dock on or off", "System", "SUPER + B";
     "lock", "Lock the screen", "System", "SUPER + L";
+    "power-menu", "Log out or power menu", "System", "CTRL + ALT + Delete";
     "notifications", "Show notifications", "System", "SUPER + N";
     "settings", "Open Settings", "System", "SUPER + code:59";
     "emoji", "Emoji picker", "System", "SUPER + code:60";
-    "assistant", "Assistant", "System", "SUPER + SHIFT + A";
+    "assistant", "Assistant", "System", "SUPER + SHIFT + SPACE";
     "writing-tools", "Writing Tools", "System", "SUPER + SHIFT + code:25";
     "sidebar", "Show the sidebar", "System", "SUPER + SHIFT + B";
     "brightness-up", "Increase brightness", "System", "XF86MonBrightnessUp";
@@ -49,17 +50,22 @@ pub const ACTIONS: &[Action] = actions![
     "window-float", "Float or tile window", "Windows", "SUPER + V";
     "window-fullscreen", "Fullscreen", "Windows", "SUPER + F";
     "window-maximize", "Maximize", "Windows", "SUPER + M";
+    "window-maximize-up", "Maximize (second shortcut)", "Windows", "SUPER + Up";
+    "window-restore", "Restore window", "Windows", "SUPER + Down";
+    "window-snap-left", "Snap window left", "Windows", "SUPER + Left";
+    "window-snap-right", "Snap window right", "Windows", "SUPER + Right";
+    "window-minimize", "Minimize window", "Windows", "SUPER + SHIFT + M";
     "window-spread", "Show all windows", "Windows", "SUPER + W";
     "switch-next", "Switch windows", "Switching", "ALT + Tab";
     "switch-previous", "Switch windows backwards", "Switching", "ALT + SHIFT + Tab";
-    "switch-app", "Switch windows of the app", "Switching", "ALT + code:49";
+    "switch-app", "Switch windows of the app", "Switching", "SUPER + code:49";
     "switch-cancel", "Cancel window switching", "Switching", "ALT + Escape";
-    "overview", "Show desktops", "Desktops", "SUPER + D";
+    "overview", "Show desktops", "Desktops", "";
     "desktop-layout", "Switch desktop window layout", "Desktops", "SUPER + SHIFT + V";
-    "desktop-before", "Go to previous desktop", "Desktops", "SUPER + Prior";
-    "desktop-after", "Go to next desktop", "Desktops", "SUPER + Next";
-    "move-before", "Move window to previous desktop", "Desktops", "SUPER + SHIFT + Prior";
-    "move-after", "Move window to next desktop", "Desktops", "SUPER + SHIFT + Next";
+    "desktop-before", "Go to previous desktop", "Desktops", "SUPER + A";
+    "desktop-after", "Go to next desktop", "Desktops", "SUPER + D";
+    "move-before", "Move window to previous desktop", "Desktops", "SUPER + SHIFT + A";
+    "move-after", "Move window to next desktop", "Desktops", "SUPER + SHIFT + D";
     "desktop-1", "Go to desktop 1", "Desktops", "SUPER + code:10";
     "desktop-2", "Go to desktop 2", "Desktops", "SUPER + code:11";
     "desktop-3", "Go to desktop 3", "Desktops", "SUPER + code:12";
@@ -106,6 +112,8 @@ const NEW_DEFAULTS: &[&str] = &[
     "shortcuts",
     "controls",
     "dock",
+    "power-menu",
+    "assistant",
     "focus-dock",
     "overview",
     "desktop-layout",
@@ -113,6 +121,12 @@ const NEW_DEFAULTS: &[&str] = &[
     "desktop-after",
     "move-before",
     "move-after",
+    "window-maximize-up",
+    "window-restore",
+    "window-snap-left",
+    "window-snap-right",
+    "window-minimize",
+    "switch-app",
     "keyboard",
 ];
 
@@ -372,6 +386,7 @@ pub const CUSTOM_ACTIONS: &[(&str, crate::commands::Command)] = &[
     ("notifications", crate::commands::Command::Notifications),
     ("capture", crate::commands::Command::Capture),
     ("lock", crate::commands::Command::Lock),
+    ("power-menu", crate::commands::Command::PowerMenu),
 ];
 
 pub const MAX_CUSTOM: usize = 24;
@@ -424,9 +439,9 @@ pub fn important(preferences: &crate::desktop_preferences::CompositorPreferences
     let bindings = bindings(preferences);
     [
         "search",
-        "launcher",
         "switch-next",
-        "overview",
+        "desktop-before",
+        "desktop-after",
         "desktop-layout",
         "capture",
         "lock",
@@ -706,6 +721,14 @@ fn lua_string(text: &str) -> String {
     serde_json::to_string(text).expect("serializing a string cannot fail")
 }
 
+fn lua_key(action: &Action) -> String {
+    if action.default.is_empty() {
+        format!("unbound:{}", action.id)
+    } else {
+        action.default.to_owned()
+    }
+}
+
 pub(crate) fn lua(
     choices: &BTreeMap<String, String>,
     custom: &BTreeMap<String, CustomShortcut>,
@@ -713,12 +736,8 @@ pub(crate) fn lua(
     let map = choices
         .iter()
         .filter_map(|(id, selected)| {
-            let default = action(id)?.default;
-            Some(format!(
-                "[{}]={}",
-                lua_string(default),
-                lua_string(selected)
-            ))
+            let key = lua_key(action(id)?);
+            Some(format!("[{}]={}", lua_string(&key), lua_string(selected)))
         })
         .collect::<Vec<_>>()
         .join(",");
@@ -758,7 +777,7 @@ if next(map) or next(custom) then error({}) end"#,
 pub(crate) fn live_snapshot_lua() -> String {
     let keys = ACTIONS
         .iter()
-        .map(|action| lua_string(action.default))
+        .map(|action| lua_string(&lua_key(action)))
         .collect::<Vec<_>>()
         .join(",");
     format!(r#"repl return enzui_shortcut_snapshot and enzui_shortcut_snapshot({{{keys}}}) or """#)
@@ -780,10 +799,70 @@ pub async fn live_bindings(
     let bindings = bindings(preferences)
         .into_iter()
         .filter_map(|mut entry| {
-            let key = action(&entry.id).map_or(entry.id.as_str(), |action| action.default);
-            entry.chord = (*live.get(key)?).into();
+            let key = action(&entry.id).map_or_else(|| entry.id.clone(), lua_key);
+            entry.chord = (*live.get(key.as_str())?).into();
             Some(entry)
         })
         .collect();
     Ok((bindings, keys))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::desktop_preferences::{CompositorPreferences, LayoutSwitch};
+
+    #[test]
+    fn default_shortcuts_are_valid_and_conflict_free() {
+        let keys = KeyLabels::default();
+        validate(&BTreeMap::new(), &BTreeMap::new(), &keys, None)
+            .expect("default shortcuts must validate without conflicts");
+    }
+
+    #[test]
+    fn unbound_defaults_use_distinct_lua_keys_and_reset_cleanly() {
+        let mut prefs = CompositorPreferences::default();
+        assert_eq!(chord(action("launcher").unwrap(), &prefs.shortcuts), "");
+        assert_eq!(chord(action("overview").unwrap(), &prefs.shortcuts), "");
+
+        prefs.set_shortcut("launcher", Some("SUPER + F1")).unwrap();
+        prefs.set_shortcut("overview", Some("SUPER + F2")).unwrap();
+        let script = lua(&prefs.shortcuts, &prefs.custom_shortcuts);
+        assert!(script.contains(r#"["unbound:launcher"]="SUPER + F1""#));
+        assert!(script.contains(r#"["unbound:overview"]="SUPER + F2""#));
+
+        prefs.set_shortcut("launcher", None).unwrap();
+        assert_eq!(chord(action("launcher").unwrap(), &prefs.shortcuts), "");
+        assert_eq!(
+            chord(action("overview").unwrap(), &prefs.shortcuts),
+            "SUPER + F2"
+        );
+
+        let snapshot_script = live_snapshot_lua();
+        assert!(snapshot_script.contains(r#""unbound:launcher""#));
+        assert!(snapshot_script.contains(r#""unbound:overview""#));
+    }
+
+    #[test]
+    fn important_shortcuts_exclude_unbound_and_include_desktop_navigation() {
+        let prefs = CompositorPreferences::default();
+        let list = important(&prefs);
+        assert!(list.iter().all(|entry| !entry.chord.is_empty()));
+        assert!(
+            list.iter()
+                .any(|entry| entry.id == "desktop-before" && entry.chord == "SUPER + A")
+        );
+        assert!(
+            list.iter()
+                .any(|entry| entry.id == "desktop-after" && entry.chord == "SUPER + D")
+        );
+    }
+
+    #[test]
+    fn default_layout_switch_avoids_alt_shift_clash() {
+        let prefs = CompositorPreferences::default();
+        let switch = LayoutSwitch::from_value(prefs.layout_switch.into());
+        assert_eq!(switch, LayoutSwitch::CtrlSpace);
+        assert_eq!(switch.xkb_option(), "grp:ctrl_space_toggle");
+    }
 }

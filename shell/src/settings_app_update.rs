@@ -53,7 +53,11 @@ impl SettingsApp {
             }
             _ => None,
         };
+        let previous = self.highlighted;
         let mut task = self.update_message(message);
+        if self.highlighted != previous {
+            self.highlight = navigation::Highlight::Pending;
+        }
         if self.wallpaper.light != self.settings.light {
             // A bundled still's preview follows the appearance to its other variant.
             let before = self.wallpaper.displayed(&self.settings.wallpaper);
@@ -244,13 +248,17 @@ impl SettingsApp {
                     && self.highlighted.is_some()
                     && (self.navigation.moving() || self.navigation.resting());
                 self.navigation.interrupt_scroll(reason);
+                let dismiss = matches!(reason, navigation::Interruption::User)
+                    && self.highlighted.is_some()
+                    && self.highlight.opacity() > 0.0;
                 if matches!(reason, navigation::Interruption::User) {
                     self.reveal_pending = false;
                     self.restore_view = None;
+                    self.highlight = navigation::Highlight::Hidden;
                 } else if relocate {
                     self.reveal_pending = true;
                 }
-                if relocate {
+                if relocate || dismiss {
                     Task::none()
                 } else {
                     window::invalidate(window::Invalidation::none())
@@ -343,6 +351,7 @@ impl SettingsApp {
                     }
                     self.page = entry.category();
                     self.navigation.expanded = Some(self.page);
+                    self.highlight = navigation::Highlight::Pending;
                     self.highlighted = (!section).then_some(entry.route);
                     self.show_route_section(entry.route);
                     self.reveal_pending = !section;
@@ -360,6 +369,13 @@ impl SettingsApp {
                     self.read_wallpaper_gallery(),
                     self.warm_wallpaper_preview(),
                 ])
+            }
+            Message::HighlightFrame => {
+                self.highlight.advance(
+                    std::time::Instant::now(),
+                    self.tokens().motion.reduced_motion,
+                );
+                Task::none()
             }
             Message::RevealFrame => {
                 let selected = self.navigation.selected;
@@ -407,6 +423,10 @@ impl SettingsApp {
                 } else if self.window.is_some() {
                     self.reveal_pending = false;
                     if let Some(route) = self.highlighted {
+                        self.highlight.start(
+                            std::time::Instant::now(),
+                            self.tokens().motion.reduced_motion,
+                        );
                         self.reveal_route(route)
                     } else if let Some(y) = self.take_restored_scroll() {
                         iced::widget::operation::scroll_to(

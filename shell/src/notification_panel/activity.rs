@@ -98,7 +98,7 @@ impl Shell {
 
     pub(crate) fn sync_activity_panel(&mut self) -> Task<ShellMessage> {
         if self.has_visible_activity() {
-            return Task::none();
+            return self.refit_activity_panel();
         }
         self.notification.activity.trigger_hovered = false;
         if self.notification.content == Content::Activity
@@ -107,6 +107,29 @@ impl Shell {
             return self.close_notifications();
         }
         Task::none()
+    }
+}
+
+impl Shell {
+    /// Re-places the open panel when its rows need a different height, for
+    /// example after a job ends or a failure is dismissed.
+    fn refit_activity_panel(&mut self) -> Task<ShellMessage> {
+        if self.notification.content != Content::Activity
+            || self.notification.center_opening
+            || !self
+                .notification
+                .center
+                .as_ref()
+                .is_some_and(|pane| pane.visible)
+        {
+            return Task::none();
+        }
+        let wanted = self.activity_panel_size().height;
+        if (wanted - self.notification.center_requested).abs() <= 0.5 {
+            return Task::none();
+        }
+        self.notification.center_requested = wanted;
+        self.notification_prepare_center()
     }
 }
 

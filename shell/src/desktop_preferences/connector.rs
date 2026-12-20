@@ -31,7 +31,10 @@ pub(super) struct Driver {
     pub bad_link: bool,
 }
 
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "Read connector properties through the libdrm C API"
+)]
 #[link(name = "drm")]
 unsafe extern "C" {
     fn drmModeGetPropertyBlob(fd: i32, id: u32) -> *mut Blob;
@@ -43,7 +46,10 @@ unsafe extern "C" {
     fn drmModeFreeProperty(property: *mut Property);
 }
 
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "Read connector properties through the libdrm C API"
+)]
 fn driver_hdr(card: &str, id: u32) -> Option<Driver> {
     let mut driver = Driver::default();
     let file = File::open(format!("/dev/dri/{card}")).ok()?;
@@ -93,7 +99,7 @@ fn driver_hdr(card: &str, id: u32) -> Option<Driver> {
                 default_space = value == 0;
                 driver.bt2020 = matches!(value, 8..=10);
             } else if name.starts_with(b"link-status\0") {
-                driver.bad_link = value != 0
+                driver.bad_link = value != 0;
             }
             drmModeFreeProperty(property);
         }

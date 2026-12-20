@@ -564,10 +564,15 @@ pub(super) fn parse(value: &serde_json::Value) -> Result<Settings, String> {
         light: boolean("light")?.unwrap_or(false),
         language: match value.get("language") {
             None => Default::default(),
-            Some(value) => value
-                .as_str()
-                .and_then(crate::i18n::Language::from_key)
-                .ok_or_else(|| tr("shell-invalid-shell-language"))?,
+            Some(value) => {
+                let key = value
+                    .as_str()
+                    .ok_or_else(|| tr("shell-invalid-shell-language"))?;
+                crate::i18n::Language::from_key(key).unwrap_or_else(|| {
+                    eprintln!("warning: unknown saved language {key:?}, defaulting to Automatic");
+                    crate::i18n::Language::Automatic
+                })
+            }
         },
         formats: value["formats"].as_str().and_then(crate::i18n::Formats::from_key)
             .unwrap_or_default(),

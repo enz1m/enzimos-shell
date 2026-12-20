@@ -20,6 +20,12 @@ fn when(unix_ms: u64, clock_24h: bool) -> String {
 // "settings.set_system" drops its namespace ("Set system"), which the row's
 // app already names.
 fn function_label(id: &str) -> String {
+    // A target-scoped rule is revoked using its complete opaque key.
+    // Only the action and subject belong in the visible label.
+    let mut parts = id.splitn(3, '#');
+    if let (Some(action), Some(_), Some(target)) = (parts.next(), parts.next(), parts.next()) {
+        return format!("{} · {target}", function_label(action));
+    }
     let id = id.rsplit_once('.').map_or(id, |(_, name)| name);
     let words = id.replace(['_', '-'], " ");
     let mut chars = words.trim().chars();
@@ -100,7 +106,7 @@ impl SettingsApp {
                             function: permission.function_id.clone(),
                         }),
                     )
-                    .aria_label(enzimos_shell::tr!("shell-a11y-forget-this-decision-for", "arg0" => enzimos_shell::i18n::argument(&(permission.function_id))))
+                    .aria_label(enzimos_shell::tr!("shell-a11y-forget-this-decision-for", "arg0" => enzimos_shell::i18n::argument(&function_label(&permission.function_id))))
                     .tooltip(enzimos_shell::i18n::tr("shell-forget"))
                     .id(format!("agent-permission-forget-{index}").into())
                     .enabled(live)
@@ -120,18 +126,16 @@ impl SettingsApp {
                 });
             }
         }
-        let mut body = body
-            .push(self.assistant_section())
-            .push(self.assistant_extensions_section())
-            .push(
-                self.section_card_for(route, rows)
-                    .title(tr("shell-permissions"))
-                    .description(tr(
-                        "shell-choices-agents-remember-forgetting-one-makes-the-agent-ask-again",
-                    ))
-                    .into_element(),
-            );
+        let body = body.push(self.assistant_section()).push(
+            self.section_card_for(route, rows)
+                .title(tr("shell-permissions"))
+                .description(tr(
+                    "shell-choices-agents-remember-forgetting-one-makes-the-agent-ask-again",
+                ))
+                .into_element(),
+        );
 
+        let mut body = body.push(self.assistant_extensions_section());
         let route = "agents/identities";
         let mut rows = column![].spacing(2);
         if let Some(row) = unavailable(route, &agents) {

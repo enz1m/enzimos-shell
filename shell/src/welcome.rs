@@ -170,6 +170,44 @@ pub fn model_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
 }
 
+/// The scales Welcome's slider stops at on a display running `mode`:
+/// every supported scale from 100 % up, plus the current one.
+#[must_use]
+pub fn scale_stops(mode: crate::system_settings::display::Mode, current: f64) -> Vec<f64> {
+    use crate::system_settings::display::{SCALES, supports_scale};
+    SCALES
+        .into_iter()
+        .filter(|&scale| {
+            (scale - current).abs() < 1e-6 || (scale >= 1.0 && supports_scale(mode, scale))
+        })
+        .collect()
+}
+
+/// The stop nearest `value`; the first for an empty list.
+#[must_use]
+pub fn nearest_stop(stops: &[f64], value: f64) -> usize {
+    stops
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| (*a - value).abs().total_cmp(&(*b - value).abs()))
+        .map_or(0, |(index, _)| index)
+}
+
+/// Welcome's frame width slider moves in steps of this many pixels.
+pub const FRAME_WIDTH_STEP: u16 = 2;
+
+/// A frame width slider position as a valid Frame width setting.
+#[must_use]
+pub fn frame_width(position: f32) -> u16 {
+    let (min, max) = crate::settings::Metric::Frame.bounds();
+    let step = f32::from(FRAME_WIDTH_STEP);
+    let snapped = (position / step).round() * step;
+    if snapped.is_nan() {
+        return min;
+    }
+    (snapped.clamp(f32::from(min), f32::from(max))) as u16
+}
+
 /// The suggested on-device text model.
 pub const DEFAULT_TEXT_MODEL: &str = "lfm3-vl-2b";
 
@@ -273,6 +311,59 @@ fn queue(mut command: std::process::Command) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mode(width: i32, height: i32) -> crate::system_settings::display::Mode {
+        crate::system_settings::display::Mode {
+            width,
+            height,
+            refresh_mhz: 60_000,
+            preferred: true,
+            custom: false,
+        }
+    }
+
+    #[test]
+    fn scale_stops_are_the_supported_scales_from_full_size() {
+        assert_eq!(scale_stops(mode(1366, 768), 1.0), vec![1.0]);
+        assert_eq!(
+            scale_stops(mode(1920, 1080), 1.0),
+            vec![1.0, 1.25, 1.5, 1.75, 2.0]
+        );
+        assert_eq!(
+            scale_stops(mode(2256, 1504), 1.5),
+            vec![1.0, 1.25, 1.5, 1.75, 2.0]
+        );
+        // A scale below 100 % in use stays reachable.
+        assert_eq!(scale_stops(mode(1366, 768), 0.75), vec![0.75, 1.0]);
+    }
+
+    #[test]
+    fn the_slider_snaps_to_the_nearest_stop() {
+        let stops = [1.0, 1.25, 1.5, 1.75, 2.0];
+        assert_eq!(nearest_stop(&stops, 1.5), 2);
+        assert_eq!(nearest_stop(&stops, 1.6), 2);
+        assert_eq!(nearest_stop(&stops, 1.7), 3);
+        assert_eq!(nearest_stop(&stops, 9.0), 4);
+        assert_eq!(nearest_stop(&[], 1.0), 0);
+    }
+
+    #[test]
+    fn frame_width_snaps_to_steps_inside_the_setting_bounds() {
+        let (min, max) = crate::settings::Metric::Frame.bounds();
+        assert_eq!(frame_width(7.2), 8);
+        assert_eq!(frame_width(8.9), 8);
+        assert_eq!(frame_width(-3.0), min);
+        assert_eq!(frame_width(100.0), max);
+        assert_eq!(frame_width(f32::NAN), min);
+        let mut metrics = crate::settings::Metrics::default();
+        for position in 0..=30 {
+            let width = frame_width(position as f32);
+            assert_eq!(width % FRAME_WIDTH_STEP, 0);
+            metrics
+                .set(crate::settings::Metric::Frame, width)
+                .expect("every slider value is a valid frame width");
+        }
+    }
 
     #[test]
     fn closing_after_a_queue_failure_keeps_the_saved_opt_in() {

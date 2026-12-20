@@ -206,7 +206,7 @@ static int configure(lua_State *L) {
     if (!found || remote(found))
         return result(L, false);
     if (ownerPid != pid || output != found->m_monitor) {
-        searchDim = {};
+        resetPanelDim();
         clearWorkAreaViewport();
         resetBarRegions();
         pocket = {};

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 pub struct Compositor {
     pub(super) executable: PathBuf,
     pub(super) instance: String,
+    pub(super) workspace_output: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

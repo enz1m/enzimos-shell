@@ -31,9 +31,13 @@ pub(super) struct State {
     native_drop: Option<enzui_widgets::file_drop::FileDrop>,
     gateway: Option<Result<Gateway, Failure>>,
     reading: bool,
+    read_serial: u64,
+    sign_in: SignIn,
     busy: Option<Service>,
     notice: Option<(Service, String)>,
     chatgpt: Option<ChatGpt>,
+    copy_serial: u64,
+    link_copied: bool,
     offers: Vec<ModelOffer>,
     downloads: Vec<model_downloads::Reading>,
     /// Suggested models still missing; read while on-device AI is on.
@@ -60,6 +64,14 @@ pub(super) struct State {
     key: String,
 }
 
+#[derive(Default, PartialEq, Eq)]
+enum SignIn {
+    #[default]
+    Idle,
+    Starting,
+    Waiting,
+}
+
 /// What one read of the services found.
 type Readings = (
     Result<Inference, Failure>,
@@ -78,7 +90,7 @@ type Readings = (
 
 #[derive(Clone, Debug)]
 pub(super) enum Message {
-    Read(Box<Readings>),
+    Read(u64, Box<Readings>),
     Preset(usize),
     Name(String),
     Url(String),
@@ -88,8 +100,10 @@ pub(super) enum Message {
     Edited(Result<(), String>),
     SignIn,
     SignOut,
-    /// A sign-in finished, failed or was given up.
-    SignedIn(Result<(), String>),
+    AccountChanged(Result<(), String>),
+    CopyLink,
+    LinkCopied(u64, bool),
+    ClearCopied(u64),
     Set(Change),
     Control(ControlChange),
     ControlDone(Result<(), String>),
@@ -191,7 +205,7 @@ fn send(message: Message) -> ParentMessage {
     ParentMessage::LocalAi(message)
 }
 
-fn read() -> Task<ParentMessage> {
+fn read(serial: u64) -> Task<ParentMessage> {
     Task::perform(
         async {
             let control = control::Client::snapshot();
@@ -273,7 +287,7 @@ fn read() -> Task<ParentMessage> {
                 recommended,
             )
         },
-        |readings| send(Message::Read(Box::new(readings))),
+        move |readings| send(Message::Read(serial, Box::new(readings))),
     )
 }
 
@@ -288,8 +302,7 @@ fn presets(current: u32, values: &[u32]) -> Vec<u32> {
     all
 }
 
-/// Signs in to ChatGPT: adds the provider when missing, opens the sign-in page
-/// and waits (up to ten minutes) for the gateway to finish.
+/// Start the browser only. The AI page refreshes account status while it is open.
 fn sign_in(add: bool) -> Result<(), String> {
     let failed = |failure: Failure| failure.message(Service::Gateway);
     if add {
@@ -311,17 +324,7 @@ fn sign_in(add: bool) -> Result<(), String> {
         .stdin(std::process::Stdio::null())
         .spawn()
         .map_err(|_| tr("shell-the-browser-could-not-be-opened").to_owned())?;
-    for _ in 0..600 {
-        std::thread::sleep(std::time::Duration::from_secs(1));
-        let status = local_ai::chatgpt().map_err(failed)?;
-        if !status.waiting {
-            return match status.error {
-                Some(error) if !status.signed_in => Err(error),
-                _ => Ok(()),
-            };
-        }
-    }
-    Err(tr("shell-the-sign-in-was-not-finished-in-time").into())
+    Ok(())
 }
 
 fn blocking(
@@ -348,6 +351,36 @@ fn seconds(n: u32) -> String {
 }
 
 impl State {
+    fn read(&mut self) -> Task<ParentMessage> {
+        self.read_serial += 1;
+        self.reading = true;
+        read(self.read_serial)
+    }
+
+    fn update_account(&mut self, account: Option<ChatGpt>) -> bool {
+        if self.sign_in == SignIn::Starting {
+            return false;
+        }
+        let mut changed = self.chatgpt != account;
+        if changed {
+            self.copy_serial += 1;
+            self.link_copied = false;
+        }
+        if let Some(status) = &account {
+            if status.waiting {
+                self.sign_in = SignIn::Waiting;
+            } else if self.sign_in == SignIn::Waiting {
+                self.sign_in = SignIn::Idle;
+                if let Some(error) = &status.error {
+                    self.notice = Some((Service::Gateway, error.clone()));
+                    changed = true;
+                }
+            }
+        }
+        self.chatgpt = account;
+        changed
+    }
+
     fn update_components(&mut self, fresh: Option<enzimos_shell::ai_components::Status>) -> bool {
         let stale = fresh.is_none();
         let changed = self.components_stale != stale
@@ -509,8 +542,7 @@ impl SettingsApp {
         if self.local_ai.reading || self.local_ai_ready() {
             return Task::none();
         }
-        self.local_ai.reading = true;
-        read()
+        self.local_ai.read()
     }
 
     pub(super) fn local_ai_message(&mut self, message: Message) -> Task<ParentMessage> {
@@ -520,7 +552,10 @@ impl SettingsApp {
         match message {
             Message::Extensions(message) => return state.extensions.update(message, live),
             Message::Translate(message) => return state.translate.update(message),
-            Message::Read(readings) => {
+            Message::Read(serial, readings) => {
+                if serial != state.read_serial {
+                    return Task::none();
+                }
                 let (
                     inference,
                     gateway,
@@ -536,11 +571,12 @@ impl SettingsApp {
                     recommended,
                 ) = *readings;
                 let components_changed = state.update_components(components);
+                let account_changed = state.update_account(chatgpt);
                 state.reading = false;
                 if !components_changed
                     && state.inference.as_ref() == Some(&inference)
                     && state.gateway.as_ref() == Some(&gateway)
-                    && state.chatgpt == chatgpt
+                    && !account_changed
                     && state.offers == offers
                     && state.downloads == downloads
                     && state.enabled == enabled
@@ -562,7 +598,6 @@ impl SettingsApp {
                 state.offers = offers;
                 state.inference = Some(inference);
                 state.gateway = Some(gateway);
-                state.chatgpt = chatgpt;
                 return super::local_ai_translate::refresh();
             }
             Message::WritingEnabled(_) | Message::WritingModel(_) => {
@@ -628,14 +663,12 @@ impl SettingsApp {
                 state.component_job = None;
                 state.component_error = result.err();
                 if !state.reading {
-                    state.reading = true;
-                    return read();
+                    return state.read();
                 }
             }
             Message::RefreshStatus => {
                 let task = if live && !state.reading && state.busy.is_none() {
-                    state.reading = true;
-                    read()
+                    state.read()
                 } else {
                     Task::none()
                 };
@@ -756,8 +789,7 @@ impl SettingsApp {
             Message::Enabled(result) => {
                 state.busy = None;
                 state.notice = result.err().map(|error| (Service::Inference, error));
-                state.reading = true;
-                return read();
+                return state.read();
             }
             Message::Preset(index) => {
                 state.preset = index;
@@ -786,12 +818,11 @@ impl SettingsApp {
                     }
                     Err(error) => state.notice = Some((Service::Gateway, error)),
                 }
-                state.reading = true;
                 return Task::perform(
                     async { tokio::time::sleep(std::time::Duration::from_millis(600)).await },
                     |()| ParentMessage::Noop,
                 )
-                .chain(read());
+                .chain(state.read());
             }
             Message::SignIn => {
                 if state.busy.is_some() || !live {
@@ -803,11 +834,56 @@ impl SettingsApp {
                     .and_then(|g| g.as_ref().ok())
                     .is_some_and(|g| g.providers.iter().any(|p| p.kind == "chatgpt-login"));
                 state.busy = Some(Service::Gateway);
-                state.notice = Some((
-                    Service::Gateway,
-                    tr("shell-finish-signing-in-in-your-browser").into(),
-                ));
-                return blocking(move || sign_in(add), Message::SignedIn);
+                state.notice = None;
+                state.sign_in = SignIn::Starting;
+                state.read_serial += 1;
+                state.reading = false;
+                if let Some(account) = &mut state.chatgpt {
+                    account.authorize_url = None;
+                }
+                state.copy_serial += 1;
+                state.link_copied = false;
+                return blocking(move || sign_in(add), Message::AccountChanged);
+            }
+            Message::CopyLink => {
+                if !live || state.busy.is_some() {
+                    return Task::none();
+                }
+                let Some(url) = state
+                    .chatgpt
+                    .as_ref()
+                    .filter(|c| c.waiting)
+                    .and_then(|c| c.authorize_url.clone())
+                else {
+                    return Task::none();
+                };
+                state.copy_serial += 1;
+                let serial = state.copy_serial;
+                return iced::clipboard::write(url)
+                    .map(move |result| send(Message::LinkCopied(serial, result.is_ok())));
+            }
+            Message::LinkCopied(serial, success) => {
+                if serial != state.copy_serial {
+                    return Task::none();
+                }
+                state.link_copied = success;
+                if !success {
+                    state.notice = Some((
+                        Service::Gateway,
+                        tr("shell-clipboard-copy-could-not-be-confirmed-try-again").into(),
+                    ));
+                    return Task::none();
+                }
+                state.notice = None;
+                return Task::perform(
+                    async { tokio::time::sleep(std::time::Duration::from_secs(2)).await },
+                    move |()| send(Message::ClearCopied(serial)),
+                );
+            }
+            Message::ClearCopied(serial) => {
+                if serial == state.copy_serial {
+                    state.link_copied = false;
+                }
             }
             Message::SignOut => {
                 if state.busy.is_some() || !live {
@@ -817,14 +893,18 @@ impl SettingsApp {
                 state.notice = None;
                 return blocking(
                     || local_ai::chatgpt_sign_out().map_err(|f| f.message(Service::Gateway)),
-                    Message::SignedIn,
+                    Message::AccountChanged,
                 );
             }
-            Message::SignedIn(result) => {
+            Message::AccountChanged(result) => {
                 state.busy = None;
+                state.sign_in = if state.sign_in == SignIn::Starting && result.is_ok() {
+                    SignIn::Waiting
+                } else {
+                    SignIn::Idle
+                };
                 state.notice = result.err().map(|error| (Service::Gateway, error));
-                state.reading = true;
-                return read();
+                return state.read();
             }
             Message::Control(change) => {
                 if !live || !state.enabled || state.model_busy() {
@@ -946,8 +1026,7 @@ impl SettingsApp {
                 state.control_download = None;
                 state.busy = None;
                 state.notice = result.err().map(|message| (Service::Inference, message));
-                state.reading = true;
-                return read();
+                return state.read();
             }
             Message::RunCalibration => {
                 if state.model_busy() || !live || !state.enabled {
@@ -963,8 +1042,7 @@ impl SettingsApp {
                 if let Err(error) = result {
                     state.notice = Some((Service::Inference, error));
                 }
-                state.reading = true;
-                return read();
+                return state.read();
             }
             Message::Set(change) => {
                 if state.busy.is_some() || !live {
@@ -1032,8 +1110,7 @@ impl SettingsApp {
                     Err(error) => tr!("shell-model-not-added", "arg0" => error),
                 };
                 state.notice = Some((Service::Inference, text));
-                state.reading = true;
-                return read();
+                return state.read();
             }
             Message::StreamingSpeech(enabled) => {
                 if state.model_busy() || !live || !state.enabled {
@@ -1053,8 +1130,7 @@ impl SettingsApp {
             Message::StreamingSpeechSet(result) => {
                 state.busy = None;
                 state.notice = result.err().map(|error| (Service::Inference, error));
-                state.reading = true;
-                return read();
+                return state.read();
             }
             Message::SpeechDefault(id) => {
                 if state.model_busy() || !live {
@@ -1104,8 +1180,7 @@ impl SettingsApp {
             Message::Queued(result) => {
                 state.busy = None;
                 state.notice = result.err().map(|error| (Service::Inference, error));
-                state.reading = true;
-                return read();
+                return state.read();
             }
             Message::ToolDone(result) => {
                 state.busy = None;
@@ -1120,16 +1195,14 @@ impl SettingsApp {
                         tr!("shell-model-not-added", "arg0" => error),
                     )),
                 };
-                state.reading = true;
-                return read();
+                return state.read();
             }
             Message::Applied(service, result) => {
                 state.busy = None;
                 if let Err(failure) = &result {
                     state.notice = Some((service, failure.message(service)));
                 }
-                state.reading = true;
-                return read();
+                return state.read();
             }
         }
         Task::none()
@@ -1150,6 +1223,20 @@ impl SettingsApp {
         )
         .padding([6, 12])
         .into()
+    }
+
+    fn openai_row<'a>(&self, row: Element<'a, ParentMessage>) -> Element<'a, ParentMessage> {
+        use iced::widget::svg;
+        static MARK: std::sync::LazyLock<svg::Handle> = std::sync::LazyLock::new(|| {
+            svg::Handle::from_memory(include_bytes!("../../assets/brand/openai-blossom.svg"))
+        });
+        // The official artwork includes clear space equal to half its width.
+        let mark = enzui_widgets::icon::enz_icon_from_handle(MARK.clone())
+            .size((crate::settings_app::settings_row_tokens().icon_size * 2.0).round())
+            .tint(self.tokens().palette.text);
+        iced::widget::row![mark, row]
+            .align_y(iced::Alignment::Center)
+            .into()
     }
 
     fn gateway_rows<'a>(&self, gateway: &Gateway) -> iced::widget::Column<'a, ParentMessage> {
@@ -1198,7 +1285,30 @@ impl SettingsApp {
         let mut rows = column![].spacing(2);
         let editing = self.local_ai.busy.is_none() && self.controls_live();
         let chatgpt = self.local_ai.chatgpt.clone().unwrap_or_default();
-        let account_button = |signed_in: bool| {
+        let account_button = |signed_in: bool| -> Element<'a, ParentMessage> {
+            if chatgpt.waiting {
+                let retry = enz_button(tr("shell-try-again"), send(Message::SignIn))
+                    .id("local-ai-chatgpt-sign-in".into())
+                    .enabled(editing)
+                    .kind(ButtonKind::Secondary)
+                    .into_element();
+                let mut actions = iced::widget::row![].spacing(8);
+                if chatgpt.authorize_url.is_some() {
+                    let label = if self.local_ai.link_copied {
+                        tr("ai-chatgpt-copied")
+                    } else {
+                        tr("ai-chatgpt-copy-link")
+                    };
+                    actions = actions.push(
+                        enz_button(label, send(Message::CopyLink))
+                            .id("local-ai-chatgpt-copy-link".into())
+                            .enabled(editing)
+                            .kind(ButtonKind::Secondary)
+                            .into_element(),
+                    );
+                }
+                return actions.push(retry).into();
+            }
             if signed_in {
                 enz_button(tr("shell-sign-out"), send(Message::SignOut))
                     .id("local-ai-chatgpt-sign-out".into())
@@ -1211,22 +1321,18 @@ impl SettingsApp {
             .into_element()
         };
         if !gateway.providers.iter().any(|p| p.kind == "chatgpt-login") {
-            rows = rows.push(
-                self.mark_setting(
-                    "ai/chatgpt",
-                    crate::settings_app::settings_row(tr("ai-chatgpt-sign-in"))
-                        .subtitle(tr("ai-chatgpt-sign-in-detail"))
-                        .subtitle_wrap(true)
-                        .icon("cloud")
-                        .control(account_button(false))
-                        .into_element(),
-                ),
-            );
+            let row = crate::settings_app::settings_row(tr("ai-chatgpt-sign-in"))
+                .subtitle(tr("ai-chatgpt-sign-in-detail"))
+                .subtitle_wrap(true)
+                .control(account_button(false))
+                .into_element();
+            rows = rows.push(self.mark_setting("ai/chatgpt", self.openai_row(row)));
         }
         let mut providers: Vec<_> = gateway.providers.iter().collect();
         providers.sort_by_key(|provider| provider.kind != "chatgpt-login");
         for provider in providers {
             let state = match (provider.enabled, provider.kind.as_str()) {
+                (_, "chatgpt-login") if chatgpt.waiting => tr("ai-chatgpt-waiting").into(),
                 (_, "chatgpt-login") => match (&chatgpt.email, chatgpt.signed_in) {
                     (Some(email), true) => tr!("shell-signed-in-as", "arg0" => email.clone()),
                     (None, true) => tr("shell-signed-in").into(),
@@ -1241,12 +1347,7 @@ impl SettingsApp {
             }
             let mut row =
                 crate::settings_app::settings_row(self.provider_title(&provider.id).to_owned())
-                    .subtitle(state)
-                    .icon(if provider.kind == "local" {
-                        "cpu"
-                    } else {
-                        "cloud"
-                    });
+                    .subtitle(state);
             row = match provider.kind.as_str() {
                 "chatgpt-login" => row
                     .subtitle_wrap(true)
@@ -1263,9 +1364,11 @@ impl SettingsApp {
                 ),
             };
             rows = rows.push(if provider.kind == "chatgpt-login" {
-                self.mark_setting("ai/chatgpt", row.into_element())
+                self.mark_setting("ai/chatgpt", self.openai_row(row.into_element()))
+            } else if provider.id.eq_ignore_ascii_case("openai") {
+                self.openai_row(row.into_element())
             } else {
-                row.into_element()
+                row.icon("cloud").into_element()
             });
         }
         rows = rows.push(self.provider_form(editing)).push(default_row);
@@ -1726,4 +1829,116 @@ fn benchmark_failure(error: &str) -> String {
         "ai-benchmark-failed"
     };
     tr(key).to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use enzimos_shell::settings::Store;
+
+    fn status(serial: u64, account: ChatGpt) -> Message {
+        Message::Read(
+            serial,
+            Box::new((
+                Err(Failure::Unavailable),
+                Ok(Gateway {
+                    revision: String::new(),
+                    persistent: true,
+                    default_provider: "chatgpt".into(),
+                    providers: vec![local_ai::Provider {
+                        id: "chatgpt".into(),
+                        kind: "chatgpt-login".into(),
+                        enabled: true,
+                        selectable: true,
+                    }],
+                }),
+                Some(account),
+                vec![],
+                vec![],
+                false,
+                false,
+                Default::default(),
+                Default::default(),
+                None,
+                None,
+                Default::default(),
+            )),
+        )
+    }
+
+    fn waiting(link: &str) -> ChatGpt {
+        ChatGpt {
+            waiting: true,
+            authorize_url: Some(link.into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn retry_rejects_stale_links_and_copy_feedback() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = SettingsApp::model(Store::at(dir.path().join("settings.json")).unwrap());
+        let _ = app.local_ai_message(status(0, waiting("https://example.org/old")));
+        assert!(app.local_ai_message(Message::CopyLink).units() > 0);
+        let old_copy = app.local_ai.copy_serial;
+        let _ = app.local_ai.read();
+        let delayed = status(app.local_ai.read_serial, waiting("https://example.org/old"));
+        let _ = app.local_ai_message(Message::SignIn);
+        assert!(
+            app.local_ai
+                .chatgpt
+                .as_ref()
+                .unwrap()
+                .authorize_url
+                .is_none()
+        );
+        assert_eq!(app.local_ai_message(Message::CopyLink).units(), 0);
+        let _ = app.local_ai_message(Message::AccountChanged(Ok(())));
+        let _ = app.local_ai_message(delayed.clone());
+        assert_eq!(app.local_ai_message(Message::CopyLink).units(), 0);
+        let fresh = waiting("https://example.org/new");
+        let _ = app.local_ai_message(status(app.local_ai.read_serial, fresh.clone()));
+        let _ = app.local_ai_message(delayed);
+        let _ = app.local_ai_message(Message::LinkCopied(old_copy, true));
+        assert_eq!(app.local_ai.chatgpt, Some(fresh));
+        assert!(!app.local_ai.link_copied);
+        assert!(app.local_ai_message(Message::CopyLink).units() > 0);
+    }
+
+    #[test]
+    fn sign_in_failures_survive_idle_reads_with_or_without_a_waiting_poll() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = SettingsApp::model(Store::at(dir.path().join("settings.json")).unwrap());
+        let _ = app.local_ai_message(status(0, waiting("https://example.org/old")));
+        let _ = app.local_ai_message(Message::SignIn);
+        let _ = app.local_ai_message(Message::AccountChanged(Err("start failed".into())));
+        let _ = app.local_ai_message(status(app.local_ai.read_serial, ChatGpt::default()));
+        assert_eq!(
+            app.local_ai.notice,
+            Some((Service::Gateway, "start failed".into()))
+        );
+
+        for observed_wait in [false, true] {
+            let _ = app.local_ai_message(Message::SignIn);
+            let _ = app.local_ai_message(Message::AccountChanged(Ok(())));
+            if observed_wait {
+                let _ = app.local_ai_message(status(
+                    app.local_ai.read_serial,
+                    waiting("https://example.org/new"),
+                ));
+                let _ = app.local_ai.read();
+            }
+            let terminal = ChatGpt {
+                error: Some("declined".into()),
+                ..Default::default()
+            };
+            let _ = app.local_ai_message(status(app.local_ai.read_serial, terminal));
+            let _ = app.local_ai.read();
+            let _ = app.local_ai_message(status(app.local_ai.read_serial, ChatGpt::default()));
+            assert_eq!(
+                app.local_ai.notice,
+                Some((Service::Gateway, "declined".into()))
+            );
+        }
+    }
 }

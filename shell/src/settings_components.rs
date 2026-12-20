@@ -100,15 +100,16 @@ impl SettingsApp {
         let target = container(content)
             .id(format!("setting-{key}"))
             .width(Length::Fill);
-        if !decorate || self.highlighted != Some(key) {
+        let opacity = self.highlight.opacity();
+        if !decorate || self.highlighted != Some(key) || opacity == 0.0 {
             return target.into();
         }
         let palette = self.tokens().palette;
         target
             .style(move |_| container::Style {
-                background: Some(palette.accent_soft.into()),
+                background: Some(palette.accent_soft.scale_alpha(opacity).into()),
                 border: iced::Border {
-                    color: palette.accent,
+                    color: palette.accent.scale_alpha(opacity),
                     width: 1.0,
                     radius: enzui_theme::text_defaults::shape_radius(|shape| shape.row).into(),
                 },

@@ -43,6 +43,7 @@ pub enum Command {
     ScreenshotScreen,
     ScreenshotWindow,
     Lock,
+    PowerMenu,
     /// A left press anywhere (a non-consuming compositor bind); the click
     /// itself still reaches whatever is under the pointer.
     PointerPress,
@@ -61,7 +62,7 @@ pub enum Command {
 }
 
 impl Command {
-    const ALL: [(Self, &'static str); 47] = [
+    const ALL: [(Self, &'static str); 48] = [
         (Self::VolumeUp, "volume-up"),
         (Self::VolumeDown, "volume-down"),
         (Self::VolumeMute, "volume-mute"),
@@ -102,6 +103,7 @@ impl Command {
         (Self::ScreenshotScreen, "screenshot-screen"),
         (Self::ScreenshotWindow, "screenshot-window"),
         (Self::Lock, "lock"),
+        (Self::PowerMenu, "power-menu"),
         (Self::PointerPress, "pointer-press"),
         (Self::OutputRescaling, "output-rescaling"),
         (Self::OutputRescaled, "output-rescaled"),
@@ -168,6 +170,8 @@ pub enum Event {
     Command(Command),
     /// A sample from the overview swipe.
     OverviewSwipe(OverviewSwipe),
+    /// Active and adjacent workspace IDs and signed travel in ten-thousandths of an output.
+    SpreadPosition(i64, i64, i32),
     AssistantEdge(EdgeContact),
     DockEdge(EdgeContact),
 }
@@ -193,6 +197,14 @@ impl Event {
                 "dock" => Some(Self::DockEdge(contact)),
                 _ => None,
             };
+        }
+        if let Some(position) = text.strip_prefix("custom>>enzui-spread:") {
+            let mut fields = position.split(':');
+            let active: u32 = fields.next()?.parse().ok()?;
+            let other: u32 = fields.next()?.parse().ok()?;
+            let offset: i32 = fields.next()?.parse().ok()?;
+            return (active > 0 && fields.next().is_none() && offset.unsigned_abs() <= 15000)
+                .then_some(Self::SpreadPosition(active.into(), other.into(), offset));
         }
         let swipe = match text {
             "configreloaded>>" | "custom>>enzui-overview-swipe:cancel" => OverviewSwipe::Cancel,

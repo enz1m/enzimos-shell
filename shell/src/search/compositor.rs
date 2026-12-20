@@ -17,8 +17,6 @@ pub struct IslandPlacement {
     pub attachment: crate::reveal::Attachment,
     /// Joined to the frame's bar rather than floating by the islands.
     pub frame: bool,
-    /// The card dims the rest of the screen.
-    pub dim: bool,
     pub overview: bool,
 }
 impl IslandPlacement {
@@ -26,7 +24,7 @@ impl IslandPlacement {
         // The window keeps shadow room around the card (`reveal::margins`).
         let m = crate::reveal::margins(self.bottom, self.attachment);
         format!(
-            "{{x={},bar_end={},side_gap={},far_gap={},bottom={},ml={},mt={},mr={},mb={},dim={},frame={},overview={}}}",
+            "{{x={},bar_end={},side_gap={},far_gap={},bottom={},ml={},mt={},mr={},mb={},frame={},overview={}}}",
             self.local_x,
             self.bar_end,
             self.side_gap,
@@ -36,7 +34,6 @@ impl IslandPlacement {
             m.top,
             m.right,
             m.bottom,
-            self.dim,
             self.frame,
             self.overview
         )
@@ -136,6 +133,7 @@ pub struct SpreadWindow {
     pub address: String,
     /// Monotonic identity assigned when the compositor creates the window.
     pub stable_id: u64,
+    pub floating: bool,
     pub pid: u32,
     pub title: String,
     pub class: String,
@@ -157,6 +155,8 @@ pub struct SpreadDesktop {
     pub desktop: i64,
     /// Bottom-most first, as they are stacked.
     pub windows: Vec<SpreadWindow>,
+    /// Other regular workspaces on the same output, for horizontal Activity travel.
+    pub pages: std::collections::BTreeMap<i64, Vec<SpreadWindow>>,
 }
 
 // The windows a spread shows: the app windows (floating or tiled) on `desktop` of
@@ -196,6 +196,7 @@ fn spread_window(
         SpreadWindow {
             address: target.address,
             stable_id: u64::from_str_radix(&target.stable_id, 16).ok()?,
+            floating: value["floating"].as_bool().unwrap_or(true),
             pid: target.pid,
             title: display_text(value["title"].as_str().unwrap_or(""), 256),
             class: display_text(class, 128),
@@ -206,10 +207,10 @@ fn spread_window(
 }
 
 impl Compositor {
-    /// The windows of the focused output's active desktop, bottom-most first.
+    /// Windows on the overview output, bottom-most first. The first load uses the focused output.
     /// Activities keeps the oldest windows when the spread reaches its size limit.
     pub async fn spread_windows(&self, overview: bool) -> Result<SpreadDesktop, String> {
-        let output = self.focused_output().await?;
+        let output = self.workspace_output().await?;
         let scale = output["scale"]
             .as_f64()
             .filter(|s| (0.5..=4.0).contains(s))
@@ -239,19 +240,35 @@ impl Compositor {
             serde_json::from_str(&text).map_err(|_| tr("shell-invalid-window-list"))?;
         const SPREAD_LIMIT: usize = 32;
         const CLIENT_LIMIT: usize = 512;
-        let mut windows: Vec<(i64, SpreadWindow)> = values
+        let mut grouped = std::collections::BTreeMap::<i64, Vec<_>>::new();
+        for value in values
             .as_array()
             .ok_or_else(|| tr("shell-invalid-window-list"))?
             .iter()
             .take(CLIENT_LIMIT)
-            .filter_map(|value| spread_window(value, monitor, desktop, std::process::id()))
-            .take(if overview { CLIENT_LIMIT } else { SPREAD_LIMIT })
-            .collect();
-        if overview && windows.len() > SPREAD_LIMIT {
-            windows.sort_unstable_by_key(|(_, window)| window.stable_id);
-            windows.truncate(SPREAD_LIMIT);
+        {
+            let Some(id) = value["workspace"]["id"].as_i64() else {
+                continue;
+            };
+            if id > 0
+                && (overview || id == desktop)
+                && let Some(window) = spread_window(value, monitor, id, std::process::id())
+            {
+                grouped.entry(id).or_default().push(window);
+            }
         }
-        windows.sort_by_key(|(history, _)| std::cmp::Reverse(*history));
+        let mut pages: std::collections::BTreeMap<_, Vec<_>> = grouped
+            .into_iter()
+            .map(|(id, mut windows)| {
+                if overview && windows.len() > SPREAD_LIMIT {
+                    windows.sort_unstable_by_key(|(_, window)| window.stable_id);
+                }
+                windows.truncate(SPREAD_LIMIT);
+                windows.sort_by_key(|(history, _)| std::cmp::Reverse(*history));
+                (id, windows.into_iter().map(|(_, window)| window).collect())
+            })
+            .collect();
+        let windows = pages.remove(&desktop).unwrap_or_default();
         let output_name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-output"))?
@@ -262,7 +279,8 @@ impl Compositor {
             output: geometry,
             scale: scale as f32,
             desktop,
-            windows: windows.into_iter().map(|(_, window)| window).collect(),
+            windows,
+            pages,
         })
     }
 
@@ -719,8 +737,6 @@ impl Compositor {
                     attachment,
                     frame: false,
                     overview: false,
-                    // A panel joined to the bar stays one surface with it, undimmed.
-                    dim: matches!(attachment, crate::reveal::Attachment::Island { .. }),
                 }),
             });
         }
@@ -764,7 +780,6 @@ impl Compositor {
                 attachment,
                 frame: true,
                 overview: false,
-                dim: matches!(attachment, crate::reveal::Attachment::Island { .. }),
             }),
         })
     }

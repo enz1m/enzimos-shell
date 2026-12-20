@@ -12,6 +12,9 @@ impl Shell {
     pub(crate) fn command_subscription(&self) -> iced::Subscription<Message> {
         self.compositor.commands().map(|event| match event {
             Event::Command(command) => Message::Command(command),
+            Event::SpreadPosition(active, other, offset) => Message::Spread(
+                crate::window_spread::SpreadMessage::Position(active, other, offset),
+            ),
             Event::OverviewSwipe(swipe) => Message::OverviewSwipe(swipe),
             Event::AssistantEdge(contact) => {
                 crate::assistant::message(crate::assistant::Message::Corner(contact))
@@ -172,6 +175,7 @@ impl Shell {
             Command::DismissActivities => self.close_search(),
             Command::Keyboard => self.toggle_osk(),
             Command::Lock => self.update(Message::SystemAction(Action::Lock)),
+            Command::PowerMenu => self.update(Message::TogglePowerMenu),
             Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => self.zoom_command(command),
             Command::PointerPress => self.search_pointer_press(),
             Command::OutputRescaling => self.begin_rescale_hold(),

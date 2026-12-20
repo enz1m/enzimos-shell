@@ -8,6 +8,7 @@
 extern crate self as enzimos_shell;
 
 pub mod activity;
+pub mod activity_panel;
 pub mod agent_center;
 pub mod agent_harness;
 pub mod ai_components;
@@ -24,8 +25,10 @@ pub mod bluetooth_audio;
 pub mod authorization;
 pub mod background_apps;
 pub mod ai_calibration_activity;
+pub mod ai_readiness;
 pub mod backup_activity;
 pub mod backup_notices;
+pub mod live_update_activity;
 pub mod bar_geometry;
 pub mod bounds_probe;
 pub mod bar_item;

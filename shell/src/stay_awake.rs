@@ -196,9 +196,11 @@ mod tests {
         sync::{Arc, Mutex},
     };
 
+    type InhibitCall = (String, String, String, String);
+
     #[derive(Clone, Default)]
     struct MockLogind {
-        calls: Arc<Mutex<Vec<(String, String, String, String)>>>,
+        calls: Arc<Mutex<Vec<InhibitCall>>>,
         peers: Arc<Mutex<Vec<StdOwnedFd>>>,
     }
 
@@ -211,15 +213,21 @@ mod tests {
             why: &str,
             mode: &str,
         ) -> zbus::fdo::Result<OwnedFd> {
-            self.calls.lock().unwrap().push((
-                what.to_owned(),
-                who.to_owned(),
-                why.to_owned(),
-                mode.to_owned(),
-            ));
+            self.calls
+                .lock()
+                .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?
+                .push((
+                    what.to_owned(),
+                    who.to_owned(),
+                    why.to_owned(),
+                    mode.to_owned(),
+                ));
             let (read_end, write_end) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)
                 .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
-            self.peers.lock().unwrap().push(read_end);
+            self.peers
+                .lock()
+                .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?
+                .push(read_end);
             Ok(OwnedFd::from(write_end))
         }
     }
@@ -315,7 +323,7 @@ mod tests {
             uid,
         };
         assert!(!lock.blocks_shutdown());
-        assert!(crate::inhibitors::relevant(&[lock.clone()], false).is_empty());
+        assert!(crate::inhibitors::relevant(std::slice::from_ref(&lock), false).is_empty());
         assert!(crate::inhibitors::relevant(&[lock], true).is_empty());
         assert_eq!(
             crate::session_preferences::SessionPreferences::default().lid,

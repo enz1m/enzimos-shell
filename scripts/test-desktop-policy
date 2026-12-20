@@ -50,6 +50,18 @@ local toasts = window("14", "dev.enzim.NotificationToasts")
 local parked=window("10");parked.tags={"enzui-sidebar-1"}
 local rail=window("11","dev.enzim.Sidebar")
 windows = {app, panel, launcher, fullscreen, hidden, pinned, controls, welcome, parked, rail, plugin, center, toasts}
+local on_workspace, on_active, on_open, on_button, on_position
+function hl.on(event,callback)
+    if event=="window.open" and not on_open then on_open=callback end
+    if event=="enzui.workspace_position" then on_position=callback end
+    if event=="enzui.pointer_button" then
+        assert(hl.plugin and not on_button)
+        on_button=callback
+    end
+    if event=="window.active" and not on_active then on_active=callback end
+    if event=="workspace.active" and not on_workspace then on_workspace=callback end
+    return callback
+end
 dofile(path)
 assert(not rules['desktop-floating-default'].enabled)
 assert(rules['desktop-floating-1'].enabled and rules['desktop-floating-10'].enabled and rules['desktop-floating-special'].enabled)
@@ -147,6 +159,63 @@ assert(enzui_spread_restore(back.stable_id) == "ok")
 assert(front.opacity == "1" and back.opacity_inactive == "1" and focused_window == back and back.raised == "top")
 assert(not config.no_warps, "warps restored after focusing")
 assert(next(enzui_desktop.spread) == nil)
+assert(enzui_spread_hide({front.address}) == "ok")
+local output = { name = "TEST" }
+spread_surface.monitor, search_surface.monitor = output, output
+search_surface.pinned, enzui_search_presented = true, search_surface
+spread_surface.pinned = true
+front.monitor, elsewhere.monitor, back.monitor = output, output, {name="OTHER"}
+assert(enzui_spread_hide({front.address,elsewhere.address,back.address}, "TEST")=="ok")
+assert(front.opacity=="0" and elsewhere.opacity=="0" and back.opacity=="1")
+hl.plugin={enzui_pointer_events={workspace_position=function() return 1 end}}
+on_open(spread_surface)
+on_open(spread_surface)
+on_workspace({id=3, monitor={name="OTHER"}})
+assert(front.opacity=="0" and spread_surface.workspace.id==1)
+local deferred
+function hl.timer(callback) deferred=callback end
+enzui_search_epoch={value=1}
+function enzui_search_follow(owner, epoch) assert(owner==42 and epoch==1) end
+function enzui_search_refocus_spread() focused_window=search_surface end
+on_workspace({id=2, monitor=output})
+assert(front.opacity=="0" and elsewhere.opacity=="0", "both originals stay hidden during travel")
+local emitted
+function hl.dsp.event(value) emitted=value; return {kind="focus",window=search_surface} end
+on_position("OTHER", 1, 2, -5000)
+assert(not emitted)
+on_position("TEST", 1, 2, -5000)
+assert(emitted=="enzui-spread:1:2:-5000")
+assert(enzui_spread_restore(nil)=="ok")
+assert(front.opacity=="1" and elsewhere.opacity=="1" and not enzui_desktop.spread_output)
+assert(front.no_anim=="unset")
+focused_window=spread_surface
+on_active(spread_surface)
+deferred()
+assert(focused_window==search_surface)
+deferred=nil
+on_active(front)
+assert(not deferred)
+focused_window=spread_surface
+on_active(spread_surface)
+deferred()
+assert(focused_window==search_surface, "cancelled swipe keeps Search focused without changing workspace")
+-- The compositor focuses the spread on mouse down. An Unfocused event
+-- before release cancels both a desktop button press and a window drag.
+for _, queued in ipairs({false, true}) do
+    deferred=nil
+    focused_window=spread_surface
+    if queued then on_active(spread_surface) end
+    if on_button then on_button(272,1) end
+    if not queued then on_active(spread_surface) end
+    if deferred then deferred(); deferred=nil end
+    assert(focused_window==spread_surface, "held press lost focus before release")
+    on_button(272,0)
+    assert(focused_window==spread_surface, "release must reach the client first")
+    deferred()
+    assert(focused_window==search_surface)
+end
+enzui_search_epoch, enzui_search_follow, enzui_search_refocus_spread = nil, nil, nil
+enzui_search_presented, search_surface.pinned = nil, false
 local closed_id = back.stable_id
 back.stable_id = '18000002'
 focused_window = front
@@ -167,7 +236,9 @@ end
 assert(enzui_spread_hide({ '0x30' }) == "ok")
 assert(not enzui_spread_move(front.stable_id, 1, 3).ok and front.opacity == "0")
 assert(not enzui_spread_move(front.stable_id, 2, 1).ok and front.workspace.id == 1)
+enzui_search_return = {stable_id=front.stable_id}
 assert(enzui_spread_move(front.stable_id, 1, 2).ok)
+assert(not enzui_search_return, "parking Search must not switch to the drop target")
 assert(front.workspace.id == 2 and front.opacity == "1" and front.no_anim == "unset")
 assert(not enzui_spread_move(front.stable_id, 2, 1).ok and not enzui_desktop.spread[front.address])
 local screen = { x = 0, y = 0, width = 1440, height = 900, scale = 1, reserved = { top = 36, left = 0, right = 0, bottom = 0 } }

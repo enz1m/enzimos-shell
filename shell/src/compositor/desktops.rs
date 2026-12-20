@@ -91,6 +91,7 @@ impl Compositor {
                 crate::window_feed::stream(Self {
                     executable: executable.clone(),
                     instance: instance.clone(),
+                    workspace_output: None,
                 })
             },
         )
@@ -141,8 +142,25 @@ impl Compositor {
             .ok_or_else(|| tr("shell-invalid-desktop-window-count").into())
     }
 
+    /// Keep a running overview on its original monitor even when the pointer
+    /// crosses onto another output during a capture or desktop switch.
+    #[must_use]
+    pub fn on_workspace_output(&self, output: Option<&str>) -> Self {
+        Self {
+            workspace_output: output.map(str::to_owned),
+            ..self.clone()
+        }
+    }
+
+    pub(crate) async fn workspace_output(&self) -> Result<serde_json::Value, String> {
+        match self.workspace_output.as_deref() {
+            Some(name) => self.named_desktop_output(name).await,
+            None => self.focused_output().await,
+        }
+    }
+
     pub async fn desktop_snapshot(&self) -> Result<crate::workspaces::Desktops, String> {
-        let output = self.focused_output().await?;
+        let output = self.workspace_output().await?;
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;
@@ -160,7 +178,7 @@ impl Compositor {
         if direction != -1 && direction != 1 {
             return Err(tr("shell-invalid-desktop-direction").into());
         }
-        let output = self.focused_output().await?;
+        let output = self.workspace_output().await?;
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;
@@ -175,7 +193,7 @@ impl Compositor {
     }
 
     pub async fn desktop_focus(&self, id: u32) -> Result<crate::workspaces::Desktops, String> {
-        let output = self.focused_output().await?;
+        let output = self.workspace_output().await?;
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;
@@ -196,7 +214,7 @@ impl Compositor {
         id: u32,
         search_epoch: Option<u64>,
     ) -> Result<crate::workspaces::Desktops, String> {
-        let output = self.focused_output().await?;
+        let output = self.workspace_output().await?;
         let name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-desktop-output"))?;
@@ -206,8 +224,9 @@ impl Compositor {
                 std::process::id()
             )
         });
+        let keep_focus = search_epoch.is_some();
         let query = format!(
-            "{}\n{}\nlocal focused=enzui_workspace_focus({}, {id})\nif type(focused)~='table' or focused.ok~=true then return focused end\n{follow}\nreturn focused",
+            "{}\n{}\nlocal focused=enzui_workspace_focus({}, {id}, {keep_focus})\nif type(focused)~='table' or focused.ok~=true then return focused end\n{follow}\nreturn focused",
             include_str!("../../../config/output-size.lua"),
             include_str!("../../../config/search-policy.lua"),
             serde_json::to_string(name).expect("serializing a string cannot fail")
@@ -239,7 +258,9 @@ impl Compositor {
             *primary = Some(super::core::OutputKey::of(&output));
         }
         let policy = format!(
-            "{}\n{}\n{}\n{}\n{}\nenzui_install_workspace_keys()\nenzui_install_output_pinning()\nenzui_desktop_policy_ready = {}",
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}\nenzui_install_workspace_keys()\nenzui_install_output_pinning()\nenzui_desktop_policy_ready = {}",
+            include_str!("../../../config/output-size.lua"),
+            include_str!("../../../config/dock-policy.lua"),
             include_str!("../../../config/desktop-policy.lua"),
             include_str!("../../../config/display-frame.lua"),
             include_str!("../../../config/panel-policy.lua"),

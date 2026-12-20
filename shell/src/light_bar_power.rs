@@ -98,7 +98,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Panel {
         state: &mut Self,
         registry: &wl_registry::WlRegistry,
         event: wl_registry::Event,
-        _: &(),
+        (): &(),
         _: &Connection,
         qh: &QueueHandle<Self>,
     ) {
@@ -157,7 +157,7 @@ impl Dispatch<ZwlrOutputPowerV1, ()> for Panel {
         state: &mut Self,
         control: &ZwlrOutputPowerV1,
         event: zwlr_output_power_v1::Event,
-        _: &(),
+        (): &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {

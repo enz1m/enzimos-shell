@@ -1,0 +1,72 @@
+# Desktop UI language registry.
+# Dropping <tag>.ftl into shell/src/locales/ makes the Shell and Settings
+# discover the language automatically. Add a section here to supply the native
+# display name and POSIX locale used by AccountsService.
+
+[en-US]
+label = "English (United States)"
+posix = "en_US.UTF-8"
+
+[en-GB]
+label = "English (United Kingdom)"
+posix = "en_GB.UTF-8"
+
+[de]
+label = "Deutsch"
+posix = "de_DE.UTF-8"
+
+[es]
+label = "Español"
+posix = "es_ES.UTF-8"
+
+[fr]
+label = "Français"
+posix = "fr_FR.UTF-8"
+
+[it]
+label = "Italiano"
+posix = "it_IT.UTF-8"
+
+[hu]
+label = "Magyar"
+posix = "hu_HU.UTF-8"
+
+[nl]
+label = "Nederlands"
+posix = "nl_NL.UTF-8"
+
+[pl]
+label = "Polski"
+posix = "pl_PL.UTF-8"
+
+[pt-BR]
+label = "Português (Brasil)"
+posix = "pt_BR.UTF-8"
+
+[sv]
+label = "Svenska"
+posix = "sv_SE.UTF-8"
+
+[zh-Hans]
+label = "简体中文"
+posix = "zh_CN.UTF-8"
+
+[hi]
+label = "हिन्दी"
+posix = "hi_IN.UTF-8"
+
+[bn]
+label = "বাংলা"
+posix = "bn_IN.UTF-8"
+
+[ru]
+label = "Русский"
+posix = "ru_RU.UTF-8"
+
+[id]
+label = "Bahasa Indonesia"
+posix = "id_ID.UTF-8"
+
+[ja]
+label = "日本語"
+posix = "ja_JP.UTF-8"

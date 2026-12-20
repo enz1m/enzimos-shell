@@ -160,15 +160,36 @@ impl Shell {
     }
 
     /// Compositor window events while the bar shows a preview, to follow fullscreen windows,
-    /// which hide the desktop's chrome.
+    /// which hide the desktop's chrome, and pointer presses that can raise the bar over it.
     pub(crate) fn private_preview_subscription(&self) -> Subscription<Message> {
         if self.private_preview.slot.is_none() {
             return Subscription::none();
         }
-        iced::Subscription::run_with(self.compositor.event_socket(), |socket| {
+        let events = iced::Subscription::run_with(self.compositor.event_socket(), |socket| {
             enzimos_shell::workspaces::dock_events(socket.clone())
         })
-        .map(|()| Message::PrivatePreviewCheckFullscreen)
+        .map(|()| Message::PrivatePreviewCheckFullscreen);
+        if self.private_preview.window.is_none() {
+            return events;
+        }
+        let presses = iced::event::listen_raw(|event, _, id| match event {
+            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) => {
+                Some(Message::PrivatePreviewPressed(id))
+            }
+            _ => None,
+        });
+        Subscription::batch([events, presses])
+    }
+
+    /// A pointer press raises the floating bar after the focus change that the compositor
+    /// configuration re-raises the preview on, and a press on an already focused bar changes no
+    /// focus at all, so the preview is raised again once the bar has the press.
+    pub(crate) fn private_preview_pressed(&self, id: window::Id) -> Task<Message> {
+        if !raise_after_press(self.private_preview.window, self.panel, id) {
+            return Task::none();
+        }
+        let compositor = self.compositor.clone();
+        Task::future(async move { compositor.raise_private_preview().await }).discard()
     }
 
     pub(crate) fn private_preview_check_fullscreen(&self) -> Task<Message> {
@@ -177,5 +198,26 @@ impl Shell {
             async move { compositor.desktop_fullscreen().await },
             Message::PrivatePreviewFullscreen,
         )
+    }
+}
+
+/// Whether a pointer press in `pressed` may have raised the bar over an open preview window.
+fn raise_after_press(preview: Option<window::Id>, bar: window::Id, pressed: window::Id) -> bool {
+    preview.is_some() && pressed == bar
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_press_on_the_bar_raises_the_open_preview_again() {
+        let bar = window::Id::unique();
+        let preview = window::Id::unique();
+        let other = window::Id::unique();
+        assert!(raise_after_press(Some(preview), bar, bar));
+        assert!(!raise_after_press(Some(preview), bar, other));
+        assert!(!raise_after_press(Some(preview), bar, preview));
+        assert!(!raise_after_press(None, bar, bar));
     }
 }

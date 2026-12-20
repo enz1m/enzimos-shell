@@ -262,11 +262,10 @@ impl Shell {
         {
             let (chord, custom) = match action {
                 Action::Toggle => (
-                    settings
-                        .compositor
-                        .shortcuts
-                        .get("assistant")
-                        .map_or("SUPER + SHIFT + A", String::as_str),
+                    shortcut_map::chord(
+                        shortcut_map::action("assistant").expect("Assistant shortcut"),
+                        &settings.compositor.shortcuts,
+                    ),
                     settings.compositor.shortcuts.contains_key("assistant"),
                 ),
                 Action::Panel(action) => (

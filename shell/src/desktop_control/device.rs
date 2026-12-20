@@ -84,7 +84,14 @@ struct ReadSetting {
 #[serde(deny_unknown_fields)]
 struct Open {
     app: String,
+    #[serde(default, deserialize_with = "optional_folder")]
     folder: Option<String>,
+}
+
+fn optional_folder<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(input)?.filter(|folder| !folder.is_empty()))
 }
 
 #[derive(Deserialize)]
@@ -238,7 +245,6 @@ async fn open(compositor: &Compositor, root: &Path, Open { app, folder }: Open) 
     }
     if let Some(folder) = folder {
         if !app.eq_ignore_ascii_case("Files")
-            || folder.is_empty()
             || folder.len() > 1024
             || folder.chars().any(char::is_control)
         {
@@ -449,4 +455,18 @@ async fn downloads(Downloads { date, extension }: Downloads) -> Result<Value> {
     Ok(
         json!({"date":date.to_string(),"files":matches,"truncated":scanned == 4096 || matching > matches.len()}),
     )
+}
+
+#[test]
+fn desktop_open_accepts_an_empty_optional_folder() {
+    for arguments in [
+        json!({"app":"Calendar"}),
+        json!({"app":"Calendar","folder":""}),
+    ] {
+        let open: Open = serde_json::from_value(arguments).expect("app launch");
+        assert_eq!(open.folder, None);
+    }
+    let open: Open =
+        serde_json::from_value(json!({"app":"Files","folder":"Downloads"})).expect("folder launch");
+    assert_eq!(open.folder.as_deref(), Some("Downloads"));
 }

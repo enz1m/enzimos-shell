@@ -302,7 +302,7 @@ impl LayoutSwitch {
         Self::ALL
             .get(value as usize)
             .copied()
-            .unwrap_or(Self::AltShift)
+            .unwrap_or(Self::CtrlSpace)
     }
     pub fn label(self) -> &'static str {
         match self {
@@ -414,7 +414,7 @@ impl Default for CompositorPreferences {
             repeat_rate: 25,
             caps_lock: 0,
             compose_key: 0,
-            layout_switch: 1,
+            layout_switch: 2,
             gestures: true,
             zoom: 100,
             cursor_size: 24,
@@ -715,8 +715,10 @@ impl CompositorPreferences {
         match change {
             DisplayChange::TryHdr(t) => self.hdr_trial = Some(t.clone()),
             DisplayChange::KeepHdr(t) => {
-                if self.hdr_trial.as_ref() == Some(t) {
-                    self.hdr_trial.as_mut().unwrap().keep = true;
+                if let Some(trial) = &mut self.hdr_trial
+                    && trial == t
+                {
+                    trial.keep = true;
                 }
             }
             DisplayChange::FinishHdr(t, keep) => {

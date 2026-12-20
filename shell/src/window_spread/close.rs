@@ -1,5 +1,5 @@
 use super::{
-    DURATION, Entry, Message, Phase, Rect, Shell, Spread, SpreadMessage, assign_window_keys, ease,
+    Entry, Message, Phase, Rect, Shell, Spread, SpreadMessage, assign_window_keys, ease,
     spread_places,
 };
 use iced::Task;
@@ -60,7 +60,7 @@ impl Spread {
     pub(super) fn reflow_progress(&self, at: Instant) -> Option<f32> {
         self.close.reflow.as_ref().map(|_| {
             self.frames.get().map_or(0.0, |frames| {
-                ease(at.saturating_duration_since(frames.first).as_secs_f32() / DURATION)
+                ease(at.saturating_duration_since(frames.first).as_secs_f32() / self.duration)
             })
         })
     }
@@ -111,7 +111,7 @@ impl Spread {
                 captions.push((start, caption_line(place, placed.iter().copied())));
             }
         }
-        if reduced {
+        if reduced || self.duration <= 0.0 {
             self.settle_reflow();
         } else {
             self.started = Some(at);
@@ -194,7 +194,9 @@ impl Shell {
         if matches!(self.spread.phase, Phase::Loading | Phase::Opening) {
             self.spread.close.dirty = true;
         }
-        if self.spread.phase != Phase::Open || self.spread.entries.is_empty() {
+        if self.spread.phase != Phase::Open
+            || (self.spread.entries.is_empty() && self.spread.drops.placements.is_empty())
+        {
             return Task::none();
         }
         if self.spread.close.checking {
@@ -219,6 +221,18 @@ impl Shell {
         if self.spread.phase == Phase::Open
             && let Ok(live) = result
         {
+            self.spread.prune_pages(&live);
+            for placement in &mut self.spread.drops.placements {
+                if !placement.closed && !live.contains(&placement.tile.id) {
+                    placement.closed = true;
+                    self.quiet = false;
+                }
+                if let Some(remaining) = &mut placement.remaining {
+                    let before = remaining.len();
+                    remaining.retain(|tile| live.contains(&tile.id));
+                    self.quiet &= remaining.len() == before;
+                }
+            }
             let count = self.spread.close.removed.len();
             self.spread.close.removed.extend(
                 self.spread

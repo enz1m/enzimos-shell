@@ -359,10 +359,10 @@ impl App {
                     } else {
                         dialog.request.message.clone()
                     },
-                    &palette,
+                    palette,
                 ),
                 who.into(),
-                system_dialog::field(&question, note, input, &palette),
+                system_dialog::field(&question, note, input, palette),
             ],
             system_dialog::actions(
                 None,

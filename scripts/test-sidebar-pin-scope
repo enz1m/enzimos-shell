@@ -22,6 +22,8 @@ end
 function hl.window_rule(rule)
     if rule.name=="sidebar-fullscreen-backing" then
         assert(rule.enabled==false)
+    elseif rule.name=="sidebar-backing-input" then
+        assert(rule.no_focus and rule.match.class=="^dev[.]enzim[.]SidebarBacking$")
     else
         assert(rule.name=="sidebar-app-chrome" and rule.no_xdg_drags)
     end

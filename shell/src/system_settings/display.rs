@@ -1176,7 +1176,7 @@ pub fn restore_on_connect(layouts: std::sync::mpsc::Receiver<Vec<Saved>>, restor
                 connected = Some(keys);
             }
         } else {
-            connected = Some(keys)
+            connected = Some(keys);
         }
         let changed = watch.as_mut().is_some_and(|(_, queue, state)| {
             wait_for_output_event(|| queue.blocking_dispatch(state).is_ok())
@@ -1742,7 +1742,7 @@ mod tests {
     #[test]
     fn preserve_order_clones_overlaps_and_reflections() {
         let a = layout(&two())[0].clone();
-        let mut l = vec![a.clone(), a.clone(), a.clone()];
+        let mut l = vec![a.clone(), a.clone(), a];
         l[1].output = "C".into();
         l[2].output = "B".into();
         l[1].position = (2100, 130);

@@ -78,29 +78,25 @@ pub(crate) fn users() -> Vec<User> {
         &std::fs::read_to_string("/etc/passwd").unwrap_or_default(),
         &std::fs::read_to_string("/etc/login.defs").unwrap_or_default(),
     );
-    let locked = locked(&users);
-    without_locked(users, &locked)
+    sign_in_users(users)
 }
 
-// Accounts an administrator turned off: PAM refuses them, so the greeter does not offer them.
-fn without_locked(users: Vec<User>, locked: &[String]) -> Vec<User> {
-    users
-        .into_iter()
-        .filter(|user| !locked.contains(&user.name))
-        .collect()
-}
-
-/// The accounts AccountsService reports as locked. The greeter cannot read the shadow file;
-/// without AccountsService every account stays listed and PAM still refuses locked ones.
-fn locked(users: &[User]) -> Vec<String> {
+/// Keep the local list if AccountsService is unavailable. PAM still checks each login.
+fn sign_in_users(mut users: Vec<User>) -> Vec<User> {
     const SERVICE: &str = "org.freedesktop.Accounts";
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return users;
+    };
+    let mut hidden = Vec::new();
     let read = async {
         let connection = zbus::Connection::system().await.ok()?;
         let accounts = zbus::Proxy::new(&connection, SERVICE, "/org/freedesktop/Accounts", SERVICE)
             .await
             .ok()?;
-        let mut locked = Vec::new();
-        for user in users {
+        for user in &users {
             let Ok(path) = accounts
                 .call::<_, _, zbus::zvariant::OwnedObjectPath>(
                     "FindUserById",
@@ -119,25 +115,21 @@ fn locked(users: &[User]) -> Vec<String> {
                 .get_property::<bool>("Locked")
                 .await
                 .unwrap_or(false)
+                || account
+                    .get_property::<bool>("SystemAccount")
+                    .await
+                    .unwrap_or(false)
             {
-                locked.push(user.name.clone());
+                hidden.push(user.uid);
             }
         }
-        Some(locked)
+        Some(())
     };
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .ok()
-        .and_then(|runtime| {
-            runtime.block_on(async {
-                tokio::time::timeout(std::time::Duration::from_secs(2), read)
-                    .await
-                    .ok()
-                    .flatten()
-            })
-        })
-        .unwrap_or_default()
+    runtime.block_on(async {
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), read).await;
+    });
+    users.retain(|user| !hidden.contains(&user.uid));
+    users
 }
 
 pub(crate) fn preferences(name: &str) -> (i18n::Language, Option<String>, Option<u32>) {
@@ -175,7 +167,11 @@ pub(crate) fn preferences(name: &str) -> (i18n::Language, Option<String>, Option
                 .await
                 .ok()
                 .filter(|name| valid_primary_display(name));
-            let corners = profile.get_property::<u32>("ScreenCorners").await.ok().filter(|v| *v <= 3);
+            let corners = profile
+                .get_property::<u32>("ScreenCorners")
+                .await
+                .ok()
+                .filter(|v| *v <= 3);
             (display, corners)
         } else {
             (None, None)
@@ -344,7 +340,7 @@ pub(crate) fn remember(user: &str, session: &str) {
 mod tests {
     use super::*;
 
-    // Run against a private system bus whose AccountsService reports uid 1001 as locked.
+    // The fixture marks uid 1001 locked and uid 1002 as a system account.
     #[test]
     #[ignore = "needs an AccountsService fixture on DBUS_SYSTEM_BUS_ADDRESS"]
     fn accounts_service_lock_state_is_read() {
@@ -353,6 +349,11 @@ mod tests {
             display: name.into(),
             uid,
         };
-        assert_eq!(locked(&[user("ada", 1000), user("sam", 1001)]), ["sam"]);
+        let users = vec![
+            user("regular", 1000),
+            user("locked", 1001),
+            user("system", 1002),
+        ];
+        assert_eq!(sign_in_users(users), [user("regular", 1000)]);
     }
 }

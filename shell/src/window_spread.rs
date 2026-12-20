@@ -824,6 +824,11 @@ impl Shell {
             SpreadMessage::Desktop(id) => self.overview_select_desktop(id),
             SpreadMessage::Position(active, other, offset) => {
                 self.spread.position = pages::Position::new(active, other, offset)
+                    .or_else(|| {
+                        self.spread
+                            .position
+                            .and_then(|_| pages::Position::settled(active, self.spread.desktop))
+                    })
                     .filter(|_| self.activities && self.spread.duration > 0.0);
                 self.redraw_only = self.spread.window;
                 Task::none()
@@ -1619,7 +1624,13 @@ impl Shell {
                         .padding(RING)
                         .width(size.width + 2.0 * RING)
                         .height(size.height + 2.0 * RING),
-                    outline.layer(active, radius, RING)
+                    outline.layer(
+                        self.spread
+                            .position
+                            .map_or(active, |pos| pos.indicated() == i64::from(desktop.id)),
+                        radius,
+                        RING
+                    )
                 ];
                 cards = cards.push(
                     enzui_widgets::clickable::enz_clickable(

@@ -37,7 +37,15 @@ static void sampleWorkspacePosition(PHLMONITOR monitor) {
                 break;
         }
     }
-    (void)workspacePositionEvent->emit({name, id, other, offset});
+    // Express the same two page locations relative to the predicted desktop.
+    // The Activity outline can then cross the threshold without moving a tile.
+    if (other && swipe.monitor == monitor && (swipe.timer ? swipe.release.target != 0 :
+            std::abs(swipe.motion.position) >= WorkspaceSwipe::threshold)) {
+        const int incoming = offset + (offset < 0 ? 10000 : -10000);
+        (void)workspacePositionEvent->emit({name, other, id, incoming});
+    } else {
+        (void)workspacePositionEvent->emit({name, id, other, offset});
+    }
 }
 static uint64_t wallpaperSwitches = 0, wallpaperPaintCalls = 0, wallpaperFrames = 0;
 static bool wallpaperSourceReady = false;

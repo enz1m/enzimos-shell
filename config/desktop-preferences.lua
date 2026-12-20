@@ -20,6 +20,16 @@ function enzui_apply_window_borders()
     hl.config({general={col={active_border=active,inactive_border=inactive}}})
     tiled_border_rule(tiled,inactive)
 end
+local function desktop_swipe()
+    local scene = hl.plugin and hl.plugin.enzui_sidebar_scene
+    if not (scene and scene.workspace_swipe) then return "workspace" end
+    return {
+        start = function(event) scene.workspace_swipe("begin", event.time_ms) end,
+        update = function(event) scene.workspace_swipe("move", event.time_ms, event.delta.x) end,
+        finish = function(event) scene.workspace_swipe("end", event.time_ms, event.cancelled) end,
+    }
+end
+
 local function overview_swipe(direction)
     local distance = 300
     local sign = direction == "up" and -1 or 1
@@ -129,11 +139,13 @@ function enzui_apply_desktop_preferences(inner,outer,border,rounding,animations,
     tiled_border_rule(border_tiled,border_inactive)
     -- A compositor config reload clears both the gesture bindings and this Lua state.
     if device.gestures and not enzui_trackpad_gestures then
-        hl.gesture({fingers=3,direction="horizontal",action="workspace"})
+        hl.gesture({fingers=3,direction="horizontal",action=desktop_swipe()})
         hl.gesture({fingers=3,direction="up",action=overview_swipe("up")})
         hl.gesture({fingers=3,direction="down",action=overview_swipe("down")})
         enzui_trackpad_gestures=true
     elseif not device.gestures and enzui_trackpad_gestures then
+        local scene = hl.plugin and hl.plugin.enzui_sidebar_scene
+        if scene and scene.workspace_swipe then scene.workspace_swipe("cancel") end
         hl.dispatch(hl.dsp.event("enzui-overview-swipe:cancel"))
         hl.gesture({fingers=3,direction="horizontal",action="unset"})
         hl.gesture({fingers=3,direction="up",action="unset"})

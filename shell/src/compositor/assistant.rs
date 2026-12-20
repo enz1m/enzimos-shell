@@ -343,6 +343,30 @@ impl Compositor {
         bar: BarEdge,
         corner: AssistantCorner,
     ) -> Result<ControlGeometry, String> {
+        self.place_assistant_panel(metrics, bar, corner, false)
+            .await
+    }
+
+    /// Moves the mapped assistant panel to its docked corner; returns an error
+    /// while the compositor has not mapped it at the requested size yet.
+    pub async fn move_assistant_panel(
+        &self,
+        metrics: Metrics,
+        bar: BarEdge,
+        corner: AssistantCorner,
+    ) -> Result<(), String> {
+        self.place_assistant_panel(metrics, bar, corner, true)
+            .await
+            .map(drop)
+    }
+
+    async fn place_assistant_panel(
+        &self,
+        metrics: Metrics,
+        bar: BarEdge,
+        corner: AssistantCorner,
+        mapped: bool,
+    ) -> Result<ControlGeometry, String> {
         let output = self.desktop_output().await?;
         control_geometry(&output)?;
         let name = output["name"]
@@ -374,7 +398,7 @@ impl Compositor {
             origin_x,
             origin_y,
             "",
-            false,
+            mapped,
         )
         .await?;
         Ok(ControlGeometry {
@@ -401,22 +425,25 @@ impl Compositor {
         mapped: bool,
     ) -> Result<(), String> {
         let (x, y, width, height) = (
-            window.x.round(),
-            window.y.round(),
-            window.width.round(),
-            window.height.round(),
+            window.x.round() as i32,
+            window.y.round() as i32,
+            window.width.round() as i32,
+            window.height.round() as i32,
         );
         let lua = format!(
-            // A replacement trigger must stay above app windows after its first map.
-            "local found,sized=false,false;for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then found=true;if math.abs(w.size.x-{width})<1.5 and math.abs(w.size.y-{height})<1.5 then sized=true end;if {mapped} and not w.pinned then local result=hl.dispatch(hl.dsp.window.pin({{window=w,action=\"on\"}}));assert(result and result.ok) end;hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={},y={}}})) end end;if {mapped} and not sized then error('not mapped') end;if not found then hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_blur=true,{focus}no_xdg_drags=true}}) end",
-            std::process::id(),
-            serde_json::to_string(class).expect("serializing a string cannot fail"),
-            f64::from(x) + origin_x,
-            f64::from(y) + origin_y,
+            // Set move and size in the window rule so the surface maps at its docked corner
+            // instead of centering on the work area before the post-map move runs.
+            "hl.window_rule({{name={},match={{class={}}},float=true,pin=true,monitor={},move={},size={},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_blur=true,{focus}no_xdg_drags=true}});local sized=false;for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=={} then if math.abs(w.size.x-{width})<1.5 and math.abs(w.size.y-{height})<1.5 then sized=true end;if {mapped} and not w.pinned then local result=hl.dispatch(hl.dsp.window.pin({{window=w,action=\"on\"}}));assert(result and result.ok) end;hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={},y={}}})) end end;if {mapped} and not sized then error('not mapped') end",
             serde_json::to_string(rule).expect("serializing a string cannot fail"),
             serde_json::to_string(&format!("^{}$", class.replace('.', "[.]")))
                 .expect("serializing a string cannot fail"),
             serde_json::to_string(output).expect("serializing a string cannot fail"),
+            serde_json::json!(format!("{x} {y}")),
+            serde_json::json!(format!("{width} {height}")),
+            std::process::id(),
+            serde_json::to_string(class).expect("serializing a string cannot fail"),
+            f64::from(x) + origin_x,
+            f64::from(y) + origin_y,
         );
         if self.request(&["eval", &lua]).await?.trim() != "ok" {
             return Err(tr("shell-assistant-placement-was-rejected").into());

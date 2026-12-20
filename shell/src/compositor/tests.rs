@@ -121,3 +121,67 @@ fi
     std::fs::write(dir.path().join("moved"), "").unwrap();
     assert_eq!(compositor.primary_change().await, OutputChange::Moved);
 }
+
+#[tokio::test]
+async fn assistant_panel_placement_sets_rule_geometry_and_checks_map() {
+    use crate::settings::{AssistantCorner, BarEdge, MAX_ASSISTANT_WIDTH, Metrics};
+    use iced::Size;
+
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("hyprctl");
+    let record = dir.path().join("requests");
+    crate::test_files::write_executable(
+        &script,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\ncase \"$3\" in -j) printf '[{{\"name\":\"eDP-1\",\"width\":2880,\"height\":1800,\"scale\":1.75,\"x\":0,\"y\":0,\"focused\":true}}]';; eval) printf ok;; esac\n",
+            record.display()
+        ),
+        0o700,
+    );
+    let compositor = Compositor::new(script, "nested-test".into()).unwrap();
+    let metrics = Metrics::default();
+    let bar = BarEdge::Top;
+    let corner = AssistantCorner::BottomRight;
+    let (rect, attachment) = panel_layout(
+        Size::new(1646.0, 1029.0),
+        metrics,
+        bar,
+        corner,
+        Size::new(MAX_ASSISTANT_WIDTH.into(), 720.0),
+    )
+    .unwrap();
+    let (x, y, w, h) = policy::shadowed(
+        rect.x,
+        f64::from(rect.y),
+        rect.width,
+        rect.height,
+        corner.bottom(),
+        attachment,
+    );
+    let expected_move = format!("move=\"{} {}\"", x.round() as i32, y.round() as i32);
+    let expected_size = format!("size=\"{} {}\"", w.round() as i32, h.round() as i32);
+
+    compositor
+        .prepare_assistant_panel(metrics, bar, corner)
+        .await
+        .unwrap();
+    compositor
+        .move_assistant_panel(metrics, bar, corner)
+        .await
+        .unwrap();
+
+    let evals: Vec<String> = std::fs::read_to_string(&record)
+        .unwrap()
+        .lines()
+        .filter(|line| line.contains(" eval "))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(evals.len(), 2);
+    for eval in &evals {
+        assert!(eval.contains("name=\"desktop-assistant-panel\""), "{eval}");
+        assert!(eval.contains(&expected_move), "{eval}");
+        assert!(eval.contains(&expected_size), "{eval}");
+    }
+    assert!(evals[0].contains("if false and not sized then error('not mapped') end"));
+    assert!(evals[1].contains("if true and not sized then error('not mapped') end"));
+}

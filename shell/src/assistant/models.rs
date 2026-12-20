@@ -44,6 +44,7 @@ pub(crate) enum Message {
     Search(String),
     Provider(Option<String>),
     Choose(Choice),
+    SwitchToDefault,
     Download(String),
     Queued(Result<(), String>),
 }
@@ -66,6 +67,14 @@ pub(super) struct State {
 impl State {
     pub(super) fn needs_choice(&self) -> bool {
         self.blocked.is_some()
+    }
+
+    pub(super) fn can_switch_to_default(&self, current: &Choice) -> bool {
+        let default = Choice {
+            provider: "local".into(),
+            model: "lfm3-vl-2b".into(),
+        };
+        current != &default && self.model(&default).is_some()
     }
 
     fn draft(&self) -> Choice {
@@ -212,6 +221,7 @@ fn short_name(name: &str) -> &str {
 }
 fn level_name(level: &str) -> &str {
     match level {
+        "instant" => tr("shell-assistant-effort-instant"),
         "low" => tr("shell-assistant-effort-low"),
         "medium" => tr("shell-medium"),
         "high" => tr("shell-assistant-effort-high"),
@@ -251,7 +261,17 @@ impl Shell {
                 state.close();
                 iced::widget::operation::focus(trigger)
             }
-            Message::Restored(saved) => state.catalogue.restored(saved),
+            Message::Restored(saved) => {
+                if let Some((snapshot, _)) = &saved {
+                    for (choice, level) in &snapshot.effort_by_model {
+                        state
+                            .draft_levels
+                            .entry(choice.clone())
+                            .or_insert_with(|| level.clone());
+                    }
+                }
+                state.catalogue.restored(saved)
+            }
             Message::Index(_) | Message::Loaded(..) | Message::Account(..) => {
                 let task = match event {
                     Message::Index(result) => {
@@ -323,6 +343,14 @@ impl Shell {
                         .is_some_and(|m| m.levels.contains(&level)) =>
             {
                 state.close();
+                state
+                    .draft_levels
+                    .insert(current.clone(), level.clone());
+                state
+                    .catalogue
+                    .effort_by_model
+                    .insert(current.clone(), level.clone());
+                let persist = state.catalogue.persist();
                 let focus = iced::widget::operation::focus(EFFORT);
                 if let Some(id) = self.assistant.session.clone() {
                     self.assistant.approval_busy = true;
@@ -338,10 +366,9 @@ impl Shell {
                             .map(|_| level);
                         Assistant::Models(Message::Saved(id, result))
                     });
-                    Task::batch([focus, save])
+                    Task::batch([focus, save, persist])
                 } else {
-                    state.draft_levels.insert(current, level);
-                    focus
+                    Task::batch([focus, persist])
                 }
             }
             Message::Saved(id, result) if self.assistant.session.as_ref() == Some(&id) => {
@@ -405,6 +432,22 @@ impl Shell {
                 } else {
                     iced::widget::operation::focus(COMPOSER)
                 }
+            }
+            Message::SwitchToDefault
+                if self.assistant.running.is_none() && !self.assistant.approval_busy =>
+            {
+                let default = Choice {
+                    provider: "local".into(),
+                    model: "lfm3-vl-2b".into(),
+                };
+                if state.model(&default).is_none() {
+                    return Task::none();
+                }
+                state.blocked = None;
+                state.selected = Some(default);
+                state.close();
+                self.assistant.error = None;
+                self.assistant_message(Assistant::NewChat)
             }
             _ => Task::none(),
         }

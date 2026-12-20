@@ -272,6 +272,8 @@ pub struct Inference {
     /// Registered speech-to-text models, which dictation uses.
     pub speech_models: Vec<String>,
     pub model_titles: std::collections::BTreeMap<String, String>,
+    /// Detected GGUF metadata and capabilities for registered text models.
+    pub model_details: std::collections::BTreeMap<String, ModelDetails>,
     /// The speech model the user chose for dictation, when they chose one.
     pub speech_default: Option<String>,
     pub loaded_model: Option<String>,
@@ -322,6 +324,18 @@ impl Inference {
             })
             .or_else(|| self.speech_models.first().map(String::as_str))
     }
+}
+
+/// Capabilities and defaults detected from a GGUF text model's metadata.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelDetails {
+    pub architecture: Option<String>,
+    pub context: Option<u64>,
+    pub max_context: Option<u64>,
+    pub file_mib: Option<u64>,
+    pub has_chat_template: Option<bool>,
+    pub supports_tools: Option<bool>,
+    pub supports_reasoning: Option<bool>,
 }
 
 /// What a text model allows and costs per token of context.
@@ -547,6 +561,28 @@ pub fn parse_inference(preferences: &Value, status: &Value, models: &Value) -> O
             .flatten()
             .take(80)
             .filter_map(|m| Some((text(&m["id"], 128)?, text(&m["title"], 128)?)))
+            .collect(),
+        model_details: models["data"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|m| m["kind"].as_str().unwrap_or("llm") == "llm")
+            .take(64)
+            .filter_map(|m| {
+                let id = text(&m["id"], 128)?;
+                Some((
+                    id,
+                    ModelDetails {
+                        architecture: text(&m["architecture"], 64),
+                        context: m["context"].as_u64(),
+                        max_context: m["max_context"].as_u64(),
+                        file_mib: m["file_mib"].as_u64(),
+                        has_chat_template: m["has_chat_template"].as_bool(),
+                        supports_tools: m["supports_tools"].as_bool(),
+                        supports_reasoning: m["supports_reasoning"].as_bool(),
+                    },
+                ))
+            })
             .collect(),
         speech_default: models["data"]
             .as_array()

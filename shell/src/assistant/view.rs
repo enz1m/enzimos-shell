@@ -756,8 +756,18 @@ impl Shell {
         } else {
             (geometry.total_height() - viewport).max(0.0)
         };
+        let can_switch_default = state
+            .model_picker
+            .can_switch_to_default(&state.current_choice());
         let render = move |index: u64, row: &Row| {
-            assistant_row(row, &palette, running, index + 1 == last, can_revise)
+            assistant_row(
+                row,
+                &palette,
+                running,
+                index + 1 == last,
+                can_revise,
+                can_switch_default,
+            )
         };
         let mounted = render.clone();
         let list =
@@ -1443,6 +1453,7 @@ fn assistant_row<'a>(
     running: bool,
     last: bool,
     can_revise: bool,
+    can_switch_default: bool,
 ) -> Element<'a, ShellMessage> {
     let muted = palette.text_muted;
     let inset = mix(palette.surface, palette.text, 0.06);
@@ -1885,6 +1896,18 @@ fn assistant_row<'a>(
                         .kind(ButtonKind::Secondary)
                         .size(ButtonSize::Sm)
                         .icon("settings")
+                        .into_element(),
+                    );
+                }
+                if can_switch_default && text == tr("shell-assistant-local-model-out-of-memory") {
+                    actions = actions.push(
+                        enz_button(
+                            tr("ai-model-switch-default"),
+                            message(Message::Models(super::models::Message::SwitchToDefault)),
+                        )
+                        .id("assistant-switch-default-model".into())
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
                         .into_element(),
                     );
                 }

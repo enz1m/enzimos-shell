@@ -156,7 +156,7 @@ fn first_configuration() -> Result<(), String> {
             )?;
         }
     }
-    agent_harness::save(&config)
+    agent_harness::save(&config, None)
 }
 
 async fn connect() -> Result<tokio::net::UnixStream, String> {

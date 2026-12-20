@@ -1,7 +1,7 @@
 //! Assistant corner button and chat panel backed by the harness client.
 
 use enzimos_shell::{
-    agent_harness::{self, ApprovalMode, Screenshots},
+    agent_harness::{self, ApprovalMode, Screenshots, terminal},
     i18n::tr,
 };
 mod attachments;
@@ -89,7 +89,12 @@ pub(crate) enum Message {
     Decide(String, bool, bool),
     ShowApprovals(bool),
     ChooseApproval(ApprovalMode),
-    ConfirmAllowAll,
+    ConfirmApproval(ApprovalMode),
+    Terminal(terminal::Action),
+    TerminalChanged,
+    TerminalRead(terminal::Snapshot),
+    DefaultRead(u64, ApprovalMode),
+    TerminalSaved(Result<(), String>),
     ApprovalChanged(Result<(), String>, ApprovalMode),
     ChooseScreenshots(Screenshots),
     AllowDesktopControl,
@@ -199,7 +204,11 @@ pub(crate) struct State {
     pub approval_mode: ApprovalMode,
     pub screenshots: Screenshots,
     pub choosing_approval: bool,
-    pub confirming_allow_all: bool,
+    pending_mode: Option<ApprovalMode>,
+    default_revision: u64,
+    terminal: terminal::Control,
+    terminal_busy: bool,
+    terminal_error: Option<String>,
     pub approval_busy: bool,
     pub desktop_control_pending: bool,
     pub title: String,
@@ -272,15 +281,57 @@ impl State {
         (self.session.clone(), provider)
     }
 
+    fn close_permissions(&mut self) {
+        self.default_revision = self.default_revision.wrapping_add(1);
+        self.choosing_approval = false;
+        self.pending_mode = None;
+        self.terminal.dismiss();
+        self.terminal_error = None;
+    }
+
+    fn confirming(&self) -> bool {
+        self.pending_mode.is_some() || self.terminal.confirming()
+    }
+
+    fn terminal_blocked(&self) -> Option<&str> {
+        self.terminal
+            .blocked()
+            .or_else(|| self.terminal_unavailable())
+    }
+
+    fn terminal_unavailable(&self) -> Option<&str> {
+        match &self.service {
+            Some(Err(error)) => return Some(error),
+            None => return Some(tr("shell-reading")),
+            Some(Ok(())) => {}
+        }
+        let choice = self.current_choice();
+        // These are the harness's built-in local profiles. Custom local models
+        // use the ordinary tool catalogue.
+        (choice.provider == "local"
+            && matches!(
+                choice.model.as_str(),
+                "" | "local" | "minicpm5-1b" | "lfm3-vl-2b" | "qwen3.5-0.8b"
+            ))
+        .then(|| tr("shell-agent-terminal-model"))
+    }
+
     fn new_approval(&mut self, preferred: ApprovalMode) {
+        self.close_permissions();
         self.screenshots = Screenshots::Off;
-        self.confirming_allow_all = preferred == ApprovalMode::AllowAll;
-        self.choosing_approval = self.confirming_allow_all;
-        self.approval_mode = if self.confirming_allow_all {
-            ApprovalMode::Ask
-        } else {
-            preferred
+        // A saved default is a preference, never a grant for the next chat.
+        self.approval_mode = ApprovalMode::Ask;
+        self.choosing_approval = self.request_mode(preferred);
+    }
+
+    fn request_mode(&mut self, mode: ApprovalMode) -> bool {
+        let prompt = match mode {
+            ApprovalMode::Ask => false,
+            ApprovalMode::WorkspaceEdits => self.approval_mode == ApprovalMode::Ask,
+            ApprovalMode::AllowAll => self.approval_mode != ApprovalMode::AllowAll,
         };
+        self.pending_mode = prompt.then_some(mode);
+        prompt
     }
 
     fn switch_draft(&mut self, next: Option<String>) {
@@ -330,7 +381,7 @@ impl State {
             && self.running.is_none()
             && !self.approval_busy
             && !self.steering
-            && !self.confirming_allow_all
+            && !self.confirming()
             && !self.export_failed
             && !self.attachment_loader.busy()
     }
@@ -475,6 +526,14 @@ impl Shell {
             return iced::Subscription::none();
         }
         iced::Subscription::batch([
+            if self.assistant.choosing_approval && self.assistant.panel.is_some() {
+                self.assistant
+                    .terminal
+                    .changes()
+                    .map(|()| message(Message::TerminalChanged))
+            } else {
+                iced::Subscription::none()
+            },
             if self.assistant.panel_opening
                 || self.assistant.panel.is_some()
                 || self.assistant.running.is_some()
@@ -633,6 +692,7 @@ impl Shell {
             Message::Models(event) => self.assistant_models(event),
             Message::Shortcut(event) => self.assistant_shortcut(event),
             Message::Shortcuts(show) => {
+                self.assistant.close_permissions();
                 self.assistant.model_picker.close();
                 self.assistant.shortcuts = show;
                 if show {
@@ -983,8 +1043,7 @@ impl Shell {
                         self.assistant.title = title;
                         return Task::batch([export(id.clone()), warmup(Some(id))]);
                     }
-                    self.assistant_new_approval();
-                    return warmup(None);
+                    return Task::batch([self.assistant_new_approval(), warmup(None)]);
                 }
                 self.assistant_title();
                 Task::none()
@@ -1259,7 +1318,7 @@ impl Shell {
                 (Some(session), Some(prompt))
                     if self.assistant.running.is_none()
                         && !self.assistant.approval_busy
-                        && !self.assistant.confirming_allow_all
+                        && !self.assistant.confirming()
                         && !self.assistant.steering
                         && !self.assistant.export_failed =>
                 {
@@ -1306,7 +1365,7 @@ impl Shell {
                 self.assistant.completed = None;
                 self.assistant.loaded = true;
                 self.assistant.export_failed = false;
-                self.assistant_new_approval();
+                let preference = self.assistant_new_approval();
                 self.assistant.title = String::new();
                 self.assistant.model_picker.close();
                 self.assistant.transcript.clear();
@@ -1315,11 +1374,13 @@ impl Shell {
                 self.assistant.error = None;
                 Task::batch([
                     revoke,
+                    preference,
                     self.cancel_assistant_shortcut(),
                     iced::widget::operation::focus(COMPOSER),
                 ])
             }
             Message::History(open) => {
+                self.assistant.close_permissions();
                 self.assistant.history_action = None;
                 self.assistant.history = open;
                 self.assistant.shortcuts = false;
@@ -1356,8 +1417,7 @@ impl Shell {
                 self.assistant.approval_busy = true;
                 self.assistant.approval_mode = ApprovalMode::Ask;
                 self.assistant.screenshots = Screenshots::Off;
-                self.assistant.choosing_approval = false;
-                self.assistant.confirming_allow_all = false;
+                self.assistant.close_permissions();
                 self.assistant.title = self
                     .assistant
                     .sessions
@@ -1386,33 +1446,84 @@ impl Shell {
                 }),
                 _ => Task::none(),
             },
-            Message::ShowApprovals(show) => {
-                self.assistant.choosing_approval = show;
-                if !show {
-                    self.assistant.confirming_allow_all = false;
+            Message::ShowApprovals(true)
+                if !self.assistant.approval_busy && self.assistant.running.is_none() =>
+            {
+                self.assistant.model_picker.close();
+                self.assistant.close_permissions();
+                self.assistant.choosing_approval = true;
+                Task::batch([
+                    self.refresh_terminal(),
+                    iced::widget::operation::focus(format!(
+                        "assistant-approval-{}",
+                        self.assistant.approval_mode.wire()
+                    )),
+                ])
+            }
+            Message::ShowApprovals(_) => {
+                self.assistant.close_permissions();
+                iced::widget::operation::focus("assistant-approval-policy")
+            }
+            Message::DefaultRead(revision, mode) => {
+                let state = &mut self.assistant;
+                if revision == state.default_revision
+                    && state.session.is_none()
+                    && state.running.is_none()
+                    && !state.approval_busy
+                    && mode != ApprovalMode::Ask
+                {
+                    state.new_approval(mode);
+                    return iced::widget::operation::focus("assistant-approval-cancel");
                 }
                 Task::none()
             }
-            Message::ChooseApproval(ApprovalMode::AllowAll)
-                if self.assistant.approval_mode != ApprovalMode::AllowAll
-                    && self.assistant.running.is_none()
-                    && !self.assistant.approval_busy =>
-            {
-                self.assistant.confirming_allow_all = true;
+            Message::TerminalChanged => self.refresh_terminal(),
+            Message::TerminalRead(snapshot) => {
+                let _ = self.assistant.terminal.accept(snapshot);
                 Task::none()
             }
-            Message::ChooseApproval(mode) => self.assistant_apply_approval(mode),
-            Message::ConfirmAllowAll if self.assistant.confirming_allow_all => {
-                self.assistant_apply_approval(ApprovalMode::AllowAll)
+            Message::Terminal(action) => self.assistant_terminal(action),
+            Message::TerminalSaved(result) => {
+                self.assistant.terminal_busy = false;
+                if self.assistant.choosing_approval {
+                    self.assistant.terminal_error = result.err();
+                    Task::batch([
+                        self.refresh_terminal(),
+                        iced::widget::operation::focus("assistant-command-access"),
+                    ])
+                } else {
+                    self.assistant.error = result.err();
+                    Task::none()
+                }
             }
-            Message::ConfirmAllowAll => Task::none(),
+            Message::ChooseApproval(mode) => {
+                if !self.assistant.choosing_approval
+                    || self.assistant.confirming()
+                    || self.assistant.approval_busy
+                    || self.assistant.running.is_some()
+                {
+                    return Task::none();
+                }
+                if self.assistant.request_mode(mode) {
+                    iced::widget::operation::focus("assistant-approval-cancel")
+                } else {
+                    self.assistant_apply_approval(mode)
+                }
+            }
+            Message::ConfirmApproval(mode)
+                if self.assistant.pending_mode == Some(mode)
+                    && self.assistant.choosing_approval =>
+            {
+                self.assistant_apply_approval(mode)
+            }
+            Message::ConfirmApproval(_) => Task::none(),
             Message::ApprovalChanged(result, mode) => {
                 self.assistant.approval_busy = false;
                 match result {
                     Ok(()) => self.assistant.approval_mode = mode,
                     Err(error) => self.assistant.error = Some(error),
                 }
-                Task::none()
+                iced::widget::operation::focus("assistant-approval-policy")
             }
             Message::AllowDesktopControl => {
                 if self.assistant.desktop_control_pending || self.assistant.running.is_some() {
@@ -1422,7 +1533,7 @@ impl Shell {
                     return Task::none();
                 };
                 self.assistant.desktop_control_pending = true;
-                self.assistant.choosing_approval = false;
+                self.assistant.close_permissions();
                 self.assistant.error = None;
                 perform(async move {
                     use enzimos_shell::desktop_control::{Request, request};
@@ -1606,17 +1717,62 @@ impl Shell {
         list()
     }
 
-    fn assistant_new_approval(&mut self) {
-        self.assistant
-            .new_approval(agent_harness::approval_default());
+    fn assistant_new_approval(&mut self) -> Task<ShellMessage> {
+        self.assistant.new_approval(ApprovalMode::Ask);
+        let revision = self.assistant.default_revision;
+        perform(async move {
+            let mode = tokio::task::spawn_blocking(agent_harness::approval_default)
+                .await
+                .unwrap_or_default();
+            Message::DefaultRead(revision, mode)
+        })
+    }
+
+    fn refresh_terminal(&mut self) -> Task<ShellMessage> {
+        if !self.assistant.choosing_approval {
+            return Task::none();
+        }
+        Task::perform(self.assistant.terminal.refresh(), |snapshot| {
+            message(Message::TerminalRead(snapshot))
+        })
+    }
+
+    fn assistant_terminal(&mut self, action: terminal::Action) -> Task<ShellMessage> {
+        let state = &mut self.assistant;
+        if matches!(action, terminal::Action::Arm(_)) {
+            state.terminal.request(action);
+            return Task::none();
+        }
+        if !state.choosing_approval
+            || state.pending_mode.is_some()
+            || state.terminal_busy
+            || state.approval_busy
+            || (!matches!(action, terminal::Action::Cancel) && state.terminal_blocked().is_some())
+        {
+            return Task::none();
+        }
+        state.terminal_error = None;
+        if let Some(on) = state.terminal.request(action) {
+            state.terminal_busy = true;
+            return perform(async move { Message::TerminalSaved(terminal::set(on).await) });
+        }
+        if state.terminal.confirming() {
+            Task::batch([
+                iced::widget::operation::focus("assistant-approval-cancel"),
+                Task::perform(state.terminal.arm_after_delay(), |action| {
+                    message(Message::Terminal(action))
+                }),
+            ])
+        } else {
+            iced::widget::operation::focus("assistant-command-access")
+        }
     }
 
     fn assistant_apply_approval(&mut self, mode: ApprovalMode) -> Task<ShellMessage> {
         if self.assistant.running.is_some() || self.assistant.approval_busy {
             return Task::none();
         }
-        self.assistant.choosing_approval = false;
-        self.assistant.confirming_allow_all = false;
+        self.assistant.close_permissions();
         self.assistant.error = None;
         if let Some(id) = self.assistant.session.clone() {
             self.assistant.approval_busy = true;
@@ -1625,13 +1781,13 @@ impl Shell {
             })
         } else {
             self.assistant.approval_mode = mode;
-            Task::none()
+            iced::widget::operation::focus("assistant-approval-policy")
         }
     }
 
     fn assistant_send(&mut self, text: String) -> Task<ShellMessage> {
         if self.assistant.approval_busy
-            || self.assistant.confirming_allow_all
+            || self.assistant.confirming()
             || self.assistant.steering
             || self.assistant.export_failed
             || self.assistant.attachment_loader.busy()
@@ -1640,7 +1796,7 @@ impl Shell {
         }
         self.assistant.loaded = true;
         self.assistant.history = false;
-        self.assistant.choosing_approval = false;
+        self.assistant.close_permissions();
         self.assistant.model_picker.close();
         if self.assistant.running.is_some() {
             let Some(session) = self.assistant.session.clone() else {
@@ -1842,6 +1998,7 @@ impl Shell {
         self.assistant.attachment_loader.cancel();
         self.assistant.drag = None;
         self.assistant.model_picker.close();
+        self.assistant.close_permissions();
         self.assistant.panel_opening = false;
         self.assistant.history_action = None;
         self.assistant.history = false;
@@ -1862,6 +2019,7 @@ impl Shell {
         self.assistant.attachment_loader.cancel();
         self.assistant.drag = None;
         self.assistant.model_picker.close();
+        self.assistant.close_permissions();
         self.assistant.panel_opening = false;
         let cancel = self.cancel_assistant_shortcut();
         let Some(pane) = self.assistant.panel.take() else {
@@ -1977,6 +2135,9 @@ impl Shell {
 
     pub(crate) fn assistant_escape(&mut self, id: window::Id) -> Task<ShellMessage> {
         if self.assistant.owns_panel(id) {
+            if self.assistant.choosing_approval {
+                return self.assistant_message(Message::ShowApprovals(false));
+            }
             if self.assistant.history_action.is_some() {
                 return self.assistant_message(Message::HistoryAction(None));
             }
@@ -1998,6 +2159,71 @@ mod approval_tests {
     use super::*;
 
     #[test]
+    fn permission_increases_require_a_matching_confirmation() {
+        use ApprovalMode::{AllowAll, Ask, WorkspaceEdits};
+        for (from, to, prompt) in [
+            (Ask, WorkspaceEdits, true),
+            (Ask, AllowAll, true),
+            (WorkspaceEdits, AllowAll, true),
+            (AllowAll, WorkspaceEdits, false),
+            (AllowAll, Ask, false),
+            (WorkspaceEdits, Ask, false),
+            (Ask, Ask, false),
+        ] {
+            let mut state = State {
+                approval_mode: from,
+                choosing_approval: true,
+                ..State::default()
+            };
+            assert_eq!(state.request_mode(to), prompt);
+            assert_eq!(state.pending_mode, prompt.then_some(to));
+            assert_eq!(state.approval_mode, from);
+            state.close_permissions();
+            assert!(!state.confirming());
+            assert_eq!(state.approval_mode, from);
+        }
+    }
+
+    #[test]
+    fn built_in_models_and_an_unavailable_service_disable_the_terminal() {
+        let mut state = State {
+            session: Some("chat".into()),
+            session_provider: Some("local".into()),
+            service: Some(Ok(())),
+            ..State::default()
+        };
+        for model in ["minicpm5-1b", "qwen3.5-0.8b", "lfm3-vl-2b"] {
+            state.model = model.into();
+            assert!(state.terminal_unavailable().is_some());
+        }
+        state.model = "custom".into();
+        assert!(state.terminal_unavailable().is_none());
+        state.service = Some(Err("offline".into()));
+        assert_eq!(state.terminal_unavailable(), Some("offline"));
+    }
+
+    #[test]
+    fn settings_workspace_default_uses_the_picker_warning_on_every_new_chat() {
+        let mut config = agent_harness::starter();
+        agent_harness::apply(
+            &mut config,
+            &agent_harness::Edit::ApprovalDefault(ApprovalMode::WorkspaceEdits),
+        )
+        .unwrap();
+        let preferred = agent_harness::summary(&config).approval_default;
+        let mut chat = State::default();
+        for _ in 0..2 {
+            chat.new_approval(preferred);
+            assert_eq!(chat.approval_mode, ApprovalMode::Ask);
+            assert_eq!(chat.pending_mode, Some(ApprovalMode::WorkspaceEdits));
+            assert!(chat.choosing_approval);
+            chat.close_permissions();
+            assert!(!chat.confirming());
+            assert_eq!(chat.approval_mode, ApprovalMode::Ask);
+        }
+    }
+
+    #[test]
     fn an_allow_all_default_starts_a_new_chat_in_ask_pending_confirmation() {
         let mut chat = State {
             approval_mode: ApprovalMode::AllowAll,
@@ -2006,12 +2232,12 @@ mod approval_tests {
         };
         chat.new_approval(ApprovalMode::AllowAll);
         assert_eq!(chat.approval_mode, ApprovalMode::Ask);
-        assert!(chat.confirming_allow_all && chat.choosing_approval);
+        assert!(chat.confirming() && chat.choosing_approval);
         assert_eq!(chat.screenshots, Screenshots::Off);
 
-        chat.new_approval(ApprovalMode::WorkspaceEdits);
-        assert_eq!(chat.approval_mode, ApprovalMode::WorkspaceEdits);
-        assert!(!chat.confirming_allow_all && !chat.choosing_approval);
+        chat.new_approval(ApprovalMode::Ask);
+        assert_eq!(chat.approval_mode, ApprovalMode::Ask);
+        assert!(!chat.confirming() && !chat.choosing_approval);
     }
 }
 

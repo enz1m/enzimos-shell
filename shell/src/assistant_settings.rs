@@ -1,4 +1,5 @@
 use super::{Message as ParentMessage, SettingsApp};
+use enzimos_shell::agent_harness::terminal::{self, Action};
 use enzimos_shell::agent_harness::{self, ApprovalMode, Edit, Server, Summary};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
@@ -30,7 +31,7 @@ pub(super) struct State {
     server: Option<ServerDraft>,
     skill: Option<SkillDraft>,
     // Turning on terminal commands waits for an explicit confirmation.
-    confirm_terminal: bool,
+    pub(super) terminal: terminal::Control,
 }
 
 #[derive(Default)]
@@ -91,7 +92,7 @@ pub(super) enum Message {
     Created(Result<(), String>),
     Listed(Result<Vec<agent_harness::Skill>, String>),
     Close,
-    Loaded(Result<Option<serde_json::Value>, String>, bool),
+    Loaded(bool, terminal::Snapshot),
     Create,
     Edit(Edit),
     Root(String),
@@ -100,8 +101,9 @@ pub(super) enum Message {
     Models(String, Result<Vec<String>, String>),
     Run(bool),
     Ran(Result<(), String>),
-    Terminal(bool),
-    ConfirmTerminal(bool),
+    Terminal(Action),
+    ConfigChanged,
+    ConfigRead(terminal::Snapshot),
 }
 
 fn list() -> Task<ParentMessage> {
@@ -118,17 +120,11 @@ fn list() -> Task<ParentMessage> {
     )
 }
 
-fn load() -> Task<ParentMessage> {
+fn load(terminal: &mut terminal::Control) -> Task<ParentMessage> {
+    let read = terminal.refresh();
     Task::perform(
-        async {
-            (
-                tokio::task::spawn_blocking(agent_harness::load)
-                    .await
-                    .unwrap_or_else(|_| Err(tr("shell-the-configuration-cannot-be-read").into())),
-                agent_harness::running().await,
-            )
-        },
-        |(config, running)| ParentMessage::Assistant(Message::Loaded(config, running)),
+        async move { tokio::join!(agent_harness::running(), read) },
+        |(running, snapshot)| ParentMessage::Assistant(Message::Loaded(running, snapshot)),
     )
 }
 
@@ -139,12 +135,15 @@ impl SettingsApp {
             return Task::none();
         }
         self.assistant.loading = true;
-        load()
+        load(&mut self.assistant.terminal)
     }
     pub(super) fn assistant_message(&mut self, message: Message) -> Task<ParentMessage> {
         let state = &mut self.assistant;
         match message {
-            Message::Loaded(config, running) => {
+            Message::Loaded(running, snapshot) => {
+                let Some(config) = state.terminal.accept(snapshot) else {
+                    return Task::none();
+                };
                 state.loading = false;
                 state.busy = false;
                 state.running = running;
@@ -331,27 +330,49 @@ impl SettingsApp {
                 Task::none()
             }
             Message::Create => self.assistant_save(agent_harness::starter()),
-            Message::Terminal(true) => {
-                state.confirm_terminal = true;
+            Message::ConfigChanged => {
+                if !state.loading && !state.busy {
+                    return Task::perform(state.terminal.refresh(), |snapshot| {
+                        ParentMessage::Assistant(Message::ConfigRead(snapshot))
+                    });
+                }
                 Task::none()
             }
-            Message::Terminal(false) | Message::ConfirmTerminal(true) => {
-                let on = matches!(message, Message::ConfirmTerminal(true));
-                state.confirm_terminal = false;
-                let Some(Ok(Some(mut config))) = state.config.clone() else {
-                    return Task::none();
-                };
-                if let Err(error) = agent_harness::apply(&mut config, &Edit::TerminalCommands(on)) {
-                    state.error = Some(error);
+            Message::ConfigRead(snapshot) => {
+                if !state.loading
+                    && !state.busy
+                    && let Some(config) = state.terminal.accept(snapshot)
+                {
+                    state.config = Some(config);
+                }
+                Task::none()
+            }
+            Message::Terminal(action) => {
+                if matches!(action, Action::Arm(_) | Action::Cancel) {
+                    state.terminal.request(action);
                     return Task::none();
                 }
-                // The harness reads this setting again at the start of each turn.
-                self.assistant_save(config)
+                if state.busy || state.loading || self.closing {
+                    return Task::none();
+                }
+                let Some(on) = state.terminal.request(action) else {
+                    if matches!(action, Action::Switch(true)) && state.terminal.confirming() {
+                        return Task::batch([
+                            iced::widget::operation::focus("assistant-terminal-cancel"),
+                            Task::perform(state.terminal.arm_after_delay(), |action| {
+                                ParentMessage::Assistant(Message::Terminal(action))
+                            }),
+                        ]);
+                    }
+                    return Task::none();
+                };
+                state.busy = true;
+                state.error = None;
+                Task::perform(terminal::set(on), |result| {
+                    ParentMessage::Assistant(Message::Ran(result))
+                })
             }
-            Message::ConfirmTerminal(false) => {
-                state.confirm_terminal = false;
-                Task::none()
-            }
+            Message::Edit(Edit::TerminalCommands(_)) => Task::none(),
             Message::Edit(edit) => {
                 if let Edit::ApproveProvider(id) = &edit
                     && !self.local_ai.provider_selectable(id)
@@ -427,17 +448,23 @@ impl SettingsApp {
             }
             Message::Ran(result) => {
                 state.error = result.err();
-                load()
+                load(&mut state.terminal)
             }
         }
     }
     fn assistant_save(&mut self, config: serde_json::Value) -> Task<ParentMessage> {
         let state = &mut self.assistant;
+        let previous = state
+            .config
+            .as_ref()
+            .and_then(|v| v.as_ref().ok())
+            .cloned()
+            .flatten();
         state.busy = true;
         state.error = None;
         Task::perform(
             async move {
-                tokio::task::spawn_blocking(move || agent_harness::save(&config))
+                tokio::task::spawn_blocking(move || agent_harness::save(&config, previous.as_ref()))
                     .await
                     .unwrap_or_else(|_| Err(tr("shell-the-configuration-cannot-be-written").into()))
             },
@@ -722,16 +749,22 @@ impl SettingsApp {
         rows = rows.push(
             crate::settings_app::settings_row(tr("shell-agent-terminal"))
                 .icon("terminal")
-                .subtitle(tr("shell-agent-terminal-detail"))
+                .subtitle(
+                    state
+                        .terminal
+                        .blocked()
+                        .unwrap_or_else(|| tr("shell-agent-terminal-detail"))
+                        .to_owned(),
+                )
                 .subtitle_wrap(true)
                 .id_prefix("assistant-terminal".to_owned())
-                .switch(summary.terminal_commands || state.confirm_terminal, |on| {
-                    ParentMessage::Assistant(Message::Terminal(on))
+                .switch(state.terminal.enabled(), |on| {
+                    ParentMessage::Assistant(Message::Terminal(Action::Switch(on)))
                 })
-                .enabled(live)
+                .enabled(live && state.terminal.blocked().is_none() && !state.terminal.confirming())
                 .into_element(),
         );
-        if state.confirm_terminal && !summary.terminal_commands {
+        if state.terminal.confirming() {
             rows = rows.push(
                 column![
                     row![
@@ -751,18 +784,25 @@ impl SettingsApp {
                         iced::widget::space().width(iced::Length::Fill),
                         enz_button(
                             tr("shell-cancel"),
-                            ParentMessage::Assistant(Message::ConfirmTerminal(false)),
+                            ParentMessage::Assistant(Message::Terminal(Action::Cancel)),
                         )
+                        .aria_label(format!(
+                            "{}, {}",
+                            tr("shell-cancel"),
+                            tr("shell-agent-terminal-warning")
+                        ))
                         .id("assistant-terminal-cancel".into())
                         .kind(ButtonKind::Quiet)
                         .into_element(),
                         enz_button(
                             tr("shell-agent-terminal-confirm"),
-                            ParentMessage::Assistant(Message::ConfirmTerminal(true)),
+                            ParentMessage::Assistant(Message::Terminal(
+                                state.terminal.confirm_action()
+                            )),
                         )
                         .id("assistant-terminal-confirm".into())
                         .kind(ButtonKind::Destructive)
-                        .enabled(live)
+                        .enabled(live && state.terminal.armed())
                         .into_element(),
                     ]
                     .spacing(8),

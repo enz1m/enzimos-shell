@@ -1234,11 +1234,12 @@ pub fn change_providers(edit: &ProviderEdit) -> Result<(), String> {
             .map(|p| p.keys().map(|k| json!(k)).collect::<Vec<_>>())
             .unwrap_or_default();
         if harness["providers"] != json!(names) {
+            let previous = harness.clone();
             harness["providers"] = json!(names);
             if !names.contains(&harness["default_provider"]) {
                 harness["default_provider"] = json!("local");
             }
-            crate::agent_harness::save(&harness)?;
+            crate::agent_harness::save(&harness, Some(&previous))?;
             user_service_action("try-restart", "enzimos-agent-harness.service");
         }
     }

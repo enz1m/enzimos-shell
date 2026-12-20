@@ -14,6 +14,8 @@ use std::{
     time::Duration,
 };
 
+pub mod terminal;
+
 const MAX_FRAME: usize = 1 << 20;
 const MAX_CONFIG: u64 = 65536;
 pub const UNIT: &str = "enzimos-agent-harness.service";
@@ -82,10 +84,14 @@ pub fn starter() -> Value {
 /// The stored configuration, `None` when there is none yet.
 pub fn load() -> Result<Option<Value>, String> {
     let path = config_path().ok_or_else(|| tr("shell-no-home-folder"))?;
+    load_at(&path)
+}
+
+fn load_at(path: &Path) -> Result<Option<Value>, String> {
     let file = match std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-        .open(&path)
+        .custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32)
+        .open(path)
     {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -118,10 +124,37 @@ pub fn load() -> Result<Option<Value>, String> {
 }
 
 /// Writes the configuration atomically, private to this user.
-pub fn save(value: &Value) -> Result<(), String> {
+pub fn save(value: &Value, expected: Option<&Value>) -> Result<(), String> {
     let path = config_path().ok_or_else(|| tr("shell-no-home-folder"))?;
     let home = home().ok_or_else(|| tr("shell-no-home-folder"))?;
-    save_at(&path, &home, value)
+    save_checked(&path, &home, value, expected)
+}
+
+// Serialize cooperating writers and reject stale edits, particularly one made
+// before another window revoked terminal access.
+fn save_checked(
+    path: &Path,
+    home: &Path,
+    value: &Value,
+    expected: Option<&Value>,
+) -> Result<(), String> {
+    let directory = path
+        .parent()
+        .ok_or_else(|| tr("shell-no-configuration-folder"))?;
+    std::fs::create_dir_all(directory)
+        .map_err(|_| tr("shell-the-configuration-folder-cannot-be-created"))?;
+    let guard = std::fs::File::open(directory)
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written"))?;
+    guard
+        .lock()
+        .map_err(|_| tr("shell-the-configuration-cannot-be-written"))?;
+    if load_at(path)?.as_ref() != expected {
+        return Err(tr("shell-agent-config-changed").into());
+    }
+    if expected.is_some() && !terminal::writable(path) {
+        return Err(tr("shell-agent-terminal-locked").into());
+    }
+    save_at(path, home, value)
 }
 
 fn save_at(path: &Path, home: &Path, value: &Value) -> Result<(), String> {
@@ -496,6 +529,9 @@ pub fn apply(config: &mut Value, edit: &Edit) -> Result<(), String> {
             config["enzui"]["approval_default"] = json!(mode.wire());
         }
         Edit::TerminalCommands(on) => {
+            if !config["enzui"].is_null() && !config["enzui"].is_object() {
+                return Err(tr("shell-invalid-configuration").into());
+            }
             config["enzui"]["terminal_commands"] = json!(on);
         }
         Edit::AddSkills(path) | Edit::RemoveSkills(path) => {

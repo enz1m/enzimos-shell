@@ -52,6 +52,14 @@ impl SettingsApp {
     }
     pub(super) fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
+            if self.assistant.config.is_some() && !self.closing {
+                self.assistant
+                    .terminal
+                    .changes()
+                    .map(|()| Message::Assistant(assistant_settings::Message::ConfigChanged))
+            } else {
+                Subscription::none()
+            },
             iced::time::every(self.tick_period()).map(|_| Message::Tick),
             if self.page == super::Page::Ai && !self.closing {
                 iced::time::every(std::time::Duration::from_secs(3))
@@ -126,6 +134,11 @@ impl SettingsApp {
                     else {
                         return None;
                     };
+                    if key == Key::Named(Named::Escape) && modifiers.is_empty() {
+                        return Some(Message::Assistant(assistant_settings::Message::Terminal(
+                            enzimos_shell::agent_harness::terminal::Action::Cancel,
+                        )));
+                    }
                     (modifiers == Modifiers::CTRL
                         && key
                             .to_latin(physical_key)

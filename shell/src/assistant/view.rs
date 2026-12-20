@@ -1,3 +1,5 @@
+#[path = "permissions.rs"]
+mod permissions;
 use super::{
     COMPOSER, HistoryAction, Message, Screenshots, TRANSCRIPT, attachments, message, resize,
     shortcuts,
@@ -375,9 +377,6 @@ impl Shell {
                     );
                 }
             } else {
-                if state.choosing_approval {
-                    content = content.push(self.assistant_approvals(&palette));
-                }
                 content = content.push(self.assistant_composer(&palette));
             }
         }
@@ -809,95 +808,17 @@ impl Shell {
         content.width(Length::Fill).height(Length::Fill).into()
     }
 
-    fn assistant_approvals(&self, palette: &Palette) -> Element<'_, ShellMessage> {
-        let state = &self.assistant;
-        if state.confirming_allow_all {
-            return column![
-                enz_text(tr("shell-agent-allow-all-warning"))
-                    .size_px(SMALL)
-                    .wrap(true)
-                    .color(palette.danger)
-                    .into_element(),
-                row![
-                    enz_button(tr("shell-cancel"), message(Message::ShowApprovals(false)))
-                        .id("assistant-approval-cancel".into())
-                        .kind(ButtonKind::Secondary)
-                        .size(ButtonSize::Sm)
-                        .into_element(),
-                    enz_button(
-                        tr("shell-agent-confirm-allow-all"),
-                        message(Message::ConfirmAllowAll)
-                    )
-                    .id("assistant-confirm-allow-all".into())
-                    .kind(ButtonKind::Accent)
-                    .size(ButtonSize::Sm)
-                    .into_element(),
-                ]
-                .spacing(6),
-            ]
-            .spacing(6)
-            .into();
-        }
-        let mut options = column![].spacing(4);
-        for mode in ApprovalMode::ALL {
-            options = options.push(
-                enz_button(mode.label(), message(Message::ChooseApproval(mode)))
-                    .id(format!("assistant-approval-{}", mode.wire()).into())
-                    .kind(if mode == state.approval_mode {
-                        ButtonKind::Secondary
-                    } else {
-                        ButtonKind::Quiet
-                    })
-                    .size(ButtonSize::Sm)
-                    .enabled(!state.approval_busy)
-                    .into_element(),
-            );
-        }
-        let mut screenshots = column![
-            enz_text(tr("shell-agent-screenshots-caption"))
-                .size_px(SMALL)
-                .color(palette.text_muted)
-                .wrap(true)
-                .into_element()
-        ]
-        .spacing(4);
-        for access in Screenshots::ALL {
-            screenshots = screenshots.push(
-                enz_button(access.label(), message(Message::ChooseScreenshots(access)))
-                    .id(format!("assistant-screenshot-policy-{}", access.wire()).into())
-                    .kind(if state.screenshots == access {
-                        ButtonKind::Secondary
-                    } else {
-                        ButtonKind::Quiet
-                    })
-                    .size(ButtonSize::Sm)
-                    .enabled(!state.approval_busy)
-                    .into_element(),
-            );
-        }
-        let mut permissions = column![options, screenshots].spacing(8);
-        if state.session.is_some() && enzimos_shell::desktop_session::mode().managed() {
-            permissions = permissions.push(
-                enz_button(
-                    tr("shell-assistant-control-allow"),
-                    message(Message::AllowDesktopControl),
-                )
-                .id("assistant-desktop-control".into())
-                .kind(ButtonKind::Secondary)
-                .size(ButtonSize::Sm)
-                .enabled(!state.desktop_control_pending)
-                .into_element(),
-            );
-        }
-        permissions.into()
-    }
-
     // The approval label is the composer's only long translated text, so it takes
     // its own line rather than being cut short beside the fixed-width controls.
     fn assistant_approval_needs_row(&self, stop_shown: bool) -> bool {
         let state = &self.assistant;
         let size = enzui_theme::text_scale::effective().apply_px(12.0);
-        let label = state.approval_mode.label().chars().count() as f32 * size * 0.62 + 24.0;
+        let label = permissions::short_label(state.approval_mode)
+            .chars()
+            .count() as f32
+            * size
+            * 0.62
+            + 55.0;
         let (left, right) = state
             .panel
             .as_ref()
@@ -931,7 +852,7 @@ impl Shell {
             && !waiting
             && !too_long
             && !state.approval_busy
-            && !state.confirming_allow_all
+            && !state.confirming()
             && !state.steering
             && !state.attachment_loader.busy();
         let stop = running && empty;
@@ -959,43 +880,11 @@ impl Shell {
         .enabled(stop || can_send)
         .into_element();
 
-        let allow_all = state.approval_mode == ApprovalMode::AllowAll;
-        let approval_label = state.approval_mode.label();
-        let approval_message = message(Message::ShowApprovals(!state.choosing_approval));
-        let approval_enabled = !running && !state.approval_busy;
+        let approval = self.permission_trigger(palette);
         let (approval_row, approval) = if self.assistant_approval_needs_row(running && !stop) {
-            let label = container(
-                enz_text(approval_label)
-                    .size_px(12.0)
-                    .weight(Weight::Semibold)
-                    .wrap(true)
-                    .into_element(),
-            )
-            .padding([4, 8]);
-            let wrapped = enz_pressable(label.into(), approval_message)
-                .width(Length::Shrink)
-                .id("assistant-approval-policy".into())
-                .aria_label(approval_label)
-                .style(if allow_all {
-                    PressableStyle::Chip
-                } else {
-                    PressableStyle::Plain
-                })
-                .enabled(approval_enabled)
-                .into_element();
-            (Some(wrapped), None)
+            (Some(approval), None)
         } else {
-            let button = enz_button(approval_label, approval_message)
-                .id("assistant-approval-policy".into())
-                .kind(if allow_all {
-                    ButtonKind::Secondary
-                } else {
-                    ButtonKind::Quiet
-                })
-                .size(ButtonSize::Sm)
-                .enabled(approval_enabled)
-                .into_element();
-            (None, Some(button))
+            (None, Some(approval))
         };
         let mut options = row![]
             .push(approval)
@@ -1039,7 +928,7 @@ impl Shell {
                 "shell-ask-anything"
             }))
             .enabled(!waiting)
-            .read_only(state.model_picker.open)
+            .read_only(state.model_picker.open || state.choosing_approval)
             .variant(TextAreaVariant::Plain)
             .auto_grow(1, 6)
             .id(COMPOSER)

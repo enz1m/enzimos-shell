@@ -70,6 +70,7 @@ pub(crate) enum Message {
     Toggle,
     PanelPrepared(u64, Result<ControlGeometry, String>),
     Hidden(window::Id),
+    BlurTarget(u64, Option<String>),
     Close,
     Sessions(Result<Vec<SessionRow>, String>),
     Loaded(String, Result<Value, String>),
@@ -184,6 +185,7 @@ pub(crate) struct State {
     hide_serial: u64,
     pub panel: Option<Pane>,
     panel_serial: u64,
+    focus_serial: u64,
     panel_opening: bool,
     drag: Option<resize::Drag>,
     model_picker: models::State,
@@ -239,6 +241,14 @@ pub(crate) struct State {
 }
 
 impl State {
+    fn dismiss_after_blur(&self, serial: u64, class: Option<&str>) -> bool {
+        serial == self.focus_serial
+            && !matches!(
+                class,
+                Some("dev.enzim.AgentConsent" | "dev.enzim.AssistantPanel")
+            )
+    }
+
     /// The setup a chat with the local model waits for, if any.
     pub(crate) fn waiting_for_ai(&self) -> Option<&Readiness> {
         let key = self.readiness_key();
@@ -1024,6 +1034,15 @@ impl Shell {
                     .is_some_and(|pane| pane.window == id && !pane.visible)
                 {
                     self.force_close_assistant()
+                } else {
+                    Task::none()
+                }
+            }
+            Message::BlurTarget(serial, class) => {
+                if self.assistant.dismiss_after_blur(serial, class.as_deref())
+                    && self.assistant_closes_on_blur()
+                {
+                    self.close_assistant()
                 } else {
                     Task::none()
                 }
@@ -1953,6 +1972,7 @@ impl Shell {
         if !self.desired_settings.assistant_enabled || !self.chrome_shown() {
             return Task::none();
         }
+        self.assistant.focus_serial += 1;
         self.assistant.shown = false;
         self.assistant.hover = false;
         if let Some(pane) = self.assistant.panel.as_mut() {
@@ -2035,6 +2055,17 @@ impl Shell {
         Task::batch([cancel, self.finish_panel_close(pane.window), place])
     }
 
+    fn assistant_closes_on_blur(&self) -> bool {
+        self.desired_settings.assistant_close_on_blur
+            && !self.desired_settings.assistant_pinned
+            && !self.assistant.attachment_loader.choosing()
+            && self
+                .assistant
+                .panel
+                .as_ref()
+                .is_some_and(|pane| pane.started && pane.visible)
+    }
+
     pub(crate) fn assistant_window_event(
         &mut self,
         id: window::Id,
@@ -2049,6 +2080,7 @@ impl Shell {
         }
         match event {
             window::Event::Focused => {
+                self.assistant.focus_serial += 1;
                 if let Some(pane) = self
                     .assistant
                     .panel
@@ -2063,20 +2095,20 @@ impl Shell {
             }
             window::Event::Unfocused => {
                 self.assistant.drag = None;
-                // The attachment portal temporarily takes focus from its parent.
-                if self.desired_settings.assistant_close_on_blur
-                    && !self.desired_settings.assistant_pinned
-                    && !self.assistant.attachment_loader.choosing()
-                    && self
-                        .assistant
-                        .panel
-                        .as_ref()
-                        .is_some_and(|pane| pane.started && pane.visible)
-                {
-                    self.close_assistant()
-                } else {
-                    self.cancel_assistant_shortcut()
+                let cancel = self.cancel_assistant_shortcut();
+                if !self.assistant_closes_on_blur() {
+                    return cancel;
                 }
+                // Wayland reports focus loss without identifying the receiving window.
+                self.assistant.focus_serial += 1;
+                let serial = self.assistant.focus_serial;
+                let compositor = self.compositor.clone();
+                Task::batch([
+                    cancel,
+                    perform(
+                        async move { Message::BlurTarget(serial, compositor.active_class().await) },
+                    ),
+                ])
             }
             window::Event::CloseRequested => self.close_assistant(),
             window::Event::Closed => {
@@ -2157,6 +2189,17 @@ impl Shell {
 #[cfg(test)]
 mod approval_tests {
     use super::*;
+
+    #[test]
+    fn consent_borrows_focus_without_dismissing_the_panel() {
+        let mut state = State::default();
+        let serial = state.focus_serial;
+        assert!(!state.dismiss_after_blur(serial, Some("dev.enzim.AgentConsent")));
+        assert!(state.dismiss_after_blur(serial, Some("dev.enzim.Calendar")));
+        assert!(state.dismiss_after_blur(serial, None));
+        state.focus_serial += 1;
+        assert!(!state.dismiss_after_blur(serial, Some("dev.enzim.Calendar")));
+    }
 
     #[test]
     fn permission_increases_require_a_matching_confirmation() {

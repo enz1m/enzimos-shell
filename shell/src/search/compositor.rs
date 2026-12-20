@@ -17,8 +17,6 @@ pub struct IslandPlacement {
     pub attachment: crate::reveal::Attachment,
     /// Joined to the frame's bar rather than floating by the islands.
     pub frame: bool,
-    /// The card dims the rest of the screen.
-    pub dim: bool,
     pub overview: bool,
 }
 impl IslandPlacement {
@@ -26,7 +24,7 @@ impl IslandPlacement {
         // The window keeps shadow room around the card (`reveal::margins`).
         let m = crate::reveal::margins(self.bottom, self.attachment);
         format!(
-            "{{x={},bar_end={},side_gap={},far_gap={},bottom={},ml={},mt={},mr={},mb={},dim={},frame={},overview={}}}",
+            "{{x={},bar_end={},side_gap={},far_gap={},bottom={},ml={},mt={},mr={},mb={},frame={},overview={}}}",
             self.local_x,
             self.bar_end,
             self.side_gap,
@@ -36,7 +34,6 @@ impl IslandPlacement {
             m.top,
             m.right,
             m.bottom,
-            self.dim,
             self.frame,
             self.overview
         )
@@ -719,8 +716,6 @@ impl Compositor {
                     attachment,
                     frame: false,
                     overview: false,
-                    // A panel joined to the bar stays one surface with it, undimmed.
-                    dim: matches!(attachment, crate::reveal::Attachment::Island { .. }),
                 }),
             });
         }
@@ -764,7 +759,6 @@ impl Compositor {
                 attachment,
                 frame: true,
                 overview: false,
-                dim: matches!(attachment, crate::reveal::Attachment::Island { .. }),
             }),
         })
     }

@@ -3,7 +3,7 @@
 #include <cmath>
 
 namespace Enzui {
-inline double searchDimProgress(double from, double goal, double seconds) {
+inline double panelDimProgress(double from, double goal, double seconds) {
     const auto t = std::clamp(seconds / 0.100, 0.0, 1.0);
     if (t == 1) return goal;
     const auto remaining = 1 - t;

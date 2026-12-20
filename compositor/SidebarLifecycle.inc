@@ -51,7 +51,7 @@ static void init(HANDLE handle) {
         resetBarRegions();
         clearRail();
         pocket = {};
-        searchDim = {};
+        resetPanelDim();
         panelAnchors.clear();
         panelFrameWake.reset();
         railFramesUntil.reset();
@@ -174,8 +174,7 @@ static void init(HANDLE handle) {
         alignResizeBacking();
         updateChromeCursor();
         workspaceFullscreenPainted = false;
-        tickSearchDim();
-        tickOverviewBackdrop();
+        tickPanelDim();
         tickPocket(Time::steadyNow());
         hideParkingWorkspace();
         const auto focused = Desktop::focusState()->window();
@@ -250,8 +249,7 @@ static void init(HANDLE handle) {
                 Fullscreen::controller()->isFullscreen(window.lock()))
                 workspaceFullscreenPainted = true;
         }
-        paintOverviewBackdrop(stage);
-        paintSearchDim(stage);
+        paintPanelDim(stage);
         if (stage == RENDER_POST_WALLPAPER)
             paintWorkspaceTransition();
         if (stage == RENDER_POST_WINDOWS && g_pHyprRenderer->m_renderData.pMonitor == output && !redirect) {
@@ -350,7 +348,7 @@ static void init(HANDLE handle) {
     });
 }
 static void exit(HANDLE handle) {
-    searchDim = {};
+    resetPanelDim();
     damage();
     renderListener.reset();
     frameListener.reset();

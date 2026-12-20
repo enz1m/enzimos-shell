@@ -404,7 +404,6 @@ impl Shell {
     pub(super) fn set_search_geometry(&mut self, geometry: SearchGeometry) -> iced::Size {
         self.search.geometry = Some((geometry.body_max, geometry.output));
         self.search.island = geometry.island.map(|island| IslandPlacement {
-            dim: island.dim && !self.search.overview,
             overview: self.search.overview,
             ..island
         });

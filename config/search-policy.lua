@@ -138,7 +138,7 @@ function enzui_search_present(owner,output,width,height,epoch,island,fade)
             dispatch(hl.dsp.window.pin({window=w,action=pinned and "on" or "off"}))
         end
         dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"}))
-        local dim=island==nil or island.dim==true
+        local dim=island==nil or island.overview~=true
         enzui_search_background_fade=fade~=false
         search_dim(owner,w,epoch,dim,enzui_search_background_fade)
         dispatch(hl.dsp.focus({window=w}))

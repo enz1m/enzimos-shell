@@ -885,9 +885,8 @@ impl Compositor {
             return Err(tr("shell-invalid-spread-geometry").into());
         }
         let size = serde_json::json!(format!("{width} {height}"));
-        let pinned = !overview;
         let lua = format!(
-            "hl.window_rule({{name='desktop-overlay-windowspread',match={{class='^dev[.]enzim[.]WindowSpread$'}},float=true,pin={pinned},monitor={},move={},size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_blur=true,no_xdg_drags=true,no_initial_focus={overview}}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=='dev.enzim.WindowSpread' then hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={x},y={y}}})) end end",
+            "hl.window_rule({{name='desktop-overlay-windowspread',match={{class='^dev[.]enzim[.]WindowSpread$'}},float=true,pin=true,monitor={},move={},size={size},min_size={size},max_size={size},border_size=0,rounding=0,decorate=false,no_anim=true,no_shadow=true,no_blur=true,no_xdg_drags=true,no_initial_focus={overview}}});for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={} and w.class=='dev.enzim.WindowSpread' then hl.dispatch(hl.dsp.window.resize({{window=w,x={width},y={height}}})) hl.dispatch(hl.dsp.window.move({{window=w,x={x},y={y}}})) end end",
             serde_json::to_string(&desktop.output_name).expect("serializing a string cannot fail"),
             serde_json::json!("0 0"),
             std::process::id(),
@@ -899,7 +898,11 @@ impl Compositor {
     }
 
     /// Hides the spread's windows while its pictures stand in for them.
-    pub async fn spread_hide(&self, addresses: &[String]) -> Result<(), String> {
+    pub async fn spread_hide(
+        &self,
+        addresses: &[String],
+        output: Option<&str>,
+    ) -> Result<(), String> {
         let list = addresses
             .iter()
             .map(|address| spread_address(address))
@@ -907,7 +910,14 @@ impl Compositor {
         let reply = self
             .request(&[
                 "eval",
-                &format!("return enzui_spread_hide({{{}}})", list.join(",")),
+                &format!(
+                    "return enzui_spread_hide({{{}}}, {})",
+                    list.join(","),
+                    output.map_or_else(
+                        || "nil".to_owned(),
+                        |name| serde_json::json!(name).to_string()
+                    )
+                ),
             ])
             .await?;
         if reply.trim() == "ok" {

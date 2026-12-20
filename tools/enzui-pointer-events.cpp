@@ -13,6 +13,7 @@
 static HANDLE owner = nullptr;
 static SP<Event::CEventBus::CCustomEvent> pointerEvent;
 static SP<Event::CEventBus::CCustomEvent> edgePositionEvent;
+static SP<Event::CEventBus::CCustomEvent> workspacePositionEvent;
 static CHyprSignalListener pointerListener;
 static CHyprSignalListener motionListener;
 static CHyprSignalListener touchListener;
@@ -42,12 +43,16 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     pointerEvent = makeShared<CustomEvent>("enzui.pointer_button", std::vector<CustomEvent::eType>{CustomEvent::TYPE_INT, CustomEvent::TYPE_INT});
     edgePositionEvent = makeShared<CustomEvent>("enzui.edge_position",
         std::vector<CustomEvent::eType>{CustomEvent::TYPE_DOUBLE, CustomEvent::TYPE_DOUBLE, CustomEvent::TYPE_BOOL});
-    if (!HyprlandAPI::addEvent(owner, pointerEvent) || !HyprlandAPI::addEvent(owner, edgePositionEvent) ||
+    workspacePositionEvent = makeShared<CustomEvent>("enzui.workspace_position",
+        std::vector<CustomEvent::eType>{CustomEvent::TYPE_STRING, CustomEvent::TYPE_INT, CustomEvent::TYPE_INT, CustomEvent::TYPE_INT});
+    if (!HyprlandAPI::addEvent(owner, workspacePositionEvent) || !HyprlandAPI::addEvent(owner, pointerEvent) || !HyprlandAPI::addEvent(owner, edgePositionEvent) ||
         !HyprlandAPI::addLuaFunction(owner, "enzui_pointer_events", "version", version))
         throw std::runtime_error("Cannot register enzUI pointer event observer");
+    HyprlandAPI::addLuaFunction(owner, "enzui_pointer_events", "workspace_position", version);
     HyprlandAPI::addLuaFunction(owner, "enzui_pointer_events", "counters", counters);
     reloadListener = Event::bus()->m_events.config.reloaded.listen([] {
         // Lua listeners are recreated on reload while plugin-owned events survive.
+        Event::bus()->m_events.pluginEventAdded.emit(workspacePositionEvent);
         Event::bus()->m_events.pluginEventAdded.emit(pointerEvent);
         Event::bus()->m_events.pluginEventAdded.emit(edgePositionEvent);
         ready = true;
@@ -101,7 +106,10 @@ APICALL EXPORT void PLUGIN_EXIT() {
     HyprlandAPI::removeEvent(owner, "enzui.pointer_button");
     HyprlandAPI::removeEvent(owner, "enzui.edge_position");
     HyprlandAPI::removeLuaFunction(owner, "enzui_pointer_events", "version");
+    HyprlandAPI::removeLuaFunction(owner, "enzui_pointer_events", "workspace_position");
     HyprlandAPI::removeLuaFunction(owner, "enzui_pointer_events", "counters");
+    HyprlandAPI::removeEvent(owner, "enzui.workspace_position");
+    workspacePositionEvent.reset();
     pointerEvent.reset();
     edgePositionEvent.reset();
     owner = nullptr;

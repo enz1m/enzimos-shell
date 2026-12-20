@@ -1,5 +1,7 @@
 mod close;
 mod drag;
+mod outline;
+mod pages;
 
 use super::{Message, Shell, window_settings};
 use close::{CloseState, caption_line};
@@ -19,6 +21,7 @@ use iced::widget::{column, container, image, mouse_area, pin, stack};
 use iced::{Element, Length, Padding, Subscription, Task, window};
 use std::{
     cell::Cell,
+    collections::BTreeMap,
     time::{Duration, Instant},
 };
 
@@ -31,7 +34,7 @@ const GAP: f32 = 28.0;
 const CAPTION_TEXT: f32 = 13.0;
 const CAPTION_GAP: f32 = 8.0;
 const CAPTION_PADDING_Y: f32 = 5.0;
-const RING: f32 = 5.0;
+const RING: f32 = 6.0;
 const CLOSE_SIZE: f32 = 32.0;
 const WINDOW_KEYS: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
 const STRIP_GAP: f32 = 8.0;
@@ -62,6 +65,7 @@ pub(crate) struct Loaded {
     rounding: f32,
     area: [f32; 4],
     entries: Vec<Entry>,
+    pages: BTreeMap<i64, Vec<Entry>>,
     insets: Padding,
     strip: Option<Rect>,
 }
@@ -136,6 +140,11 @@ pub(crate) struct Spread {
     rounding: f32,
     area: [f32; 4],
     entries: Vec<Entry>,
+    pages: BTreeMap<i64, Vec<Entry>>,
+    position: Option<pages::Position>,
+    previous_desktop: i64,
+    floating_outline: outline::Outline,
+    tiled_outline: outline::Outline,
     selected: Option<u64>,
     hovered: Option<u64>,
     insets: Padding,
@@ -226,6 +235,7 @@ pub(crate) enum SpreadMessage {
     Toggle,
     Overview(OverviewBand),
     Desktop(u32),
+    Position(i64, i64, i32),
     Loaded(u64, Result<Loaded, String>),
     Allocated(u64, Vec<image::Allocation>),
     Presented(window::Id),
@@ -243,7 +253,6 @@ pub(crate) enum SpreadMessage {
     Dismiss,
     Key(Named),
     Restored(u64, Result<(), String>),
-    Finished(u64),
     Focused(Result<(), String>),
 }
 
@@ -282,6 +291,14 @@ fn ease_in_out(t: f32) -> f32 {
 }
 
 impl Spread {
+    fn outline(&self, entry: &Entry) -> outline::Outline {
+        if entry.window.floating {
+            self.floating_outline
+        } else {
+            self.tiled_outline
+        }
+    }
+
     pub(crate) fn owns(&self, id: window::Id) -> bool {
         self.window == Some(id)
     }
@@ -376,16 +393,7 @@ impl Spread {
 
     fn motion_finished(&self, at: Instant) -> bool {
         self.frames.get().is_some_and(|frames| {
-            let duration = self.settle.as_ref().map_or_else(
-                || {
-                    if self.phase == Phase::Open {
-                        DURATION
-                    } else {
-                        self.duration
-                    }
-                },
-                |settle| settle.duration,
-            );
+            let duration = self.settle.as_ref().map_or(self.duration, |s| s.duration);
             at >= frames.first && at.duration_since(frames.first).as_secs_f32() >= duration
         })
     }
@@ -484,7 +492,7 @@ async fn load(
     overview: Option<OverviewBand>,
     dock: Option<(DockPosition, DockGeometry)>,
 ) -> Result<Loaded, String> {
-    let desktop = compositor.spread_windows(overview.is_some()).await?;
+    let mut desktop = compositor.spread_windows(overview.is_some()).await?;
     // The overview opens on an empty desktop too, for Search and the desktops.
     if desktop.windows.is_empty() && overview.is_none() {
         return Err(tr("shell-no-windows-to-spread").into());
@@ -524,16 +532,24 @@ async fn load(
         None => (None, insets),
     };
     let places = arrange(&desktop.windows, area, insets);
+    let pages = pages::prepare(
+        root.clone(),
+        std::mem::take(&mut desktop.pages),
+        area,
+        insets,
+        desktop.scale,
+    );
     let capture = iced::futures::future::join_all(desktop.windows.iter().zip(&places).map(
         |(window, (_, to))| {
             let (w, h) = picture_pixels(*to, desktop.scale);
             enzimos_shell::previews::capture_window(root.clone(), window.address.clone(), w, h)
         },
     ));
-    let (placed, (rounding, _), pictures) = iced::futures::join!(
+    let (placed, (rounding, _), pictures, pages) = iced::futures::join!(
         compositor.prepare_spread(&desktop, overview.is_some()),
         compositor.window_rounding(),
         capture,
+        pages,
     );
     placed?;
     let mut entries: Vec<_> = desktop
@@ -558,6 +574,7 @@ async fn load(
         rounding,
         area,
         entries,
+        pages,
         insets,
         strip,
     })
@@ -638,25 +655,19 @@ fn tile_label(entry: &Entry) -> String {
 fn framed_picture<'a>(
     entry: &'a Entry,
     r: Rect,
-    rounding: f32,
+    spread: &Spread,
     selected: bool,
     palette: &enzui_theme::Palette,
 ) -> Element<'a, Message> {
-    let radius = rounding * r.width / entry.from.width.max(1.0);
-    let accent = palette.accent;
-    container(tile_picture(entry, r, radius, palette))
-        .padding(RING)
-        .width(r.width + 2.0 * RING)
-        .height(r.height + 2.0 * RING)
-        .style(move |_| container::Style {
-            border: iced::Border {
-                radius: (radius + RING).into(),
-                width: if selected { 3.0 } else { 0.0 },
-                color: accent,
-            },
-            ..Default::default()
-        })
-        .into()
+    let radius = spread.rounding.min(r.width.min(r.height) * 0.5);
+    stack![
+        container(tile_picture(entry, r, radius, palette))
+            .padding(RING)
+            .width(r.width + 2.0 * RING)
+            .height(r.height + 2.0 * RING),
+        spread.outline(entry).layer(selected, radius, RING),
+    ]
+    .into()
 }
 
 fn picture_button<'a>(
@@ -785,6 +796,8 @@ fn tile_caption<'a>(
             })
             .into_element(),
         );
+    } else {
+        controls = controls.push(iced::widget::space().width(CLOSE_SIZE).height(CLOSE_SIZE));
     }
     controls.into()
 }
@@ -809,6 +822,12 @@ impl Shell {
                 Task::none()
             }
             SpreadMessage::Desktop(id) => self.overview_select_desktop(id),
+            SpreadMessage::Position(active, other, offset) => {
+                self.spread.position = pages::Position::new(active, other, offset)
+                    .filter(|_| self.activities && self.spread.duration > 0.0);
+                self.redraw_only = self.spread.window;
+                Task::none()
+            }
             SpreadMessage::Loaded(sent, result)
                 if sent == generation && self.spread.phase == Phase::Loading =>
             {
@@ -820,6 +839,7 @@ impl Shell {
                         self.spread.rounding = loaded.rounding;
                         self.spread.area = loaded.area;
                         self.spread.entries = loaded.entries;
+                        self.spread.pages = loaded.pages;
                         self.spread.insets = loaded.insets;
                         self.spread.strip = loaded.strip;
                         self.open_spread_window()
@@ -986,6 +1006,9 @@ impl Shell {
                 if self.spread.drops.moving == Some((sent, id)) =>
             {
                 self.spread.drops.moving = None;
+                if result.is_ok() {
+                    self.spread.remember_move(id);
+                }
                 match result {
                     Err(error) => {
                         self.spread.drops.placements.pop();
@@ -1033,15 +1056,9 @@ impl Shell {
                 if let Err(error) = result {
                     self.notice = Some(error);
                 }
-                // The windows fade back in under the pictures before those go.
-                Task::perform(
-                    async { tokio::time::sleep(Duration::from_millis(140)).await },
-                    move |()| Message::Spread(SpreadMessage::Finished(generation)),
-                )
+                self.end_spread()
             }
             SpreadMessage::Restored(..) => Task::none(),
-            SpreadMessage::Finished(sent) if sent == generation => self.end_spread(),
-            SpreadMessage::Finished(_) => Task::none(),
             SpreadMessage::Focused(result) => {
                 if let Err(error) = result {
                     self.notice = Some(error);
@@ -1058,6 +1075,16 @@ impl Shell {
         let desktop = i64::from(desktops.active);
         if self.spread_desktop() == Some(desktop) {
             return Task::none();
+        }
+        if self.spread.phase == Phase::Open && self.spread.hidden {
+            let empty = desktops
+                .entries
+                .iter()
+                .any(|d| d.id == desktops.active && d.windows == 0);
+            if self.spread.switch_page(desktop, empty) {
+                self.redraw_only = None;
+                return self.refresh_overview_search();
+            }
         }
         self.spread = Spread {
             generation: self.spread.generation,
@@ -1102,7 +1129,11 @@ impl Shell {
 
     fn open_spread_window(&mut self) -> Task<Message> {
         let reduced = self.window_tokens(None).motion.reduced_motion;
-        self.spread.duration = if reduced {
+        let p = &self.desired_settings.compositor;
+        let accent = self.base_tokens().palette.accent;
+        self.spread.floating_outline = outline::Outline::new(p, accent, true, reduced);
+        self.spread.tiled_outline = outline::Outline::new(p, accent, false, reduced);
+        self.spread.duration = if reduced || !self.desired_settings.compositor.animations {
             0.0
         } else {
             DURATION
@@ -1134,6 +1165,7 @@ impl Shell {
             .spread
             .entries
             .iter()
+            .chain(self.spread.pages.values().flatten())
             .filter_map(|entry| entry.picture.clone())
             .chain(
                 self.previews
@@ -1192,12 +1224,18 @@ impl Shell {
             .spread
             .entries
             .iter()
+            .chain(self.spread.pages.values().flatten())
             .map(|entry| entry.window.address.clone())
             .collect();
         let compositor = self.compositor.clone();
         let generation = self.spread.generation;
+        let output = self
+            .spread
+            .output
+            .clone()
+            .filter(|_| self.spread.strip.is_some());
         Task::perform(
-            async move { compositor.spread_hide(&addresses).await },
+            async move { compositor.spread_hide(&addresses, output.as_deref()).await },
             move |result| Message::Spread(SpreadMessage::Hidden(generation, result)),
         )
     }
@@ -1226,6 +1264,7 @@ impl Shell {
     }
 
     pub(crate) fn close_spread(&mut self, chosen: Option<usize>) -> Task<Message> {
+        self.spread.position = None;
         let with_search = self.activities;
         let search = self.overview_spread_closing();
         let spread = match self.spread.phase {
@@ -1477,14 +1516,16 @@ impl Shell {
     fn overview_strip(&self, strip: Rect, palette: &enzui_theme::Palette) -> Element<'_, Message> {
         let p = palette.clone();
         let aspect = (self.spread.area[2] / self.spread.area[3].max(1.0)).clamp(0.5, 4.0);
-        let height = (strip.height - 6.0).max(1.0);
+        let outline = self.spread.floating_outline;
+        let radius = self.spread.rounding;
+        let height = (strip.height - 2.0 * RING).max(1.0);
         let mut cards = iced::widget::row![]
             .spacing(14)
             .align_y(iced::Alignment::Center);
         if let Some(desktops) = &self.desktops {
             let count = desktops.entries.len();
             let width = (height * aspect)
-                .min((strip.width + 14.0) / count as f32 - 20.0)
+                .min((strip.width + 14.0) / count as f32 - (14.0 + 2.0 * RING))
                 .max(32.0);
             for (index, desktop) in desktops.entries.iter().enumerate() {
                 let active = desktop.id == desktops.active;
@@ -1515,7 +1556,7 @@ impl Shell {
                     .style(move |_| container::Style {
                         background: Some(iced::Color { a: 0.08, ..p.text }.into()),
                         border: iced::Border {
-                            radius: 8.0.into(),
+                            radius: radius.into(),
                             width: 1.0,
                             color: iced::Color { a: 0.22, ..p.text },
                         },
@@ -1527,7 +1568,7 @@ impl Shell {
                         .fit(enzui_widgets::image::EnzImageFit::Cover)
                         .width(Length::Fixed(size.width))
                         .height(Length::Fixed(size.height))
-                        .radius(8.0)
+                        .radius(radius)
                         .into_element()
                 } else {
                     container(enz_icon("monitor").size(22.0).into_element())
@@ -1536,7 +1577,7 @@ impl Shell {
                         .style(move |_| container::Style {
                             background: Some(p.surface_alt.into()),
                             border: iced::Border {
-                                radius: 8.0.into(),
+                                radius: radius.into(),
                                 ..Default::default()
                             },
                             ..Default::default()
@@ -1572,25 +1613,27 @@ impl Shell {
                 };
                 let mut tokens = enzui_widgets::clickable::ClickableTokens::from_palette(&p);
                 tokens.background = iced::Color::TRANSPARENT;
-                tokens.border = if active {
-                    p.accent
-                } else {
-                    iced::Color::TRANSPARENT
-                };
+                tokens.focus_ring_width = 0.0;
+                let framed = stack![
+                    container(picture)
+                        .padding(RING)
+                        .width(size.width + 2.0 * RING)
+                        .height(size.height + 2.0 * RING),
+                    outline.layer(active, radius, RING)
+                ];
                 cards = cards.push(
                     enzui_widgets::clickable::enz_clickable(
-                        picture,
+                        framed,
                         Message::Spread(SpreadMessage::Desktop(desktop.id)),
                     )
                     .aria_label(enzimos_shell::tr!("workspace-caption", "number" => index + 1, "windows" => desktop.windows, "current" => if active { "yes" } else { "no" }))
                     .description(tr("shell-select-desktop"))
                     .id(drag::desktop_widget(desktop.id))
                     .tokens(tokens)
-                    .width(size.width + 6.0)
-                    .height(size.height + 6.0)
-                    .padding(3)
-                    .radius(11.0)
-                    .border_width(2.0)
+                    .width(size.width + 2.0*RING)
+                    .height(size.height + 2.0*RING)
+                    .padding(0)
+                    .radius(radius + RING)
                     .into_element(),
                 );
             }
@@ -1630,7 +1673,11 @@ impl Shell {
                 if let Some((rect, strip)) = strip {
                     layers.push(pin(strip).x(rect.x).y(rect.y).into());
                 }
-                self.resting_tiles(&palette, &mut layers);
+                if let Some(position) = self.spread.position {
+                    layers.push(self.sliding_pages(position, &palette));
+                } else {
+                    self.resting_tiles(&self.spread.entries, &palette, &mut layers);
+                }
             } else {
                 let direction = if self.bar == enzimos_shell::settings::BarEdge::Bottom {
                     1.0
@@ -1653,6 +1700,7 @@ impl Shell {
         if self.spread.strip.is_none()
             || self.spread.phase != Phase::Open
             || self.spread.is_reflowing()
+            || self.spread.position.is_some()
             || self.spread.drops.moving.is_some()
         {
             return Some(view);
@@ -1681,17 +1729,22 @@ impl Shell {
 
     fn resting_tiles<'a>(
         &'a self,
+        entries: &'a [Entry],
         palette: &enzui_theme::Palette,
         layers: &mut Vec<Element<'a, Message>>,
     ) {
         let overview = self.spread.strip.is_some();
-        let close_tile = self.spread.current_tile();
+        let close_tile = if self.spread.position.is_some() {
+            entries.last().map(|e| e.window.stable_id)
+        } else {
+            self.spread.current_tile()
+        };
         let footer = caption_height();
-        for entry in &self.spread.entries {
+        for entry in entries {
             let r = entry.to;
             let id = entry.window.stable_id;
             let selected = self.spread.selected == Some(id) || self.spread.hovered == Some(id);
-            let picture = framed_picture(entry, r, self.spread.rounding, selected, palette);
+            let picture = framed_picture(entry, r, &self.spread, selected, palette);
             let label = tile_label(entry);
             let pick = picture_button(picture, entry, &label, overview);
             let chip = tile_caption(
@@ -1703,8 +1756,7 @@ impl Shell {
                 palette,
             );
             let hover = Message::Spread(SpreadMessage::Hover(id));
-            let caption_y =
-                caption_line(r, self.spread.entries.iter().map(|other| other.to)) + CAPTION_GAP;
+            let caption_y = caption_line(r, entries.iter().map(|other| other.to)) + CAPTION_GAP;
             if overview {
                 let width = r.width + 2.0 * RING;
                 let height = caption_y - r.y + RING + footer;
@@ -1771,6 +1823,7 @@ mod tests {
             window: SpreadWindow {
                 address: "0xa".into(),
                 stable_id: 10,
+                floating: true,
                 pid: 42,
                 title: String::new(),
                 class: String::new(),
@@ -1794,6 +1847,29 @@ mod tests {
             unavailable: 0,
             missing: vec![],
         }
+    }
+
+    #[test]
+    fn prepared_desktops_swap_without_opening_or_recapturing() {
+        let mut shell = overview_with_window();
+        shell.spread.hidden = true;
+        shell.spread.ready = true;
+        shell.spread.area = [0.0, 0.0, 1440.0, 900.0];
+        let mut other = shell.spread.entries[0].clone();
+        other.window.stable_id = 20;
+        shell.spread.pages.insert(3, vec![other]);
+        let generation = shell.spread.generation;
+        switch(&mut shell);
+        assert!(shell.spread.hidden && shell.spread.ready);
+        assert_eq!(shell.spread.phase, Phase::Open);
+        assert_eq!(shell.spread.generation, generation);
+        assert_eq!(shell.spread.entries[0].window.stable_id, 20);
+        assert_eq!(shell.spread.pages[&2][0].window.stable_id, 10);
+        assert_eq!(shell.spread.previous_desktop, 2);
+        assert!(shell.spread.switch_page(2, false));
+        assert_eq!(shell.spread.entries[0].window.stable_id, 10);
+        assert!(shell.spread.switch_page(4, true));
+        assert!(shell.spread.entries.is_empty());
     }
 
     fn switch(shell: &mut Shell) {

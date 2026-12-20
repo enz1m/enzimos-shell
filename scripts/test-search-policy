@@ -220,7 +220,10 @@ assert(enzui_search_present(42,monitor.name,620,90,29,island).ok and search.at.y
 active=app
 assert(enzui_search_follow(42,29).ok and active==search and search.pinned)
 assert(not pcall(enzui_search_follow,42,28))
-assert(enzui_search_park(42,30).ok and not search.pinned)
+enzui_search_return={window=app,stable_id=app.stable_id,pid=app.pid,owner=42}
+app.workspace.id=2
+assert(enzui_search_park(42,30).ok and not search.pinned and active==panel)
+app.workspace.id=1
 assert(pointer.x==712.5 and pointer.y==540.25)
 monitor.transform=1
 assert(enzui_search_present(42,monitor.name,620,570,31).ok)

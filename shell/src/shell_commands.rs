@@ -12,6 +12,9 @@ impl Shell {
     pub(crate) fn command_subscription(&self) -> iced::Subscription<Message> {
         self.compositor.commands().map(|event| match event {
             Event::Command(command) => Message::Command(command),
+            Event::SpreadPosition(active, other, offset) => Message::Spread(
+                crate::window_spread::SpreadMessage::Position(active, other, offset),
+            ),
             Event::OverviewSwipe(swipe) => Message::OverviewSwipe(swipe),
             Event::AssistantEdge(contact) => {
                 crate::assistant::message(crate::assistant::Message::Corner(contact))

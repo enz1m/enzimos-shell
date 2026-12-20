@@ -208,7 +208,7 @@ function enzui_search_park(owner,epoch)
         local saved=enzui_search_return
         if saved and saved.owner==owner then
             local ok,valid=pcall(function() return local_window(saved.window) and saved.window.stable_id==saved.stable_id and saved.window.pid==saved.pid and saved.window.workspace and type(saved.window.workspace.id)=="number" end)
-            if ok and valid then target=saved.window end
+            if ok and valid and (not w.pinned or saved.window.workspace.id==w.workspace.id) then target=saved.window end
         end
         for _,candidate in ipairs(hl.get_windows()) do
             if local_window(candidate) and candidate.workspace and type(candidate.workspace.id)=="number" then

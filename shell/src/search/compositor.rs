@@ -133,6 +133,7 @@ pub struct SpreadWindow {
     pub address: String,
     /// Monotonic identity assigned when the compositor creates the window.
     pub stable_id: u64,
+    pub floating: bool,
     pub pid: u32,
     pub title: String,
     pub class: String,
@@ -154,6 +155,8 @@ pub struct SpreadDesktop {
     pub desktop: i64,
     /// Bottom-most first, as they are stacked.
     pub windows: Vec<SpreadWindow>,
+    /// Other regular workspaces on the same output, for horizontal Activity travel.
+    pub pages: std::collections::BTreeMap<i64, Vec<SpreadWindow>>,
 }
 
 // The windows a spread shows: the app windows (floating or tiled) on `desktop` of
@@ -193,6 +196,7 @@ fn spread_window(
         SpreadWindow {
             address: target.address,
             stable_id: u64::from_str_radix(&target.stable_id, 16).ok()?,
+            floating: value["floating"].as_bool().unwrap_or(true),
             pid: target.pid,
             title: display_text(value["title"].as_str().unwrap_or(""), 256),
             class: display_text(class, 128),
@@ -236,19 +240,35 @@ impl Compositor {
             serde_json::from_str(&text).map_err(|_| tr("shell-invalid-window-list"))?;
         const SPREAD_LIMIT: usize = 32;
         const CLIENT_LIMIT: usize = 512;
-        let mut windows: Vec<(i64, SpreadWindow)> = values
+        let mut grouped = std::collections::BTreeMap::<i64, Vec<_>>::new();
+        for value in values
             .as_array()
             .ok_or_else(|| tr("shell-invalid-window-list"))?
             .iter()
             .take(CLIENT_LIMIT)
-            .filter_map(|value| spread_window(value, monitor, desktop, std::process::id()))
-            .take(if overview { CLIENT_LIMIT } else { SPREAD_LIMIT })
-            .collect();
-        if overview && windows.len() > SPREAD_LIMIT {
-            windows.sort_unstable_by_key(|(_, window)| window.stable_id);
-            windows.truncate(SPREAD_LIMIT);
+        {
+            let Some(id) = value["workspace"]["id"].as_i64() else {
+                continue;
+            };
+            if id > 0
+                && (overview || id == desktop)
+                && let Some(window) = spread_window(value, monitor, id, std::process::id())
+            {
+                grouped.entry(id).or_default().push(window);
+            }
         }
-        windows.sort_by_key(|(history, _)| std::cmp::Reverse(*history));
+        let mut pages: std::collections::BTreeMap<_, Vec<_>> = grouped
+            .into_iter()
+            .map(|(id, mut windows)| {
+                if overview && windows.len() > SPREAD_LIMIT {
+                    windows.sort_unstable_by_key(|(_, window)| window.stable_id);
+                }
+                windows.truncate(SPREAD_LIMIT);
+                windows.sort_by_key(|(history, _)| std::cmp::Reverse(*history));
+                (id, windows.into_iter().map(|(_, window)| window).collect())
+            })
+            .collect();
+        let windows = pages.remove(&desktop).unwrap_or_default();
         let output_name = output["name"]
             .as_str()
             .ok_or_else(|| tr("shell-missing-output"))?
@@ -259,7 +279,8 @@ impl Compositor {
             output: geometry,
             scale: scale as f32,
             desktop,
-            windows: windows.into_iter().map(|(_, window)| window).collect(),
+            windows,
+            pages,
         })
     }
 

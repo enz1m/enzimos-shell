@@ -50,8 +50,13 @@ local toasts = window("14", "dev.enzim.NotificationToasts")
 local parked=window("10");parked.tags={"enzui-sidebar-1"}
 local rail=window("11","dev.enzim.Sidebar")
 windows = {app, panel, launcher, fullscreen, hidden, pinned, controls, welcome, parked, rail, plugin, center, toasts}
-local on_workspace, on_active
+local on_workspace, on_active, on_open, on_button
 function hl.on(event,callback)
+    if event=="window.open" and not on_open then on_open=callback end
+    if event=="enzui.pointer_button" then
+        assert(hl.plugin and not on_button)
+        on_button=callback
+    end
     if event=="window.active" and not on_active then on_active=callback end
     if event=="workspace.active" and not on_workspace then on_workspace=callback end
     return callback
@@ -157,6 +162,9 @@ assert(enzui_spread_hide({front.address}) == "ok")
 local output = { name = "TEST" }
 spread_surface.monitor, search_surface.monitor = output, output
 search_surface.pinned, enzui_search_presented = true, search_surface
+hl.plugin={enzui_pointer_events={}}
+on_open(spread_surface)
+on_open(spread_surface)
 on_workspace({id=3, monitor={name="OTHER"}})
 assert(front.opacity=="0" and spread_surface.workspace.id==1)
 local deferred
@@ -177,6 +185,21 @@ focused_window=spread_surface
 on_active(spread_surface)
 deferred()
 assert(focused_window==search_surface, "cancelled swipe keeps Search focused without changing workspace")
+-- The compositor focuses the spread on mouse down. An Unfocused event
+-- before release cancels both a desktop button press and a window drag.
+for _, queued in ipairs({false, true}) do
+    deferred=nil
+    focused_window=spread_surface
+    if queued then on_active(spread_surface) end
+    if on_button then on_button(272,1) end
+    if not queued then on_active(spread_surface) end
+    if deferred then deferred(); deferred=nil end
+    assert(focused_window==spread_surface, "held press lost focus before release")
+    on_button(272,0)
+    assert(focused_window==spread_surface, "release must reach the client first")
+    deferred()
+    assert(focused_window==search_surface)
+end
 enzui_search_epoch, enzui_search_follow, enzui_search_refocus_spread = nil, nil, nil
 enzui_search_presented, search_surface.pinned = nil, false
 local closed_id = back.stable_id

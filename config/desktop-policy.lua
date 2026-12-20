@@ -285,7 +285,28 @@ local function spread_gone()
 end
 
 if hl.on and not enzui_desktop.spread_bindings then
+    local pointer, held, pending
+    local function refocus_after_dispatch()
+        hl.timer(function()
+            -- A new press can also arrive while a swipe's timer is queued.
+            if held then pending = true else pcall(enzui_search_refocus_spread) end
+        end, {timeout=1, type="oneshot"})
+    end
     enzui_desktop.spread_bindings = {
+        hl.on("window.open", function(window)
+            -- The scene plugin loads after this policy. Subscribe once it is available.
+            if not pointer and window and window.class == "dev.enzim.WindowSpread"
+                and hl.plugin and hl.plugin.enzui_pointer_events then
+                pointer = hl.on("enzui.pointer_button", function(button, state)
+                    if button ~= 272 then return end
+                    held = state == 1
+                    if not held and pending then
+                        pending = false
+                        refocus_after_dispatch()
+                    end
+                end)
+            end
+        end),
         hl.on("window.close", function(window)
             if window and window.class == "dev.enzim.WindowSpread" then spread_gone() end
             if window and window.stable_id then enzui_desktop.spread_closing[window.stable_id] = nil end
@@ -311,9 +332,11 @@ if hl.on and not enzui_desktop.spread_bindings then
             -- Finger lift can focus the spread even when the swipe was cancelled
             -- and there was no workspace change. Recheck ownership after dispatch.
             local search = enzui_search_presented
-            if window and window.class == "dev.enzim.WindowSpread" and search and search.pinned
+            -- A pointer press also focuses the spread. Returning focus to Search
+            -- before release would cancel the button or drag in the client.
+            if pointer and window and window.class == "dev.enzim.WindowSpread" and search and search.pinned
                 and window.pid == search.pid and window.monitor == search.monitor then
-                hl.timer(function() pcall(enzui_search_refocus_spread) end, {timeout=1, type="oneshot"})
+                refocus_after_dispatch()
             end
         end),
     }

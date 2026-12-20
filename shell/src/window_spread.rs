@@ -142,7 +142,7 @@ pub(crate) struct Spread {
     entries: Vec<Entry>,
     pages: BTreeMap<i64, Vec<Entry>>,
     position: Option<pages::Position>,
-    previous_desktop: i64,
+    native_desktop: Option<i64>,
     floating_outline: outline::Outline,
     tiled_outline: outline::Outline,
     selected: Option<u64>,
@@ -823,13 +823,11 @@ impl Shell {
             }
             SpreadMessage::Desktop(id) => self.overview_select_desktop(id),
             SpreadMessage::Position(active, other, offset) => {
-                self.spread.position = pages::Position::new(active, other, offset)
-                    .or_else(|| {
-                        self.spread
-                            .position
-                            .and_then(|_| pages::Position::settled(active, self.spread.desktop))
-                    })
-                    .filter(|_| self.activities && self.spread.duration > 0.0);
+                if self.activities && self.spread.duration > 0.0 {
+                    self.spread.track_position(active, other, offset);
+                } else {
+                    self.spread.position = None;
+                }
                 self.redraw_only = self.spread.window;
                 Task::none()
             }
@@ -1876,7 +1874,7 @@ mod tests {
         assert_eq!(shell.spread.generation, generation);
         assert_eq!(shell.spread.entries[0].window.stable_id, 20);
         assert_eq!(shell.spread.pages[&2][0].window.stable_id, 10);
-        assert_eq!(shell.spread.previous_desktop, 2);
+        assert_eq!(shell.spread.native_desktop, Some(2));
         assert!(shell.spread.switch_page(2, false));
         assert_eq!(shell.spread.entries[0].window.stable_id, 10);
         assert!(shell.spread.switch_page(4, true));

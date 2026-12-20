@@ -100,6 +100,22 @@ pub(super) async fn prepare(
 }
 
 impl Spread {
+    pub(super) fn track_position(&mut self, active: i64, other: i64, offset: i32) {
+        let previous = self.native_desktop.replace(active).unwrap_or(self.desktop);
+        // A newly active desktop can start one width away before the compositor
+        // reports its outgoing neighbour. At the end of a swipe the same offset
+        // with an unchanged active ID and no neighbour means empty space.
+        let other = if other == 0 && active != previous && offset.unsigned_abs() >= 9990 {
+            previous
+        } else {
+            other
+        };
+        self.position = Position::new(active, other, offset).or_else(|| {
+            self.position
+                .and_then(|_| Position::settled(active, self.desktop))
+        });
+    }
+
     fn layout_page(&self, entries: &mut [Entry]) {
         let rects: Vec<_> = entries.iter().map(|e| e.from).collect();
         let places = super::spread_places(&rects, self.area, self.insets);
@@ -174,7 +190,8 @@ impl Spread {
         if self.position.is_some_and(|p| p.offset == 0.0) {
             self.position = None;
         }
-        self.previous_desktop = self.desktop;
+        // The inventory can switch before the first native position arrives.
+        self.native_desktop.get_or_insert(self.desktop);
         self.desktop = desktop;
         self.selected = None;
         self.hovered = None;
@@ -192,19 +209,6 @@ impl Shell {
         palette: &enzui_theme::Palette,
     ) -> Element<'_, Message> {
         let mut pages = Vec::new();
-        // On the first native frame the outgoing offset can still be zero.
-        let position = if position.other == 0 && position.offset.abs() >= 0.999 {
-            Position {
-                other: if position.active == self.spread.desktop {
-                    self.spread.previous_desktop
-                } else {
-                    self.spread.desktop
-                },
-                ..position
-            }
-        } else {
-            position
-        };
         for (id, x) in position.offsets(self.spread.area[2]) {
             let entries = if id == self.spread.desktop {
                 &self.spread.entries
@@ -269,6 +273,32 @@ impl Widget<Message, iced::Theme, iced::Renderer> for Page<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn empty_swipe_never_reuses_the_previous_desktop() {
+        let mut spread = Spread {
+            desktop: 1,
+            ..Spread::default()
+        };
+        // Inventory arrives first on the initial switch. The outgoing page is
+        // still needed for the first frame, even without an explicit neighbour.
+        assert!(spread.switch_page(2, true));
+        spread.track_position(2, 0, 10000);
+        assert_eq!(spread.position.unwrap().offsets(1440.0)[1], (1, 0.0));
+        spread.track_position(2, 1, 3500);
+        spread.track_position(2, 0, 0);
+        assert!(spread.position.is_none());
+
+        // Swipe again, this time into a new desktop with no windows.
+        for offset in [-2500, -9800, -9990, -9998, -10000] {
+            spread.track_position(2, 0, offset);
+            assert_eq!(spread.position.unwrap().other, 0);
+        }
+        spread.track_position(3, 0, 0);
+        assert_eq!(spread.position.unwrap().indicated(), 3);
+        assert!(spread.switch_page(3, true));
+        assert!(spread.position.is_none());
+    }
+
     #[test]
     fn native_offsets_are_continuous_across_finger_lift() {
         let before = Position::new(1, 2, -6500).unwrap().offsets(1440.0);

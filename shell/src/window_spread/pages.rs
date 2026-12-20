@@ -23,6 +23,20 @@ impl Position {
         })
     }
 
+    pub(super) fn indicated(self) -> i64 {
+        self.active
+    }
+
+    // The final native sample can precede the asynchronous desktop inventory.
+    // Keep the destination visible until switch_page installs that inventory.
+    pub(super) fn settled(active: i64, current: i64) -> Option<Self> {
+        (active != current).then_some(Self {
+            active,
+            other: 0,
+            offset: 0.0,
+        })
+    }
+
     fn offsets(self, width: f32) -> [(i64, f32); 2] {
         let x = (self.offset * width).round();
         [
@@ -157,6 +171,9 @@ impl Spread {
         outgoing.retain(|entry| !self.entry_gone(entry));
         self.layout_page(&mut outgoing);
         self.pages.insert(self.desktop, outgoing);
+        if self.position.is_some_and(|p| p.offset == 0.0) {
+            self.position = None;
+        }
         self.previous_desktop = self.desktop;
         self.desktop = desktop;
         self.selected = None;
@@ -258,5 +275,8 @@ mod tests {
         let after = Position::new(2, 1, 3500).unwrap().offsets(1440.0);
         assert_eq!(before, [after[1], after[0]]);
         assert!(Position::new(2, 0, 0).is_none());
+        let waiting = Position::settled(2, 1).unwrap();
+        assert_eq!(waiting.offsets(1440.0)[0], (2, 0.0));
+        assert!(Position::settled(2, 2).is_none());
     }
 }

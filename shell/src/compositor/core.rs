@@ -1246,9 +1246,30 @@ fn request_line(arguments: &[&str]) -> String {
     }
 }
 
+// A workspace change fans out to multiple independent Shell subscriptions.
+// Leave room in the compositor's ten-connection queue for other clients.
+static CONTROL_REQUESTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+async fn connect_control(socket: &std::path::Path) -> std::io::Result<tokio::net::UnixStream> {
+    let mut delay = Duration::from_millis(2);
+    loop {
+        match tokio::net::UnixStream::connect(socket).await {
+            // Linux returns EAGAIN for a full nonblocking Unix listener. Both
+            // callers enforce a deadline covering the permit, connect and I/O.
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                tokio::time::sleep(delay).await;
+                delay = (delay * 2).min(Duration::from_millis(32));
+            }
+            result => return result,
+        }
+    }
+}
+
 async fn request_socket(socket: &std::path::Path, arguments: &[&str]) -> Result<String, String> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let mut stream = tokio::net::UnixStream::connect(socket)
+    let _permit = CONTROL_REQUESTS.acquire().await.expect("static semaphore");
+    // Never replay a command after the connection has been established.
+    let mut stream = connect_control(socket)
         .await
         .map_err(|error| tr!("shell-compositor-control-4", "arg0" => format!("{:}", error)))?;
     if stream.peer_cred().ok().map(|peer| peer.uid()) != Some(rustix::process::getuid().as_raw()) {
@@ -1420,4 +1441,46 @@ async fn settings_matches_activated_owner_only_while_registered() {
     );
     owner.release_name(name).await.unwrap();
     assert!(Compositor::settings_owner(&client).await.is_none());
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn control_waits_for_a_full_listener_and_sends_the_command_once() {
+    use tokio::io::AsyncReadExt;
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("control");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    rustix::net::listen(&listener, 0).unwrap();
+    let queued = tokio::net::UnixStream::connect(&socket).await.unwrap();
+    let request = request_socket(&socket, &["dispatch", "workspace", "+1"]);
+    tokio::pin!(request);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(15), &mut request)
+            .await
+            .is_err()
+    );
+    drop(listener.accept().await.unwrap());
+    drop(queued);
+    let server = async {
+        let (mut client, _) = listener.accept().await.unwrap();
+        let mut bytes = vec![0; "/dispatch workspace +1".len()];
+        client.read_exact(&mut bytes).await.unwrap();
+        assert_eq!(bytes, b"/dispatch workspace +1");
+    };
+    let (reply, ()) = tokio::time::timeout(Duration::from_secs(1), async {
+        tokio::join!(request, server)
+    })
+    .await
+    .unwrap();
+    assert_eq!(reply.unwrap(), "");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(10), listener.accept())
+            .await
+            .is_err()
+    );
+    let missing = dir.path().join("missing");
+    assert_eq!(
+        connect_control(&missing).await.unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
 }

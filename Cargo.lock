@@ -1083,7 +1083,7 @@ dependencies = [
 [[package]]
 name = "enzui-activity"
 version = "0.3.0-alpha.1"
-source = "git+https://github.com/enz1m/enzui.git?rev=8888da94023344f4284c2eb158b9fe29095328f4#8888da94023344f4284c2eb158b9fe29095328f4"
+source = "git+https://github.com/enz1m/enzui.git?rev=82d96f12528dd4510fb07e596fb430071809a368#82d96f12528dd4510fb07e596fb430071809a368"
 dependencies = [
  "getrandom 0.3.4",
  "serde",

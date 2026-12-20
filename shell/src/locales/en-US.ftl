@@ -5188,6 +5188,16 @@ shell-close-live-activity = Close live activity
 shell-no-live-activity = No background work right now
 shell-open-live-activity = { $arg0 }{ $arg1 }{ $arg2 }{ $arg3 }; open live activity
 shell-activity-percent = { $arg0 }%
+shell-activity-step = Step { $arg0 } of { $arg1 }
+shell-activity-step-short = { $arg0 }/{ $arg1 }
+shell-background-tasks = Background tasks
+shell-clear-finished-tasks = Clear finished tasks
+shell-cancelling = Cancelling…
+shell-retrying = Trying again…
+shell-dismiss = Dismiss
+shell-cancel-task = Cancel { $arg0 }
+shell-try-task-again = Try { $arg0 } again
+shell-dismiss-task = Dismiss { $arg0 }
 
 # Paired phone companion
 shell-phone-link = Phone Link
@@ -5673,6 +5683,9 @@ shell-assistant-getting-ready-placeholder = The assistant will be ready in a mom
 shell-assistant-setup-failed = The AI model couldn’t be downloaded.
 shell-assistant-retry-download = Try again
 shell-assistant-open-ai-settings = Open AI settings
+shell-model-ready = AI model ready
+shell-models-ready = AI models ready
+shell-model-download-failed = Download failed
 shell-model-verifying = Checking and installing model…
 shell-model-installed = Installed
 shell-model-download-interrupted = The model download was interrupted. Try again.

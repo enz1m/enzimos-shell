@@ -128,7 +128,7 @@ enzui-clipboard = { git = "https://github.com/enz1m/enzui.git", rev = "8888da940
 enzui-icons = { git = "https://github.com/enz1m/enzui.git", rev = "8888da94023344f4284c2eb158b9fe29095328f4" }
 enzui-widgets = { features = ["portal-dbus", "animated-svg"], git = "https://github.com/enz1m/enzui.git", rev = "8888da94023344f4284c2eb158b9fe29095328f4" }
 enzui-agent = { features = ["iced-consumer"], git = "https://github.com/enz1m/enzui.git", rev = "8888da94023344f4284c2eb158b9fe29095328f4" }
-enzui-activity = { git = "https://github.com/enz1m/enzui.git", rev = "8888da94023344f4284c2eb158b9fe29095328f4" }
+enzui-activity = { git = "https://github.com/enz1m/enzui.git", rev = "82d96f12528dd4510fb07e596fb430071809a368" }
 enzui-agent-app = { git = "https://github.com/enz1m/enzui.git", rev = "8888da94023344f4284c2eb158b9fe29095328f4" }
 enzui-ai = { git = "https://github.com/enz1m/enzui.git", rev = "8888da94023344f4284c2eb158b9fe29095328f4" }
 sysinfo = { version = "0.33.1", default-features = false, features = ["system"] }

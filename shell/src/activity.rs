@@ -83,6 +83,50 @@ pub struct Work {
     pub eta_ms: Option<u64>,
     #[serde(default)]
     pub window_token: Option<String>,
+    /// The publisher stops the work when asked.
+    #[serde(default)]
+    pub cancellable: bool,
+    /// The publisher runs failed work again when asked.
+    #[serde(default)]
+    pub retryable: bool,
+    /// A symbolic icon name from the enzUI icon set.
+    #[serde(default)]
+    pub symbol: Option<String>,
+}
+
+/// What the bar may ask of a job's publisher.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    Cancel,
+    Retry,
+}
+
+impl Request {
+    fn op(self) -> &'static str {
+        match self {
+            Self::Cancel => "cancel",
+            Self::Retry => "retry",
+        }
+    }
+}
+
+/// The service's answer to a [`Request`]: delivered, or refused with a code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reply {
+    pub request: Request,
+    pub id: String,
+    pub error: Option<String>,
+}
+
+/// Sends requests on the current subscription; it closes with the connection.
+#[derive(Clone, Debug)]
+pub struct Requests(tokio::sync::mpsc::Sender<(Request, String)>);
+
+impl Requests {
+    /// Queues `request` for job `id`; false when the connection is gone or busy.
+    pub fn send(&self, request: Request, id: &str) -> bool {
+        self.0.try_send((request, id.to_owned())).is_ok()
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -131,6 +175,43 @@ fn token(text: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._-:".contains(&b))
 }
 
+fn symbol(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum Answer {
+    Ack {
+        request: String,
+        id: String,
+    },
+    Error {
+        code: String,
+        request: String,
+        id: String,
+    },
+}
+
+/// One reply to a request, or `None` when `line` is no such reply.
+#[must_use]
+pub fn parse_reply(line: &[u8]) -> Option<Reply> {
+    let (request, id, error) = match serde_json::from_slice::<Answer>(line).ok()? {
+        Answer::Ack { request, id } => (request, id, None),
+        Answer::Error { code, request, id } => (request, id, Some(code)),
+    };
+    let request = match request.as_str() {
+        "cancel" => Request::Cancel,
+        "retry" => Request::Retry,
+        _ => return None,
+    };
+    (plain(&id, 128) && error.as_deref().is_none_or(symbol)).then_some(Reply { request, id, error })
+}
+
 /// One snapshot line, checked against the v1 bounds. Anything else ends the
 /// connection, as the protocol asks of a subscriber.
 pub fn parse(line: &[u8]) -> Result<Snapshot, &'static str> {
@@ -156,6 +237,7 @@ pub fn parse(line: &[u8]) -> Result<Snapshot, &'static str> {
             && plain(&work.label, 96)
             && plain(&work.detail, 160)
             && work.window_token.as_deref().is_none_or(token)
+            && work.symbol.as_deref().is_none_or(symbol)
             && work
                 .progress
                 .is_none_or(|p| p.total > 0 && p.done <= p.total)
@@ -291,6 +373,10 @@ impl RevealGate {
         if job.work.visibility == Visibility::Always {
             return true;
         }
+        // A background failure is never lost to the reveal delay.
+        if job.outcome == Some(Outcome::Failed) {
+            return true;
+        }
         if job.outcome.is_some() {
             return false;
         }
@@ -337,6 +423,8 @@ pub fn visible<'a>(snapshot: &'a Snapshot, windows: &Windows) -> Vec<&'a Job> {
     let mut jobs: Vec<&Job> = snapshot
         .jobs
         .iter()
+        // The user stopped cancelled work; it needs no linger.
+        .filter(|job| job.outcome != Some(Outcome::Cancelled))
         .filter(|job| job.work.visibility == Visibility::Always || !windows.is_origin(job))
         .collect();
     jobs.sort_by(|a, b| {
@@ -393,7 +481,11 @@ pub fn counting(jobs: &[&Job]) -> bool {
 
 #[derive(Clone, Debug)]
 pub enum Event {
+    /// A new connection; requests go through this handle until it ends.
+    Connected(Requests),
     Snapshot(Box<Snapshot>),
+    /// The service's answer to a request.
+    Reply(Reply),
     /// Disconnected, or the service is absent: nothing is known.
     Cleared,
 }
@@ -433,25 +525,85 @@ fn choose_socket(
     })
 }
 
+/// Where the bar follows the service.
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
+pub struct Endpoint {
+    pub path: std::path::PathBuf,
+    /// The control socket, which alone may carry Cancel and Try again.
+    pub control: bool,
+}
+
+/// The control socket when the service offers one, else the app socket, which
+/// carries the same snapshots but no requests.
+#[must_use]
+pub fn endpoint() -> Option<Endpoint> {
+    choose_endpoint(
+        std::env::var_os("ENZIMOS_ACTIVITY_CONTROL_SOCKET"),
+        std::env::var_os("ENZUI_ACTIVITY_SOCKET"),
+        std::env::var_os("XDG_RUNTIME_DIR"),
+        std::path::Path::exists,
+    )
+}
+
+fn choose_endpoint(
+    control: Option<std::ffi::OsString>,
+    explicit: Option<std::ffi::OsString>,
+    runtime: Option<std::ffi::OsString>,
+    exists: impl Fn(&std::path::Path) -> bool,
+) -> Option<Endpoint> {
+    let control = control
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| {
+            // An explicit app socket is a test or proxy setup: it names no control socket.
+            if explicit.is_some() {
+                return None;
+            }
+            runtime
+                .as_ref()
+                .map(std::path::PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .map(|runtime| runtime.join("enzimos-activity-control/service.sock"))
+                .filter(|path| exists(path))
+        });
+    if let Some(path) = control {
+        return Some(Endpoint {
+            path,
+            control: true,
+        });
+    }
+    choose_socket(explicit, runtime, exists).map(|path| Endpoint {
+        path,
+        control: false,
+    })
+}
+
 /// Latest snapshots from the service, reconnecting with capped backoff.
-pub fn subscription(socket: std::path::PathBuf) -> iced::Subscription<Event> {
-    iced::Subscription::run_with(socket, stream)
+pub fn subscription(endpoint: Endpoint) -> iced::Subscription<Event> {
+    iced::Subscription::run_with(endpoint, stream)
 }
 
 // Subscription::run_with borrows its hashed data; the stream must not retain that borrow.
-#[allow(
-    clippy::ptr_arg,
-    reason = "Subscription::run_with requires the concrete hashed data type."
-)]
-fn stream(socket: &std::path::PathBuf) -> impl iced::futures::Stream<Item = Event> + use<> {
+fn stream(endpoint: &Endpoint) -> impl iced::futures::Stream<Item = Event> + use<> {
     use iced::futures::SinkExt;
-    let socket = socket.clone();
+    let socket = endpoint.path.clone();
+    let control = endpoint.control;
     iced::stream::channel(4, async move |mut output| {
         let mut backoff = Duration::from_millis(500);
         loop {
             let mut received = false;
             if let Ok(stream) = connect(&socket).await {
-                let result = follow(stream, &mut output, &mut received).await;
+                let (requests, asked) = tokio::sync::mpsc::channel(8);
+                // Requests only on the control socket: the app socket refuses them.
+                if control
+                    && output
+                        .send(Event::Connected(Requests(requests)))
+                        .await
+                        .is_err()
+                {
+                    return;
+                }
+                let result = follow(stream, asked, &mut output, &mut received).await;
                 if result.is_err() && output.is_closed() {
                     return;
                 }
@@ -491,24 +643,47 @@ async fn connect(socket: &std::path::Path) -> std::io::Result<tokio::net::UnixSt
 
 async fn follow(
     stream: tokio::net::UnixStream,
+    mut asked: tokio::sync::mpsc::Receiver<(Request, String)>,
     output: &mut iced::futures::channel::mpsc::Sender<Event>,
     received: &mut bool,
 ) -> Result<(), ()> {
     use iced::futures::SinkExt;
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt};
-    let mut reader = tokio::io::BufReader::new(stream);
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+    let (reader, mut writer) = stream.into_split();
+    let mut reader = tokio::io::BufReader::new(reader);
     let mut generation: Option<String> = None;
+    // A request can interrupt a read; the partial line stays here for the next one.
+    let mut line = Vec::new();
     loop {
-        let mut line = Vec::new();
-        let read = (&mut reader)
-            .take(MAX_LINE as u64 + 1)
-            .read_until(b'\n', &mut line)
-            .await
-            .map_err(|_| ())?;
-        if read == 0 || line.len() > MAX_LINE || line.last() != Some(&b'\n') {
+        let mut limited = (&mut reader).take(MAX_LINE as u64 + 1);
+        let read = tokio::select! {
+            read = limited.read_until(b'\n', &mut line) => read,
+            Some((request, id)) = asked.recv() => {
+                let frame = serde_json::json!({"op": request.op(), "id": id});
+                writer
+                    .write_all(format!("{frame}\n").as_bytes())
+                    .await
+                    .map_err(|_| ())?;
+                continue;
+            }
+        };
+        let read = read.map_err(|_| ())?;
+        if line.len() > MAX_LINE {
             return Ok(());
         }
-        let snapshot = parse(&line[..line.len() - 1]).map_err(|_| ())?;
+        if line.last() != Some(&b'\n') {
+            if read == 0 {
+                return Ok(());
+            }
+            continue;
+        }
+        let body = std::mem::take(&mut line);
+        let body = &body[..body.len() - 1];
+        if let Some(reply) = parse_reply(body) {
+            output.send(Event::Reply(reply)).await.map_err(|_| ())?;
+            continue;
+        }
+        let snapshot = parse(body).map_err(|_| ())?;
         // A restarted service is a new generation: its ids start over.
         if generation
             .as_ref()
@@ -560,6 +735,9 @@ mod reveal_gate_tests {
                 progress,
                 eta_ms,
                 window_token: None,
+                cancellable: false,
+                retryable: false,
+                symbol: None,
             },
             outcome,
             age_ms: 0,
@@ -923,5 +1101,67 @@ mod reveal_gate_tests {
         let t_force = t0 + FORCE_REVEAL_ELAPSED;
         assert!(gate.evaluate(&snap, t_force));
         assert!(gate.is_revealed(&snap.jobs[0]));
+    }
+}
+
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_prefers_the_control_socket() {
+        let runtime = Some(std::ffi::OsString::from("/run/user/1"));
+        let control = std::path::Path::new("/run/user/1/enzimos-activity-control/service.sock");
+        let found =
+            choose_endpoint(None, None, runtime.clone(), |path| path == control).expect("endpoint");
+        assert!(found.control && found.path == control);
+        let app = choose_endpoint(None, None, runtime.clone(), |_| false).expect("endpoint");
+        assert!(!app.control);
+        assert!(app.path.ends_with("enzui-activity/service.sock"));
+        // A test socket names no control socket unless it is given too.
+        let explicit =
+            choose_endpoint(None, Some("/tmp/a.sock".into()), runtime, |_| true).expect("endpoint");
+        assert!(!explicit.control);
+    }
+
+    #[test]
+    fn snapshots_carry_the_publishers_offer_and_symbol() {
+        let line = br#"{"op":"snapshot","version":1,"generation":"g","revision":3,"jobs":[{"id":"1:a","app_id":"dev.enzim.Files","peer_pid":7,"work":{"job":"a","label":"Copying","state":"running","progress":null,"eta_ms":null,"window_token":null,"cancellable":true,"retryable":true,"symbol":"copy"},"outcome":null,"age_ms":0}]}"#;
+        let work = &parse(line).expect("snapshot").jobs[0].work;
+        assert!(work.cancellable && work.retryable);
+        assert_eq!(work.symbol.as_deref(), Some("copy"));
+        let older = br#"{"op":"snapshot","version":1,"generation":"g","revision":3,"jobs":[{"id":"1:a","app_id":"dev.enzim.Files","peer_pid":7,"work":{"job":"a","label":"Copying","state":"running","progress":null,"eta_ms":null,"window_token":null},"outcome":null,"age_ms":0}]}"#;
+        let work = &parse(older).expect("older snapshot").jobs[0].work;
+        assert!(!work.cancellable && !work.retryable && work.symbol.is_none());
+        let path = br#"{"op":"snapshot","version":1,"generation":"g","revision":3,"jobs":[{"id":"1:a","app_id":"dev.enzim.Files","peer_pid":7,"work":{"job":"a","label":"Copying","state":"running","progress":null,"eta_ms":null,"window_token":null,"symbol":"/usr/share/x.svg"},"outcome":null,"age_ms":0}]}"#;
+        assert!(parse(path).is_err(), "a symbol is a name, never a path");
+    }
+
+    #[test]
+    fn replies_are_told_apart_from_snapshots() {
+        assert_eq!(
+            parse_reply(br#"{"op":"ack","request":"cancel","id":"1:a"}"#),
+            Some(Reply {
+                request: Request::Cancel,
+                id: "1:a".into(),
+                error: None
+            })
+        );
+        assert_eq!(
+            parse_reply(br#"{"op":"error","code":"not_retryable","request":"retry","id":"1:a"}"#)
+                .and_then(|reply| reply.error),
+            Some("not_retryable".into())
+        );
+        // A broker-level error without a request is no reply; it ends the subscription.
+        assert_eq!(
+            parse_reply(br#"{"op":"error","code":"invalid_command"}"#),
+            None
+        );
+        assert_eq!(
+            parse_reply(
+                br#"{"op":"snapshot","version":1,"generation":"g","revision":1,"jobs":[]}"#
+            ),
+            None
+        );
     }
 }

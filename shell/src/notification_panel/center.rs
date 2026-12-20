@@ -1147,7 +1147,9 @@ impl Shell {
                     body: if self.notification.content == Content::Calendar {
                         iced::Size::new(392.0, self.clock_panel_height())
                     } else if self.notification.content == Content::Activity {
-                        self.activity_panel_size()
+                        let size = self.activity_panel_size();
+                        self.notification.center_requested = size.height;
+                        size
                     } else {
                         self.notification.center_requested = self.notification_center_height();
                         iced::Size::new(

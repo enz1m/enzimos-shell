@@ -1,14 +1,15 @@
+#[path = "shell_activity_view.rs"]
+mod view;
+
 use super::{Message, Shell};
-use enzimos_shell::activity::{self, Event, Snapshot, Windows};
+use enzimos_shell::activity::{self, Event, Request, Requests, Snapshot, Windows};
+use enzimos_shell::activity_panel::{self, Tray};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::tr;
-use enzui_widgets::{icon::enz_icon, progress_bar::enz_progress_bar, text::enz_text};
 use iced::advanced::{Layout, Widget, layout, renderer, widget::Tree};
-use iced::widget::{container, row, stack};
+use iced::widget::{container, stack};
 use iced::{Element, Length, Rectangle, Size, Subscription, Task, mouse};
-use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::path::PathBuf;
 use std::time::Instant;
 
 #[derive(Clone, Debug, Default)]
@@ -17,11 +18,12 @@ pub(crate) struct Activity {
     gate: activity::RevealGate,
     reveal_generation: u64,
     windows: Windows,
-    icons: HashMap<String, Option<PathBuf>>,
     read_for: Vec<(u32, Option<String>)>,
     reading: bool,
     generation: u64,
     windows_current: bool,
+    tray: Tray,
+    requests: Option<Requests>,
 }
 
 impl Activity {
@@ -48,6 +50,11 @@ pub(crate) enum ActivityMessage {
     Windows(u64, Result<Windows, String>),
     RevealCheck(u64),
     Tick,
+    /// Asks a job's publisher to cancel or retry it.
+    Ask(Request, String),
+    Dismiss(String),
+    /// Dismisses every finished row.
+    Clear,
 }
 
 impl Shell {
@@ -82,7 +89,7 @@ impl Shell {
     }
 
     pub(crate) fn activity_subscription(&self) -> Subscription<Message> {
-        let Some(socket) = activity::socket().filter(|_| self.activity_enabled()) else {
+        let Some(endpoint) = activity::endpoint().filter(|_| self.activity_enabled()) else {
             return Subscription::none();
         };
         let counting = self.activity_panel_window().is_some()
@@ -98,7 +105,7 @@ impl Shell {
                 .any(|job| job.work.visibility == activity::Visibility::WhenUnfocused)
         });
         Subscription::batch([
-            activity::subscription(socket)
+            activity::subscription(endpoint)
                 .map(|event| Message::Activity(ActivityMessage::Service(event))),
             if needs_focus {
                 self.compositor
@@ -122,18 +129,10 @@ impl Shell {
                 if !self.activity_enabled() {
                     return Task::none();
                 }
-                self.activity
-                    .icons
-                    .retain(|id, _| snapshot.jobs.iter().any(|job| &job.app_id == id));
-                for job in &snapshot.jobs {
-                    self.activity
-                        .icons
-                        .entry(job.app_id.clone())
-                        .or_insert_with(|| {
-                            enzimos_shell::search::catalogue::icon_for_app_id(&job.app_id)
-                        });
-                }
                 let now = Instant::now();
+                self.activity
+                    .tray
+                    .sync(self.activity.snapshot.as_ref(), &snapshot);
                 self.activity.gate.sync(&snapshot, now);
                 let owners: Vec<(u32, Option<String>)> = snapshot
                     .jobs
@@ -155,8 +154,20 @@ impl Shell {
                 }
                 Task::batch([reveal, self.sync_activity_panel()])
             }
+            ActivityMessage::Service(Event::Connected(requests)) => {
+                self.activity.requests = Some(requests);
+                self.quiet = true;
+                Task::none()
+            }
+            ActivityMessage::Service(Event::Reply(reply)) => {
+                self.activity.tray.answered(&reply);
+                self.quiet = reply.error.is_none();
+                Task::none()
+            }
             ActivityMessage::Service(Event::Cleared) => {
                 self.quiet = self.activity.snapshot.is_none();
+                self.activity.tray.cleared(self.activity.snapshot.as_ref());
+                self.activity.requests = None;
                 self.activity.snapshot = None;
                 self.activity.gate.clear();
                 self.activity.reveal_generation = self.activity.reveal_generation.wrapping_add(1);
@@ -207,6 +218,29 @@ impl Shell {
                 self.quiet = self.redraw_only.is_none();
                 Task::none()
             }
+            ActivityMessage::Ask(request, id) => {
+                if self.activity.tray.ask(request, &id)
+                    && !self
+                        .activity
+                        .requests
+                        .as_ref()
+                        .is_some_and(|requests| requests.send(request, &id))
+                {
+                    self.activity.tray.forget(request, &id);
+                }
+                Task::none()
+            }
+            ActivityMessage::Dismiss(id) => {
+                self.activity.tray.dismiss(&id);
+                self.sync_activity_panel()
+            }
+            ActivityMessage::Clear => {
+                let visible: Vec<activity::Job> =
+                    self.visible_activity().into_iter().cloned().collect();
+                let refs: Vec<&activity::Job> = visible.iter().collect();
+                self.activity.tray.clear(&refs);
+                self.sync_activity_panel()
+            }
         }
     }
 
@@ -242,11 +276,11 @@ impl Shell {
 
     pub(crate) fn activity_settings_changed(&mut self) {
         if !self.activity_enabled() {
+            self.activity.tray = Tray::default();
             self.activity.snapshot = None;
             self.activity.gate.clear();
             self.activity.reveal_generation = self.activity.reveal_generation.wrapping_add(1);
             self.activity.read_for.clear();
-            self.activity.icons.clear();
             self.activity.invalidate_windows();
         }
     }
@@ -261,184 +295,15 @@ impl Shell {
     }
 
     pub(crate) fn has_visible_activity(&self) -> bool {
-        self.activity.snapshot.as_ref().is_some_and(|snapshot| {
-            self.activity_enabled()
-                && snapshot.jobs.iter().any(|job| {
-                    self.activity.gate.is_revealed(job)
-                        && (job.work.visibility == activity::Visibility::Always
-                            || (self.activity.windows_current
-                                && !self.activity.windows.is_origin(job)))
-                })
-        })
+        !self.activity_rows().is_empty()
     }
 
-    pub(crate) fn activity_panel_size(&self) -> iced::Size {
-        let rows = self.visible_activity().len().clamp(1, 4);
-        let text = f32::from(self.metrics.text);
-        iced::Size::new(350.0, 56.0 + text * 2.0 + rows as f32 * (28.0 + text * 2.7))
-    }
-
-    fn activity_icon(&self, job: &activity::Job, size: f32) -> Element<'_, Message> {
-        match self
-            .activity
-            .icons
-            .get(&job.app_id)
-            .and_then(Option::as_ref)
-        {
-            Some(path) if path.extension().is_some_and(|ext| ext == "svg") => {
-                iced::widget::svg(iced::widget::svg::Handle::from_path(path))
-                    .width(size)
-                    .height(size)
-                    .into()
-            }
-            Some(path) => iced::widget::image(path.clone())
-                .width(size)
-                .height(size)
-                .into(),
-            None => enz_icon("activity").size(size).into_element(),
+    /// The rows the bar item and panel show.
+    fn activity_rows(&self) -> Vec<activity_panel::Row<'_>> {
+        if !self.activity_enabled() {
+            return Vec::new();
         }
-    }
-
-    pub(crate) fn activity_view(&self) -> Element<'_, Message> {
-        use enzui_widgets::scroll_view::enz_scroll_view;
-        use iced::{Length, widget::column};
-
-        let text = f32::from(self.metrics.text);
-        let surface = self.tokens().palette.surface;
-        let header = enz_text(tr("shell-live-activity"))
-            .size_px(enzimos_shell::panel_style::title_px(text))
-            .weight_rung(enzui_theme::WeightRung::Semibold)
-            .into_element();
-        let jobs = self.visible_activity();
-        let mut rows = column![].spacing(16).width(Length::Fill);
-        let received = self
-            .activity
-            .snapshot
-            .as_ref()
-            .map(|snapshot| snapshot.received);
-        let now = Instant::now();
-        if jobs.is_empty() {
-            rows = rows.push(
-                enz_text(tr("shell-no-live-activity"))
-                    .muted_on(surface)
-                    .into_element(),
-            );
-        }
-        for job in jobs {
-            let fraction = activity::fraction(job).filter(|_| job.outcome.is_none());
-            let state = received.and_then(|received| activity::status(job, received, now));
-            let status = match (fraction, state) {
-                (Some(fraction), Some(state)) => format!("{} · {state}", percent(fraction)),
-                (Some(fraction), None) => percent(fraction),
-                (None, state) => state.unwrap_or_else(|| tr("shell-in-progress").into()),
-            };
-            let mut copy = column![
-                row![
-                    enz_text(&job.work.label)
-                        .size_px(text)
-                        .weight_rung(enzui_theme::WeightRung::Semibold)
-                        .single_line_elided()
-                        .width(Length::Fill)
-                        .into_element(),
-                    enz_text(status)
-                        .size_px(text)
-                        .muted_on(surface)
-                        .into_element(),
-                ]
-                .spacing(10)
-                .align_y(iced::Alignment::Center)
-            ]
-            .spacing(6)
-            .width(Length::Fill);
-            if !job.work.detail.is_empty() {
-                copy = copy.push(
-                    enz_text(&job.work.detail)
-                        .size_px(text)
-                        .single_line_elided()
-                        .muted_on(surface)
-                        .into_element(),
-                );
-            }
-            if let Some(fraction) = fraction {
-                copy = copy.push(enz_progress_bar(fraction).bar_height(4.0).into_element());
-            }
-            rows = rows.push(
-                row![self.activity_icon(job, text + 10.0), copy]
-                    .spacing(12)
-                    .align_y(iced::Alignment::Center)
-                    .width(Length::Fill),
-            );
-        }
-        column![
-            header,
-            enz_scroll_view(rows).height(Length::Fill).into_element()
-        ]
-        .spacing(16)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
-    }
-
-    pub(crate) fn activity_item(&self) -> Option<Element<'_, Message>> {
-        use crate::notification_panel::Message as Panel;
-        use iced::widget::mouse_area;
-
-        let jobs = self.visible_activity();
-        let job = *jobs.first()?;
-        let snapshot = self.activity.snapshot.as_ref()?;
-        let size = f32::from(self.metrics.text);
-        let fraction = activity::fraction(job).filter(|_| job.outcome.is_none());
-        let icon = match job.outcome {
-            Some(activity::Outcome::Succeeded) => Some("check"),
-            Some(activity::Outcome::Failed) => Some("circle-alert"),
-            Some(activity::Outcome::Cancelled) => Some("x"),
-            None if job.work.state == activity::State::Paused => Some("pause"),
-            None => None,
-        };
-        let icon_size = f32::from(self.metrics.icon);
-        let icon = icon.map_or_else(
-            || self.activity_icon(job, icon_size),
-            |icon| enz_icon(icon).size(icon_size).into_element(),
-        );
-        let progress = fraction.map(percent);
-        let mut content = row![icon].spacing(8).align_y(iced::Alignment::Center);
-        if let Some(value) = &progress {
-            content = content
-                .push(container(enz_text(value).size_px(size).into_element()).center_x(size * 3.1));
-        } else if job.outcome.is_none() && job.work.state == activity::State::Running {
-            // Work without a measure still reads as busy; a static glyph keeps
-            // the bar from redrawing for the length of a long job.
-            content = content.push(enz_icon("loader").size(icon_size * 0.85).into_element());
-        }
-        if jobs.len() > 1 {
-            content = content.push(
-                enz_text(format!("+{}", jobs.len() - 1))
-                    .size_px(size)
-                    .into_element(),
-            );
-        }
-        let status = activity::status(job, snapshot.received, Instant::now())
-            .map(|state| format!(", {state}"))
-            .unwrap_or_default();
-        let measure = progress
-            .map(|value| format!(", {value}"))
-            .unwrap_or_default();
-        let others = if jobs.len() > 1 {
-            tr!("shell-and-more", "arg0" => (jobs.len() - 1).to_string())
-        } else {
-            String::new()
-        };
-        let trigger = activity_trigger(
-            content.into(),
-            self.metrics,
-            tr!("shell-open-live-activity", "arg0" => job.work.label.clone(), "arg1" => measure, "arg2" => status, "arg3" => others),
-        );
-        Some(
-            mouse_area(trigger)
-                .on_enter(Message::Notification(Panel::ActivityTriggerHover(true)))
-                .on_exit(Message::Notification(Panel::ActivityTriggerHover(false)))
-                .into(),
-        )
+        self.activity.tray.rows(&self.visible_activity())
     }
 }
 

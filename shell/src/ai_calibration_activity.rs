@@ -250,12 +250,21 @@ impl Tracker {
         if self.publisher.is_none() {
             self.publisher = Publisher::new("dev.enzim.Settings").ok();
         }
+        // The speed test counts its steps; the component install has none.
+        let symbol = if status.progress.is_some() {
+            "gauge"
+        } else {
+            "cpu"
+        };
         match self
             .publisher
             .as_ref()?
             .start_with_visibility(status, Visibility::Always)
         {
-            Ok(job) => Some(job),
+            Ok(job) => {
+                let _ = job.set_symbol(Some(symbol));
+                Some(job)
+            }
             Err(Error::Closed) => {
                 self.publisher = None;
                 None

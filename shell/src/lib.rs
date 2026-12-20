@@ -8,6 +8,7 @@
 extern crate self as enzimos_shell;
 
 pub mod activity;
+pub mod activity_panel;
 pub mod agent_center;
 pub mod agent_harness;
 pub mod ai_components;

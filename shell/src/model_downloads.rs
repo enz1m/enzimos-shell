@@ -1,4 +1,4 @@
-use enzui_activity::{Job, Outcome, Progress, Publisher, Status, Unit, Visibility};
+use enzui_activity::{Job, Outcome, Progress, Publisher, Request, Status, Unit, Visibility};
 use enzimos_shell::ai_recommended::{self, BATCH};
 use enzimos_shell::{i18n::tr, local_ai};
 pub(super) use local_ai::download::{Phase, Reading, reading};
@@ -202,10 +202,85 @@ fn track(phase: &Phase, job: Option<&Job>, model: &str) {
     }
 }
 
+/// Stops the running fetch when the bar's Cancel reaches this worker.
+#[derive(Clone, Default)]
+struct Stop {
+    requested: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The fetch process while it runs; cleared before it is reaped.
+    child: std::sync::Arc<std::sync::Mutex<Option<u32>>>,
+}
+
+impl Stop {
+    fn request(&self) {
+        self.requested
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let child = self
+            .child
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(pid) = child
+            .and_then(|pid| i32::try_from(pid).ok())
+            .and_then(rustix::process::Pid::from_raw)
+        {
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+        }
+    }
+
+    fn requested(&self) -> bool {
+        self.requested.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn running(&self, pid: Option<u32>) {
+        *self
+            .child
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = pid;
+    }
+
+    /// Offers Cancel on `job` and stops this worker's fetch when it is pressed.
+    /// The worker still reports what happened: a fetch that finished first
+    /// ends as succeeded.
+    fn offer(&self, job: Option<&Job>) {
+        let Some(job) = job else {
+            return;
+        };
+        let _ = job.set_cancellable(true);
+        let stop = self.clone();
+        job.on_request(move |request| {
+            if request == Request::Cancel {
+                stop.request();
+            }
+        });
+    }
+
+    /// Leaves no partial model behind after a cancel.
+    fn clean_up(&self) {
+        if self.requested() {
+            let _ = Command::new(local_ai::MODELS_TOOL)
+                .arg("discard-partial")
+                .stdin(Stdio::null())
+                .status();
+        }
+    }
+}
+
+/// Names a finished job by its result, as the bar shows it.
+fn result_status(job: Option<&Job>, outcome: Outcome, ready: &str, detail: &str) {
+    let label = match outcome {
+        Outcome::Succeeded => ready,
+        Outcome::Failed => tr("shell-model-download-failed"),
+        Outcome::Cancelled => return,
+    };
+    if let Some(job) = job {
+        let _ = job.update(status(label, detail));
+    }
+}
+
 fn fetch(
     model: &local_ai::ModelOffer,
     make_default: bool,
     state: &mut Reading,
+    stop: &Stop,
     observe: &mut dyn FnMut(&Phase),
 ) -> Result<(), String> {
     let errors = tempfile::tempfile().map_err(|error| error.to_string())?;
@@ -220,6 +295,10 @@ fn fetch(
         .stderr(errors.try_clone().map_err(|error| error.to_string())?)
         .spawn()
         .map_err(|error| error.to_string())?;
+    stop.running(Some(child.id()));
+    if stop.requested() {
+        let _ = child.kill();
+    }
     if let Some(stdout) = child.stdout.take() {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Some(phase) = report(&line) {
@@ -229,6 +308,7 @@ fn fetch(
             }
         }
     }
+    stop.running(None);
     if child.wait().map_err(|error| error.to_string())?.success() {
         return Ok(());
     }
@@ -259,6 +339,7 @@ fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
     let worker = std::process::id();
     let start = started(worker).ok_or_else(unavailable)?;
     let activity = Activity::connect();
+    let stop = Stop::default();
     let mut pending: Vec<Reading> = ids
         .iter()
         .map(|id| Reading {
@@ -273,29 +354,37 @@ fn worker(ids: &[String], make_default: bool) -> Result<(), String> {
     }
     let mut failure = None;
     for (model, state) in choices.iter().zip(&mut pending) {
+        if stop.requested() {
+            state.phase = Phase::Cancelled;
+            let _ = state.persist();
+            continue;
+        }
         state.phase = Phase::Downloading { done: 0, total: 0 };
         let _ = state.persist();
         let job = activity.start(status(tr("shell-model-downloading"), &model.title));
-        let result = fetch(model, make_default, state, &mut |phase| {
+        stop.offer(job.as_ref());
+        let result = fetch(model, make_default, state, &stop, &mut |phase| {
             track(phase, job.as_ref(), &model.title);
         });
         state.phase = match result {
             Ok(()) => Phase::Installed,
+            // A cancelled fetch ends with an error; it is no failure.
+            Err(_) if stop.requested() => Phase::Cancelled,
             Err(error) => {
                 failure.get_or_insert_with(|| error.clone());
                 Phase::Failed(error)
             }
         };
         let _ = state.persist();
-        activity.finish(
-            job,
-            if state.phase == Phase::Installed {
-                Outcome::Succeeded
-            } else {
-                Outcome::Failed
-            },
-        );
+        let outcome = match state.phase {
+            Phase::Installed => Outcome::Succeeded,
+            Phase::Cancelled => Outcome::Cancelled,
+            _ => Outcome::Failed,
+        };
+        result_status(job.as_ref(), outcome, tr("shell-model-ready"), &model.title);
+        activity.finish(job, outcome);
     }
+    stop.clean_up();
     failure.map_or(Ok(()), Err)
 }
 
@@ -324,10 +413,13 @@ impl Activity {
     }
 
     fn start(&self, status: Status) -> Option<Job> {
-        self.publisher
+        let job = self
+            .publisher
             .as_ref()?
             .start_with_visibility(status, Visibility::Always)
-            .ok()
+            .ok()?;
+        let _ = job.set_symbol(Some("download"));
+        Some(job)
     }
 
     fn finish(&self, job: Option<Job>, outcome: Outcome) {
@@ -422,7 +514,9 @@ fn recommended_worker() -> Result<(), String> {
     let mut batch = reading(BATCH);
     let _ = batch.persist();
     let activity = Activity::connect();
+    let stop = Stop::default();
     let job = activity.start(Status::running(tr("shell-model-preparing-downloads")));
+    stop.offer(job.as_ref());
     let Some(plan) = ai_recommended::read() else {
         let error = tr("shell-model-catalog-network").to_owned();
         batch.phase = Phase::Failed(error.clone());
@@ -457,6 +551,12 @@ fn recommended_worker() -> Result<(), String> {
         }
     };
     for (item, state) in plan.items.iter().zip(&mut pending) {
+        // A service install cannot be interrupted; Cancel takes effect after it.
+        if stop.requested() {
+            state.phase = Phase::Cancelled;
+            let _ = state.persist();
+            continue;
+        }
         if let Some(job) = &job {
             let _ = job.update(status(tr("shell-model-downloading-all"), &item.title));
         }
@@ -470,7 +570,7 @@ fn recommended_worker() -> Result<(), String> {
                 .ok_or_else(|| tr("shell-model-catalog-network").to_owned())
                 .and_then(|offer| {
                     let make_default = !offer.streaming;
-                    fetch(offer, make_default, state, &mut |phase| {
+                    fetch(offer, make_default, state, &stop, &mut |phase| {
                         if let Phase::Downloading { done, .. } = phase {
                             advance(*done);
                         }
@@ -487,6 +587,7 @@ fn recommended_worker() -> Result<(), String> {
         show(finished, total);
         state.phase = match result {
             Ok(()) => Phase::Installed,
+            Err(_) if stop.requested() => Phase::Cancelled,
             Err(error) => {
                 failure.get_or_insert_with(|| error.clone());
                 Phase::Failed(error)
@@ -494,19 +595,25 @@ fn recommended_worker() -> Result<(), String> {
         };
         let _ = state.persist();
     }
-    batch.phase = failure.clone().map_or(Phase::Installed, Phase::Failed);
+    batch.phase = if stop.requested() {
+        Phase::Cancelled
+    } else {
+        failure.clone().map_or(Phase::Installed, Phase::Failed)
+    };
     let _ = batch.persist();
     let installed =
         plan.items.is_empty() || pending.iter().any(|state| state.phase == Phase::Installed);
-    activity.finish(
-        job,
-        if failure.is_none() {
-            Outcome::Succeeded
-        } else {
-            Outcome::Failed
-        },
-    );
-    if installed && local_ai::enabled() {
+    let outcome = if stop.requested() {
+        Outcome::Cancelled
+    } else if failure.is_none() {
+        Outcome::Succeeded
+    } else {
+        Outcome::Failed
+    };
+    result_status(job.as_ref(), outcome, tr("shell-models-ready"), "");
+    activity.finish(job, outcome);
+    stop.clean_up();
+    if installed && outcome != Outcome::Cancelled && local_ai::enabled() {
         // Already running from an earlier download is as good as started.
         let _ = run_unit(
             ACCELERATION_UNIT,

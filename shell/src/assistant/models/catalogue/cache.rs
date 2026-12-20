@@ -158,7 +158,9 @@ impl Catalogue {
         let saved = self.snapshot();
         iced::Task::future(async move {
             let _ = tokio::task::spawn_blocking(move || {
-                let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                let _guard = LOCK
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if VERSION.load(Ordering::Relaxed) == next
                     && let Some(file) = path()
                 {

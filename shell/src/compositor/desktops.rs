@@ -144,6 +144,7 @@ impl Compositor {
 
     /// Keep a running overview on its original monitor even when the pointer
     /// crosses onto another output during a capture or desktop switch.
+    #[must_use]
     pub fn on_workspace_output(&self, output: Option<&str>) -> Self {
         Self {
             workspace_output: output.map(str::to_owned),

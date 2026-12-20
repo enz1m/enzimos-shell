@@ -85,12 +85,13 @@ impl State {
             return None;
         }
         // Keep automatic local routing, but bind it to the displayed provider.
-        if self.selected.is_none() && self.draft_effort().is_none() {
-            if let Some(c) = self.catalogue.configured() {
-                if c.provider == "local" && c.model.is_empty() {
-                    return Some(c.clone());
-                }
-            }
+        if self.selected.is_none()
+            && self.draft_effort().is_none()
+            && let Some(c) = self.catalogue.configured()
+            && c.provider == "local"
+            && c.model.is_empty()
+        {
+            return Some(c.clone());
         }
         Some(self.draft())
     }

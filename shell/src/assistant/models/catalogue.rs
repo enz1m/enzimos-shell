@@ -179,16 +179,16 @@ impl Catalogue {
             provider: "local".into(),
             model: String::new(),
         });
-        if let Some(v) = self.provider(&c.provider) {
-            if c.model.is_empty() || (v.confirmed && !v.data.models.iter().any(|m| m.id == c.model))
-            {
-                c.model = v
-                    .data
-                    .fallback
-                    .clone()
-                    .or_else(|| v.data.models.first().map(|m| m.id.clone()))
-                    .unwrap_or_default();
-            }
+        if let Some(v) = self.provider(&c.provider)
+            && (c.model.is_empty()
+                || (v.confirmed && !v.data.models.iter().any(|m| m.id == c.model)))
+        {
+            c.model = v
+                .data
+                .fallback
+                .clone()
+                .or_else(|| v.data.models.first().map(|m| m.id.clone()))
+                .unwrap_or_default();
         }
         c
     }

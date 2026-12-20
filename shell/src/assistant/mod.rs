@@ -1047,7 +1047,7 @@ impl Shell {
                 match result {
                     Ok((id, provider, model, level)) => {
                         self.assistant.model_picker.session_level = level;
-                        self.assistant.model = model.clone();
+                        self.assistant.model.clone_from(&model);
                         let local_model = (provider.as_deref() == Some("local")).then_some(model);
                         self.assistant.session = Some(id.clone());
                         self.assistant.session_provider = provider;

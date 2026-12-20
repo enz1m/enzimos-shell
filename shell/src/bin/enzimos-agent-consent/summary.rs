@@ -11,6 +11,14 @@ pub(super) struct Summary {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Launch {
+    app: String,
+    #[serde(default)]
+    folder: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Folder {
     name: String,
 }
@@ -79,6 +87,23 @@ pub(super) fn summarize(request: &Pending) -> Option<Summary> {
         request.function_id.as_str(),
         request.risk.as_str(),
     ) {
+        ("dev.enzim.Settings", "desktop.open", "mutating") => {
+            let Launch { app, folder } = serde_json::from_str(args).ok()?;
+            if app.trim().is_empty() || (!folder.is_empty() && !app.eq_ignore_ascii_case("Files")) {
+                return None;
+            }
+            let launch = folder.is_empty();
+            Some(Summary {
+                action: tr("shell-open").into(),
+                target_label: tr(if launch {
+                    "shell-application"
+                } else {
+                    "shell-consent-folder"
+                }),
+                target: escape(if launch { &app } else { &folder }, false),
+                effect: tr("shell-consent-target-only").into(),
+            })
+        }
         ("dev.enzim.Files", "open_folder", "mutating") => {
             let Folder { name } = serde_json::from_str(args).ok()?;
             (!name.trim().is_empty()).then(|| Summary {

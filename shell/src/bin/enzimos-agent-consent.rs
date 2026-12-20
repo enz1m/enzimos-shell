@@ -108,7 +108,16 @@ impl Dialog {
         ]
         .into_iter()
         .filter(|(d, _)| request.allowed.iter().any(|a| a == scope_key(*d)))
-        .map(|(d, label)| RadioChoice::new(scope_key(d), d, tr(label)))
+        .map(|(d, label)| {
+            let title = match d {
+                Decision::Session if request.agent_id == "dev.enzim.Assistant" => {
+                    tr("shell-consent-chat")
+                }
+                Decision::Always => tr("shell-always-allow"),
+                _ => tr(label),
+            };
+            RadioChoice::new(scope_key(d), d, title)
+        })
         .collect();
         Self {
             summary: summary::summarize(&request),
@@ -153,6 +162,7 @@ impl Dialog {
         });
         let confirm = self.selected.map(|scope| {
             let decision = tr(match scope {
+                Decision::Session if self.request.agent_id == "dev.enzim.Assistant" => "shell-consent-allow-chat",
                 Decision::Session => "shell-allow-this-session",
                 Decision::Always => "shell-always-allow",
                 _ => "shell-allow-once",
@@ -608,6 +618,23 @@ impl App {
             .enabled(!dialog.deciding)
             .into_element();
             content = content.push(column![text(duration, TextSize::Headline), group].spacing(10));
+            if dialog.choices.len() > 1 {
+                let explanation = match (request.app_id.as_str(), request.function_id.as_str()) {
+                    ("dev.enzim.Settings", "desktop.open") if dialog.summary.is_some() => None,
+                    ("dev.enzim.Settings", "desktop.open" | "settings.change") => {
+                        Some(tr("shell-consent-exact").to_owned())
+                    }
+                    ("dev.enzim.Calendar", "create_event") => {
+                        Some(tr("shell-consent-future-events").to_owned())
+                    }
+                    _ => Some(
+                        tr!("shell-consent-function-only", "action" => named(&request.function_title, &request.function_id), "app" => app.clone()),
+                    ),
+                };
+                if let Some(explanation) = explanation {
+                    content = content.push(muted(&explanation));
+                }
+            }
         }
         if let Some(notice) = &dialog.notice {
             content = content.push(
@@ -910,4 +937,18 @@ mod tests {
             assert!(summary::summarize(&r).is_none());
         }
     }
+}
+
+#[test]
+fn launch_summary_shows_the_specific_target_including_empty_folder_launches() {
+    let mut r = agent_center::pending_from(&serde_json::json!({"requests":[{
+        "app_id":"dev.enzim.Settings","function_id":"desktop.open","risk":"mutating",
+        "arguments_preview":r#"{"app":"Calendar","folder":""}"#
+    }]}))
+    .remove(0);
+    assert_eq!(summary::summarize(&r).unwrap().target, "Calendar");
+    r.arguments = Some(r#"{"app":"Files","folder":"Downloads"}"#.into());
+    assert_eq!(summary::summarize(&r).unwrap().target, "Downloads");
+    r.arguments = Some(r#"{"app":"Calendar","folder":"Downloads"}"#.into());
+    assert!(summary::summarize(&r).is_none());
 }

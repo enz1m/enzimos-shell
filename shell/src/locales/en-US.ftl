@@ -7041,6 +7041,12 @@ ai-speed-test-queued-button = Queued
 
 shell-consent-request = Permission request
 shell-consent-duration = Allow this action in { $app }
+shell-consent-chat = This chat
+shell-consent-allow-chat = Allow for this chat
+shell-consent-target-only = A saved choice applies only to opening this app or folder.
+shell-consent-exact = A saved choice applies only to this exact change.
+shell-consent-future-events = A saved choice lets Assistant add other events to Calendar. It doesn’t allow reading or deleting events.
+shell-consent-function-only = A saved choice covers future requests to use “{ $action }” in { $app } only.
 shell-consent-once = Once
 shell-consent-session = This session
 shell-consent-always = Always

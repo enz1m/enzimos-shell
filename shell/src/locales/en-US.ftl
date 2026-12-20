@@ -7086,3 +7086,7 @@ shell-agent-terminal-setup = Set up Assistant in Settings → Agents first.
 shell-agent-terminal-locked = The Assistant configuration is read-only.
 shell-agent-terminal-model = This model does not support terminal access.
 shell-agent-config-changed = Assistant settings changed. Review them and try again.
+
+shell-consent-document = Document
+shell-consent-open-document-only = A saved choice applies only to this document while it stays open.
+shell-consent-same-target = A saved choice applies only to the target shown above.

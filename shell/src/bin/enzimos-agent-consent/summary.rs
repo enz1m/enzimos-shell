@@ -20,6 +20,8 @@ struct Launch {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Folder {
+    #[serde(default)]
+    parent: Option<String>,
     name: String,
 }
 
@@ -104,8 +106,34 @@ pub(super) fn summarize(request: &Pending) -> Option<Summary> {
                 effect: tr("shell-consent-target-only").into(),
             })
         }
+        ("dev.enzim.Text", "read_document", "sensitive_read")
+        | ("dev.enzim.Text", "switch_document", "mutating") => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Document {
+                document_id: String,
+            }
+            let document: Document = serde_json::from_str(args).ok()?;
+            (!document.document_id.trim().is_empty()).then(|| Summary {
+                action: request.function_title.clone(),
+                target_label: tr("shell-consent-document"),
+                target: escape(&document.document_id, false),
+                effect: tr("shell-consent-open-document-only").into(),
+            })
+        }
         ("dev.enzim.Files", "open_folder", "mutating") => {
-            let Folder { name } = serde_json::from_str(args).ok()?;
+            let Folder { parent, name } = serde_json::from_str(args).ok()?;
+            let name = match parent {
+                Some(parent)
+                    if !parent.trim().is_empty()
+                        && !name.contains('/')
+                        && !name.trim().is_empty() =>
+                {
+                    format!("{}/{}", parent.trim_end_matches('/'), name)
+                }
+                Some(_) => return None,
+                None => name,
+            };
             (!name.trim().is_empty()).then(|| Summary {
                 action: tr("shell-consent-open").into(),
                 target_label: tr("shell-consent-folder"),

@@ -621,6 +621,18 @@ impl App {
             if dialog.choices.len() > 1 {
                 let explanation = match (request.app_id.as_str(), request.function_id.as_str()) {
                     ("dev.enzim.Settings", "desktop.open") if dialog.summary.is_some() => None,
+                    ("dev.enzim.Text", "read_document" | "switch_document")
+                        if dialog.summary.is_some() =>
+                    {
+                        None
+                    }
+                    ("dev.enzim.Browser", "new_page")
+                    | ("dev.enzim.Files", "open_folder")
+                    | ("dev.enzim.Text", "read_document" | "switch_document")
+                    | ("dev.enzim.Calendar", "list_events" | "go_to_date")
+                    | ("dev.enzim.Mail", "list_messages" | "select_mailbox" | "review_status") => {
+                        Some(tr("shell-consent-same-target").to_owned())
+                    }
                     ("dev.enzim.Settings", "desktop.open" | "settings.change") => {
                         Some(tr("shell-consent-exact").to_owned())
                     }
@@ -951,4 +963,17 @@ fn launch_summary_shows_the_specific_target_including_empty_folder_launches() {
     assert_eq!(summary::summarize(&r).unwrap().target, "Downloads");
     r.arguments = Some(r#"{"app":"Calendar","folder":"Downloads"}"#.into());
     assert!(summary::summarize(&r).is_none());
+}
+
+#[test]
+fn scoped_folders_include_the_parent_and_long_edits_keep_the_tail() {
+    let r = agent_center::pending_from(&serde_json::json!({"requests":[{
+        "app_id":"dev.enzim.Files","function_id":"open_folder","risk":"mutating",
+        "arguments_preview":r#"{"parent":"~/Work","name":"Notes"}"#
+    }]}))
+    .remove(0);
+    assert_eq!(summary::summarize(&r).unwrap().target, "~/Work/Notes");
+    let edit = serde_json::json!({"document_id":"Notes","text":format!("{}END","é".repeat(8000))})
+        .to_string();
+    assert_eq!(summary::details(&edit), edit);
 }

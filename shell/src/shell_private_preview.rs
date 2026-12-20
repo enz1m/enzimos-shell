@@ -40,6 +40,15 @@ fn covering(rect: Rectangle) -> Rectangle {
     }
 }
 
+fn preview_window_settings(room: Rectangle) -> window::Settings {
+    // Keep the toplevel resizable so Wayland does not lock xdg_toplevel min/max size to the
+    // first preview's width when a longer entry arrives later; the compositor rule prevents
+    // interactive focus and resizing.
+    let mut settings = window_settings(CLASS, room.width, room.height);
+    settings.resizable = true;
+    settings
+}
+
 impl Shell {
     pub(crate) fn owns_private_preview(&self, id: window::Id) -> bool {
         self.private_preview.window == Some(id)
@@ -122,7 +131,7 @@ impl Shell {
         if self.private_preview.window.is_some() || self.private_preview_wanted().is_none() {
             return Task::none();
         }
-        let (id, open) = window::open(window_settings(CLASS, room.width, room.height));
+        let (id, open) = window::open(preview_window_settings(room));
         self.private_preview.window = Some(id);
         self.private_preview.placed = Some(room);
         open.map(Message::Opened)
@@ -131,6 +140,10 @@ impl Shell {
     pub(crate) fn private_preview_fullscreen(&mut self, fullscreen: bool) -> Task<Message> {
         self.private_preview.fullscreen = fullscreen;
         Task::none()
+    }
+
+    pub(crate) fn private_preview_compositor_reloaded(&mut self) {
+        self.private_preview.placed = None;
     }
 
     pub(crate) fn private_preview_view(&self, id: window::Id) -> Option<Element<'_, Message>> {
@@ -219,5 +232,18 @@ mod tests {
         assert!(!raise_after_press(Some(preview), bar, other));
         assert!(!raise_after_press(Some(preview), bar, preview));
         assert!(!raise_after_press(None, bar, bar));
+    }
+
+    #[test]
+    fn preview_window_starts_resizable_so_longer_entries_can_grow() {
+        let room = Rectangle {
+            x: 1329.0,
+            y: 3.0,
+            width: 123.0,
+            height: 26.0,
+        };
+        let settings = preview_window_settings(room);
+        assert!(settings.resizable);
+        assert_eq!(settings.size, room.size());
     }
 }

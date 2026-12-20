@@ -177,13 +177,14 @@ function enzui_search_follow(owner,epoch)
     local ws=hl.get_active_workspace(w.monitor.name)
     assert(ws and type(ws.id)=="number","No desktop for search")
     enzui_search_return=nil
-    if w.workspace.id~=ws.id then
-        preserve_pointer(function()
+    preserve_pointer(function()
+        if w.workspace.id~=ws.id then
             dispatch(hl.dsp.window.move({window=w,workspace=ws.id,follow=false}))
-            dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"}))
-            dispatch(hl.dsp.focus({window=w}))
-        end)
-    end
+        end
+        -- A pinned card follows the workspace automatically but may lose the keyboard.
+        dispatch(hl.dsp.window.alter_zorder({window=w,mode="top"}))
+        dispatch(hl.dsp.focus({window=w}))
+    end)
     return {ok=true}
 end
 function enzui_search_refocus_spread()

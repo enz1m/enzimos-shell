@@ -290,8 +290,32 @@ if hl.on and not enzui_desktop.spread_bindings then
             if window and window.class == "dev.enzim.WindowSpread" then spread_gone() end
             if window and window.stable_id then enzui_desktop.spread_closing[window.stable_id] = nil end
         end),
-        hl.on("workspace.active", spread_gone),
-        hl.on("window.active", spread_prompt_focused),
+        hl.on("workspace.active", function(workspace)
+            local search = enzui_search_presented
+            if not (search and search.mapped and search.pinned) then return spread_gone() end
+            if not workspace or workspace.monitor ~= search.monitor then return end
+            spread_gone()
+            -- Search is pinned, but the spread must stay below pinned pointer targets.
+            for _, window in ipairs(hl.get_windows()) do
+                if window.mapped and window.pid == search.pid and window.class == "dev.enzim.WindowSpread"
+                    and window.monitor == search.monitor and workspace_of(window) ~= workspace.id then
+                    hl.dispatch(hl.dsp.window.move({window=window, workspace=workspace.id, follow=false}))
+                end
+            end
+            if enzui_search_epoch then
+                pcall(enzui_search_follow, search.pid, enzui_search_epoch.value)
+            end
+        end),
+        hl.on("window.active", function(window)
+            spread_prompt_focused(window)
+            -- Finger lift can focus the spread even when the swipe was cancelled
+            -- and there was no workspace change. Recheck ownership after dispatch.
+            local search = enzui_search_presented
+            if window and window.class == "dev.enzim.WindowSpread" and search and search.pinned
+                and window.pid == search.pid and window.monitor == search.monitor then
+                hl.timer(function() pcall(enzui_search_refocus_spread) end, {timeout=1, type="oneshot"})
+            end
+        end),
     }
 end
 

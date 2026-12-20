@@ -217,6 +217,9 @@ assert(enzui_search_park(42,28).ok and search.workspace.id==nil)
 assert(not pcall(enzui_search_resize,42,monitor.name,620,90,27,island))
 island.overview=true
 assert(enzui_search_present(42,monitor.name,620,90,29,island).ok and search.at.y==768 and search.pinned)
+active=app
+assert(enzui_search_follow(42,29).ok and active==search and search.pinned)
+assert(not pcall(enzui_search_follow,42,28))
 assert(enzui_search_park(42,30).ok and not search.pinned)
 assert(pointer.x==712.5 and pointer.y==540.25)
 monitor.transform=1

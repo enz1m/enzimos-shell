@@ -206,7 +206,12 @@ impl Shell {
                             .is_some_and(|desktop| i64::from(desktops.active) != desktop)
                         {
                             self.quiet = false;
-                            spread = self.abort_spread();
+                            if self.activities {
+                                self.activities_swipe = None;
+                                self.activities_following = true;
+                            } else {
+                                spread = self.abort_spread();
+                            }
                         }
                         self.desktops = Some(desktops);
                     }
@@ -364,12 +369,17 @@ impl Shell {
                 self.quiet = true;
                 self.check_overview_reveal(generation)
             }
-            Message::PreviewsReady(generation, _, _) if generation != self.preview_generation => {
+            Message::PreviewsReady(generation, ..) if generation != self.preview_generation => {
                 Task::none()
             }
-            Message::PreviewsReady(_, revision, result) => {
+            Message::PreviewsReady(_, revision, result, allocations) => {
                 self.preview_busy = false;
-                self.quiet = !self.overview_opening;
+                self.quiet = !self.overview_opening && !self.activities;
+                // The move reply schedules a fresh capture. Keep the pre-move
+                // cache intact until then so a rejected drop can roll back.
+                if self.drop_in_flight() {
+                    return Task::none();
+                }
                 if revision != self.preview_revision {
                     self.preview_dirty = true;
                 } else {
@@ -381,12 +391,18 @@ impl Shell {
                                 self.quiet = false;
                             }
                             self.previews = previews;
+                            self.reconcile_placements(allocations);
                             self.preview_failed = false;
                         }
                         Err(error) => {
-                            self.previews.clear();
+                            if !self.activities {
+                                self.previews.clear();
+                            }
                             self.preview_failed = true;
                             eprintln!("enzimos-shell preview: {error}");
+                            if self.activities {
+                                return self.retry_drop_previews();
+                            }
                         }
                     }
                 }

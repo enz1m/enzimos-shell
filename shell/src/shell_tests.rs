@@ -1,6 +1,6 @@
 use super::*;
 
-fn controls_shell() -> Shell {
+pub(super) fn controls_shell() -> Shell {
     let compositor = Compositor::new(PathBuf::from("/usr/bin/true"), "fixture".into()).unwrap();
     let (mut shell, _) = Shell::new(compositor, PathBuf::from("/"));
     shell.control_center = Some(window::Id::unique());

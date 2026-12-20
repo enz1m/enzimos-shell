@@ -101,29 +101,31 @@ function enzui_workspace_id_at(output,index)
     assert(type(index)=="number" and index%1==0 and index>=1 and index<=128, "Invalid desktop ordinal")
     return enzui_desktop_state(output).order[index]
 end
-local function activate(output,id)
+local function activate(output,id,keep_focus)
     local at=hl.get_cursor_pos and hl.get_cursor_pos()
     local result=hl.dispatch(hl.dsp.focus({workspace=id}))
     if not result or result.ok~=true then return result end
-    local target
-    for _,window in ipairs(hl.get_windows()) do
-        if window.mapped and not window.hidden and window.workspace and window.workspace.id==id
-            and window.monitor and window.monitor.name==output
-            and not shell_class(window.class) and not parked(window) then
-            local rank=window.focus_history_id or 2147483647
-            if rank<0 then rank=2147483647 end
-            if not target or rank<target.rank then target={window=window,rank=rank} end
+    if not keep_focus then
+        local target
+        for _,window in ipairs(hl.get_windows()) do
+            if window.mapped and not window.hidden and window.workspace and window.workspace.id==id
+                and window.monitor and window.monitor.name==output
+                and not shell_class(window.class) and not parked(window) then
+                local rank=window.focus_history_id or 2147483647
+                if rank<0 then rank=2147483647 end
+                if not target or rank<target.rank then target={window=window,rank=rank} end
+            end
         end
-    end
-    -- Suppress cursor warps in nested sessions so compositor focus does not diverge from the
-    -- parent pointer.
-    if target then
-        local no_warps=hl.get_config("cursor.no_warps")
-        hl.config({cursor={no_warps=true}})
-        local ok,focused=pcall(hl.dispatch,hl.dsp.focus({window=target.window}))
-        hl.config({cursor={no_warps=no_warps}})
-        if not ok then error(focused) end
-        result=focused
+        -- Suppress cursor warps in nested sessions so compositor focus does not diverge from the
+        -- parent pointer.
+        if target then
+            local no_warps=hl.get_config("cursor.no_warps")
+            hl.config({cursor={no_warps=true}})
+            local ok,focused=pcall(hl.dispatch,hl.dsp.focus({window=target.window}))
+            hl.config({cursor={no_warps=no_warps}})
+            if not ok then error(focused) end
+            result=focused
+        end
     end
     -- Restore pointer focus after desktop switching so wheel input stays with the switcher.
     if at and result and result.ok==true then hl.dispatch(hl.dsp.cursor.move({x=at.x,y=at.y})) end
@@ -150,10 +152,10 @@ function enzui_install_workspace_keys()
     end
     enzui_workspace_keys_version=3
 end
-function enzui_workspace_focus(output,id)
+function enzui_workspace_focus(output,id,keep_focus)
     local state=enzui_desktop_state(output)
     for _,candidate in ipairs(state.order) do
-        if candidate==id then return activate(output,id) end
+        if candidate==id then return activate(output,id,keep_focus) end
     end
     error("Desktop is no longer available")
 end

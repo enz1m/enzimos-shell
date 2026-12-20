@@ -52,6 +52,7 @@ impl Compositor {
         Ok(Self {
             executable,
             instance,
+            workspace_output: None,
         })
     }
 

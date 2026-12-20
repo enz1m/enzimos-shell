@@ -78,6 +78,8 @@ enzui_workspace_focus("WAYLAND-1",2);assert(focused_window==recent)
 -- The switch neither warps the cursor nor leaves the pointer with the app.
 assert(cursor.x==195 and cursor.y==26 and not config.no_warps)
 assert(warped[#warped].x==195 and warped[#warped].y==26)
+focused_window=panel
+enzui_workspace_focus("WAYLAND-1",2,true);assert(focused_window==panel)
 recent.hidden=true
 enzui_workspace_focus("WAYLAND-1",2);assert(focused_window==older)
 print("Workspace policy: initial/trailing empty slots, occupancy growth, inactive-empty removal, stable IDs, bounds and scoped navigation passed.")

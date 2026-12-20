@@ -22,7 +22,9 @@ use tokio::process::Command;
 pub struct Preview {
     pub desktop: u32,
     pub image: Handle,
+    pub background: Handle,
     pub unavailable: usize,
+    pub missing: Vec<u64>,
 }
 #[derive(Clone, Debug, PartialEq)]
 struct Candidate {
@@ -404,7 +406,7 @@ pub async fn capture(
         return Err(tr("shell-preview-cancelled").into());
     }
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let output = compositor.focused_output().await?;
+    let output = compositor.workspace_output().await?;
     let monitor = output["id"]
         .as_i64()
         .ok_or_else(|| tr("shell-missing-preview-monitor"))?;
@@ -453,10 +455,10 @@ pub async fn capture(
     })
     .await
     .map_err(|_| tr("shell-preview-renderer-stopped"))??;
-    let mut canvases: BTreeMap<u32, (RgbaImage, usize)> = desktops
+    let mut canvases: BTreeMap<u32, (RgbaImage, Vec<u64>)> = desktops
         .entries
         .iter()
-        .map(|d| (d.id, (background.clone(), 0)))
+        .map(|d| (d.id, (background.clone(), Vec::new())))
         .collect();
     let mut unavailable: BTreeMap<u32, usize> = desktops
         .entries
@@ -469,12 +471,18 @@ pub async fn capture(
         if cancelled.load(Ordering::Relaxed) {
             return Err(tr("shell-preview-cancelled").into());
         }
-        let Some(window) = candidate(value, monitor).filter(|w| canvases.contains_key(&w.desktop))
-        else {
+        let Some(window) = candidate(value, monitor) else {
             continue;
         };
+        let Some((canvas, missing)) = canvases.get_mut(&window.desktop) else {
+            continue;
+        };
+        let stable_id = value["stableId"]
+            .as_str()
+            .and_then(|id| u64::from_str_radix(id, 16).ok());
+        missing.extend(stable_id);
         if attempts >= 24 || std::time::Instant::now() >= deadline {
-            break;
+            continue;
         }
         attempts += 1;
         let path = temporary.path().join(format!("window-{index}.png"));
@@ -542,18 +550,21 @@ pub async fn capture(
         let Ok(image) = decoded else { continue };
         let x = ((window.at[0] - origin[0]) / width * f64::from(thumb_width)).round() as i64;
         let y = ((window.at[1] - origin[1]) / height * f64::from(thumb_height)).round() as i64;
-        if let Some((canvas, count)) = canvases.get_mut(&window.desktop) {
-            overlay(canvas, &image, x, y);
-            *count += 1;
+        overlay(canvas, &image, x, y);
+        if stable_id.is_some() {
+            missing.pop();
         }
         if let Some(count) = unavailable.get_mut(&window.desktop) {
             *count = count.saturating_sub(1);
         }
     }
+    let background = Handle::from_rgba(thumb_width, thumb_height, background.into_raw());
     Ok(canvases
         .into_iter()
-        .map(|(desktop, (image, _))| Preview {
+        .map(|(desktop, (image, missing))| Preview {
             desktop,
+            missing,
+            background: background.clone(),
             image: Handle::from_rgba(image.width(), image.height(), image.into_raw()),
             unavailable: unavailable[&desktop],
         })

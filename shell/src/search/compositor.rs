@@ -203,10 +203,10 @@ fn spread_window(
 }
 
 impl Compositor {
-    /// The windows of the focused output's active desktop, bottom-most first.
+    /// Windows on the overview output, bottom-most first. The first load uses the focused output.
     /// Activities keeps the oldest windows when the spread reaches its size limit.
     pub async fn spread_windows(&self, overview: bool) -> Result<SpreadDesktop, String> {
-        let output = self.focused_output().await?;
+        let output = self.workspace_output().await?;
         let scale = output["scale"]
             .as_f64()
             .filter(|s| (0.5..=4.0).contains(s))

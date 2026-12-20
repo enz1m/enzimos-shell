@@ -194,7 +194,9 @@ impl Shell {
         if matches!(self.spread.phase, Phase::Loading | Phase::Opening) {
             self.spread.close.dirty = true;
         }
-        if self.spread.phase != Phase::Open || self.spread.entries.is_empty() {
+        if self.spread.phase != Phase::Open
+            || (self.spread.entries.is_empty() && self.spread.drops.placements.is_empty())
+        {
             return Task::none();
         }
         if self.spread.close.checking {
@@ -219,6 +221,17 @@ impl Shell {
         if self.spread.phase == Phase::Open
             && let Ok(live) = result
         {
+            for placement in &mut self.spread.drops.placements {
+                if !placement.closed && !live.contains(&placement.tile.id) {
+                    placement.closed = true;
+                    self.quiet = false;
+                }
+                if let Some(remaining) = &mut placement.remaining {
+                    let before = remaining.len();
+                    remaining.retain(|tile| live.contains(&tile.id));
+                    self.quiet &= remaining.len() == before;
+                }
+            }
             let count = self.spread.close.removed.len();
             self.spread.close.removed.extend(
                 self.spread

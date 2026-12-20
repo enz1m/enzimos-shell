@@ -50,6 +50,12 @@ local toasts = window("14", "dev.enzim.NotificationToasts")
 local parked=window("10");parked.tags={"enzui-sidebar-1"}
 local rail=window("11","dev.enzim.Sidebar")
 windows = {app, panel, launcher, fullscreen, hidden, pinned, controls, welcome, parked, rail, plugin, center, toasts}
+local on_workspace, on_active
+function hl.on(event,callback)
+    if event=="window.active" and not on_active then on_active=callback end
+    if event=="workspace.active" and not on_workspace then on_workspace=callback end
+    return callback
+end
 dofile(path)
 assert(not rules['desktop-floating-default'].enabled)
 assert(rules['desktop-floating-1'].enabled and rules['desktop-floating-10'].enabled and rules['desktop-floating-special'].enabled)
@@ -147,6 +153,32 @@ assert(enzui_spread_restore(back.stable_id) == "ok")
 assert(front.opacity == "1" and back.opacity_inactive == "1" and focused_window == back and back.raised == "top")
 assert(not config.no_warps, "warps restored after focusing")
 assert(next(enzui_desktop.spread) == nil)
+assert(enzui_spread_hide({front.address}) == "ok")
+local output = { name = "TEST" }
+spread_surface.monitor, search_surface.monitor = output, output
+search_surface.pinned, enzui_search_presented = true, search_surface
+on_workspace({id=3, monitor={name="OTHER"}})
+assert(front.opacity=="0" and spread_surface.workspace.id==1)
+local deferred
+function hl.timer(callback) deferred=callback end
+enzui_search_epoch={value=1}
+function enzui_search_follow(owner, epoch) assert(owner==42 and epoch==1) end
+function enzui_search_refocus_spread() focused_window=search_surface end
+on_workspace({id=2, monitor=output})
+assert(front.opacity=="1" and spread_surface.workspace.id==2)
+focused_window=spread_surface
+on_active(spread_surface)
+deferred()
+assert(focused_window==search_surface)
+deferred=nil
+on_active(front)
+assert(not deferred)
+focused_window=spread_surface
+on_active(spread_surface)
+deferred()
+assert(focused_window==search_surface, "cancelled swipe keeps Search focused without changing workspace")
+enzui_search_epoch, enzui_search_follow, enzui_search_refocus_spread = nil, nil, nil
+enzui_search_presented, search_surface.pinned = nil, false
 local closed_id = back.stable_id
 back.stable_id = '18000002'
 focused_window = front

@@ -145,7 +145,7 @@ impl Shell {
         {
             return Task::none();
         }
-        if self.overview.is_none() && !self.overview_opening {
+        if self.overview.is_none() && !self.overview_opening && !self.activities {
             self.preview_wait = self.preview_wait.wrapping_add(1);
             let wait = self.preview_wait;
             return Task::perform(tokio::time::sleep(PREVIEW_SETTLE), move |()| {
@@ -171,14 +171,40 @@ impl Shell {
         let generation = self.preview_generation;
         let revision = self.preview_revision;
         let root = self.root.clone();
-        let compositor = self.compositor.clone();
+        let compositor = self.overview_compositor();
         let wallpaper = self.desired_settings.wallpaper.clone();
+        let spread = self.overview_preview_window();
         Task::perform(
-            async move {
-                enzimos_shell::previews::capture(root, compositor, desktops, wallpaper, cancel).await
-            },
-            move |result| Message::PreviewsReady(generation, revision, result),
+            enzimos_shell::previews::capture(root, compositor, desktops, wallpaper, cancel),
+            std::convert::identity,
         )
+        .then(move |result| {
+            let (Some(id), Ok(previews)) = (spread, &result) else {
+                return Task::done(Message::PreviewsReady(
+                    generation,
+                    revision,
+                    result,
+                    Vec::new(),
+                ));
+            };
+            // Keep the previous strip and dropped pictures until their replacements are resident.
+            Task::batch(
+                previews
+                    .iter()
+                    .map(|preview| preview.image.clone())
+                    .chain(previews.first().map(|p| p.background.clone()))
+                    .map(|picture| iced::widget::image::allocate_in(id, picture)),
+            )
+            .collect()
+            .map(move |uploads| {
+                Message::PreviewsReady(
+                    generation,
+                    revision,
+                    result.clone(),
+                    uploads.into_iter().filter_map(Result::ok).collect(),
+                )
+            })
+        })
     }
 
     pub(crate) fn close_overview(&mut self) -> Task<Message> {
@@ -223,7 +249,7 @@ impl Shell {
         self.desktop_busy = true;
         self.desktop_generation = self.desktop_generation.wrapping_add(1);
         let generation = self.desktop_generation;
-        let compositor = self.compositor.clone();
+        let compositor = self.overview_compositor();
         Task::perform(
             async move {
                 match direction {

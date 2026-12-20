@@ -40,7 +40,11 @@ impl Widget<Message, iced::Theme, iced::Renderer> for Backdrop<'_> {
         _: mouse::Cursor,
         _: &Rectangle,
     ) {
-        let p = self.0.progress(self.0.sampled_at(Instant::now()));
+        let p = if self.0.following {
+            1.0
+        } else {
+            self.0.progress(self.0.sampled_at(Instant::now()))
+        };
         if p > 0.0 {
             renderer.fill_quad(
                 renderer::Quad {

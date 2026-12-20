@@ -3,11 +3,11 @@ mod drag;
 
 use super::{Message, Shell, window_settings};
 use close::{CloseState, caption_line};
-use enzui_core::semantics::{Role, Semantics};
 use enzimos_shell::dock::{Geometry as DockGeometry, Position as DockPosition};
 use enzimos_shell::i18n::tr;
 use enzimos_shell::search::compositor::SpreadWindow;
 use enzimos_shell::spread_layout::{self, Rect};
+use enzui_core::semantics::{Role, Semantics};
 use enzui_widgets::{
     clickable::enz_clickable,
     focus_button::focus_button,
@@ -57,6 +57,7 @@ pub(crate) struct Entry {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Loaded {
+    output: String,
     desktop: i64,
     rounding: f32,
     area: [f32; 4],
@@ -126,6 +127,7 @@ impl SwipeSettle {
 
 #[derive(Debug, Default)]
 pub(crate) struct Spread {
+    output: Option<String>,
     phase: Phase,
     generation: u64,
     load_task: Option<iced::task::Handle>,
@@ -155,7 +157,68 @@ pub(crate) struct Spread {
     ready_frames: u8,
     // The overview's desktops strip, overlay-local; Search keeps the keyboard.
     strip: Option<Rect>,
-    moving: bool,
+    following: bool,
+    drops: Drops,
+}
+
+#[derive(Debug, Default)]
+struct Drops {
+    moving: Option<(u64, u64)>,
+    placements: Vec<Placement>,
+    preview_allocations: Vec<image::Allocation>,
+    retries: u8,
+}
+
+#[derive(Debug)]
+struct Placement {
+    source: u32,
+    destination: u32,
+    remaining: Option<Vec<Tile>>,
+    tile: Tile,
+    closed: bool,
+}
+
+#[derive(Debug)]
+struct Tile {
+    id: u64,
+    rect: Rect,
+    picture: Option<image::Handle>,
+}
+
+impl From<&Entry> for Tile {
+    fn from(entry: &Entry) -> Self {
+        Self {
+            id: entry.window.stable_id,
+            rect: entry.from,
+            picture: entry.picture.clone(),
+        }
+    }
+}
+
+impl Drops {
+    // A cached desktop is one flattened image. Replay the moves over it in order,
+    // replacing it with wallpaper and surviving windows at the last departure.
+    fn preview<'a>(
+        &'a self,
+        desktop: u32,
+        cached: Option<&'a enzimos_shell::previews::Preview>,
+    ) -> (Option<&'a image::Handle>, Vec<&'a Tile>) {
+        let mut base = cached.map(|p| &p.image);
+        let mut tiles = Vec::new();
+        for placement in &self.placements {
+            if placement.source == desktop
+                && let Some(remaining) = &placement.remaining
+            {
+                base = cached.map(|p| &p.background);
+                tiles.clear();
+                tiles.extend(remaining);
+            }
+            if placement.destination == desktop && !placement.closed {
+                tiles.push(&placement.tile);
+            }
+        }
+        (base, tiles)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -490,6 +553,7 @@ async fn load(
         assign_window_keys(&mut entries);
     }
     Ok(Loaded {
+        output: desktop.output_name,
         desktop: desktop.desktop,
         rounding,
         area,
@@ -732,13 +796,7 @@ impl Shell {
             SpreadMessage::Toggle => match self.spread.phase {
                 // Hide tiled windows with opacity to preserve their layout during the spread.
                 Phase::Idle => self.load_spread(None),
-                Phase::Loading => {
-                    self.spread = Spread {
-                        generation: generation + 1,
-                        ..Spread::default()
-                    };
-                    Task::none()
-                }
+                Phase::Loading => self.end_spread(),
                 _ => self.close_spread(None),
             },
             SpreadMessage::Overview(band) if self.spread.phase == Phase::Idle => {
@@ -750,16 +808,14 @@ impl Shell {
             {
                 Task::none()
             }
-            SpreadMessage::Desktop(id) => {
-                let spread = self.end_spread();
-                Task::batch([spread, self.overview_select_desktop(id)])
-            }
+            SpreadMessage::Desktop(id) => self.overview_select_desktop(id),
             SpreadMessage::Loaded(sent, result)
                 if sent == generation && self.spread.phase == Phase::Loading =>
             {
                 self.spread.load_task = None;
                 match result {
                     Ok(loaded) => {
+                        self.spread.output = Some(loaded.output);
                         self.spread.desktop = loaded.desktop;
                         self.spread.rounding = loaded.rounding;
                         self.spread.area = loaded.area;
@@ -769,13 +825,9 @@ impl Shell {
                         self.open_spread_window()
                     }
                     Err(error) => {
-                        self.spread = Spread {
-                            generation,
-                            ..Spread::default()
-                        };
                         eprintln!("enzimos-shell spread: {error}");
                         self.overview_spread_failed();
-                        self.refresh_overview_search()
+                        Task::batch([self.end_spread(), self.refresh_overview_search()])
                     }
                 }
             }
@@ -823,6 +875,7 @@ impl Shell {
                         self.spread.started = None;
                         self.spread.settle = None;
                         self.spread.phase = Phase::Open;
+                        self.spread.following = false;
                         if self.activities {
                             self.redraw_only = None;
                         }
@@ -890,9 +943,9 @@ impl Shell {
                 if self.activities
                     && self.spread.phase == Phase::Open
                     && !self.spread.is_reflowing()
-                    && !self.spread.moving
+                    && self.spread.drops.moving.is_none()
                     && !self.spread.close.pending.contains(&id)
-                    && self.spread.live_index(id).is_some()
+                    && let Some(index) = self.spread.live_index(id)
                     && self.desktops.as_ref().is_some_and(|desktops| {
                         i64::from(desktops.active) == self.spread.desktop
                             && destination != desktops.active
@@ -902,7 +955,26 @@ impl Shell {
                                 .any(|desktop| desktop.id == destination)
                     }) =>
             {
-                self.spread.moving = true;
+                let remaining = self
+                    .spread
+                    .entries
+                    .iter()
+                    .filter(|entry| {
+                        entry.window.stable_id != id
+                            && !self.spread.close.removed.contains(&entry.window.stable_id)
+                    })
+                    .map(Tile::from)
+                    .collect();
+                self.spread.drops.placements.push(Placement {
+                    source: self.spread.desktop as u32,
+                    destination,
+                    remaining: Some(remaining),
+                    tile: Tile::from(&self.spread.entries[index]),
+                    closed: false,
+                });
+                self.spread.drops.moving = Some((generation, id));
+                self.spread.drops.retries = 0;
+                self.invalidate_previews();
                 let compositor = self.compositor.clone();
                 let source = self.spread.desktop;
                 Task::perform(
@@ -910,11 +982,24 @@ impl Shell {
                     move |result| Message::Spread(SpreadMessage::Moved(generation, id, result)),
                 )
             }
-            SpreadMessage::Moved(sent, id, result) if sent == generation => {
-                self.spread.moving = false;
+            SpreadMessage::Moved(sent, id, result)
+                if self.spread.drops.moving == Some((sent, id)) =>
+            {
+                self.spread.drops.moving = None;
                 match result {
-                    Err(error) => self.notice = Some(error),
-                    Ok(()) if self.spread.phase == Phase::Open => {
+                    Err(error) => {
+                        self.spread.drops.placements.pop();
+                        self.notice = Some(error);
+                    }
+                    Ok(())
+                        if self.spread.phase == Phase::Open
+                            && self
+                                .spread
+                                .drops
+                                .placements
+                                .last()
+                                .is_some_and(|p| i64::from(p.source) == self.spread.desktop) =>
+                    {
                         if self.spread.close.removed.insert(id) {
                             let reduced =
                                 self.window_tokens(self.spread.window).motion.reduced_motion;
@@ -923,7 +1008,13 @@ impl Shell {
                     }
                     Ok(()) => {}
                 }
-                Task::none()
+                self.invalidate_previews();
+                self.desktop_dirty = true;
+                if self.desktop_busy {
+                    Task::none()
+                } else {
+                    self.refresh_desktops(None)
+                }
             }
             SpreadMessage::Move(..) | SpreadMessage::Moved(..) => Task::none(),
             SpreadMessage::CloseRequested(sent, id, result) if sent == generation => {
@@ -960,13 +1051,35 @@ impl Shell {
         }
     }
 
+    pub(crate) fn follow_overview_desktop(&mut self, band: OverviewBand) -> Task<Message> {
+        let Some(desktops) = &self.desktops else {
+            return Task::none();
+        };
+        let desktop = i64::from(desktops.active);
+        if self.spread_desktop() == Some(desktop) {
+            return Task::none();
+        }
+        self.spread = Spread {
+            generation: self.spread.generation,
+            window: self.spread.window,
+            area: self.spread.area,
+            strip: self.spread.strip,
+            output: self.spread.output.take(),
+            following: self.spread.window.is_some(),
+            drops: std::mem::take(&mut self.spread.drops),
+            desktop,
+            ..Spread::default()
+        };
+        self.load_spread(Some(band))
+    }
+
     fn load_spread(&mut self, overview: Option<OverviewBand>) -> Task<Message> {
         self.spread.generation += 1;
         self.spread.phase = Phase::Loading;
         let generation = self.spread.generation;
         let (root, compositor, metrics, bar) = (
             self.root.clone(),
-            self.compositor.clone(),
+            self.overview_compositor(),
             self.metrics,
             self.bar,
         );
@@ -988,8 +1101,6 @@ impl Shell {
     }
 
     fn open_spread_window(&mut self) -> Task<Message> {
-        let area = self.spread.area;
-        let (id, open) = window::open(window_settings("dev.enzim.WindowSpread", area[2], area[3]));
         let reduced = self.window_tokens(None).motion.reduced_motion;
         self.spread.duration = if reduced {
             0.0
@@ -1002,10 +1113,15 @@ impl Shell {
         if let Some(settle) = &mut self.spread.settle {
             settle.set_duration(self.spread.duration);
         }
-        self.spread.window = Some(id);
         self.spread.selected = None;
         self.spread.ready = false;
         self.spread.phase = Phase::Opening;
+        if let Some(id) = self.spread.window {
+            return self.spread_opened(id);
+        }
+        let area = self.spread.area;
+        let (id, open) = window::open(window_settings("dev.enzim.WindowSpread", area[2], area[3]));
+        self.spread.window = Some(id);
         open.map(Message::Opened)
     }
 
@@ -1019,6 +1135,12 @@ impl Shell {
             .entries
             .iter()
             .filter_map(|entry| entry.picture.clone())
+            .chain(
+                self.previews
+                    .first()
+                    .filter(|_| self.activities)
+                    .map(|p| p.background.clone()),
+            )
             .map(|picture| image::allocate_in(id, picture))
             .collect();
         // Empty batches have no upload completion to await.
@@ -1127,13 +1249,7 @@ impl Shell {
                 }
                 Task::none()
             }
-            Phase::Loading => {
-                self.spread = Spread {
-                    generation: self.spread.generation + 1,
-                    ..Spread::default()
-                };
-                Task::none()
-            }
+            Phase::Loading => self.end_spread(),
             Phase::Idle | Phase::Closing => Task::none(),
         };
         Task::batch([search, spread])
@@ -1168,6 +1284,50 @@ impl Shell {
             async move { compositor.spread_restore(Some(stable_id)).await },
             |result| Message::Spread(SpreadMessage::Focused(result)),
         )
+    }
+
+    pub(crate) fn overview_compositor(&self) -> enzimos_shell::compositor::Compositor {
+        let output = self.spread.output.as_deref().filter(|_| self.activities);
+        self.compositor.on_workspace_output(output)
+    }
+
+    pub(crate) fn drop_in_flight(&self) -> bool {
+        self.spread.drops.moving.is_some()
+    }
+
+    pub(crate) fn retry_drop_previews(&mut self) -> Task<Message> {
+        let drops = &mut self.spread.drops;
+        if !self.activities || drops.placements.is_empty() || drops.retries >= 3 {
+            return Task::none();
+        }
+        let delay = Duration::from_millis(250 << drops.retries);
+        drops.retries += 1;
+        self.preview_dirty = true;
+        self.preview_wait = self.preview_wait.wrapping_add(1);
+        let wait = self.preview_wait;
+        Task::perform(async move { tokio::time::sleep(delay).await }, move |()| {
+            Message::PreviewsDue(wait)
+        })
+    }
+
+    pub(crate) fn reconcile_placements(&mut self, allocations: Vec<image::Allocation>) {
+        let drops = &mut self.spread.drops;
+        drops.preview_allocations = allocations;
+        if drops.moving.is_none() {
+            drops.placements.retain_mut(|p| {
+                // A fresh capture already reflects departures. Keep only the
+                // destination fallback for windows skipped by the capture budget.
+                p.remaining = None;
+                !p.closed
+                    && self.previews.iter().any(|preview| {
+                        preview.desktop == p.destination && preview.missing.contains(&p.tile.id)
+                    })
+            });
+        }
+    }
+
+    pub(crate) fn overview_preview_window(&self) -> Option<window::Id> {
+        self.spread.window.filter(|_| self.activities)
     }
 
     pub(crate) fn spread_desktop(&self) -> Option<i64> {
@@ -1328,11 +1488,16 @@ impl Shell {
                 .max(32.0);
             for (index, desktop) in desktops.entries.iter().enumerate() {
                 let active = desktop.id == desktops.active;
-                let spare = !active && desktop.windows == 0 && index + 1 == count && index > 0;
-                let preview = self
+                let cached = self
                     .previews
                     .iter()
                     .find(|preview| preview.desktop == desktop.id);
+                let (preview, placements) = self.spread.drops.preview(desktop.id, cached);
+                let spare = placements.is_empty()
+                    && !active
+                    && desktop.windows == 0
+                    && index + 1 == count
+                    && index > 0;
                 let size = if spare {
                     iced::Size::new((width * 0.45).max(44.0), height)
                 } else {
@@ -1358,7 +1523,7 @@ impl Shell {
                     })
                     .into()
                 } else if let Some(preview) = preview {
-                    enzui_widgets::image::enz_image_handle(preview.image.clone())
+                    enzui_widgets::image::enz_image_handle(preview.clone())
                         .fit(enzui_widgets::image::EnzImageFit::Cover)
                         .width(Length::Fixed(size.width))
                         .height(Length::Fixed(size.height))
@@ -1377,6 +1542,33 @@ impl Shell {
                             ..Default::default()
                         })
                         .into()
+                };
+                let picture = if !placements.is_empty() {
+                    let sx = size.width / self.spread.area[2];
+                    let sy = size.height / self.spread.area[3];
+                    let mut layers = vec![picture];
+                    for placement in placements {
+                        let r = placement.rect;
+                        let tile: Element<'_, Message> = if let Some(handle) = &placement.picture {
+                            iced::widget::image(handle.clone())
+                                .width(r.width * sx)
+                                .height(r.height * sy)
+                                .into()
+                        } else {
+                            container(enz_icon("monitor").size(14.0).into_element())
+                                .center_x(r.width * sx)
+                                .center_y(r.height * sy)
+                                .into()
+                        };
+                        layers.push(pin(tile).x(r.x * sx).y(r.y * sy).into());
+                    }
+                    stack(layers)
+                        .width(size.width)
+                        .height(size.height)
+                        .clip(true)
+                        .into()
+                } else {
+                    picture
                 };
                 let mut tokens = enzui_widgets::clickable::ClickableTokens::from_palette(&p);
                 tokens.background = iced::Color::TRANSPARENT;
@@ -1418,10 +1610,21 @@ impl Shell {
         let scrim = mouse_area(motion::backdrop(&self.spread))
             .on_press(Message::Spread(SpreadMessage::Dismiss));
         let mut layers: Vec<Element<'_, Message>> = vec![scrim.into()];
+        if self.spread.following
+            && let Some(rect) = self.spread.strip
+        {
+            layers.push(
+                pin(self.overview_strip(rect, &palette))
+                    .x(rect.x)
+                    .y(rect.y)
+                    .into(),
+            );
+        }
         if self.spread.ready {
             let strip = self
                 .spread
                 .strip
+                .filter(|_| !self.spread.following)
                 .map(|rect| (rect, self.overview_strip(rect, &palette)));
             if self.spread.phase == Phase::Open && !self.spread.is_reflowing() {
                 if let Some((rect, strip)) = strip {
@@ -1450,7 +1653,7 @@ impl Shell {
         if self.spread.strip.is_none()
             || self.spread.phase != Phase::Open
             || self.spread.is_reflowing()
-            || self.spread.moving
+            || self.spread.drops.moving.is_some()
         {
             return Some(view);
         }
@@ -1535,5 +1738,207 @@ impl Shell {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use enzimos_shell::workspaces::Desktops;
+
+    fn overview_with_window() -> Shell {
+        let mut shell = crate::shell_tests::controls_shell();
+        let id = window::Id::unique();
+        shell.activities = true;
+        shell.spread.window = Some(id);
+        shell.spread.output = Some("TEST".into());
+        shell.spread.desktop = 1;
+        shell.spread.phase = Phase::Open;
+        shell.spread.selected = Some(8);
+        let desktops = Desktops::parse(r#"{"active":2,"desktops":[{"id":2,"windows":1,"placeholder":false},{"id":3,"windows":0,"placeholder":true}]}"#).unwrap();
+        let _ = shell.update_chrome(Message::DesktopsRead(
+            shell.desktop_generation,
+            Ok(desktops),
+        ));
+        assert!(shell.activities && shell.spread.owns(id));
+        assert_eq!(shell.spread.desktop, 2);
+        assert_eq!(shell.spread.phase, Phase::Loading);
+        assert_eq!(shell.spread.selected, None);
+
+        let rect = Rect::new(30.0, 60.0, 400.0, 240.0);
+        shell.spread.phase = Phase::Open;
+        shell.spread.entries.push(Entry {
+            window: SpreadWindow {
+                address: "0xa".into(),
+                stable_id: 10,
+                pid: 42,
+                title: String::new(),
+                class: String::new(),
+                at: [30.0, 60.0],
+                size: [400.0, 240.0],
+            },
+            from: rect,
+            to: rect,
+            shortcut: Some("1"),
+            picture: None,
+        });
+        shell.previews = vec![cached(2), cached(3)];
+        shell
+    }
+
+    fn cached(desktop: u32) -> enzimos_shell::previews::Preview {
+        enzimos_shell::previews::Preview {
+            desktop,
+            image: image::Handle::from_rgba(1, 1, vec![desktop as u8; 4]),
+            background: image::Handle::from_rgba(1, 1, vec![1; 4]),
+            unavailable: 0,
+            missing: vec![],
+        }
+    }
+
+    fn switch(shell: &mut Shell) {
+        let desktops = Desktops::parse(r#"{"active":3,"desktops":[{"id":2,"windows":1,"placeholder":false},{"id":3,"windows":1,"placeholder":false},{"id":4,"windows":0,"placeholder":true}]}"#).unwrap();
+        let _ = shell.update_chrome(Message::DesktopsRead(
+            shell.desktop_generation,
+            Ok(desktops),
+        ));
+        assert_eq!(shell.spread.desktop, 3);
+        assert_eq!(shell.spread.output.as_deref(), Some("TEST"));
+    }
+
+    fn assert_strip(shell: &Shell, remaining: &[u64], moved: bool) {
+        let source = &shell.previews[0];
+        let target = &shell.previews[1];
+        let (base, tiles) = shell.spread.drops.preview(2, Some(source));
+        assert!(std::ptr::eq(base.unwrap(), &source.background));
+        assert_eq!(tiles.iter().map(|t| t.id).collect::<Vec<_>>(), remaining);
+        let (base, tiles) = shell.spread.drops.preview(3, Some(target));
+        assert!(std::ptr::eq(base.unwrap(), &target.image));
+        assert_eq!(tiles.len(), usize::from(moved));
+        if moved {
+            assert_eq!(tiles[0].id, 10);
+        }
+    }
+
+    #[test]
+    fn drop_recomposes_source_across_switch_failure_and_close() {
+        let mut shell = overview_with_window();
+        let generation = shell.spread.generation;
+        let mut other = shell.spread.entries[0].clone();
+        other.window.stable_id = 11;
+        other.picture = Some(image::Handle::from_rgba(1, 1, vec![9; 4]));
+        shell.spread.entries.push(other);
+        let _ = shell.spread_message(SpreadMessage::Move(10, 3));
+        assert_strip(&shell, &[11], true);
+        let _ = shell.spread_message(SpreadMessage::Moved(generation, 10, Ok(())));
+        switch(&mut shell);
+        assert_strip(&shell, &[11], true);
+        for attempt in 1..=4 {
+            shell.preview_dirty = false;
+            let _ = shell.update_chrome(Message::PreviewsReady(
+                shell.preview_generation,
+                shell.preview_revision,
+                Err("capture failed".into()),
+                vec![],
+            ));
+            assert!(shell.preview_failed);
+            assert_eq!(shell.preview_dirty, attempt <= 3);
+            assert_strip(&shell, &[11], true);
+        }
+        shell.spread.phase = Phase::Open;
+        let _ = shell.spread_message(SpreadMessage::LiveWindows(
+            shell.spread.generation,
+            Ok([11].into()),
+        ));
+        assert_strip(&shell, &[11], false);
+    }
+
+    #[test]
+    fn move_reply_after_switch_only_affects_the_original_drop() {
+        for accepted in [false, true] {
+            let mut shell = overview_with_window();
+            let generation = shell.spread.generation;
+            let entry = shell.spread.entries[0].clone();
+            let _ = shell.spread_message(SpreadMessage::Move(10, 3));
+            assert_strip(&shell, &[], true);
+            switch(&mut shell);
+            assert_ne!(shell.spread.generation, generation);
+            shell.spread.phase = Phase::Open;
+            shell.spread.entries.push(entry);
+            let _ = shell.update_chrome(Message::PreviewsReady(
+                shell.preview_generation,
+                shell.preview_revision,
+                Ok(vec![]),
+                vec![],
+            ));
+            assert_strip(&shell, &[], true);
+            let result = if accepted {
+                Ok(())
+            } else {
+                Err("rejected".into())
+            };
+            let _ = shell.spread_message(SpreadMessage::Moved(generation, 10, result));
+            assert!(!shell.drop_in_flight());
+            assert_eq!(shell.spread.live_index(10), Some(0));
+            if accepted {
+                assert_strip(&shell, &[], true);
+            } else {
+                let source = &shell.previews[0];
+                let (base, tiles) = shell.spread.drops.preview(2, Some(source));
+                assert!(std::ptr::eq(base.unwrap(), &source.image));
+                assert!(tiles.is_empty());
+                assert!(shell.spread.drops.preview(3, None).1.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn overview_follows_desktops_and_reconciles_drops() {
+        let mut shell = overview_with_window();
+        let generation = shell.spread.generation;
+        let _ = shell.spread_message(SpreadMessage::Move(10, 3));
+        assert_eq!(shell.spread.drops.placements[0].destination, 3);
+        shell.reconcile_placements(Vec::new());
+        assert_eq!(shell.spread.drops.placements.len(), 1);
+        let _ = shell.spread_message(SpreadMessage::Moved(generation, 10, Err("rejected".into())));
+        assert!(shell.spread.drops.placements.is_empty());
+        assert_eq!(shell.spread.live_index(10), Some(0));
+
+        let _ = shell.spread_message(SpreadMessage::Move(10, 3));
+        let stale = shell.preview_revision;
+        let _ = shell.spread_message(SpreadMessage::Moved(generation, 10, Ok(())));
+        let _ = shell.update_chrome(Message::PreviewsReady(
+            shell.preview_generation,
+            stale,
+            Ok(vec![]),
+            vec![],
+        ));
+        assert_eq!(shell.spread.drops.placements.len(), 1);
+        let mut preview = enzimos_shell::previews::Preview {
+            desktop: 3,
+            image: image::Handle::from_rgba(1, 1, vec![0; 4]),
+            background: image::Handle::from_rgba(1, 1, vec![1; 4]),
+            unavailable: 1,
+            missing: vec![10],
+        };
+        let _ = shell.update_chrome(Message::PreviewsReady(
+            shell.preview_generation,
+            shell.preview_revision,
+            Ok(vec![preview.clone()]),
+            vec![],
+        ));
+        assert_eq!(shell.spread.drops.placements.len(), 1);
+        switch(&mut shell);
+        assert_eq!(shell.spread.drops.preview(3, None).1.len(), 1);
+        preview.missing.clear();
+        preview.unavailable = 0;
+        let _ = shell.update_chrome(Message::PreviewsReady(
+            shell.preview_generation,
+            shell.preview_revision,
+            Ok(vec![preview]),
+            vec![],
+        ));
+        assert!(shell.spread.drops.placements.is_empty());
+        assert!(!shell.quiet);
     }
 }

@@ -72,6 +72,7 @@ pub(super) enum Message {
     PrivatePreviewPrepared(Result<iced::Rectangle, String>),
     PrivatePreviewCheckFullscreen,
     PrivatePreviewFullscreen(bool),
+    PrivatePreviewPressed(iced::window::Id),
     RecordingTick,
     DiskChecked(std::time::Instant, bool),
     RecordOutput(Result<String, String>),

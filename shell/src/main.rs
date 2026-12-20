@@ -1133,6 +1133,7 @@ impl Shell {
             Message::PrivatePreviewFullscreen(fullscreen) => {
                 self.private_preview_fullscreen(fullscreen)
             }
+            Message::PrivatePreviewPressed(id) => self.private_preview_pressed(id),
             Message::CompositorCapture(capturing) => {
                 self.compositor_capture = capturing;
                 Task::none()

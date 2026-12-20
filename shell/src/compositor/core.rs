@@ -1039,6 +1039,16 @@ impl Compositor {
         let _ = self.request(&["eval", &lua]).await;
     }
 
+    /// Raises the clipboard preview window above this process's bar again.
+    pub async fn raise_private_preview(&self) {
+        let lua = format!(
+            "for _,w in ipairs(hl.get_windows()) do if w.mapped and w.pid=={pid} and w.class=='dev.enzim.ClipboardPreview' then \
+             hl.dispatch(hl.dsp.window.alter_zorder({{window=w,mode='top'}})) end end",
+            pid = std::process::id(),
+        );
+        let _ = self.request(&["eval", &lua]).await;
+    }
+
     /// Answers [`Self::hide_chrome_for_rescale`]: the chrome is hidden.
     pub async fn chrome_hidden_for_rescale(&self) {
         let _ = self

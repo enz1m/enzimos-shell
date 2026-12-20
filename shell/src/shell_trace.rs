@@ -49,6 +49,7 @@ impl Message {
             Self::PrivatePreviewPrepared(..) => "PrivatePreviewPrepared",
             Self::PrivatePreviewCheckFullscreen => "PrivatePreviewCheckFullscreen",
             Self::PrivatePreviewFullscreen(..) => "PrivatePreviewFullscreen",
+            Self::PrivatePreviewPressed(..) => "PrivatePreviewPressed",
             Self::DiskChecked(..) => "DiskChecked",
             Self::RecordingTick => "RecordingTick",
             Self::RecordOutput(..) => "RecordOutput",

@@ -13,12 +13,14 @@ use enzui_theme::Palette;
 use enzui_widgets::{
     button::{ButtonIconPosition, ButtonKind, ButtonSize, ButtonSizeTokens, enz_button},
     code_block::enz_code_block,
+    context_menu_host::enz_optional_point_context_menu_host,
     file_drop::enz_file_drop_target_with_receipt,
     frame_clock::{enz_frame_clock, frame_clock_phase},
     icon::enz_icon,
     markdown::{self, enz_markdown_blocks},
     motion::{MotionEffect, SlideDirection, motion},
     pressable::{PressableStyle, enz_pressable},
+    selection_scope::{enz_selection_row, enz_selection_scope, selection_row_key},
     spinner::enz_spinner,
     tail_follow::enz_tail_follow,
     text::enz_text,
@@ -754,9 +756,13 @@ impl Shell {
         } else {
             (geometry.total_height() - viewport).max(0.0)
         };
+        let render = move |index: u64, row: &Row| {
+            assistant_row(row, &palette, running, index + 1 == last, can_revise)
+        };
+        let mounted = render.clone();
         let list =
             enz_virtual_list_with_geometry(&state.transcript, geometry, move |index, row: &Row| {
-                assistant_row(row, &palette, running, index + 1 == last, can_revise)
+                enz_selection_row(selection_row_key(&row.key), mounted(index, row))
             })
             .scroll_offset(offset)
             .viewport_height(viewport)
@@ -770,7 +776,33 @@ impl Shell {
             .id(TRANSCRIPT.into())
             .overscan(4)
             .into_element();
-        let list = container(enz_tail_follow(list)).height(Length::Fill);
+        let rows = &state.transcript.rows;
+        let list = enz_selection_scope(enz_tail_follow(list))
+            .id(super::SELECTION)
+            .context_id(super::SELECTION)
+            .document_key(&state.session)
+            .rendered_rows(
+                rows.iter().map(|row| selection_row_key(&row.key)),
+                move |index| render(index as u64, &rows[index]),
+            )
+            .on_context_invocation(|request| {
+                message(Message::OpenSelectionMenu(
+                    request.invocation,
+                    request.selection.text,
+                ))
+            })
+            .into_element();
+        let list = enz_optional_point_context_menu_host(
+            list,
+            state
+                .selection_menu
+                .as_ref()
+                .map(|menu| (&menu.model, &menu.state)),
+            |event| message(Message::SelectionMenu(event)),
+        )
+        .label(tr("shell-copy"))
+        .into_element();
+        let list = container(list).height(Length::Fill);
         let mut content = column![list].spacing(4);
         if state.away {
             let label = tr("shell-jump-to-the-latest-message");

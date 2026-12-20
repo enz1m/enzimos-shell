@@ -16,6 +16,11 @@ use crate::{Message as ShellMessage, Shell};
 use enzimos_shell::ai_readiness::Readiness;
 use enzimos_shell::compositor::{ControlGeometry, TriggerLayout};
 use enzimos_shell::settings::{AssistantCorner, BarEdge, Change, Metrics};
+use enzui_core::{
+    context_menu::InvocationKind,
+    menu_model::{MenuEntryModel, MenuModel},
+};
+use enzui_widgets::context_menu_host::{ContextMenuEvent, ContextMenuState, apply_event};
 use iced::{Task, widget::text_editor, window};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -23,6 +28,7 @@ use std::time::{Duration, Instant};
 pub(crate) use transcript::Transcript;
 
 pub(crate) const TRANSCRIPT: &str = "assistant-transcript";
+const SELECTION: &str = "assistant-selection";
 pub(crate) const COMPOSER: &str = "assistant-composer";
 const MAX_PROMPT_BYTES: usize = 65_536;
 const PROMPT_COUNT_THRESHOLD: usize = MAX_PROMPT_BYTES * 9 / 10;
@@ -103,6 +109,8 @@ pub(crate) enum Message {
     Link(String),
     LinkFailed(Option<String>),
     Copy(String),
+    OpenSelectionMenu(InvocationKind, String),
+    SelectionMenu(ContextMenuEvent),
     Retry,
     Measured(String, enzui_widgets::row_measure::RowMeasurement),
     Scrolled(iced::widget::scrollable::Viewport),
@@ -170,6 +178,32 @@ pub(crate) struct Running {
     completed: Option<u64>,
 }
 
+struct SelectionMenu {
+    model: MenuModel,
+    state: ContextMenuState,
+    text: String,
+}
+
+impl SelectionMenu {
+    fn new(at: InvocationKind, text: String) -> Self {
+        let mut state = ContextMenuState::closed();
+        state.open(at);
+        Self {
+            model: MenuModel::new(vec![
+                MenuEntryModel::command("copy", tr("shell-copy")).icon("copy"),
+            ]),
+            state,
+            text,
+        }
+    }
+
+    fn update(&mut self, event: ContextMenuEvent) -> Option<String> {
+        apply_event(&mut self.model, &mut self.state, &event)
+            .filter(|id| id.as_str() == "copy")
+            .map(|_| std::mem::take(&mut self.text))
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     placement: Option<Placement>,
@@ -213,6 +247,7 @@ pub(crate) struct State {
     pub desktop_control_pending: bool,
     pub title: String,
     pub transcript: Transcript,
+    selection_menu: Option<SelectionMenu>,
     pub composer: text_editor::Content,
     drafts: HashMap<Option<String>, (text_editor::Content, Vec<attachments::Attachment>)>,
     files: Vec<attachments::Attachment>,
@@ -347,6 +382,7 @@ impl State {
         self.completed = None;
         self.interrupted = false;
         self.last_files.clear();
+        self.selection_menu = None;
         self.session = next;
         self.local_model = None;
         self.session_provider = None;
@@ -1264,7 +1300,16 @@ impl Shell {
                             }
                             Err(error) => self.assistant.transcript.fail(&error.text()),
                         }
-                        Task::batch([list(), iced::widget::operation::focus(COMPOSER)])
+                        // Keep Ctrl+C with a transcript selection made while the reply streamed.
+                        let focus =
+                            iced::widget::operation::is_focused(SELECTION).then(|selected| {
+                                if selected {
+                                    Task::none()
+                                } else {
+                                    iced::widget::operation::focus(COMPOSER)
+                                }
+                            });
+                        Task::batch([list(), focus])
                     }
                 }
             }
@@ -1618,6 +1663,22 @@ impl Shell {
                 } else {
                     Task::none()
                 }
+            }
+            Message::OpenSelectionMenu(at, text) => {
+                self.assistant.selection_menu = Some(SelectionMenu::new(at, text));
+                Task::none()
+            }
+            Message::SelectionMenu(event) => {
+                let Some(menu) = &mut self.assistant.selection_menu else {
+                    return Task::none();
+                };
+                let copy = menu.update(event);
+                if !menu.state.is_open() {
+                    self.assistant.selection_menu = None;
+                }
+                copy.map_or_else(Task::none, |text| {
+                    self.assistant_message(Message::Copy(text))
+                })
             }
             Message::Copy(text) => {
                 iced::clipboard::write(text).map(|_| ShellMessage::RegionInterior)
@@ -1997,6 +2058,7 @@ impl Shell {
     pub(crate) fn close_assistant(&mut self) -> Task<ShellMessage> {
         self.assistant.attachment_loader.cancel();
         self.assistant.drag = None;
+        self.assistant.selection_menu = None;
         self.assistant.model_picker.close();
         self.assistant.close_permissions();
         self.assistant.panel_opening = false;
@@ -2018,6 +2080,7 @@ impl Shell {
     pub(crate) fn force_close_assistant(&mut self) -> Task<ShellMessage> {
         self.assistant.attachment_loader.cancel();
         self.assistant.drag = None;
+        self.assistant.selection_menu = None;
         self.assistant.model_picker.close();
         self.assistant.close_permissions();
         self.assistant.panel_opening = false;
@@ -2238,6 +2301,32 @@ mod approval_tests {
         chat.new_approval(ApprovalMode::Ask);
         assert_eq!(chat.approval_mode, ApprovalMode::Ask);
         assert!(!chat.confirming() && !chat.choosing_approval);
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+    use enzui_core::{
+        context_menu::Point,
+        menu_model::{CheckState, CloseCause},
+    };
+
+    #[test]
+    fn only_copy_returns_the_selected_excerpt() {
+        let at = InvocationKind::Pointer(Point::new(10.0, 20.0));
+        let mut menu = SelectionMenu::new(at, "first\nsecond".into());
+        let copy = ContextMenuEvent::Activated {
+            id: "copy".into(),
+            check: CheckState::None,
+        };
+        assert_eq!(menu.update(copy).as_deref(), Some("first\nsecond"));
+        assert!(!menu.state.is_open(), "copy dismisses the selection menu");
+        let mut menu = SelectionMenu::new(at, "other".into());
+        assert_eq!(
+            menu.update(ContextMenuEvent::Dismissed(CloseCause::Escape)),
+            None
+        );
     }
 }
 

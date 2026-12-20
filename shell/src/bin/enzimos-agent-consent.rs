@@ -85,17 +85,14 @@ fn risk(risk: &str) -> &'static str {
 }
 
 fn resolve_icon(id: &str, size: u32, fallback: IconSource) -> IconSource {
-    let alias = match id {
-        "dev.enzim.Assistant" => "enzui-assistant",
-        "dev.enzim.Files" => "io.github.enzui.Files",
-        "dev.enzim.Calendar" => "io.github.enzui.Calendar",
-        _ => id,
-    };
     if id.contains('/') {
         return fallback;
     }
     icon_theme::lookup(id, size)
-        .or_else(|| icon_theme::lookup(alias, size))
+        .or_else(|| match id {
+            "dev.enzim.Assistant" => icon_theme::lookup("enzui-assistant", size),
+            _ => None,
+        })
         .map_or(fallback, |path| icon_theme::source(&path))
 }
 

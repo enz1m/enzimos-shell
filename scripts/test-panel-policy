@@ -160,6 +160,32 @@ panel_events["window.close"](other_prompt)
 assert(#sidebar.tags==0 and #remote_sidebar.tags==0)
 print("Assistant consent hides the sidebar on the dialog's output until the last dialog closes.")
 
+dofile(config .. "output-size.lua")
+primary.x, primary.y, primary.width, primary.height = -1280, 100, 1920, 1200
+primary.scale, primary.transform = 1.5, 0
+primary.reserved = {left=0,right=0,top=42,bottom=0}
+other_prompt.mapped=false
+prompt.class, prompt.mapped = "dev.enzim.AgentConsent", true
+prompt.at, prompt.size = {x=-860,y=300}, {x=440,y=410}
+sidebar.at, sidebar.size = {x=-760,y=138}, {x=776,y=762}
+panel_events["window.open"](prompt)
+local move = dispatched[#dispatched]
+assert(move.kind=="move" and move.args.window==prompt and move.args.x>=primary.x
+    and move.args.x+prompt.size.x<=sidebar.at.x)
+sidebar.at.x=-1296
+panel_events["monitor.layout_changed"]()
+move=dispatched[#dispatched]
+assert(move.args.x>=sidebar.at.x+sidebar.size.x and move.args.x+prompt.size.x<=0)
+primary.height, primary.reserved.top, prompt.size.y = 972, 36, 640
+panel_events["monitor.layout_changed"]()
+move=dispatched[#dispatched]
+assert(move.args.window==prompt and move.args.y==primary.y+primary.reserved.top)
+primary.scale=2
+panel_events["monitor.layout_changed"]()
+assert(#sidebar.tags==1 and #remote_sidebar.tags==0)
+panel_events["window.close"](prompt)
+assert(#sidebar.tags==0)
+
 local center = {class="dev.enzim.NotificationCenter",mapped=true}
 local auth = {class="dev.enzim.Authentication",mapped=true}
 local function closes(target)

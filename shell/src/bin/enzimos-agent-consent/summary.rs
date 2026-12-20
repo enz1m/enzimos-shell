@@ -1,4 +1,4 @@
-use chrono::{Datelike, NaiveDate};
+use chrono::{Datelike, NaiveDate, NaiveTime, Timelike};
 use enzimos_shell::{agent_center::Pending, i18n::tr, tr};
 use serde::Deserialize;
 
@@ -37,8 +37,42 @@ struct Dates {
 struct Event {
     title: String,
     date: String,
-    start_minute: u32,
-    duration_minutes: u32,
+    start: Option<String>,
+    end: Option<String>,
+    duration_minutes: Option<u32>,
+    start_minute: Option<u32>,
+    location: Option<String>,
+}
+
+fn local_minute(value: &str) -> Option<u32> {
+    let time = NaiveTime::parse_from_str(value, "%H:%M").ok()?;
+    (time.format("%H:%M").to_string() == value).then(|| time.hour() * 60 + time.minute())
+}
+
+impl Event {
+    fn interval(&self) -> Option<(u32, u32)> {
+        match (
+            self.start.as_deref(),
+            self.start_minute,
+            self.end.as_deref(),
+            self.duration_minutes,
+        ) {
+            (Some(start), None, end, duration) => {
+                let start = local_minute(start)?;
+                let duration = match (end, duration) {
+                    (Some(end), None) => local_minute(end)?.checked_sub(start)?,
+                    (None, Some(minutes)) => minutes,
+                    _ => return None,
+                };
+                (15..=1440).contains(&duration).then_some((start, duration))
+            }
+            // Older Calendar versions clamp short events to fifteen minutes.
+            (None, Some(start @ 0..=1439), None, Some(minutes @ 5..=1440)) => {
+                Some((start, minutes.max(15)))
+            }
+            _ => None,
+        }
+    }
 }
 
 // JSON has already doubled literal backslashes and uses newlines for indentation.
@@ -158,21 +192,26 @@ pub(super) fn summarize(request: &Pending) -> Option<Summary> {
         }
         ("dev.enzim.Calendar", "create_event", "mutating") => {
             let event: Event = serde_json::from_str(args).ok()?;
-            // Calendar's QuickAddDuration reducer clamps short events before saving.
-            let duration = event.duration_minutes.max(15);
-            let end = event.start_minute.checked_add(duration)?;
-            if event.title.trim().is_empty() || event.duration_minutes == 0 || end >= 1440 {
+            let (start, duration) = event.interval()?;
+            let date = date(&event.date)?;
+            let end = start + duration;
+            if event.title.trim().is_empty() {
                 return None;
+            }
+            let mut target = format!("{} · {}–", day(date), clock(start));
+            if end >= 1440 {
+                target.push_str(&day(date.succ_opt()?));
+                target.push_str(" · ");
+            }
+            target.push_str(&clock(end % 1440));
+            if let Some(location) = event.location.filter(|s| !s.is_empty()) {
+                target.push_str(" · ");
+                target.push_str(&escape(&location, false));
             }
             Some(Summary {
                 action: tr!("shell-consent-add", "title" => escape(&event.title, false)),
                 target_label: tr("shell-consent-when"),
-                target: format!(
-                    "{} · {}–{}",
-                    day(date(&event.date)?),
-                    clock(event.start_minute),
-                    clock(end)
-                ),
+                target,
                 effect: tr!("shell-consent-add-effect", "minutes" => duration),
             })
         }

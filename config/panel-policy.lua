@@ -9,21 +9,47 @@ hl.window_rule({
     opacity = "0 override 0 override", no_focus = true,
 })
 
-if enzui_panel_policy_installed ~= 23 then
+if enzui_panel_policy_installed ~= 24 then
     local function consent_window(window)
-        return window and (window.class == "dev.enzim.AssistantPanel" or window.class == "dev.enzim.PortalAccess")
+        return window and (window.class == "dev.enzim.AssistantPanel"
+            or window.class == "dev.enzim.PortalAccess" or window.class == "dev.enzim.AgentConsent")
+    end
+    local function place_consent(prompt, panel)
+        local m = panel.monitor
+        local x, y, width, height = enzui_app_work_area(m, m.reserved)
+        -- Reserve the whole surface so expanding the panel cannot cover a decision.
+        local left = panel.at.x - x
+        local right = x + width - (panel.at.x + panel.size.x)
+        local space = math.max(left, right)
+        if space < prompt.size.x then return false end
+        if right > left then x = panel.at.x + panel.size.x end
+        x = x + math.floor((space - prompt.size.x) / 2)
+        local top = m.y + m.reserved.top
+        local bottom = m.y + enzui_output_h(m) - m.reserved.bottom
+        local centered = y + math.floor((height - prompt.size.y) / 2)
+        y = math.max(top, math.min(centered, bottom - prompt.size.y))
+        if prompt.at.x == x and prompt.at.y == y then return true end
+        return hl.dispatch(hl.dsp.window.move({ window = prompt, x = x, y = y })).ok
     end
     local function refresh_consent(closing)
         local windows, prompts = hl.get_windows(), {}
         for _, window in ipairs(windows) do
-            if window ~= closing and window.class == "dev.enzim.PortalAccess"
-                and window.mapped and not window.hidden and window.monitor then
-                prompts[window.monitor.name] = true
+            if window ~= closing and window.mapped and not window.hidden and window.monitor
+                and (window.class == "dev.enzim.PortalAccess" or window.class == "dev.enzim.AgentConsent") then
+                table.insert(prompts, window)
             end
         end
         for _, window in ipairs(windows) do
             if window ~= closing and window.class == "dev.enzim.AssistantPanel" and window.mapped then
-                local hide = window.monitor ~= nil and prompts[window.monitor.name] == true
+                local hide = false
+                for _, prompt in ipairs(prompts) do
+                    if window.monitor and prompt.monitor.name == window.monitor.name then
+                        if prompt.class == "dev.enzim.PortalAccess" or not place_consent(prompt, window) then
+                            hide = true
+                            break
+                        end
+                    end
+                end
                 local hidden = false
                 for _, tag in ipairs(window.tags or {}) do
                     hidden = hidden or tag == consent_tag
@@ -40,6 +66,7 @@ if enzui_panel_policy_installed ~= 23 then
             if consent_window(window) then refresh_consent() end
         end)
     end
+    hl.on("monitor.layout_changed", function() refresh_consent() end)
     hl.on("window.close", function(window)
         if consent_window(window) then refresh_consent(window) end
         if enzui_snap_saved and window and window.address then
@@ -200,7 +227,7 @@ if enzui_panel_policy_installed ~= 23 then
     end
     bind("SUPER + mouse:272", mouse(hl.dsp.window.drag()), {mouse=true})
     bind("SUPER + mouse:273", mouse(hl.dsp.window.resize()), {mouse=true})
-    enzui_panel_policy_installed = 23
+    enzui_panel_policy_installed = 24
 end
 
 -- A system prompt closes the Shell's transient panels, so none of them covers it, and a

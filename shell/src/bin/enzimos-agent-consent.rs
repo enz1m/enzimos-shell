@@ -874,7 +874,10 @@ mod tests {
             assert_eq!(event.target, "8 Jan 2027 · 10:00–10:15");
             assert!(event.effect.contains("15"));
             r.arguments = Some(args(1425));
-            assert!(summary::summarize(&r).is_none());
+            assert_eq!(
+                summary::summarize(&r).expect("midnight").target,
+                "8 Jan 2027 · 23:45–9 Jan 2027 · 00:00"
+            );
         }
     }
 
@@ -926,12 +929,29 @@ mod tests {
         r.risk = "mutating".into();
         r.function_id = "create_event".into();
         r.arguments = Some(
-            r#"{"title":"Review","date":"2027-01-08","start_minute":600,"duration_minutes":30}"#
+            r#"{"title":"Review","date":"2027-01-08","start":"10:00","duration_minutes":30}"#
                 .into(),
         );
         let event = summary::summarize(&r).expect("event");
         assert!(event.action.contains("Review"));
         assert_eq!(event.target, "8 Jan 2027 · 10:00–10:30");
+        r.arguments = Some(r#"{"title":"Review","date":"2027-01-08","start":"10:00","end":"10:15","location":"Studio"}"#.into());
+        assert_eq!(
+            summary::summarize(&r).expect("explicit end").target,
+            "8 Jan 2027 · 10:00–10:15 · Studio"
+        );
+        for fields in [
+            serde_json::json!({"start":"10:00","end":"10:15","duration_minutes":30}),
+            serde_json::json!({"start":"10:00","end":"10:05"}),
+            serde_json::json!({"start":"10:60","duration_minutes":15}),
+            serde_json::json!({"start":"10:00","start_minute":10,"duration_minutes":15}),
+        ] {
+            let mut args = fields;
+            args["title"] = "Review".into();
+            args["date"] = "2027-01-08".into();
+            r.arguments = Some(args.to_string());
+            assert!(summary::summarize(&r).is_none());
+        }
     }
 
     #[test]

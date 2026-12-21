@@ -774,6 +774,40 @@ pub fn app_identity(id: &str) -> (Option<String>, Option<PathBuf>) {
         .or_insert_with(|| (name_for_app_id(id), icon_for_app_id(id)))
         .clone()
 }
+/// Returns true when the desktop entry declares `SingleMainWindow=true`.
+pub fn single_main_window(path: &Path) -> bool {
+    let Ok(identity) = FileIdentity::capture(path) else {
+        return false;
+    };
+    if identity.size > 65536 {
+        return false;
+    }
+    let Ok(text) = fs::read_to_string(path) else {
+        return false;
+    };
+    let mut active = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            active = line == "[Desktop Entry]";
+        } else if active
+            && line
+                .split_once('=')
+                .is_some_and(|(k, v)| k.trim() == "SingleMainWindow" && v.trim() == "true")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Returns true when the target application declares `SingleMainWindow=true`.
+pub fn app_single_main_window(app: &AppTarget) -> bool {
+    match app {
+        AppTarget::Desktop { path, .. } => single_main_window(path),
+        AppTarget::Prepared(id) => installed_entry(id).is_some_and(|path| single_main_window(&path)),
+    }
+}
+
 /// Returns the validated desktop-entry bus name for DBusActivatable entries.
 pub fn dbus_activatable(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?.strip_suffix(".desktop")?;
@@ -1073,4 +1107,42 @@ mod tests {
         }
     }
 
+}
+
+
+#[cfg(test)]
+mod single_main_window_tests {
+    use super::*;
+
+    #[test]
+    fn single_main_window_detects_desktop_entry_flag() {
+        let dir = std::env::temp_dir().join(format!("enzim-smw-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let single = dir.join("dev.enzim.Text.desktop");
+        fs::write(
+            &single,
+            "[Desktop Entry]\nType=Application\nName=Text\nSingleMainWindow=true\nExec=/bin/true\n",
+        )
+        .unwrap();
+        let multi = dir.join("dev.enzim.Files.desktop");
+        fs::write(
+            &multi,
+            "[Desktop Entry]\nType=Application\nName=Files\nSingleMainWindow=false\nExec=/bin/true\n",
+        )
+        .unwrap();
+        let default_app = dir.join("dev.enzim.Plain.desktop");
+        fs::write(
+            &default_app,
+            "[Desktop Entry]\nType=Application\nName=Plain\nExec=/bin/true\n",
+        )
+        .unwrap();
+
+        assert!(single_main_window(&single));
+        assert!(!single_main_window(&multi));
+        assert!(!single_main_window(&default_app));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -567,9 +567,11 @@ fn model(group: &Group, p: &dock::Preferences, snapshot: &Snapshot) -> MenuModel
         rows.push(MenuEntryModel::separator("windows"));
     }
     if let Some(app) = group.app.as_ref() {
+        let single_window = !group.windows.is_empty()
+            && enzimos_shell::search::catalogue::app_single_main_window(app);
         // An entry's own new-window action replaces the generic launch.
         let own_new_window = group.actions.iter().any(|action| action.id == "new-window");
-        if group.windows.is_empty() || !own_new_window {
+        if !single_window && (group.windows.is_empty() || !own_new_window) {
             let label = if group.windows.is_empty() {
                 tr("shell-open")
             } else if matches!(app, AppTarget::Prepared(id) if id != "enzimos-settings") {
@@ -580,6 +582,9 @@ fn model(group: &Group, p: &dock::Preferences, snapshot: &Snapshot) -> MenuModel
             rows.push(MenuEntryModel::command("new", label).icon("plus"));
         }
         for action in &group.actions {
+            if single_window && action.id == "new-window" {
+                continue;
+            }
             rows.push(action_row(action));
         }
     }

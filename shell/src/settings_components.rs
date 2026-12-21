@@ -250,6 +250,7 @@ impl SettingsApp {
                 .subtitle_wrap(true)
                 .id_prefix(format!("control-{key}"))
                 .accessory_width(width)
+                .label_min_width(choice_label_width(entry.title()).min(width))
                 .value_menu(
                     current,
                     self.menu.as_deref() == Some(key),
@@ -338,4 +339,21 @@ pub(super) fn value_menu_width<'a>(labels: impl IntoIterator<Item = &'a str>) ->
         .max()
         .unwrap_or(0);
     (longest as f32 * size * 0.56 + 36.0).clamp(160.0, 300.0)
+}
+
+fn choice_label_width(title: &str) -> f32 {
+    let tokens = crate::settings_app::settings_row_tokens();
+    let size = enzui_theme::text_scale::effective().apply_px(14.0);
+    title.chars().count() as f32 * size * 0.56 + tokens.icon_slot + tokens.gap
+}
+
+#[cfg(test)]
+mod choice_label_tests {
+    use super::{choice_label_width, value_menu_width};
+
+    #[test]
+    fn short_titles_stay_beside_the_widest_menu_in_a_half_screen_window() {
+        let menu = value_menu_width(["Minimize, maximize and close"]);
+        assert!(choice_label_width("Window controls") + menu < 550.0);
+    }
 }
